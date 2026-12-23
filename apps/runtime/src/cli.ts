@@ -194,6 +194,7 @@ import {
   renderWatchEventLine,
   renderWatchTty,
 } from "./services/sync/view.ts";
+import { WB_DAY_KIND } from "./workboard/days.ts";
 import { WB_KINDS } from "./workboard/registry.ts";
 import { rebuildWorkboard } from "./workboard/start.ts";
 
@@ -2893,14 +2894,15 @@ export function buildProgram() {
 
   program
     .command("workboard:rebuild")
-    .description("Compute Workboard's rows (`wb_rows`) anew. The scheduler does the work; the rows stay readable meanwhile.")
-    .argument("[kinds...]", `kinds of rows (${WB_KINDS.map((kind) => kind.kind).join(" | ")}); none: all`)
+    .description("Compute Workboard's rows (`wb_rows`) and the days of sales (`sale_homes`) anew. The scheduler does the work; "
+      + "all of it stays readable meanwhile.")
+    .argument("[kinds...]", `kinds of rows (${[...WB_KINDS.map((kind) => kind.kind), WB_DAY_KIND].join(" | ")}, the last: every day's sales); none: all`)
     .action(async (kinds: string[]) => {
       const app = await createAppContext();
       try {
         for (const { kind, keys } of await rebuildWorkboard(app, kinds)) {
           if (keys === null) process.exitCode = 1;
-          console.log(keys === null ? `${kind}: no such kind` : `${kind}: ${keys} rows asked for`);
+          console.log(keys === null ? `${kind}: no such kind` : `${kind}: ${keys} ${kind === WB_DAY_KIND ? "days" : "rows"} asked for`);
         }
       } finally {
         await app.close();
@@ -2919,7 +2921,7 @@ export function buildProgram() {
         const tables = await listWbTrackedTables(app.db);
         for (const table of tables) await switchWbTracking(app.db, table, state === "on");
         console.log(`${tables.length} tables: ${state}`);
-        if (state === "on") for (const { kind, keys } of await rebuildWorkboard(app, [])) console.log(`${kind}: ${keys} rows asked for`);
+        if (state === "on") for (const { kind, keys } of await rebuildWorkboard(app, [])) console.log(`${kind}: ${keys} ${kind === WB_DAY_KIND ? "days" : "rows"} asked for`);
       } finally {
         await app.close();
       }

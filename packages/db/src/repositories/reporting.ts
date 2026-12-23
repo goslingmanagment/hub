@@ -113,6 +113,15 @@ export async function listVisiblePages(db: Database, pageIds?: number[]) {
     .orderBy(models.sortOrder, models.slug, pages.label);
 }
 
+/** The pages of `listVisiblePages` as the sales of a day name them, in the same order: nothing of their sync, sign-in or proxy. */
+export async function listSalePages(db: Database): Promise<Array<{ id: number; label: string; modelSlug: string }>> {
+  return db.select({ id: pages.id, label: pages.label, modelSlug: models.slug })
+    .from(pages)
+    .innerJoin(models, eq(models.id, pages.modelId))
+    .where(eq(pages.status, "active"))
+    .orderBy(models.sortOrder, models.slug, pages.label);
+}
+
 /** W7.2 (A33): revenue ATTRIBUTION reads all pages — a
  * tombstoned page keeps its historical revenue in every rollup. Navigation
  * surfaces stay on listVisiblePages (active-only). Same shape as

@@ -116,6 +116,15 @@ export interface AgentTeamSalesFacts {
   decisions: ActiveSaleDecisions;
   /** `listCurrentReportsOfSales` of the answer's sales. */
   reports: CurrentReport[];
+  /** The works still going on: their ends come with time alone. */
+  ongoing: OngoingWork[];
+}
+
+/** A work going on, by its `ref`: since when, and the start of its last minute with an action, ms. */
+export interface OngoingWork {
+  ref: string;
+  startedAt: number;
+  lastInputAt: number;
 }
 
 export async function readAgentTeamSales(db: Database, input: AgentTeamSalesInput): Promise<AgentTeamSalesResponse> {
@@ -244,5 +253,7 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
     sales: out,
     serverNow: now.toISOString(),
   };
-  return { answer, decisions, reports };
+  const ongoing = allWorks.flatMap(({ userId, work }): OngoingWork[] =>
+    (work.ongoing ? [{ ref: workRef(userId, work), startedAt: work.startedAt, lastInputAt: work.lastInputAt }] : []));
+  return { answer, decisions, reports, ongoing };
 }

@@ -282,6 +282,21 @@ export async function listPersonLoginRows(db: Database, personIds?: readonly num
   return result.rows.map(loginOf);
 }
 
+/** Whose a login is and whether it is open: what the schedule and the sales are computed from (nothing secret, all of it tracked). */
+export type PersonLoginLink = Pick<PersonLoginRow, "personId" | "userId" | "disabledAt" | "deletedAt">;
+
+export async function listPersonLoginLinks(db: Database, personIds?: readonly number[]): Promise<PersonLoginLink[]> {
+  const where = personIds === undefined ? sql`` : sql`where l.person_id = any(${ids(personIds)})`;
+  const result = await db.execute<Row>(sql`
+    select l.person_id, u.id as user_id, u.disabled_at, u.deleted_at
+      from person_logins l join users u on u.id = l.user_id
+      ${where}
+     order by l.person_id, u.id`);
+  return result.rows.map((row) => ({
+    personId: Number(row.person_id), userId: Number(row.user_id), disabledAt: nullableDate(row.disabled_at), deletedAt: nullableDate(row.deleted_at),
+  }));
+}
+
 /** Hub logins no person holds (person id 0). */
 export async function listUnlinkedLoginRows(db: Database): Promise<PersonLoginRow[]> {
   const result = await db.execute<Row>(sql`

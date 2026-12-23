@@ -23,6 +23,12 @@ const texts = (values: readonly (number | null)[]) => values.map((value) => (val
 /** The projector's own mark: compute this one row (`ref` — the kind, `ref2` — its key). Taken after the marks of the data. */
 export const WB_KEY_MARK = "key";
 
+/**
+ * The projector's own mark too: compute the sales of this day (`ref` — YYYY-MM-DD), not before `marked_at`. The marks of
+ * the data become these inside the lane's step; the days have a loop of their own, which takes them (day-loop.ts).
+ */
+export const WB_DAY_MARK = "day";
+
 /** A mark: something changed in this table, about this row, page, person. */
 export interface WbMark {
   id: bigint;
@@ -39,7 +45,10 @@ export interface WbMark {
   markedAt: Date;
 }
 
-/** The oldest marks of the lane. `young`: of these tables only the marks made before the moment, the rest are still gathering. */
+/**
+ * The oldest marks of the data, not the projector's own. `young`: of these tables only the marks made before the moment,
+ * the rest are still gathering.
+ */
 export async function readWbMarks(
   db: Database, lane: WbLane, limit: number, young: readonly { src: string; before: Date }[] = [],
 ): Promise<WbMark[]> {
@@ -48,7 +57,7 @@ export async function readWbMarks(
     ref: string | null; ref2: string | null; at: Stamp | null; marked_at: Stamp;
   }>(sql`
     select id, src, op, row_id, page_id, user_id, ref, ref2, at, marked_at
-      from wb_dirty where lane = ${lane} and src <> ${WB_KEY_MARK}
+      from wb_dirty where lane = ${lane} and src <> all(array[${WB_KEY_MARK}, ${WB_DAY_MARK}])
        and not exists (
          select 1 from unnest(${sql.param(young.map((one) => one.src))}::text[], ${sql.param(young.map((one) => iso(one.before)))}::timestamptz[]) as y(src, before)
           where y.src = wb_dirty.src and wb_dirty.marked_at > y.before)
@@ -93,6 +102,49 @@ export async function deleteWbMarks(db: Database, marks: readonly Pick<WbMark, "
   return result.rowCount ?? 0;
 }
 
+/** What of a day's marks says «only its time comes then»: nothing of the data changed. One a day. */
+const WB_DAY_ALARM = "alarm";
+
+/** A day to compute the sales of. */
+export interface WbDayMark {
+  id: bigint;
+  /** YYYY-MM-DD. */
+  day: string;
+  /** Not before. */
+  at: Date;
+  /** Its homes change by time alone then. */
+  alarm: boolean;
+}
+
+/** Every day asked for and not computed since, in the order it was asked. */
+export async function listWbDayMarks(db: Database): Promise<WbDayMark[]> {
+  const result = await db.execute<{ id: Num; day: string; marked_at: Stamp; alarm: boolean }>(sql`
+    select id, ref as day, marked_at, ref2 is not null as alarm from wb_dirty where lane = 'work' and src = ${WB_DAY_MARK} order by id`);
+  return result.rows.map((row) => ({ id: BigInt(row.id), day: row.day, at: new Date(row.marked_at), alarm: row.alarm }));
+}
+
+/** Asks for days, each not before its moment. */
+export async function markWbDays(db: Database, days: readonly { day: string; at: Date }[]): Promise<void> {
+  if (days.length === 0) return;
+  await db.execute(sql`
+    insert into wb_dirty (lane, src, op, ref, marked_at)
+    select 'work', ${WB_DAY_MARK}, 'U', d.day, d.at
+      from unnest(${sql.param(days.map((one) => one.day))}::text[], ${sql.param(days.map((one) => iso(one.at)))}::timestamptz[]) as d(day, at)`);
+}
+
+/** The day is computed: exactly the marks seen before it began go, and its alarm is set anew (null — none). */
+export async function finishWbDay(db: Database, input: { marks: readonly Pick<WbDayMark, "id">[]; day: string; alarmAt: Date | null }): Promise<void> {
+  await db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    await deleteWbMarks(tx, input.marks);
+    await tx.execute(sql`delete from wb_dirty where lane = 'work' and src = ${WB_DAY_MARK} and ref = ${input.day} and ref2 = ${WB_DAY_ALARM}`);
+    if (input.alarmAt === null) return;
+    await tx.execute(sql`
+      insert into wb_dirty (lane, src, op, ref, ref2, marked_at)
+      values ('work', ${WB_DAY_MARK}, 'U', ${input.day}, ${WB_DAY_ALARM}, ${iso(input.alarmAt)}::timestamptz)`);
+  });
+}
+
 /** What a kind was last computed by, and whether all of it is. */
 export interface WbKindState {
   kind: string;
@@ -111,6 +163,14 @@ export async function readWbKinds(db: Database): Promise<Map<string, WbKindState
   return new Map(result.rows.map((row) => [row.kind, {
     kind: row.kind, lane: row.lane, schema: Number(row.schema), ruleHash: row.rule_hash, rebuilding: row.rebuilding, filledFrom: row.filled_from,
   }]));
+}
+
+/** What is computed by the lane and has no rows of its own (the days of sales): only its formula is remembered. */
+export async function rememberWbFormula(db: Database, input: Pick<WbKindState, "kind" | "lane" | "schema" | "ruleHash">): Promise<void> {
+  await db.execute(sql`
+    insert into wb_kinds (kind, lane, schema, rule_hash)
+    values (${input.kind}, ${input.lane}, ${input.schema}, ${input.ruleHash})
+    on conflict (kind) do update set lane = excluded.lane, schema = excluded.schema, rule_hash = excluded.rule_hash`);
 }
 
 /** The keys a kind has rows for: whatever of them its data no longer names has to go. */

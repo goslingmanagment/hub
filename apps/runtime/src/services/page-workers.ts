@@ -1,6 +1,6 @@
 import {
   listPersonDayLineRows,
-  listPersonLoginRows,
+  listPersonLoginLinks,
   listPersonScheduleSlotRows,
   listWorkingPagesOnDay,
   listWorkingPeopleOnDay,
@@ -73,7 +73,7 @@ export async function soloPageSuggestions(
   }
   for (const [day, entries] of days) {
     const ctx = await loadParticipantContext(db, day);
-    const logins = await listPersonLoginRows(db, ctx.people.map((p) => p.personId));
+    const logins = await listPersonLoginLinks(db, ctx.people.map((p) => p.personId));
     const byPage = new Map<number, SoloPageSuggestion | null>();
     for (const sale of entries) {
       if (!byPage.has(sale.pageId)) {
@@ -98,7 +98,7 @@ export async function soloPagesForPerson(
   const unique = [...new Set(pageIds)];
   if (unique.length === 0) return new Set();
   const ctx = await loadParticipantContext(db, day);
-  const logins = await listPersonLoginRows(db, ctx.people.map((p) => p.personId));
+  const logins = await listPersonLoginLinks(db, ctx.people.map((p) => p.personId));
   const solo = new Set<number>();
   for (const pageId of unique) {
     const suggestion = suggestSoloPagePerson({ ...ctx, logins, pageId, saleDay: day });

@@ -19,7 +19,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
   screen asks; `api/own-writes.ts` drops the memory after a write. The memory does not hear the ledger change: give its answers
   a lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
-- **Workboard's rows** (migrations 0487, 0488) are the ground of the next way to read; nothing serves them yet. A write to a
+- **Workboard's rows** (migrations 0487, 0488, 0491) are the ground of the next way to read; nothing serves them yet. A write to a
   table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
   (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
   rows of `wb_rows`, each lane under its own growing revision. What a row is made of is a kind (`kind.ts`, one file each in
@@ -27,6 +27,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `wb_projector`. A build that computes a kind otherwise (`scripts/wb-rule-hashes.mjs`) computes its rows anew by itself. What
   the browser shares with it (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written
   by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
+  - The first stage of `work` is the days of sales: `day-inputs.ts` says which days a mark of each table leads to, the lane
+    asks for them, and `day-loop.ts` computes them beside it, a day at a time, by `refreshSaleHomesForDay` into `sale_homes`.
+    In shadow: the days are still queued by hand and the worker's passes go on; `wb_audit` says `missed_mark` when they knew
+    of a day the marks did not. A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
+    fails without it) and its columns under `wb_track` (the refresh reads as `wb_projector` up to its first write).
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
@@ -34,8 +39,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     The bodies hold rates and sums: they are neither logged nor served whole. Whatever pays asks the ledger itself.
   - What the ledger reads from Hub is told to it at once (`workboard/ledger-nudge.ts`, by the marks of the tables): a table
     that begins to change a feed of the ledger's is named there.
-  - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks).
-  - By hand: `cli workboard:rebuild [kinds…]`; `cli workboard:track off` when the marks slow the writers, `on` computes all anew.
+  - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks). So does a day.
+  - By hand: `cli workboard:rebuild [kinds…]` (`day` — every day's sales); `cli workboard:track off` when the marks slow the
+    writers, `on` computes all anew.
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
     calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 
@@ -43,7 +49,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 
 | Thing | Written by | Know before you change it |
 |---|---|---|
-| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction. Where a share lands is `landShare` (`sale-rule-screens.ts`), for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
+| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
 | What a shift is | `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
