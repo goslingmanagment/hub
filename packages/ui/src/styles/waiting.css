@@ -87,6 +87,11 @@
     overflow: hidden;
   }
 
+  /* The words of a question on their way: two lines of place, so the lines below stay. */
+  .wt-line__title--pending {
+    min-height: calc(2 * var(--ui-lh-15));
+  }
+
   .wt-line__about {
     color: var(--ui-text-2);
     font-size: var(--ui-fs-13);

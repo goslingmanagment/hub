@@ -1,4 +1,3 @@
-html:has(.fp-chat) { overflow: hidden; }
 .fp-chat {
   height: min(90dvh, 960px);
   max-width: 1240px;

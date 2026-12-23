@@ -5,6 +5,7 @@ import { Button, IconButton } from "./Button.js";
 import { cx } from "./cx.js";
 import { Disclosure } from "./Disclosure.js";
 import { useFocusScope } from "./focus.js";
+import { usePageStill } from "./fullWindow.js";
 import { Leave } from "./leave.js";
 import { Notice } from "./Notice.js";
 
@@ -36,6 +37,7 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
   const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusScope(ref, true);
+  usePageStill();
   // The middle scrolls: a hairline then parts it from the buttons.
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {

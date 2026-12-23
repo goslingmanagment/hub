@@ -1,7 +1,21 @@
 import { useLayoutEffect } from "react";
 
-const ATTRIBUTE = "data-ui-full-window";
-let holders = 0;
+/** An attribute of the document that stands while anyone holds it. A mark, not `html:has(…)`: that would restyle the page at every change. */
+function documentMark(attribute: string) {
+  let holders = 0;
+  return (active: boolean) => {
+    if (!active || typeof document === "undefined") return undefined;
+    holders += 1;
+    document.documentElement.setAttribute(attribute, "");
+    return () => {
+      holders = Math.max(0, holders - 1);
+      if (holders === 0) document.documentElement.removeAttribute(attribute);
+    };
+  };
+}
+
+const fullWindow = documentMark("data-ui-full-window");
+const pageStill = documentMark("data-ui-page-still");
 
 /**
  * A working screen that fills the window (a shift's review): while it is
@@ -11,13 +25,10 @@ let holders = 0;
  * narrow windows (≤ 1100 px) scroll as usual.
  */
 export function useFullWindow(active = true) {
-  useLayoutEffect(() => {
-    if (!active || typeof document === "undefined") return;
-    holders += 1;
-    document.documentElement.setAttribute(ATTRIBUTE, "");
-    return () => {
-      holders = Math.max(0, holders - 1);
-      if (holders === 0) document.documentElement.removeAttribute(ATTRIBUTE);
-    };
-  }, [active]);
+  useLayoutEffect(() => fullWindow(active), [active]);
+}
+
+/** The page behind does not scroll while a window over it is open (components.css). */
+export function usePageStill() {
+  useLayoutEffect(() => pageStill(true), []);
 }

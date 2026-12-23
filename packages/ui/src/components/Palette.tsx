@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Search } from "lucide-react";
+import { usePageStill } from "./fullWindow.js";
 import { Kbd } from "./Kbd.js";
 import { PALETTE_SHORTCUT } from "../paletteShortcut.js";
 
@@ -29,6 +30,7 @@ export interface CommandPaletteProps<T extends PaletteEntry> {
  */
 export function CommandPalette<T extends PaletteEntry>({ groups, query, onQueryChange, onPick, onClose, placeholder, note }: CommandPaletteProps<T>) {
   const dialog = useRef<HTMLDialogElement>(null);
+  usePageStill();
   const list = useRef<HTMLUListElement>(null);
   const [active, setActive] = useState(0);
   const id = useId();

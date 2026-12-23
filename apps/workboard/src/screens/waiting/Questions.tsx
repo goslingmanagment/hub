@@ -8,9 +8,11 @@ import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
+import { Keep } from "@/shared/Keep";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { useTeamPeople } from "../team/teamPeople";
+import { QUESTIONS_KEY, teamQuestionsQuery } from "./myQuestions";
 
 /**
  * Вопросы тому, кто решает (products plan §4.6), Workboard's door: «Спросить» in «Ждут вас» asks the decider of the
@@ -20,18 +22,10 @@ import { useTeamPeople } from "../team/teamPeople";
  * the extension shows the way to the password instead.
  */
 
-const QUESTIONS_KEY = ["team-questions"] as const;
-
-/** The asker's open questions, the newest first. */
+/** The asker's open questions, the newest first; `pending` — not read yet. */
 export function useMyOpenQuestions() {
-  const read = useQuery({
-    queryKey: [...QUESTIONS_KEY, "list"],
-    queryFn: ({ signal }) => kernel.teamQuestions({ query: {} }, { signal }),
-    staleTime: 30_000,
-    refetchInterval: useLivePollInterval(60_000),
-    meta: { suppressGlobalError: true },
-  });
-  return (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open");
+  const read = useQuery({ ...teamQuestionsQuery, refetchInterval: useLivePollInterval(60_000) });
+  return { pending: read.isLoading, questions: (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open") };
 }
 
 function useRefresh() {
@@ -363,22 +357,28 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
   );
 }
 
-/** The asker's questions still waiting for an answer: above the list, so the asker sees them asked. */
-export function MyOpenQuestions({ questions, onOpen }: { questions: readonly TeamQuestion[]; onOpen: (id: number) => void }) {
-  if (questions.length === 0) return null;
+/**
+ * The asker's questions still waiting for an answer: above the list, so the asker sees them asked. Another read than the
+ * list's: until it answers, the block holds the place it took last time, and the lines below stay under the pointer.
+ */
+export function MyOpenQuestions({ asked: { pending, questions }, onOpen }: { asked: ReturnType<typeof useMyOpenQuestions>; onOpen: (id: number) => void }) {
   return (
-    <section className="wt-asked" aria-label="Вы спросили">
-      <h2 className="wt-asked__title">Вы спросили, ждёт ответа</h2>
-      <ul className="wt-asked__list">
-        {questions.map((question) => (
-          <li key={question.id}>
-            <button type="button" className="wt-asked__line" onClick={() => onOpen(question.id)}>
-              <span className="wt-asked__what">{kindWord(question.kind)}: {question.text}</span>
-              <span className="wt-asked__who">{question.pageLabel} · решает {question.decider.kind === "owner" ? "владелец" : question.decider.name} · {formatDateTime(question.askedAt)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Keep name="waiting:asked" empty={!pending && questions.length === 0}>
+      {questions.length > 0 && (
+        <section className="wt-asked" aria-label="Вы спросили">
+          <h2 className="wt-asked__title">Вы спросили, ждёт ответа</h2>
+          <ul className="wt-asked__list">
+            {questions.map((question) => (
+              <li key={question.id}>
+                <button type="button" className="wt-asked__line" onClick={() => onOpen(question.id)}>
+                  <span className="wt-asked__what">{kindWord(question.kind)}: {question.text}</span>
+                  <span className="wt-asked__who">{question.pageLabel} · решает {question.decider.kind === "owner" ? "владелец" : question.decider.name} · {formatDateTime(question.askedAt)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Keep>
   );
 }
