@@ -379,6 +379,61 @@ describe("chat-extension send attribution route", () => {
     await trap!.assertNoOutbound();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("takes how a text was written once, later, from the same person about the same fan and chat; nothing else moves", async () => {
+    const fansly = { pageLabel: "lora-fansly", source: "fansly-extension" };
+    const chat = "810272281019305984";
+    const written = (ids: readonly string[]) => query<Record<string, unknown>>(
+      `select composed_with, edited, user_id::text, fan_ref, conversation_ref, priced, with_media, observed_at, recorded_at, client_version, observation_id::text
+       from client_send_attributions where platform_message_id = any($1::text[]) order by platform_message_id`,
+      [ids],
+    );
+    const say = async (one: Fact) => ok(await report(bearer(grishaToken), [one], fansly)).results;
+
+    // The receipt's report at once, the button's a few seconds later.
+    const early = fact({ conversationRef: chat, composedWith: "unknown", priced: true, observedAt: new Date(Date.now() - 5_000).toISOString() });
+    expect(await say(early)).toEqual([{ platformMessageId: early.platformMessageId, outcome: "recorded" }]);
+    const [before] = await written([early.platformMessageId]);
+    const named: Fact = { ...early, composedWith: "reply", edited: true, priced: false, withMedia: true, observedAt: new Date().toISOString() };
+    // Another chat or another fan is not that send, whatever it says of the text.
+    expect(await say({ ...named, conversationRef: "810272281019305985" })).toEqual([{ platformMessageId: early.platformMessageId, outcome: "conflict" }]);
+    expect(await say({ ...named, fanRef: "518588960" })).toEqual([{ platformMessageId: early.platformMessageId, outcome: "conflict" }]);
+    expect(await written([early.platformMessageId])).toEqual([before]);
+    expect(await say(named)).toEqual([{ platformMessageId: early.platformMessageId, outcome: "recorded", enriched: true }]);
+    const [after] = await written([early.platformMessageId]);
+    expect(after).toEqual({ ...before, composed_with: "reply", edited: true });
+    // Once: the same word again is a repeat, another word changes nothing.
+    expect(await say(named)).toEqual([{ platformMessageId: early.platformMessageId, outcome: "duplicate" }]);
+    expect(await say({ ...named, composedWith: "hand", edited: false })).toEqual([{ platformMessageId: early.platformMessageId, outcome: "duplicate" }]);
+    expect(await written([early.platformMessageId])).toEqual([after]);
+    // Both facts are in the journal; the row names the first.
+    const journaled = await query<{ id: string; said: string }>(
+      `select id::text, payload->'fact'->>'composedWith' as said from observations
+       where kind = 'client.send_attribution.v1' and account_id = $1 and payload->'fact'->>'platformMessageId' = $2 order by id`,
+      [pageIds["lora-fansly"], early.platformMessageId],
+    );
+    expect(journaled.filter((row) => row.said === "unknown").map((row) => row.id)).toEqual([after!.observation_id]);
+    expect(journaled.map((row) => row.said)).toContain("reply");
+
+    // A row that never said it takes the word too; both facts in one report are one row.
+    const silent = fact({ conversationRef: chat });
+    expect(await say(silent)).toEqual([{ platformMessageId: silent.platformMessageId, outcome: "recorded" }]);
+    expect(await say({ ...silent, composedWith: "hand" })).toEqual([{ platformMessageId: silent.platformMessageId, outcome: "recorded", enriched: true }]);
+    const both = fact({ conversationRef: chat, composedWith: "unknown" });
+    expect(ok(await report(bearer(grishaToken), [both, { ...both, composedWith: "hi" }, both], fansly)).results).toEqual([
+      { platformMessageId: both.platformMessageId, outcome: "recorded" },
+      { platformMessageId: both.platformMessageId, outcome: "recorded", enriched: true },
+      { platformMessageId: both.platformMessageId, outcome: "duplicate" },
+    ]);
+    expect((await written([silent.platformMessageId, both.platformMessageId])).map((row) => row.composed_with)).toEqual(["hand", "hi"]);
+
+    // Another person of the page never says it for the first one.
+    const mine = fact({ composedWith: "unknown" });
+    expect(outcomes(ok(await report(bearer(grishaToken), [mine])))).toEqual(["recorded"]);
+    expect(ok(await report(bearer(nikitaToken), [{ ...mine, composedWith: "reply" }])).results).toEqual([{ platformMessageId: mine.platformMessageId, outcome: "conflict" }]);
+    expect((await written([mine.platformMessageId]))[0]).toMatchObject({ composed_with: "unknown", user_id: String(userIds.grisha) });
+    await trap!.assertNoOutbound();
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("needs no switch: a send that happened is recorded while the extension is off and the client is below the minimum", async () => {
     await patchConfig([
       { key: "chatExtensionEnabled", value: false },

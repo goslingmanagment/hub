@@ -16,7 +16,9 @@ import {
   findPageSummaryByLabel,
   insertObservation,
   listClientMessageAuthors,
+  namesHowWritten,
   recordClientSendAttributions,
+  refineFanQueueSendActs,
   type ClientSendAttributionFactInput,
   type ClientSendAttributionStoredComposedWith,
   type Database,
@@ -27,6 +29,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
 import { requireClientGrantedPage, type ClientFeatureRequest } from "./client-switches.ts";
 import { BadRequestError, ClientFeatureDisabledError } from "./errors.ts";
+import { fanQueueActOfSend } from "./fan-queue-rules.ts";
 import { countOwnSendsInFanQueues } from "./fan-queues.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import { stampOnlyParseVersion } from "./canonicalize/index.ts";
@@ -41,6 +44,13 @@ import { stampOnlyParseVersion } from "./canonicalize/index.ts";
  * extension observes that send, and once the page's own response to exactly
  * that send named the platform's message id, reports it here. The table is the
  * record (0286): one row per message of a page, first report wins.
+ *
+ * HOW IT WAS WRITTEN MAY COME LATER, ONCE. The extension reports a send the
+ * moment the page's receipt names it, as `unknown`; when the person's own
+ * action with that message is seen, the same person's second fact names the
+ * button and whether its text was edited. The row takes these two fields from
+ * it once (`recorded`, `enriched`), and never the person, the time, the price
+ * or the media. The queue the send closed then says the button too.
  *
  * WHO MAY REPORT. The route is a client's: a device token (a cookie session is
  * 403), for a page that is an active page granted to the caller (else 409
@@ -60,7 +70,9 @@ import { stampOnlyParseVersion } from "./canonicalize/index.ts";
  * JOURNAL FIRST (Chat Memory week 1). Every fact the body carries — taken or
  * out of range, first report or a conflict — is one `observations` row of kind
  * SEND_ATTRIBUTION_OBSERVATION_KIND under the reporting person, before its
- * row and in the same transaction. The row names its journal entry.
+ * row and in the same transaction. The row names its journal entry. A fact
+ * that says how the text was written has a key of its own, so it is journaled
+ * beside the `unknown` one of the same message, not taken for its repeat.
  *
  * Database only: nothing here asks a platform or queues work. No text of a
  * message is read or stored.
@@ -119,6 +131,12 @@ export function storedObservedAt(observedAt: Date, now: Date): Date {
   return new Date(Math.min(observedAt.getTime(), now.getTime()));
 }
 
+/** The journal's key of a fact: one for the send itself, one for the fact that says how its text was written. Pure. */
+export function sendAttributionJournalKey(input: { userId: number; pageId: number; fact: { platformMessageId: string; composedWith?: string | undefined } }): string {
+  const key = `${input.userId}:send_attribution:${input.pageId}:${input.fact.platformMessageId}`;
+  return namesHowWritten(storedComposedWith(input.fact.composedWith)) ? `${key}:written` : key;
+}
+
 export async function applyClientSendAttributions(
   app: AppContext,
   request: ClientFeatureRequest,
@@ -171,7 +189,7 @@ export async function applyClientSendAttributions(
         parseVersion: stampOnlyParseVersion("client_capture", SEND_ATTRIBUTION_OBSERVATION_KIND),
         payload,
         payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest(),
-        idempotencyKey: `${principal.user.id}:send_attribution:${page.id}:${fact.platformMessageId}`,
+        idempotencyKey: sendAttributionJournalKey({ userId: principal.user.id, pageId: page.id, fact }),
         observedAt,
         actorPrincipalId: principal.user.id,
       });
@@ -199,23 +217,37 @@ export async function applyClientSendAttributions(
   });
 
   let next = 0;
-  const results = input.body.facts.map((fact, index): { platformMessageId: string; outcome: ClientSendAttributionOutcome } => {
+  const results = input.body.facts.map((fact, index): { platformMessageId: string; outcome: ClientSendAttributionOutcome; enriched?: true } => {
     if (!sendAttributionObservedInRange(observed[index]!, now)) {
       return { platformMessageId: fact.platformMessageId, outcome: "out_of_range" };
     }
     const result = recorded[next];
     next += 1;
-    return { platformMessageId: fact.platformMessageId, outcome: result!.outcome };
+    return { platformMessageId: fact.platformMessageId, outcome: result!.outcome, ...(result!.enriched ? { enriched: true as const } : {}) };
   });
 
   // A fan of a queue the person works: the send is the queue's work. After the record: it never costs the record itself.
-  const firstReports = taken.filter((_, index) => recorded[index]?.outcome === "recorded");
-  await countOwnSendsInFanQueues(app.db, {
-    page: { id: page.id, platform: page.platform },
-    userId: principal.user.id,
-    now,
-    sends: firstReports.map((fact) => ({ fanRef: fact.fanRef, observedAt: fact.observedAt, composedWith: fact.composedWith, observationId: fact.observationId })),
-  }).catch((error: unknown) => {
+  // A fact that only says how an earlier send was written is no new send: it corrects what the queue's row says of it.
+  const sends = taken.flatMap((fact, index) => {
+    const result = recorded[index]!;
+    return result.outcome !== "recorded" ? [] : [{
+      enriched: result.enriched, fanRef: fact.fanRef, observedAt: fact.observedAt, composedWith: result.composedWith, observationId: result.observationId,
+    }];
+  });
+  await (async () => {
+    await countOwnSendsInFanQueues(app.db, {
+      page: { id: page.id, platform: page.platform },
+      userId: principal.user.id,
+      now,
+      sends: sends.filter((send) => !send.enriched),
+    });
+    await refineFanQueueSendActs(app.db, {
+      pageId: page.id,
+      userId: principal.user.id,
+      now,
+      acts: sends.filter((send) => send.enriched).map((send) => ({ fanRef: send.fanRef, observationId: send.observationId, act: fanQueueActOfSend(send.composedWith) })),
+    });
+  })().catch((error: unknown) => {
     app.logger?.warn({ pageId: page.id, userId: principal.user.id, error: error instanceof Error ? error.message : String(error) }, "own sends not counted in fan queues");
   });
 
