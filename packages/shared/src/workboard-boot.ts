@@ -141,7 +141,8 @@ export function workboardFrameChunks(path: string): string[] {
   switch (path) {
     case "/workboard/frame/report": return [screen("report/index")];
     case "/workboard/frame/ask": return [screen("waiting/frame")];
-    case "/workboard/frame/custom":
+    // Its form is a part of the board's code, behind the frame's own file.
+    case "/workboard/frame/custom": return [screen("customs/frame"), screen("customs/index")];
     case "/workboard/frame/customs": return [screen("customs/frame")];
     default: return [];
   }
