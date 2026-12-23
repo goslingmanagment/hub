@@ -15,7 +15,7 @@ import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
 import { arbiterUntilFor, moscowClock } from "../apps/runtime/src/services/sale-arbiter.ts";
-import { answerSaleClaim, applySaleDecision, runSaleClaims, settleTakeWithin } from "../apps/runtime/src/services/sale-claims.ts";
+import { answerSaleClaim, applySaleDecision, runSaleClaims, settleTakeWithin, surfaceDueSaleDisputes } from "../apps/runtime/src/services/sale-claims.ts";
 import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.ts";
 import { SALE_RULE } from "../apps/runtime/src/services/sale-rule.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -247,23 +247,23 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(dispute.arbiterMinutes).toBe(60);
     expect(dispute.disputes.find((one) => one.transactionId === sale)).toMatchObject({ due: true, claimant: { personCode: "bella" } });
 
-    // His time runs out: «Ждут вас» shows it to the decider at once, and a decision of Gengar's is 409 arbiter_expired.
+    // His time runs out: the worker's minutely pass gives it to the decider («Ждут вас» itself writes nothing), and a
+    // decision of Gengar's is 409 arbiter_expired.
     await q("update sale_claims set arbiter_until = now() - interval '1 minute' where id = $1", [claim.id]);
     const waiting = await call("boss", "GET", "/api/v1/matters/waiting");
     expect(waiting.statusCode, waiting.body).toBe(200);
+    expect((await call("boss", "GET", "/api/v1/matters")).statusCode).toBe(200);
+    expect(await disputeMatterOpen(sale)).toBe(false);
+    expect((await openClaimOf(sale))!.arbiter_until).not.toBeNull();
+    await surfaceDueSaleDisputes(app);
     expect(await disputeMatterOpen(sale)).toBe(true);
     expect((await rowOf("anna", annaShift, sale))?.reasonWords).toBe("спор у владельца");
     const late = await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, { shares: [{ person: "anna", percent: 50 }, { person: "bella", percent: 50 }], why: "Оба вели фана" });
     expect(late.statusCode, late.body).toBe(409);
     expect(late.json()).toMatchObject({ reason: "arbiter_expired" });
     expect((await gengar("GET", "/api/v1/agent/sale-disputes")).json().disputes.some((one: { transactionId: number }) => one.transactionId === sale)).toBe(false);
-    // Surfaced is the decider's for good (no deadline kept); the list of matters surfaces one too.
+    // Surfaced is the decider's for good: no deadline kept.
     expect((await openClaimOf(sale))!.arbiter_until).toBeNull();
-    const listed2 = await disputedMove(8_500, 31);
-    await q("update sale_claims set arbiter_until = now() - interval '1 minute' where transaction_id = $1 and state = 'owner'", [listed2.sale]);
-    expect((await call("boss", "GET", "/api/v1/matters")).statusCode).toBe(200);
-    expect(await disputeMatterOpen(listed2.sale)).toBe(true);
-    expect((await openClaimOf(listed2.sale))!.arbiter_until).toBeNull();
   });
 
   it("the setting at 0 shows the decider every dispute at once, the ones already waiting for Gengar too", async (context) => {

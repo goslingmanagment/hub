@@ -96,16 +96,19 @@ export async function listEmptyHours(
     ),
     ${outgoingCtes({ from, to, burstMinFans: input.burstMinFans })},
     since as (
-      select c.page_id, min(c.minute) as since
-      from chatter_activity_minutes c
-      where c.page_id in (select id from scope)
-      group by 1
+      select s.id as page_id, f.minute as since
+      from scope s
+      cross join lateral (
+        select c.minute from chatter_activity_minutes c where c.page_id = s.id order by c.minute limit 1
+      ) f
     ),
     fan_msgs as (
       select m.account_id as page_id, m.conversation_ref as conv, m.occurred_at as at, date_trunc('hour', m.occurred_at) as hour
       from message_archive m
       join since x on x.page_id = m.account_id
       where not m.is_sent_by_me and m.conversation_ref is not null
+        -- The window's start said by itself: the planner reads no bound out of the greatest() below.
+        and m.occurred_at >= ${from}
         and m.occurred_at >= greatest(${from}, date_trunc('hour', x.since)) and m.occurred_at < ${to}
     ),
     hours as (
@@ -127,14 +130,25 @@ export async function listEmptyHours(
       where h.empty
       order by f.page_id, f.conv, f.hour, f.at
     ),
+    -- Each wait's answer is the chat's next personal message strictly after it: read from the chat's end, the earliest
+    -- personal message so far. At one moment the wait goes first (wait desc), so a message of that moment answers nothing.
+    marks as (
+      select page_id, conv, at, true as wait from waits
+      union all
+      select o.page_id, o.conv, o.at, false from outgoing o
+      where coalesce(o.message_type, 1) <> 2 and o.id not in (select id from burst_rows)
+        and (o.page_id, o.conv) in (select page_id, conv from waits)
+    ),
+    answered as (
+      select page_id, conv, at, wait,
+        min(at) filter (where not wait) over (partition by page_id, conv order by at desc, wait desc
+          rows between unbounded preceding and current row) as answered_at
+      from marks
+    ),
     fans as (
-      select w.page_id, w.conv,
-        bool_or(coalesce((
-          select min(o.at) from outgoing o
-          where o.page_id = w.page_id and o.conv = w.conv and o.at > w.at
-            and coalesce(o.message_type, 1) <> 2 and o.id not in (select id from burst_rows)
-        ), ${to}) - w.at > interval '1 hour') as waited
-      from waits w
+      select page_id, conv, bool_or(coalesce(answered_at, ${to}) - at > interval '1 hour') as waited
+      from answered
+      where wait
       group by 1, 2
     ),
     spent as (

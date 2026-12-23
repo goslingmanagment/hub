@@ -52,7 +52,7 @@ import {
   runSaleHomesTick,
 } from "./services/sale-homes.ts";
 import { runShiftReportMatters } from "./services/shift-handin-matters.ts";
-import { runSaleClaims } from "./services/sale-claims.ts";
+import { runSaleClaims, surfaceDueSaleDisputes } from "./services/sale-claims.ts";
 import { runShiftReportBoardPass } from "./services/shift-report-board.ts";
 import { SHIFT_BOOK_CHECK_QUEUE, runShiftBookCheck } from "./services/shift-book-check.ts";
 import { SHIFT_ROWS_QUEUE, runShiftRowsTick } from "./services/shift-rows.ts";
@@ -467,6 +467,11 @@ export async function startWorkerServices(
 
   // Дела, the shadow week: «Ждут вас» and «Решения»'s sources mirrored into matters, the two counts compared.
   await boss.work(MATTERS_MIRROR_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
+    // A dispute whose time on Gengar's line is over reaches its decider within the minute, not at the next claims' pass
+    // (the ten-minute shift rows below).
+    await surfaceDueSaleDisputes(app).catch((error: unknown) => {
+      app.logger.warn({ err: error }, "sale disputes: surfacing the due ones failed");
+    });
     const tally = await runMattersMirror(app);
     if (tally.opened + tally.closed + tally.failed.length + tally.mismatched.length > 0) {
       app.logger.info(tally, "Matters mirror pass complete");

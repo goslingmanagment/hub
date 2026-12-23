@@ -72,12 +72,40 @@ export type PulseAccount = FanAccountStateFacts & {
   subscribed: boolean; seen: Date | null; conversation: string | null; visible: boolean | null;
   history: string | null; head: Date | null; unavailable: boolean; incomplete: boolean;
   queue: { name: string; by: string | null; leased: boolean; mine: boolean } | null;
-  missingTimes?: (number | null)[]; peerTimes?: number[]; olderIn?: Date | null; lastTask: Date | null; held: boolean; dispatched: boolean; reversal: boolean; custom: boolean;
+  missingTimes?: (number | null)[]; peerMask?: number; olderIn?: Date | null; lastTask: Date | null; held: boolean; dispatched: boolean; reversal: boolean; custom: boolean;
   assessment?: unknown; payments?: PulsePayment[]; priorGross?: string;
   confirmation?: { at: number; by: string | null; post: boolean } | null;
   similarPostAt?: Date | null;
   elsewhere: boolean; lastPaid: Date | null; paidDays?: number[]; lastTip: Date | null;
 };
+
+/** The bounds of the calibration's five closed weeks, unix ms, ascending: week i (5 the oldest, 1 the latest) is
+ *  [bounds[5 - i], bounds[6 - i]). */
+export type PeerWeekBounds = readonly [number, number, number, number, number, number];
+
+/** The other pages of the same model and platform a fan's activity may be looked up on: `other_pages`. */
+export function pulseOtherPagesSql(page: number, others: readonly number[]): SQL {
+  return sql`other_pages as materialized (
+      select p.id from pages p join pages here on here.id=${page} and here.model_id=p.model_id and here.platform=p.platform
+      where p.id=any(${sql.param([...others])}::bigint[]) and ${active}
+    )`;
+}
+
+/** In which of the five weeks the fan was active on `other_pages` (a purchase, a message either way): bit i - 1 is week i. */
+export function pulsePeerMaskSql(fan: SQL, weeks: PeerWeekBounds): SQL {
+  const bounds = sql`${sql.param(weeks.map((at) => new Date(at).toISOString()))}::timestamptz[]`;
+  const within = (at: SQL) => sql`${at}>=${new Date(weeks[0]).toISOString()}::timestamptz and ${at}<${new Date(weeks[5]).toISOString()}::timestamptz`;
+  return sql`(select coalesce(bit_or(1 << (5-width_bucket(activity.at,${bounds}))),0) from (
+        select x.occurred_at as at from other_pages p join transactions x on x.platform_account_id=p.id
+        where x.fan_id=${fan} and x.is_active and x.gross_amount_mills>0 and x.canonical_type<>'other'
+          and ${within(sql`x.occurred_at`)}
+        union all
+        select m.occurred_at from other_pages p join page_dm_threads d on d.platform_account_id=p.id and d.fan_id=${fan}
+          join message_archive m on m.account_id=p.id and m.conversation_ref=d.platform_conversation_id
+        where m.deleted_at is null and ${within(sql`m.occurred_at`)}
+          and (m.sender_role='fan' or (m.is_sent_by_me and coalesce(m.message_type,1)<>2))
+      ) activity)`;
+}
 
 // Match the single-page lifetime ordering before applying visibility filters. Legacy rows have their own
 // bound, never displace an active rank, and are not part of the current standings.
@@ -160,13 +188,12 @@ function roster(page: number) {
 
 /** One bounded page. The only other-page signal is a reason to pause on another directly authorized page of
  * the same model. No other page's identity, amounts, tasks or conversation leave the query. */
-export async function pulseAccounts(db: Pick<Database, "execute">, page: number, user: number, related: readonly number[]) {
+export async function pulseAccounts(
+  db: Pick<Database, "execute">, page: number, user: number, related: readonly number[], peerWeeks: PeerWeekBounds,
+) {
   const others = related.filter((id) => id !== page);
   const result = await db.execute<PulseAccount & Record<string, unknown>>(sql`
-    with ${roster(page)}, other_pages as materialized (
-      select p.id from pages p join pages here on here.id=${page} and here.model_id=p.model_id and here.platform=p.platform
-      where p.id=any(${sql.param(others)}::bigint[]) and ${active}
-    )
+    with ${roster(page)}, ${pulseOtherPagesSql(page, others)}
     select c.fan_id::int as member,c.ref,coalesce(nullif(c.display_name,''),c.handle,c.ref) as name,c.handle,
       c.legacy,c.rank,c.total,c.gross::text,c.service,c.award,c.platform,
       pf.account_probe_at as "accountProbeAt",pf.account_miss_since as "accountMissSince",
@@ -213,16 +240,7 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
         left join people staff on staff.id=assignee.person_id and not staff.is_test
         where i.page_id=${page} and i.fan_id=c.fan_id and i.state in ('pending','leased') and q.status not in ('done','cancelled')
         order by i.id desc limit 1) as queue,
-      (select coalesce(json_agg(floor(extract(epoch from activity.at)*1000)::bigint),'[]') from (
-        select x.occurred_at as at from other_pages p join transactions x on x.platform_account_id=p.id
-        where x.fan_id=c.fan_id and x.is_active and x.gross_amount_mills>0 and x.canonical_type<>'other'
-          and x.occurred_at>now()-interval '50 days'
-        union all
-        select m.occurred_at from other_pages p join page_dm_threads d on d.platform_account_id=p.id and d.fan_id=c.fan_id
-          join message_archive m on m.account_id=p.id and m.conversation_ref=d.platform_conversation_id
-        where m.deleted_at is null and m.occurred_at>now()-interval '50 days'
-          and (m.sender_role='fan' or (m.is_sent_by_me and coalesce(m.message_type,1)<>2))
-      ) activity) as "peerTimes",
+      ${pulsePeerMaskSql(sql`c.fan_id`, peerWeeks)} as "peerMask",
       exists(select 1 from other_pages p where
         exists(select 1 from page_dm_threads d where d.platform_account_id=p.id and d.fan_id=c.fan_id
           and d.last_fan_message_at>now()-interval '7 days')

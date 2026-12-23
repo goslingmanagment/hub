@@ -7,7 +7,7 @@ import {
   type TeamLedgerPayoutsResponse,
 } from "@agency_hub_core/contracts";
 import { listUsers, readLiveReversalDeductionsRev } from "@agency_hub_core/db";
-import { microUsdFromDbInt, microUsdToMills, millsToNumber } from "@agency_hub_core/shared";
+import { createKeepAliveFetch, microUsdFromDbInt, microUsdToMills, millsToNumber } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
@@ -28,6 +28,9 @@ import {
  */
 
 const LEDGER_TIMEOUT_MS = 20_000;
+/** Below the 75 s after which nginx before the ledger closes an idle connection: Hub closes first. */
+const LEDGER_KEEP_ALIVE_MS = 55_000;
+const LEDGER_CONNECTIONS = 8;
 const DAY_MS = 86_400_000;
 /** The ledger's own limits (payroll/payouts.go): the debts are rebuilt every hour, the sheets collected every hour. */
 const DEBTS_STALE_MS = 2 * 60 * 60_000;
@@ -193,6 +196,10 @@ export type LedgerReadApp = Pick<AppContext, "config" | "logger">;
 /** The payout routes' 404: the ledger knows no payout tab of the person. */
 const NO_PAYOUT_TAB = "The ledger has no payout tab of this person";
 
+let ledgerFetchShared: typeof fetch | undefined;
+/** The reads' one fetch, built at the first: a screen's several reads and the next screen's share its connections. */
+const ledgerFetch = () => ledgerFetchShared ??= createKeepAliveFetch({ connections: LEDGER_CONNECTIONS, keepAliveTimeoutMs: LEDGER_KEEP_ALIVE_MS });
+
 /**
  * One GET of the ledger with Hub's payouts key: the answer's JSON, or a 503 when the ledger is not connected, does
  * not answer or refuses. Its 404 is a 404 here only for a caller that names what was not found (`notFound`: an
@@ -208,7 +215,7 @@ export async function ledgerGet(
 ): Promise<unknown> {
   const key = app.config.ledgerPayoutsKey ?? null;
   if (key === null) throw new ServiceUnavailableError("The ledger is not connected: LEDGER_PAYOUTS_KEY is not set");
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const fetchImpl = options.fetchImpl ?? ledgerFetch();
   const url = new URL(path, app.config.ledgerUrl ?? "https://ledger.gosling-agency.ru");
   // A list is the parameter repeated (`name=a&name=b`).
   for (const [name, value] of Object.entries(params)) {

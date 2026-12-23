@@ -4,7 +4,7 @@ import { millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/sh
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { NotFoundError } from "./errors.ts";
-import { calibratePulse } from "./fan-pulse-calibration.ts";
+import { calibratePulse, peerWeekBounds } from "./fan-pulse-calibration.ts";
 import { pulseRow } from "./fan-pulse-rules.ts";
 import { reactivationAccess } from "./fan-sources.ts";
 
@@ -30,7 +30,7 @@ export async function pulseList(app: AppContext, page: PulsePage, user: number, 
   // A reply, payment or task completion arriving mid-read must not appear on just one side of the decision.
   const { now, accounts, eligible, talks } = await app.db.transaction(async (tx) => {
     const now = Date.now();
-    const accounts = await pulseAccounts(tx, page.id, user, related);
+    const accounts = await pulseAccounts(tx, page.id, user, related, peerWeekBounds(now));
     const eligible = accounts.filter((a) => !a.service && !a.award && millsToNumber(a.gross) > 0);
     const conversations = eligible.flatMap((a) => a.conversation && !a.legacy ? [a.conversation] : []);
     const talks = new Map((await pulseTalks(tx, page.id, conversations, user)).map((row) => [row.conversation, row]));

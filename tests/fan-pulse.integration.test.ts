@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fanPulseListSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, pulseAccounts } from "@agency_hub_core/db";
 import { millsFromDollars } from "@agency_hub_core/shared";
+import { peerWeekBounds } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { importPulseReviews } from "../apps/runtime/src/services/fan-pulse-review.ts";
 import { pulseHistory, pulseList } from "../apps/runtime/src/services/fan-pulse.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -90,4 +91,33 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   await caption("hey Alex, ");
   await attribute("47003");
   expect((await list()).rows[0]).toMatchObject({ dispatch: "record", dispatchedAt: null, lane: "check" });
+}, INTEGRATION_TEST_TIMEOUT_MS);
+
+it("marks the weeks a fan was active on the model's other page, each from its Sunday to the next one", async (ctx) => {
+  if (!fixture) return ctx.skip();
+  const { db, pool } = fixture;
+  const model = await createModel(db, { slug: "weeks", name: "Weeks" });
+  const here = (await createFanslyPage(db, { modelId: model!.id, label: "weeks-1" }))!.id;
+  const other = (await createFanslyPage(db, { modelId: model!.id, label: "weeks-2" }))!.id;
+  const bounds = peerWeekBounds(Date.now());
+  // Each bound a millisecond before, at it: the week it closes, the week it opens (outside the five: none).
+  const moments = bounds.flatMap((bound, i) => [
+    { at: bound - 1, mask: i === 0 ? 0 : 1 << (5 - i) },
+    { at: bound, mask: i === 5 ? 0 : 1 << (4 - i) },
+  ]);
+  const expected = new Map<number, number>();
+  for (const [i, { at, mask }] of moments.entries()) {
+    const ref = `2720${String(i).padStart(2, "0")}`;
+    const fan = Number((await pool.query("insert into fans (platform,platform_user_id,username) values ('fansly',$1,$1) returning id", [ref])).rows[0].id);
+    await pool.query(`insert into fan_spend_lifetime (platform_account_id,fan_id,gross_amount_mills,creator_net_amount_mills,last_transaction_at)
+      values ($1,$2,1000,1000,now())`, [here, fan]);
+    await pool.query("insert into page_dm_threads (platform_account_id,fan_id,platform_conversation_id) values ($1,$2,$3)", [other, fan, ref]);
+    await pool.query(`insert into message_archive (account_id,platform,conversation_ref,message_ref,sender_role,is_sent_by_me,occurred_at,text_plain)
+      values ($1,'fansly',$2,$3,'fan',false,$4,'hey')`, [other, ref, `48${ref}`, new Date(at)]);
+    expected.set(fan, mask);
+  }
+  const masks = async (related: number[]) => new Map((await pulseAccounts(db, here, 1, related, bounds)).map((row) => [row.member, row.peerMask]));
+  expect(await masks([here, other])).toEqual(expected);
+  // A page the viewer may not see says nothing.
+  expect([...(await masks([here])).values()]).toEqual(moments.map(() => 0));
 }, INTEGRATION_TEST_TIMEOUT_MS);

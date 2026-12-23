@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import type { UserRole } from "@agency_hub_core/shared";
 
@@ -162,12 +162,14 @@ export async function findAuthSessionByDigest(db: Database, tokenDigest: string)
   });
 }
 
-export async function touchAuthSession(db: Database, sessionId: number) {
-  const [updated] = await db.update(authSessions).set({
-    lastSeenAt: new Date(),
-  }).where(eq(authSessions.id, sessionId)).returning();
-
-  return updated;
+/** Marks the session seen at `now` unless it was already seen after `notSince`: of several requests at once one writes. */
+export async function touchAuthSession(db: Database, sessionId: number, input: { now: Date; notSince: Date }) {
+  await db.update(authSessions).set({
+    lastSeenAt: input.now,
+  }).where(and(
+    eq(authSessions.id, sessionId),
+    or(isNull(authSessions.lastSeenAt), lte(authSessions.lastSeenAt, input.notSince)),
+  ));
 }
 
 export async function revokeAuthSession(
