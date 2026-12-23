@@ -1,68 +1,23 @@
+import { CHATTER_NUMBERS_MAX_DAYS, type TeamChatterNumbersResponse } from "@agency_hub_core/contracts";
+import type { Database } from "@agency_hub_core/db";
 import {
-  CHATTER_NUMBERS_MAX_DAYS,
-  MASS_SEND_MIN_CHATS,
-  SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
-  SHIFT_REVIEW_AI_LOOKBACK_MINUTES,
-  SHIFT_REVIEW_BROADCAST_OWN_WORDS,
-  SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
-  SHIFT_REVIEW_WAIT_HORIZON_HOURS,
-  averagePriceMills,
-  shiftReviewAiCounts,
-  shiftReviewCounts,
-  shiftReviewMedian,
-  shiftQualityOf,
-  shiftPpvWithoutFollowUp,
-  shiftReviewMine,
-  shiftReviewHi,
-  shiftPulseMinutes,
-  shiftPaceBuckets,
-  shiftReviewWaits,
-  type ChatterNumbers,
-  type TeamChatterNumbersResponse,
-} from "@agency_hub_core/contracts";
-import {
-  listAllAutomatedTexts,
-  listPagesByLabels,
-  listSentGenerationLinks,
-  listShiftReviewGenerations,
-  listShiftReviewMessages,
-  readShiftSendsAndFans,
-  type Database,
-  type ShiftFansRow,
-  type ShiftReviewGenerationRow,
-  type ShiftReviewMessageRow,
-  type ShiftReviewSendRow,
-} from "@agency_hub_core/db";
+  chattersOfShifts, lastDaysOf, mergeShiftNumbersParts, numbersOf, qualityOfRow, type ComputedWork, type ShiftNumbersRow,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
-import {
-  cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readWholeWork, type ComputedWork, type PersonWork, type WholeWork,
-} from "./chatter-shifts.ts";
+import { cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readWholeWork, type PersonWork, type WholeWork } from "./chatter-shifts.ts";
 import { openingsHashOf } from "./automated-texts.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
 import { remembered, type MemoApp, type MemoKeep } from "./read-memo.ts";
-import { registrySlotOccurrences } from "./schedule-slots.ts";
 import { readPeopleWorkBookOfLogins, readPeopleWorkBookViews, readWholeWorkBook } from "./shift-book.ts";
+import { readJobNumbers, shiftJobsOf, type ShiftJob, type ShiftNumbersCounted, type TeamShiftJobs } from "./shift-count.ts";
 import { storedRowsFor, type ShiftNumbersStore } from "./shift-numbers.ts";
 import { BadRequestError } from "./errors.ts";
-import {
-  SENDABLE_FEATURES,
-  autoOpenings,
-  chatGenerationsOf,
-  chatOriginsOf,
-  colleagueSpansOf,
-  pageWatchesOf,
-  pagesWithAllFans,
-  piecesOf,
-  shiftChatsOf,
-  shiftPageLabels,
-  shiftRuleDataOf,
-  workedWindowsOf,
-  type ClampedColleagueSpan,
-  type PageWatch,
-} from "./shift-review.ts";
+
+export * from "./shift-count.ts";
+export { mergeShiftNumbersParts, numbersOf, qualityOfRow, type ShiftNumbersRow };
 
 /**
  * Chat Memory week 5 (docs/plans/2026-10-24-chat-memory/week-5.md §1): the
@@ -86,272 +41,8 @@ import {
  */
 
 const DAY_MS = 86_400_000;
-const HOUR_SECONDS = 3600;
 /** Shifts read at once, one query at a time each: the API's pool holds ten connections for every request. */
 const SHIFT_READS_AT_ONCE = 6;
-
-export interface ShiftNumbersRow {
-  /** Personal sends except Hi, over elapsed timeline buckets including breaks. Older stored rows have neither. */
-  paceMessages?: number;
-  paceMinutes?: number;
-  paceSeries?: number[];
-  /** The chatter's personal messages of the shift the fans could see. */
-  messages: number;
-  /** The chatter's mass messages of the shift: in the share of how the messages were written, not in `messages` or the PPVs. */
-  massMessages: number;
-  /** The chatter's personal PPVs (`shiftReviewPpv`), and of them the bought ones. */
-  ppvSent: number;
-  ppvBought: number;
-  /** The archive's price of each personal PPV sent whose price it knows, and of each bought one, mills. */
-  sentPrices: number[];
-  boughtPrices: number[];
-  /** «Брошенные PPV»: `shiftPpvWithoutFollowUp` SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS before the shift's end. */
-  abandonedPpv: number;
-  writtenFans: string[];
-  paidFans: string[];
-  /** How long the fan had waited for each of the chatter's replies (from the shift's start at most), seconds. */
-  replyDelays: number[];
-  /** How the chatter's messages of the shift, mass ones too, were written: the extension's word on each. */
-  composed: { hand: number; reply: number; fix: number; other: number };
-  /** The chatter's fans who wrote in the shift (or began waiting in it) and got no answer before its end. */
-  waitingAtEnd: number;
-  /** Of the personal messages, the texts with words (Hi aside) and of them the AI's sent as they were: «ИИ без правки». */
-  textMessages: number;
-  aiUnedited: number;
-}
-
-/**
- * A shift's numbers counted live: the whole shift's, and each of its pages' alone (`byPage`, by the page's id as a
- * string: JSON's keys). A page's part is the same shift read on that page only; the whole is their merge
- * (`mergeShiftNumbersParts`). The stored row keeps both (shift-numbers.ts), so a read cut to some of the pages (one
- * model's team) takes its pages' parts.
- */
-export interface ShiftNumbersCounted extends ShiftNumbersRow {
-  byPage: Record<string, ShiftNumbersRow>;
-}
-
-function hasPace(row: ShiftNumbersRow): boolean {
-  return row.paceMessages !== undefined && row.paceMinutes !== undefined;
-}
-
-interface ShiftInput {
-  workedMinutes: number;
-  row: ShiftNumbersRow;
-}
-
-/**
- * The numbers of several pages' parts of one shift together: sums, every price and reply, each fan once. A shift's
- * worked minutes are not a part's: the reader takes them from the shift. Pure.
- */
-export function mergeShiftNumbersParts(parts: readonly ShiftNumbersRow[]): ShiftNumbersRow {
-  const sum = (pick: (part: ShiftNumbersRow) => number) => parts.reduce((total, part) => total + pick(part), 0);
-  return {
-    messages: sum((part) => part.messages),
-    // Pages of one shift share the same timeline; count those minutes just once.
-    ...(parts.every(hasPace) ? { paceMessages: sum((part) => part.paceMessages!), paceMinutes: parts[0]?.paceMinutes ?? 0 } : {}),
-    ...(parts[0]?.paceSeries && parts.every((part) => part.paceSeries?.length === parts[0]!.paceSeries!.length)
-      ? { paceSeries: parts[0].paceSeries.map((_, index) => sum((part) => part.paceSeries![index]!)) } : {}),
-    massMessages: sum((part) => part.massMessages),
-    ppvSent: sum((part) => part.ppvSent),
-    ppvBought: sum((part) => part.ppvBought),
-    sentPrices: parts.flatMap((part) => part.sentPrices),
-    boughtPrices: parts.flatMap((part) => part.boughtPrices),
-    abandonedPpv: sum((part) => part.abandonedPpv),
-    writtenFans: [...new Set(parts.flatMap((part) => part.writtenFans))],
-    paidFans: [...new Set(parts.flatMap((part) => part.paidFans))],
-    replyDelays: parts.flatMap((part) => part.replyDelays),
-    composed: {
-      hand: sum((part) => part.composed.hand),
-      reply: sum((part) => part.composed.reply),
-      fix: sum((part) => part.composed.fix),
-      other: sum((part) => part.composed.other),
-    },
-    waitingAtEnd: sum((part) => part.waitingAtEnd),
-    textMessages: sum((part) => part.textMessages),
-    aiUnedited: sum((part) => part.aiUnedited),
-  };
-}
-
-/**
- * The numbers of a shift from the review's reads of it, by the review's rules: the same chats, waits and counts as
- * «Разбор смены» shows, and how each of the chatter's messages was written. `end` — the shift's end, now for one going
- * on. Each of its pages (`labelOf`) apart, in the one pass, and the whole as their merge. Pure.
- */
-export function shiftNumbersOf(input: {
-  rows: readonly ShiftReviewMessageRow[];
-  sends: readonly ShiftReviewSendRow[];
-  fans: ShiftFansRow;
-  userId: number;
-  username: string;
-  labelOf: ReadonlyMap<number, string>;
-  openings: readonly string[];
-  start: number;
-  end: number;
-  pageWatches?: readonly PageWatch[];
-  colleagueSpans?: readonly ClampedColleagueSpan[];
-  /** The shift's AI texts and the extension's links of sent messages to them, as the review reads them. */
-  generations?: readonly ShiftReviewGenerationRow[];
-  links?: ReadonlyMap<string, string>;
-}): ShiftNumbersCounted {
-  const { start, end } = input;
-  const chats = shiftChatsOf({ rows: input.rows, sends: input.sends, userId: input.userId, username: input.username, openings: input.openings, start, end });
-  const data = shiftRuleDataOf(chats, input.labelOf, start, end, {
-    ...(input.pageWatches === undefined ? {} : { pageWatches: input.pageWatches }),
-    ...(input.colleagueSpans === undefined ? {} : { colleagueSpans: input.colleagueSpans }),
-  });
-  // A wait is of one chat, a chat of one page: the shift's waits, then each page's share of them.
-  const waits = shiftReviewWaits(data);
-  const generations = input.generations ?? [];
-  const links = input.links ?? new Map<string, string>();
-  const sendByRef = new Map(input.sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
-  const pageIds = [...new Set([...input.labelOf.keys(), ...chats.map((chat) => chat.pageId)])].sort((a, b) => a - b);
-  const byPage: Record<string, ShiftNumbersRow> = {};
-  for (const pageId of pageIds) {
-    const own = chats.flatMap((chat, index) => (chat.pageId === pageId ? [{ chat, facts: data.chats[index]! }] : []));
-    // The shift's page watches with the page's chats: a page handed over is weighed by its handover (`shiftPpvWithoutFollowUp`).
-    const pageData = { shift: data.shift, chats: own.map((one) => one.facts) };
-    const keys = new Set(pageData.chats.map((chat) => chat.key));
-    const counts = shiftReviewCounts(pageData, waits.filter((wait) => keys.has(wait.chat)));
-    const composed = { hand: 0, reply: 0, fix: 0, other: 0 };
-    const paced: number[] = [];
-    const personal: Array<NonNullable<ReturnType<typeof chatOriginsOf>[number]>> = [];
-    for (const { chat, facts } of own) {
-      const messages = facts.messages;
-      // The review's fan of the chat as its messages name them, for the AI texts made for the fan (`chatGenerationsOf`).
-      const fanRef = chat.messages.find((message) => !message.sent && message.fanNativeId !== null)?.fanNativeId ?? null;
-      const origins = chatOriginsOf({
-        chat, mine: (at) => messages[at]!.mine !== null, sendByRef, generations, chatGenerations: chatGenerationsOf(generations, chat, fanRef), links,
-      });
-      messages.forEach((message, at) => {
-        if (!shiftReviewMine(message)) return;
-        const shown = chat.shown[at]!;
-        const how = sendByRef.get(`${shown.pageId}:${shown.ref}`)?.composedWith;
-        if (how === "hand" || how === "reply" || how === "fix") composed[how] += 1;
-        else composed.other += 1;
-        const origin = origins[at];
-        if (!message.mass && origin) personal.push(origin);
-        if (!message.mass && !(origin && shiftReviewHi(origin))) paced.push(shown.at.getTime());
-      });
-    }
-    const ai = shiftReviewAiCounts(personal);
-    const ofPage = (fan: string) => fan.startsWith(`${pageId}:`);
-    byPage[String(pageId)] = {
-      messages: counts.messages,
-      paceMessages: paced.length,
-      paceSeries: shiftPaceBuckets(start, end, paced),
-      paceMinutes: shiftPulseMinutes(start, end),
-      massMessages: counts.massMessages,
-      ppvSent: counts.ppvSent,
-      ppvBought: counts.ppvBought,
-      sentPrices: counts.sentPrices,
-      boughtPrices: counts.boughtPrices,
-      abandonedPpv: shiftPpvWithoutFollowUp(pageData, { from: start, until: end, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS }).length,
-      writtenFans: input.fans.writtenFans.filter(ofPage),
-      paidFans: input.fans.paidFans.filter(ofPage),
-      replyDelays: counts.replyDelays,
-      composed,
-      waitingAtEnd: counts.unanswered,
-      textMessages: ai.textMessages,
-      aiUnedited: ai.aiUnedited,
-    };
-  }
-  return { ...mergeShiftNumbersParts(pageIds.map((pageId) => byPage[String(pageId)]!)), byPage };
-}
-
-/**
- * The numbers of one shift, read as «Разбор смены» reads it: the chats of its pages it wrote in, and every fan's of
- * `allFansPageIds` (`pagesWithAllFans`), from the wait horizon before `start` to `end`.
- */
-export async function readShiftNumbers(
-  app: Pick<AppContext, "db">,
-  input: {
-    userId: number; username: string; pages: ReadonlyArray<{ id: number; label: string }>; allFansPageIds: readonly number[];
-    pageWatches?: readonly PageWatch[]; colleagueSpans?: readonly ClampedColleagueSpan[];
-    start: number; end: number; openings: readonly string[];
-  },
-): Promise<ShiftNumbersCounted> {
-  const { userId, start, end } = input;
-  const pageIds = input.pages.map((page) => page.id);
-  const from = new Date(start);
-  const to = new Date(end + 1);
-  const workedWindows = input.pageWatches === undefined ? undefined : workedWindowsOf(input.pageWatches, input.allFansPageIds, end);
-  // One query after another: the shifts are read side by side instead.
-  const rows = await listShiftReviewMessages(app.db, {
-    userId, pageIds, workedPageIds: input.allFansPageIds, ...(workedWindows === undefined ? {} : { workedWindows }), from, to,
-    horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
-    deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS, texts: "mine",
-  });
-  const { sends, fans } = await readShiftSendsAndFans(app.db, { userId, pageIds, from, to, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS });
-  // The AI texts and links the review weighs each message against: «ИИ без правки» is the review's.
-  const generations = await listShiftReviewGenerations(app.db, {
-    userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * 60_000), to, features: SENDABLE_FEATURES,
-  });
-  const links = await listSentGenerationLinks(app.db, {
-    refs: sends.map((send) => send.ref), from: new Date(start - 5 * 60_000), to: new Date(end + 60 * 60_000),
-  });
-  const labelOf = new Map(input.pages.map((page) => [page.id, page.label]));
-  return shiftNumbersOf({
-    rows, sends, fans, userId, username: input.username, labelOf, openings: input.openings, start, end,
-    ...(input.pageWatches === undefined ? {} : { pageWatches: input.pageWatches }),
-    ...(input.colleagueSpans === undefined ? {} : { colleagueSpans: input.colleagueSpans }),
-    generations, links,
-  });
-}
-
-function replyMedianSeconds(delays: readonly number[]) {
-  const middle = shiftReviewMedian(delays);
-  return middle === null ? null : Math.round(middle);
-}
-
-/** The three marks alone. A team's average needs no fan sets, prices or pace totals for each colleague. */
-export function qualityOfRow(row: ShiftNumbersRow) {
-  const { replyDelays, waitingAtEnd, textMessages, aiUnedited } = row;
-  return shiftQualityOf({
-    replies: replyDelays.length, replyMedianSeconds: replyMedianSeconds(replyDelays), waitingAtEnd, textMessages, aiUnedited,
-  });
-}
-
-/**
- * The numbers of one or more shifts together: a fan written to in several counts once; `waitingAtEnd` of several is
- * their average; the median reply is the review's, to the second. Pure.
- */
-export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
-  const rows = shifts.map((shift) => shift.row);
-  const sum = (pick: (row: ShiftNumbersRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
-  const messages = sum((row) => row.messages);
-  const ppvSent = sum((row) => row.ppvSent);
-  const delays = rows.flatMap((row) => row.replyDelays);
-  return {
-    workedMinutes: shifts.reduce((total, shift) => total + shift.workedMinutes, 0),
-    // No confirmed report any more (the header): the fields stay, empty.
-    revenueMills: null,
-    revenuePerHourMills: null,
-    fansWritten: new Set(rows.flatMap((row) => row.writtenFans)).size,
-    fansPaid: new Set(rows.flatMap((row) => row.paidFans)).size,
-    messages,
-    ...(rows.every(hasPace) ? { paceMessages: sum((row) => row.paceMessages!), paceMinutes: sum((row) => row.paceMinutes!) } : {}),
-    ...(rows.length === 1 && rows[0]?.paceSeries ? { paceSeries: rows[0].paceSeries } : {}),
-    ppvSent,
-    ppvBought: sum((row) => row.ppvBought),
-    ppvAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.boughtPrices)),
-    ppvSentAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.sentPrices)),
-    abandonedPpv: sum((row) => row.abandonedPpv),
-    // Personal PPVs of personal messages: a mailing is neither.
-    ppvShare: messages === 0 ? null : ppvSent / messages,
-    replies: delays.length,
-    replyMedianSeconds: replyMedianSeconds(delays),
-    repliesWithinHour: delays.filter((delay) => delay <= HOUR_SECONDS).length,
-    waitingAtEnd: rows.length === 0 ? 0 : Math.round(sum((row) => row.waitingAtEnd) / rows.length),
-    composed: {
-      hand: sum((row) => row.composed.hand),
-      reply: sum((row) => row.composed.reply),
-      fix: sum((row) => row.composed.fix),
-      other: sum((row) => row.composed.other),
-    },
-    textMessages: sum((row) => row.textMessages),
-    aiUnedited: sum((row) => row.aiUnedited),
-  };
-}
 
 /** `run` over `items`, at most `limit` at once; the results in the items' order. */
 export async function eachAtMost<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -366,28 +57,6 @@ export async function eachAtMost<T, R>(items: readonly T[], limit: number, run: 
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
-}
-
-/** One shift to count: the login's shift as chatter-shifts.ts computes it, read as «Разбор смены» reads it. */
-export interface ShiftJob {
-  userId: number;
-  username: string;
-  shift: ComputedWork;
-  /** The shift's end; now for one going on. */
-  end: number;
-  pages: Array<{ id: number; label: string }>;
-  /** The pages whose every fan the shift answers for (`pagesWithAllFans`). */
-  allFansPageIds: number[];
-  /** Per-page watch windows `[watchFrom, watchTo]` (cut on scheduled handover to a colleague). */
-  pageWatches: PageWatch[];
-  /** Colleagues' shift holding spans on this shift's pages, clamped to `[start - norm, end]`. */
-  colleagueSpans: ClampedColleagueSpan[];
-}
-
-export interface TeamShiftJobs {
-  jobs: ShiftJob[];
-  /** The automated openings the review leaves out (`autoOpenings`), the same for every shift. */
-  openings: string[];
 }
 
 /**
@@ -428,20 +97,20 @@ export async function teamShiftJobs(
     // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
     const views = await readPeopleWorkBookViews(app.db, { ...around, scope }, { book });
     const found = foundOf(views.scoped);
-    return shiftJobsOf(app, { found, everyone: views.everyone, around, now });
+    return shiftJobsOf(app.db, { found, everyone: views.everyone, around, now });
   }
 
   // The screens: the person's shifts and their colleagues from one read of everyone's work.
   const whole = input.whole ?? (book ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined);
   if (whole !== undefined) {
     const found = foundOf(await loginsWorkOfWhole(whole, { userIds, pages: scope }));
-    return shiftJobsOf(app, { found, everyone: cutWholeWork(whole, null), around, now });
+    return shiftJobsOf(app.db, { found, everyone: cutWholeWork(whole, null), around, now });
   }
 
   const people = await readPeopleWorkBookOfLogins(app.db, { ...around, pages: scope, userIds }, { book: false });
   const found = foundOf(people);
   if (found.length === 0) return { jobs: [], openings: [] };
-  return shiftJobsOf(app, { found, everyone: readPeopleWork(app.db, { ...around, pages: "all" }), around, now });
+  return shiftJobsOf(app.db, { found, everyone: readPeopleWork(app.db, { ...around, pages: "all" }), around, now });
 }
 
 /** A day more on each side of a window of shifts, so the ones its edges cut are whole. Pure. */
@@ -456,56 +125,6 @@ function aroundShifts({ from, to, now }: { from: Date; to: Date; now: Date }): {
 export async function readWorkAroundShifts(db: Database, window: { from: Date; to: Date; now: Date }): Promise<WholeWork> {
   const around = aroundShifts(window);
   return (await readWholeWorkBook(db, around))?.whole ?? await readWholeWork(db, around);
-}
-
-/**
- * The shifts found, each with what its numbers are read from, as the review reads a shift: colleagues' shifts (every
- * page, of `everyone`), schedule slots of `around`, pages, automated texts. `teamShiftJobs`' second half, and the live
- * read's (shift-live.ts) over the shared recent read.
- */
-export async function shiftJobsOf(
-  app: Pick<AppContext, "db">,
-  input: {
-    found: ReadonlyArray<{ userId: number; username: string; shift: ComputedWork }>;
-    /** Everyone's work around the shifts: their colleagues. */
-    everyone: ReadonlyMap<number, PersonWork> | Promise<ReadonlyMap<number, PersonWork>>;
-    around: { from: Date; to: Date };
-    now: Date;
-  },
-): Promise<TeamShiftJobs> {
-  const { found, around, now } = input;
-  if (found.length === 0) return { jobs: [], openings: [] };
-  const [others, slotMap, known, autoTexts] = await Promise.all([
-    Promise.resolve(input.everyone),
-    registrySlotOccurrences(app.db, { from: around.from, to: around.to }),
-    listPagesByLabels(app.db, [...new Set(found.flatMap(({ shift }) => shiftPageLabels(shift)))]),
-    listAllAutomatedTexts(app.db),
-  ]);
-  const shiftsOfAll = piecesOf(others, "shift");
-  const jobs = found.map(({ userId, username, shift }): ShiftJob => {
-    const end = shift.ongoing ? now.getTime() : shift.endedAt;
-    const pages = shiftPageLabels(shift).flatMap((label) => known.filter((page) => page.label === label));
-    const colleagues = shiftsOfAll.filter((one) => one.userId !== userId);
-    const allFans = pagesWithAllFans(shift, colleagues, shift.startedAt, end);
-    const pageWatches = pageWatchesOf({ shift, pages, slots: slotMap.get(userId) ?? [], colleagues, start: shift.startedAt, end });
-    const colleagueSpans = colleagueSpansOf({ pages, colleagues, start: shift.startedAt, end });
-    return {
-      userId, username, shift, end, pages,
-      allFansPageIds: pages.filter((page) => allFans.has(page.label)).map((page) => page.id),
-      pageWatches,
-      colleagueSpans,
-    };
-  });
-  return { jobs, openings: autoOpenings(autoTexts) };
-}
-
-/** A shift's numbers counted now, from the database. */
-export function readJobNumbers(app: Pick<AppContext, "db">, job: ShiftJob, openings: readonly string[]): Promise<ShiftNumbersCounted> {
-  return readShiftNumbers(app, {
-    userId: job.userId, username: job.username, pages: job.pages, allFansPageIds: job.allFansPageIds,
-    pageWatches: job.pageWatches, colleagueSpans: job.colleagueSpans,
-    start: job.shift.startedAt, end: job.end, openings,
-  });
 }
 
 /** How long the live numbers of a shift serve: what was bought and what was sent change them. */
@@ -535,7 +154,7 @@ export function liveShiftKeyOf(job: ShiftJob, openings: readonly string[]): stri
  * check count with `readJobNumbers` itself.
  */
 export function readLiveJobNumbers(app: MemoApp, job: ShiftJob, openings: readonly string[]): Promise<ShiftNumbersCounted> {
-  return remembered(app, `jobNumbers|${liveShiftKeyOf(job, openings)}`, LIVE_NUMBERS_KEEP, () => readJobNumbers(app, job, openings));
+  return remembered(app, `jobNumbers|${liveShiftKeyOf(job, openings)}`, LIVE_NUMBERS_KEEP, () => readJobNumbers(app.db, job, openings));
 }
 
 /**
@@ -553,53 +172,22 @@ export async function shiftRowsOf(
   return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readLiveJobNumbers(app, job, found.openings) : null));
 }
 
-type NumbersEntry = TeamChatterNumbersResponse["chatters"][number];
-
-/**
- * The answer's lines, one a PERSON (person-logins.ts): a person with two logins is one line of both logins' shifts,
- * each shift saying its login. A line's `userId` is the login that worked the most shifts (the first on a tie), its
- * `userIds` every login of the person in the answer; a person with one login reads as before. Pure but for the join.
- */
+/** The answer's lines, one a person (`chattersOfShifts`): whose each login is, is the registry's (person-logins.ts). */
 export async function chattersByPerson(
   app: Pick<AppContext, "db">,
   jobs: readonly ShiftJob[],
   rows: readonly ShiftNumbersRow[],
-): Promise<NumbersEntry[]> {
-  const chatterIds = [...new Set(jobs.map((job) => job.userId))];
-  const groups = await groupLoginsByPerson(app.db, chatterIds);
-  const chatters = groups.map((group): NumbersEntry => {
-    const mine = jobs.flatMap((job, index) => (group.userIds.includes(job.userId) ? [{ job, row: rows[index]! }] : []));
-    const shiftsOf = (userId: number) => mine.filter((one) => one.job.userId === userId).length;
-    const lead = [...group.userIds].sort((a, b) => shiftsOf(b) - shiftsOf(a) || a - b)[0]!;
-    const computed = mine.map((one) => ({ ...one, shift: one.job.shift, workedMinutes: one.job.shift.workedMinutes }));
-    return {
-      userId: lead,
-      username: mine.find((one) => one.job.userId === lead)!.job.username,
-      personId: group.personId,
-      userIds: [lead, ...group.userIds.filter((id) => id !== lead)],
-      // No shift has a confirmed report (the header): every one counts as not confirmed, as it has since.
-      week: { ...numbersOf(computed), shifts: computed.length, unconfirmedShifts: computed.length },
-      shifts: computed
-        .sort((a, b) => b.shift.startedAt - a.shift.startedAt || a.job.userId - b.job.userId)
-        .map((one) => ({
-          userId: one.job.userId,
-          startedAt: new Date(one.shift.startedAt).toISOString(),
-          endedAt: new Date(one.shift.endedAt).toISOString(),
-          ongoing: one.shift.ongoing,
-          pages: [...one.shift.pages.keys()].sort(),
-          confirmed: false,
-          numbers: numbersOf([one]),
-        })),
-    };
-  });
-  chatters.sort((a, b) => a.username.localeCompare(b.username));
-  return chatters;
+): Promise<TeamChatterNumbersResponse["chatters"]> {
+  const groups = await groupLoginsByPerson(app.db, [...new Set(jobs.map((job) => job.userId))]);
+  const personOf = new Map(groups.flatMap((group) => group.userIds.map((userId) => [userId, group.personId] as const)));
+  return chattersOfShifts(jobs.map(({ userId, username, shift }, index) => ({
+    userId, username, personId: personOf.get(userId) ?? null, work: shift, row: rows[index]!,
+  })));
 }
 
 /** The window of a numbers read: [from, to), by default the last 7 days, at most CHATTER_NUMBERS_MAX_DAYS. */
 export function numbersWindowOf(input: { from?: string | undefined; to?: string | undefined }, now: Date): { from: Date; to: Date } {
-  const to = input.to === undefined ? now : new Date(input.to);
-  const from = input.from === undefined ? new Date(to.getTime() - 7 * DAY_MS) : new Date(input.from);
+  const { from, to } = lastDaysOf(input, now);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) throw new BadRequestError("`from` must be before `to`");
   if (to.getTime() - from.getTime() > CHATTER_NUMBERS_MAX_DAYS * DAY_MS) {
     throw new BadRequestError(`The window is at most ${CHATTER_NUMBERS_MAX_DAYS} days`);
@@ -611,10 +199,10 @@ export async function readTeamChatterNumbers(
   app: AppContext,
   principal: AuthPrincipal,
   input: { from?: string | undefined; to?: string | undefined; userId?: number | undefined; pageScope: readonly number[] | undefined },
+  now: Date = new Date(),
 ): Promise<TeamChatterNumbersResponse> {
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
-  const now = new Date();
   const { from, to } = numbersWindowOf(input, now);
   // One person: every login of theirs (person-logins.ts), on the viewer's pages.
   const userIds = input.userId === undefined ? undefined : (await loginsOfPersonOf(app.db, input.userId)).userIds;

@@ -15,12 +15,14 @@ import type { WbPulseDoc } from "./kinds/pulse.ts";
 import type { WbPulsePageDoc } from "./kinds/pulsePage.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
 import type { WbSaleDoc } from "./kinds/sale.ts";
+import type { WbShiftQualityDoc } from "./kinds/shiftQuality.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
 import type { WbSourceDoc } from "./kinds/source.ts";
 import type { WbSourceFanDoc } from "./kinds/sourceFan.ts";
 import type { WbSourceHealthDoc } from "./kinds/sourceHealth.ts";
 import type { WbSourceSyncDoc } from "./kinds/sourceSync.ts";
 import type { WbSourceViewDoc } from "./kinds/sourceView.ts";
+import type { WbWorkDoc } from "./kinds/work.ts";
 import type { WbKindName } from "./types.ts";
 
 /** What each kind puts on the wire: the type `forViewer` returns, the only one a builder or a screen reads. A new kind adds its line. */
@@ -50,6 +52,8 @@ export interface WbWireDocs {
   presence: WbPresenceDoc;
   pulse: WbPulseDoc;
   pulsePage: WbPulsePageDoc;
+  shiftQuality: WbShiftQualityDoc;
+  work: WbWorkDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

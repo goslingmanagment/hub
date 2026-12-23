@@ -192,6 +192,30 @@ export function moscowDayOfMs(at: number): string {
   return new Date(at + MOSCOW_UTC_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** The instant a Moscow day `YYYY-MM-DD` starts at, epoch ms, without a formatter. */
+export function moscowDayStartMs(day: string): number {
+  return Date.parse(`${day}T00:00:00+03:00`);
+}
+
+const DAY_MS = 86_400_000;
+const TWO_HOURS_MS = 2 * 3_600_000;
+
+/**
+ * The Moscow day a shift is reported on and paid by — the ledger's `ReportDate` (internal/payroll/source.go), the one
+ * day every system puts a shift's report on: the day it starts, except that a shift starting within two hours before
+ * midnight that mostly lies in the next day belongs to the next day (a night entered at 23:54 is the morning's).
+ */
+export function shiftReportDay(startedAt: string | number | Date, endedAt: string | number | Date): string {
+  const start = typeof startedAt === "number" ? startedAt : new Date(startedAt).getTime();
+  const end = typeof endedAt === "number" ? endedAt : new Date(endedAt).getTime();
+  const local = start + MOSCOW_UTC_OFFSET_MS;
+  // The instant of the Moscow midnight after the start.
+  const midnight = local - (((local % DAY_MS) + DAY_MS) % DAY_MS) + DAY_MS - MOSCOW_UTC_OFFSET_MS;
+  const before = midnight - start;
+  const reported = before <= TWO_HOURS_MS && end > midnight && end - midnight > before ? midnight : start;
+  return new Date(reported + MOSCOW_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 function readBusinessDate(value: string): Pick<DateParts, "year" | "month" | "day"> | null {
   if (!BUSINESS_DATE_PATTERN.test(value)) {
     return null;

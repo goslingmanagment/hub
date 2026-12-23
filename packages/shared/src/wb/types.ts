@@ -68,6 +68,9 @@ export interface WbViewer {
   ledPages: ReadonlySet<number>;
   /** Null — every traffic source. */
   sourceBindings: ReadonlySet<number> | null;
+  /** The team their own numbers stand beside: its pages and the logins of whoever works them. Empty — they are in none. */
+  teamPages: ReadonlySet<number>;
+  teamLogins: ReadonlySet<number>;
   /** A page → the pages of the same model open to them. */
   relatedPages: ReadonlyMap<number, ReadonlySet<number>>;
 }

@@ -2515,12 +2515,7 @@ export const CLIENT_ACTIVITY_MAX_PAGES = 20;
 export const CLIENT_ACTIVITY_MAX_IDLE_MS = 24 * 60 * 60_000;
 /** An install silent this long is gone: the person is not there now, though the shift may go on when they are back. */
 export const CLIENT_ACTIVITY_LOST_MINUTES = 3;
-/** Idle minutes that still count as work; from this one on it is a pause. */
-export const CHATTER_SHIFT_IDLE_PAUSE_MINUTES = 10;
-/** The extension silent this long after an action was closed (or the computer asleep): the idle after its last beat is no work. */
-export const CHATTER_SHIFT_CLOSED_SILENT_MINUTES = 10;
-/** The work before such a silence ends this long after the extension's last open minute (a beat comes once a minute). */
-export const CHATTER_SHIFT_CLOSED_GRACE_MINUTES = 2;
+export { CHATTER_SHIFT_CLOSED_GRACE_MINUTES, CHATTER_SHIFT_CLOSED_SILENT_MINUTES, CHATTER_SHIFT_IDLE_PAUSE_MINUTES } from "@agency_hub_core/shared";
 /** Minutes without activity that end a stretch of work, the extension open or not. */
 export const CHATTER_SHIFT_END_IDLE_MINUTES = 60;
 /**

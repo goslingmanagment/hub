@@ -103,9 +103,10 @@ writeFileSync(
   'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\nexport * from "./custom-order-rules";\nexport * from "./waiting-groups";\n',
 );
 
-// Workboard's rows on the wire: the answers' shapes and every file they reach. The kinds of questions are a contract's too.
+// Workboard's rows on the wire: the answers' shapes and every file they reach. The kinds of questions are a contract's too,
+// and so are a shift's numbers, the window of a person's shifts and when a piece of work is over.
 const wbFiles = new Set();
-for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/types.ts"]; queue.length > 0;) {
+for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/own-window.ts", "wb/shift-numbers.ts", "wb/types.ts", "wb/work.ts"]; queue.length > 0;) {
   const file = queue.pop();
   if (wbFiles.has(file) || existsSync(join(staging, "src/shared", file))) continue;
   wbFiles.add(file);
@@ -115,7 +116,7 @@ for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/types.ts"]; que
     queue.push(join(dirname(file), next));
   }
 }
-appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/types";\n');
+appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/own-window";\nexport * from "./wb/shift-numbers";\nexport * from "./wb/types";\nexport * from "./wb/work";\n');
 
 const toShared = [["@agency_hub_core/shared", "../shared/index"]];
 // The contracts the SDK needs: everything the barrel reaches by relative imports, followed to the end. This used to

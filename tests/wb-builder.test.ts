@@ -12,7 +12,8 @@ const keys = (set: WbRowSet, where: Omit<WbNeed, "kind"> = {}) => set.read("sale
 
 const VIEWER: WbViewer = {
   userId: 2, role: "chatter", ownLogins: new Set([2, 3]), personId: 20, owner: false, pages: new Set([10, 11]), assignedPages: new Set([10]),
-  chatPages: new Set([10]), customsPages: null, reportUsers: new Set([2]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map([[10, new Set([11, 10])]]),
+  chatPages: new Set([10]), customsPages: null, reportUsers: new Set([2]), ledPages: new Set(), sourceBindings: new Set(),
+  teamPages: new Set([10, 11]), teamLogins: new Set([2, 3]), relatedPages: new Map([[10, new Set([11, 10])]]),
 };
 
 describe("WbRowSet", () => {

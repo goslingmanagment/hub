@@ -10,11 +10,11 @@ const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
   page: "whole", person: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
-  shift: "days", shiftQuality: "days", dayPage: "days", report: "days", reportNote: "days", sale: "days",
+  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "days", reportNote: "days", sale: "days",
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
-  work: "asked", sourceTexts: "asked", burst: "asked",
+  sourceTexts: "asked", burst: "asked",
 };
 
 const DAYS = 31;

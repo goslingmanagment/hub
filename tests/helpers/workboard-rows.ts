@@ -27,6 +27,8 @@ const quiet = { info: () => undefined, warn: () => undefined, error: () => undef
 /** Rows of one table tried. */
 const ROWS_TRIED = 3;
 const SLICE = 40;
+/** A kind that lets a table's marks pass learns of the change by the row's own moment, within this long. */
+const TIMER_MS = 60_000;
 
 export interface TouchReport {
   /** `table.column`, `table (insert)`, `table (delete)`: changed, and some row did not learn of it. */
@@ -93,6 +95,7 @@ export class RowsBench {
     const ready = await this.stale(name);
     if (ready.length > 0) throw new Error(`${name} is not at rest before the first change: ${ready.join(", ")}`);
     const inputs = tablesOf(this.kinds, kind);
+    const byTimer = new Set(kind.inputs.flatMap((input) => input.timed ?? []));
     const tables = (await trackedTables(this.pool)).filter((table) => options.only?.includes(table.name) ?? true);
     const report: TouchReport = {
       missed: [], refused: [], idle: [], broken: [],
@@ -102,7 +105,7 @@ export class RowsBench {
     for (const table of tables) {
       let moved = false;
       const learned = async (what: string, change: (client: PoolClient) => Promise<boolean>) => {
-        const result = await this.tried(name, change);
+        const result = await this.tried(name, change, byTimer.has(table.name));
         if (result === "missed") report.missed.push(what);
         if (result === "broken") report.broken.push(what);
         if (result === "moved") moved = true;
@@ -132,20 +135,29 @@ export class RowsBench {
   }
 
   /** One change, the projector's answer to it, and everything as it was. */
-  private async tried(name: WbKindName, change: (client: PoolClient) => Promise<boolean>): Promise<"refused" | "missed" | "broken" | "moved" | "still"> {
+  private async tried(
+    name: WbKindName, change: (client: PoolClient) => Promise<boolean>, byTimer: boolean,
+  ): Promise<"refused" | "missed" | "broken" | "moved" | "still"> {
     const client = await this.pool.connect();
+    const { now } = this;
     try {
       await client.query("begin");
       const before = await storedHashes(client, name);
       if (!await change(client)) return "refused";
       const pool = within(client);
       await this.settle(pool);
-      const stale = await this.stale(name, pool).catch(() => null);
+      let stale = await this.stale(name, pool).catch(() => null);
+      if (byTimer && stale !== null && stale.length > 0) {
+        this.now = new Date(now.getTime() + TIMER_MS);
+        await this.settle(pool);
+        stale = await this.stale(name, pool).catch(() => null);
+      }
       if (stale === null) return "broken";
       if (stale.length > 0) return "missed";
       const after = await storedHashes(client, name);
       return before.size === after.size && [...before].every(([key, hash]) => after.get(key) === hash) ? "still" : "moved";
     } finally {
+      this.now = now;
       await client.query("rollback");
       client.release();
     }
@@ -164,7 +176,8 @@ export class RowsBench {
 /** The tables a kind hears of, its lower stages' too: what they pass on is their rows. */
 function tablesOf(kinds: readonly WbKind[], kind: WbKind): Set<string> {
   return new Set(kind.inputs.flatMap((input) => {
-    if (input.table !== undefined) return [input.table];
+    const table = input.table ?? input.timed;
+    if (table !== undefined) return [table];
     const below = kinds.find((one) => one.kind === input.rows);
     return below === undefined ? [] : [...tablesOf(kinds, below)];
   }));

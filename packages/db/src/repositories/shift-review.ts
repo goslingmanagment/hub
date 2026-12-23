@@ -164,7 +164,8 @@ export async function listShiftReviewMessages(
       -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
       -- join over a scan of the whole socket table.
       cross join lateral (
-        select x.* from dm_live_messages x
+        select x.page_id, x.platform_conversation_id, x.platform_message_id, x.created_at, x.message_type, x.content, x.attachments, x.deleted_at, x.is_sent_by_page
+        from dm_live_messages x
         where x.page_id = a.page_id and x.platform_message_id = a.platform_message_id
         offset 0
       ) l
@@ -411,15 +412,11 @@ export async function listShiftReviewGenerations(
     generation_ref: string; feature: string; page_id: string | number | null; conversation_ref: string | null; fan_ref: string | null;
     created_at: Date | string; completion: string; draft: string | null;
   }>(sql`
-    select g.generation_ref, g.feature::text as feature, g.page_id, g.conversation_ref, g.fan_ref, g.created_at, g.completion,
-      case when g.feature::text = 'improve-draft' then (
-        select substring(string_agg(bl->>'text', E'\n') from '<current_draft>\\s*(.*?)\\s*</current_draft>')
-        from jsonb_array_elements(g.prompt_blocks) b, jsonb_array_elements(b->'blocks') bl
-        where b->>'role' = 'user') end as draft
-    from ai_generation_content g
+    select g.generation_ref, g.feature, g.page_id, g.conversation_ref, g.fan_ref, g.created_at, g.completion, g.draft
+    from wb_v_generations g
     where g.user_id = ${input.userId} and g.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
       and g.created_at >= ${input.from.toISOString()}::timestamptz and g.created_at < ${input.to.toISOString()}::timestamptz
-      and g.feature::text = any(${sql.param([...input.features])}::text[])
+      and g.feature = any(${sql.param([...input.features])}::text[])
     order by g.created_at`);
   return result.rows.map((row) => ({
     generationRef: row.generation_ref,
@@ -434,7 +431,7 @@ export async function listShiftReviewGenerations(
 }
 
 /**
- * The generation each sent message came from, as the extension's acceptance
+ * The generation each sent message came from (`wb_v_sent_generations`), as the extension's acceptance
  * telemetry says (`desktop.ai_acceptance`, lifecycle `sent`; only from
  * browsers whose data consent is on). By the generation's page and the
  * platform message id (`<page id>:<ref>`): a message id names a message on its
@@ -446,15 +443,10 @@ export async function listSentGenerationLinks(
 ): Promise<Map<string, string>> {
   if (input.refs.length === 0) return new Map();
   const result = await db.execute<{ page_id: string | number; ref: string; generation_ref: string }>(sql`
-    select distinct on (g.page_id, o.payload->>'platformMessageId')
-      g.page_id, o.payload->>'platformMessageId' as ref, o.payload->>'generationRef' as generation_ref
-    from observations o
-    join ai_generation_content g on g.generation_ref = o.payload->>'generationRef'
-    where o.kind = 'desktop.ai_acceptance'
-      and o.received_at >= ${input.from.toISOString()}::timestamptz and o.received_at < ${input.to.toISOString()}::timestamptz
-      and o.payload->>'lifecycle' = 'sent' and o.payload->>'generationRef' is not null
-      and o.payload->>'platformMessageId' = any(${sql.param([...input.refs])}::text[])
-      and g.page_id is not null
-    order by g.page_id, o.payload->>'platformMessageId', o.id`);
+    select distinct on (s.page_id, s.message_ref) s.page_id, s.message_ref as ref, s.generation_ref
+    from wb_v_sent_generations s
+    where s.received_at >= ${input.from.toISOString()}::timestamptz and s.received_at < ${input.to.toISOString()}::timestamptz
+      and s.message_ref = any(${sql.param([...input.refs])}::text[])
+    order by s.page_id, s.message_ref, s.id`);
   return new Map(result.rows.map((row) => [`${row.page_id}:${row.ref}`, row.generation_ref]));
 }

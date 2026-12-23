@@ -54,7 +54,7 @@ async function storedEqualsLive(): Promise<number> {
   const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await storedRowsFor(app, closed);
   for (const [job, row] of stored) {
-    const live = await readJobNumbers(app, job, closed.openings);
+    const live = await readJobNumbers(app.db, job, closed.openings);
     expect(numbersOf([{ row, workedMinutes: 0 }])).toEqual(numbersOf([{ row: live, workedMinutes: 0 }]));
   }
   return stored.size;
@@ -228,7 +228,7 @@ describe("stored shift numbers", () => {
     const served = await storedRowsFor(app, cut);
     expect(served.size).toBe(1);
     const fromRow = numbersOf([{ row: served.get(cut.jobs[0]!)!, workedMinutes: 0 }]);
-    expect(fromRow).toEqual(numbersOf([{ row: await readJobNumbers(app, cut.jobs[0]!, cut.openings), workedMinutes: 0 }]));
+    expect(fromRow).toEqual(numbersOf([{ row: await readJobNumbers(app.db, cut.jobs[0]!, cut.openings), workedMinutes: 0 }]));
     expect(fromRow).toMatchObject({ messages: 1, ppvSent: 1, ppvSentAveragePriceMills: 20_000, ppvAveragePriceMills: null, abandonedPpv: 1 });
     // The check weighs each page's part against its page read alone.
     const check = await compareShiftNumbers(app, { from: window().from, now: new Date() });

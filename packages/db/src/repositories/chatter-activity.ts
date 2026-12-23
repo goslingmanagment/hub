@@ -149,17 +149,65 @@ export async function listChatterActivityMinutes(
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
   const named = known ?? await readActivityNames(db);
   const person = personOf(sql`m.user_id`, input);
-  // A minute is its number since the epoch, doubled, plus one for an active one.
-  const result = await db.execute<{ user_id: string | number; page_id: string | number; packed: string }>(sql`
-    select m.user_id, m.page_id, '[' || string_agg(((date_part('epoch', m.minute) / 60)::int * 2 + m.input::int)::text, ',') || ']' as packed
+  const result = await db.execute<PackedRow>(sql`
+    select m.user_id, m.page_id, ${PACKED_MINUTES} as packed
     from chatter_activity_minutes m
     where m.page_id = any(${sql.param(pageIdsOf(input.pages, named.labels))}::bigint[])
       and m.minute >= ${input.from.toISOString()}::timestamptz and m.minute < ${input.to.toISOString()}::timestamptz
       ${person}
     group by m.user_id, m.page_id`);
-  return unpackMinutes(result.rows.map((row) => ({
-    userId: Number(row.user_id), pageId: Number(row.page_id), minutes: JSON.parse(row.packed) as number[],
-  })), named);
+  return unpackMinutes(packedOf(result.rows), named);
+}
+
+type PackedRow = { user_id: string | number; page_id: string | number; packed: string };
+
+/** The minutes `m` as one text: a minute is its number since the epoch, doubled, plus one for an active one. */
+const PACKED_MINUTES = sql.raw("'[' || string_agg(((date_part('epoch', m.minute) / 60)::int * 2 + m.input::int)::text, ',') || ']'");
+
+const packedOf = (rows: readonly PackedRow[]) =>
+  rows.map((row) => ({ userId: Number(row.user_id), pageId: Number(row.page_id), minutes: JSON.parse(row.packed) as number[] }));
+
+/** A stretch of a login's activity, [from, to). */
+export interface ActivitySpan {
+  userId: number;
+  from: Date;
+  to: Date;
+}
+
+/**
+ * The minutes and messages of these logins, each in its own spans (whole minutes, no two of a login's overlapping), every
+ * page: what `listChatterActivityMinutes` and `countAuthoredSendsByMinute` read of one window for everybody. One probe of
+ * the primary key a login, page and span. In turn: the caller holds one connection.
+ */
+export async function listActivityOfSpans(
+  db: Database, spans: readonly ActivitySpan[], named: ActivityNames,
+): Promise<{ minutes: ChatterActivityMinuteRow[]; sends: AuthoredSendMinuteRow[] }> {
+  if (spans.length === 0) return { minutes: [], sends: [] };
+  const asked = sql`unnest(
+    ${sql.param(spans.map((span) => String(span.userId)))}::bigint[], ${sql.param(spans.map((span) => span.from.toISOString()))}::timestamptz[],
+    ${sql.param(spans.map((span) => span.to.toISOString()))}::timestamptz[]) as w(user_id, t_from, t_to)`;
+  const minutes = await db.execute<PackedRow>(sql`
+    select w.user_id, p.id as page_id, ${PACKED_MINUTES} as packed
+    from ${asked}
+    cross join unnest(${sql.param(pageIdsOf("all", named.labels))}::bigint[]) as p(id)
+    -- offset 0: probes of the key. Joined flat, the planner reads the whole table for a handful of logins.
+    cross join lateral (
+      select n.minute, n.input from chatter_activity_minutes n
+      where n.user_id = w.user_id and n.page_id = p.id and n.minute >= w.t_from and n.minute < w.t_to
+      offset 0) m
+    group by w.user_id, p.id`);
+  const sends = await db.execute<PackedRow>(sql`
+    select s.user_id, s.page_id, ${PACKED_SENDS} as packed
+    from (
+      select w.user_id, a.page_id, ${SEND_MINUTE} as minute, count(*) as sends
+      from ${asked}
+      cross join lateral (
+        select c.page_id, c.observed_at from client_send_attributions c
+        where c.user_id = w.user_id and c.observed_at >= w.t_from and c.observed_at < w.t_to
+        offset 0) a
+      group by 1, 2, 3) s
+    group by s.user_id, s.page_id`);
+  return { minutes: unpackMinutes(packedOf(minutes.rows), named), sends: unpackSends(sends.rows, named.labels) };
 }
 
 /**
@@ -229,35 +277,51 @@ export async function listPagesActiveIn(
   return new Map(result.rows.map((row) => [Number(row.id), row.label]));
 }
 
+export interface AuthoredSendMinuteRow {
+  userId: number;
+  pageId: number;
+  pageLabel: string;
+  minute: Date;
+  sends: number;
+}
+
+/** The minute of the message `a`, and the counted minutes `s` as one text: the minute's number since the epoch, its count. */
+const SEND_MINUTE = sql.raw("floor(date_part('epoch', a.observed_at) / 60)::int");
+const PACKED_SENDS = sql.raw("'[' || string_agg(s.minute::text || ',' || s.sends::text, ',') || ']'");
+
+function unpackSends(rows: readonly PackedRow[], labels: ReadonlyMap<number, string>): AuthoredSendMinuteRow[] {
+  return rows.flatMap((row) => {
+    const [userId, pageId] = [Number(row.user_id), Number(row.page_id)];
+    const pageLabel = labels.get(pageId) ?? "";
+    const packed = JSON.parse(row.packed) as number[];
+    return Array.from({ length: packed.length / 2 }, (_, index) => ({
+      userId, pageId, pageLabel, minute: new Date(packed[index * 2]! * MINUTE_MS), sends: packed[index * 2 + 1]!,
+    }));
+  });
+}
+
 /** Messages with an author per person, page and minute, on the pages in scope, in [from, to). */
 export async function countAuthoredSendsByMinute(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
   known?: Pick<ActivityNames, "labels">,
-): Promise<Array<{ userId: number; pageLabel: string; minute: Date; sends: number }>> {
+): Promise<AuthoredSendMinuteRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
   const labels = known?.labels ?? await pageLabels(db);
   const person = personOf(sql`a.user_id`, input);
-  // A row per login and page, its minutes packed as the activity's are: the minute's number since the epoch, its count.
-  const result = await db.execute<{ user_id: string | number; page_id: string | number; packed: string }>(sql`
-    select s.user_id, s.page_id, '[' || string_agg(s.minute::text || ',' || s.sends::text, ',') || ']' as packed
+  // A row per login and page, its minutes packed as the activity's are.
+  const result = await db.execute<PackedRow>(sql`
+    select s.user_id, s.page_id, ${PACKED_SENDS} as packed
     from (
-      select a.user_id, a.page_id, floor(date_part('epoch', a.observed_at) / 60)::int as minute, count(*) as sends
+      select a.user_id, a.page_id, ${SEND_MINUTE} as minute, count(*) as sends
       from client_send_attributions a
       where a.page_id = any(${sql.param(pageIdsOf(input.pages, labels))}::bigint[])
         and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
         ${person}
       group by 1, 2, 3) s
     group by s.user_id, s.page_id`);
-  return result.rows.flatMap((row) => {
-    const userId = Number(row.user_id);
-    const pageLabel = labels.get(Number(row.page_id)) ?? "";
-    const packed = JSON.parse(row.packed) as number[];
-    return Array.from({ length: packed.length / 2 }, (_, index) => ({
-      userId, pageLabel, minute: new Date(packed[index * 2]! * MINUTE_MS), sends: packed[index * 2 + 1]!,
-    }));
-  });
+  return unpackSends(result.rows, labels);
 }
 
 /**

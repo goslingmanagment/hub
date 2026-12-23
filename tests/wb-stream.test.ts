@@ -13,7 +13,8 @@ import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
 
 const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
   userId: 2, role: "chatter", ownLogins: new Set([2, 3]), personId: 20, owner: false, pages: new Set([10, 11]), assignedPages: new Set([10]), chatPages: new Set([10]),
-  customsPages: new Set([10, 11]), reportUsers: new Set([2, 3]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map(), ...input,
+  customsPages: new Set([10, 11]), reportUsers: new Set([2, 3]), ledPages: new Set(), sourceBindings: new Set(), teamPages: new Set(),
+  teamLogins: new Set(), relatedPages: new Map(), ...input,
 });
 const OWNER = viewer({ userId: 1, role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
 

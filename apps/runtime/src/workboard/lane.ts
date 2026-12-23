@@ -11,7 +11,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { wbContentHash } from "./content-hash.ts";
 import { WB_DAY_KIND, type SaleDays } from "./days.ts";
 import { detailOf, inSavepoint, isRowsFault, whatOf } from "./faults.ts";
-import type { WbKind } from "./kind.ts";
+import { readsByTimer, type WbKind } from "./kind.ts";
 import { withProjectorRead, type WbRead } from "./read.ts";
 import { assertComputed } from "./registry.ts";
 
@@ -173,13 +173,13 @@ export class WbLaneSteps {
     const since = new Map<WbKindName, Date>();
     let left = false;
     for (const kind of this.kinds) {
-      const keys = new Set([...asked, ...due].flatMap((one) => (one.kind === kind.kind ? [one.key] : [])));
-      const led = await this.keysOf(db, kind, marks, changes, since, now);
-      for (const key of led?.keys() ?? []) keys.add(key);
+      const own = (list: readonly { kind: string; key: string }[]) => list.flatMap((one) => (one.kind === kind.kind ? [one.key] : []));
+      const led = await this.keysOf(db, kind, marks, changes, since, own(due), now);
       const oldest = oldestOf(led?.values() ?? []);
       if (oldest !== undefined) since.set(kind.kind, oldest);
-      const list = [...keys];
-      const taken = list.slice(0, slice * STEP_SLICES);
+      // What has just changed goes before what only stands in line: a kind computed anew holds up nobody's change.
+      const list = [...new Set([...led?.keys() ?? [], ...own(asked), ...own(due)])];
+      const taken = list.slice(0, kind.atOnce ?? slice * STEP_SLICES);
       left ||= led === null || taken.length < list.length;
       await markWbKeys(db, { lane, kind: kind.kind, keys: list.slice(taken.length), at: now });
       for (let from = 0; from < taken.length; from += slice) {
@@ -204,16 +204,26 @@ export class WbLaneSteps {
   }
 
   /**
-   * The keys the marks and the rows changed below lead to, each with the oldest mark that did. Null — it cannot be told,
-   * and the kind is asked for whole.
+   * The keys the marks, the rows changed below and the moments that came lead to, each with the oldest mark that did. Null —
+   * it cannot be told, and the kind is asked for whole.
    */
   private async keysOf(
-    db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], since: ReadonlyMap<WbKindName, Date>, now: Date,
+    db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], since: ReadonlyMap<WbKindName, Date>,
+    due: readonly string[], now: Date,
   ): Promise<ReadonlyMap<string, Date | undefined> | null> {
     const keys = new Map<string, Date | undefined>();
     let whole = false;
+    const lead = async (at: Date | undefined, ask: (inner: WbRead) => Promise<readonly string[]>) => {
+      try {
+        for (const key of await inSavepoint(db, ask)) keys.set(key, oldestOf([keys.get(key), at]));
+      } catch (error) {
+        if (!isRowsFault(error)) throw error;
+        await this.journal(db, { kind: kind.kind, what: whatOf(error, "quarantine"), detail: detailOf(error) }, error, now);
+        whole = true;
+      }
+    };
     for (const input of kind.inputs) {
-      if (input.view !== undefined) continue;
+      if (readsByTimer(input)) continue;
       const own = input.table !== undefined ? marks.filter((mark) => mark.src === input.table) : [];
       const below = input.rows !== undefined ? changes.filter((change) => change.kind === input.rows) : [];
       if (own.length + below.length === 0) continue;
@@ -221,16 +231,10 @@ export class WbLaneSteps {
         whole = true;
         continue;
       }
-      try {
-        const led = await inSavepoint(db, (inner) => (input.table !== undefined ? input.keysOf(own, inner, now) : input.keysOf(below, inner, now)));
-        const at = input.rows === undefined ? oldestOf(own.map((mark) => mark.markedAt)) : since.get(input.rows);
-        for (const key of led) keys.set(key, oldestOf([keys.get(key), at]));
-      } catch (error) {
-        if (!isRowsFault(error)) throw error;
-        await this.journal(db, { kind: kind.kind, what: whatOf(error, "quarantine"), detail: detailOf(error) }, error, now);
-        whole = true;
-      }
+      if (input.table !== undefined) await lead(oldestOf(own.map((mark) => mark.markedAt)), (inner) => input.keysOf(own, inner, now));
+      else if (input.rows !== undefined) await lead(since.get(input.rows), (inner) => input.keysOf(below, inner, now));
     }
+    if (due.length > 0) await lead(undefined, async (inner) => (await kind.dueKeys?.(due, inner, now)) ?? []);
     if (whole) await this.rebuild(db, kind);
     return whole ? null : keys;
   }

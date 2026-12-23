@@ -22,7 +22,7 @@ import {
   type Database,
   type ShiftSale,
 } from "@agency_hub_core/db";
-import { addUtcDays } from "@agency_hub_core/shared";
+import { addUtcDays, ownWindowHoldsDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { principalKeyOf } from "./analytics-budget.ts";
@@ -339,10 +339,7 @@ export function ownShiftDay(rule: ScreensRule | null, shift: ComputedWork, first
  * and `accountShiftNumbers` (account-shift-numbers.ts). Pure.
  */
 export function ownWindowHolds(rule: ScreensRule | null, work: ComputedWork, window: { from: Date; to: Date }): boolean {
-  if (ruledWork(rule, work)) {
-    const day = work.kind === "shift" ? reportDateOfShift(work) : dayOfWork(work);
-    return day >= moscowDayOf(window.from.getTime()) && day <= moscowDayOf(window.to.getTime() - 1) && work.startedAt < window.to.getTime();
-  }
+  if (ruledWork(rule, work)) return ownWindowHoldsDay(work, window);
   return middleOfWork(work) >= window.from.getTime() && middleOfWork(work) < window.to.getTime();
 }
 

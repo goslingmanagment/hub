@@ -1,4 +1,4 @@
-import type { TeamRolesResponse } from "@agency_hub_core/contracts";
+import { isChatTeamRole, type TeamRolesResponse } from "@agency_hub_core/contracts";
 import type { DeciderFacts, TeamFacts, TeamRoleKind } from "@agency_hub_core/db";
 
 /**
@@ -59,6 +59,18 @@ export function colleaguesOf(facts: TeamFacts, teams: ViewerTeams): Set<number> 
   const people = new Set(facts.working.filter((row) => pages.has(row.pageId)).map((row) => row.personId));
   if (teams.personId !== null) people.add(teams.personId);
   return people;
+}
+
+/**
+ * The team a person's own numbers stand beside: the pages of the models of their working pages (`models` — of these alone)
+ * and the chat team's people who work them, themselves too. A content manager working the pages is not of it.
+ */
+export function chatTeamOf(facts: TeamFacts, personId: number, models?: ReadonlySet<number>): { pages: number[]; people: number[] } {
+  const pages = pagesOfModels(facts, teamsOfPerson(facts, personId).mine.filter((model) => models === undefined || models.has(model)));
+  if (pages.length === 0) return { pages, people: [] };
+  const chat = new Set(facts.people.filter((person) => isChatTeamRole(person.role)).map((person) => person.personId));
+  const working = facts.working.filter((row) => pages.includes(row.pageId) && chat.has(row.personId)).map((row) => row.personId);
+  return { pages, people: uniqueIds([personId, ...working]) };
 }
 
 /** The team records as `me` reads them (the owner: every model's), and what `me` may give. `codes` — of `facts.people`. */

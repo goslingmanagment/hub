@@ -4,7 +4,7 @@
  * handed in in Hub. Pure rules; Hub's server runs them (apps/runtime/src/services/own-shift-rows.ts, `accountShifts`) and
  * every screen reads the paired rows from there — no screen pairs them again (the demo plays the server with them).
  */
-import { millsToWholeCents, moscowDayOfMs } from "@agency_hub_core/shared";
+import { millsToWholeCents, moscowDayOfMs, moscowDayStartMs, type OwnShiftsWindow } from "@agency_hub_core/shared";
 
 import type { ChatterStats } from "./chatter-stats.ts";
 import type { AccountShiftReport } from "./routes-account-reports.ts";
@@ -21,59 +21,9 @@ type HubShiftReport = ShiftReportsListResponse["shifts"][number];
 
 const DAY_MS = 86_400_000;
 
-function addDays(day: string, days: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-}
-
-function moscowMidnight(day: string): number {
-  return Date.parse(`${day}T00:00:00+03:00`);
-}
-
 // ─────────────────────────────────────────────────────────────── The window
 
-export interface OwnShiftsWindow {
-  days: number;
-  /** The shown Moscow days, both included. */
-  from: string;
-  to: string;
-  /** `[startsAt, endsAt)`, ms. */
-  startsAt: number;
-  endsAt: number;
-  /** The report dates to read: a report is dated by the Moscow day its shift BEGAN, so a night begun the evening before is in. */
-  reportsFrom: string;
-  reportsTo: string;
-  previous: { startsAt: number; endsAt: number; reportsFrom: string; reportsTo: string };
-}
-
-/**
- * The window of `days` Moscow days ending on `until` (default today): a later `until` keeps today inside and lists the
- * days to come empty. The ONE window: chatter-stats.ts `statsWindow` and team-shift-sales.ts `shiftSalesWindow` (the
- * owner's «Смены», the notes beside them) cut it at `now` from here, so a chatter's week is the owner's. Pure.
- */
-export function ownShiftsWindow(input: { days: number; until?: string | undefined; now: number }): OwnShiftsWindow {
-  const today = moscowDayOfMs(input.now);
-  const latest = addDays(today, input.days - 1);
-  const asked = input.until ?? today;
-  const to = asked > latest ? latest : asked;
-  const from = addDays(to, -(input.days - 1));
-  const startsAt = moscowMidnight(from);
-  const previousTo = addDays(from, -1);
-  return {
-    days: input.days,
-    from,
-    to,
-    startsAt,
-    endsAt: moscowMidnight(addDays(to, 1)),
-    reportsFrom: addDays(from, -1),
-    reportsTo: to > today ? today : to,
-    previous: {
-      startsAt: startsAt - input.days * DAY_MS,
-      endsAt: startsAt,
-      reportsFrom: addDays(from, -input.days - 1),
-      reportsTo: previousTo > today ? today : previousTo,
-    },
-  };
-}
+export { ownShiftsWindow, type OwnShiftsWindow } from "@agency_hub_core/shared";
 
 /**
  * The window before, cut at the same point while this one goes on — and at the start of the shift going on, if there
@@ -109,7 +59,7 @@ function overlapOf(report: AccountShiftReport, shift: StatsShift): number {
 export function reportInWindow(report: AccountShiftReport, startsAt: number, endsAt: number): boolean {
   const window = windowOf(report);
   if (window === null) {
-    const day = moscowMidnight(report.reportDate);
+    const day = moscowDayStartMs(report.reportDate);
     return day >= startsAt && day < endsAt;
   }
   const middle = Math.floor((window.from + window.to - 1) / 2);
@@ -261,7 +211,7 @@ export function pairShiftsWithReports(input: {
         hub: null,
         preliminary: false,
       },
-      at: own?.from ?? moscowMidnight(report.reportDate),
+      at: own?.from ?? moscowDayStartMs(report.reportDate),
       ongoing: false,
     });
   });

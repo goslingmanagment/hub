@@ -12,7 +12,7 @@ import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/regist
 
 const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
   userId: 1, role: "chatter", ownLogins: new Set([1]), personId: null, owner: false, pages: new Set(), assignedPages: new Set(), chatPages: new Set(), customsPages: new Set(),
-  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map(), ...input,
+  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: new Set(), teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(), ...input,
 });
 
 const OWNER = viewer({ role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
