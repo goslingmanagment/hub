@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { useSpenderSeries } from "@/screens/fans/data";
+import { part, PartPlace } from "@/shared/part";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import type { RevenueLinePoint } from "@agency_hub_core/ui/console/charts/RevenueLineChart";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
@@ -8,8 +9,7 @@ import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { formatBusinessDateShort, formatCount, formatMills } from "@agency_hub_core/ui/format";
 
 // The chart brings recharts, larger than the rest of «Фаны» together: asked for beside the numbers, never before the panel.
-const loadChart = () => import("@agency_hub_core/ui/console/charts/RevenueLineChart");
-const RevenueLineChart = lazy(() => loadChart().then((module) => ({ default: module.RevenueLineChart })));
+const RevenueLineChart = part(() => import("@agency_hub_core/ui/console/charts/RevenueLineChart").then((module) => ({ default: module.RevenueLineChart })));
 
 /** The headline numbers the caller already has, from the list's row or the card. */
 export interface TrendHeadline {
@@ -46,7 +46,7 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
   const charted = period !== "today";
   useEffect(() => {
     // A failure is the chart's own to say, when it is drawn.
-    if (charted) loadChart().catch(() => undefined);
+    if (charted) RevenueLineChart.load().catch(() => undefined);
   }, [charted]);
 
   if (!query.data) {
@@ -91,9 +91,9 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
       ) : !charted || points.length < 2 ? null : (
         <>
           <div className="fan-trend-chart">
-            <Suspense fallback={<Skeleton width="100%" className="!h-[220px]" />}>
+            <PartPlace fallback={<Skeleton width="100%" className="!h-[220px]" />}>
               <RevenueLineChart points={points} currentLabel="Траты" formatDate={formatBusinessDateShort} height={220} />
-            </Suspense>
+            </PartPlace>
           </div>
           <ChartTable
             rows={buckets}

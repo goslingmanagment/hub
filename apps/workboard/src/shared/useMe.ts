@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { kernel } from "./hub.js";
+import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { kernel, queryClient } from "./hub.js";
+
+const ME_KEY = ["me"];
 
 export type Role = "owner" | "team_lead" | "chatter";
 
@@ -17,19 +20,13 @@ export function homePath(_role?: Role | null): string {
   return "/today";
 }
 
-/** Who is signed in (`me`). A 401 sends to the console's sign-in by itself (hub.ts). */
-export function useMe() {
-  const query = useQuery({
-    queryKey: ["me"],
-    queryFn: ({ signal }) => kernel.me({ signal }),
-    staleTime: 5 * 60_000,
-  });
-  const user = query.data?.user;
+/** What a screen may know of the person: from the answer of `me`, or of nobody yet. */
+export function viewerOf(me: KernelOperationResponse<"me"> | undefined) {
+  const user = me?.user;
   // A narrow session (opened from the extension) opens the chatter's part alone, whatever the
   // person's role: Hub refuses it every team and owner read, so the screens and the menu follow.
-  const narrow = query.data?.narrow === true;
+  const narrow = me?.narrow === true;
   return {
-    ...query,
     user,
     role: (narrow ? "chatter" : user?.role ?? null) as Role | null,
     /** The person's own role, for what the menu says about them. */
@@ -39,23 +36,41 @@ export function useMe() {
     isOwner: !narrow && user?.role === "owner",
     /** The agency's owner, not the test team's: accounts, AI spend and agents' proposals are read by him alone (Hub
      *  refuses the test owner them, so the screens leave those blocks out, as for a team lead). */
-    fullOwner: !narrow && user?.role === "owner" && query.data?.test !== true,
+    fullOwner: !narrow && user?.role === "owner" && me?.test !== true,
     // A chatter can have one source without access to its page. Only the server knows which links to show.
-    canReactivate: !narrow && query.data?.test !== true && (user?.role === "owner"
-      || user?.role === "chatter" || (query.data?.teams?.lead.length ?? 0) > 0),
+    canReactivate: !narrow && me?.test !== true && (user?.role === "owner"
+      || user?.role === "chatter" || (me?.teams?.lead.length ?? 0) > 0),
     /** A person of the test team: the ledger is never asked about it, so its reports and money are none, not «away». */
-    test: query.data?.test === true,
+    test: me?.test === true,
     /**
      * The person's right «видит свои деньги» (`sees_own_pay`), said by `me` itself: the menu lists «Деньги» for anyone
      * but the owner only while it is on (screens.ts `when: "money"`).
      */
-    ownMoney: query.data?.ownMoney === true,
+    ownMoney: me?.ownMoney === true,
     /** The person's teams by model id (products package T): in, given «видит», leading; null — the owner, or not read. */
-    teams: query.data?.teams ?? null,
+    teams: me?.teams ?? null,
     /**
      * Opens «Команда» (products plan §2.3): the owner, a team lead, or a chatter who leads a team by its records (package
      * T: authority comes from the records, so a chatter with one leads that team and stays a chatter). Never a narrow session.
      */
-    leadsTeam: !narrow && (user?.role === "owner" || user?.role === "team_lead" || (query.data?.teams?.lead.length ?? 0) > 0),
+    leadsTeam: !narrow && (user?.role === "owner" || user?.role === "team_lead" || (me?.teams?.lead.length ?? 0) > 0),
   };
+}
+
+export type Viewer = ReturnType<typeof viewerOf>;
+
+/** Who is signed in (`me`). A 401 sends to the console's sign-in by itself (hub.ts). */
+export function useMe() {
+  const query = useQuery({
+    queryKey: ME_KEY,
+    queryFn: ({ signal }) => kernel.me({ signal }),
+    staleTime: 5 * 60_000,
+  });
+  return { ...query, ...viewerOf(query.data) };
+}
+
+/** The viewer as already known, outside a component; null before the first answer of `me`. */
+export function knownViewer(): Viewer | null {
+  const me = queryClient.getQueryData<KernelOperationResponse<"me">>(ME_KEY);
+  return me === undefined ? null : viewerOf(me);
 }

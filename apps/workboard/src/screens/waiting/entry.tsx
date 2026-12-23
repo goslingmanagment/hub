@@ -1,4 +1,4 @@
-import { Suspense, useMemo } from "react";
+import { useMemo } from "react";
 import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
@@ -9,8 +9,9 @@ import { studio, previewId } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { useLivePollInterval } from "@/shared/live";
 import { personalMattersQuery } from "@/shared/myMatters";
+import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useMe } from "@/shared/useMe";
+import { useMe, type Viewer } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { lineLink, titleLink } from "./links";
 import { ClaimAnswer } from "./MyMatters";
@@ -25,6 +26,8 @@ import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./
  * opened by its matters' link (`?question=`) — the same windows (Questions.tsx).
  */
 const TeamWaiting = leadOnly(() => import("./index.js").then((module) => ({ default: module.WaitingScreen })));
+
+export const waitingParts = ({ leadsTeam }: Viewer) => (leadsTeam ? [TeamWaiting] : []);
 
 const MINUTE = 60_000;
 
@@ -99,8 +102,8 @@ export function WaitingEntry() {
   const { leadsTeam } = useMe();
   if (!leadsTeam) return <OwnWaiting />;
   return (
-    <Suspense fallback={<div className="wb-content"><Skeleton height={320} radius={12} /></div>}>
+    <PartPlace fallback={<div className="wb-content"><Skeleton height={320} radius={12} /></div>}>
       <TeamWaiting />
-    </Suspense>
+    </PartPlace>
   );
 }

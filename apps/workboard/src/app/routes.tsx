@@ -2,7 +2,8 @@ import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type R
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
 import { useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
-import { CHATTER, TEAM, useMe } from "@/shared/useMe";
+import type { Part } from "@/shared/part";
+import { CHATTER, TEAM, knownViewer, useMe, type Viewer } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
@@ -21,6 +22,16 @@ import { PreviewBar } from "./Preview.js";
 export interface ScreenHandle {
   screenKey?: (params: Params) => string;
   detailTitle?: string;
+}
+
+/**
+ * A screen whose parts come by themselves (shared/part.tsx): on a move inside the app the screen before stays until they
+ * are here too, so no placeholder flashes between the two. On a page just opened nobody is known yet: nothing waits.
+ */
+async function withParts<T>(Component: T, parts: (viewer: Viewer) => Pick<Part<never>, "load">[]) {
+  const viewer = knownViewer();
+  if (viewer !== null) await Promise.allSettled(parts(viewer).map((one) => one.load()));
+  return { Component };
 }
 
 /**
@@ -109,17 +120,17 @@ const everyoneScreens: RouteObject[] = [
     ? import("../screens/fans/pulse/index.js").then((m) => ({ Component: m.PulseScreen }))
     : import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   // «Сегодня» (products package W): the home of every role — the person's own day, and the teams they lead.
-  { path: "today", lazy: () => import("../screens/today/index.js").then((m) => ({ Component: m.TodayScreen })) },
+  { path: "today", lazy: () => import("../screens/today/index.js").then((m) => withParts(m.TodayScreen, m.todayParts)) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's
   // list behind the lead boundary (screens/waiting/entry.tsx), anyone else their own.
-  { path: "waiting", lazy: () => import("../screens/waiting/entry.js").then((m) => ({ Component: m.WaitingEntry })) },
+  { path: "waiting", lazy: () => import("../screens/waiting/entry.js").then((m) => withParts(m.WaitingEntry, m.waitingParts)) },
   // «Смены» and «Разбор смены» (products package T): the team's, a chatter's too — Hub cuts every read to the viewer's
   // teams (services/teams.ts); a chatter reaches them from «Смены» → «Команда».
   // One «Смены» (products package W): a chatter's «Мои» (their shifts with their reports; `/my/shifts` leads here) and
   // «Команда» (the team's journal); the owner and a team lead read the journal of their teams, `?mine=1` their own.
-  { path: "shifts", lazy: () => import("../screens/shifts/entry.js").then((m) => ({ Component: m.ShiftsEntry })) },
-  { path: "shifts/mine", lazy: () => import("../screens/shifts/entry.js").then((m) => ({ Component: m.MineEntry })) },
-  { path: "shifts/team", lazy: () => import("../screens/shifts/index.js").then((m) => ({ Component: m.ShiftsScreen })) },
+  { path: "shifts", lazy: () => import("../screens/shifts/entry.js").then((m) => withParts(m.ShiftsEntry, m.shiftsParts)) },
+  { path: "shifts/mine", lazy: () => import("../screens/shifts/entry.js").then((m) => withParts(m.MineEntry, m.shiftsParts)) },
+  { path: "shifts/team", lazy: () => import("../screens/shifts/index.js").then(async (m) => ({ Component: (await m.shiftsReady()).default })) },
   // «Отчёты» (owner, 2026-11-19): every report of the teams' shifts, as Hub counts each for the reader.
   { path: "shifts/reports", lazy: () => import("../screens/shift-reports/index.js").then((m) => ({ Component: m.ShiftReportsScreen })) },
   { path: "shifts/schedule", lazy: () => import("../screens/shifts/Schedule.js").then((m) => ({ Component: m.ScheduleScreen })) },

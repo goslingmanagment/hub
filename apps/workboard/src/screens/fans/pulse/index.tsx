@@ -1,4 +1,4 @@
-import { lazy, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams, Link } from "react-router";
 import {
   ArrowDownWideNarrow,
@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { FanPulseList, FanPulsePages } from "@agency_hub_core/contracts";
 import { carryParams } from "@/shared/links";
+import { part } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
@@ -56,7 +57,7 @@ import "./context.css";
 import { AppliedFilters, FilterButtons, Segments } from "./FilterControls.js";
 import { applied, confirmed, filtered, initial, matches, reconcile, segmentsFor, type Filters } from "./filters.js";
 
-const Sources = lazy(() =>
+export const Sources = part(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
 );
 

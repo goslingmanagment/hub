@@ -1,11 +1,11 @@
-import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { studio } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
+import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useMe } from "@/shared/useMe";
+import { useMe, type Viewer } from "@/shared/useMe";
 import { OwnToday, PersonalWork } from "./Own";
 import "./today.css";
 
@@ -14,11 +14,15 @@ import "./today.css";
  * it. A chatter: their own day (Own.tsx). Whoever leads a team: the teams first (Team.tsx, behind the lead boundary: a
  * narrow session leads nothing), then their own shifts if they work any.
  */
-const TeamToday = leadOnly(() => import("./Team.js").then((module) => ({ default: module.TeamToday })));
+const TeamToday = leadOnly(() => import("./Team.js").then((module) => module.teamReady()));
 
-const TeamSales = leadOnly(() => import("../shifts/index.js").then(({ ShiftsScreen }) => ({ default: ShiftsScreen })));
-const HomeHeader = lazy(() => import("./HomeHeader.js"));
-const Personal = lazy(() => import("./Personal.js"));
+const TeamSales = leadOnly(() => import("../shifts/index.js").then((module) => module.shiftsReady()));
+const HomeHeader = part(() => import("./HomeHeader.js"));
+const Personal = part(() => import("./Personal.js"));
+
+/** What this viewer's «Сегодня» is made of. */
+export const todayParts = ({ role, leadsTeam }: Viewer) => !studio ? (leadsTeam ? [TeamToday] : [])
+  : [HomeHeader, ...(leadsTeam ? [TeamSales, TeamToday] : []), ...(role === "chatter" ? [Personal] : [])];
 
 export function TodayScreen() {
   const { leadsTeam, role } = useMe();
@@ -31,20 +35,20 @@ export function TodayScreen() {
     <>
       {
         studio
-          ? <Suspense fallback={<Skeleton height={68} />}><HomeHeader team={team} both={both} /></Suspense>
+          ? <PartPlace fallback={<Skeleton height={68} />}><HomeHeader team={team} both={both} /></PartPlace>
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
         {studio && !team && <PersonalWork days={days} />}
         {studio && (
-          <Suspense fallback={<Skeleton height={350} radius={16} />}>
+          <PartPlace fallback={<Skeleton height={350} radius={16} />}>
             {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
-          </Suspense>
+          </PartPlace>
         )}
         {leadsTeam && team && (
-          <Suspense fallback={<Skeleton height={160} radius={12} />}>
+          <PartPlace fallback={<Skeleton height={160} radius={12} />}>
             <TeamToday />
-          </Suspense>
+          </PartPlace>
         )}
         {(!studio || team) && <OwnToday leader={team} />}
       </div>
