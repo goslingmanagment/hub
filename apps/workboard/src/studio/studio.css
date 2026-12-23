@@ -252,6 +252,11 @@
     0 1px 3px #00000018,
     inset 0 0 0 1px light-dark(#00000007, #ffffff06);
 }
+/* Their lines are the screen's own: console.css («Фаны», «Рассылки») gives the same two class names a line height of its own. */
+.wb-studio .badge,
+.wb-studio .btn {
+  line-height: inherit;
+}
 .wb-studio .badge {
   display: inline-flex;
   border-radius: 7px;
