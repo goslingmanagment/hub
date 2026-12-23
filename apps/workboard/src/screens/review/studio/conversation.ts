@@ -418,6 +418,11 @@ export const focused = (r: Row, show: Filter) => {
   const i = r.targets[show] ?? r.best;
   return i >= 0 ? i : Math.max(0, r.base);
 };
+/** The message a chat of the list opens at: what is looked for (a filter, a chosen time), and over the whole shift the latest. */
+export const opensAt = (r: Row, show: Filter, span: Range) => {
+  const aim = show === "all" ? undefined : r.targets[show];
+  return span || (aim !== undefined && aim >= 0) ? focused(r, show) : r.t.messages.length - 1;
+};
 export function questionOf(t: Thread, w: Wait) {
   const i = focusWait(t, w);
   return i >= 0 ? t.messages[i] : undefined;

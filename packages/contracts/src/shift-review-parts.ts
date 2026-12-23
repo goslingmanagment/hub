@@ -85,7 +85,7 @@ function utf8Bytes(text: string): number {
 export type ShiftReviewChatRun = Omit<TeamShiftReviewChatResponse, "serverNow">;
 
 /**
- * A run of a chat's messages within `bytes`, at least one of them: from the first on, after or before a message, or
+ * A run of a chat's messages within `bytes`, at least one of them: the latest ones, those after or before a message, or
  * around it, half of the room on each side at first. Null — the chat has no such message.
  */
 export function shiftReviewChatRun(chat: ShiftReviewChat, ask: ShiftReviewChatAsk, bytes = CHAT_PART_BYTES): ShiftReviewChatRun | null {
@@ -95,7 +95,7 @@ export function shiftReviewChatRun(chat: ShiftReviewChat, ask: ShiftReviewChatAs
   if (asked !== undefined && place < 0) return null;
   const sizes = messages.map((message) => utf8Bytes(JSON.stringify(message)) + 1);
   // [from, to) grows from where it is asked, while there is room.
-  let from = ask.around !== undefined ? place : ask.after !== undefined ? place + 1 : Math.max(0, place);
+  let from = asked === undefined ? messages.length : ask.after !== undefined ? place + 1 : place;
   let to = from;
   let left = bytes;
   const grow = (direction: "back" | "on", room: number) => {
@@ -113,7 +113,7 @@ export function shiftReviewChatRun(chat: ShiftReviewChat, ask: ShiftReviewChatAs
     grow("back", left / 2);
     grow("on", bytes);
     grow("back", bytes);
-  } else grow(ask.after === undefined && ask.before !== undefined ? "back" : "on", bytes);
+  } else grow(ask.after === undefined ? "back" : "on", bytes);
   const shown = messages.slice(from, to);
   return {
     chat: { ...chat, messages: shown },

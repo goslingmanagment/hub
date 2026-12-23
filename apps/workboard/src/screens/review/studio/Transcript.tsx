@@ -414,9 +414,18 @@ export function Transcript({
     const ix = read ? t.messages.findIndex((m) => m.ref === read.ref) : -1;
     if (read && ix >= 0) still.current = { ix, top: read.top };
   }, [reading, t]);
+  // A shift going on is read again every two minutes: who stands at the dialog's end sees the new messages there, who
+  // reads above is not moved.
+  const known = useRef(t);
+  /** How much of the dialog is below the visible part, px. */
+  const below = useRef(0);
   useLayoutEffect(() => {
-    if (still.current === null) center();
-  }, [t.id, activeIx, sel.span, all, sel.show, hide, mobile]);
+    const el = wrap.current;
+    if (known.current !== t) {
+      known.current = t;
+      if (el && below.current < 40) el.scrollTop = el.scrollHeight;
+    } else if (still.current === null) center();
+  }, [t, activeIx, sel.span, all, sel.show, hide, mobile]);
   const relevant = row.events.map((e) => e.ix);
   const lo = sel.span && !all ? Math.max(0, Math.min(activeIx, relevant[0] ?? activeIx) - 2) : 0;
   const hi =
@@ -430,7 +439,7 @@ export function Transcript({
   // A long dialog is drawn from the chosen message outwards; the rest comes as the reader nears an edge (listWindow.ts).
   const [kept, keep] = useState<MessageSpan | null>(null);
   const drawn = messageSpan(kept, {
-    key: t.id + ":" + lo + ":" + hi,
+    key: t.id + ":" + lo + ":" + (hi < t.messages.length ? hi : "end"),
     from: lo,
     to: hi,
     at: activeIx >= 0 ? activeIx : start >= 0 ? lo + start : hi - 1,
@@ -465,11 +474,17 @@ export function Transcript({
     if (place.bottom > frame.bottom)
       el.scrollTop += Math.max(0, Math.min(place.bottom - frame.bottom, place.top - frame.top));
   });
-  const nearEdge = () => {
+  const measure = () => {
+    const el = wrap.current;
+    if (el) below.current = el.scrollHeight - el.scrollTop - el.clientHeight;
+  };
+  useLayoutEffect(measure);
+  const scrolled = () => {
+    measure();
     const el = wrap.current;
     if (!el || fromEnd.current !== null) return;
     if (drawn.from > lo && el.scrollTop < 600) grow("above");
-    else if (drawn.to < hi && el.scrollHeight - el.scrollTop - el.clientHeight < 600) grow("below");
+    else if (drawn.to < hi && below.current < 600) grow("below");
   };
   const click = (ix: number) => {
     const bubble = wrap.current?.querySelector('[data-ix="' + ix + '"]');
@@ -661,7 +676,7 @@ export function Transcript({
         </span>
         {visible && <button onClick={() => setAll(!all)}>{all ? "К отрезку" : "Весь диалог"}</button>}
       </div>
-      <div ref={wrap} className="cMessages" tabIndex={0} aria-label="Сообщения диалога" onScroll={drawn.to - drawn.from < hi - lo ? nearEdge : undefined}>
+      <div ref={wrap} className="cMessages" tabIndex={0} aria-label="Сообщения диалога" onScroll={scrolled}>
         {!list.length && (
           <div className="cNoMessages">
             {t.silent ? "Фан ждал до начала смены. Новых сообщений не было." : "Сообщений за смену нет."}

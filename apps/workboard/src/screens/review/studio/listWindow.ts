@@ -47,18 +47,23 @@ const MORE = 40;
 export interface MessageSpan extends RowSpan {
   /** What the span is of: the conversation and its part on screen. Another key begins anew. */
   key: string;
+  /** Where the conversation ended when this was drawn: a shift going on adds messages there. */
+  end: number;
 }
 
 /**
  * Bubbles are of any height, so nothing is guessed: the conversation is drawn from the chosen message outwards. The
- * span before stays (the same object) while it is of the same part and holds the message.
+ * span before stays (the same object) while it is of the same part and holds the message; drawn to the end, it takes in
+ * the messages that came after.
  */
 export function messageSpan(before: MessageSpan | null, { key, from, to, at }: { key: string; from: number; to: number; at: number }): MessageSpan {
-  if (before !== null && before.key === key && before.from >= from && before.to <= to
-    && (before.to - before.from === to - from || (at >= before.from && at < before.to))) return before;
-  if (to - from <= ROWS_WHOLE) return { key, from, to };
+  if (before !== null && before.key === key && before.from >= from && before.to <= to) {
+    const kept = before.end === to ? before : { ...before, to: before.to === before.end ? to : before.to, end: to };
+    if (kept.to - kept.from === to - from || (at >= kept.from && at < kept.to)) return kept;
+  }
+  if (to - from <= ROWS_WHOLE) return { key, from, to, end: to };
   const middle = Math.min(Math.max(at, from), to - 1);
-  return { key, from: Math.max(from, middle - AROUND), to: Math.min(to, middle + AROUND + 1) };
+  return { key, from: Math.max(from, middle - AROUND), to: Math.min(to, middle + AROUND + 1), end: to };
 }
 
 /** The span drawn as far as one more message. */

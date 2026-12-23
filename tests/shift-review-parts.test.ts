@@ -168,24 +168,24 @@ describe("a run of a chat's messages", () => {
     fanLifetimeNetMills: null, shiftNetMills: 0, earlierHidden: 0, messages: Array.from({ length: 300 }, (_, n) => line(n)) } satisfies ShiftReviewChat;
   const refs = (part: { chat: ShiftReviewChat }) => part.chat.messages.map((one) => one.ref);
 
-  it("walks the whole chat on and back, each part within its size", () => {
+  it("opens at the latest and walks the whole chat back and on, each part within its size", () => {
     const all = chat.messages.map((one) => one.ref);
-    const on: string[] = [];
     let part = reviewChatPart(chat, {});
-    expect(part.earlier).toBeNull();
-    for (;;) {
-      expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(30_000);
-      on.push(...refs(part));
-      if (part.later === null) break;
-      part = reviewChatPart(chat, { after: part.later });
-    }
-    expect(on).toEqual(all);
+    expect(part.later).toBeNull();
     const back = [...refs(part)];
     while (part.earlier !== null) {
+      expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(30_000);
       part = reviewChatPart(chat, { before: part.earlier });
       back.unshift(...refs(part));
     }
     expect(back).toEqual(all);
+    const on = [...refs(part)];
+    while (part.later !== null) {
+      part = reviewChatPart(chat, { after: part.later });
+      on.push(...refs(part));
+    }
+    expect(on).toEqual(all);
+    expect(refs(reviewChatPart({ ...chat, messages: [] }, {}))).toEqual([]);
   });
 
   it("opens around a message, near an end too, and shows one larger than the room", () => {

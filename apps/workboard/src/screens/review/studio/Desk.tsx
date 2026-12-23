@@ -40,6 +40,7 @@ import {
   binNames,
   bucketOf,
   focused,
+  opensAt,
   indexed,
   isSend,
   labels,
@@ -66,7 +67,8 @@ type Props = {
   graph: (m?: Moment) => void;
   reading?: RefObject<Reading | null> | undefined;
 };
-type ListItem = { row: Row; ix: number; event?: Moment; order?: number };
+/** `ix` — the message the row shows, `opens` — the one its chat opens at. */
+type ListItem = { row: Row; ix: number; opens: number; event?: Moment; order?: number };
 const help: Record<Filter, string> = {
   all: "Чаты с сообщениями или ожиданием ответа в выбранное время.",
   look: "До 12 чатов с поводом для разбора и до двух обычных диалогов для сравнения. Подборка Hub за смену.",
@@ -401,7 +403,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const items = useMemo<ListItem[]>(() => {
     if (show === "median") {
       const byThread = new Map(base.map((r) => [r.t.id, r]));
-      return answers.map((e, i) => ({ row: byThread.get(e.thread.id)!, ix: e.ix, event: e, order: i + 1 }));
+      return answers.map((e, i) => ({ row: byThread.get(e.thread.id)!, ix: e.ix, opens: e.ix, event: e, order: i + 1 }));
     }
     const partMatch = (e: Moment) => !part || activityPart(e) === part;
     const ranked = sortedRows(base, show).filter((r) => !part || r.sent.some(partMatch));
@@ -409,14 +411,14 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
       const concurrent = (e: Moment) => !wait || (e.thread.id !== wait.t.id && e.m.at >= wait.from && e.m.at < wait.to);
       return ranked.flatMap((row) => row.events
         .filter((e) => concurrent(e) && matches(e) && (show !== "pace" || (isSend(e.m) && partMatch(e))))
-        .map((e) => ({ row, ix: e.ix, event: e })))
+        .map((e) => ({ row, ix: e.ix, opens: e.ix, event: e })))
         .sort((a, b) => a.event.m.at - b.event.m.at);
     }
     return ranked.map((row) => {
       const hit = part ? row.sent.find(partMatch) : needle && row.events.find((e) => matchesText(e.m.text, needle));
-      return { row, ix: hit ? hit.ix : focused(row, show) };
+      return { row, ix: hit ? hit.ix : focused(row, show), opens: hit ? hit.ix : opensAt(row, show, span) };
     });
-  }, [show, base, part, byTime, answers, wait, matches, needle]);
+  }, [show, span, base, part, byTime, answers, wait, matches, needle]);
   const pair = medianPair(answers.length);
   let index = items.findIndex((v) => v.row.t.id === sel.chat && (!v.event || v.ix === sel.msg));
   if (index < 0) index = items.findIndex((v) => v.row.t.id === sel.chat);
@@ -424,7 +426,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const item = items[index];
   const active = item?.row.t;
   const currentIx =
-    active && active.id === sel.chat && sel.msg != null && active.messages[sel.msg] ? sel.msg : (item?.ix ?? -1);
+    active && active.id === sel.chat && sel.msg != null && active.messages[sel.msg] ? sel.msg : (item?.opens ?? -1);
   const current = active?.messages[currentIx],
     selected = active && current ? { m: current, thread: active, ix: currentIx } : undefined;
   const where = current && !current.before ? minuteOf(p, current.at) : undefined;
@@ -434,7 +436,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   };
   const pick = (at: number) => {
     const entry = items[at];
-    if (entry) focus(entry.row.t, entry.ix);
+    if (entry) focus(entry.row.t, entry.opens);
   };
   const next = (d: number) => pick(index + d);
   const openParallel = (v: Selection) => {
