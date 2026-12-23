@@ -7,7 +7,7 @@ import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/scre
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { forgetMenu, navWaiting, useMenuHolds, useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
@@ -81,13 +81,14 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
   // the viewer has a page there, «Возврат фанов» while they have a source or (the new board) a page of «Пульс».
   const nav = useWorkboardNav();
-  const hasSources = me.canReactivate && !!nav.data?.sources;
-  const reactivation = hasSources || (studio && me.canReactivate && !!nav.data?.pulsePages);
+  const holds = useMenuHolds(nav);
+  const hasSources = me.canReactivate && !!holds?.sources;
+  const reactivation = hasSources || (studio && me.canReactivate && !!holds?.pulsePages);
   // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
   // «видит свои деньги» is on.
   const money = me.fullOwner || (!me.isOwner && me.ownMoney);
-  const newcomer = nav.data?.newcomer === true;
-  const learn = nav.data?.learn === true;
+  const newcomer = holds?.newcomer === true;
+  const learn = holds?.learn === true;
   const menu = useMemo(() => role === null ? { upper: [], lower: [] }
     : productMenu("workboard", role, { newcomer, leads: me.leadsTeam, reactivation, money, learn }),
   [role, newcomer, me.leadsTeam, reactivation, money, learn]);
@@ -136,6 +137,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
 function signOut() {
   void kernel.logout().catch(() => undefined).finally(() => {
     queryClient.clear();
+    forgetMenu();
     window.location.assign(`${signInHref(import.meta.env.BASE_URL)}&${NO_SILENT_SIGNIN.param}=${NO_SILENT_SIGNIN.value}`);
   });
 }
