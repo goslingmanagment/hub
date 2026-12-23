@@ -20,14 +20,13 @@ import {
   type ClientClaimGroup,
 } from "@agency_hub_core/db";
 
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 
 // A fan who comes back to an OnlyFans page is a fan to greet again (owner,
 // 2026-12-05): the greeting of the subscription before neither hides them nor
 // refuses the new greeting, a phrase written by hand may go to them again, and
 // the old greeting is kept (client_greetings_superseded, 0455) for every reader
-// of greetings and for erasure. On a real Postgres; the rules themselves are
+// of greetings. On a real Postgres; the rules themselves are
 // tests/client-claim-transition.test.ts.
 
 let harness: StartedTestDatabase;
@@ -324,38 +323,5 @@ describe("Fansly is not split by subscriptions", () => {
     expect((await query(
       "select subscription_event_ref from client_send_custody where page_id = $1 and fan_ref = $2", [fsPageId, fanRef],
     ))).toEqual([{ subscription_event_ref: null }]);
-  });
-});
-
-describe("erasure", () => {
-  it("takes a fan's replaced greetings with the fan's, and a page's with the page's", async () => {
-    const greetTwice = async (fanRef: string) => {
-      await cameBack(fanRef, async () => expect((await registerNative(fanRef, nextMessage())).ok).toBe(true));
-      expect((await registerNative(fanRef, nextMessage(), other)).ok).toBe(true);
-    };
-    const fanA = nextFan();
-    const fanB = nextFan();
-    await greetTwice(fanA);
-    await greetTwice(fanB);
-    const app = {
-      db: harness.db, pool: harness.pool, config: { lakeDir: "/nonexistent-greeting-subs-lake" },
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-    } as never;
-    const count = async (fanRef: string) => (await query(`
-      select (select count(*) from client_greetings where fan_ref = $1)::int as greetings,
-             (select count(*) from client_greetings_superseded where fan_ref = $1)::int as superseded`, [fanRef]))[0];
-    expect(await count(fanA)).toEqual({ greetings: 1, superseded: 1 });
-    const scope = { scopeType: "fan", platform: "onlyfans", fanRef: fanA } as const;
-    const plan = await planErasure(app, scope);
-    for (const [target, rows] of [["client_greetings_superseded", 1], ["client_greetings", 1]] as const) {
-      expect(plan.targets.find((entry) => entry.target === target)).toMatchObject({ rows, action: "delete" });
-    }
-    const targets = plan.targets.map((entry) => entry.target);
-    expect(targets.indexOf("client_greetings_superseded")).toBeLessThan(targets.indexOf("client_greetings"));
-    await executeErasure(app, scope, { initiatedBy: owner });
-    expect(await count(fanA)).toEqual({ greetings: 0, superseded: 0 });
-    expect(await count(fanB)).toEqual({ greetings: 1, superseded: 1 });
-    await executeErasure(app, { scopeType: "page", pageLabel: "greeting-subs-of" }, { initiatedBy: owner });
-    expect(await count(fanB)).toEqual({ greetings: 0, superseded: 0 });
   });
 });

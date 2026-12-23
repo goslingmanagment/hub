@@ -123,7 +123,7 @@ Live control documentation verified 2026-09-06:
 Synthetic captured vendor fixtures cover quote → approval → start → polling →
 bounded S3 download → immutable import → daily report, actual credit overrun,
 replay, wrong-account artifact retention, missing dates, REST source separation,
-old pilot refusal, page ACL, free polling caps and populated page erasure.
+old pilot refusal, page ACL and free polling caps.
 Provider controls cover cancellation under pause, rejected/unknown cancellation
 GET reconciliation, exact new retry identity, separate retained charges, lost
 retry fencing, stale approvals and captured owner-only inventory. Resume fixtures

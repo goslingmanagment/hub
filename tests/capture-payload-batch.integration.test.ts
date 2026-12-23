@@ -1,7 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "@agency_hub_core/shared";
 import {
@@ -15,7 +12,6 @@ import {
 } from "../apps/runtime/src/services/payload-reader.ts";
 import { resetCanonicalizeSweepRuntime, runCanonicalization } from "../apps/runtime/src/services/canonicalize-driver.ts";
 import { CANONICALIZER_FAMILIES } from "../apps/runtime/src/services/canonicalize/index.ts";
-import { executeErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 
 let testDb: StartedTestDatabase | null = null;
@@ -72,7 +68,7 @@ interface WireQuery { text: string; values: unknown[] }
 
 /** Record actual wire queries and optionally interleave a committed action
  * after one has completed. No repository or canonicalizer is mocked. */
-async function withWireQueries<T>(run: () => Promise<T>, afterQuery?: (query: WireQuery) => Promise<void>) {
+async function withWireQueries<T>(run: () => Promise<T>) {
   const pool = testDb!.pool as unknown as {
     query: (config: unknown, values?: unknown) => Promise<unknown>;
   };
@@ -81,11 +77,8 @@ async function withWireQueries<T>(run: () => Promise<T>, afterQuery?: (query: Wi
   pool.query = async (config, values) => {
     const query: { text: string; values?: unknown[] } = typeof config === "string" ? { text: config }
       : config as { text: string; values?: unknown[] };
-    const statement = { text: query.text, values: (values as unknown[] | undefined) ?? query.values ?? [] };
-    queries.push(statement);
-    const result = await original.call(pool, config, values);
-    await afterQuery?.(statement);
-    return result;
+    queries.push({ text: query.text, values: (values as unknown[] | undefined) ?? query.values ?? [] });
+    return original.call(pool, config, values);
   };
   try { return { result: await run(), queries }; }
   finally { pool.query = original; }
@@ -213,41 +206,4 @@ describe("bounded fresh capture payload reads", () => {
     expect((await listEventsSince(testDb!.db, { accountId: page!.id, afterSeq: 0 })).map(event => event.observationId).sort((a,b) => a-b))
       .toEqual(rows.map(row => row.id).sort((a,b) => a-b));
   });
-
-  it("does not resurrect a mapped pointer body erased between processing two pages' rows", async () => {
-    const firstPage = await mappedPage("acct_first");
-    const erasedPage = await mappedPage("acct_erased");
-    const first = await seed("pointer", undefined, { accountId: firstPage.id, nativeAccountRef: "acct_first" });
-    const second = await seed("pointer", undefined, { accountId: erasedPage.id, nativeAccountRef: "acct_erased" });
-    const owner = await testDb!.pool.query<{ id: string }>(
-      "insert into users(username,role) values ($1,'owner') returning id::text as id", [randomUUID()],
-    );
-    const lakeDir = await mkdtemp(path.join(tmpdir(), "binding-batch-erasure-"));
-    let erased = false;
-    try {
-      const { result, queries } = await withWireQueries(
-        () => runCanonicalization(app(), { families: [webhook], now: NOW }),
-        async query => {
-          if (erased || !query.text.includes("update observations set parse_version") || Number(query.values[1]) !== first.id) return;
-          erased = true;
-          const deletion = await executeErasure({
-            db: testDb!.db, pool: testDb!.pool, logger: createLogger("silent"), config: { lakeDir },
-          } as never, { scopeType: "page", pageLabel: erasedPage.label }, { initiatedBy: Number(owner.rows[0]!.id) });
-          expect(deletion.executedCounts["catalog:capture_payload_objects:delete"]).toBe(1);
-        },
-      );
-      expect(erased).toBe(true);
-      expect(result).toMatchObject({ scanned: 2, appended: 1, stamped: 1, skippedUnavailable: 1, errored: 0 });
-      expect(batchQueries(queries)).toEqual([]);
-      expect(await listEventsSince(testDb!.db, { accountId: erasedPage.id, afterSeq: 0 })).toEqual([]);
-      expect(await listObservationsForReplay(testDb!.db, { observationId: second.id, belowParseVersion: 99 })).toEqual([]);
-      // The retained in-memory row sees the same unavailable result through
-      // the original per-row seam after the governed erasure committed.
-      await expect(resolveCapturePayloadRow(app(), "observation", second.id, second))
-        .rejects.toMatchObject({ name: "CapturePayloadUnavailableError", detail: { reason: "object_missing" } });
-      expect((await testDb!.pool.query("select id from pages where id=$1", [erasedPage.id])).rows).toHaveLength(1);
-    } finally {
-      await rm(lakeDir, { recursive: true, force: true });
-    }
-  }, 30_000);
 });

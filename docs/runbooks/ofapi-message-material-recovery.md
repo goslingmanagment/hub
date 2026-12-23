@@ -17,8 +17,7 @@ Inline projection applies only the exact appended/deduped event batch. It does
 not advance an account projection watermark: intervening ledger events still
 belong to the normal sweep. Retry uses the same reducer and immutable event
 identity, including recovery after a previous append committed without serving.
-Erasure locks/fences, sticky deletion and monotonic purchase state remain in
-effect. The AI union resolves overlapping REST copies using vendor-change and
+Sticky deletion and monotonic purchase state remain in effect. The AI union resolves overlapping REST copies using vendor-change and
 material-observation clocks, with the webhook copy winning legacy ties.
 
 ## Repair captures stamped by materializer v2
@@ -42,7 +41,7 @@ The dates are the receipt window of the reported incident, not the message
 creation window. The CLI opens only a database context; it does not initialize provider clients
 or run their credential preflight. Preview is a SQL READ ONLY transaction. It reports candidate
 captures/items, skipped shapes and a resume cursor; candidate counts precede
-erasure filtering and event deduplication. It prints no message bodies and
+event deduplication. It prints no message bodies and
 makes no OFAPI calls. Confirm page and window before executing on production.
 
 With owner authorization, repeat the same command with `--execute`. A run is
@@ -50,7 +49,7 @@ limited to one page, a finite `[from,to)` window and at most 500 observations.
 When `hasMore` is true, resume with `--after-id <nextAfterId>`. If `stoppedAt` is
 set, execution exits nonzero and the cursor stays before the failed capture;
 resolve the failure and retry that cursor (omit it if null). Unavailable raw
-payloads, missing ledger partitions and active erasure locks do not trigger new
+payloads and missing ledger partitions do not trigger new
 vendor requests, partition creation or parse-version resets. Invalid/non-message
 captures are counted under `skipped`, not declared recovered.
 

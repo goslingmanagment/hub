@@ -106,10 +106,9 @@ export const AGENT_OBSERVATION_PAYLOAD_ALLOWLIST: ReadonlySet<string> = new Set(
  *                                under a post, not material this agency produced. The
  *                                PROJECTION of it IS served (the `comments` dataset,
  *                                behind `read:messages`, with an audit row per read);
- *                                the raw journal body is not, because the projection is
- *                                what the erasure module can reach and a journal row is
- *                                what it cannot. This line exists so a future widening
- *                                has to delete a sentence rather than add one.
+ *                                the raw journal body is not. This line exists so a
+ *                                future widening has to delete a sentence rather than
+ *                                add one.
  *   <endpoint>:failed            error bodies are outside the sink allowlist
  */
 export const AGENT_OBSERVATION_PAYLOAD_DENYLIST: ReadonlySet<string> = new Set([

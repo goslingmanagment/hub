@@ -83,15 +83,9 @@ The canonical writer verifies the observation envelope, then appends deduplicate
 `ofapi.media_observed` facts and vault-native `media.file_observed` facts with an
 atomic projection checkpoint and applies the serving row in the same transaction.
 The registered `ofapi_media` projection rebuilds only derived catalog rows and its
-watermark. Replays cannot regress a newer observation, duplicate ledger material,
-or bypass the page/model erasure lock and material-time fence. The shared native
-raw-media writer applies the same fence for both platforms. An event already
-loaded when erasure begins cannot recreate an erased row; lock contention defers
-the projector without advancing its watermark, while later observations remain
-admissible. Upload authority,
-source bytes, policy and spend records survive ordinary projection rebuilds.
-Governed erasure explicitly removes the owned sources and catalog with the page's
-other captured data.
+watermark. Replays cannot regress a newer observation or duplicate ledger
+material. Upload authority, source bytes, policy and spend records survive
+ordinary projection rebuilds.
 
 The worker leases exact `media_upload` IDs even while the old mirror background
 flag remains false. Legacy capture sweeps and the generic read collector exclude
@@ -148,6 +142,4 @@ which would quote signed URLs.
 A daily job (the OFAPI events cleanup, 02:30 UTC) clears URLs whose signature
 expired more than 7 days ago, and URLs whose expiry could not be read 7 days
 after they were observed; the row keeps its linkage (chat/message or vault
-item, access flags, whether a free URL was ever seen). Fan erasure deletes a
-fan's locators and links (`fan_platform_user_id`: on OnlyFans the chat id is
-the fan's id, and a locator's URL was observed in that fan's chat).
+item, access flags, whether a free URL was ever seen).

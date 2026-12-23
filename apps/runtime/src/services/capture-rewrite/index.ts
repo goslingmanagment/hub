@@ -7,8 +7,7 @@
 // "destructive" a file boundary rather than a code-reading exercise.
 //
 // NOTHING HERE IS SCHEDULED. Both are CLI commands, owner-initiated, dry-run by
-// default — the erasure's governance, applied to the other one-time act this
-// system has. A schedule was never considered: a backfill that walks itself
+// default. A schedule was never considered: a backfill that walks itself
 // across a disk-starved box at 04:00 with nobody watching is how a containment
 // project becomes an incident.
 
@@ -614,10 +613,7 @@ async function backfillOne(
       // Every envelope this slice rewrites is ordinary, fan-bearing platform
       // capture — the same lane the live dual write assigns, so a historical
       // body and its live twin land in ONE object instead of two. The lane is
-      // NOT derived from `source`/`kind`: `system` would put the body outside
-      // the reach of the erasure's catalog scan (#219 never gives that domain
-      // to a subject sweep), and narrowing erasure reach on a one-way pass over
-      // history is not a trade this slice is allowed to make.
+      // NOT derived from `source`/`kind`.
       lane: "platform_capture",
       platformAccountId: candidate.platformAccountId,
     });

@@ -1,7 +1,5 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,7 +24,6 @@ import {
   type AiMediaSource,
   type AiMediaSourceResolution,
 } from "../apps/runtime/src/services/ai-media-describe/worker.ts";
-import { executeErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import {
   resetIntegrationDatabase,
   startIntegrationTestDatabase,
@@ -379,49 +376,6 @@ describe("AI media describer sweep", () => {
     }
     const usage = await testDb!.pool.query(`select count(*)::int as n from ai_usage_events where feature = 'media-describe'`);
     expect(usage.rows[0].n).toBe(3);
-  });
-
-  it("fan erasure removes the fan's descriptions and links but keeps a teaser; page erasure removes all", async () => {
-    const fanPhoto = await candidate({ mediaRef: "e1" });
-    const teaser = await candidate({ mediaRef: "e2", variant: "preview", senderRole: "model", messageRef: "msg-teaser-1" });
-    // The same teaser also went to another fan.
-    await upsertAiMediaDescriptionCandidate(app.db, {
-      pageId,
-      platform: "fansly",
-      mediaRef: "e2",
-      variant: "preview",
-      mediaKind: "photo",
-      senderRole: "model",
-      fanPlatformUserId: null,
-      status: "pending",
-      sourceObservationId: 1,
-      link: { messageRef: "msg-teaser-2", conversationRef: "other-group", fanPlatformUserId: "600600600", senderRole: "model", messageAt: new Date("2026-09-28T11:00:00Z") },
-      observedAt: NOW,
-      now: NOW,
-    });
-    const operator = await testDb!.pool.query(`insert into users (username, role) values ('vision-owner', 'owner') returning id`);
-    const lakeDir = await mkdtemp(path.join(tmpdir(), "vision-erasure-"));
-    try {
-      const stub = {
-        db: testDb!.db,
-        pool: testDb!.pool,
-        config: { lakeDir } as never,
-        logger: { info: () => {}, warn: () => {}, error: () => {} },
-      } as never;
-      const result = await executeErasure(stub, { scopeType: "fan", platform: "fansly", fanRef: FAN }, { initiatedBy: Number(operator.rows[0].id) });
-      expect(result.executedCounts["hot:ai_media_descriptions:delete"]).toBe(1);
-      expect(result.executedCounts["hot:ai_media_description_links:delete"]).toBe(2);
-      expect(await row(fanPhoto)).toBeUndefined();
-      expect(await row(teaser)).toMatchObject({ media_ref: "e2" });
-      const links = await testDb!.pool.query(`select message_ref from ai_media_description_links`);
-      expect(links.rows.map((link) => link.message_ref)).toEqual(["msg-teaser-2"]);
-
-      await executeErasure(stub, { scopeType: "page", pageLabel: "vision-page" }, { initiatedBy: Number(operator.rows[0].id) });
-      const left = await testDb!.pool.query(`select count(*)::int as n from ai_media_descriptions`);
-      expect(left.rows[0].n).toBe(0);
-    } finally {
-      await rm(lakeDir, { recursive: true, force: true });
-    }
   });
 });
 

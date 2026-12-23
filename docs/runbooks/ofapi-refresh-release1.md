@@ -41,9 +41,8 @@ also immutable `ofapi.binding.replaced` observations. Nullable time boundaries
 mean unknown. Existing retirement boundaries survive later evidence imports.
 Replay resolves a retired account regardless of when a redelivery arrives.
 
-The custody index is retained with the `pages` catalog and operator audit during
-page erasure; it contains no fan identities. Page/model erasure includes its old
-native references when locating captured facts. Credential preflight and remote
+The custody index is retained with the `pages` catalog and operator audit; it
+contains no fan identities. Credential preflight and remote
 registration history are agency control records with no fan data or raw keys.
 New operational observations are registered as intentionally raw-only; they do
 not imply a business projection or an additional collector. No scheduled deletion

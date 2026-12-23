@@ -811,11 +811,6 @@ select p.label,
  group by p.label;
 ```
 
-**Erasure.** Page or model erasure removes the raw frames, the socket's tables and the overlay. Fan erasure removes
-the fan's overlay rows, but keeps a socket observation it cannot attribute to that fan alone (a batched envelope) and
-counts it as a shared residual: an incomplete fan erasure by the existing residual rule, not a claim that the frame
-is multi-fan.
-
 ## The list of other pages' spenders (`fan-set-lists.sync`)
 
 On the pages the owner's setting `crossSpendersLists` names (JSON keyed by page label, `{}` per page for the

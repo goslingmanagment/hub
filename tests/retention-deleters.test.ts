@@ -33,34 +33,11 @@ import { describe, expect, it } from "vitest";
 //   - pg-boss's own archival tables
 // Raw payloads (sync_raw_payloads) are explicitly NOT on that list: they are
 // captured facts, and the nightly `fansly.raw-payload-cleanup` job keeps only
-// its name. The last test in this file pins that the erasure is their only
-// deleter.
-// The Stage 28 erasure module is the one sanctioned NON-scheduled deleter:
-// owner-initiated, dry-run default, tombstoned in erasure_log.
+// its name. The last test in this file pins that nothing deletes them.
 // Projection reset helpers are also sanctioned: they only clear rebuildable
 // state and are never scheduled retention work.
 //
-// G5 slice 3b adds ONE new sanctioned deleter, and it is the first one ever
-// allowed to destroy a captured BODY:
-//   - packages/db/src/repositories/capture-payload-erasure.ts —
-//     deleteUnreferencedCapturePayloadObjects. Lawful for one reason and only
-//     that reason: it deletes a content-addressed capture body ONLY when NO
-//     envelope references it any more, which the same statement PROVES with a
-//     `not exists` against both observations and sync_raw_payloads inside the
-//     erasure's own transaction. A body whose every envelope this erasure just
-//     deleted is a copy of a fact that no longer exists (0123 wrote the rule
-//     down before there was code for it: "a body may die only when the last
-//     surviving envelope reference is gone"); a body a SURVIVING envelope
-//     still needs is a bystander's fact and is kept, counted and reported,
-//     never deleted and never rewritten. It is NOT scheduled, has no timer and
-//     no retention window: the only caller is
-//     apps/runtime/src/services/erasure/capture-catalog.ts, inside an
-//     owner-initiated run that is tombstoned in erasure_log — the same
-//     governance the rest of the module has. It sits in its own file so the
-//     capture WRITE path (capture-payloads.ts) never has to appear on this
-//     list.
-//
-// G5 slice 3c-2 adds the SECOND sanctioned destroyer of captured bytes, and it
+// G5 slice 3c-2 adds the one sanctioned destroyer of captured bytes, and it
 // does not appear in the file list below because it does not issue a SQL
 // `delete` at all — it issues a `DROP TABLE`. That is not a loophole, it is a
 // different act needing a different licence, and the second test in this file
@@ -77,8 +54,7 @@ import { describe, expect, it } from "vitest";
 //     being deleted; a duplicate of its physical residue is. It is not
 //     scheduled, has no timer, demands `--confirm` equal to the exact relation
 //     name, enforces a grace window, and tombstones itself in
-//     `capture_rewrite_runs` — the erasure's governance, for the same class of
-//     act.
+//     `capture_rewrite_runs`.
 const SANCTIONED_DELETER_FILES = [
   // Publications (wall posts): saving a draft replaces its own list of media
   // rows (publication_media) and of extra attachments (publication_attachments).
@@ -107,7 +83,6 @@ const SANCTIONED_DELETER_FILES = [
   // S8: rebuilds derived rows from domain events; never deletes captured artifacts or jobs.
   "apps/runtime/src/services/projections/ofapi-typed-exports.ts",
   "apps/runtime/src/services/projections/ofapi-media.ts", // Explicit derived metadata rebuild; source authority remains.
-  "apps/runtime/src/services/erasure/index.ts",
   "apps/runtime/src/services/projections/fan-earnings.ts",
   "apps/runtime/src/services/projections/creator-posts.ts",
   // WP-F0(b): projection reset — rebuildable state only, never scheduled.
@@ -163,7 +138,6 @@ const SANCTIONED_DELETER_FILES = [
   // The sign-in hand-off's one-time codes (0388), in the nightly retention job: used or expired an hour ago, a
   // service's redeemed code once its Hub session is gone. Credentials Hub minted, never a captured fact.
   "packages/db/src/repositories/auth-handoff.ts",
-  "packages/db/src/repositories/capture-payload-erasure.ts",
   "packages/db/src/repositories/catalog.ts",
   // Connection diagnostics (0482), in the nightly retention job (owner 2026-12-22): a report after 30 days, a ticket
   // 7 days after its end, a VPN probe slot after its hour. Hub's own diagnostics, never a captured fact.
@@ -302,58 +276,6 @@ describe("retention deleter enumeration (Stage 28)", () => {
     ).toEqual([]);
   });
 
-  // The file-level allowlist above says WHO may delete. For the one deleter
-  // that destroys a captured body, that is not enough — WHAT it deletes and
-  // WHAT it must prove first are the whole licence, so both are pinned here.
-  it("the capture-body deleter touches only the catalog's own tables, and only with zero references proved", () => {
-    const source = readFileSync(
-      join(__dirname, "..", "packages/db/src/repositories/capture-payload-erasure.ts"),
-      "utf8",
-    );
-
-    const deleted = [...source.matchAll(/delete from (\w+)/g)].map((match) => match[1]).sort();
-    expect(deleted).toEqual([
-      "capture_byte_hot_bodies",
-      "capture_json_hot_bodies",
-      "capture_json_zstd_bodies",
-      "capture_payload_locations",
-      "capture_payload_objects",
-    ]);
-
-    // The proof, verbatim: an object is deletable only when NEITHER envelope
-    // table references it. Dropping either arm would silently turn this into a
-    // deleter of live bodies.
-    expect(source).toContain("exists (select 1 from observations e");
-    expect(source).toContain("exists (select 1 from sync_raw_payloads e");
-    expect(source).toContain("e.payload_bucket_month = c.bucket_month");
-    expect(source).toContain("e.payload_object_id = c.object_id");
-    // Nothing here may rewrite a body: a shared body belongs to a bystander.
-    expect(source).not.toMatch(/\bupdate\s+capture_/i);
-    expect(source).not.toMatch(/\binsert\s+into\s+capture_/i);
-
-    // DECISION #222 EXTENDS THIS LICENCE, deliberately, because the fix added a
-    // statement to this file. The `not exists` above proves zero references AT
-    // AN INSTANT; on its own that is a stale proof, because a capture that has
-    // already committed its CAS transaction can stamp a reference onto an
-    // envelope a millisecond later. What makes the proof binding is that the
-    // candidate rows are LOCKED FOR UPDATE in a statement of their own BEFORE
-    // the verdict is computed — an envelope writer holds `FOR KEY SHARE` on the
-    // same row until its insert commits, so the two acts are ordered and the
-    // verdict statement's fresh snapshot cannot miss a reference that beat it.
-    //
-    // Delete the lock statement, or fold it into the verdict query, and this
-    // file goes back to being able to destroy the only copy of a captured body
-    // while an envelope is being written to point at it. That is why it is
-    // pinned here, in the file that says what this deleter must prove.
-    expect(source).toContain("for update");
-    const lockAt = source.indexOf("for update");
-    const verdictAt = source.indexOf("with candidate (bucket_month, object_id) as (values");
-    const firstDeleteAt = source.indexOf("delete from capture_json_hot_bodies");
-    expect(lockAt).toBeGreaterThan(-1);
-    expect(verdictAt).toBeGreaterThan(lockAt);
-    expect(firstDeleteAt).toBeGreaterThan(verdictAt);
-  });
-
   // G5 slice 3c-2. `DROP TABLE` is invisible to the grep above, which is
   // exactly why it needs its own pin: a command that destroys a whole relation
   // of captured rows must be provably unable to point at a live one.
@@ -376,7 +298,7 @@ describe("retention deleter enumeration (Stage 28)", () => {
     expect(source).toContain("const parked = await listCaptureParkedRelations(app);");
     expect(source).toContain("parked.find((row) => row.relation === options.relation)");
     expect(source).toContain("is not a relation in ${CAPTURE_PARKING_SCHEMA}");
-    // …and the exact-name confirm, the erasure's ritual.
+    // …and the exact-name confirm.
     expect(source).toContain("if (options.confirm !== options.relation) {");
 
     // The parking schema itself may only ever be filled by the swap, so its
@@ -397,25 +319,12 @@ describe("retention deleter enumeration (Stage 28)", () => {
     expect(scope).toContain('export const CAPTURE_PARKING_SCHEMA = "capture_pending_drop";');
   });
 
-  // The other half of the same law: the erasure must still be able to reach a
-  // parked copy while it sits in its grace window, or a swap would open a
-  // window of silent under-erasure.
-  it("the erasure sweeps the new parking schema as well as Stage 28's", () => {
-    const source = readFileSync(
-      join(__dirname, "..", "apps/runtime/src/services/erasure/index.ts"),
-      "utf8",
-    );
-    expect(source).toContain(
-      "where n.nspname in ('tiered_pending_drop', 'capture_pending_drop') and c.relkind = 'r'",
-    );
-  });
-
   // sync.ts is on the file allowlist for the observability prune, so the file
   // test above cannot see a raw-payload purge added next to it. The nightly
   // job used to run `delete from sync_raw_payloads where retain_until < now`,
   // harmless only because every writer stamps retain_until 100 years out; one
   // writer with a normal date would have silently destroyed captured facts.
-  it("nothing but the owner-initiated erasure deletes raw payloads", () => {
+  it("nothing deletes raw payloads", () => {
     const root = join(__dirname, "..");
     let output: string;
     try {
@@ -445,6 +354,6 @@ describe("retention deleter enumeration (Stage 28)", () => {
       .filter((file) => file.trim() !== "")
       .filter((file) => rawDeleter.test(readFileSync(join(root, file), "utf8")))
       .sort();
-    expect(deleters).toEqual(["apps/runtime/src/services/erasure/index.ts"]);
+    expect(deleters).toEqual([]);
   });
 });

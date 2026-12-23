@@ -577,8 +577,7 @@ who blocked a page is still returned; a deleted account is not.
   pages and reasons name it, up to `fanslyPublicLookupBatchSize` (≤ 100) ids a request, within the same budget.
 - **Journal before parse**: the `fansly_send_log` row before the send, completed after it; the raw answer committed
   to `observations` (`account_id` null, kind `account_lookup_public` — `:failed` for a body that is not a successful
-  envelope; every asked id in `requestedIds`: the fan erasure's page-less contract, `PAGELESS_FAN_OBSERVATION_KINDS`)
-  before the contract reads it. Then every asked fan gets `fans.public_checked_at` / `public_found`; a found account
+  envelope; every asked id in `requestedIds`) before the contract reads it. Then every asked fan gets `fans.public_checked_at` / `public_found`; a found account
   loses the legacy deleted mark; a missing one keeps it, and the reader never sets one.
 - **Stop**: the first 429, 401/403, network failure (sent or not), answer off the contract (another status, a body
   without a successful envelope, an account without an id or one not asked for) or attempt of unknown outcome stops

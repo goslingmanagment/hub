@@ -78,7 +78,7 @@ A page's lost login (`browser:login_required`) alerts once, at once. Then:
 
 A `proxy_missing` incident means the fail-closed egress guard refused to
 resolve a Fansly page context because no proxy is stored (never assigned, or
-purged by erasure). The affected stream parks as
+removed). The affected stream parks as
 `manual_action_required`/`proxy_missing` — sync does not retry on its own.
 
 Repair: assign a proxy on the Credentials tab (or `page set-proxy` CLI — the

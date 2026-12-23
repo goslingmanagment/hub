@@ -13,9 +13,8 @@
 //   2. A NULL INLINE BODY IS REACHABLE: the reader serves it from the catalog.
 //   3. NOTHING DOWNSTREAM SILENTLY DEGRADES. The typed columns of slice 3a are
 //      derived before the body is dropped; the parity verifier reports what it
-//      could not compare instead of scoring it as matched; the erasure still
-//      finds the fan and still kills the body; the re-journal still re-hashes
-//      the same bytes.
+//      could not compare instead of scoring it as matched; the re-journal still
+//      re-hashes the same bytes.
 
 import { createHash } from "node:crypto";
 
@@ -24,7 +23,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createFanslyPage,
   createModel,
-  createOnlyFansPage,
   createUser,
   insertObservation,
   putPayloadObject,
@@ -36,7 +34,6 @@ import {
 } from "../apps/runtime/src/services/capture-cas-dual-write.ts";
 import { handleAgentObservationPayload } from "../apps/runtime/src/modules/agent-read/index.ts";
 import { runCanonicalization } from "../apps/runtime/src/services/canonicalize-driver.ts";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import {
   getCaptureCasReadCounters,
   loadObservationPayload,
@@ -74,7 +71,7 @@ function appStub() {
   return {
     db: testDb!.db,
     pool: testDb!.pool,
-    config: { telegramEnabled: false, lakeDir: "/nonexistent-lake-dir" },
+    config: { telegramEnabled: false },
     logger: { info: () => {}, warn: () => {}, error: () => {} },
   } as never;
 }
@@ -452,75 +449,6 @@ describe("G5 slice 3c-1 + #223: an unavailable body is never consumed as an empt
       "select count(*)::text as n from agent_read_audit where operation = 'agentObservationPayload'",
     );
     expect(Number(audits.rows[0]!.n)).toBe(1);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-});
-
-describe("G5 slice 3c-1: erasure still reaches a pointer-only fan", () => {
-  const FAN_A = "111000111";
-
-  it("finds the envelope through the catalog and kills the last copy of the body", async (context) => {
-    if (!testDb) {
-      context.skip();
-      return;
-    }
-    const model = await createModel(testDb.db, { slug: "pointer-erasure", name: "pointer" });
-    const page = await createOnlyFansPage(testDb.db, {
-      modelId: model!.id,
-      label: "pointer-erasure",
-    });
-    const owner = await testDb.pool.query<{ id: string }>(
-      `insert into users (username, role) values ('pointer-erasure-owner', 'owner')
-       returning id::text as id`,
-    );
-    await testDb.pool.query(
-      `insert into fans (platform, platform_user_id, username, display_name)
-       values ('onlyfans', $1, 'Fan A', 'Fan A')`,
-      [FAN_A],
-    );
-
-    const body = { messages: [{ fromUser: { id: FAN_A }, text: "you up?" }], response: { total: 1 } };
-    const object = await putPayloadObject(testDb.db, {
-      representation: "canonical_json",
-      json: body,
-      captureInstant: new Date(),
-      lane: "platform_capture",
-      platformAccountId: page!.id,
-    });
-    // A pointer-only observation: the fan ref appears NOWHERE on the row — the
-    // inline subject match cannot see it, and only slice 3b's catalog arm can.
-    await testDb.pool.query(
-      `insert into observations (source, producer, platform, account_id, kind, payload,
-                                 payload_hash, idempotency_key, received_at, parse_version,
-                                 payload_bucket_month, payload_object_id)
-       values ('webhook', 'ofapi:webhook', 'onlyfans', $1, 'dm.messages', null,
-               sha256('pointer-erasure'::bytea), 'pointer-erasure:1', now(), 1, $2::date, $3)`,
-      [page!.id, object.bucketMonth, object.objectId],
-    );
-    await testDb.pool.query(
-      `insert into observation_keys (source, idempotency_key, observation_id, received_at)
-       select 'webhook', 'pointer-erasure:1', o.id, o.received_at from observations o`,
-    );
-
-    const scope = { scopeType: "fan", platform: "onlyfans", fanRef: FAN_A } as const;
-    const plan = await planErasure(appStub(), scope);
-    expect(plan.targets.find((target) => target.plane === "catalog"))
-      .toMatchObject({ target: "capture_payload_objects", action: "delete", rows: 1 });
-
-    const result = await executeErasure(appStub(), scope, {
-      initiatedBy: Number(owner.rows[0]!.id),
-    });
-    expect(result.executedCounts["catalog:capture_payload_objects:delete"]).toBe(1);
-
-    // The envelope went, and with it the ONLY copy of the body — catalog row,
-    // location row and body row alike. (The erasure journals its own
-    // `erasure.executed` operator observation, so the table is not empty.)
-    expect(await countRows(
-      `select count(*)::text as n from observations
-       where idempotency_key = 'pointer-erasure:1'`,
-    )).toBe(0);
-    expect(await countRows("select count(*)::text as n from capture_payload_objects")).toBe(0);
-    expect(await countRows("select count(*)::text as n from capture_json_hot_bodies")).toBe(0);
-    expect(await countRows("select count(*)::text as n from capture_payload_locations")).toBe(0);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });
 

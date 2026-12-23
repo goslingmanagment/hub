@@ -12,8 +12,7 @@ import { sendBeforeSale } from "./sale-facts-cut.ts";
 // `shift_report_marks`, `shift_report_resolutions`, `shift_report_credits`) have
 // no reader or writer left: a shift's report is its hand-in (`shift-handins.ts`),
 // whose a sale is — the owner's decisions (`sale-claims.ts`). They stay in the
-// database, empty; only erasure still goes over them (services/erasure). Hub
-// lists and counts.
+// database, empty. Hub lists and counts.
 
 export interface ShiftSale {
   transactionId: number;

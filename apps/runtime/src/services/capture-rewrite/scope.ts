@@ -19,18 +19,14 @@ export const CAPTURE_PARKING_SCHEMA = "capture_pending_drop";
  * Why the parked partition does NOT go into `tiered_pending_drop`.
  *
  * The tiering schema means one specific thing to the rest of the system: "this
- * month's rows are NOT in the hot table any more; the lake has them". Two
- * places act on that meaning — the erasure sweeps parked tables as extra delete
- * targets, and `message-archive.ts` REFUSES to replay a month it finds parked
- * there.
+ * month's rows are NOT in the hot table any more; the lake has them", and
+ * `message-archive.ts` REFUSES to replay a month it finds parked there.
  *
  * A partition parked by THIS slice means the opposite: its rows are still live,
  * in a skinny twin attached under the same name. Parking it in
  * `tiered_pending_drop` would make the replay guards refuse a month that is
  * perfectly available — a false refusal, in the exact code path that exists to
- * prevent silent data loss. So the superseded copies get their own schema, and
- * the erasure is taught about it explicitly (services/erasure/index.ts) rather
- * than inheriting a meaning that is wrong for them.
+ * prevent silent data loss. So the superseded copies get their own schema.
  *
  * The name also gives `capture:drop-parked` a statement-level licence a test
  * can pin: the only relation it may ever destroy is one inside this schema.
@@ -662,10 +658,10 @@ export function gib(bytes: number): string {
  * How long a `capture:verify-backfill` blessing is worth anything.
  *
  * Not forever, and the reason is concrete: between a verify and a reclaim, the
- * live dual write can stamp new references, an erasure can delete a body, and
- * the operator can run a second backfill. Each of those changes the very thing
- * the verify measured. A day is long enough for the ritual to be done across
- * two sittings and short enough that nothing large happens inside it unnoticed.
+ * live dual write can stamp new references and the operator can run a second
+ * backfill. Each of those changes the very thing the verify measured. A day is
+ * long enough for the ritual to be done across two sittings and short enough that
+ * nothing large happens inside it unnoticed.
  */
 export const VERIFY_VERDICT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 

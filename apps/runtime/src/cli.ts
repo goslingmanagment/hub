@@ -28,7 +28,6 @@ import {
   findUserById,
   findUserByUsername,
   insertDeliveryAttempt,
-  insertErasureLog,
   listPendingFanslyWsLiveReceipts,
   TrafficBindingsConflictError,
   getPagePublishingSettings,
@@ -964,7 +963,7 @@ export function buildProgram() {
   // G5 slice 3c-2 — the historical rewrite.
   //
   // FOUR COMMANDS, NO SCHEDULE, NO CONFIG FLAG. Every one of them is an
-  // owner-initiated act with the erasure's governance: dry-run is the default,
+  // owner-initiated act, governed the same way: dry-run is the default,
   // `--execute` opts in, the destructive ones also demand `--confirm <exact
   // name>`, and every real run leaves a tombstone in `capture_rewrite_runs`.
   // A schedule was never on the table — this walks tens of GB on a box whose
@@ -2004,81 +2003,6 @@ export function buildProgram() {
           usage: consumer.usage,
           completionPreview: consumer.completionText.slice(0, 200),
         }, null, 2));
-      } finally {
-        await app.close();
-      }
-    });
-
-  program
-    .command("erasure:run")
-    .description("Audited break-glass erasure across hot DB, ledger partitions, and lake (dry-run default)")
-    .requiredOption("--scope <scope>", "fan | page | model")
-    .requiredOption("--initiated-by-user-id <id>", "immutable owner ID initiating the erasure", parseUserId)
-    .option("--platform <platform>", "fan scope: onlyfans | fansly")
-    .option("--ref <ref>", "fan scope: the platform-native fan id")
-    .option("--page <label>", "page scope: the page label")
-    .option("--model <slug>", "model scope: the model slug")
-    .option("--execute", "actually erase (requires --confirm)")
-    .option("--confirm <scopeRef>", "must equal the scope ref printed by the dry run")
-    .action(async (options) => {
-      const app = await createAppContext();
-      try {
-        const { planErasure, executeErasure, erasureScopeRef } = await import("./services/erasure/index.ts");
-        const scope = (() => {
-          if (options.scope === "fan") {
-            if (!options.platform || !options.ref) {
-              throw new Error("fan scope requires --platform and --ref");
-            }
-            return { scopeType: "fan" as const, platform: options.platform, fanRef: options.ref };
-          }
-          if (options.scope === "page") {
-            if (!options.page) {
-              throw new Error("page scope requires --page");
-            }
-            return { scopeType: "page" as const, pageLabel: options.page };
-          }
-          if (options.scope === "model") {
-            if (!options.model) {
-              throw new Error("model scope requires --model");
-            }
-            return { scopeType: "model" as const, modelSlug: options.model };
-          }
-          throw new Error(`unknown scope: ${options.scope}`);
-        })();
-
-        const initiator = await findUserById(app.db, options.initiatedByUserId);
-        if (!initiator || initiator.role !== "owner"
-          || initiator.disabledAt !== null || initiator.deletedAt !== null) {
-          throw new Error(`Active owner required: user ID ${options.initiatedByUserId}`);
-        }
-        const scopeRef = erasureScopeRef(scope);
-
-        if (!options.execute) {
-          const plan = await planErasure(app, scope);
-          await insertErasureLog(app.db, {
-            scopeType: scope.scopeType,
-            scopeRef,
-            initiatedBy: initiator.id,
-            dryRun: true,
-            plan: plan as unknown as Record<string, unknown>,
-          });
-          await recordAudit(app, {
-            source: "cli",
-            actorUserId: initiator.id,
-            eventType: "erasure.dry_run",
-            metadata: { scopeRef, totalRows: plan.totalRows },
-          });
-          console.log(JSON.stringify(plan, null, 2));
-          console.log(`\nDRY RUN — nothing erased. To execute:\n  erasure:run ... --execute --confirm '${scopeRef}'`);
-          return;
-        }
-
-        if (options.confirm !== scopeRef) {
-          throw new Error(`--execute requires --confirm '${scopeRef}' (got: ${options.confirm ?? "nothing"})`);
-        }
-        // The service records the executed-erasure audit itself (dual-write).
-        const result = await executeErasure(app, scope, { initiatedBy: initiator.id });
-        console.log(JSON.stringify({ logId: result.logId, executedCounts: result.executedCounts }, null, 2));
       } finally {
         await app.close();
       }

@@ -54,8 +54,7 @@ pnpm cli user delete --user-id 42 --confirm-user-id 42
 gone entirely with the lane.)
 Old scripts passing `--username` to target an account fail instead of resolving
 that name to a replacement person. CLI actor attribution also uses IDs:
-`ai:feature-smoke` and `agent hydration decide` take `--as-user-id`; `erasure:run`
-takes `--initiated-by-user-id`. Actor selection requires an active account
+`ai:feature-smoke` and `agent hydration decide` take `--as-user-id`. Actor selection requires an active account
 with the appropriate role.
 
 ## Release and recovery

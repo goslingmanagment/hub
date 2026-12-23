@@ -28,11 +28,7 @@ The webhook family advances to version 5. The existing bounded sweep revisits ra
 history, dedupes existing business facts, and discovers these new event kinds.
 Hidden events receive atomic stream checkpoints, so historical content evidence
 cannot masquerade as new chat activity. No provider egress occurs during replay.
-Both canonical append and projection writes serialize with the erasure fence.
-Material time is the earlier source/queue date and receipt, so recollecting old
-source data after erasure cannot resurrect it. Fan erasure removes liker facts,
-keeps bystanders/queues, and allows genuinely new activity. Page/model erasure also
-removes the queue heads. Rebuilds reset only reconstructible heads and watermarks,
+Material time is the earlier source/queue date and receipt. Rebuilds reset only reconstructible heads and watermarks,
 with the registry's detached-partition preflight.
 
 ## Owner use and rollout
@@ -70,8 +66,7 @@ capture-only registry rationale and incomplete pinned schema assumptions.
 
 Focused regressions cover raw capture, exact actor/post IDs, malformed/ambiguous
 links, duplicate receipts, terminal precedence, no send or fetch, projection-only
-checkpoints, full local rebuild, owner authorization/report response, populated
-page and fan erasure, old-source replay fences and new post-erasure activity.
+checkpoints, full local rebuild and owner authorization/report response.
 The dashboard rendering test preserves the incomplete/cancelled labels.
 
 Validated locally: focused 93/93 across 10 files; full `pnpm check` passed

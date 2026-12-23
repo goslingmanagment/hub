@@ -58,7 +58,6 @@ describe("db write safety", () => {
         syncHttpTraceFile: null,
         fanslyDefaultDelayMs: 2500,
         onlyFansDefaultDelayMs: 1000,
-        lakeDir: "lake",
         syncPageExecutorConcurrency: 1,
         syncObservabilityRetentionDays: 30,
         healthSyncLightMaxAgeMinutes: 180,

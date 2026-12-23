@@ -22,9 +22,6 @@ and budget scope. It stores no message body, fan identity, signing secret, token
 request URL. Settlement locks that receipt and commits its disposition together with
 ledger/counter changes. Ambiguous commits and concurrent drains are idempotent.
 Receipt content never changes. There is no timer, purge or automatic fact deletion.
-The existing owner-gated page-data erasure includes its financial receipts using
-their nested page attribution, matching the credit ledger. Fan erasure has no
-receipt target because these receipts contain no fan identity.
 
 If the ledger path fails, a successfully updated physical counter still preserves
 existing availability behavior; the receipt retains the full financial evidence and

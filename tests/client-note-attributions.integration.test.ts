@@ -13,7 +13,6 @@ import { sha256Hex } from "@agency_hub_core/shared";
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, assignPageToUser, createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { armNoOutboundTrap, type NoOutboundTrap } from "./helpers/no-outbound.ts";
@@ -27,9 +26,8 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // What the routes do on real rows: the writer is the token's person, the first
 // report of an event wins, a page that is not the caller's or a platform that
 // does not take the source is refused (ChatSpace on OnlyFans, Fansly's own on
-// Fansly), nothing leaves the process, erasure takes a fan's rows and a page's,
-// the agent reads who wrote a synced note, and the client reads who created
-// each note of a fan and who edited it last.
+// Fansly), nothing leaves the process, the agent reads who wrote a synced note,
+// and the client reads who created each note of a fan and who edited it last.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -270,26 +268,6 @@ describe("chat-extension note attribution route", () => {
     const mine = history.json().items.filter((item: { fields: { platformNoteRef: string } }) => item.fields.platformNoteRef === noteRef);
     expect(mine.map((item: { fields: Record<string, unknown> }) => [item.fields.action, item.fields.authorLogin, item.fields.noteRef]))
       .toEqual([["edited", "nikita", note.fields.noteRef], ["created", "grisha", note.fields.noteRef]]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("erases a fan's rows with the fan and a page's with the page, keeping the rest", async () => {
-    const fanA = "618588958";
-    const a = fact({ fanRef: fanA });
-    const b = fact({ fanRef: "618588959" });
-    expect(outcomes(ok(await report(grishaToken, [a, b])))).toEqual(["recorded", "recorded"]);
-    const mia = fact({ fanRef: fanA });
-    expect(outcomes(ok(await report(svetaToken, [mia], { pageLabel: "mia-fansly" })))).toEqual(["recorded"]);
-    await trap?.restore();
-    trap = null;
-
-    const scope = { scopeType: "fan", platform: "fansly", fanRef: fanA } as const;
-    const plan = await planErasure(app, scope);
-    expect(plan.targets.find((entry) => entry.target === "client_note_attributions")).toMatchObject({ rows: 2, action: "delete" });
-    await executeErasure(app, scope, { initiatedBy: userIds.owner });
-    expect((await rowsOf([a.eventId, b.eventId, mia.eventId])).map((row) => row.event_id)).toEqual([b.eventId]);
-
-    await executeErasure(app, { scopeType: "page", pageLabel: "lora-fansly" }, { initiatedBy: userIds.owner });
-    expect(await rowsOf([b.eventId])).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("takes ChatSpace's reports of OnlyMonster notes on an OnlyFans page", async () => {

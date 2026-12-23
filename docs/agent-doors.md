@@ -46,7 +46,7 @@ capture, delivery) is `agent-read-skill.md`; the CLI is `hub` (`hub <command> --
 | Shift reports «со слов» | `GET /api/v1/agent/shift-reports/draft`, `GET …/claimable`, `POST …/line`, `…/comment`, `…/off-platform`, `…/submit` (`hub shift-report show\|claimable\|line\|comment\|off-platform\|submit`) | `write:shift_reports` | Gengar's `/smena` fills and hands in the report of a person whose switch «сдаёт смену в системе» is on, from the person's own words: below |
 | Shift reports (Gengar's check) | `GET /api/v1/agent/shift-reports/checks`, `POST …/checks/:candidateId` | `review:shift_reports` | The candidates handed in and waiting for the check (`checks`), on the key's pages and of its realm; the answer «замечаний нет» or proposals, never a confirmation. `awaitingConfirm`: the reports standing in «Подтвердите» — shift, candidate, person's code and name, pages, `startedAt`, `confirmSince` (when it entered «Подтвердите» for its current candidate): what the reminder «Отчёт не подтверждён сутки» reads |
 | Shift reports (the ledger's feed) | `GET /api/v1/agent/shift-reports` | `read:team` + `read:money` | Every version handed in, after a cursor (`next`, a place `seq`): what the ledger accrues and pays from. `held` lists the versions held back for the key's pages on every read until the key may read them; then each gets a new place at the end of the feed and comes in `reports` through the cursor. How to read it: below |
-| Erasures (the ledger's feed) | `GET /api/v1/agent/erasures` | `read:team` + `read:money` | Every fan erasure Hub completed, after a cursor: the platform and the fan's ref, for the ledger to blank its own copies: below |
+| Erasures (the ledger's feed) | `GET /api/v1/agent/erasures` | `read:team` + `read:money` | Hub erases nothing, so the list is always empty: `{ "erasures": [], "next": <since, or "0">, "serverNow": "…" }`. It answers because the ledger polls it |
 | «Чья продажа» «со слов» | `POST /api/v1/agent/sale-decisions`, `…/cancel`, `…/applied`, `GET …/sale-decisions`; `POST /api/v1/agent/sale-questions`, `…/answer`, `…/close`, `GET …/sale-questions` (`hub sale decide\|cancel\|applied\|decisions\|ask\|answer\|close\|questions`) | `write:shift_reports` (the lists: or `read:team`) | Decisions and questions about whose a sale is, in their one home: below |
 | «Чья продажа» (the ledger's feed) | `GET /api/v1/agent/sale-decisions/feed` | `read:money` | Every change of a decision after a cursor, in the order made: what the ledger follows instead of writing its own. Below |
 | Computed sale homes (the ledger's feed) | `GET /api/v1/agent/sale-homes/feed` | `read:money` | Every change (`upsert` or `retract`) of `sale_homes` after a cursor, with `personCode`, `reportDate`, and `daySource` on every share. Test realm filtered before `held`. Below |
@@ -246,31 +246,6 @@ person whose switch is off reports exactly as before.
   nobody`), `off_platform`, `decision` with `outcome: "said"` (a decision recorded «со слов»: the version carries
   what it gives) or `outcome: "cancelled"` (that decision was cancelled: the version carries what rules without it —
   an agreement of the two sides, else the rule with the person's own word, a disputed «моё» counting `0` again).
-
-## Erasures: the ledger's own copies
-
-A fan's erasure in Hub (`erasure:run --scope fan`, the owner's act) clears Hub's rows; the ledger keeps its own
-copies of what Hub served it — the report lines' notes, «мимо площадки», the comments, the old decisions' and
-questions' words, its sales' payloads — which Hub cannot reach. The ledger reads the erasures and blanks them itself.
-
-`GET /api/v1/agent/erasures?since=<next>&limit=<1..500, 200>` (`read:team` + `read:money`, the capabilities of the
-ledger's key for its shift reports' feed):
-
-```json
-{ "erasures": [{ "id": 41, "platform": "fansly", "fanRef": "123456789", "erasedAt": "2026-11-12T18:00:00.000Z" }],
-  "next": "41", "serverNow": "2026-11-12T18:05:00.000Z" }
-```
-
-- `id` is the erasure's tombstone in Hub (`erasure_log`) and the cursor; `fanRef` is the fan's platform id as the
-  fan scope named him (`fan:<platform>:<ref>`). That is everything the tombstone keeps of him, and everything served:
-  no name, and no list of his sales — Hub's anonymized sales are not tied back to him anywhere, and a list here would
-  tie them again. The ledger finds his sales by the fan id its own sales carry.
-- Served once the erasure completed. Dry runs, unfinished executions and page and model scopes are never served.
-  Erasures run one at a time under one lock, so they complete in the order of their ids: `next` never passes one
-  not served yet. Keep `next` and ask again with it; nothing new answers the same `next`.
-- An erasure none of whose pages is in the key's grant is left out, and `next` moves past it.
-- After Hub's database is restored from a copy, the erasures since the copy are re-run there and get new ids, and
-  Hub's ids start again from the copy's: `docs/runbooks/business-backup.md`, «Restoring for real».
 
 ## «Чья продажа» «со слов»: decisions and questions
 
@@ -475,8 +450,7 @@ false`). The answer:
 ```
 
 The structured fields carry no fan's name: the sale is named by Hub's id and its page. `note` is the team's free
-text, served as written — it often names the fan — and a fan's erasure clears it in Hub (the ledger blanks its own
-copy from the erasures feed). A change of a decision on a page outside the key's pages is listed in `held` on every
+text, served as written: it often names the fan. A change of a decision on a page outside the key's pages is listed in `held` on every
 read until the key may read it; then it gets a new place at the end of the feed and comes in `changes` through the
 cursor, so an answer that never arrived is asked again and brings it again. It may come after later changes of the
 same decision, and a second time for a reader whose cursor had passed its old place: keep decisions by `id` and go

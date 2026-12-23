@@ -4,7 +4,7 @@ import type { Database } from "../client.ts";
 
 // What is left of the old customs' reads (Chat Memory week 4): a look-up in a fan's chat that the custom orders
 // use. It does not read the table `fan_customs` (0310), which has no reader or writer left — a custom is a custom
-// order (`custom-orders.ts`). The table stays in the database, empty; only erasure still goes over it (services/erasure).
+// order (`custom-orders.ts`). The table stays in the database, empty.
 
 const num = (value: string | number | null) => (value === null ? null : Number(value));
 

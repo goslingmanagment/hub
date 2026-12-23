@@ -11,7 +11,7 @@
 //   1. ONE `captureInstant` fixes the month bucket before anything else, so a
 //      raw envelope and its observation cannot land in different months across
 //      a UTC boundary. The same instant becomes `first_seen_at`.
-//   2. The security/erasure scope is decided by a NAMED capture-time classifier
+//   2. The security scope is decided by a NAMED capture-time classifier
 //      (`classifyCapturePayloadScope`) — never inferred later from the body.
 //   3. Versioned canonical bytes and their sha256 come from the frozen codec.
 //   4. The digest only NARROWS the candidate set. Every candidate's stored body
@@ -25,12 +25,6 @@
 //
 // OUT OF SCOPE HERE (later slices): reference columns on the envelope tables
 // (slice 1, migration 0124) and any backfill.
-//
-// THE ERASURE INTERPLAY LANDED in G5 slice 3b and lives NEXT DOOR, in
-// capture-payload-erasure.ts: the whole-body subject scan, the surviving-
-// reference proof, and the one sanctioned deleter of a capture body. It is a
-// separate file precisely so this one — the write path — issues no SQL
-// deletion at all and stays out of tests/retention-deleters.test.ts.
 
 import { is, sql } from "drizzle-orm";
 import { PgTransaction } from "drizzle-orm/pg-core";
@@ -72,12 +66,12 @@ export const CAPTURE_PAYLOAD_ACCESS_CLASSES = [
 export type CapturePayloadAccessClass = (typeof CAPTURE_PAYLOAD_ACCESS_CLASSES)[number];
 
 /**
- * Which erasure sweep is allowed to rewrite a body later.
+ * Whom a body is about: part of its identity (`capture_payload_objects.erasure_domain`).
  *
  * - `fan_subject` — may contain fan-subject material (DMs, transactions, fan
- *   profiles, AI transcripts); a fan erasure must be able to reach it.
+ *   profiles, AI transcripts).
  * - `platform_account` — account/page-level state with no fan subject inside.
- * - `system` — no subject at all; no subject erasure may rewrite it.
+ * - `system` — no subject at all.
  */
 export const CAPTURE_PAYLOAD_ERASURE_DOMAINS = [
   "fan_subject",
@@ -577,11 +571,10 @@ async function listIdentityCandidates(
  * envelope may be read by SQL that digs into `capture_json_hot_bodies` itself
  * (the OFAPI readers, 0191's earnings audit), and every reference such a writer
  * stamps must keep a jsonb body behind it. The frame stays — this is the write
- * path and deletes nothing; the erasure module removes both bodies with their
- * object — and every reader prefers the jsonb row. The object row is locked
- * FOR KEY SHARE first, exactly as an envelope writer locks it
- * (`lockCapturePayloadRefAlive`): an erasure that locked it first has deleted
- * it by the time this lock is granted, and then this is not a match.
+ * path and deletes nothing — and every reader prefers the jsonb row. The object
+ * row is locked FOR KEY SHARE first, exactly as an envelope writer locks it
+ * (`lockCapturePayloadRefAlive`): an object gone by the time this lock is
+ * granted is not a match.
  */
 async function bodyMatches(
   db: Database,
@@ -724,19 +717,15 @@ async function insertLocation(
 
 /**
  * PROVE — AND HOLD — that a catalog object is still alive, for the rest of the
- * caller's transaction. The other half of the protocol in
- * `deleteUnreferencedCapturePayloadObjects`, and the reason a stamped reference
- * can no longer outlive the object it addresses.
+ * caller's transaction: a stamped reference never outlives the object it
+ * addresses.
  *
  * THE HOLE THIS CLOSES. Between the CAS transaction committing (which is where
  * `putPayloadObject` hands back a reference — often to an object it DEDUPED
  * onto, so that transaction wrote nothing at all) and the envelope insert that
- * stamps that reference, the object is referenced by nobody. An erasure sweep
- * running in that gap proves "no envelope references this" — correctly, at that
- * instant — and deletes the body. The envelope then lands carrying a reference
- * to a row that is gone. Under #215 that was a dangling reference and no worse,
- * because the envelope still carried the body inline; #220 removed that premise
- * for a pointer-only page and turned the same race into a LOST CAPTURED FACT.
+ * stamps that reference, the object is referenced by nobody, so nothing that
+ * deletes it can see that it is wanted. For a pointer-only page the catalog body
+ * is the ONLY copy: a reference to a row that is gone is a LOST CAPTURED FACT.
  *
  * WHY A ROW LOCK, AND WHY THIS ONE. `FOR KEY SHARE` is precisely the lock a
  * FOREIGN KEY would take on the parent row, taken by hand, at the one moment it
@@ -757,8 +746,7 @@ async function insertLocation(
  * FALSE means the object is GONE and the caller must write the envelope with NO
  * reference and WITH its inline body. That is not a failure path to be retried:
  * it is the pre-G5 state of a capture, reached deliberately, and it keeps
- * #220's law ("the worst case is both copies, never none") true through an
- * erasure.
+ * #220's law ("the worst case is both copies, never none") true.
  */
 export async function lockCapturePayloadRefAlive(
   db: Database,

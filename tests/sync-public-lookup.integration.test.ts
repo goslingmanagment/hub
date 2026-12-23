@@ -18,10 +18,9 @@ import {
   upsertFans,
   type Database,
 } from "@agency_hub_core/db";
-import { fanslyWireSpec, FANSLY_SESSION_HEADER_NAMES, type FanslyWireOutcome } from "@agency_hub_core/fansly";
+import { FANSLY_PUBLIC_ACCOUNT_LOOKUP_KIND, fanslyWireSpec, FANSLY_SESSION_HEADER_NAMES, type FanslyWireOutcome } from "@agency_hub_core/fansly";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { ACCOUNT_LOOKUP_PUBLIC_OBSERVATION_KIND, executeErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { saveFanslyPublicProxy } from "../apps/runtime/src/services/egress/fansly-public.ts";
 import { buildSyncPublicLookupCommandGroup } from "../apps/runtime/src/sync/cli/public-lookup.ts";
 import {
@@ -286,7 +285,7 @@ describe("one request: the demand, the journal before the parse, the answer", ()
     const [observation] = await rows<{ id: string; account_id: string | null; native_account_ref: string | null; platform: string; kind: string; payload: { requestedIds: string[]; status: number; answer: { success: boolean; response: Array<{ id: string }> } }; received_at: Date }>(
       "select id::text, account_id, native_account_ref, platform, kind, payload, received_at from observations where kind like 'account_lookup_public%'",
     );
-    expect(observation).toMatchObject({ account_id: null, native_account_ref: null, platform: "fansly", kind: ACCOUNT_LOOKUP_PUBLIC_OBSERVATION_KIND });
+    expect(observation).toMatchObject({ account_id: null, native_account_ref: null, platform: "fansly", kind: FANSLY_PUBLIC_ACCOUNT_LOOKUP_KIND });
     expect(observation!.payload.requestedIds).toEqual(ids);
     expect(observation!.payload.answer.response.map((account) => account.id).sort()).toEqual([FOUND_MARKED, PARTNER].sort());
     expect(pass.kind === "answered" && pass.observationId).toBe(Number(observation!.id));
@@ -468,26 +467,5 @@ describe("the lock: once its connection is gone the pass sends nothing, and no s
     expect(await pending()).toBeNull();
     expect(await rows("select status, error_code from notification_incidents where incident_key like '%public_lookup%'"))
       .toEqual([{ status: "open", error_code: "indeterminate" }]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-});
-
-describe("erasure and the owner's CLI", () => {
-  it("a fan erasure takes the page-less raw answer that names the fan, and the fan's queue row (PR10's path)", async () => {
-    await enable();
-    await withProxy();
-    await recheckMarks();
-    const pass = await reader(scripted(found(FOUND_MARKED, PARTNER))).runOnce();
-    expect(pass.kind).toBe("answered");
-    const owner = (await rows<{ id: string }>("insert into users (username, role) values ('owner-erasure', 'owner') returning id::text"))[0]!;
-    const appStub = { db: testDb!.db, pool: testDb!.pool, config: { lakeDir: "/nonexistent-lake-dir" }, logger: app.logger } as never;
-    await trap!.restore();
-    await executeErasure(appStub, { scopeType: "fan", platform: "fansly", fanRef: GONE_MARKED }, { initiatedBy: Number(owner.id) });
-    // The whole batch goes with any fan it names (the module's verdict).
-    expect(await rows("select 1 from observations where kind like 'account_lookup_public%'")).toEqual([]);
-    expect(await rows("select 1 from fans where platform_user_id = $1", [GONE_MARKED])).toEqual([]);
-    expect(await rows("select 1 from fansly_public_lookup_queue q join fans f on f.id = q.fan_id where f.platform_user_id = $1", [FOUND_MARKED])).toHaveLength(1);
-    expect(await rows("select count(*)::int as n from fansly_public_lookup_queue")).toEqual([{ n: 1 }]);
-    // The bystander's verdict stays; its evidence may not (contract item 4).
-    expect(await fanRow(FOUND_MARKED)).toMatchObject({ public_found: true });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

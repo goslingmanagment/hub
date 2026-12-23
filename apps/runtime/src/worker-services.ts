@@ -334,7 +334,7 @@ export async function startWorkerServices(
 
     // Raw payloads are captured facts and are never deleted on a schedule: this
     // job keeps its historical queue name but no longer touches
-    // sync_raw_payloads. Only the owner-initiated erasure removes them.
+    // sync_raw_payloads.
 
     const observabilityCutoff = new Date(
       now.getTime() - app.config.syncObservabilityRetentionDays * 24 * 60 * 60 * 1000,
