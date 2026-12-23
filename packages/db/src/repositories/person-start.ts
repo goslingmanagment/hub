@@ -79,18 +79,23 @@ export interface PersonFirstActiveMinuteRow {
   minute: Date;
 }
 
-/** Each login's first minute with input on a page in the extension; a login with none has no row. */
+/**
+ * Each login's first minute with input on a page in the extension; a login with none has no row. One probe of the
+ * primary key (user_id, page_id, minute) per login and page, its first minute there, instead of every minute the login
+ * ever had (as `listFirstChatterActivities`); of two pages with the same first minute, the page made first.
+ */
 export async function listPersonFirstActiveMinutes(db: Database, userIds: readonly number[]): Promise<PersonFirstActiveMinuteRow[]> {
   if (userIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select u.id as user_id, pg.label, fm.minute
+    select distinct on (u.id) u.id as user_id, pg.label, fm.minute
       from unnest(${ids(userIds)}) as u(id)
+      cross join pages pg
       cross join lateral (
-        select c.page_id, c.minute from chatter_activity_minutes c
-         where c.user_id = u.id and c.input
+        select c.minute from chatter_activity_minutes c
+         where c.user_id = u.id and c.page_id = pg.id and c.input
          order by c.minute limit 1
       ) fm
-      join pages pg on pg.id = fm.page_id`);
+     order by u.id, fm.minute, pg.id`);
   return result.rows.map((row) => ({ userId: Number(row.user_id), pageLabel: String(row.label), minute: date(row.minute) }));
 }
 

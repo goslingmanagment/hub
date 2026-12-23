@@ -253,7 +253,7 @@ async function onlyFansGreetingCopy(db: Database, attemptId: string): Promise<On
  * whose message went out within the window around its dispatch (heldSendReportTime: the archive
  * copy's Fansly time, else Hub's receipt of the report), each with its archive copy and whether
  * another send carries its message. Null when the page has no such attempt. The fan's reports are
- * read through client_send_attributions_fan (page, fan), the copy by the archive's unique key.
+ * read through client_send_attributions_fan_recent (page, fan), the copy by the archive's unique key.
  */
 export async function readHeldSendArchiveEvidence(db: Database, attemptId: string): Promise<HeldSendArchiveEvidence | null> {
   const row = (await db.execute<CustodyEvidenceRow>(sql`

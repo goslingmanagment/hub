@@ -299,8 +299,8 @@ export interface FanAuthorshipShiftRow {
 
 /**
  * «Кто с ним работал» (products package M): the authored outgoing messages to a fan on a page, by login and by the
- * login's shift they fell in. One range of `client_send_attributions_fan` (page_id, fan_ref) and, per message, one
- * probe of `shifts_user_start`; a fan's whole history is a few hundred rows (production 2026-11-15: at most ~1 200
+ * login's shift they fell in. One range of `client_send_attributions_fan_recent` (page_id, fan_ref) and, per message,
+ * one probe of `shifts_user_start`; a fan's whole history is a few hundred rows (production 2026-11-15: at most ~1 200
  * messages to one fan on a page, 42 000 in all).
  */
 export async function listFanAuthorshipShifts(
