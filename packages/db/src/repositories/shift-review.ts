@@ -136,7 +136,7 @@ export async function listShiftReviewMessages(
         and not exists (
           select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
     ),
-    page_msgs as materialized (
+    messages as (
       select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref as ref, m.occurred_at as at,
         m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
         case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
@@ -192,6 +192,12 @@ export async function listShiftReviewMessages(
           select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)
         and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}
     ),
+    -- One shape per eligible send for the hourly count and for the messages shown. No second spool of full texts.
+    page_msgs as materialized (
+      select m.*, case when m.sent and not m.hi and coalesce(m.message_type, 1) <> 2
+        then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|' || m.media::text) end as shape
+      from messages m
+    ),
     worked_windows as (
       select * from unnest(${windowPageIds}, ${windowFroms}, ${windowTos}) as w(page_id, w_from, w_to)
     ),
@@ -217,15 +223,10 @@ export async function listShiftReviewMessages(
       from unnest(${sql.param(extraChats.map((chat) => String(chat.pageId)))}::bigint[], ${sql.param(extraChats.map((chat) => chat.conv))}::text[])
         as x(page_id, conv)`}
     ),
-    shaped as materialized (
-      select pm.*, md5(coalesce(pm.text_plain, '') || '|' || coalesce(pm.price_mills, 0)::text || '|' || pm.media::text) as shape
-      from page_msgs pm
-      where pm.sent and not pm.hi
-    ),
     bursts as materialized (
       select page_id, shape, date_trunc('hour', at) as hour
-      from shaped
-      where coalesce(message_type, 1) <> 2
+      from page_msgs
+      where shape is not null
       group by 1, 2, 3
       having count(distinct conv) >= ${input.burstMinChats}
     ),
@@ -235,7 +236,7 @@ export async function listShiftReviewMessages(
     ),
     -- A broadcast is told within the sends of one file set at one price on a page (and one sender): only the sets the
     -- chats shown sent can make one of their messages mass, so only those sets' sends are weighed — every chat of theirs.
-    broadcast_msgs as materialized (
+    broadcast_msgs as (
       select pm.* from page_msgs pm
       where pm.sent and pm.media_key <> '' and (pm.page_id, pm.media_key, coalesce(pm.price_mills, 0)) in (
         select q.page_id, q.media_key, coalesce(q.price_mills, 0) from picked q where q.sent and q.media_key <> '')
@@ -251,7 +252,7 @@ export async function listShiftReviewMessages(
       p.sent and not p.hi and (coalesce(p.message_type, 1) = 2 or exists (
         select 1 from bursts b
         where b.page_id = p.page_id and b.hour = date_trunc('hour', p.at)
-          and b.shape = md5(coalesce(p.text_plain, '') || '|' || coalesce(p.price_mills, 0)::text || '|' || p.media::text))
+          and b.shape = p.shape)
         or exists (select 1 from broadcast_refs r where r.page_id = p.page_id and r.ref = p.ref)) as mass,
       p.author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
       -- Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
@@ -287,57 +288,6 @@ export async function listShiftReviewMessages(
     hi: row.hi === true,
     pricedHint: row.priced_hint === true,
     meaningful: row.meaningful === true,
-  }));
-}
-
-export interface ShiftReviewSendRow {
-  pageId: number;
-  platform: string;
-  ref: string;
-  /** The chat: Fansly's group; null on OnlyFans, whose chat is the fan (`fanRef`, the archive's conversation_ref there). */
-  conversationRef: string | null;
-  fanRef: string;
-  composedWith: string | null;
-  edited: boolean | null;
-  observedAt: Date;
-  inArchive: boolean;
-  /** The page's socket saw it (Fansly; deleted there or not). */
-  inSocket: boolean;
-  /** In the archive, deleted after it was sent. */
-  deleted: boolean;
-}
-
-/** `userId`'s reported sends on the pages in [from, to). */
-export async function listShiftReviewSends(
-  db: Database,
-  input: { userId: number; pageIds: readonly number[]; from: Date; to: Date },
-): Promise<ShiftReviewSendRow[]> {
-  if (input.pageIds.length === 0) return [];
-  const result = await db.execute<{
-    page_id: string | number; platform: string; ref: string; conversation_ref: string | null; fan_ref: string; composed_with: string | null;
-    edited: boolean | null; observed_at: Date | string; in_archive: boolean; in_socket: boolean; deleted: boolean;
-  }>(sql`
-    select a.page_id, a.platform, a.platform_message_id as ref, a.conversation_ref, a.fan_ref, a.composed_with, a.edited, a.observed_at,
-      exists (select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id) as in_archive,
-      a.platform = 'fansly' and exists (
-        select 1 from dm_live_messages l where l.page_id = a.page_id and l.platform_message_id = a.platform_message_id) as in_socket,
-      exists (select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
-        and m.deleted_at is not null) as deleted
-    from client_send_attributions a
-    where a.user_id = ${input.userId} and a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
-      and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz`);
-  return result.rows.map((row) => ({
-    pageId: Number(row.page_id),
-    platform: row.platform,
-    ref: row.ref,
-    conversationRef: row.conversation_ref,
-    fanRef: row.fan_ref,
-    composedWith: row.composed_with,
-    edited: row.edited,
-    observedAt: new Date(row.observed_at),
-    inArchive: row.in_archive,
-    inSocket: row.in_socket,
-    deleted: row.deleted,
   }));
 }
 

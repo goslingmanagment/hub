@@ -25,9 +25,8 @@ import {
   listSentGenerationLinks,
   listShiftReviewGenerations,
   listShiftReviewMessages,
-  listShiftReviewSends,
   listTestUserIds,
-  readShiftFans,
+  readShiftSendsAndFans,
   type Database,
   type ShiftFansRow,
   type ShiftReviewGenerationRow,
@@ -203,7 +202,6 @@ export function shiftNumbersOf(input: {
   });
   // A wait is of one chat, a chat of one page: the shift's waits, then each page's share of them.
   const waits = shiftReviewWaits(data);
-  const composedWith = new Map(input.sends.map((send) => [`${send.pageId}:${send.ref}`, send.composedWith]));
   const generations = input.generations ?? [];
   const links = input.links ?? new Map<string, string>();
   const sendByRef = new Map(input.sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
@@ -228,7 +226,7 @@ export function shiftNumbersOf(input: {
       messages.forEach((message, at) => {
         if (!shiftReviewMine(message)) return;
         const shown = chat.shown[at]!;
-        const how = composedWith.get(`${shown.pageId}:${shown.ref}`);
+        const how = sendByRef.get(`${shown.pageId}:${shown.ref}`)?.composedWith;
         if (how === "hand" || how === "reply" || how === "fix") composed[how] += 1;
         else composed.other += 1;
         const origin = origins[at];
@@ -284,8 +282,7 @@ export async function readShiftNumbers(
     horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
     deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS, texts: "mine",
   });
-  const sends = await listShiftReviewSends(app.db, { userId, pageIds, from, to });
-  const fans = await readShiftFans(app.db, { userId, pageIds, from, to, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS });
+  const { sends, fans } = await readShiftSendsAndFans(app.db, { userId, pageIds, from, to, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS });
   // The AI texts and links the review weighs each message against: «ИИ без правки» is the review's.
   const generations = await listShiftReviewGenerations(app.db, {
     userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * 60_000), to, features: SENDABLE_FEATURES,
