@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ownPayOf } from "../apps/runtime/src/services/ledger-person-pay.ts";
+import { ownPayOf } from "@agency_hub_core/shared";
 
 // «Мои деньги»: the block's sums are the sums of what the screen shows, each day to the ledger's cent (`payMillsOf`).
 // Invented amounts.

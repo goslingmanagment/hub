@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { readTeamLedgerReports, telegramPostLink } from "../apps/runtime/src/services/ledger-team-reports.ts";
+import { telegramPostLink } from "../apps/runtime/src/services/ledger-report-rules.ts";
+import { readTeamLedgerReports } from "../apps/runtime/src/services/ledger-team-reports.ts";
 
 /**
  * Every chatter's shift reports from the agency ledger for the owner: three reads joined per person and day,

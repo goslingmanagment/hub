@@ -55,6 +55,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     their own lines, their part of what is to come, and the balance of a pot they are in today. A builder's null — a pot
     or a day the rows do not have (people are named only for the days still to be given out) — is asked of the old read. The
     ledger's old pots come from the mirror, so an answer made of rows has them as of its last visit.
+  - `ledgerPay`, `ledgerReport`, `ledgerQuestion` — the ledger's answers out of its mirror: everybody's month of pay (the
+    owner's), a person's own (theirs, with the right `sees_own_pay`), a day of shift reports (the owner's; a person's own), the
+    open questions (the owner's). A lead reads none. Hub accrues nothing here: `services/ledger-{pay,report,question}-rules.ts`
+    read the answers for both roads, a period is added up in micro-dollars and rounded once (`packages/shared/src/wb/rules/ledger-pay.ts`).
+    What Hub cannot read, or cannot add up to the ledger's own sum, leaves the row without its field. Then, for a day before
+    the mirror's and while the mirror lags, the old GET asks the ledger as before (`workboard/ledger-read.ts`). Never of the
+    rows: a payout's brief, a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
     often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
@@ -123,7 +130,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 | Pots | `pots.ts` (writes), `pots-books.ts` (what a pot holds, whose it is on a day), `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |
 | Chargebacks, refunds | `payment-reversals.ts` (`recordReversal`), `fansly-refunds.ts` | The sale stays as it was; a negated row beside it counts only when tied to it for sure. Fansly names refunds only in the daily statistics buckets |
 | Deductions for them | `reversal-deductions.ts`, `reversal-deduction-rules.ts` | Only on the owner's decision; the ledger takes the whole snapshot |
-| Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`ledger-payouts.ts`). Hub computes no pay; its mirror of the ledger (`wb_ledger_raw`) is for screens alone |
+| Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`packages/shared/src/money.ts`). Hub computes no pay; its mirror of the ledger (`wb_ledger_raw`) is for screens alone |
 
 **Locks**, always in this order: `lockSaleSettlements` → the day's refresh → `lockWorkboardPots` → `payment_reversals FOR UPDATE`.
 Whoever writes a decision, an agreement or a report's version takes `lockSaleSettlements` first in the transaction and reads
