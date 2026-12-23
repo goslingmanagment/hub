@@ -64,6 +64,24 @@ export function buildSdkFiles(input: SdkGenerationInput): Map<string, string> {
     "",
   ].join("\n");
 
+  // What the runtime needs of `routeSchemas` without validating an answer: whether an operation takes an input and
+  // which statuses it declares. Workboard's production build puts this in place of the Zod registry
+  // (packages/ui/vite/stripWorkboardZod.ts); nothing else imports it, and `index.ts` does not export it.
+  const routesLeanTs = [
+    BANNER,
+    "",
+    "/** Per operation: does it take params, a query or a body; the statuses it declares. Workboard's production build only. */",
+    "export const leanRoutes = {",
+    ...keys.map((key) => {
+      const schema = (routeSchemas as Record<string, object>)[key]!;
+      const hasInput = "params" in schema || "querystring" in schema || "body" in schema;
+      const statuses = Object.keys((schema as { response?: Record<number, unknown> }).response ?? {}).map(Number).sort((a, b) => a - b);
+      return `  ${key}: { hasInput: ${String(hasInput)}, statuses: [${statuses.join(", ")}] },`;
+    }),
+    "} as const satisfies Record<string, { hasInput: boolean; statuses: readonly number[] }>;",
+    "",
+  ].join("\n");
+
   const metaTs = [
     BANNER,
     "",
@@ -405,6 +423,7 @@ export function buildSdkFiles(input: SdkGenerationInput): Map<string, string> {
     ["package.json", packageJson],
     ["README.md", readme],
     ["src/operations.ts", operationsTs],
+    ["src/routes.lean.ts", routesLeanTs],
     ["src/meta.ts", metaTs],
     ["src/index.ts", indexTs],
   ]);

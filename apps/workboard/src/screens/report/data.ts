@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { KernelClient } from "@kernel/sdk";
-import { shiftReportResponseSchema, type ShiftReportConfirmResponse, type ShiftReportLineBody, type ShiftReportOffPlatformBody, type ShiftReportReportSaleBody, type ShiftReportResponse } from "@agency_hub_core/contracts";
-import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import type { ShiftReportConfirmResponse, ShiftReportLineBody, ShiftReportOffPlatformBody, ShiftReportReportSaleBody, ShiftReportResponse } from "@agency_hub_core/contracts";
+import { CURRENT_KEY, phaseConflictReport, reportKey } from "./reread";
 import type { WriteOrder } from "./saves";
 
 /**
@@ -18,8 +18,6 @@ function useKernel(): KernelClient {
   if (kernel === null) throw new Error("The board has no API client");
   return kernel;
 }
-
-export const reportKey = (shiftId: number) => ["report", shiftId] as const;
 
 /**
  * How often the board looks again: the check every second or three, a gone shift's report while the minute pass moves it
@@ -50,7 +48,7 @@ export function useReport(shiftId: number, seed?: ShiftReportResponse) {
 export function useCurrentReport(enabled: boolean) {
   const kernel = useKernel();
   return useQuery({
-    queryKey: ["report", "current"],
+    queryKey: CURRENT_KEY,
     queryFn: () => kernel.shiftReportCurrent(),
     enabled,
     staleTime: 10_000,
@@ -179,13 +177,4 @@ export function useBoardWrite(shiftId: number, order: WriteOrder) {
       settle(phaseConflictReport(error), started?.serial);
     },
   });
-}
-
-/** The fresh board a 409 «not in this phase» carries (`shiftReportPhaseConflictSchema`), checked against the contract; null — none. */
-export function phaseConflictReport(error: unknown): ShiftReportResponse | null {
-  if (!(error instanceof KernelApiError) || error.status !== 409) return null;
-  const report = (error.body as { report?: unknown } | null)?.report;
-  if (report === undefined) return null;
-  const parsed = shiftReportResponseSchema.safeParse(report);
-  return parsed.success ? parsed.data : null;
 }

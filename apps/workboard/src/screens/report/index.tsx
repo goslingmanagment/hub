@@ -8,6 +8,7 @@ import { kernel as sessionKernel } from "@/shared/hub";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
 import { frameState } from "./model";
+import { rereadOnShow } from "./reread";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
@@ -116,10 +117,10 @@ export function FrameReportScreen() {
   // The board's API client in the frame: no credentials, every request over the port.
   const transport = link.kind === "port" ? link.transport : null;
   const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
-  // The extension keeps the frame loaded while folded: each open reads the board again (and which shift is current). A
-  // find answered in place posts `show` too: one read more, nothing lost.
+  // The extension keeps the frame loaded while folded: each open reads the board again (and which shift is current), in
+  // one request. A find answered in place posts `show` too: one read more, nothing lost.
   const queryClient = useQueryClient();
-  useRereadOnShow(transport, useCallback(() => void queryClient.invalidateQueries({ queryKey: ["report"] }), [queryClient]));
+  useRereadOnShow(transport, useCallback(() => void rereadOnShow(queryClient, shiftId), [queryClient, shiftId]));
   if (link.kind === "waiting") return <Gate waiting>Открываем отчёт…</Gate>;
   if (link.kind === "version") return <UpdateExtension port={link.port} />;
   if (transport === null || kernel === null) return <Gate><b>Откройте отчёт из ChatGoose</b>Отчёт смены открывается кнопкой «Отчёт» в ChatGoose на Fansly или в ChatSpace.</Gate>;

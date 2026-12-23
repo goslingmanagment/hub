@@ -1,8 +1,8 @@
 import { registerOfapiVendorRoutes } from "../modules/ofapi-vendor/index.ts";
 import { registerModelApplicationRoutes } from "../modules/model-applications/index.ts";
-import { boardFrameDevOrigins, boardFrameHeaders, isBoardFrameRequest, pageHeaders } from "./page-headers.ts";
+import { boardFrameDevOrigins, boardFrameHeaders, isBoardFramePath, isBoardFrameRequest, pageHeaders } from "./page-headers.ts";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import cookie from "@fastify/cookie";
@@ -917,8 +917,24 @@ export async function buildApiServer(appContext: AppContext) {
       await server.register(fastifyStatic, { root: dashboardDist, prefix: "/", allowedPath });
     }
     if (workboardDist) {
-      // The console's registration decorates reply.sendFile; this one must not again.
-      await server.register(fastifyStatic, { root: workboardDist, prefix: WORKBOARD_PREFIX, allowedPath, decorateReply: !dashboardDist });
+      const assetsDir = join(workboardDist, "assets", sep);
+      await server.register(fastifyStatic, {
+        root: workboardDist,
+        prefix: WORKBOARD_PREFIX,
+        allowedPath,
+        // The console's registration decorates reply.sendFile; this one must not again.
+        decorateReply: !dashboardDist,
+        // The build's `.br` / `.gz` beside each asset (packages/ui/vite/precompressAssets.ts).
+        preCompressed: true,
+        // A file under assets/ carries its content's hash in its name: kept for good. It is called for a file that is
+        // sent alone, so a 404 stays `no-store` (below). The rest (the icon, index.html) asks again each time, as before.
+        cacheControl: false,
+        setHeaders: (res, path) => {
+          const asset = path.startsWith(assetsDir);
+          res.setHeader("cache-control", asset ? "public, max-age=31536000, immutable" : "public, max-age=0");
+          if (asset) res.setHeader("vary", "Accept-Encoding");
+        },
+      });
     }
     // A build's file that does not exist (a chunk of another build, asked for
     // around a deploy or rollback) must not get the app shell: nginx marks
@@ -933,6 +949,13 @@ export async function buildApiServer(appContext: AppContext) {
       if (workboardDist && (path === "/workboard" || path.startsWith(WORKBOARD_PREFIX))) {
         if (isMissingAsset(`${WORKBOARD_PREFIX}assets/`)) {
           return sendMissingAsset();
+        }
+        // The extension's frame screens: the same page for everyone, nothing of a person in it (no cookie is read, the
+        // data comes over the extension's port), so the browser keeps it for ten minutes and shows it for an hour more
+        // while it asks again. The chunks it names outlive a deploy (scripts/deploy-production.sh, retained assets).
+        if (isBoardFramePath(req.url)) {
+          return reply.header("cache-control", "public, max-age=600, stale-while-revalidate=3600").header("vary", "Accept-Encoding")
+            .sendFile("index.html", workboardDist, { cacheControl: false });
         }
         return reply.sendFile("index.html", workboardDist);
       }

@@ -375,7 +375,8 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
   );
 }
 
-const StudioReview = lazy(() => import("./studio/Review.js"));
+const loadStudioReview = () => import("./studio/Review.js");
+const StudioReview = lazy(loadStudioReview);
 
 export function ReviewScreen() {
   const { userId: rawUser, shiftStart } = useParams();
@@ -404,6 +405,10 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   // Hub answers 403 to anyone else, and the screen says so.
   const { query, model } = useShiftReview(userId, at, me.role !== null);
   const [params, update] = useReviewParams();
+  useEffect(() => {
+    // The new board's review is asked for beside the shift, not after it (a failure is said where it is drawn).
+    if (studio) loadStudioReview().catch(() => undefined);
+  }, []);
   if (!model) {
     if (query.isError) {
       const status = hubErrorStatus(query.error);

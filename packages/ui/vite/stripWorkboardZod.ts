@@ -1,0 +1,122 @@
+/**
+ * Two build-only Vite plugins of Workboard's PRODUCTION bundle: Zod and the contracts' schemas stay out of it.
+ *
+ * Hub validates every answer with the route's schema before it sends it, so a second parse in the browser costs a
+ * third of the bundle and proves nothing. Everywhere else the full Zod works as before: `vite dev`, the demo, vitest,
+ * the console, the desktop, `packages/sdk` and the SDK vendored into the extension.
+ *
+ * 1. `sdk-runtime.ts` gets `leanRouteSchemas.ts` (the generated `packages/sdk/src/routes.lean.ts`) in place of
+ *    `./routes.ts`: which operations take an input and which statuses they declare.
+ * 2. In `packages/contracts/src` and `packages/shared/src`, a top-level `const` built by a call (`z.object(…)`,
+ *    `count.optional()`) is marked pure, so Rollup drops each schema nobody reads out of a module imported for its
+ *    constants. Those initialisers only build values; the modules' statements are left as they are.
+ * 3. A bundle that still carries Zod or `routeSchemas` fails the build, naming the chunk.
+ *
+ * A schema a Workboard screen reads at run time brings Zod back: check the fields by hand instead, as
+ * `screens/today/legacyHome.ts` does.
+ *
+ * Outside `src` on purpose, as stripRouteProse.ts: a plain plugin object, compiled by no app's tsconfig.
+ */
+import { fileURLToPath } from "node:url";
+
+/** An ESTree node as Rollup's `this.parse` gives it (offsets into the code it was handed). */
+interface AstNode {
+  type: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+
+interface OutputFile {
+  type: "chunk" | "asset";
+  code?: string;
+  source?: string | Uint8Array;
+  imports?: string[];
+  modules?: Record<string, { renderedLength: number }>;
+}
+
+const SDK_RUNTIME = /\/packages\/contracts\/src\/sdk-runtime\.ts$/;
+const SCHEMA_MODULE = /\/packages\/(?:contracts|shared)\/src\/[^/]+\.ts$/;
+const ZOD_MODULE = /\/node_modules\/zod\//;
+const FORBIDDEN = /\bzod\b|_zod\b|\bZod[A-Z]\w*|routeSchemas/;
+const TEXT_ASSET = /\.(?:css|html|js|json|map|svg|txt)$/;
+const LEAN_ROUTE_SCHEMAS = fileURLToPath(new URL("./leanRouteSchemas.ts", import.meta.url));
+
+/** Whether evaluating this expression calls anything (a function's own body runs later, and is not looked into). */
+function calls(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(calls);
+  const node = value as AstNode;
+  if (node.type === "CallExpression" || node.type === "NewExpression") return true;
+  if (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") return false;
+  return Object.entries(node).some(([key, child]) => key !== "type" && key !== "start" && key !== "end" && calls(child));
+}
+
+/** Each top-level `const` built by a call, wrapped so the bundler may drop it whole when nobody reads it. */
+export function markSchemasPure(code: string, root: unknown): string | null {
+  const ranges: Array<[number, number]> = [];
+  for (const statement of (root as AstNode & { body: AstNode[] }).body) {
+    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration as AstNode | null : statement;
+    if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") continue;
+    for (const { init } of declaration.declarations as Array<{ init: AstNode | null }>) {
+      if (init !== null && calls(init)) ranges.push([init.start, init.end]);
+    }
+  }
+  if (ranges.length === 0) return null;
+  let out = "";
+  let at = 0;
+  for (const [from, to] of ranges) {
+    // A call of its own around the whole initialiser: the mark covers what stands inside the arguments too
+    // (`z.object({ ...base.shape, at: isoTimestamp() })`), which a mark on the outer call alone would not.
+    out += `${code.slice(at, from)}/* @__PURE__ */ (() => (${code.slice(from, to)}))()`;
+    at = to;
+  }
+  return out + code.slice(at);
+}
+
+/** What of the emitted files still carries Zod or the registry, one line a file. */
+export function zodLeftovers(bundle: Record<string, OutputFile>): string[] {
+  const found: string[] = [];
+  for (const [file, output] of Object.entries(bundle)) {
+    const modules = Object.entries(output.modules ?? {})
+      .filter(([id, { renderedLength }]) => ZOD_MODULE.test(id) && renderedLength > 0);
+    const text = output.type === "chunk" ? output.code ?? ""
+      : TEXT_ASSET.test(file) && output.source !== undefined ? Buffer.from(output.source).toString("utf8") : "";
+    const word = FORBIDDEN.exec(text)?.[0];
+    if (modules.length > 0) {
+      const users = Object.entries(bundle).filter(([, other]) => other.imports?.includes(file)).map(([name]) => name);
+      found.push(`${file}: ${modules.length} modules of zod${users.length > 0 ? `, used by ${users.join(", ")}` : ""}`);
+    }
+    else if (word !== undefined) found.push(`${file}: "${word}"`);
+  }
+  return found;
+}
+
+export function stripWorkboardZod() {
+  return [
+    {
+      name: "hub:lean-route-schemas",
+      apply: "build" as const,
+      enforce: "pre" as const,
+      resolveId(source: string, importer: string | undefined) {
+        return source === "./routes.ts" && importer !== undefined && SDK_RUNTIME.test(importer) ? LEAN_ROUTE_SCHEMAS : null;
+      },
+    },
+    {
+      name: "hub:pure-schemas",
+      apply: "build" as const,
+      transform(this: { parse(code: string): unknown }, code: string, id: string) {
+        if (!SCHEMA_MODULE.test(id)) return null;
+        const marked = markSchemasPure(code, this.parse(code));
+        return marked === null ? null : { code: marked, map: null };
+      },
+      generateBundle(this: { error(message: string): never }, _options: unknown, bundle: unknown) {
+        const left = zodLeftovers(bundle as Record<string, OutputFile>);
+        if (left.length > 0) {
+          this.error(`Workboard's production bundle must carry no Zod (packages/ui/vite/stripWorkboardZod.ts):\n  ${left.join("\n  ")}\n`
+            + "A screen reads a schema of packages/contracts at run time: check its fields by hand instead.");
+        }
+      },
+    },
+  ];
+}

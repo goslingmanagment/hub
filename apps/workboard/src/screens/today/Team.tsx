@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Link } from "react-router";
 import { studio } from "@/app/edition";
 import { useQuery } from "@tanstack/react-query";
@@ -223,12 +223,17 @@ function Newcomers() {
   );
 }
 
-const Owner = lazy(() => import("./Owner"));
+const loadOwner = () => import("./Owner");
+const Owner = lazy(loadOwner);
 
 export function TeamToday() {
   const today = useToday();
   const { isOwner } = useMe();
   const team = today.data?.team ?? null;
+  useEffect(() => {
+    // The new board's part is asked for beside its data, not after it (a failure is said where it is drawn).
+    if (studio && isOwner) loadOwner().catch(() => undefined);
+  }, [isOwner]);
   if (today.isPending) return <div className="today-grid"><Skeleton height={160} radius={12} /><Skeleton height={160} radius={12} /></div>;
   if (team === null) return null;
   if (studio && today.data) return <>

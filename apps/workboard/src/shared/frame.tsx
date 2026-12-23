@@ -26,7 +26,7 @@ export function useFramePort(options: { client: boolean }): FrameLink {
   useEffect(() => {
     let alive = true;
     let held: PortTransport | null = null;
-    // The key is read once and leaves the address at once.
+    // The key is read once and leaves the address at once; the head's script may have done both, and hold the first offer.
     const key = takeFrameKey(window);
     void acceptPort(window, key).then((result) => {
       if (!alive) {

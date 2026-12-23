@@ -2,7 +2,8 @@ import { useContext, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ShiftReportGone } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
-import { BoardKernel, reportKey } from "./data";
+import { BoardKernel } from "./data";
+import { reportKey } from "./reread";
 import { Ico } from "./icons";
 import { salesCount } from "./model";
 
