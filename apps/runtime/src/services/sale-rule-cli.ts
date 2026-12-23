@@ -6,14 +6,10 @@ import { createDb, createPool, readSaleRuleSwitch, setSaleRuleSwitch } from "@ag
 
 import { createAppContext } from "../bootstrap.ts";
 import { refreshSaleHomes } from "./sale-homes.ts";
-import { formatBeforeAfter, runBeforeAfter } from "./sale-rule-before-after.ts";
 import { syncShiftRowsSince } from "./shift-rows.ts";
 
 /**
  * The one rule of whose a sale is and the shift rows, from a terminal:
- *  - `sale-rule:compare` — read-only on Hub alone: «было и стало» of the screens' switch (sale-rule-before-after.ts),
- *    «Смены» off and on from `--screens-from`. It forces its own session read-only and refuses to run if the database
- *    does not say so.
  *  - `sale-homes:refresh`, `shifts:sync` — write Hub's own shadow tables (`sale_homes`, `shifts`), as their jobs do.
  *  - `sale-rule:switch` — the screens' switch to the rule (off until the owner's date).
  */
@@ -59,36 +55,6 @@ export function registerSaleRuleCommands(program: Command): void {
       try {
         const result = await sendGapReport(createDb(pool), options.page, from, to, log, options.account);
         console.log(JSON.stringify(result));
-      } finally {
-        await pool.end();
-      }
-    });
-
-  program
-    .command("sale-rule:compare")
-    .description("«Было и стало» of the screens' switch: «Смены» off and on, per person and day (read-only)")
-    .requiredOption("--from <day>", "first Moscow day, YYYY-MM-DD", parseDay)
-    .option("--to <day>", "last Moscow day, YYYY-MM-DD (default: --from)", parseDay)
-    .option("--before-after", "«было и стало» of the screens' switch (default and only mode)")
-    .option("--screens-from <day>", "the switch's first Moscow day (default: --from)", parseDay)
-    .option("--homes <stored|live>", "the homes as the screens read them (stored, the open window now) or all computed now", "stored")
-    .option("--json", "the whole comparison as JSON")
-    .action(async (options) => {
-      const url = process.env.DATABASE_URL;
-      if (url === undefined || url === "") throw new Error("DATABASE_URL is not set");
-      const first = options.from as string;
-      const last = (options.to as string | undefined) ?? first;
-      if (last < first) throw new Error("--to is before --from");
-      if (options.homes !== "stored" && options.homes !== "live") throw new Error("--homes: stored or live");
-      const pool = createPool(readOnlyConnectionString(url), { applicationName: "hub-sale-rule-compare" });
-      try {
-        const db = createDb(pool);
-        const check = await pool.query<{ default_transaction_read_only: string }>("show default_transaction_read_only");
-        if (check.rows[0]?.default_transaction_read_only !== "on") throw new Error("the session is not read-only: refusing to run");
-        const report = await runBeforeAfter(db, {
-          first, last, screensFrom: (options.screensFrom as string | undefined) ?? first, live: options.homes === "live", now: new Date(),
-        });
-        console.log(options.json ? JSON.stringify(report, null, 2) : formatBeforeAfter(report));
       } finally {
         await pool.end();
       }

@@ -225,7 +225,7 @@ export interface RuledShiftsInput {
   logins?: PeopleLogins | undefined;
 }
 
-/** A shift's money as the screen counts it, for the screen and the comparison («было и стало»). */
+/** A shift's money as the screen counts it. */
 export interface ShiftMoney extends HeldShift {
   /** In the window (else the one before). */
   current: boolean;
@@ -664,15 +664,7 @@ async function salesWithNumbers(app: AppContext, input: Omit<TeamWindowInput, "u
   return { ...read.response, shifts: read.response.shifts.map((shift) => ({ ...shift, quality: qualityOf(shift) })) };
 }
 
-/** `teamShiftSales` of the pages, read as the screen reads it, for whoever may (the route above, the comparison tool). */
-export async function teamShiftSalesOf(
-  db: Database,
-  input: { days: number; until?: string | undefined; now: Date; pages: "all" | readonly number[] },
-): Promise<TeamShiftSalesResponse> {
-  return (await teamShiftSalesRead(db, input)).response;
-}
-
-/** What `teamShiftSales` answers and what is behind it: each shift's money, the sales outside them, the rule's homes. */
+/** What `teamShiftSales` answers and what is behind it: each shift's money and the sales outside them. */
 export interface TeamShiftSalesRead {
   response: TeamShiftSalesResponse;
   money: ShiftMoney[];
@@ -680,7 +672,6 @@ export interface TeamShiftSalesRead {
   /** The window's money the rule gives logins' people with no work to hold it (in their rows and `outside`). */
   withoutShift: WithoutShiftCredit[];
   rule: ScreensRule | null;
-  homes: ReadonlyMap<number, ScreenHome>;
   /** Everyone's look-ins of the read, on its pages. */
   visits: PersonPiece[];
   /** Whose each login is, of both realms. */
@@ -699,10 +690,9 @@ export function shiftSalesReadRange(input: { days: number; now: Date; until?: st
 }
 
 /**
- * `teamShiftSales`, with the screens' switch as stored (`rule` absent) or as given (null — off; the comparison's
- * «было» and «стало»). Off, every number is the old count, byte for byte. `people` — everyone's work on `pages` read
- * over `shiftSalesReadRange` already (`loadTeamWindow`), as `readPeopleWork` reads it; `firstActivity` and `logins` —
- * read already.
+ * `teamShiftSales`, with the screens' switch as stored (`rule` absent) or as given (null — off). Off, every number is
+ * the old count, byte for byte. `people` — everyone's work on `pages` read over `shiftSalesReadRange` already
+ * (`loadTeamWindow`), as `readPeopleWork` reads it; `firstActivity` and `logins` — read already.
  */
 export async function teamShiftSalesRead(
   db: Database,
@@ -755,7 +745,6 @@ export async function teamShiftSalesRead(
         : { sale: one.sale, home: "visit", visitBy: one.visit.username, visit: one.visit })),
       withoutShift: [],
       rule,
-      homes: new Map(),
       visits,
       logins,
       firstActivity,
@@ -798,7 +787,6 @@ export async function teamShiftSalesRead(
     outside: outsideSales,
     withoutShift,
     rule,
-    homes,
     visits,
     logins,
     firstActivity,

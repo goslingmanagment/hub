@@ -125,7 +125,7 @@ export type SaleHomeReason = (typeof SALE_HOME_REASONS)[number];
 
 const waitDays = SALE_RULE.ppvWaitMs / DAY_MS;
 
-/** A reason in the owner's words, for the comparison tool and the screens to come. */
+/** A reason in the owner's words, for the screens. */
 export const SALE_HOME_REASON_TEXT: Readonly<Record<SaleHomeReason, string>> = {
   sale_before_rule: "продажа до правила",
   work_before_rule: "по-старому: смена дня до правила",
