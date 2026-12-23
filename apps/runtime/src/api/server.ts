@@ -62,6 +62,7 @@ import {
 } from "./auth-policy.ts";
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
 import { isInternalRequest } from "./internal-request.ts";
+import { sendWorkboardDocument } from "./workboard-document.ts";
 import { isOwnWrite } from "./own-writes.ts";
 import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
 import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
@@ -970,6 +971,9 @@ export async function buildApiServer(appContext: AppContext) {
           if (asset) res.setHeader("vary", "Accept-Encoding");
         },
       });
+      // The home's page. A route of its own: @fastify/static answers a folder's address itself, past the not-found handler
+      // below, where every other page of Workboard is sent from.
+      server.get(WORKBOARD_PREFIX, (request, reply) => sendWorkboardDocument(server, appContext, request, reply, workboardDist));
     }
     // A build's file that does not exist (a chunk of another build, asked for
     // around a deploy or rollback) must not get the app shell: nginx marks
@@ -992,7 +996,7 @@ export async function buildApiServer(appContext: AppContext) {
           return reply.header("cache-control", "public, max-age=600, stale-while-revalidate=3600").header("vary", "Accept-Encoding")
             .sendFile("index.html", workboardDist, { cacheControl: false });
         }
-        return reply.sendFile("index.html", workboardDist);
+        return sendWorkboardDocument(server, appContext, req, reply, workboardDist);
       }
       if (dashboardDist && !req.url.startsWith("/api/") && !req.url.startsWith("/documentation")) {
         if (isMissingAsset("/assets/")) {

@@ -1,0 +1,192 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+
+import {
+  WORKBOARD_BOOT_LIVE,
+  WORKBOARD_BOOT_ME,
+  workboardBootAddress,
+  workboardBootChunks,
+  workboardBootPlan,
+  workboardBootViewer,
+  type WorkboardBootAddress,
+} from "@agency_hub_core/shared";
+import type { FastifyReply, FastifyRequest } from "fastify";
+
+import type { AppContext } from "../bootstrap.ts";
+import type { ApiServer } from "../modules/context.ts";
+import { replyAbortSignal } from "../services/analytics-budget.ts";
+import { loadEffectiveConfigField } from "../services/effective-config.ts";
+import { internalRequestHeaders } from "./internal-request.ts";
+
+/**
+ * Workboard's page. With the live switch `workboardBoot` on, a signed-in person's page is a stream: the page itself at
+ * once, so the browser loads its code while Hub reads, then the first answers of the screen (packages/shared
+ * workboard-boot.ts), each as it comes: `<script>__wb(url, status, body)</script>`. The client's `fetch` takes them
+ * (apps/workboard/src/shared/bootFetch.ts); one that did not come it asks for itself, so nothing here can break the page.
+ *
+ * Every answer is the route's own: `server.inject` with the person's cookie goes through the same sign-in, policy, realm
+ * wall, narrow session and hidden fields as the tab's request would. No service is called from here.
+ */
+
+/** All the reads together; what is not ready by then the tab asks for itself. */
+const BOOT_MS = 1_500;
+const PARALLEL_READS = 4;
+const MARK = "<!--wb-boot-->";
+
+interface ManifestChunk {
+  file: string;
+  imports?: string[];
+  css?: string[];
+}
+
+/** The built page in three parts: up to `</head>`, from there to the mark after the entry script, the rest. */
+interface Page {
+  head: string;
+  body: string;
+  tail: string;
+  manifest: Record<string, ManifestChunk>;
+}
+
+const pages = new Map<string, Promise<Page | null>>();
+
+/** The build's page, read once; null — a build without the mark (or none): it is served as a file. */
+function pageOf(dist: string): Promise<Page | null> {
+  let page = pages.get(dist);
+  if (page === undefined) {
+    page = readPage(dist).catch(() => null);
+    pages.set(dist, page);
+  }
+  return page;
+}
+
+async function readPage(dist: string): Promise<Page | null> {
+  const html = await readFile(join(dist, "index.html"), "utf8");
+  const head = html.indexOf("</head>");
+  const mark = html.indexOf(MARK);
+  if (head < 0 || mark < head) return null;
+  // Without the manifest there is nothing to preload; the page is the same.
+  const manifest = await readFile(join(dist, ".vite", "manifest.json"), "utf8")
+    .then((text) => JSON.parse(text) as Page["manifest"]).catch(() => ({}));
+  return { head: html.slice(0, head), body: html.slice(head, mark), tail: html.slice(mark + MARK.length), manifest };
+}
+
+/** The address of a request that may get the stream: a person's own opening of a page, never the browser's guess of one. */
+function bootable(request: FastifyRequest): WorkboardBootAddress | null {
+  if (request.method !== "GET" || request.headers.cookie === undefined || request.headers["sec-purpose"] !== undefined) return null;
+  return workboardBootAddress(request.url);
+}
+
+/** JSON as a script's literal: nothing in it ends the script, and the two line separators older parsers refuse are named. */
+export function scriptLiteral(json: string): string {
+  return json.replace(/[<\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+const literalOf = (value: unknown) => scriptLiteral(JSON.stringify(value));
+
+/** The request's own words that decide who asks and from where. */
+function headersOf(request: FastifyRequest): Record<string, string> {
+  const headers = internalRequestHeaders();
+  for (const name of ["cookie", "host", "x-forwarded-proto", "x-forwarded-for", "user-agent"]) {
+    const value = request.headers[name];
+    if (typeof value === "string") headers[name] = value;
+  }
+  return headers;
+}
+
+export async function sendWorkboardDocument(
+  server: Pick<ApiServer, "inject">,
+  app: Pick<AppContext, "db" | "config">,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  dist: string,
+): Promise<FastifyReply> {
+  const address = bootable(request);
+  // The switch unread (the database away): the plain page, which says so itself.
+  const on = address !== null && await loadEffectiveConfigField(app.db, app.config, "workboardBoot").catch(() => false);
+  const page = on ? await pageOf(dist) : null;
+  if (address === null || page === null) return reply.sendFile("index.html", dist);
+
+  const out = new PassThrough();
+  // The tab closed: Fastify destroys the stream, and nothing more is written to it.
+  out.on("error", () => undefined);
+  const write = (text: string) => {
+    if (out.writable) out.write(text);
+  };
+  const preloaded = new Set<string>();
+  const preload = (names: readonly string[]) => linksOf(page, names, preloaded);
+
+  reply.headers({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    vary: "Cookie",
+    // nginx passes each piece on as it comes.
+    "x-accel-buffering": "no",
+  });
+  const expected = `window.__wbBootOpen=true;window.__wbExpect=${literalOf([WORKBOARD_BOOT_LIVE, WORKBOARD_BOOT_ME])};`;
+  write(`${page.head}${preload(workboardBootChunks(address))}<script>${expected}</script>${page.body}`);
+  void fill();
+  return reply.send(out);
+
+  async function fill() {
+    const closed = replyAbortSignal(reply);
+    // Closed or out of time, the reads still going are cut off as a tab's own would be.
+    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(BOOT_MS)]);
+    try {
+      await answers(signal);
+    } catch (err) {
+      if (!signal.aborted) request.log.warn({ err }, "Workboard's page: the first answers failed");
+      else if (!closed.signal.aborted) request.log.info("Workboard's page: the first answers were cut off by time");
+    } finally {
+      closed.dispose();
+      if (out.writable) out.end(`<script>window.__wbBootOpen=false;window.dispatchEvent(new Event("wb:boot"))</script>${page!.tail}`);
+    }
+  }
+
+  async function answers(signal: AbortSignal) {
+    const headers = headersOf(request);
+    const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
+    type Answer = Awaited<ReturnType<typeof ask>>;
+    // Anything but a 200 goes without its body: the tab asks again and hears the refusal itself. `me` signed out is told
+    // whole: the way to the sign-in needs no second answer.
+    const tell = (url: string, answer: Answer, before = "") => {
+      const whole = answer.statusCode === 200 || (url === WORKBOARD_BOOT_ME && answer.statusCode === 401);
+      write(`<script>${before}__wb(${literalOf(url)},${answer.statusCode},${whole ? scriptLiteral(answer.payload) : "null"})</script>\n`);
+    };
+
+    // The cursor before any data: what changes while the rest is read is a change after it.
+    tell(WORKBOARD_BOOT_LIVE, await ask(WORKBOARD_BOOT_LIVE));
+    const me = await ask(WORKBOARD_BOOT_ME);
+    if (me.statusCode !== 200) return tell(WORKBOARD_BOOT_ME, me);
+    const { reads, chunks } = workboardBootPlan(address!, workboardBootViewer(me.json()), Date.now());
+    write(preload(chunks));
+    // The screen starts on `me`: by then it must know what else is on its way.
+    tell(WORKBOARD_BOOT_ME, me, `window.__wbExpect.push(...${literalOf(reads)});`);
+
+    const queue = [...reads];
+    await Promise.all(Array.from({ length: PARALLEL_READS }, async () => {
+      for (let url = queue.shift(); url !== undefined; url = queue.shift()) tell(url, await ask(url));
+    }));
+  }
+}
+
+/** The preload tags of the chunks and what they import; not of those the page names already. */
+function linksOf(page: Page, names: readonly string[], done: Set<string>): string {
+  let links = "";
+  const add = (file: string, tag: string) => {
+    if (done.has(file) || page.head.includes(file) || page.body.includes(file)) return;
+    done.add(file);
+    links += `<link ${tag} crossorigin href="/workboard/${file}">`;
+  };
+  const seen = new Set<string>();
+  const visit = (name: string) => {
+    const chunk = page.manifest[name];
+    if (chunk === undefined || seen.has(name)) return;
+    seen.add(name);
+    if (chunk.file.endsWith(".js")) add(chunk.file, "rel=\"modulepreload\"");
+    for (const css of chunk.css ?? []) add(css, "rel=\"preload\" as=\"style\"");
+    for (const one of chunk.imports ?? []) visit(one);
+  };
+  names.forEach(visit);
+  return links;
+}
