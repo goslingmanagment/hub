@@ -182,3 +182,36 @@
 .fan-card-screen .wb-meta + .fan-facts {
   margin-top: -16px;
 }
+
+/*
+ * From the width where every list fits its card the page scrolls the rows, not a box around them: the head stays in
+ * view. In a narrower window a wide list scrolls sideways inside its card.
+ */
+@media (min-width: 1280px) {
+  .console-kit .table-wrap:has(> .fan-table.data-table-sticky) {
+    overflow: visible;
+  }
+  .console-kit .fan-table.data-table-sticky th {
+    top: var(--ui-sticky-top);
+  }
+
+  /* «Платящие»: columns of a set width. «Страницы» and «Подписка» come with a second read, and every order brings other
+     rows: neither moves a column nor breaks a line anew. The fan's name takes what is left. */
+  .fan-payers { table-layout: fixed; }
+  .fan-payers-rank { width: 52px; }
+  .fan-payers-pages { width: 13.4%; }
+  .fan-payers-window { width: 158px; }
+  .fan-payers-lifetime { width: 136px; }
+  .fan-payers-menu { width: 72px; }
+}
+@media (min-width: 1400px) {
+  .fan-payers-pages { width: 15.3%; }
+  .fan-payers-window { width: 15.9%; }
+  .fan-payers-lifetime { width: 12.7%; }
+  /* «ещё 15 дней, без автопродления» on one line. */
+  .fan-payers-subscription { width: 22.1%; }
+  .fan-payers td.fan-subscription { padding-right: 4px; }
+  .fan-payers-last { width: 20.7%; }
+  .fan-payers-pages ~ .fan-payers-last { width: 23.7%; }
+  .fan-payers-menu { width: 76px; }
+}
