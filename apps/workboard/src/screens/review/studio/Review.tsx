@@ -1,5 +1,4 @@
-import { useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { memo, useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
 import { ArrowLeftRight, ChevronRight, RefreshCw, TrendingUp } from "lucide-react";
 import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import { useMe } from "@/shared/useMe";
@@ -15,6 +14,7 @@ import { Timeline, sum, type Range } from "./Timeline";
 import { Desk } from "./Desk";
 import { ReviewHeader, ShiftReport } from "./Header";
 import { SaveInterval } from "./IntervalCard";
+import { AddressSync } from "./AddressSync";
 import { useAlign, usePlotHeight } from "./pinned";
 import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
 import type { Brush } from "./useBrush";
@@ -45,7 +45,8 @@ function readWidth(q: URLSearchParams) {
   return n === 5 || n === 30 ? n : 10;
 }
 
-export default function StudioReview(props: Props) {
+/** Drawn by its own props alone: an address written while chats are stepped through draws nothing of it anew. */
+export default memo(function StudioReview(props: Props) {
   return (
     <div className="wb-content wb-studio review-workspace">
       <Workspace model={props.model}>
@@ -53,7 +54,7 @@ export default function StudioReview(props: Props) {
       </Workspace>
     </div>
   );
-}
+});
 
 function Review({ data, model, back, refresh, fetching, error, description }: Props) {
   const { shift } = model.index;
@@ -65,8 +66,8 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   // it is put in beside, so `p` and `c` (and everything memoised on them) stay the same objects.
   const { s: bare, p, c } = useMemo(() => project(data, model, shift.username), [data, model, shift.username]);
   const s = useMemo(() => ({ ...bare, personName: name }), [bare, name]);
-  const [query, writeQuery] = useSearchParams();
-  const location = useLocation();
+  // The address opens the review; from then on it only follows what is chosen here (AddressSync).
+  const [query] = useState(() => new URLSearchParams(window.location.search));
   const [showNotes, notes] = useState(false);
   const [compare, wantComparison] = useState(false);
   const previous = useShiftReview(shift.userId, shift.previousAt ?? "", !!shift.previousAt && compare);
@@ -100,15 +101,11 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   useEffect(() => {
     document.title = name + " · " + day(s.reportDate) + " — Разбор смены — Workboard";
   }, [name, s.reportDate]);
-  useEffect(() => {
-    const next = new URLSearchParams(query);
-    for (const k of ["review", "chat", "msg", "page", "mode", "during", "part", "bin", "show", "span", "tempo", "q"])
-      next.delete(k);
-    for (const [k, v] of reviewQuery(sel, tab, p, c)) next.set(k, v);
+  const chosen = useMemo(() => {
+    const next = reviewQuery(sel, tab, p, c);
     if (width !== 10) next.set("tempo", String(width));
-    if (next.toString() !== query.toString())
-      writeQuery(next, { replace: true, preventScrollReset: true, state: location.state as unknown });
-  }, [tab, sel, width, p, c, location.state, query, writeQuery]);
+    return next.toString();
+  }, [sel, tab, width, p, c]);
   const range = sel.span;
   const projected = (v: Brush): Selection =>
     v.preserve
@@ -238,6 +235,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   }
   return (
     <div className="rReview">
+      <AddressSync chosen={chosen} />
       <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
         {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
       </ReviewHeader>

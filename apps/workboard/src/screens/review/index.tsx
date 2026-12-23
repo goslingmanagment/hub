@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { EmptyState, ErrorState, LinkButton, Skeleton, Spinner, cx } from "@agency_hub_core/ui";
@@ -118,7 +118,9 @@ export function ReviewScreen() {
   // Straight from an address: «←» goes to Смены of the same period and page.
   const carried = carryParams(location.search).toString();
   const shifts = useSectionPath("shifts");
-  const back = useBackTarget({ to: carried ? `${shifts}?${carried}` : shifts, label: "Смены" });
+  const target = useBackTarget({ to: carried ? `${shifts}?${carried}` : shifts, label: "Смены" });
+  // The same object while it leads to the same place: the address changes with every chat chosen.
+  const back = useMemo(() => target, [target.to, target.label, target.state]);
   if (!Number.isInteger(userId) || userId <= 0 || at === null) {
     return (
       <>
@@ -141,6 +143,9 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   // middle of something there (`held`).
   const summary = useQuery({ ...reviewSummaryQuery(userId, at), enabled: studio && me.role !== null && !query.data });
   const [held, hold] = useState(false);
+  const { refetch } = query;
+  const refresh = useCallback(() => void refetch(), [refetch]);
+  const description = useMemo(() => model && salesHint(model.index), [model]);
   useEffect(() => {
     // The new board's review is asked for beside the shift, not after it (a failure is said where it is drawn).
     if (!studio) {
@@ -155,7 +160,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   const first = studio && summary.data && !denied ? (
     <PartPlace fallback={<Loading back={back} />}>
       <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold}
-        failed={query.isError} retry={() => void query.refetch()} />
+        failed={query.isError} retry={refresh} />
     </PartPlace>
   ) : null;
   if (first && (!model || held)) return first;
@@ -165,7 +170,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
         <Problem
           back={back}
           kind={status === 404 || status === 400 ? "missing" : status === 403 ? "owner-only" : "error"}
-          retry={() => void query.refetch()}
+          retry={refresh}
           retrying={query.isFetching}
           userId={userId}
           at={at}
@@ -176,11 +181,11 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   }
   if (studio && query.data) {
     return <PartPlace fallback={first ?? <Loading back={back} />}>
-      <StudioReview model={model} data={query.data} back={back} refresh={()=>void query.refetch()}
-        fetching={query.isFetching} error={query.isError} description={salesHint(model.index)}/>
+      <StudioReview model={model} data={query.data} back={back} refresh={refresh}
+        fetching={query.isFetching} error={query.isError} description={description}/>
     </PartPlace>;
   }
   return <PartPlace fallback={<Loading back={back} />}>
-    <ClassicReview model={model} back={back} updatedAt={query.dataUpdatedAt} refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
+    <ClassicReview model={model} back={back} updatedAt={query.dataUpdatedAt} refreshing={query.isFetching} onRefresh={refresh} />
   </PartPlace>;
 }
