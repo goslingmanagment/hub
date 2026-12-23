@@ -321,6 +321,7 @@ function Board({ params, desk, board, figures, mask, user }: {
   const overlay = useSyncExternalStore(subscribeToReader, isOverlay);
   const [lastRead, setLastRead] = useState<number>();
   const [tab, choose] = useState<DetailTab>("review");
+  const [chatStart, setChatStart] = useState<{ message?: string; fromList: boolean }>();
   const asked = params.get("member");
   // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
   const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
@@ -349,7 +350,7 @@ function Board({ params, desk, board, figures, mask, user }: {
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const parent = list.current;
-    const selected = parent?.querySelector<HTMLButtonElement>(".fp-person[aria-pressed=true]");
+    const selected = parent?.querySelector<HTMLButtonElement>(".fp-person[aria-current=true]");
     if (!parent || !selected) return;
     if (overlay) {
       if (asked) setLastRead(row?.member);
@@ -361,13 +362,19 @@ function Board({ params, desk, board, figures, mask, user }: {
     if (item.top < listBox.top) parent.scrollTop += item.top - listBox.top;
     else if (item.bottom > listBox.bottom) parent.scrollTop += item.bottom - listBox.bottom;
   }, [row?.member, index, view, sort, conditions, asked, overlay]);
-  const update = (next: Collection, member?: number, replace = false) => {
+  const update = (next: Collection, member?: number, replace = false, chat = false) => {
     const changed = new URLSearchParams(params);
     changed.set("pulsePage", board.page.pageLabel);
     changed.set("queue", next);
     if (member === undefined) changed.delete("member");
     else changed.set("member", String(member));
+    if (chat) changed.set("chat", "1");
+    else changed.delete("chat");
     setParams(changed, { replace, preventScrollReset: true });
+  };
+  const openChat = (fan: Row, messageId?: string) => {
+    setChatStart({ message: messageId, fromList: overlay && !asked });
+    update(view, fan.member, !!asked, true);
   };
   const select = (next: Collection, member?: number, keepQuery = false) => {
     if (!keepQuery) setQuery("");
@@ -469,7 +476,7 @@ function Board({ params, desk, board, figures, mask, user }: {
             event.preventDefault();
             step(event.key === "ArrowUp" ? -1 : 1);
             requestAnimationFrame(() =>
-              list.current?.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus({ preventScroll: true }),
+              list.current?.querySelector<HTMLButtonElement>(".fp-person[aria-current=true]")?.focus({ preventScroll: true }),
             );
           }}
         >
@@ -569,7 +576,8 @@ function Board({ params, desk, board, figures, mask, user }: {
                 asOf={board.asOf}
                 key={r.member}
                 mark={marks.get(markKey(r))}
-                pick={() => update(view, r.member, !!asked)}
+                pick={() => { choose("review"); update(view, r.member, !!asked); }}
+                openChat={() => openChat(r)}
               />
             ))}
             {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
@@ -600,6 +608,10 @@ function Board({ params, desk, board, figures, mask, user }: {
             tab={tab}
             choose={choose}
             overlay={overlay}
+            chat={!!asked && params.get("chat") === "1" && !mask && row.hasChat}
+            message={chatStart?.message}
+            openChat={(id) => openChat(row, id)}
+            closeChat={() => update(view, overlay && chatStart?.fromList ? undefined : row.member, true)}
             row={row}
             board={board}
             user={user}
@@ -625,6 +637,7 @@ function Person({
   asOf,
   mark,
   pick,
+  openChat,
 }: {
   row: Row;
   frozen: boolean;
@@ -633,48 +646,52 @@ function Person({
   asOf: string;
   mark: Mark | undefined;
   pick: () => void;
+  openChat: () => void;
 }) {
   const flow = frozen ? r.review?.checkpoint : null;
   const sender = mask ? "Команда" : r.author || "Страница";
   const recent = r.lastOut ? sender + " · " + elapsed(asOf, r.lastOut) : "Нет личных";
   const status = flow ? ({ fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных" })[flow.first]
     : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
+  const canRead = !mask && r.hasChat;
+  const indicator = mark === "seen" ? <Check size={16} aria-label="Просмотрено" />
+    : mark === "later" ? <Clock3 size={15} aria-label="Отложено" /> : <ChevronRight size={16} />;
   return (
-    <button className="fp-person" data-lane={r.lane} aria-pressed={picked} onClick={pick}>
-      <span className="fp-name">
-        <span className="fp-face" data-swatch={r.member % 6} aria-hidden>
-          {mask ? "·" : r.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
+    <div className="fp-row">
+      <button className="fp-person" data-lane={r.lane} aria-current={picked} onClick={canRead ? openChat : pick}
+        aria-haspopup={canRead ? "dialog" : undefined} title={canRead ? "Открыть чат" : undefined}>
+        <span className="fp-name">
+          <span className="fp-face" data-swatch={r.member % 6} aria-hidden>
+            {mask ? "·" : r.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
+          </span>
+          <span>
+            <b>{shortName(r, mask)}</b>
+            <small>
+              {usd(r.grossMills)} {whale(r) && <i title="Кит от $600">◆</i>}
+            </small>
+            {r.fundraiser?.afterDialogue && <small className="fp-goal-tag" title={"Ссылка на сбор · " + when(r.fundraiser.at) + " МСК"}>
+              Сбор · {elapsed(asOf, r.fundraiser.at)}
+            </small>}
+          </span>
         </span>
         <span>
-          <b>{shortName(r, mask)}</b>
+          <b data-risk={risk(r) || undefined}>{status}</b>
           <small>
-            {usd(r.grossMills)} {whale(r) && <i title="Кит от $600">◆</i>}
+            {flow ? (r.lane === "archive" ? "Вне очереди" : signalLabel[r.signal]) : r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
           </small>
-          {r.fundraiser?.afterDialogue && <small className="fp-goal-tag" title={"Ссылка на сбор · " + when(r.fundraiser.at) + " МСК"}>
-            Сбор · {elapsed(asOf, r.fundraiser.at)}
-          </small>}
         </span>
-      </span>
-      <span>
-        <b data-risk={risk(r) || undefined}>{status}</b>
-        <small>
-          {flow ? (r.lane === "archive" ? "Вне очереди" : signalLabel[r.signal]) : r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
-        </small>
-      </span>
-      <ActivityBars row={r} />
-      <span>
-        <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
-        {!mask && r.cue && <small className="fp-cue" title={cues[r.cue].next}>{cues[r.cue].title}</small>}
-        <small title={recent}>{r.queue?.mine ? "Моё задание" : recent}</small>
-        <small className="fp-mobile-gap">{flow ? status : r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Без входящих"}</small>
-      </span>
-      {mark === "seen" ? (
-        <Check size={16} aria-label="Просмотрено" />
-      ) : mark === "later" ? (
-        <Clock3 size={15} aria-label="Отложено" />
-      ) : (
-        <ChevronRight size={14} />
-      )}
-    </button>
+        <ActivityBars row={r} />
+        <span>
+          <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
+          {!mask && r.cue && <small className="fp-cue" title={cues[r.cue].next}>{cues[r.cue].title}</small>}
+          <small title={recent}>{r.queue?.mine ? "Моё задание" : recent}</small>
+          <small className="fp-mobile-gap">{flow ? status : r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Без входящих"}</small>
+        </span>
+        {!canRead && indicator}
+      </button>
+      {canRead && <button className="fp-show-review" title="Открыть разбор" aria-label={"Разбор · " + r.name} onClick={pick}>
+        {indicator}
+      </button>}
+    </div>
   );
 }

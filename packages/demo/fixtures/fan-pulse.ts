@@ -164,6 +164,34 @@ export const fanPulseHandlers: DemoHandlers = {
     ];
     if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
       text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
-    return { member: row.member, asOf: iso(request.now), before: null, messages: lines.sort((a, b) => a.at.localeCompare(b.at)) };
+    lines.sort((a, b) => a.at.localeCompare(b.at));
+    // The first conversation on shift spans two slices so the reader can go back across a day boundary.
+    if (row.member === 2) {
+      const earlier = [
+        "Did you ever find that photo of the lighthouse?",
+        "Yes! It was on the old camera after all.",
+        "That's the one. The little house with the blue door is still there.",
+        "You know the place?",
+        "My grandad used to take us there in the summer. We'd leave before sunrise to catch the first ferry.",
+        "That sounds like a good reason to get up early ☀️",
+        "I've actually been thinking about going back.",
+        "Just for the weekend?",
+        "Maybe a week if I can get the time off. I want to walk the whole coast this time.",
+        "Take the camera with you!",
+        "Already packed it 📷",
+        "I'll be expecting a picture of that blue door",
+        "Deal. I should hear about my dates tomorrow.",
+      ];
+      const start = Date.parse(row.lastOut!) - 24 * 3_600_000;
+      lines.unshift(...earlier.map((text, i): FanPulseHistory["messages"][number] => ({
+        id: String(10 + i), at: new Date(start + i * 120_000).toISOString(),
+        kind: i % 2 ? "us" : "fan", sender: i % 2 ? row.author : null, text, media: i === 1 ? 1 : 0, priceMills: null,
+      })));
+      const split = 5;
+      const older = queryString(request, "before") === lines[split]!.id;
+      return { member: row.member, asOf: iso(request.now), before: older ? null : lines[split]!.id,
+        messages: older ? lines.slice(0, split) : lines.slice(split) };
+    }
+    return { member: row.member, asOf: iso(request.now), before: null, messages: lines };
   },
 };
