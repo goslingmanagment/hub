@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql } from "./realm.ts";
 
 // The write commands of a page's Fansly Sync Engine actor (0300, wall posts PR
 // 6): one request Hub sends to Fansly inside a publication's dispatch. This
@@ -526,9 +525,9 @@ export async function refuseFanslyWriteCommand(db: Database, input: { id: number
 
 /**
  * Refuse queued publication/post/album commands whose send window has passed by
- * at least `graceMs` (excluding page-change `manage_*` steps and test-realm
- * pages). Touches only `fansly_write_commands`: each page's sync actor closes
- * its own `sync_work` row on its next plan.
+ * at least `graceMs` (excluding page-change `manage_*` steps). Touches only
+ * `fansly_write_commands`: each page's sync actor closes its own `sync_work`
+ * row on its next plan.
  */
 export async function refuseExpiredQueuedFanslyWriteCommands(
   db: Database,
@@ -544,7 +543,6 @@ export async function refuseExpiredQueuedFanslyWriteCommands(
          and page_change_step_id is null
          and not_after is not null
          and not_after <= statement_timestamp() - (${graceMs} * interval '1 millisecond')
-         and ${livePageSql(sql`fansly_write_commands.page_id`)}
        order by id
        limit ${limit}
          for update skip locked

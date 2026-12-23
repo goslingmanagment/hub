@@ -20,7 +20,6 @@ import {
   recordAiGatewayQuotaDenied,
   reserveAiGatewayUsageEvent,
   type AiGatewayFailurePhase,
-  isTestPage,
 } from "@agency_hub_core/db";
 import {
   AiProviderFailureError,
@@ -38,8 +37,7 @@ import { canAccessPage, type HumanAuthPrincipal } from "./auth.ts";
 import { evaluatePersonalAiLimit } from "./ai-chatter-limits.ts";
 import { splitBlankLinesStream } from "./ai-gateway-blank-line-split.ts";
 import { rewriteWordsStream } from "./ai-gateway-word-rewrite.ts";
-import { ConflictError, ForbiddenError, NotFoundError, QuotaDeniedError, ServiceUnavailableError } from "./errors.ts";
-import { realmOf } from "./sandbox/realm.ts";
+import { ConflictError, NotFoundError, QuotaDeniedError, ServiceUnavailableError } from "./errors.ts";
 import {
   type AiGatewayInlineImage,
   type AiGatewayProviderBody,
@@ -428,19 +426,11 @@ export async function prepareAiGatewayStream(
   input: AiGatewayStreamInput,
   internal?: AiGatewayStreamInternalOptions,
 ): Promise<PreparedAiGatewayStream> {
-  // THE GATEWAY'S WALL (sandbox/realm.ts): the test team spends no AI money, whatever the door, the feature or the
-  // limit: a test login is refused here, before anything is reserved, and so is a test page for anyone.
-  if (realmOf(principal) === "test") {
-    throw new ForbiddenError("ИИ тестовой команде не положен");
-  }
   if (!isChatMuseAiGatewayEnabled(app.config)) {
     throw new ServiceUnavailableError("ChatMuse AI gateway is disabled");
   }
 
   const storedPage = await findPageByLabel(app.db, input.pageLabel);
-  if (storedPage && await isTestPage(app.db, storedPage.page.id)) {
-    throw new ForbiddenError("ИИ на тестовых страницах не положен");
-  }
   if (
     !storedPage ||
     !canAccessPage(principal, storedPage.page.id) ||

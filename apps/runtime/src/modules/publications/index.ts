@@ -137,8 +137,8 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
   const { requirePrincipal, requireAgentKeyPrincipal } = ctx.auth;
   const db = appContext.db;
 
-  async function pageByLabel(label: string, realm: "live" | "test" = "live") {
-    const page = (await listPublicationPages(db, realm)).find((candidate) => candidate.label === label);
+  async function pageByLabel(label: string) {
+    const page = (await listPublicationPages(db)).find((candidate) => candidate.label === label);
     if (!page) throw new NotFoundError("Page not found");
     return page;
   }
@@ -152,21 +152,13 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
 
   type Person = Awaited<ReturnType<typeof requirePrincipal>>;
 
-  /** A test person (sandbox/realm.ts) works the test pages' publications, a live one the live pages'. */
-  const realmOf = (person: Person) => (person.sandbox?.test === true ? "test" as const : "live" as const);
-
-  /** The plain answer for a test page wherever a platform would be asked: Hub stops before it. */
-  const TEST_PAGE_WORDS = "тестовая страница: на площадку не отправляется";
-  const testRefusal = (id: number, publication: PublicationWire | null) =>
-    ({ results: [{ id, outcome: "refused" as const, reason: TEST_PAGE_WORDS, publication }] });
-
   function scopeOf(person: Person): ReadonlySet<number> | null {
     const scope = pageScopeFor(person);
     return scope === undefined ? null : new Set(scope);
   }
 
   async function scopedPage(person: Person, label: string) {
-    const page = await pageByLabel(label, realmOf(person));
+    const page = await pageByLabel(label);
     const scope = scopeOf(person);
     if (scope !== null && !scope.has(page.id)) throw new NotFoundError("Page not found");
     return page;
@@ -179,19 +171,11 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     if (!publication || !scope.has(publication.pageId)) throw new NotFoundError("Publication not found");
   }
 
-  /** The publication as the wire says it, for an answer that changed nothing. */
-  async function listPublicationsWireByIds(id: number): Promise<PublicationWire | null> {
-    const detail = await getPublicationDetail(db, id, { vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext) }).catch(() => null);
-    if (detail === null) return null;
-    const { events: _events, revision: _revision, ...wire } = detail as PublicationWire & { events?: unknown; revision?: unknown };
-    return wire;
-  }
-
   /** The person's publication pages; with `modelSlug`, that model's alone (ContentOps' screens are a model's). */
   async function scopedPages(person: Person, modelSlug?: string) {
     const scope = scopeOf(person);
     const ofModel = modelSlug === undefined ? null : new Set(await listModelPageIds(db, modelSlug));
-    return (await listPublicationPages(db, realmOf(person)))
+    return (await listPublicationPages(db))
       .filter((page) => (scope === null || scope.has(page.id)) && (ofModel === null || ofModel.has(page.id)));
   }
 
@@ -264,7 +248,6 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
 
     async queueRefresh(person: Person, pageLabel: string) {
       const page = await scopedPage(person, pageLabel);
-      if (realmOf(person) === "test") throw new ConflictError(TEST_PAGE_WORDS);
       if (page.platform !== "onlyfans" && page.platform !== "fansly") throw new NotFoundError("Not a page with a schedule");
       // The minutely jobs read it: OnlyFans by an owner action, Fansly by the page's engine.
       await requestPublicationQueueRefresh(db, { pageId: page.id, userId: person.user.id });
@@ -273,7 +256,6 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
 
     async withdrawPage(person: Person, pageLabel: string) {
       const page = await scopedPage(person, pageLabel);
-      if (realmOf(person) === "test") return { results: [] };
       // Fansly: through the page's engine, the result as each post's status (plan PR 9).
       const results = page.platform === "fansly"
         ? await withdrawAllFanslyPublications(appContext, { pageId: page.id, userId: person.user.id })
@@ -301,7 +283,6 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
 
     async withdraw(person: Person, id: number) {
       await requireInScope(person, id);
-      if (realmOf(person) === "test") return testRefusal(id, (await listPublicationsWireByIds(id)));
       const target = await getPublication(db, id);
       const results = target?.platform === "fansly"
         ? await withdrawFanslyPublications(appContext, { ids: [id], userId: person.user.id })
@@ -317,7 +298,6 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     // wall, through the page's engine; the outcome comes as the status.
     async deletePost(person: Person, id: number) {
       await requireInScope(person, id);
-      if (realmOf(person) === "test") return testRefusal(id, (await listPublicationsWireByIds(id)));
       const result = await deleteFanslyPublication(appContext, { id, userId: person.user.id });
       const publication = result.publication;
       if (publication !== null) {
@@ -482,10 +462,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
   // owner, through the config's one write path (services/live-config.ts). Nothing else of the config passes the door.
   const switchKeys: ReadonlySet<string> = new Set(PUBLICATION_SWITCH_KEYS);
   server.post("/api/v1/person/publications/switches", { schema: routeSchemas.personPublicationSwitches }, async (request) => {
-    const person = await as(request, "personPublicationSwitches");
-    // The switches are the live agency's publishing; a test person's pages never reach a platform (sandbox/realm.ts),
-    // so a test person is shown none of them.
-    if (realmOf(person) === "test") return { generatedAt: new Date().toISOString(), roleStatuses: [], instances: [], subsystems: [] };
+    await as(request, "personPublicationSwitches");
     const view = await buildConfigView(db, (appContext.rawConfig ?? appContext.config) as unknown as Record<string, unknown>);
     return {
       generatedAt: view.generatedAt,

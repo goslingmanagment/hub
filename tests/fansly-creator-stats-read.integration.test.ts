@@ -323,7 +323,7 @@ describe("the audience read", () => {
       [pageId, CAPTURED],
     );
     const tags = await listInsightsPlatformTags(db.db, {
-      platform: "fansly", from: "2026-06-19", to: "2026-06-19", limit: 1, realm: "live",
+      platform: "fansly", from: "2026-06-19", to: "2026-06-19", limit: 1,
     });
     expect(tags).toEqual([
       expect.objectContaining({ tagRef: "200", viewCount: 9000 }),

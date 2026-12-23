@@ -57,7 +57,7 @@ export function utcDayString(day: number): string {
   return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** An OnlyFans account number the registration may be told for: 1–10 digits, no leading zero (stand-in ids have 12). */
+/** An OnlyFans account number the registration may be told for: 1–10 digits, no leading zero. */
 export function isOnlyfansRegistrationUid(value: string): boolean {
   return /^[1-9]\d{0,9}$/.test(value);
 }

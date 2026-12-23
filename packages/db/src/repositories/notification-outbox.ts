@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 import {
   notificationDeliveryOutbox,
   notificationIncidents,
@@ -21,7 +20,7 @@ export async function notificationDeliveryContext(db: Database, incidentId: numb
     pageLabel: pages.label,
   }).from(notificationIncidents)
     .leftJoin(pages, eq(pages.id, notificationIncidents.platformAccountId))
-    .where(and(eq(notificationIncidents.id, incidentId), livePageSql(notificationIncidents.platformAccountId)));
+    .where(eq(notificationIncidents.id, incidentId));
   return row ?? null;
 }
 
@@ -130,24 +129,17 @@ export async function enqueueNotificationDeliveryOutbox(
     .where(eq(telegramSettings.id, 1))
     .limit(1);
 
-  // The last gate before Telegram (sandbox/realm.ts): a row about a test page is written suppressed, never sent.
-  const testRealm = await db.execute(sql`select exists (select 1 from notification_incidents i
-    where i.id = ${input.notificationIncidentId} and ${testPageSql(sql`i.platform_account_id`)}) as test`);
-  const aboutTestPage = (testRealm.rows[0] as { test?: boolean } | undefined)?.test === true;
-
   const notificationsEnabled = settings?.enabled ?? true;
   const policyEnabled = input.request.pagingPolicy === "ai_critical"
     ? settings?.aiCriticalAlertsEnabled ?? false
     : settings?.syncFailureAlertsEnabled ?? true;
-  const suppressionReason = aboutTestPage
-    ? "test_realm"
-    : !notificationsEnabled
-      ? "notifications_disabled"
-      : !policyEnabled
-        ? input.request.pagingPolicy === "ai_critical"
-          ? "ai_critical_alerts_disabled"
-          : "sync_failure_alerts_disabled"
-        : null;
+  const suppressionReason = !notificationsEnabled
+    ? "notifications_disabled"
+    : !policyEnabled
+      ? input.request.pagingPolicy === "ai_critical"
+        ? "ai_critical_alerts_disabled"
+        : "sync_failure_alerts_disabled"
+      : null;
   const state: NotificationDeliveryOutboxState = suppressionReason ? "suppressed" : "pending";
   const idempotencyKey = notificationDeliveryIdempotencyKey({
     notificationIncidentId: input.notificationIncidentId,
@@ -315,8 +307,7 @@ export async function suppressLeasedNotificationDelivery(
       | "already_recovered"
       | "no_matching_message"
       | "superseded"
-      | "digest_only"
-      | "test_realm";
+      | "digest_only";
     now?: Date;
   },
 ): Promise<NotificationDeliveryOutboxRow | null> {

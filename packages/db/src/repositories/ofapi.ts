@@ -1,7 +1,6 @@
 import { OfapiAccountCustodyConflictError, ofapiAccountBelongsToPageSql } from "./ofapi-bindings.ts";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, lt, lte, ne, sql, type SQL } from "drizzle-orm";
 
-import { livePageSql } from "./realm.ts";
 import type { Database } from "../client.ts";
 import {
   ofapiCreditLedger,
@@ -2575,8 +2574,7 @@ export async function listOnlyFansPagesForOfapiMapping(db: Database) {
       metadata: pages.metadata,
     })
     .from(pages)
-    // A test page has no OnlyFans API account and is never offered one (0414).
-    .where(and(eq(pages.platform, "onlyfans"), eq(pages.status, "active"), livePageSql(pages.id)))
+    .where(and(eq(pages.platform, "onlyfans"), eq(pages.status, "active")))
     .orderBy(asc(pages.label));
 }
 
@@ -2701,8 +2699,7 @@ export async function listOfapiMappedPages(db: Database): Promise<OfapiMappedPag
       ofapiAuthChangedAt: pages.ofapiAuthChangedAt,
     })
     .from(pages)
-    // The OnlyFans API fleet is the live agency's (sandbox/realm.ts): a test page is never read, charged or checked.
-    .where(and(isNotNull(pages.ofapiAccountId), eq(pages.status, "active"), livePageSql(pages.id)))
+    .where(and(isNotNull(pages.ofapiAccountId), eq(pages.status, "active")))
     .orderBy(asc(pages.label));
 
   return rows.filter((row): row is OfapiMappedPageRow => row.ofapiAccountId !== null);
@@ -3395,7 +3392,7 @@ export function linkPairStatesSql(where: SQL): SQL {
  * series' population and of its signals (linkPairStatesSql). */
 export async function listLinkStatSeriesHealth(db: Database): Promise<LinkStatSeriesHealthRow[]> {
   const result = await db.execute<LinkPairStatesSqlRow>(
-    linkPairStatesSql(sql`p.platform = 'onlyfans' and p.status = 'active' and ${livePageSql(sql`p.id`)}`),
+    linkPairStatesSql(sql`p.platform = 'onlyfans' and p.status = 'active'`),
   );
   return result.rows.map((row) => ({
     platformAccountId: Number(row.platformAccountId),

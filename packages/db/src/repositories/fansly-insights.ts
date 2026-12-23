@@ -22,7 +22,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { textArrayLiteralParam as textArrayParam } from "./projection-sql.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 
 function date(value: unknown): Date | null {
   return value == null ? null : new Date(value as string | Date);
@@ -150,13 +149,10 @@ export async function listInsightsPlatformTags(
     from: string;
     to: string;
     limit: number;
-    /** Whose samples are read: the asking page's realm only (a test page never reads a live page's, and back). */
-    realm: "live" | "test";
   },
 ): Promise<InsightsPlatformTagRow[]> {
-  const realm = input.realm === "test" ? testPageSql(sql`d.page_id`) : livePageSql(sql`d.page_id`);
-  // The realm is cut before `distinct on` picks a sample, and the largest tags
-  // come first, so the limit keeps the tags that matter, not the first refs.
+  // The largest tags come first, so the limit keeps the tags that matter, not
+  // the first refs.
   const result = await db.execute<Record<string, unknown>>(sql`
     with sampled as (
       select distinct on (d.tag_ref, d.business_date)
@@ -171,7 +167,6 @@ export async function listInsightsPlatformTags(
       where d.platform = ${input.platform}
         and d.business_date >= ${input.from}::date
         and d.business_date <= ${input.to}::date
-        and ${realm}
       order by d.tag_ref asc, d.business_date desc, d.captured_at desc, d.page_id asc
     )
     select * from sampled

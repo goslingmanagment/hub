@@ -15,7 +15,6 @@ import {
   hasEarlierActivePageChange,
   insertPageChangeEvent,
   insertPageChangeStepCommand,
-  isTestPage,
   lastPageManageWriteAt,
   lastWrittenPageChangeSteps,
   listPageChangeSteps,
@@ -76,8 +75,8 @@ import { deriveStep, factsOfRead, preReadsOf, readRequestOf, verifyReadsOf, veri
 //   ──the reads after──► applied, or held (the page does not show it).
 //
 // Fail closed at every look before a step's write: the global switch (`pageManageEnabled`), the page's own
-// (`manage_enabled`), no stop of the page's management or publishing, not a test page, the route verified, the
-// page's browser taking management writes. A switch turned off stops the change where it is; a stale read, Fansly's
+// (`manage_enabled`), no stop of the page's management or publishing, the route verified, the page's browser taking
+// management writes. A switch turned off stops the change where it is; a stale read, Fansly's
 // refusal or an unknown answer stops its set: nothing more of it is sent, and an unknown one waits for a person.
 // A write the page's browser refused as `memo_stale` goes back to its reads, at most three times, then holds.
 
@@ -165,11 +164,9 @@ export type ManageGuardVerdict = { kind: "go" } | { kind: "stop"; reason: string
 export function manageGuard(input: {
   globalEnabled: boolean;
   page: { manageEnabled: boolean; manageAutostopReason: string | null; publishingAutostopReason: string | null };
-  testPage: boolean;
   routeVerified: boolean;
   transportManage: boolean;
 }): ManageGuardVerdict {
-  if (input.testPage) return { kind: "stop", reason: "test_page" };
   if (input.page.manageAutostopReason !== null) return { kind: "stop", reason: `page_stopped:${input.page.manageAutostopReason}` };
   if (input.page.publishingAutostopReason !== null) return { kind: "stop", reason: `page_stopped:${input.page.publishingAutostopReason}` };
   if (!input.globalEnabled) return { kind: "stop", reason: "manage_off" };
@@ -342,16 +339,14 @@ export function fanslyManageModule(store: ManageModuleStore = databaseManageStor
       }
 
       // Fail closed before every read and write of a step not yet sent.
-      const [config, settings, testPage] = await Promise.all([
+      const [config, settings] = await Promise.all([
         ctx.settings === undefined ? Promise.resolve(null) : ctx.settings.read(),
         getPageManageSettings(ctx.db, ctx.pageId),
-        isTestPage(ctx.db, ctx.pageId),
       ]);
       const spec = route(step);
       const verdict = manageGuard({
         globalEnabled: config?.pageManageEnabled === true,
         page: settings,
-        testPage,
         routeVerified: store.isSendable(spec),
         transportManage: ctx.transportWrites?.(fanslyWritePermission(spec), spec) === true,
       });
@@ -441,15 +436,13 @@ export function fanslyManageModule(store: ManageModuleStore = databaseManageStor
       const command = await getPageChangeStepCommand(db, step.id);
       if (command === null || command.state !== "sending" || command.attemptId !== input.attemptId) return `command_${command?.state ?? "missing"}`;
       if (command.requestFingerprint !== input.writeFingerprint) return "fingerprint_mismatch";
-      const [set, settings, enabled, testPage] = await Promise.all([
+      const [set, settings, enabled] = await Promise.all([
         getPageChangeSet(db, change.changeSetId),
         getPageManageSettings(db, change.pageId),
         input.settings === undefined ? Promise.resolve(undefined) : input.settings.field("pageManageEnabled"),
-        isTestPage(db, change.pageId),
       ]);
       if (set === null || (set.status !== "approved" && set.status !== "running")) return `set_${set?.status ?? "missing"}`;
       if (change.approvedDesiredSha256 !== change.desiredSha256) return "change_not_approved";
-      if (testPage) return "test_page";
       if (settings.manageAutostopReason !== null || settings.publishingAutostopReason !== null) return "page_stopped";
       if (!settings.manageEnabled) return "page_manage_off";
       // Fail closed: no live settings, no management.

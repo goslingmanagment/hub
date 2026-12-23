@@ -119,12 +119,12 @@ export async function ensureNotificationDeliveryOutboxSchedule(
   });
 }
 
-type QuietReason = "already_recovered" | "superseded" | "digest_only" | "no_matching_message" | "test_realm";
+type QuietReason = "already_recovered" | "superseded" | "digest_only" | "no_matching_message";
 
 async function prepareAlert(db: Database, row: NotificationDeliveryOutboxRow, target: string, origin: string, now: Date):
 Promise<CardChange | QuietReason> {
   const context = await notificationDeliveryContext(db, row.notificationIncidentId);
-  if (!context) return "test_realm";
+  if (!context) return "superseded";
   const { incident, pageLabel } = context;
   const closing = row.transition === "resolved";
   if (closing && (incident.status !== "resolved" || incident.resolvedAt?.getTime() !== row.transitionAt.getTime())) return "superseded";

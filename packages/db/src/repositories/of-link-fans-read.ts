@@ -8,7 +8,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql } from "./realm.ts";
 
 type LinkKind = "tracking" | "trial";
 
@@ -202,7 +201,7 @@ export interface UnboundOfLinkRow extends OfLinkKey {
 }
 
 /**
- * The OnlyFans links of the live, active pages that have no binding at any
+ * The OnlyFans links of the active pages that have no binding at any
  * time, with what the matter check weighs: when the link was made, whether it
  * ended, and its fans now against `fanSince`.
  */
@@ -220,7 +219,7 @@ export async function listUnboundOfLinks(db: Database, input: { fanSince: Date }
         from page_link_stat_snapshots s
         join page_link_stat_runs r on r.id = s.run_id
         join pages p on p.id = s.platform_account_id
-       where p.platform = 'onlyfans' and p.status = 'active' and ${livePageSql(sql`p.id`)}
+       where p.platform = 'onlyfans' and p.status = 'active'
          and not exists (
            select 1 from traffic_link_bindings b
             where b.platform_account_id = s.platform_account_id and b.link_kind = s.link_kind

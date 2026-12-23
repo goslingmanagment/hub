@@ -419,9 +419,8 @@ export async function runOfapiLinkStatsSeriesMonitor(
       }
     }
 
-    // A latch of a page that left the fleet (deactivated, deleted, or a test model's page: the fleet is the live
-    // agency's) cannot recover by itself — nobody watches the page any more. It is resolved here, so nothing stays
-    // open, and nothing is counted, about a page outside the fleet.
+    // A latch of a page that left the fleet (deactivated or deleted) cannot recover by itself — nobody watches the
+    // page any more. It is resolved here, so nothing stays open, and nothing is counted, about a page outside the fleet.
     const inFleet = new Set(health.map((row) => row.platformAccountId));
     for (const latch of openLatches) {
       const pageId = latch.platformAccountId;
