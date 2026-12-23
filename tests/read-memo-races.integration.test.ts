@@ -264,7 +264,9 @@ describe("the memory while the database changes", () => {
 
   it("never keeps an answer an own write overtook, and is not there inside a transaction", async (context) => {
     if (!testDb || !server) return context.skip();
-    // The server's memory: its own write drops it before the write's answer leaves.
+    // The server's memory: its own write drops it before the write's answer leaves. Its ticker stands still meanwhile: it
+    // would drop the memory too, for the same sales, and at whatever moment it came to look.
+    server.workboardLive.drain();
     memo = app.memo!;
     attachMemo(db, memo);
     const at = recent();
