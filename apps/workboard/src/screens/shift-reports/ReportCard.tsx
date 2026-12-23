@@ -1,12 +1,11 @@
-import { useLocation } from "react-router";
+import { memo, useMemo } from "react";
 import { LinkButton, Money, PageLabel, Tooltip } from "@agency_hub_core/ui";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { qualityOfChatterNumbers } from "@/shared/metrics";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import { ShiftCardFrame } from "../my-shifts/ShiftCard.js";
-import { numbersFor } from "../shifts/data.js";
-import type { NumbersAnswer } from "./data.js";
+import type { ShiftNumbersAnswer } from "./data.js";
 import { feedStepOf, type Report } from "./model.js";
 
 /**
@@ -84,22 +83,29 @@ function NextComment({ comments }: { comments: Report["comments"] }) {
   );
 }
 
-export function ReportCard({ report, numbers, maxSaleMills, back }: {
+/** Drawn again only when something of its own changed: the feed is read again often and holds every shift of the period. */
+export const ReportCard = memo(function ReportCard({ report, numbers, maxSaleMills, search, back }: {
   report: Report;
-  numbers: NumbersAnswer | undefined;
+  /** The shift's own numbers; `pending` — still being read; undefined — none. */
+  numbers: ShiftNumbersAnswer | "pending" | undefined;
   maxSaleMills: number;
+  /** The screen's address query: the shift's page keeps its period and page. */
+  search: string;
   back: { back: BackTarget };
 }) {
-  const location = useLocation();
   const step = feedStepOf(report);
   const when = shiftWhen({ startedAt: report.startedAt, endedAt: report.endedAt, ongoing: report.ongoing, workedMinutes: report.workedMinutes });
   const parts = report.report?.parts ?? report.rule;
-  const found = numbersFor(report, numbers);
+  // The same line while the report is the same, whatever else of the card changed (the address its links carry).
+  const track = useMemo(() => {
+    const { startedAt, endedAt, ongoing, pauses } = report;
+    return { startedAt, endedAt, ongoing, pauses, sales: (report.report?.parts ?? report.rule)?.sales ?? [] };
+  }, [report]);
   const board = `/report/${report.shiftId}`;
   return (
     <ShiftCardFrame
       cardKey={String(report.shiftId)}
-      page={shiftPath(report.userId, report.startedAt, location.search)}
+      page={shiftPath(report.userId, report.startedAt, search)}
       back={back}
       person={report.personName}
       when={when}
@@ -108,9 +114,9 @@ export function ReportCard({ report, numbers, maxSaleMills, back }: {
       workedMinutes={report.workedMinutes}
       pages={report.pages}
       money={<ReportMoney report={report} />}
-      track={{ startedAt: report.startedAt, endedAt: report.endedAt, ongoing: report.ongoing, pauses: report.pauses, sales: parts?.sales ?? [] }}
+      track={track}
       kinds={parts === null ? null : { parts, basis: report.report !== null ? "report" : "rule" }}
-      numbers={found === undefined ? undefined : { numbers: found.numbers, quality: qualityOfChatterNumbers(found.numbers), ongoing: found.ongoing }}
+      numbers={numbers === undefined || numbers === "pending" ? numbers : { numbers: numbers.numbers, quality: qualityOfChatterNumbers(numbers.numbers), ongoing: numbers.ongoing }}
       maxSaleMills={maxSaleMills}
       note={report.comments.length > 0 ? <NextComment comments={report.comments} /> : undefined}
       // One's own step with its button: the note is the button's hint (posts copied of two models stay in sight). A
@@ -126,4 +132,4 @@ export function ReportCard({ report, numbers, maxSaleMills, back }: {
         : null}
     />
   );
-}
+});

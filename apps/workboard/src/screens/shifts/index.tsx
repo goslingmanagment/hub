@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { Button, EmptyState, ErrorState, LinkButton, Notice, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
@@ -8,6 +8,7 @@ import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { useSectionPath } from "@/shared/links";
 import { usePeopleIndex } from "@/shared/people";
+import { useReadAt } from "@/shared/readAt";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
 import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
@@ -110,11 +111,15 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   // The comparison is said once, here; the grid's cells only carry it on hover.
   let meta: ReactNode;
   // Before Hub counted: the empty state says it once, the header says nothing to compare.
-  // The numbers are still of the period before: the header says nothing of a comparison they are not of.
-  if (beforeCounting || stale) meta = <span />;
+  if (beforeCounting) meta = <span />;
   else if (model && !model.comparable) {
     meta = <span>{model.knownSince ? `Сравнения нет: Hub считает смены с ${formatDay(model.knownSince)}` : "Сравнения нет"}</span>;
   } else if (spec.kind === "week" && period.current) meta = <span>Эта неделя · сравнение с {period.previousLabel} на это же время</span>;
+  else meta = <span>Сравнение с {period.previousLabel}</span>;
+  // The numbers are still of the period before: the header says what they are compared with, as pale as they are.
+  const compared = useRef(meta);
+  if (stale === null) compared.current = meta;
+  const readAt = useReadAt(sales);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["shifts"] });
@@ -125,7 +130,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   };
 
   let body;
-  if (!sales.data && sales.isError) {
+  // Asked again after a failure, by hand or by the minute: the words of the failure stay until an answer comes.
+  if (!sales.data && (sales.isError || sales.errorUpdateCount > 0)) {
     body = <ErrorState onRetry={refresh} retrying={sales.isFetching} />;
   } else if (empty && beforeCounting) {
     const thisWeek = withPeriod(new URLSearchParams(location.search), currentWeek(today)).toString();
@@ -193,7 +199,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
       <PartPlace fallback={<Skeleton height={400} radius={16} />}>
         <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
           now={answers.sales?.serverNow} before={stale} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
-          updated={sales.dataUpdatedAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
+          updated={readAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
           empty={body} />
       </PartPlace>
     );
@@ -214,8 +220,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         title="Смены"
         period
         pageFilter
-        meta={meta}
-        updatedAt={sales.dataUpdatedAt}
+        meta={<StaleArea stale={stale} quiet>{compared.current}</StaleArea>}
+        updatedAt={readAt}
         stale={sales.isRefetchError}
         onRefresh={refresh}
         refreshing={sales.isFetching}

@@ -23,13 +23,17 @@ import { stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useBackState } from "@/shared/links";
+import { useReadAt } from "@/shared/readAt";
 import { CHATTER_NUMBERS_KEY } from "@/shared/reads";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { shownPeriod } from "@/shared/stalePeriod";
+import { StaleArea } from "@/shared/StaleArea";
 import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useSearchParam } from "@/shared/useSearchParam";
+import { numbersFor } from "../shifts/data.js";
 import { dayTitle, keeps, stateFilterOf, useReportNumbers, useTeamShiftReports, type Report, type StateFilter, type Tally } from "./data.js";
 import { ReportCard } from "./ReportCard.js";
 import "../my-shifts/my-shifts.css";
@@ -215,10 +219,17 @@ export function ShiftReportsScreen() {
   const personParam = Number(search.get("person"));
   const person = Number.isInteger(personParam) && personParam > 0 ? personParam : null;
   const filter = stateFilterOf(search.get("state"));
-  const read = useTeamShiftReports({ window, page, person, current: period.current });
+  const read = useTeamShiftReports({ window, page, person, current: period.current, keepPrevious: true });
   const numbers = useReportNumbers(period, window, person, period.current);
   const back = useBackState("Отчёты");
-  const data = read.data;
+  // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
+  // No report of it on screen says nothing of the one picked: that is a wait, never «смен нет».
+  const before = shownPeriod(read, ({ from, to }) => ({ from, to }));
+  const waits = before.stale !== null && !before.shown?.reports.some((report) => keeps(report, filter));
+  const data = waits ? undefined : before.shown;
+  const stale = waits ? null : before.stale;
+  const readAt = useReadAt(read);
+  const numbersWait = !numbers.isError && (numbers.isPending || numbers.isPlaceholderData || stale !== null);
 
   const { days, maxSaleMills } = useMemo(() => {
     const byDate = new Map<string, Report[]>();
@@ -297,7 +308,7 @@ export function ShiftReportsScreen() {
                 </header>
                 <ol className="mys-feed">
                   {reports.map((report: Report) => (
-                    <ReportCard key={report.shiftId} report={report} numbers={numbers.data} maxSaleMills={maxSaleMills} back={back} />
+                    <ReportCard key={report.shiftId} report={report} numbers={numbersFor(report, numbers.data) ?? (numbersWait ? "pending" : undefined)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
                   ))}
                 </ol>
               </section>
@@ -317,7 +328,7 @@ export function ShiftReportsScreen() {
         pageFilter
         // The days' heads say the order; the row stays (not the period's dates) so the tabs keep their place.
         meta={" "}
-        updatedAt={data ? read.dataUpdatedAt : undefined}
+        updatedAt={data ? readAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}
@@ -329,7 +340,7 @@ export function ShiftReportsScreen() {
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.
           </Notice>
         )}
-        {body}
+        <StaleArea stale={stale} next={formatDayRange(window.from, window.to)} layout="stack">{body}</StaleArea>
       </div>
     </>
   );

@@ -19,7 +19,7 @@ import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
 import { matchScreen, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
-import { studio, PRODUCT_BASE, switchHref } from "./edition.js";
+import { studio, PRODUCT_BASE, keepMenuFolded, markMenuFolded, menuFolded, switchHref } from "./edition.js";
 import { PreviewButton } from "./Preview.js";
 
 type SwitchProps = { hasSources: boolean; canPreview?: boolean };
@@ -129,33 +129,17 @@ export function BoardBar({ hasSources, canPreview, role, sectionId }: SwitchProp
   );
 }
 
-const COMPACT_KEY = "workboard-beta-compact";
-
 export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
   const location = useLocation();
-  const [compact, setCompact] = useState(() => {
-    try {
-      return studio && localStorage.getItem(COMPACT_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  // The frame takes the folded menu's width by this mark on the document (edition.css).
-  useLayoutEffect(() => {
-    if (compact) document.documentElement.dataset.wbRail = "compact";
-    else delete document.documentElement.dataset.wbRail;
-  }, [compact]);
+  const [compact, setCompact] = useState(menuFolded);
+  useLayoutEffect(() => markMenuFolded(compact), [compact]);
   const [help, setHelp] = useState(false);
   const title = studio ? "Классическая версия" : "Новая версия";
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
   const Version = studio ? PanelsTopLeft : Sparkles;
   function toggle() {
     setCompact(!compact);
-    try {
-      localStorage.setItem(COMPACT_KEY, compact ? "0" : "1");
-    } catch {
-      /* Per tab only. */
-    }
+    keepMenuFolded(!compact);
   }
   return (
     <div className="wb-edition">

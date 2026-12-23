@@ -9,6 +9,7 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe, type Viewer } from "@/shared/useMe";
 import { OwnToday, PersonalWork } from "./Own";
 import "./today.css";
+import "./home.css";
 
 /**
  * «Сегодня» — Workboard's home for every role (products plan §2.3, package W): one screen, the role changes what is in
@@ -36,14 +37,15 @@ export function TodayScreen() {
     <>
       {
         studio
-          ? <Keep name={`today/head${team ? "" : "/mine"}`}><PartPlace fallback={<Skeleton height={91} />}><HomeHeader team={team} both={both} /></PartPlace></Keep>
+          ? <Keep name={`today/head${team ? "" : "/mine"}`}><PartPlace fallback={<div className="wb-today-intro"><Skeleton height={team ? 63 : 38} radius={8} /></div>}><HomeHeader team={team} both={both} /></PartPlace></Keep>
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
-        {studio && !team && <Keep name="today/work"><PersonalWork days={days} /></Keep>}
+        {studio && !team && <PersonalWork days={days} />}
         {studio && (
           <Keep name={team ? "today/sales" : "today/numbers"}>
-            <PartPlace fallback={<Skeleton height={560} radius={16} />}>
+            {/* A first visit knows no height: the board under the sales waits below the window, where they will put it. */}
+            <PartPlace fallback={<Skeleton height={team ? "100vh" : 560} radius={16} />}>
               {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
             </PartPlace>
           </Keep>

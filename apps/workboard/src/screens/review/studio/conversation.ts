@@ -145,6 +145,8 @@ export const medianPair = (n: number) => (n === 0 ? [] : n % 2 ? [n >> 1] : [(n 
 export const pulsePace = (p: Pulse) =>
   p.points.length ? (p.points.reduce((n, x) => n + x[6], 0) * 10) / p.points.length : null;
 export const alias = (id: number) => "Фан " + String(id).padStart(3, "0");
+/** The colour of a chat's number. */
+export const badgeTone = (id: number) => ["mint", "ink", "peach", "sky", "gold"][id % 5];
 export const fanLabel = (t: Thread, hide: boolean) => (hide ? null : t.name || t.username) || alias(t.id);
 export const threadNote = (shift: number, thread: number) => "review/" + shift + "/" + thread;
 export function parseReview(q: URLSearchParams, p: Pulse, c: Conversations): Selection {
@@ -176,13 +178,6 @@ export function parseReview(q: URLSearchParams, p: Pulse, c: Conversations): Sel
     ...(show === "pace" && parts.some((k) => k === q.get("part")) ? { part: q.get("part") as Part } : {}),
     bin: show === "median" ? small("bin", 0, 6) : undefined,
   };
-}
-/** The tab an address names. */
-export function tabFrom(q: URLSearchParams): Tab {
-  const name = q.get("review");
-  if (name === "chats" || name === "sales" || name === "quality" || name === "report") return name;
-  if (!name && ["chat", "msg", "show", "span", "q"].some((k) => q.has(k))) return "chats";
-  return "pulse";
 }
 export const reviewQuery = (s: Selection, tab: Tab, p: Pulse, c: Conversations) => {
   const q = new URLSearchParams();

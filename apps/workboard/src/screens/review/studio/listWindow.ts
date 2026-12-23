@@ -61,6 +61,11 @@ export function messageSpan(before: MessageSpan | null, { key, from, to, at }: {
   return { key, from: Math.max(from, middle - AROUND), to: Math.min(to, middle + AROUND + 1) };
 }
 
+/** The span drawn as far as one more message. */
+export function spanWith(span: MessageSpan, at: number, { from, to }: RowSpan): MessageSpan {
+  return { ...span, from: Math.max(from, Math.min(span.from, at - AROUND)), to: Math.min(to, Math.max(span.to, at + AROUND + 1)) };
+}
+
 export function moreMessages(span: MessageSpan, side: "above" | "below", { from, to }: RowSpan): MessageSpan {
   return side === "above" ? { ...span, from: Math.max(from, span.from - MORE) } : { ...span, to: Math.min(to, span.to + MORE) };
 }

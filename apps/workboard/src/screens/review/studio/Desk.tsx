@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ChevronDown,
   ArrowLeft,
@@ -36,6 +36,7 @@ import {
   type Thread,
   fanLabel,
   answerOrder,
+  badgeTone,
   binNames,
   bucketOf,
   focused,
@@ -52,6 +53,7 @@ import {
 import { Scope, AnswerStrip, type IntervalDetail, type Update } from "./Scope";
 import { Transcript, Highlight, sender, fallback } from "./Transcript";
 import { ROWS_WHOLE, rowSpans } from "./listWindow";
+import type { Reading } from "./pinned";
 type Props = {
   p: Pulse;
   s: Shift;
@@ -62,6 +64,7 @@ type Props = {
   locked?: boolean;
   tracking?: boolean;
   graph: (m?: Moment) => void;
+  reading?: RefObject<Reading | null> | undefined;
 };
 type ListItem = { row: Row; ix: number; event?: Moment; order?: number };
 const help: Record<Filter, string> = {
@@ -80,7 +83,6 @@ const help: Record<Filter, string> = {
   abandoned:
     "PPV не купили, до конца работы на странице был как минимум час, а за предложением не последовало личное сообщение.",
 };
-const badgeTone = (id: number) => ["mint", "ink", "peach", "sky", "gold"][id % 5];
 function Reason({ row, show, span, ix, p }: { row: Row; show: Filter; span: Selection["span"]; ix: number; p: Pulse }) {
   const { t, late, longest, queue, during } = row;
   const m = t.messages[ix];
@@ -230,7 +232,7 @@ function ListEntry({
  * (`rowSpans`): the rows are of one height, so the space of the rest is exact and the scroll stays where it was. It
  * holds its own scroll state: the desk is not drawn anew while the list moves.
  */
-function ThreadList({ items, index, tracking, place, label, entry, children }: {
+function ThreadList({ items, index, tracking, place, label, entry, reading, children }: {
   items: ListItem[];
   /** The selected row. */
   index: number;
@@ -239,6 +241,7 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
   place: readonly unknown[];
   label: string;
   entry: (item: ListItem, at: number) => ReactNode;
+  reading?: RefObject<Reading | null> | undefined;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -246,6 +249,12 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
   // The row that held the focus may leave the page together with the choice (it was scrolled away): the browser then
   // drops the focus to the body, and the list must still hand it to the new row.
   const held = useRef(false);
+  // Taken over from the summary, the list stands where it stood there; in a long one that takes the rows' height first.
+  const taken = useRef<Reading | null>(null);
+  useLayoutEffect(() => {
+    taken.current = reading?.current ?? null;
+    if (taken.current?.focus === "list") held.current = true;
+  }, [reading]);
   // While a pointer is held, paint just the neighbourhood visible in the list.
   // Counts, search, ordering and the median always use the entire selection.
   const sample = tracking && items.length > 88;
@@ -284,7 +293,12 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
     if (entry !== active && (el.contains(active) || (held.current && active === document.body))) entry.focus({ preventScroll: true });
     const frame = el.getBoundingClientRect(),
       target = entry.getBoundingClientRect();
-    if (index === 0) el.scrollTop = 0;
+    if (taken.current) {
+      const { list, row } = taken.current;
+      if (row === null) el.scrollTop = list;
+      else el.scrollTop += target.top - row;
+      if (!long || view.row > 0) taken.current = null;
+    } else if (index === 0) el.scrollTop = 0;
     else if (target.top < frame.top || target.bottom > frame.bottom)
       el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
     // The rows around it are drawn before the paint, not on the scroll event after it.
@@ -309,7 +323,7 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
     </div>
   );
 }
-export function Desk({ p, s, c, sel, change, width, graph, locked = false, tracking = false }: Props) {
+export function Desk({ p, s, c, sel, change, width, graph, locked = false, tracking = false, reading }: Props) {
   const { notes } = useWorkspace();
   const { show } = sel;
   // Changing the selected message also reparses the address. Keep the same interval for the heavy reads.
@@ -326,6 +340,9 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const qref = useRef<HTMLInputElement>(null);
   const clockButton = useRef<HTMLButtonElement>(null);
   const parent = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (reading?.current?.focus === "search") qref.current?.focus({ preventScroll: true });
+  }, [reading]);
   const [filterSlots, setFilterSlots] = useState(6);
   useLayoutEffect(() => {
     const desk = parent.current;
@@ -472,7 +489,9 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
       )
         return;
       const target = e.target as Element;
-      if (target.closest?.("input,textarea,select,[contenteditable=true],[role=slider]")) return;
+      if (target.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      // A slider keeps its own keys (arrows, Home, End, Enter, Escape); the letters step through the chats from it too.
+      if (e.key.length > 1 && target.closest?.("[role=slider]")) return;
       const rect = parent.current?.getBoundingClientRect();
       if (!rect || rect.top > innerHeight * 0.65 || rect.bottom < innerHeight * 0.3) return;
       if (e.key === "/" || e.key === "?") {
@@ -775,6 +794,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
             tracking={tracking}
             place={[mobile, show, byTime, needle, span, detail]}
             label={byTime ? "Сообщения по времени" : "Чаты смены"}
+            reading={reading}
             entry={(entry, at) => (
               <ListEntry
                 item={entry}
@@ -854,6 +874,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
             total={items.length}
             selected={index}
             step={next}
+            reading={reading}
           />
         ) : (
           <div className="cNothing cNoDialog">

@@ -114,7 +114,7 @@ export interface PlaceSidebarProps {
   /** An item's address with what it carries (place.ts `carriedHref` for the other app's items). */
   hrefOf: (item: MenuItem) => string;
   /** What an item's link listens to besides the click (a read made ahead under the pointer). */
-  intentOf?: (item: MenuItem) => LinkIntent | undefined;
+  intentOf?: (item: MenuItem) => Partial<LinkIntent> | undefined;
   counts: Partial<Record<MenuCount, MenuCountView | null>>;
   /** Read-only previews have no account actions. */
   account: PlaceAccount | null;
@@ -130,7 +130,7 @@ function PlaceLink({ here, app, href, className, current, label, title, intent, 
   current?: boolean;
   label?: string;
   title?: string;
-  intent?: LinkIntent | undefined;
+  intent?: Partial<LinkIntent> | undefined;
   children: ReactNode;
 }) {
   const aria = { title, "aria-current": current ? ("page" as const) : undefined, "aria-label": label };
@@ -290,7 +290,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
   );
 }
 
-/** The sidebar on a phone: over the screen from the left, closed by ✕, Escape, a tap beside it or a new address. */
+/** The sidebar on a phone: over the screen from the left, closed by ✕, Escape, a tap on an item or beside it, or a new address. */
 function Drawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -318,7 +318,19 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
     <Leave of={box} move="side" inner=".ui-place__panel" />
     <div ref={box} className="ui-place__drawer">
       <div className="ui-place__veil" aria-hidden onClick={onClose} />
-      <div ref={panel} role="dialog" aria-modal="true" aria-label="Меню" tabIndex={-1} className="ui-place__panel">
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Меню"
+        tabIndex={-1}
+        className="ui-place__panel"
+        // The router took the click of one of its links (a new tab's it leaves alone): the menu has done its part, before
+        // the screen's code is here.
+        onClick={(event) => {
+          if (event.defaultPrevented && event.target instanceof Element && event.target.closest("a") !== null) onClose();
+        }}
+      >
         {children}
         <button type="button" className="ui-place__close" aria-label="Закрыть меню" onClick={onClose}>
           <X size={18} strokeWidth={1.75} aria-hidden />
@@ -337,6 +349,26 @@ export interface PlaceFrameProps extends PlaceSidebarProps {
   setSearchOpen: (open: boolean) => void;
   /** The screen's column: the app's own <main>. */
   children: ReactNode;
+}
+
+/**
+ * The frame before the app knows who opened it: the same columns with the product's name alone, so the menu and the
+ * screen come into places that are there already.
+ */
+export function PlaceOutline({ brand, children }: { brand: string; children: ReactNode }) {
+  const name = <div className="ui-side__brand"><Mark /><span>{brand}</span></div>;
+  return (
+    <div className="ui-place">
+      <aside className="ui-side">{name}</aside>
+      <div className="ui-place__column">
+        <div className="ui-strip">
+          <span className="ui-strip__button"><Burger size={20} strokeWidth={1.75} aria-hidden /></span>
+          {name}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /**

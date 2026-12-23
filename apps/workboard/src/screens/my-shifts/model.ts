@@ -13,6 +13,7 @@ import { REPORT_DRAFT_NEXT, reportStatusWord } from "@agency_hub_core/ui/shiftRe
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { perHourMills } from "../../shared/metrics.js";
 import { SHIFT_READS_MAX_DAYS, shiftsWindow, type ShiftsWindow } from "../../shared/shiftsWindow.js";
+import { daysOfSpan, type PeriodDays } from "../../shared/stalePeriod.js";
 
 export type StatsShift = ChatterStats["shifts"][number];
 
@@ -36,6 +37,16 @@ export function myShiftsWindow(period: ResolvedPeriod): MyShiftsWindow {
     startsAt: Date.parse(moscowDayStart(window.from)),
     endsAt: Date.parse(moscowDayStart(addDays(window.to, 1))),
   };
+}
+
+/**
+ * The period's numbers while another period loads: the reads answer at different times, and the numbers of other days
+ * than those on screen are none of theirs. Hub cuts a period going on at now. Pure.
+ */
+export function numbersOfDays<Answer extends { from: string; to: string }>(answer: Answer | undefined, shown: PeriodDays, today: string): Answer | undefined {
+  if (answer === undefined) return undefined;
+  const days = daysOfSpan(answer);
+  return days.from === shown.from && days.to === (shown.to < today ? shown.to : today) ? answer : undefined;
 }
 
 // ──────────────────────────────────────────────────────────────── The rows

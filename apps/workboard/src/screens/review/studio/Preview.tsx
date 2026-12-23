@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation, useSearchParams } from "react-router";
-import { Activity, ChevronDown, ChevronUp, Inbox, Menu, MessageCircle, Search, Sparkles, Timer, TrendingUp, X } from "lucide-react";
+import { Activity, ArrowLeftRight, ChevronDown, ChevronUp, Download, Inbox, Menu, MessageCircle, RefreshCw, Search, Sparkles, Timer, TrendingUp, X } from "lucide-react";
 import {
   shiftReviewSummary,
   type ShiftReviewChatLine,
@@ -10,17 +10,20 @@ import {
   type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import { Skeleton } from "@agency_hub_core/ui";
+import { Keep } from "@/shared/Keep";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
-import { atSecond, clock, day, exactTime, fmt, money, plural } from "@/studio/format";
+import { atSecond, clock, day, exactTime, fmt, money, plural, secs } from "@/studio/format";
 import { Tabs } from "@/studio/ui";
 import { reviewChatQuery, reviewSearchQuery, shiftOf } from "../data";
-import { alias, tabFrom } from "./conversation";
+import { alias, badgeTone } from "./conversation";
 import { ReviewHeader, ShiftReport } from "./Header";
+import { readingIn, useAlign, usePlotHeight, type Reading } from "./pinned";
 import { figuresOf, utteranceOf } from "./project";
 import { hourly, inShift, MetricCell, ShiftSales } from "./Sections";
 import { fallback, Marks, origin, sender } from "./Transcript";
+import { tabFrom } from "./tab";
 import type { Shift, Tab } from "./types";
 import "./review.css";
 import "./desk.css";
@@ -35,6 +38,8 @@ type Props = {
   back: BackTarget;
   /** The reader is typing or searching: the whole review waits, so nothing is lost under their hands. */
   hold: (held: boolean) => void;
+  /** Where the reader is in the conversations, said as they give way to the whole review. */
+  reading: RefObject<Reading | null>;
   /** The whole review did not come. */
   failed: boolean;
   retry: () => void;
@@ -44,7 +49,7 @@ type Props = {
  * «Разбор смены» before its conversations are there: the shift's numbers, sales, report and chats of the summary, and a
  * conversation read when it is opened. Everything chosen is in the address, where the whole review takes it from.
  */
-export default function ReviewPreview({ summary, review, userId, at, back, hold, failed, retry }: Props) {
+export default function ReviewPreview({ summary, review, userId, at, back, hold, reading, failed, retry }: Props) {
   const data = useMemo(() => (review ? shiftReviewSummary(review) : summary), [review, summary]);
   const shift = useMemo(() => shiftOf(data), [data]);
   const me = useMe();
@@ -58,6 +63,10 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
   const [words, setWords] = useState(() => query.get("q") ?? "");
   const tab = tabFrom(query);
   const held = notes || tab === "report" || (tab === "chats" && words.trim() !== "");
+  // The chats left for another tab hand nothing over.
+  useLayoutEffect(() => {
+    if (tab !== "chats") reading.current = null;
+  }, [tab, reading]);
   useEffect(() => hold(held), [hold, held]);
   useEffect(() => () => hold(false), [hold]);
   useEffect(() => {
@@ -77,7 +86,14 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
   return (
     <div className="wb-content wb-studio review-workspace">
       <div className="rReview" aria-busy={!failed && !review}>
-        <ReviewHeader shift={shift} s={s} own={own} back={back} notes={notes} setNotes={setNotes} report={() => move("report")} />
+        <Keep name="review:header">
+          <ReviewHeader shift={shift} s={s} own={own} back={back} notes={notes} setNotes={setNotes} report={() => move("report")}>
+            {/* What the whole review adds to the rows, in its places: they do not break anew when it comes. */}
+            <button className="cIco cSave" disabled aria-label="Карточка смены">
+              <Download />
+            </button>
+          </ReviewHeader>
+        </Keep>
         <div className="review-toolbar">
           <Tabs<Tab>
             label="Раздел смены"
@@ -91,6 +107,17 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
               ["report", "Отчёт"],
             ]}
           />
+          <div className="row gap8">
+            {shift.previousAt && (tab === "pulse" || tab === "quality" || tab === "chats") && (
+              <button className="all" disabled>
+                <ArrowLeftRight size={15} />
+                Сравнить с прошлой
+              </button>
+            )}
+            <button className="iconbtn" disabled aria-label="Обновить смену">
+              <RefreshCw size={16} />
+            </button>
+          </div>
         </div>
         {failed && !review && (
           <button className="all" onClick={retry}>
@@ -100,7 +127,13 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
         {tab === "pulse" && (
           <>
             <Figures data={data} s={s} go={move} />
-            {!failed && <Skeleton height={310} radius={16} width="100%" />}
+            {!failed && query.has("span") && <Docked chart><section className="card cDesk" aria-hidden /></Docked>}
+            {!failed && !query.has("span") && (
+              <>
+                <PlotPlace />
+                <Skeleton height="clamp(579px, calc(100dvh - 76px), 894px)" radius={16} />
+              </>
+            )}
           </>
         )}
         {tab === "quality" && !failed && (
@@ -110,8 +143,10 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
           </div>
         )}
         {tab === "chats" && (
-          <Chats data={data} s={s} userId={userId} at={at} chat={query.get("chat")} msg={query.get("msg")}
-            words={words} setWords={setWords} open={open} close={() => go({ chat: null, msg: null })} />
+          <Docked chart={!failed}>
+            <Chats data={data} s={s} userId={userId} at={at} chat={query.get("chat")} msg={query.get("msg")} reading={reading} docked={!failed}
+              words={words} setWords={setWords} open={open} close={() => go({ chat: null, msg: null })} />
+          </Docked>
         )}
         {tab === "sales" && (
           <ShiftSales
@@ -147,6 +182,29 @@ function Figures({ data, s, go }: { data: TeamShiftReviewSummaryResponse; s: Shi
   );
 }
 
+/** The chart's card before its minutes are there: as tall as the large one, or as the small one over the chats. */
+function PlotPlace({ small = false }: { small?: boolean }) {
+  return (
+    <div className={"card rTimeline rPlotPlace" + (small ? " dPinned" : "")}>
+      <Skeleton height="100%" radius={8} />
+    </div>
+  );
+}
+
+/** The chats where the whole review has them: under the small chart, filling the window. */
+function Docked({ chart, children }: { chart: boolean; children: ReactNode }) {
+  const studio = useRef<HTMLDivElement>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  usePlotHeight(studio, plot, chart);
+  useAlign(studio, chart ? 1 : 0);
+  return (
+    <div ref={studio} className={"dStudio" + (chart ? " dLocked" : "")}>
+      {chart && <div ref={plot} className="cPlotHost"><PlotPlace small /></div>}
+      <div className="cDeskHost">{children}</div>
+    </div>
+  );
+}
+
 /** Conversations first, then the fans who only wrote, then those only written to. */
 const weight = (chat: ShiftReviewChatLine) => (chat.mine > 0 && chat.fan > 0 ? 3 : chat.fan > 0 ? 2 : chat.mine > 0 ? 1 : 0);
 
@@ -162,13 +220,16 @@ function useSettled(value: string): string {
   return settled;
 }
 
-function Chats({ data, s, userId, at, chat, msg, words, setWords, open, close }: {
+function Chats({ data, s, userId, at, chat, msg, reading, docked, words, setWords, open, close }: {
   data: TeamShiftReviewSummaryResponse;
   s: Shift;
   userId: number;
   at: string;
   chat: string | null;
   msg: string | null;
+  reading: RefObject<Reading | null>;
+  /** The whole review is coming: its rows over the chats keep their places. */
+  docked: boolean;
   words: string;
   setWords: (words: string) => void;
   open: (chat: string, msg: string | null) => void;
@@ -186,8 +247,31 @@ function Chats({ data, s, userId, at, chat, msg, words, setWords, open, close }:
   const chosen = chat === null ? undefined : byKey.get(chat);
   const hits = found ? found.chats.length + found.found.length : 0;
   const all = found ? found.chatsTotal + found.total : 0;
+  const desk = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const root = desk.current;
+    const list = root?.querySelector<HTMLElement>(".cThreadList");
+    const row = list?.querySelector("[aria-current]")?.getBoundingClientRect();
+    if (list && row) {
+      const frame = list.getBoundingClientRect();
+      if (row.top < frame.top || row.bottom > frame.bottom) list.scrollTop += row.top - frame.top - (frame.height - row.height) / 2;
+    }
+    return () => {
+      reading.current = root ? readingIn(root) : null;
+    };
+  }, [reading]);
   return (
-    <section className={"card cDesk" + (chosen ? " cReading" : "")} aria-label="Переписки смены">
+    <section ref={desk} className={"card cDesk" + (chosen ? " cReading" : "")} aria-label="Переписки смены">
+      {docked && (
+        <>
+          <div className="cScope">
+            <div className="cScopeTop">
+              <div className="cNav"><span className="cClockTitle">Переписки</span></div>
+            </div>
+          </div>
+          <div className="cFilters"><Skeleton width="min(440px, 70%)" height={20} radius={7} /></div>
+        </>
+      )}
       <div className="cLayout">
         <aside className="cRoster" aria-label="Список диалогов">
           <div className="cRosterTools">
@@ -218,16 +302,21 @@ function Chats({ data, s, userId, at, chat, msg, words, setWords, open, close }:
             {typed !== "" && search.isError && <button onClick={() => void search.refetch()}>Повторить</button>}
           </div>
           <div className="cThreadList" aria-label="Чаты смены">
-            {typed === "" ? rows.map(({ line, name }) => (
-              <Entry key={line.key} active={line.key === chat} onOpen={() => open(line.key, null)} name={name} page={line.pageLabel}
-                at={line.lastAt} text={line.fan + " вх. · " + line.mine + " исх."}
-                note={line.ppvBought > 0 ? "Куплено PPV · " + line.ppvBought : line.mine === 0 && line.others > 0 ? "У коллеги" : null} />
-            )) : found && (
+            {typed === "" ? rows.map(({ line, name, ix }) => {
+              const counts = line.fan + " вх. · " + line.mine + " исх.";
+              const mark = line.ppvBought > 0 ? "Куплено PPV · " + line.ppvBought : line.mine === 0 && line.others > 0 ? "У коллеги" : null;
+              return (
+                <Entry key={line.key} active={line.key === chat} onOpen={() => open(line.key, null)} name={name} ix={ix} page={line.pageLabel}
+                  at={line.lastAt}
+                  text={docked ? <Skeleton className="cWordsPlace" width={WORDS[ix % WORDS.length]!} height={10} radius={4} /> : counts}
+                  note={docked ? <><span>{counts}</span>{mark !== null && <span>{mark}</span>}</> : mark} />
+              );
+            }) : found && (
               <>
                 {found.chats.map((hit) => {
                   const row = byKey.get(hit.chat);
                   return row && (
-                    <Entry key={"chat-" + hit.chat} active={hit.chat === chat && msg === null} onOpen={() => open(hit.chat, null)} name={row.name}
+                    <Entry key={"chat-" + hit.chat} active={hit.chat === chat && msg === null} onOpen={() => open(hit.chat, null)} name={row.name} ix={row.ix}
                       page={row.line.pageLabel} at={row.line.lastAt} text={<Found text={hit.text} match={hit.match} />} note={null} />
                   );
                 })}
@@ -235,7 +324,7 @@ function Chats({ data, s, userId, at, chat, msg, words, setWords, open, close }:
                   const row = byKey.get(hit.chat);
                   return row && (
                     <Entry key={hit.chat + "-" + hit.ref} active={hit.chat === chat && hit.ref === msg} onOpen={() => open(hit.chat, hit.ref)}
-                      name={row.name} page={row.line.pageLabel} at={hit.at} text={<Found text={hit.excerpt} match={hit.match} />}
+                      name={row.name} ix={row.ix} page={row.line.pageLabel} at={hit.at} text={<Found text={hit.excerpt} match={hit.match} />}
                       note={hit.inShift ? null : "До смены"} />
                   );
                 })}
@@ -268,17 +357,22 @@ function Found({ text, match }: { text: string; match: ShiftReviewMatch }) {
   return <>{text.slice(0, match.from)}<mark>{text.slice(match.from, match.to)}</mark>{text.slice(match.to)}</>;
 }
 
-function Entry({ active, onOpen, name, page, at, text, note }: {
+/** How long the words of a row may be, until they are there. */
+const WORDS = ["72%", "48%", "84%", "60%"];
+
+function Entry({ active, onOpen, name, ix, page, at, text, note }: {
   active: boolean;
   onOpen: () => void;
   name: string;
+  ix: number;
   page: string;
   at: string | null;
   text: ReactNode;
-  note: string | null;
+  note: ReactNode;
 }) {
   return (
     <button className="cListRow" aria-current={active ? "true" : undefined} onClick={onOpen}>
+      <span className={"cDisc " + badgeTone(ix + 1)}>{String(ix + 1).padStart(2, "0")}</span>
       <span className="cListText">
         <span>
           <b>{name}</b>
@@ -286,7 +380,7 @@ function Entry({ active, onOpen, name, page, at, text, note }: {
           {at !== null && <time>{clock(at)}</time>}
         </span>
         <em>{text}</em>
-        {note !== null && <small><span>{note}</span></small>}
+        <small>{note}</small>
       </span>
     </button>
   );
@@ -365,7 +459,13 @@ function Talk({ userId, at, s, line, name, msg, back }: {
             <Fragment key={m.ref}>
               {!prev && m.before && <div className="cDivider">Перед сменой · {day(m.at)}</div>}
               {prev?.before && !m.before && <div className="cDivider">Начало смены · {clock(s.startedAt)}</div>}
-              <article className={"cBubble" + (mine ? " cOut" : " cIn") + (m.ref === msg ? " cAct" : "")}>
+              {prev && !(prev.before && !m.before) && m.at - prev.at > 600000 && (
+                <div className="cDivider">
+                  {day(m.at) !== day(prev.at) && day(m.at) + " · "}
+                  {secs((m.at - prev.at) / 1000)} без сообщений
+                </div>
+              )}
+              <article data-ref={m.ref} className={"cBubble" + (mine ? " cOut" : " cIn") + (m.ref === msg ? " cAct" : "")}>
                 <div className="cBubbleBody">
                   <div className="cMsgHead">
                     <b>{sender(m, s)}</b>
@@ -394,6 +494,7 @@ function Talk({ userId, at, s, line, name, msg, back }: {
           </button>
         )}
       </div>
+      <footer className="cThreadFooter"><i /><span>Только чтение · МСК</span><i /></footer>
     </section>
   );
 }

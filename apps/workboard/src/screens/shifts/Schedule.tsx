@@ -8,6 +8,7 @@ import { slotWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import { useMe } from "@/shared/useMe";
 import { personOfLogin, useTeamPeople } from "../team/teamPeople";
 import { useToday } from "../today/data";
@@ -55,13 +56,16 @@ function SlotLine({ slot }: { slot: Slot }) {
 export function ScheduleScreen() {
   const people = useTeamPeople();
   const today = useToday();
-  const { role, leadsTeam, isOwner, user } = useMe();
+  const { role, leadsTeam, isOwner, user, teams: own } = useMe();
   const swaps = useQuery({ queryKey: ["team-swaps"], queryFn: ({ signal }) => kernel.teamSwaps({ signal }), staleTime: 60_000 });
   const [asking, setAsking] = useState<AskStart | null>(null);
   const meCode = user ? personOfLogin(people.data?.people ?? [], user.id)?.code ?? null : null;
   // A lead asks a swap for anyone of the team; anyone else for their own slot. The owner decides, he does not ask.
   const mayAskFor = (code: string) => !isOwner && (code === meCode || leadsTeam);
   const teams = useMemo(() => teamsOf(people.data?.people ?? []), [people.data]);
+  // The hours no slot covers come with a read of their own, for the teams the viewer leads: while it is on its way their
+  // line's place is held, where every team here is one of them.
+  const gapsWait = today.isPending && (isOwner || (leadsTeam && (own?.lead.length ?? 0) >= teams.length));
   const gapsOf = (name: string) => today.data?.team?.teams.find((team) => team.name === name) ?? null;
 
   let body;
@@ -131,6 +135,7 @@ export function ScheduleScreen() {
               ))}
             </ul>
           )}
+          {gapsWait && team.people.some((one) => one.slots.length > 0) && <p className="sched-gaps" aria-hidden><SkeletonLine width={340} /></p>}
           {lead !== null && !lead.noSchedule && (
             <p className="sched-gaps">
               {lead.gaps.length === 0 ? "Следующие три дня все часы закрыты."

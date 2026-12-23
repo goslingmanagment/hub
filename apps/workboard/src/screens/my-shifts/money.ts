@@ -3,14 +3,15 @@ import type { AccountPay, AccountPayResponse } from "@agency_hub_core/contracts"
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { shiftReportDay, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
-import type { MyShiftRow, MyShiftsWindow } from "./model.js";
+import { keepPreviousPeriod, type PeriodDays } from "@/shared/stalePeriod";
+import type { MyShiftRow } from "./model.js";
 
 /**
  * «Мои деньги» on «Мои смены» (ecosystem package H1) — the data and what it shows, apart from the screen's own reads
  * (data.ts) so the two never wait on each other. One read, `accountPay` { from, to }: the session user's own pay as the
  * agency ledger keeps it, behind the person's switch «видит свои деньги». Off, the answer says so and the screen stays
- * exactly as it was: nothing is drawn while it loads, when it is off, or when it fails for any reason but the ledger
- * being away. Sums only, never a rate. Query keys start with "my-shifts".
+ * exactly as it was: nothing is drawn when it is off, or when it fails for any reason but the ledger being away. Sums
+ * only, never a rate. Query keys start with "my-shifts".
  */
 
 export type MoneyDay = AccountPay["days"][number];
@@ -28,28 +29,40 @@ export interface MyMoneyRead {
   failed: boolean;
   retry: () => void;
   retrying: boolean;
+  /** The days' accruals of the last answer, each under its own date: also of the period before while another one loads. */
+  days: readonly MoneyDay[];
 }
 
-export function useMyMoney(window: Pick<MyShiftsWindow, "from" | "to">, refetchInterval: number | false = false): MyMoneyRead {
+const NO_DAYS: readonly MoneyDay[] = [];
+
+/**
+ * `shown` — the days the screen shows while another period loads: the sums are given only when the answer is of those
+ * very days. Absent — the period's own days, and the answer of the period before is not kept.
+ */
+export function useMyMoney(window: PeriodDays, refetchInterval: number | false = false, shown?: PeriodDays): MyMoneyRead {
   // The period's days; Hub also sends the day before (a night begun that evening is dated by it).
   const days = { from: window.from, to: window.to };
+  const queryKey = ["my-shifts", "money", days.from, days.to];
   const query = useQuery({
-    queryKey: ["my-shifts", "money", days.from, days.to],
+    queryKey,
     queryFn: ({ signal }): Promise<AccountPayResponse> => kernel.accountPay({ query: days }, { signal }),
+    ...(shown === undefined ? {} : { placeholderData: keepPreviousPeriod(queryKey, () => []) }),
     staleTime: 60_000,
     refetchInterval,
     retry: false,
   });
-  const answer = query.data !== undefined && query.data.from === days.from && query.data.to === days.to ? query.data : null;
+  const wanted = shown ?? days;
+  const answer = query.data !== undefined && query.data.from === wanted.from && query.data.to === wanted.to ? query.data : null;
   return {
     pay: answer?.enabled ? answer.pay : null,
     away: query.isError && hubErrorStatus(query.error) === 503,
     none: answer !== null && answer.enabled && answer.pay === null,
     off: answer !== null && !answer.enabled,
-    loading: query.isPending,
+    loading: answer === null && !query.isError,
     failed: query.isError,
     retry: () => void query.refetch(),
     retrying: query.isFetching,
+    days: query.data?.enabled ? query.data.pay?.days ?? NO_DAYS : NO_DAYS,
   };
 }
 

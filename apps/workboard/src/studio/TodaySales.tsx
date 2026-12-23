@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
-import { Modal } from "@agency_hub_core/ui";
+import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
 import { previewId } from "@/app/edition";
 import type { TeamNorms } from "@/shared/shiftNorms";
+import { Keep } from "@/shared/Keep";
 import { StaleArea } from "@/shared/StaleArea";
 import type { PeriodDays } from "@/shared/stalePeriod";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
@@ -35,6 +36,8 @@ type Props = {
   status?: ReactNode;
   freshness?: ReactNode;
   full?: boolean;
+  /** No rows yet: the table and the journal keep their places. */
+  waiting?: boolean;
   /** The rows are still of the period before (`range` is theirs); `next` — the one loading, in words. */
   stale?: PeriodDays | null;
   next?: string;
@@ -58,6 +61,7 @@ export function TodaySales({
   status,
   freshness,
   full = false,
+  waiting = false,
   stale = null,
   next = "",
 }: Props) {
@@ -176,9 +180,21 @@ export function TodaySales({
     opener.current = overview && source ? source : null;
     select(row.key, on);
   };
+  // The table and the journal's lines are kept (`memo`): their handlers stay the same and call the latest ones.
+  const latest = useRef({ visit, pick, select });
+  useLayoutEffect(() => {
+    latest.current = { visit, pick, select };
+  });
+  const onVisit = useCallback<OpenShift>((...args) => latest.current.visit(...args), []);
+  const onPick = useCallback<TableProps["pick"]>((...args) => latest.current.pick(...args), []);
+  const onPin = useCallback((day: string) => latest.current.select("", day), []);
   const periodTitle = n === 7 ? "За неделю" : "За период";
-  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick, preview };
+  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick: onPick, preview };
   const rollup = !!team;
+  const sold = rows.some((r) => present(r.total));
+  // The height to keep is of the whole table and the whole journal: not of an empty period's words, nor of a part picked.
+  const kept = me ? "sales/mine" : full ? "sales/shifts" : "sales/today";
+  const part = !!caption || ["all", "above", "journalRows"].some((key) => search.has(key));
   return (
     <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales" tabIndex={-1}>
       {!stale && preview && person && row && !date && (
@@ -241,20 +257,16 @@ export function TodaySales({
           <>
             {notice}
             <StaleArea stale={stale} next={next}>
-            {rows.some((r) => present(r.total)) ? (
+            <Keep name={kept + (waiting || sold ? "/table" : "/none")} waiting={waiting}>
+            {waiting ? <Skeleton className="dailyWaits" width="auto" height={442} radius={16} /> : sold ? (
               <>
                 <SalesTable {...table} />
-                <SmallSales
-                  {...table}
-                  pin={(day) => {
-                    select("", day);
-                  }}
-                />
+                <SmallSales {...table} pin={onPin} />
               </>
             ) : (
               <div className="dailyEmpty">{empty ?? "За этот период смен нет"}</div>
             )}
-            {rows.some((r) => present(r.total)) && (
+            {sold && (
               <footer>
                 <span>{rows.some((r) => r.previous) ? prevLabel : "Сравнение за этот период недоступно"}</span>
                 {freshness}
@@ -272,11 +284,18 @@ export function TodaySales({
                 )}
               </footer>
             )}
+            </Keep>
             </StaleArea>
           </>
         )}
       </section>
-      {!collapsed && journal.length > 0 && (
+      {!collapsed && (waiting || journal.length > 0) && (
+        <Keep name={kept + (waiting || !part ? "/journal" : "/part")} waiting={waiting}>
+        {waiting ? (
+          <section className="dailyJournal card dailyJournalWaits" aria-label="Журнал смен" aria-busy>
+            <header><h2>Журнал смен</h2></header>
+          </section>
+        ) : (
         <StaleArea stale={stale} quiet>
         <HomeJournal
           items={matches}
@@ -286,12 +305,14 @@ export function TodaySales({
           reset={clear}
           search={search}
           update={update}
-          open={visit}
+          open={onVisit}
           personal={me}
           status={status}
           usual={usual}
         />
         </StaleArea>
+        )}
+        </Keep>
       )}
       {explain && explanation && (
         <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>

@@ -3,10 +3,12 @@ import { ExternalLink } from "lucide-react";
 import { useLocation, useParams } from "react-router";
 import { Badge, Card, EmptyState, ErrorState, LinkButton, Money, Skeleton, StatusDot, Tabs, Tooltip } from "@agency_hub_core/ui";
 import { hubPersonPath } from "@agency_hub_core/contracts";
+import { formatDayRange } from "@agency_hub_core/ui/format";
 import { capitalized, periodShort, ROLE_WORD, statusOf } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { carryParams, hubHref, personPath, ShiftLink, useBackTarget, workPath, type PersonTab } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
 import { usePeriod } from "@/shared/usePeriod";
@@ -61,12 +63,12 @@ export function LoginCard({ userId: id }: { userId: number }) {
   return (
     <>
       <ScreenHeader
-        title={person ? person.username : <Skeleton width={160} height={28} />}
+        title={person ? person.username : <SkeletonLine width={96} height={28} />}
         documentTitle={person?.username ?? "Человек"}
         back={back}
         period
         pageFilter
-        meta={person ? <PersonMeta person={person} periodLabel={periodShort(period)} statusKnown={card.nowKnown} /> : <Skeleton width={320} />}
+        meta={person ? <PersonMeta person={person} periodLabel={card.kept === null ? periodShort(period) : `за ${formatDayRange(card.kept.from, card.kept.to)}`} statusKnown={card.nowKnown} /> : <div className="people-meta"><SkeletonLine width={320} /></div>}
         actions={isOwner ? (
           <a className="access-link" href={hubHref(hubPersonPath(id, "logins"))}>
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />

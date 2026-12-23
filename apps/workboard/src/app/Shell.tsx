@@ -1,13 +1,13 @@
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useNavigation, type UIMatch } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
+import { PlaceFrame, PlaceOutline } from "@agency_hub_core/ui/components/Place";
 import { crossHref, productLinks, productName } from "@agency_hub_core/ui/place";
 import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { forgetMenu, navWaiting, useMenuHolds, useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
@@ -15,9 +15,10 @@ import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { useLiveBridge } from "./useLiveBridge.js";
 import { useNavPrefetch } from "./navPrefetch.js";
+import { useScreensAhead } from "./screenCode.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
-import { PRODUCT_BASE, studio, previewId } from "./edition.js";
+import { PRODUCT_BASE, studio, previewId, routerBase } from "./edition.js";
 import { PreviewBar, PreviewFoot } from "./Preview.js";
 import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
 
@@ -50,6 +51,18 @@ export function ScreenFallback() {
   );
 }
 
+/** The frame while nobody is known yet (AuthGate): its places, the bar over the screen included, so nothing moves when they fill. */
+export function FrameOutline() {
+  return (
+    <div className="wb-frame">
+      <PlaceOutline brand={productName("workboard")}>
+        {studio && previewId === null && <div className="wb-boardbar"><div /></div>}
+        <main className="wb-main"><ScreenFallback /></main>
+      </PlaceOutline>
+    </div>
+  );
+}
+
 /**
  * Workboard's frame, every role's (products plan §2.3): the product's frame of packages/ui (Place.tsx) with
  * Workboard's name, its clay accent and its menu from the one table — the role changes what is in the menu, not the
@@ -61,17 +74,21 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const { user, role, accountRole } = me;
   const location = useLocation();
   const navigate = useNavigate();
+  // Where the person is going, while the next screen's code is on its way: the menu answers the press itself, the bar over
+  // the screen still speaks of the one that is there. The router's address of it has the app's base path in front.
+  const going = useNavigation().location?.pathname.slice(routerBase.length);
   const [searchOpen, setSearchOpen] = useState(false);
   // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
   // the viewer has a page there, «Возврат фанов» while they have a source or (the new board) a page of «Пульс».
   const nav = useWorkboardNav();
-  const hasSources = me.canReactivate && !!nav.data?.sources;
-  const reactivation = hasSources || (studio && me.canReactivate && !!nav.data?.pulsePages);
+  const holds = useMenuHolds(nav);
+  const hasSources = me.canReactivate && !!holds?.sources;
+  const reactivation = hasSources || (studio && me.canReactivate && !!holds?.pulsePages);
   // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
   // «видит свои деньги» is on.
   const money = me.fullOwner || (!me.isOwner && me.ownMoney);
-  const newcomer = nav.data?.newcomer === true;
-  const learn = nav.data?.learn === true;
+  const newcomer = holds?.newcomer === true;
+  const learn = holds?.learn === true;
   const menu = useMemo(() => role === null ? { upper: [], lower: [] }
     : productMenu("workboard", role, { newcomer, leads: me.leadsTeam, reactivation, money, learn }),
   [role, newcomer, me.leadsTeam, reactivation, money, learn]);
@@ -80,7 +97,9 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
-  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", current);
+  const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
+  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", lit);
+  useScreensAhead([...menu.upper, ...menu.lower]);
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
@@ -99,7 +118,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
         tools={preview ? <PreviewFoot /> : <EditionSwitch {...edition} />}
         menu={menu}
-        current={current}
+        current={lit}
         hrefOf={hrefOf}
         intentOf={intentOf}
         counts={{ waiting }}
@@ -118,6 +137,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
 function signOut() {
   void kernel.logout().catch(() => undefined).finally(() => {
     queryClient.clear();
+    forgetMenu();
     window.location.assign(`${signInHref(import.meta.env.BASE_URL)}&${NO_SILENT_SIGNIN.param}=${NO_SILENT_SIGNIN.value}`);
   });
 }

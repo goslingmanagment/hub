@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useLayoutEffect, Fragment, type ReactNode } from "react";
+import { useMemo, useRef, useState, useLayoutEffect, Fragment, type ReactNode, type RefObject } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -37,7 +37,8 @@ import {
 import { useWorkspace } from "./Workspace";
 import { clock, atSecond, money, plural, secs, day, saleWords } from "@/studio/format";
 import type { Update } from "./Scope";
-import { messageSpan, moreMessages, type MessageSpan } from "./listWindow";
+import { messageSpan, moreMessages, spanWith, type MessageSpan } from "./listWindow";
+import type { Reading } from "./pinned";
 export function Highlight({ text, q }: { text: string; q: string }) {
   const term = q.trim();
   if (!term) return <>{text}</>;
@@ -97,7 +98,7 @@ export function Marks({ m }: { m: Utterance }) {
     return null;
   return (
     <div className="cMarks">
-      {m.media && (
+      {!!m.media && (
         <span>
           <FileImage />
           {m.media} {plural(m.media, "файл", "файла", "файлов")}
@@ -268,6 +269,7 @@ type Props = {
   total: number;
   selected: number;
   step: (n: number) => void;
+  reading?: RefObject<Reading | null> | undefined;
 };
 function Bubble({
   item,
@@ -376,6 +378,7 @@ export function Transcript({
   total,
   selected,
   step,
+  reading,
 }: Props) {
   const { t } = row;
   const { notes, write, toast, evidence, details } = useWorkspace(),
@@ -402,7 +405,18 @@ export function Transcript({
         target.getBoundingClientRect().top - el.getBoundingClientRect().top - Math.min(el.clientHeight * 0.24, 104);
     else el.scrollTop = 0;
   };
-  useLayoutEffect(center, [t.id, activeIx, sel.span, all, sel.show, hide, mobile]);
+  // The message that keeps its place on the screen through the next drawing: one clicked here is under the pointer
+  // already, one taken over from the summary is being read.
+  const still = useRef<{ ix: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (reading?.current?.focus === "dialog") wrap.current?.focus({ preventScroll: true });
+    const read = reading?.current?.message;
+    const ix = read ? t.messages.findIndex((m) => m.ref === read.ref) : -1;
+    if (read && ix >= 0) still.current = { ix, top: read.top };
+  }, [reading, t]);
+  useLayoutEffect(() => {
+    if (still.current === null) center();
+  }, [t.id, activeIx, sel.span, all, sel.show, hide, mobile]);
   const relevant = row.events.map((e) => e.ix);
   const lo = sel.span && !all ? Math.max(0, Math.min(activeIx, relevant[0] ?? activeIx) - 2) : 0;
   const hi =
@@ -434,6 +448,23 @@ export function Transcript({
     if (el && fromEnd.current !== null) el.scrollTop = el.scrollHeight - fromEnd.current;
     fromEnd.current = null;
   }, [drawn.from]);
+  useLayoutEffect(() => {
+    const at = still.current;
+    if (at && at.ix >= lo && at.ix < hi && (at.ix < drawn.from || at.ix >= drawn.to)) {
+      keep(spanWith(drawn, at.ix, { from: lo, to: hi }));
+      return;
+    }
+    still.current = null;
+    const el = wrap.current;
+    const bubble = at && el?.querySelector<HTMLElement>('[data-ix="' + at.ix + '"]');
+    if (!el || !bubble) return;
+    el.scrollTop += bubble.getBoundingClientRect().top - at.top;
+    // Its details open under it: what of them is below the edge is scrolled in, as far as the message itself stays seen.
+    const frame = el.getBoundingClientRect(),
+      place = bubble.getBoundingClientRect();
+    if (place.bottom > frame.bottom)
+      el.scrollTop += Math.max(0, Math.min(place.bottom - frame.bottom, place.top - frame.top));
+  });
   const nearEdge = () => {
     const el = wrap.current;
     if (!el || fromEnd.current !== null) return;
@@ -441,6 +472,8 @@ export function Transcript({
     else if (drawn.to < hi && el.scrollHeight - el.scrollTop - el.clientHeight < 600) grow("below");
   };
   const click = (ix: number) => {
+    const bubble = wrap.current?.querySelector('[data-ix="' + ix + '"]');
+    if (bubble) still.current = { ix, top: bubble.getBoundingClientRect().top };
     reveal(ix === activeIx && showInfo ? -1 : ix);
     select(ix);
   };

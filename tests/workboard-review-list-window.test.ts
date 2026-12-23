@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageSpan, moreMessages, rowSpans, ROWS_WHOLE } from "../apps/workboard/src/screens/review/studio/listWindow.ts";
+import { messageSpan, moreMessages, rowSpans, spanWith, ROWS_WHOLE } from "../apps/workboard/src/screens/review/studio/listWindow.ts";
 
 const list = { count: 1000, selected: 0, top: 0, height: 600, row: 60 };
 
@@ -41,6 +41,14 @@ describe("a long conversation in the page", () => {
     expect(messageSpan(grown, { ...all, at: 400 })).toEqual({ key: all.key, from: 370, to: 431 });
     expect(messageSpan(grown, { key: "8:0:20", from: 0, to: 20, at: 5 })).toEqual({ key: "8:0:20", from: 0, to: 20 });
     expect(moreMessages(messageSpan(null, { ...all, at: 499 }), "below", all).to).toBe(500);
+  });
+
+  it("reaches a message being read elsewhere, and still holds the chosen one", () => {
+    const first = messageSpan(null, { ...all, at: 200 });
+    const above = spanWith(first, 5, all);
+    expect(above).toEqual({ key: all.key, from: 0, to: 231 });
+    expect(messageSpan(above, { ...all, at: 200 })).toBe(above);
+    expect(spanWith(first, 480, all)).toEqual({ key: all.key, from: 170, to: 500 });
   });
 
   it("is whole when short, also with nothing chosen", () => {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { focusManager } from "@tanstack/react-query";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { loadAhead } from "@/app/lostChunk";
 import { FrameGate, Gate, useFramePort, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -11,13 +12,13 @@ import { readFailure, useCustomBoard, useCustomsReread } from "./data";
 import "./customs.css";
 
 // The screens come beside the port's handshake and the board's first answer: the frame itself is a few kilobytes and
-// says «Открываем…» at once. A failure is said where the screen is drawn.
+// says «Открываем…» at once. A file that does not come reloads nothing yet: the screen asks for it again when it is drawn.
 const loadFacts = () => import("./facts");
 const loadBoard = () => import("./index");
 const CustomsFactsScreen = part(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
 const CustomsBoardScreen = part(() => loadBoard().then((module) => ({ default: module.CustomsBoardScreen })));
 const RecordFromSaleModal = part(() => loadBoard().then((module) => ({ default: module.RecordFromSaleModal })));
-const ahead = (load: () => Promise<unknown>) => void load().catch(() => undefined);
+const ahead = (load: () => Promise<unknown>) => void loadAhead(load);
 
 /**
  * `/frame/custom?page=<page>&fan=<fan ref>&name=<fan's name>`: «Записать кастом» in the extension's frame over the site

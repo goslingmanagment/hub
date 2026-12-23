@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import {
   Badge,
@@ -28,8 +28,11 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { noteParts, placeNotes, type NoteRow } from "@/shared/reportNotes";
 import { useBackState } from "@/shared/links";
+import { useReadAt } from "@/shared/readAt";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { daysOfSeries, shownPeriod } from "@/shared/stalePeriod";
+import { StaleArea } from "@/shared/StaleArea";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import {
@@ -37,6 +40,7 @@ import {
   MY_SHIFTS_MAX_DAYS,
   factsOf,
   myShiftsWindow,
+  numbersOfDays,
   rowsOf,
   useMyNumbers,
   useMyShiftNotes,
@@ -48,8 +52,9 @@ import {
 } from "./data";
 import { useMyMoneyParts } from "./MyMoney";
 import { MyPeriod, MyPeriodSheets, MyPeriodSheetsSkeleton, MyPeriodSkeleton } from "./MyPeriod";
-import { PeriodQualityLine, numbersOfRow } from "./MyQuality";
+import { PeriodQualityLine, PeriodQualitySkeleton, numbersOfRow } from "./MyQuality";
 import { ShiftCard } from "./ShiftCard";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import "./my-shifts.css";
 
 /**
@@ -154,10 +159,7 @@ function FactsLine({ facts, previous, versus, unavailable, onRetry, retrying }: 
 function FactsSkeleton() {
   return (
     <div className="mys-facts" aria-hidden>
-      <Skeleton width={72} />
-      <Skeleton width={140} />
-      <Skeleton width={180} />
-      <Skeleton width={96} />
+      <div className="ui-facts">{[64, 186, 224, 96].map((width) => <SkeletonLine key={width} width={width} />)}</div>
     </div>
   );
 }
@@ -217,6 +219,9 @@ function FeedSkeleton() {
   );
 }
 
+/** No shift and no sale: nothing of the period to show. */
+const isEmpty = ({ rows, stats }: { rows: readonly unknown[]; stats: { totals: { salesNetMills: number } } }) => rows.length === 0 && stats.totals.salesNetMills === 0;
+
 export function MyShiftsScreen() {
   const { test } = useMe();
   const { spec, period, today } = usePeriod();
@@ -228,7 +233,17 @@ export function MyShiftsScreen() {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const feed = useRef<HTMLOListElement>(null);
 
-  const data = read.data;
+  // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
+  // Nothing in it says nothing of the one picked: that is a wait, never «смен нет».
+  const before = shownPeriod(read, (answer) => daysOfSeries(answer.stats.daily));
+  const waits = before.stale !== null && before.shown !== undefined && isEmpty(before.shown);
+  const data = waits ? undefined : before.shown;
+  const stale = waits ? null : before.stale;
+  const readAt = useReadAt(read);
+  // The numbers are read apart: those of other days than the ones on screen are not theirs.
+  const settled = stale === null && !numbers.isPlaceholderData;
+  const periodNumbers = settled ? numbers.data : numbersOfDays(numbers.data, stale ?? window, today);
+  const numbersWait = !numbers.isError && (numbers.isPending || !settled);
   // The drafts came, the posts did not: the drafts show, and nothing is claimed of a shift without one.
   const postsRead = data?.postsRead ?? true;
   // Which report is which shift's is Hub's (`accountShifts`): the rows come paired.
@@ -237,7 +252,7 @@ export function MyShiftsScreen() {
   const backHere = useBackState("Мои смены");
   const facts = useMemo(() => (rows && data ? factsOf(rows, data.reportsRead && postsRead) : undefined), [rows, data, postsRead]);
   // «Мои деньги» (ecosystem package H1): nothing until the person's switch is on.
-  const money = useMyMoneyParts(window, rows);
+  const money = useMyMoneyParts(window, stale ?? window, rows);
   // The day's note under its last shift: only a day that has something to say here (the report's sum is the card's own).
   const dayNotes = useMyShiftNotes(window);
   const notes = useMemo(
@@ -261,24 +276,24 @@ export function MyShiftsScreen() {
   const previousMills = data?.previous.reportedMills ?? null;
   const versus = `К ${comparison.label}${comparison.sameTime ? " на это же время" : ""}, по отчётам`;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
-  const toggle = (row: MyShiftRow, next: boolean) => setOpen((current) => {
+  const toggle = useCallback((row: MyShiftRow, next: boolean) => setOpen((current) => {
     const updated = new Set(current);
     if (next) updated.add(row.key);
     else updated.delete(row.key);
     return updated;
-  });
+  }), []);
   // `?report=<day>` (a post to fix, «Ждут вас»): that day's report opens in its card, once the rows are here.
   const askedDay = new URLSearchParams(location.search).get("report");
   const opened = useRef<string | null>(null);
   useEffect(() => {
-    if (!rows || askedDay === null || opened.current === location.key) return;
+    if (!rows || stale !== null || askedDay === null || opened.current === location.key) return;
     opened.current = location.key;
     const asked = rows.filter((row) => row.hub === null && row.report?.reportDate === askedDay).map((row) => row.key);
     if (asked.length === 0) return;
     setOpen((current) => new Set([...current, ...asked]));
     // The asked card in view, once it has opened.
     requestAnimationFrame(() => feed.current?.querySelector(`[data-key="${CSS.escape(asked[0]!)}"]`)?.scrollIntoView({ block: "start" }));
-  }, [rows, askedDay, location.key]);
+  }, [rows, stale, askedDay, location.key]);
 
   // The period's facts open the content, under the tabs: in the header's line they took two or three lines and moved
   // the tabs between «Мои» and its sibling tabs.
@@ -288,20 +303,20 @@ export function MyShiftsScreen() {
     periodFacts = (
       <div className="mys-meta">
         <FactsLine facts={facts} previous={previousMills} versus={versus} unavailable={unavailable} onRetry={() => void read.refetch()} retrying={read.isFetching} />
-        {numbers.data && <PeriodQualityLine answer={numbers.data} />}
+        {periodNumbers ? <PeriodQualityLine answer={periodNumbers} /> : numbersWait && <PeriodQualitySkeleton />}
       </div>
     );
-  } else if (!facts && read.isPending) {
-    periodFacts = <FactsSkeleton />;
+  } else if (!facts && !read.isError) {
+    periodFacts = <div className="mys-meta"><FactsSkeleton /><PeriodQualitySkeleton /></div>;
   }
 
-  const words = periodWords(period);
+  const words = stale === null ? periodWords(period) : `за ${formatDayRange(stale.from, stale.to)}`;
   let body: ReactNode;
   if (!data && read.isError) {
     body = <ErrorState onRetry={refresh} retrying={read.isFetching}>Смены не пришли. Это не значит, что их нет: экран их просто не получил.</ErrorState>;
   } else if (!rows || !data) {
     body = <><MyPeriodSkeleton /><FeedSkeleton /><MyPeriodSheetsSkeleton /></>;
-  } else if (rows.length === 0 && data.stats.totals.salesNetMills === 0) {
+  } else if (isEmpty(data)) {
     const since = data.stats.activitySince ? moscowDayOf(data.stats.activitySince) : null;
     const beforeHub = since !== null && since > window.to;
     // Before Hub saw any of the chatter's work, an earlier week is as empty: back to this one instead.
@@ -324,7 +339,7 @@ export function MyShiftsScreen() {
     const sold = data.stats.totals.shifts > 0 || data.stats.totals.salesNetMills > 0;
     body = (
       <>
-        {sold && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} words={words} />}
+        {sold && <MyPeriod stats={data.stats} numbers={periodNumbers} numbersFailed={numbers.isError && !numbers.data} words={words} />}
         <section className="mys-shifts" aria-label="Смены">
           <h2 className="mys-shifts__title">Смены</h2>
           {rows.length === 0 && <p className="ui-muted">{`${capitalized(words)} смен не было, продажи вне смены в числах выше и по дням ниже.`}</p>}
@@ -334,12 +349,13 @@ export function MyShiftsScreen() {
                 key={row.key}
                 row={row}
                 userId={userId}
-                numbers={numbersOfRow(numbers.data, row.shift)}
+                numbers={numbersOfRow(numbers.data, row.shift) ?? (numbersWait ? "pending" : undefined)}
                 maxSaleMills={maxSaleMills}
                 accrual={money.accrual.get(row.key)}
                 note={notes.get(row.key)}
                 open={open.has(row.key)}
-                onOpen={(next) => toggle(row, next)}
+                onOpen={toggle}
+                search={location.search}
                 back={backHere}
               />
             ))}
@@ -358,7 +374,7 @@ export function MyShiftsScreen() {
         // The row under the title keeps «Обновлено …» only (the facts are the content's first block): the tabs stand where
         // they stand on «Команда» and «Отчёты».
         meta={" "}
-        updatedAt={data ? read.dataUpdatedAt : undefined}
+        updatedAt={data ? readAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}
@@ -374,10 +390,12 @@ export function MyShiftsScreen() {
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.
           </Notice>
         )}
-        {periodFacts}
-        {nowShift && <NowRow shift={nowShift} />}
-        {money.block}
-        {body}
+        <StaleArea stale={stale} next={formatDayRange(window.from, window.to)} layout="stack">
+          {periodFacts}
+          {nowShift && <NowRow shift={nowShift} />}
+          {money.block}
+          {body}
+        </StaleArea>
       </div>
     </>
   );

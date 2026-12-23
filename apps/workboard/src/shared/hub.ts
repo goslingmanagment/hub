@@ -126,6 +126,9 @@ export const queryClient = new QueryClient({
     queries: {
       retry: false,
       staleTime: 30_000,
+      // «←» from a long review finds its list as it was; what changed meanwhile is read again under it. The heaviest
+      // answers say `gcTime: 0` themselves.
+      gcTime: 45 * 60_000,
       refetchOnWindowFocus: false,
       // Polls stop while the tab is hidden (TanStack's default, said out loud).
       refetchIntervalInBackground: false,

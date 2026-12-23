@@ -141,7 +141,8 @@ export function workboardFrameChunks(path: string): string[] {
   switch (path) {
     case "/workboard/frame/report": return [screen("report/index")];
     case "/workboard/frame/ask": return [screen("waiting/frame")];
-    case "/workboard/frame/custom":
+    // Its form is a part of the board's code, behind the frame's own file.
+    case "/workboard/frame/custom": return [screen("customs/frame"), screen("customs/index")];
     case "/workboard/frame/customs": return [screen("customs/frame")];
     default: return [];
   }
@@ -175,7 +176,7 @@ const SCREENS: readonly BootScreen[] = [
         // Owner.tsx always reads these seven days, even when the table shows a different period.
         reads: [
           NAV, "/api/v1/workboard/today", read("/api/v1/team/shift-sales", { days: 7, until: today, with: "numbers" }),
-          "/api/v1/matters/waiting", read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" }),
+          read("/api/v1/matters", { state: "open", limit: 500 }), read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" }),
         ],
         chunks: [...journal, screen("today/Team"), screen("today/Owner")],
       } : {

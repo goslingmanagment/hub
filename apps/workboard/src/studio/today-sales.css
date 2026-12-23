@@ -392,6 +392,19 @@
   --journal: 1.35fr 1.12fr 0.98fr 1fr 0.85fr 1.23fr 1.19fr 0.99fr 1.1fr 22px;
   padding: 16px var(--pad) 6px;
 }
+.wb-studio .dailyWaits {
+  margin: 28px var(--pad);
+}
+/* What stands under the journal waits below the window, or where the journal of the last visit put it (Keep). */
+.wb-studio .dailyJournalWaits {
+  min-height: 100vh;
+}
+.wb-studio .wb-keep[data-keep$="/journal"][data-holding] {
+  align-content: stretch;
+}
+.wb-studio [data-holding] > .dailyJournalWaits {
+  min-height: 0;
+}
 .wb-studio .dailyJournal:focus {
   outline: none;
 }

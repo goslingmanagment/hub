@@ -24,6 +24,7 @@ import type { Pulse, Shift } from "./types";
 import { windowStats, type Range } from "./Timeline";
 import { useWorkspace } from "./Workspace";
 import { clock, edgeClock, fmt, money, plural, secs, exactTime } from "@/studio/format";
+import { AnswerRug } from "./AnswerRug";
 import { SaveInterval } from "./IntervalCard";
 import {
   type Conversations,
@@ -32,7 +33,6 @@ import {
   type Filter,
   type Moment,
   medianPair,
-  minuteOf,
 } from "./conversation";
 export type Update = (v: Selection) => void;
 export type IntervalDetail = "summary" | "details" | "minutes" | "chat";
@@ -575,25 +575,7 @@ export function AnswerStrip({
           </button>
         ))}
       </div>
-      <div className="cRug" aria-label="Ответы по длительности">
-        {answers.map((a, i) => {
-          const h = 12 + (88 * Math.log1p(a.m.reply!)) / Math.max(1, Math.log1p(answers[answers.length - 1]!.m.reply!));
-          const label = "Ответ " + (i + 1) + " · " + secs(a.m.reply) + " · " + clock(p.start + minuteOf(p, a.m.at) * 60000);
-          return (
-            <button
-              aria-label={label}
-              data-mid={pair.includes(i)}
-              aria-pressed={selected?.m === a.m}
-              title={label}
-              onClick={() => choose(a)}
-              key={i}
-              tabIndex={answers.length < 40 || pair.includes(i) ? 0 : -1}
-            >
-              <i style={{ height: h + "%" }} />
-            </button>
-          );
-        })}
-      </div>
+      <AnswerRug p={p} answers={answers} selected={selected} choose={choose} />
       <MousePointer2 className="cCursor" size={14} />
     </div>
   );

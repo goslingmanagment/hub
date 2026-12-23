@@ -7,11 +7,28 @@ export const LOST_CHUNK_QUIET_MS = 60_000;
 
 /** The part of `window` used here (a fake one in tests). */
 export interface LostChunkWindow {
-  addEventListener(type: "vite:preloadError", listener: () => void): void;
+  addEventListener(type: "vite:preloadError", listener: (event?: { payload?: unknown }) => void): void;
   location: Pick<Location, "pathname" | "search" | "reload">;
   history: Pick<History, "replaceState" | "state">;
   sessionStorage: Pick<Storage, "getItem" | "setItem">;
   __wbFrame?: EarlyFrame;
+}
+
+/** The failures of loads nobody waits for: Vite says a lost chunk to the whole window, whoever asked for it. */
+const nobodys = new WeakSet<object>();
+let ahead = 0;
+
+/** Code fetched before it is needed (screenCode.ts): null when it did not come, and the page is not reloaded for it. */
+export async function loadAhead<T>(load: () => Promise<T>): Promise<T | null> {
+  ahead += 1;
+  try {
+    return await load();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) nobodys.add(error);
+    return null;
+  } finally {
+    ahead -= 1;
+  }
 }
 
 /**
@@ -20,7 +37,7 @@ export interface LostChunkWindow {
  * reload, so never a loop.
  */
 export function reloadOnLostChunk(win: LostChunkWindow): void {
-  win.addEventListener("vite:preloadError", () => {
+  const reload = () => {
     try {
       if (Date.now() - Number(win.sessionStorage.getItem(LOST_CHUNK_KEY) ?? 0) < LOST_CHUNK_QUIET_MS) return;
       win.sessionStorage.setItem(LOST_CHUNK_KEY, String(Date.now()));
@@ -31,5 +48,13 @@ export function reloadOnLostChunk(win: LostChunkWindow): void {
     const hash = win.__wbFrame?.hash;
     if (hash !== undefined) win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}#${hash}`);
     win.location.reload();
+  };
+  win.addEventListener("vite:preloadError", (event) => {
+    if (ahead === 0) return reload();
+    // The very error reaches whoever asked right after this event: by the next task `loadAhead` has taken its own.
+    const lost = event?.payload;
+    setTimeout(() => {
+      if (typeof lost !== "object" || lost === null || !nobodys.has(lost)) reload();
+    });
   });
 }

@@ -3,7 +3,7 @@ import { useLocation, useSearchParams } from "react-router";
 import { studio, tabKey } from "@/app/edition";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
-import { hasPeriodParams, parsePeriod, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
+import { hasPeriodParams, parsePeriod, periodParams, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 
 /** Effective search while the router writes the remembered period into a bare address. */
 export const RestoredPeriod = createContext<URLSearchParams | null>(null);
@@ -15,9 +15,13 @@ export interface UsePeriod {
   period: ResolvedPeriod;
   /** Today in Moscow. */
   today: string;
-  /** Changes the period in the address (a new history entry: Back returns to the old one). */
+  /** Changes the period in the address (a new history entry: Back returns to the old one; a quick series of changes is one entry). */
   setPeriod: (spec: PeriodSpec) => void;
 }
+
+/** A change this soon after another: the period between them was only passed over. */
+const PASSED_OVER_MS = 1000;
+let changedAt = Number.NEGATIVE_INFINITY;
 
 /**
  * The one period of the whole app, in the address (spec §3):
@@ -29,13 +33,18 @@ export function usePeriod(trailingWeek = false): UsePeriod {
   const [params, setSearch] = useSearchParams();
   const search = useContext(RestoredPeriod) ?? params;
   const today = moscowToday();
-  // Searching, opening a drawer or choosing a shift changes the address, but keeps the period and its models.
-  const dates = useMemo(() => pickPeriodParams(search).toString(), [search]);
-  const spec = useMemo<PeriodSpec>(() => trailingWeek && dates === ""
+  // Searching, opening a drawer or choosing a shift changes the address, but keeps the period and its models. So does the
+  // first such click on a bare address, which writes there the dates already shown.
+  const dates = useMemo(() => new URLSearchParams(periodParams(trailingWeek && !hasPeriodParams(search)
     ? { kind: "range", from: addDays(today, -6), to: today }
-    : parsePeriod(new URLSearchParams(dates), today), [dates, today, trailingWeek]);
+    : parsePeriod(search, today))).toString(), [search, today, trailingWeek]);
+  const spec = useMemo(() => parsePeriod(new URLSearchParams(dates), today), [dates, today]);
   const period = useMemo(() => resolvePeriod(spec, today), [spec, today]);
-  const setPeriod = useCallback((next: PeriodSpec) => setSearch((current) => withPeriod(current, next)), [setSearch]);
+  const setPeriod = useCallback((next: PeriodSpec) => {
+    const now = performance.now();
+    setSearch((current) => withPeriod(current, next), { replace: now - changedAt < PASSED_OVER_MS });
+    changedAt = now;
+  }, [setSearch]);
   return { spec, period, today, setPeriod };
 }
 

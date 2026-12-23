@@ -3,6 +3,7 @@ import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import { myShiftsQuery } from "@/shared/reads";
 import { shiftParams } from "@/shared/shiftsWindow";
+import { keepPreviousPeriod } from "@/shared/stalePeriod";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
 
 export * from "./model.js";
@@ -19,8 +20,12 @@ export * from "./model.js";
  *   - `accountCurrentShift` — the shift going on now, when the period's read does not hold it;
  *   - `shiftReportNotes` { days, until? } — what stands between the person's own shifts of a day and their reports
  *     (shared/reportNotes.ts), read apart: the journal never waits for it.
- * Query keys start with "my-shifts".
+ * Query keys start with "my-shifts". Each keeps its answer of the period before while another one loads: the screen shows
+ * it under the days it is of (shared/stalePeriod.ts).
  */
+
+/** Every read here is the session's person's own: only the dates tell one answer from another. */
+const own = () => [];
 
 /**
  * The period's shifts and their reports, one read.
@@ -28,8 +33,10 @@ export * from "./model.js";
  */
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(60_000);
+  const journal = myShiftsQuery(window);
   return useQuery({
-    ...myShiftsQuery(window),
+    ...journal,
+    placeholderData: keepPreviousPeriod(journal.queryKey, own),
     // While a shift goes on, its worked time and sales move: read again every minute, or as the live channel says (only while the tab is seen).
     refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? poll : false),
   });
@@ -42,9 +49,11 @@ export function useMyShifts(window: MyShiftsWindow, current: boolean) {
  */
 export function useMyShiftNotes(window: MyShiftsWindow) {
   const params = shiftParams(window);
+  const queryKey = ["my-shifts", "report-notes", params];
   const query = useQuery({
-    queryKey: ["my-shifts", "report-notes", params],
+    queryKey,
     queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
+    placeholderData: keepPreviousPeriod(queryKey, own),
     staleTime: 60_000,
     retry: false,
   });
@@ -76,9 +85,11 @@ export function useShiftNow(enabled: boolean) {
 export function useMyNumbers(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(5 * 60_000);
   const query = shiftParams(window);
+  const queryKey = ["my-shifts", "numbers", query];
   return useQuery({
-    queryKey: ["my-shifts", "numbers", query],
+    queryKey,
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query }, { signal }),
+    placeholderData: keepPreviousPeriod(queryKey, own),
     staleTime: 5 * 60_000,
     refetchInterval: current ? poll : false,
   });

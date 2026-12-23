@@ -36,7 +36,9 @@ import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { useReadAt } from "@/shared/readAt";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
+import { daysOfSpan, keepPreviousPeriod, shownPeriod, type PeriodDays } from "@/shared/stalePeriod";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality, ShiftQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
@@ -215,14 +217,19 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 
 // ─────────────────────────────────────────────── «Люди»
 
-/** «Команда»'s numbers of everyone (`teamPeopleSummary`), one request per window and page. */
+/**
+ * «Команда»'s numbers of everyone (`teamPeopleSummary`), one request per window and page. The answer of the period
+ * before stays while another period of the same page loads (`PeopleList.kept`).
+ */
 function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
   const poll = useLivePollInterval(2 * MINUTE);
   const window = periodWindow(period);
   const query = { ...window!, ...(page ? { pageLabel: page } : {}) };
+  const queryKey = ["people", "summary", window?.from ?? null, window?.to ?? null, page] as const;
   return useQuery({
-    queryKey: ["people", "summary", window?.from ?? null, window?.to ?? null, page] as const,
+    queryKey,
     queryFn: ({ signal }) => kernel.teamPeopleSummary({ query }, { signal }),
+    placeholderData: keepPreviousPeriod(queryKey, (key) => (key[2] === null ? null : [key[4]])),
     enabled: window !== null,
     // A period going on moves: a shift earns, a shift's numbers arrive. A closed one does not change.
     refetchInterval: period.current ? poll : false,
@@ -241,6 +248,8 @@ export interface PeopleList {
   main: ReadState;
   quality: ReadState;
   spend: ReadState;
+  /** The numbers are of these days, the period before: the one picked is on its way (shared/stalePeriod.ts). Null — of the period picked. */
+  kept: PeriodDays | null;
   /** The period is longer than Hub reads. */
   tooLong: boolean;
   refreshing: boolean;
@@ -269,7 +278,7 @@ export interface PersonNumbers {
 export function usePeopleList(period: ResolvedPeriod, page: string | null): PeopleList {
   const { fullOwner } = useMe();
   const summary = usePeopleSummary(period, page);
-  const data = summary.data;
+  const { shown: data, stale: kept } = shownPeriod(summary, (answer) => daysOfSpan(answer.meta.window));
   const tooLong = periodWindow(period) === null;
   const main = stateOfRead(summary, !tooLong);
   // A registry row names a person by code first. A fallback over several logins must still
@@ -311,9 +320,10 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
     main,
     quality: main,
     spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
+    kept,
     tooLong,
     refreshing: summary.isFetching && data !== undefined,
-    updatedAt: summary.dataUpdatedAt,
+    updatedAt: useReadAt(summary),
     stale: summary.isRefetchError,
     refresh: () => void summary.refetch(),
     retryQuality: () => void summary.refetch(),
@@ -324,6 +334,11 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
 // ─────────────────────────────────────────────── «Человек»
 
 export interface PersonCard {
+  /**
+   * The numbers are of these days, the period before: the one picked is on its way (shared/stalePeriod.ts). Null — of the
+   * period picked.
+   */
+  kept: PeriodDays | null;
   /** null while not known; `missing` — Hub has no such person on the viewer's pages. */
   person: PersonSummary | null;
   missing: boolean;
@@ -350,15 +365,18 @@ export interface PersonCard {
 
 /**
  * One login's «Работа» (`teamPersonShifts`): ONE request for the card's numbers, shifts, sales, visits and its header's
- * status. A new period shows its own numbers only: never the period before's under the new one's name.
+ * status. The answer of the period before stays while another period of the same login and page loads
+ * (`PersonCard.kept`): who is on shift now is not of a period at all.
  */
 export function usePersonShifts(userId: number, period: ResolvedPeriod, page: string | null, enabled = true) {
   const poll = useLivePollInterval(2 * MINUTE);
   const window = periodWindow(period);
   const query = { userId, ...window!, ...(page ? { pageLabel: page } : {}) };
+  const queryKey = ["people", "person-shifts", userId, window?.from ?? null, window?.to ?? null, page] as const;
   return useQuery({
-    queryKey: ["people", "person-shifts", userId, window?.from ?? null, window?.to ?? null, page] as const,
+    queryKey,
     queryFn: ({ signal }) => kernel.teamPersonShifts({ query }, { signal }),
+    placeholderData: keepPreviousPeriod(queryKey, (key) => (key[3] === null ? null : [key[2], key[5]])),
     enabled: enabled && window !== null && Number.isInteger(userId) && userId > 0,
     staleTime: 30_000,
     // A period going on moves: a shift earns, a shift's numbers arrive.
@@ -430,9 +448,16 @@ function shiftOf(shift: CardShift): PersonShift {
  */
 export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, login?: KnownLogin): PersonCard {
   const read = usePersonShifts(userId, period, page);
-  const data = read.data;
+  const { shown: data, stale: kept } = shownPeriod(read, (answer) => daysOfSpan(answer.meta.window));
   const missing = read.isError && hubErrorStatus(read.error) === 404;
-  const main = stateOfRead(read, periodWindow(period) !== null);
+  // No shift in the period before says nothing of this one: that is a wait, never «смен не было».
+  const waits = kept !== null && data?.work.shifts === 0;
+  const main = waits ? "loading" : stateOfRead(read, periodWindow(period) !== null);
+  const shifts = useMemo(() => (data?.shifts ?? []).map(shiftOf), [data]);
+  const visits = useMemo(
+    () => (data?.visits ?? []).map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages })),
+    [data],
+  );
 
   const person: PersonSummary | null = data === undefined ? null : {
     userId,
@@ -450,10 +475,11 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
   };
 
   return {
+    kept,
     person,
     missing,
-    shifts: (data?.shifts ?? []).map(shiftOf),
-    visits: (data?.visits ?? []).map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages })),
+    shifts,
+    visits,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     salesRead: main,
     nowKnown: data !== undefined || read.isError,
@@ -462,7 +488,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     quality: main,
     tooLong: periodWindow(period) === null,
     refreshing: read.isFetching && data !== undefined,
-    updatedAt: read.dataUpdatedAt,
+    updatedAt: useReadAt(read),
     stale: read.isRefetchError,
     refresh: () => void read.refetch(),
     retryQuality: () => void read.refetch(),

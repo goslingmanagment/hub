@@ -3,8 +3,11 @@ import { useMemo, type ReactNode } from "react";
 import { Button, Facts, Money, Tooltip, type FactItem } from "@agency_hub_core/ui";
 import { formatDay, formatMills } from "@agency_hub_core/ui/format";
 import type { AccountPay } from "@agency_hub_core/contracts";
+import type { PeriodDays } from "@/shared/stalePeriod";
+import { useMe } from "@/shared/useMe";
 import type { MyShiftRow, MyShiftsWindow } from "./model.js";
 import { accrualOfRows, useMyMoney, type MoneyDay, type MyMoneyRead } from "./money.js";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import "./my-money.css";
 
 /**
@@ -101,18 +104,34 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
   );
 }
 
+/** The block while its sums come: its words and as tall, no number. */
+function MoneySkeleton() {
+  const items = ["Начислено за период", "К выплате", "Выплачено в эти дни"].map((label): FactItem => ({
+    label, value: <SkeletonLine width={112} height={24} />, meta: <SkeletonLine width={150} />,
+  }));
+  return (
+    <section className="mym" aria-label="Мои деньги" aria-busy>
+      <span className="mym__title">Мои деньги</span>
+      <Facts items={items} layout="stacked" columns={3} label="Мои деньги" className="mym__facts" />
+    </section>
+  );
+}
+
 /**
- * The block, and each card's accrual of its day (`accrualOfRows`): the screen's one line of wiring. Until the switch is
- * known to be on, the block is nothing and no card has an accrual.
+ * The block, and each card's accrual of its day (`accrualOfRows`): the screen's one line of wiring. Its place is held
+ * while the sums come only for whoever has the switch on (`me`); for anyone else the block is nothing until the answer
+ * says otherwise. No card has an accrual before it. `shown` — the days on screen: while another period loads the sums
+ * stay only beside the shifts of the very days they are of.
  */
-export function useMyMoneyParts(window: MyShiftsWindow, rows: readonly MyShiftRow[] | undefined): {
+export function useMyMoneyParts(window: MyShiftsWindow, shown: PeriodDays, rows: readonly MyShiftRow[] | undefined): {
   block: ReactNode;
   accrual: ReadonlyMap<string, MoneyDay>;
 } {
-  const read = useMyMoney(window);
-  const pay = read.pay;
-  const accrual = useMemo(() => (pay && rows ? accrualOfRows(rows, pay.days) : new Map<string, MoneyDay>()), [pay, rows]);
-  return { block: <MoneyBlock read={read} />, accrual };
+  const { ownMoney } = useMe();
+  const read = useMyMoney(window, false, shown);
+  const { days } = read;
+  const accrual = useMemo(() => accrualOfRows(rows ?? [], days), [days, rows]);
+  return { block: read.loading && ownMoney ? <MoneySkeleton /> : <MoneyBlock read={read} />, accrual };
 }
 
 /** «Мои деньги» alone, for «Сегодня»: the same block over the same read; nothing while the person's switch is off. */

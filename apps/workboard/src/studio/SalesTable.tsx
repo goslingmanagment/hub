@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
 import { RowGlide } from "@agency_hub_core/ui";
 import { day, money, time } from "./format";
@@ -117,7 +117,8 @@ function Totals({ row, prior, hour = false, pick }: { row: Row; prior: string; h
   );
 }
 
-export function SalesTable({ rows, columns, me, person, date, periodTitle, prior, pick, preview }: TableProps) {
+/** Drawn again only when its numbers or the picked cell change: the screen around it draws at every click kept in the address and every poll. */
+export const SalesTable = memo(function SalesTable({ rows, columns, me, person, date, periodTitle, prior, pick, preview }: TableProps) {
   const [sort, setSort] = useState<"amount" | "rate">("amount");
   const body = useRef<HTMLTableSectionElement>(null);
   const ordered =
@@ -212,9 +213,9 @@ export function SalesTable({ rows, columns, me, person, date, periodTitle, prior
     </table>
     </>
   );
-}
+});
 
-export function SmallSales({
+export const SmallSales = memo(function SmallSales({
   rows,
   columns,
   me,
@@ -331,4 +332,4 @@ export function SmallSales({
       )}
     </div>
   );
-}
+});

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { memo, type MouseEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
 import { Badge, Button, LinkButton, Money, PageLabels, Person, Tooltip } from "@agency_hub_core/ui";
 import { formatMills } from "@agency_hub_core/ui/format";
 import { KINDS, shareOf, shareText } from "@agency_hub_core/ui/people/words";
@@ -12,10 +12,11 @@ import { ReportNoteLine } from "@/shared/ReportNote";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import { KIND_SHORT, reportStepOf, type MyShiftRow, type ReportStep, type StatsShift } from "./model";
+import { useCardHeight } from "./cardHeights";
 import { AccrualLine } from "./MyMoney";
 import type { MoneyDay } from "./money";
 import { ShiftLive } from "@/shared/ShiftLive";
-import { ShiftNumbersLine, type ShiftNumbers } from "./MyQuality";
+import { ShiftNumbersLine, ShiftNumbersSkeleton, type ShiftNumbers } from "./MyQuality";
 import { ShiftTrack, type TrackShift } from "./ShiftTrack";
 
 /**
@@ -124,7 +125,8 @@ export interface ShiftCardFrameProps {
   track: TrackShift | null;
   /** What its sales are made of; null — no shift. */
   kinds: { parts: KindsParts; basis: "rule" | "report" } | null;
-  numbers: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> | undefined;
+  /** The shift's numbers; `pending` — still being read, their place is held; undefined — none. */
+  numbers: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> | "pending" | undefined;
   /** A shift going on, one's own: what waits for the person now (`ShiftLive`, compact); absent — none. */
   live?: ReactNode;
   /** The beads of every card are sized against this sale. */
@@ -144,6 +146,7 @@ export interface ShiftCardFrameProps {
 export function ShiftCardFrame(props: ShiftCardFrameProps) {
   const { cardKey, page, back, person, when, ongoing, pause, workedMinutes, pages, lost, money, track, kinds, numbers, live, maxSaleMills, note, step, facts = [], actions, report } = props;
   const navigate = useNavigate();
+  const ref = useCardHeight(cardKey);
   const hint = workedMinutes !== null ? shiftDurationHint(when) : null;
   // The whole card opens the shift's page; a press on a button or a link stays theirs, and the report opened in place
   // is read, not left.
@@ -172,7 +175,7 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
   );
 
   return (
-    <li className="mys-card" data-key={cardKey} data-link={page !== null || undefined} onClick={onCard}>
+    <li ref={ref} className="mys-card" data-key={cardKey} data-link={page !== null || undefined} onClick={onCard}>
       {person !== undefined ? (
         <div className="mys-card__head mys-card__head--who">
           {/* The clock says «сейчас» with its own dot: the circle carries none. */}
@@ -196,7 +199,7 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
       {track !== null && <div className="mys-card__track"><ShiftTrack shift={track} maxSaleMills={maxSaleMills} /></div>}
       {kinds !== null && <div className="mys-card__kinds"><KindsLine parts={kinds.parts} ongoing={ongoing} basis={kinds.basis} /></div>}
       {live !== undefined && live !== null && <div className="mys-card__live">{live}</div>}
-      {numbers !== undefined && <div className="mys-card__nums"><ShiftNumbersLine shift={numbers} /></div>}
+      {numbers !== undefined && <div className="mys-card__nums">{numbers === "pending" ? <ShiftNumbersSkeleton /> : <ShiftNumbersLine shift={numbers} />}</div>}
       {note !== undefined && note !== null && <div className="mys-card__note">{note}</div>}
       <div className="mys-card__foot">
         {step.words !== "" && (
@@ -218,26 +221,27 @@ export interface ShiftCardProps {
   row: MyShiftRow;
   /** The person's login asked, for the shift's page when the shift names none of its own; null — not known yet. */
   userId: number | null;
-  /** The shift's numbers (`accountShiftNumbers`); undefined — none (yet). */
-  numbers: ShiftNumbers | undefined;
+  /** The shift's numbers (`accountShiftNumbers`); `pending` — still being read; undefined — none. */
+  numbers: ShiftNumbers | "pending" | undefined;
   /** The period's biggest sale: the beads of every card are sized against it. */
   maxSaleMills: number;
   accrual: MoneyDay | undefined;
   note: PlacedNote | undefined;
   /** The report opened in place (a post in «Отчётность»). */
   open: boolean;
-  onOpen: (open: boolean) => void;
+  onOpen: (row: MyShiftRow, open: boolean) => void;
+  /** The screen's address query: the shift's page keeps its period and page. */
+  search: string;
   back: { back: BackTarget };
 }
 
-/** One shift of «Мои смены». */
-export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, open, onOpen, back }: ShiftCardProps) {
-  const location = useLocation();
+/** One shift of «Мои смены»; drawn again only when something of its own changed, so its props keep their identity. */
+export const ShiftCard = memo(function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, open, onOpen, search, back }: ShiftCardProps) {
   const step = reportStepOf(row);
   const shift = row.shift;
   // The shift's own login (a person's other login's shift opens under that login), else the one asked.
   const login = shift?.userId ?? userId;
-  const page = shift !== null && login !== null ? shiftPath(login, shift.startedAt, location.search) : null;
+  const page = shift !== null && login !== null ? shiftPath(login, shift.startedAt, search) : null;
   const board = row.hub === null ? null : `/report/${row.hub.shiftId}`;
   // A post in «Отчётность» (the old way) opens in place, as the journal's row did.
   const inPlace = row.hub === null && row.report !== null;
@@ -265,7 +269,7 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       money={<CardMoney row={row} accrual={accrual} />}
       track={shift}
       kinds={shift === null ? null : { parts: { count: shift.sales.length, mills: shift.salesNetMills, byKind: shift.byKind }, basis: "rule" }}
-      numbers={numbers}
+      numbers={shift === null ? undefined : numbers}
       live={shift?.ongoing === true ? <ShiftLive hasOngoing shiftKey={row.key} startedAt={shift.startedAt} compact /> : undefined}
       maxSaleMills={maxSaleMills}
       note={note === undefined ? undefined : <ReportNoteLine placed={note} own sum={false} />}
@@ -274,7 +278,7 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       actions={(
         <>
           {inPlace && (
-            <Button size="md" variant="ghost" icon={open ? ChevronUp : ChevronDown} aria-expanded={open} onClick={() => onOpen(!open)}>
+            <Button size="md" variant="ghost" icon={open ? ChevronUp : ChevronDown} aria-expanded={open} onClick={() => onOpen(row, !open)}>
               {open ? "Свернуть отчёт" : "Отчёт"}
             </Button>
           )}
@@ -289,4 +293,4 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       report={inPlace && open && row.report !== null ? <ReportBody report={row.report} /> : null}
     />
   );
-}
+});
