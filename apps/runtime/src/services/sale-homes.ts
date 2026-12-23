@@ -31,7 +31,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { readAgentTeamSales } from "./agent-team-sales.ts";
+import { readAgentTeamSalesFacts, type AgentTeamSalesFacts } from "./agent-team-sales.ts";
 import { dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
 import { ruleDecisionOf, ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import {
@@ -57,6 +57,7 @@ import {
 } from "./sale-rule.ts";
 import { NO_SLOTS, registrySlots, type SaleSlotProvider } from "./schedule-slots.ts";
 import { reportDateOfSale, reportDateOfShift } from "./shift-rows.ts";
+import { together } from "./together.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { reconcilePotsOfDay } from "./pots.ts";
@@ -150,20 +151,25 @@ export interface SaleRuleInput {
 /**
  * The rule's inputs of the sales named, by sale ref: the newest versions of the reports holding them, their claims and
  * the owner's active decisions. A sale nobody said anything of and the owner never decided has none. `reports` — those
- * newest versions themselves (where a share's report day is read, `countedLinesOf`). In turn.
+ * newest versions themselves (where a share's report day is read, `countedLinesOf`). `options.read` — the decisions and the
+ * reports of exactly these sales, read already.
  */
 export async function saleRuleInputs(
   db: Database,
   transactionIds: readonly number[],
-  options: { ignoreDecisionsOf?: readonly number[] } = {},
+  options: { ignoreDecisionsOf?: readonly number[]; read?: Pick<AgentTeamSalesFacts, "decisions" | "reports"> } = {},
 ): Promise<{ inputs: Map<string, SaleRuleInput>; reports: CurrentReport[] }> {
   if (transactionIds.length === 0) return { inputs: new Map(), reports: [] };
-  const reports = await listCurrentReportsOfSales(db, transactionIds);
+  const [reports, claimRows, stored] = await together(db, [
+    async () => options.read?.reports ?? await listCurrentReportsOfSales(db, transactionIds),
+    () => listSaleClaims(db, { transactionIds }),
+    async () => options.read?.decisions ?? await listActiveSaleDecisions(db, transactionIds),
+  ]);
   // «По правилу» closes these sales' open questions too: the rule is read as it stands once they are closed.
   const ignored = new Set(options.ignoreDecisionsOf ?? []);
-  const claims = (await listSaleClaims(db, { transactionIds }))
+  const claims = claimRows
     .filter((claim) => !(claim.transactionId !== null && ignored.has(claim.transactionId) && (claim.state === "owner" || claim.state === "asked")));
-  const decisions = await listActiveSaleDecisions(db, transactionIds);
+  const decisions = new Map(stored);
   // The rule as if these sales' decisions were not there («По правилу» over a move or a verdict reads it so).
   for (const id of options.ignoreDecisionsOf ?? []) decisions.delete(id);
   const views: ReportView[] = reports.map((report) => ({
@@ -426,7 +432,8 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 
 /**
  * The homes of every sale on every page in [from, to): the facts for that window, the rule on them (with person-login
- * mapping across both realms so multi-login shares resolve by person). `db` — a transaction or the pool; read in turn.
+ * mapping across both realms so multi-login shares resolve by person). `db` — a transaction (read in turn) or the pool
+ * (independent reads at once).
  */
 export async function computeSaleHomes(
   db: Database,
@@ -435,32 +442,41 @@ export async function computeSaleHomes(
   const rule = input.rule ?? SALE_RULE;
   // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
   // one sale (a person works pages of one realm).
-  const testIds = await listTestPageIds(db);
-  const pages = [...await listVisiblePages(db), ...await listVisiblePages(db, testIds)];
+  const [testIds, livePages, loginPeople] = await together(db, [
+    () => listTestPageIds(db),
+    () => listVisiblePages(db),
+    () => listLoginPeople(db, "both"),
+  ]);
+  const pages = [...livePages, ...await listVisiblePages(db, testIds)];
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
   const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug ?? `page:${page.id}`]));
-  const logins = peopleLoginsOf(await listLoginPeople(db, "both"));
-  const answer = await readAgentTeamSales(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), realm: "both" });
-  const leftAt = await usersLeftAt(db, sendersOf(answer));
-  const slots = await (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) });
+  const logins = peopleLoginsOf(loginPeople);
+  const { answer, ...read } = await readAgentTeamSalesFacts(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), realm: "both", loginPeople });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
-  const { inputs, reports } = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
-    input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
+  const [leftAt, slots, { inputs, reports }] = await together(db, [
+    () => usersLeftAt(db, sendersOf(answer)),
+    () => (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) }),
+    () => saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
+      { read, ...(input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf }) }),
+  ]);
   if (input.ignoreWordsOf !== undefined) inputs.delete(String(input.ignoreWordsOf));
   const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
   const contributions = sales.filter((s) => s.kind === "tip" && (s.postTip || s.campaign));
-  if (contributions.length) {
-    const claimed = reports.flatMap((report) => report.lines.flatMap((line) =>
-      line.transactionId !== null && (line.amountMills > 0 || line.disputed || line.claimedMills || line.statement)
-        ? [line.transactionId] : []));
-    const postPots = await listPostPotCodes(db, contributions.map((s) => Number(s.ref)), claimed);
-    for (const sale of contributions) {
-      const code = postPots.get(Number(sale.ref));
-      if (code !== undefined) sale.postPot = code;
-    }
+  const [postPots, gaps] = await together(db, [
+    async (): Promise<Awaited<ReturnType<typeof listPostPotCodes>>> => {
+      if (contributions.length === 0) return new Map();
+      const claimed = reports.flatMap((report) => report.lines.flatMap((line) =>
+        line.transactionId !== null && (line.amountMills > 0 || line.disputed || line.claimedMills || line.statement)
+          ? [line.transactionId] : []));
+      return await listPostPotCodes(db, contributions.map((s) => Number(s.ref)), claimed);
+    },
+    // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
+    () => saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom), new Set(testIds)),
+  ]);
+  for (const sale of contributions) {
+    const code = postPots.get(Number(sale.ref));
+    if (code !== undefined) sale.postPot = code;
   }
-  // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
-  const gaps = await saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom), new Set(testIds));
   for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
   const homes = homesOfSales(
     sales, ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,

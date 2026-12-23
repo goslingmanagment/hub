@@ -11,6 +11,7 @@ import {
 
 import {
   cutWholeWork,
+  loginsWorkOfWhole,
   peopleWorkOfWhole,
   scopesOfWhole,
   viewsOfWhole,
@@ -29,6 +30,7 @@ import {
   moscowDaysBetween,
   workKey,
 } from "../apps/runtime/src/services/shift-book.ts";
+import type { ScheduleSpan } from "../apps/runtime/src/services/schedule-slots.ts";
 
 // The shift book's read is the live read to the byte (shift-book.ts): a month of five logins' minutes and sends, the
 // book as the shift-rows job leaves it, and the read assembled from the book and the live reads it asks for — marked
@@ -52,6 +54,7 @@ interface World {
   minutes: Map<number, Minute[]>;
   sent: Map<number, SentMinute[]>;
   names: Map<number, string>;
+  schedule?: Map<number, ScheduleSpan[]>;
 }
 
 /** A deterministic stream of numbers in [0, 1). */
@@ -124,7 +127,7 @@ function wholeOf(world: World, input: { from: Date; to: Date; now: Date; userIds
     const minutes = world.minutes.get(userId)!.filter((one) => one.at >= from && one.at < to);
     if (minutes.length === 0) continue;
     const sent = (world.sent.get(userId) ?? []).filter((one) => one.at >= from && one.at < to);
-    whole.set(userId, workOfMinutes(minutes, sent, input.now.getTime()));
+    whole.set(userId, workOfMinutes(minutes, sent, input.now.getTime(), world.schedule?.get(userId)));
     people.set(userId, {
       username: world.names.get(userId)!, pageIds: new Map(minutes.map((one) => [one.pageLabel, one.pageId])), sent,
       inputMinutes: minutes.flatMap((one) => (one.input ? [one.at] : [])),
@@ -132,7 +135,8 @@ function wholeOf(world: World, input: { from: Date; to: Date; now: Date; userIds
   }
   return {
     people, whole, owners: OWNERS, test: TESTS,
-    labelsOf: async (scope) => new Set([...world.minutes.values()].flat()
+    labelsOf: async (scope, userId) => new Set([...world.minutes]
+      .flatMap(([id, list]) => ((userId === undefined ? input.userIds?.includes(id) ?? true : id === userId) ? list : []))
       .filter((one) => one.at >= from && one.at < to && scope.has(one.pageId)).map((one) => one.pageLabel)),
   };
 }
@@ -162,28 +166,36 @@ interface Case {
   coveredFrom: number;
   coveredTo?: number;
   marks?: ShiftBookDirtyDay[];
+  world?: World;
+  /** One login's read. */
+  userIds?: number[];
   /** A change to the book before the read. */
   edit?: (book: ReturnType<typeof bookOf>) => void;
 }
 
 async function readBoth(input: Case) {
+  const world = input.world ?? WORLD;
   const coveredTo = input.coveredTo ?? NOW - 5 * MINUTE;
   const read = { from: input.from, to: input.to };
   const window = bookWindowOf({ coveredFrom: new Date(input.coveredFrom), coveredTo: new Date(coveredTo), revision: SHIFT_BOOK_REVISION }, read, NOW);
   if (window === null) throw new Error("the book holds too little of the read");
-  const book = bookOf(WORLD, input.coveredFrom, coveredTo);
+  const book = bookOf(world, input.coveredFrom, coveredTo);
   input.edit?.(book);
-  const inWindow = (entry: ShiftBookEntry) => entry.startedAt.getTime() >= window.bookFrom && entry.startedAt.getTime() < window.bookTo;
-  const live = wholeOf(WORLD, { from: new Date(input.from), to: new Date(input.to), now: new Date(NOW) });
+  // As `readWholeWorkBook` asks: the pieces that run into the window, a day before it when the book reaches there.
+  const since = window.bookFrom === input.from ? input.from - DAY : window.bookFrom;
+  const inWindow = (entry: ShiftBookEntry) => entry.endedAt.getTime() > since && entry.startedAt.getTime() < window.bookTo
+    && (input.userIds === undefined || input.userIds.includes(entry.userId));
+  const only = input.userIds === undefined ? {} : { userIds: input.userIds };
+  const live = wholeOf(world, { from: new Date(input.from), to: new Date(input.to), now: new Date(NOW), ...only });
   const asked: Array<{ from: number; to: number; userIds?: readonly number[] }> = [];
   const assembled = await assembleWholeWorkBook({
     read, now: new Date(NOW), ...window, owners: OWNERS, test: TESTS,
-    shifts: book.shifts.filter(inWindow), visits: book.visits.filter(inWindow), marks: input.marks ?? [],
+    shifts: book.shifts.filter(inWindow), visits: book.visits.filter(inWindow), marks: input.marks ?? [], schedule: world.schedule ?? new Map(), ...only,
     liveRead: async (one) => {
       asked.push({ from: one.from.getTime(), to: one.to.getTime(), ...(one.userIds === undefined ? {} : { userIds: one.userIds }) });
-      return wholeOf(WORLD, one);
+      return wholeOf(world, one);
     },
-    names: async (userIds) => ({ usernames: new Map(userIds.map((id) => [id, WORLD.names.get(id)!])), pageIdOf: PAGES }),
+    names: async (userIds) => ({ usernames: new Map(userIds.map((id) => [id, world.names.get(id)!])), pageIdOf: PAGES }),
     labelsOf: live.labelsOf,
   });
   return { live, book: assembled.whole, plan: assembled.plan, asked };
@@ -215,10 +227,14 @@ describe("the shift book's read", () => {
     const { live, book, plan, asked } = await readBoth({ ...FOURTEEN, coveredFrom: msk("2026-11-14", "00:00") });
     await expectSameViews(live, book);
     expect(plan.fromBook).toBeGreaterThan(40);
-    // The head (its first day and two more) and the tail (the last three days); the owner's and the test login whole.
-    const everyone = asked.filter((one) => one.userIds === undefined);
-    expect(everyone.reduce((sum, one) => sum + (one.to - one.from), 0)).toBeLessThan(7 * DAY);
-    expect(asked.find((one) => one.userIds !== undefined)).toEqual({ ...FOURTEEN, userIds: [OWNER, TEST] });
+    // Everyone's tail alone (the last three days); the first days of the login at work across the start, at noon; the
+    // owner's and the test login whole.
+    expect([...plan.crossing]).toEqual([11]);
+    expect(asked).toEqual([
+      { from: NOW - 3 * DAY, to: NOW },
+      { from: FOURTEEN.from, to: FOURTEEN.from + 3 * DAY, userIds: [11] },
+      { ...FOURTEEN, userIds: [OWNER, TEST] },
+    ]);
   });
 
   it("is the live read of a 31-day window and of a window that ends before now", async () => {
@@ -296,11 +312,108 @@ describe("the shift book's read", () => {
   });
 });
 
+/** Whether each login's own read — alone, all pages and named ones — is the live one. */
+async function expectSameAlone(input: Omit<Case, "userIds">, userIds: readonly number[] = [11, 12, 13]) {
+  for (const userId of userIds) {
+    const { live, book, asked } = await readBoth({ ...input, userIds: [userId] });
+    for (const pages of ["all" as const, [1], [2], [1, 3]]) {
+      const [a, b] = [await loginsWorkOfWhole(live, { userIds: [userId], pages }), await loginsWorkOfWhole(book, { userIds: [userId], pages })];
+      expect(firstWorkDifference(a, b), `login ${userId}`).toBeNull();
+    }
+    expect(asked.every((one) => one.userIds?.length === 1 && one.userIds[0] === userId)).toBe(true);
+  }
+}
+
+describe("the read's start", () => {
+  const coveredFrom = msk("2026-11-14", "00:00");
+
+  it("at any hour, in a shift, a night across midnight, a look-in or between them: the live read, everyone's and each login's", async () => {
+    const crossed = new Set<number>();
+    const day = msk("2026-12-01", "00:00");
+    const looks = wholeOf(WORLD, { from: new Date(day), to: new Date(day + DAY), now: new Date(NOW) }).whole.get(13)!;
+    for (const from of [...Array.from({ length: 24 }, (_, hour) => day + hour * HOUR + 7 * MINUTE), ...looks.map((look) => look.startedAt + 5 * MINUTE)]) {
+      const window = { from, to: NOW, coveredFrom };
+      const { live, book, plan } = await readBoth(window);
+      expect(plan.bookFrom).toBe(window.from);
+      await expectSameViews(live, book);
+      await expectSameAlone(window);
+      for (const userId of plan.crossing) crossed.add(userId);
+    }
+    expect([...crossed].sort((a, b) => a - b)).toEqual([11, 12, 13]);
+  });
+
+  /** A night of 23:00–06:00 on 1 December, a break in it, and an ordinary week after. */
+  const nightWorld = (breakFrom: string, breakTo: string, schedule?: ScheduleSpan[]): World => {
+    const list: Minute[] = [];
+    const sent: SentMinute[] = [];
+    const work = (from: number, to: number) => {
+      for (let at = from; at < to; at += MINUTE) {
+        list.push({ at, pageLabel: "p-1", pageId: 1, input: true });
+        if ((at - from) % (3 * MINUTE) === 0) sent.push({ at, pageLabel: "p-1", messages: 1 });
+      }
+    };
+    work(msk("2026-12-01", "23:00"), msk("2026-12-02", breakFrom));
+    work(msk("2026-12-02", breakTo), msk("2026-12-02", "06:00"));
+    for (const day of ["2026-12-04", "2026-12-06", "2026-12-08", "2026-12-18"]) work(msk(day, "10:00"), msk(day, "15:00"));
+    return { minutes: new Map([[11, list]]), sent: new Map([[11, sent]]), names: new Map([[11, "night"]]), ...(schedule === undefined ? {} : { schedule: new Map([[11, schedule]]) }) };
+  };
+  const readAt = (world: World, time: string) => ({ from: msk("2026-12-02", time), to: NOW, coveredFrom, world });
+
+  it("in a night 23:00–06:00: the rest of it is a piece of its own, computed live", async () => {
+    const world = nightWorld("02:00", "02:10");
+    for (const time of ["00:00", "02:05", "05:59"]) {
+      const { live, book, plan } = await readBoth(readAt(world, time));
+      expect([...plan.crossing]).toEqual([11]);
+      await expectSameViews(live, book);
+    }
+    // Over by then: the book from the start on, nobody's head read.
+    const after = await readBoth(readAt(world, "07:30"));
+    expect(after.plan.crossing.size).toBe(0);
+    expect(after.asked).toHaveLength(2);
+    await expectSameViews(after.live, after.book);
+  });
+
+  it("in a break: under an hour the stretch goes on; an hour ends it, unless the break is in the person's own slot", async () => {
+    const slot = [{ start: msk("2026-12-01", "23:00"), end: msk("2026-12-02", "07:00") }];
+    for (const [world, crosses] of [[nightWorld("02:00", "02:50"), true], [nightWorld("02:00", "03:30"), false], [nightWorld("02:00", "03:30", slot), true]] as const) {
+      const { live, book, plan } = await readBoth(readAt(world, "02:40"));
+      expect(plan.crossing.has(11)).toBe(crosses);
+      await expectSameViews(live, book);
+    }
+  });
+
+  it("with a day around it marked: that login's head is live, everyone's when the day is everyone's", async () => {
+    // The book wrong before the start and just after it, as a late change leaves it.
+    const edit = (book: ReturnType<typeof bookOf>) => {
+      for (const entry of [...book.shifts, ...book.visits]) {
+        if (entry.userId === 13 && entry.startedAt.getTime() < msk("2026-12-01", "00:00") && entry.startedAt.getTime() > msk("2026-11-29", "00:00")) entry.stored = null;
+      }
+    };
+    const window = { from: msk("2026-12-01", "00:00"), to: NOW, coveredFrom };
+    const own = await readBoth({ ...window, marks: [{ day: "2026-11-30", userId: 13 }], edit });
+    expect(own.plan.crossing.has(13)).toBe(true);
+    await expectSameViews(own.live, own.book);
+    await expectSameAlone({ ...window, marks: [{ day: "2026-11-30", userId: 13 }], edit });
+    const all = await readBoth({ ...window, marks: [{ day: "2026-11-30", userId: null }] });
+    expect(all.asked).toContainEqual({ from: window.from, to: window.from + 3 * DAY });
+    await expectSameViews(all.live, all.book);
+  });
+
+  it("another login's marks are nothing to one login's read", async () => {
+    const marks = [{ day: "2026-12-08", userId: 12 }, { day: "2026-12-09", userId: 13 }];
+    const { asked, plan } = await readBoth({ from: msk("2026-12-01", "03:00"), to: NOW, coveredFrom, marks, userIds: [11] });
+    expect([...plan.dirtyOf.keys()]).toEqual([]);
+    expect(asked).toEqual([{ from: NOW - 3 * DAY, to: NOW, userIds: [11] }]);
+  });
+});
+
 describe("the book's window", () => {
   const coverage = { coveredFrom: new Date(NOW - 40 * DAY), coveredTo: new Date(NOW - 5 * MINUTE), revision: SHIFT_BOOK_REVISION };
 
-  it("leaves the read's first day, its last, the last two days and the job's own to the live count", () => {
-    expect(bookWindowOf(coverage, FOURTEEN, NOW)).toEqual({ bookFrom: FOURTEEN.from + DAY, bookTo: NOW - 48 * HOUR });
+  it("leaves the read's last day, the last two days and the job's own to the live count", () => {
+    expect(bookWindowOf(coverage, FOURTEEN, NOW)).toEqual({ bookFrom: FOURTEEN.from, bookTo: NOW - 48 * HOUR });
+    // Under two days before the read's start: who was at work across it is not known, the first day is live.
+    expect(bookWindowOf({ ...coverage, coveredFrom: new Date(FOURTEEN.from - DAY) }, FOURTEEN, NOW)?.bookFrom).toBe(FOURTEEN.from + DAY);
     // The job stopped a day ago: what it may still rewrite is live.
     expect(bookWindowOf({ ...coverage, coveredTo: new Date(NOW - DAY) }, FOURTEEN, NOW)?.bookTo).toBe(NOW - DAY - 47 * HOUR);
   });
@@ -309,7 +422,7 @@ describe("the book's window", () => {
     expect(bookWindowOf(null, FOURTEEN, NOW)).toBeNull();
     expect(bookWindowOf({ ...coverage, revision: SHIFT_BOOK_REVISION + 1 }, FOURTEEN, NOW)).toBeNull();
     expect(bookWindowOf({ ...coverage, coveredFrom: new Date(NOW - 3 * DAY) }, FOURTEEN, NOW)).toBeNull();
-    expect(bookWindowOf(coverage, { from: NOW - 4 * DAY, to: NOW }, NOW)).toBeNull();
+    expect(bookWindowOf(coverage, { from: NOW - 4 * DAY + HOUR, to: NOW }, NOW)).toBeNull();
   });
 });
 

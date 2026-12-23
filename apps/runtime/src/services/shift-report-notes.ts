@@ -15,7 +15,9 @@ import { teamReadPages } from "./chatter-shifts.ts";
 import { millsOf } from "./ledger-payouts.ts";
 import { readTeamLedgerReportsWithBreakdowns } from "./ledger-team-reports.ts";
 import { REPORTS_AFTER_DAYS, REPORTS_BEFORE_DAYS, pairReportLines, type PairLine, type PairSale } from "./report-line-pairs.ts";
+import { realmOf } from "./sandbox/realm.ts";
 import { readPeopleLogins, readScreensRule, type PeopleLogins, type ScreensRule } from "./sale-rule-screens.ts";
+import { shiftsFromBook } from "./shift-book.ts";
 import { shiftSalesWindow, teamShiftSalesRead } from "./team-shift-sales.ts";
 
 /**
@@ -38,8 +40,10 @@ import { shiftSalesWindow, teamShiftSalesRead } from "./team-shift-sales.ts";
  * a late sale is paid in a later report, a night's report may be dated a day off the shift); and, the mirror of it,
  * the person's sales by the rule from 8 days before the shown days to 2 after — else a «долёт» of last week in
  * Monday's report would read as money «по словам». The shifts and their sales are `teamShiftSalesRead`'s, the very
- * computation «Смены» shows, for everyone at once: a person's own answer is cut from it, so the owner and the chatter
- * read one note of one day.
+ * computation «Смены» shows, for everyone at once (their old closed work from the shift book, when the owner's switch says
+ * so): a person's own answer is cut from it, so the owner and the chatter read one note of one day. A person's own days
+ * are read over every page, not the ones they work now: a page taken from them keeps its shifts and its reports. The
+ * ledger and Hub are read side by side.
  *
  * WHO READS. The owner everyone's days; anyone else their own person's (`readsEveryone`). A person is every login of
  * theirs (the people registry). Computed here because the lines of other people's reports and the references of the
@@ -252,21 +256,34 @@ export interface NoteFacts {
 }
 
 /**
- * The facts behind the notes of the Moscow days [from, to], on `pages`: the ledger's reports of the days around them
- * (first: the ledger away is a 503 before anything of Hub's is computed), then everyone's ruled shifts with their sales.
- * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's.
+ * The facts behind the notes of the Moscow days [from, to], on `pages`: the ledger's reports of the days around them and
+ * everyone's ruled shifts with their sales, read side by side (the ledger away is its 503, whatever Hub's read says).
+ * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's. `book` — the live agency's read with
+ * the owner's switch on: the old closed work from the shift book. `db` is never a transaction's: a ledger call waits.
  */
 export async function readNoteFacts(
   app: NotesApp,
-  input: { from: string; to: string; pages: "all" | readonly number[]; rule: ScreensRule; now: Date; only?: (logins: PeopleLogins) => ReadonlySet<number> },
+  input: { from: string; to: string; pages: "all" | readonly number[]; rule: ScreensRule; now: Date; only?: (logins: PeopleLogins) => ReadonlySet<number>; book?: boolean },
   options: { fetchImpl?: typeof fetch } = {},
 ): Promise<NoteFacts> {
   const { from, to, pages, rule, now } = input;
   const labels = pages === "all" ? null : await labelsOf(app.db, pages);
 
+  // The mirror of the reports' window: a report pays the sales of up to REPORTS_AFTER_DAYS days before its day.
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+  const hub = Promise.all([
+    teamShiftSalesRead(app.db, {
+      days: days + REPORTS_AFTER_DAYS + REPORTS_BEFORE_DAYS, until: addDays(to, REPORTS_BEFORE_DAYS), now, pages, rule, book: input.book === true,
+    }),
+    // Whose each login is, of both realms: the pages read are the reader's, of one realm.
+    readPeopleLogins(app.db, "both"),
+  ]);
+  // The ledger's answer is awaited first: its 503 is the read's, and Hub's own failure meanwhile is no unhandled one.
+  hub.catch(() => undefined);
+
   const reportDays: NoteReportDay[] = [];
-  for (const window of ledgerWindows(addDays(from, -REPORTS_BEFORE_DAYS), addDays(to, REPORTS_AFTER_DAYS), TEAM_LEDGER_REPORTS_MAX_DAYS)) {
-    const { answer, breakdowns } = await readTeamLedgerReportsWithBreakdowns(app, window, { ...options, now });
+  const windows = ledgerWindows(addDays(from, -REPORTS_BEFORE_DAYS), addDays(to, REPORTS_AFTER_DAYS), TEAM_LEDGER_REPORTS_MAX_DAYS);
+  for (const { answer, breakdowns } of await Promise.all(windows.map((window) => readTeamLedgerReportsWithBreakdowns(app, window, { ...options, now })))) {
     for (const day of answer.reports) {
       // As «Выплаты → Отчёты» joins a ledger person to a Hub login; a person no login is of has no shift to stand under.
       const userId = day.person.hubUser?.userId;
@@ -283,15 +300,7 @@ export async function readNoteFacts(
     }
   }
 
-  // The mirror of the reports' window: a report pays the sales of up to REPORTS_AFTER_DAYS days before its day.
-  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
-  const [read, logins] = await Promise.all([
-    teamShiftSalesRead(app.db, {
-      days: days + REPORTS_AFTER_DAYS + REPORTS_BEFORE_DAYS, until: addDays(to, REPORTS_BEFORE_DAYS), now, pages, rule,
-    }),
-    // Whose each login is, of both realms: the pages read are the reader's, of one realm.
-    readPeopleLogins(app.db, "both"),
-  ]);
+  const [read, logins] = await hub;
   const only = input.only?.(logins) ?? null;
   const money = read.money.filter((one) => one.current && one.ruled && (only === null || only.has(one.userId)));
   const withoutShift = read.withoutShift.filter((one) => only === null || only.has(one.userId));
@@ -353,7 +362,7 @@ export async function readShiftReportNotes(
 
   const userId = principal.user.id;
   const facts = await readNoteFacts(app, {
-    from, to, pages, rule, now, ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
+    from, to, pages, rule, now, book: realmOf(principal) === "live" && await shiftsFromBook(app), ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
   }, options.fetchImpl ? { fetchImpl: options.fetchImpl } : {});
   const notes = personDayNotes({ ...facts, from, to, ...(everyone ? {} : { only: userId }) }).map(shiftReportNoteOf);
   return { from, to, ruleFrom: rule.from, notes, serverNow: now.toISOString() };

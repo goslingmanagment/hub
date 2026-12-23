@@ -507,6 +507,18 @@ export interface OutsideSale {
 }
 
 /**
+ * Whether the rule places a sale outside the shifts (`outsideByRule`): it has a home, and it is of the switch's day or
+ * later, held by a ruled shift, or credited to one. Any other is the old way's. Pure.
+ */
+export function placedByRule(
+  sale: ShiftSale,
+  input: { rule: ScreensRule; credits: Pick<RuledCredits, "credited" | "homes">; heldByRuled: ReadonlySet<number> },
+): boolean {
+  const id = sale.transactionId;
+  return input.credits.homes.get(id) !== undefined && (ruledSale(input.rule, sale) || input.heldByRuled.has(id) || input.credits.credited.has(id));
+}
+
+/**
  * The window's sales outside the shifts' money with the rule on. One the rule places — of the switch's day or later,
  * held by a ruled shift, or credited to one — is where its home puts each part (`homeCredit`) that is no person's
  * shift: a look-in, a person with no work to hold it (by name), the pot, a PPV waiting for its sender, the owner's
@@ -533,7 +545,7 @@ export function outsideByRule(input: {
     const id = sale.transactionId;
     if (at < input.from || at >= input.to || input.credits.oldCounted.has(id)) continue;
     const credit = input.credits.homes.get(id);
-    if (credit === undefined || !(ruledSale(input.rule.rule, sale) || input.heldByRuled.has(id) || input.credits.credited.has(id))) {
+    if (credit === undefined || !placedByRule(sale, { rule: input.rule.rule, credits: input.credits, heldByRuled: input.heldByRuled })) {
       const old = oldWay.get(id);
       if (old !== undefined) {
         out.push(old.visit === null ? { sale, home: "nobody", visitBy: null } : { sale, home: "visit", visitBy: old.visit.username, visit: old.visit });
@@ -690,13 +702,12 @@ export async function teamShiftSalesRead(
   const held = shifts.map((shift) => ({ ...shift, held: salesOfWork(shift.work, sales) }));
   // The window's sales no shift holds: a look-in's when its person last wrote to the fan, else nobody's.
   const outside = salesNoShiftHolds({ from: window.from, to: window.to, sales, shifts: held });
-  const lastWriters = await listSaleLastWriters(db, {
-    hours: SALE_LAST_WRITER_HOURS,
-    sales: lastWriterQuery([...contestedSales(held), ...outside.filter((sale) => visitsAround(visits, sale).length > 0)]),
-  });
-  const settled = settleOutsideShifts(outside, visits, lastWriters);
-  const oldWay = input.hideNobody && rule === null ? settled.filter((one) => one.visit !== null) : settled;
+  const writersOf = (asked: readonly ShiftSale[]) => listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(asked) });
+  const aroundVisit = (sale: ShiftSale) => visitsAround(visits, sale).length > 0;
   if (rule === null) {
+    const lastWriters = await writersOf([...contestedSales(held), ...outside.filter(aroundVisit)]);
+    const settled = settleOutsideShifts(outside, visits, lastWriters);
+    const oldWay = input.hideNobody ? settled.filter((one) => one.visit !== null) : settled;
     const { result, money } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, personOf: logins.personOf });
     return {
       response: { ...result, outside: outsideMoney(oldWay, window.dates), serverNow: now.toISOString() },
@@ -725,7 +736,15 @@ export async function teamShiftSalesRead(
     // Whose each login is, of both realms: the pages read are of one realm already.
     rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins,
   };
+  // Who wrote last settles the old count alone. Of a contested sale: only one an old shift holds (`oldSettlementOf`: the
+  // rule's shifts keep what its homes give). Of a sale outside: only one the rule does not place. After the switch there
+  // is neither, and nothing is asked.
+  const heldByOld = new Set(held.filter((shift) => !ruledWork(rule, shift.work)).flatMap((shift) => shift.held.map((sale) => sale.transactionId)));
+  const lastWriters = await writersOf(contestedSales(held).filter((sale) => heldByOld.has(sale.transactionId)));
   const { result, money, credits, withoutShift } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, rule: ruleInput });
+  const heldByRuled = new Set(held.filter((shift) => ruledWork(rule, shift.work)).flatMap((shift) => shift.held.map((sale) => sale.transactionId)));
+  const unplaced = outside.filter((sale) => aroundVisit(sale) && !placedByRule(sale, { rule, credits, heldByRuled }));
+  const oldWay = settleOutsideShifts(outside, visits, await writersOf(unplaced));
   const outsideSales = outsideByRule({
     from: window.from,
     to: window.to,
@@ -733,7 +752,7 @@ export async function teamShiftSalesRead(
     rule: ruleInput,
     oldWay,
     credits,
-    heldByRuled: new Set(held.filter((shift) => ruledWork(rule, shift.work)).flatMap((shift) => shift.held.map((sale) => sale.transactionId))),
+    heldByRuled,
   }).filter((one) => !input.hideNobody || !isTeamHiddenSaleHome(one.home));
   return {
     response: { ...result, outside: outsideMoneyByRule(outsideSales, window.dates), ruleFrom: rule.from, serverNow: now.toISOString() },

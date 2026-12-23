@@ -25,6 +25,7 @@ import { readAutomatedSentTexts } from "../automated-texts.ts";
 import { peerWeekBounds, pulseSunday } from "../fan-pulse-calibration.ts";
 import { saleGaps } from "../send-coverage.ts";
 import { DELAY_BOUNDS } from "../team-sales.ts";
+import { compareShiftWork, shiftWindows } from "./shifts.ts";
 import {
   legacyDirectSends,
   legacyEmptyHours,
@@ -39,15 +40,24 @@ import {
  * `workboard:compare --days N`, temporary: the reads rewritten for speed against their old selves (legacy.ts) on this
  * database, read-only. Each Moscow day is a window of its own, the old and the new read of it in one snapshot (a
  * repeatable read, read only transaction, statements capped at 5 s). A window either read takes longer over is compared
- * in halves, down to an hour. A difference, or a window that could not be read, is a failure: the exit code is 1.
+ * in halves, down to an hour. `shifts` is the team's work itself, live against the shift book (shifts.ts): the days whole,
+ * and a week from each of them. A difference, or a window that could not be read, is a failure: the exit code is 1.
  * Counts and times only: no message, fan or sum is printed.
  */
 
 const DAY_MS = 86_400_000;
 const STATEMENT_TIMEOUT_MS = 5_000;
+/** The live side of `shifts` reads a month of everyone's minutes at once: no halves, a piece of work has no half. */
+const SHIFTS_STATEMENT_TIMEOUT_MS = 30_000;
 
 export interface CompareResult { rows: number; onlyOld: number; onlyNew: number; oldMs: number; newMs: number }
-export interface CheckReport extends CompareResult { name: string; windows: number; errors: string[] }
+export interface CheckReport extends CompareResult {
+  name: string;
+  windows: number;
+  errors: string[];
+  /** The first difference said short, where the check says one. */
+  difference?: string | undefined;
+}
 
 const canonical = (row: unknown) => JSON.stringify(row, (_key, value: unknown) => (typeof value === "bigint" ? `${value}n` : value));
 
@@ -179,8 +189,8 @@ const added = (one: CompareResult, two: CompareResult): CompareResult => ({
 
 export async function runWorkboardCompare(db: Database, input: { days: number; now: Date }): Promise<CheckReport[]> {
   const reports: CheckReport[] = [];
-  const inSnapshot = (read: (tx: Database) => Promise<CompareResult>) => db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true)`);
+  const inSnapshot = <T extends CompareResult>(read: (tx: Database) => Promise<T>, timeoutMs = STATEMENT_TIMEOUT_MS): Promise<T> => db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('statement_timeout', ${String(timeoutMs)}, true)`);
     return read(tx);
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   const inWindow = async (one: WindowCheck, window: Window): Promise<CompareResult> => {
@@ -193,11 +203,13 @@ export async function runWorkboardCompare(db: Database, input: { days: number; n
       return added(await inWindow(one, { from: window.from, to: middle }), await inWindow(one, { from: middle, to: window.to }));
     }
   };
-  const check = async (name: string, reads: ReadonlyArray<{ label: string; read: () => Promise<CompareResult> }>) => {
+  const check = async (name: string, reads: ReadonlyArray<{ label: string; read: () => Promise<CompareResult & { difference?: string | undefined }> }>) => {
     const report: CheckReport = { name, windows: reads.length, rows: 0, onlyOld: 0, onlyNew: 0, oldMs: 0, newMs: 0, errors: [] };
     for (const { label, read } of reads) {
       try {
-        Object.assign(report, added(report, await read()));
+        const one = await read();
+        Object.assign(report, added(report, one));
+        if (one.difference !== undefined) report.difference ??= `${label}: ${one.difference}`;
       } catch (error) {
         report.errors.push(`${label}: ${errorCode(error)}`);
       }
@@ -209,6 +221,9 @@ export async function runWorkboardCompare(db: Database, input: { days: number; n
   for (const one of WINDOW_CHECKS) {
     await check(one.name, windows.map((window) => ({ label: moscowDayOfMs(window.from.getTime()), read: () => inWindow(one, window) })));
   }
+  await check("shifts", shiftWindows(input.days, input.now).map((window) => ({
+    label: window.from.toISOString(), read: () => inSnapshot((tx) => compareShiftWork(tx, { ...window, now: input.now }), SHIFTS_STATEMENT_TIMEOUT_MS),
+  })));
   const pages = await listPulsePages(db, undefined);
   const related = pages.map((page) => page.id);
   await check("peerMask", pages.map((page) => ({ label: page.pageLabel, read: () => inSnapshot((tx) => comparePeerMask(tx, page.id, related, input.now.getTime())) })));
@@ -221,6 +236,7 @@ export function formatWorkboardCompare(reports: readonly CheckReport[]): string 
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const lines = reports.flatMap((report) => [
     `${passed(report) ? "PASS" : "FAIL"} ${report.name}: ${report.windows} windows, ${report.rows} rows, only old ${report.onlyOld}, only new ${report.onlyNew}; old ${seconds(report.oldMs)}, new ${seconds(report.newMs)}`,
+    ...(report.difference === undefined ? [] : [`     first difference: ${report.difference}`]),
     ...(report.errors.length === 0 ? [] : [`     not compared (${report.errors.length}): ${report.errors.slice(0, 5).join("; ")}${report.errors.length > 5 ? "; …" : ""}`]),
   ]);
   return [...lines, reports.every(passed) ? "PASS: no difference" : "FAIL"].join("\n");

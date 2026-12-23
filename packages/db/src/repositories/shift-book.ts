@@ -127,13 +127,23 @@ export interface ShiftBookShiftEntry extends ShiftBookEntry {
   state: "going" | "closed";
 }
 
-/** Every going or closed shift row that began in [from, to), by login and start. */
-export async function listShiftBookShifts(db: Database, input: { from: Date; to: Date }): Promise<ShiftBookShiftEntry[]> {
+/** A read of the book's pieces: the ones that run into [from, to) — begun before `to`, over after `from` — of `userIds`, when given. */
+export interface ShiftBookRead {
+  from: Date;
+  to: Date;
+  userIds?: readonly number[] | undefined;
+}
+
+const piecesOf = (input: ShiftBookRead) => sql`ended_at > ${iso(input.from)}::timestamptz and started_at < ${iso(input.to)}::timestamptz
+       ${input.userIds === undefined ? sql`` : sql`and user_id = any(${bigints(input.userIds)})`}`;
+
+/** Every going or closed shift row that runs into [from, to), by login and start. */
+export async function listShiftBookShifts(db: Database, input: ShiftBookRead): Promise<ShiftBookShiftEntry[]> {
   const result = await db.execute<{ user_id: Num; state: "going" | "closed"; started_at: Stamp; ended_at: Stamp; work: unknown; work_revision: Num | null }>(sql`
     select user_id, state, started_at, ended_at, work, work_revision
       from shifts
      where state in ('going', 'closed')
-       and started_at >= ${iso(input.from)}::timestamptz and started_at < ${iso(input.to)}::timestamptz
+       and ${piecesOf(input)}
      order by user_id, started_at`);
   return result.rows.map((row) => ({
     userId: Number(row.user_id),
@@ -145,12 +155,12 @@ export async function listShiftBookShifts(db: Database, input: { from: Date; to:
   }));
 }
 
-/** Every look-in the book holds that began in [from, to), by login and start. */
-export async function listShiftBookVisits(db: Database, input: { from: Date; to: Date }): Promise<ShiftBookEntry[]> {
+/** Every look-in the book holds that runs into [from, to), by login and start. */
+export async function listShiftBookVisits(db: Database, input: ShiftBookRead): Promise<ShiftBookEntry[]> {
   const result = await db.execute<{ user_id: Num; started_at: Stamp; ended_at: Stamp; work: unknown; work_revision: Num }>(sql`
     select user_id, started_at, ended_at, work, work_revision
       from chatter_visits
-     where started_at >= ${iso(input.from)}::timestamptz and started_at < ${iso(input.to)}::timestamptz
+     where ${piecesOf(input)}
      order by user_id, started_at`);
   return result.rows.map((row) => ({
     userId: Number(row.user_id),

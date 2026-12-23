@@ -38,12 +38,12 @@ import {
   middleOfWork,
   moscowDayOf,
   netOf,
-  readPeopleWork,
   workHoldsShiftSale,
   type ComputedWork,
   type PersonWork,
 } from "./chatter-shifts.ts";
 import { saleKindOf } from "./sale-kinds.ts";
+import { readPeopleWorkBook, readPeopleWorkBookOfLogins, shiftsFromBook } from "./shift-book.ts";
 import {
   RULED_SALES_LEAD_MS,
   homeCredit,
@@ -425,6 +425,8 @@ export interface ChatterStatsInput {
   realm?: "live" | "test";
   /** The screens' switch as given (null — off); absent — as stored. */
   rule?: ScreensRule | null;
+  /** The live agency's read with the owner's switch on: the old closed work from the shift book (shift-book.ts). */
+  book?: boolean;
 }
 
 /** A person's statistics without the PPV and reply comparisons (`computeChatterStatsCore`). */
@@ -496,12 +498,13 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const readFrom = new Date(previousFrom.getTime() - DAY_MS);
   const readTo = new Date(Math.min(now.getTime(), to.getTime() + DAY_MS));
 
+  const book = { book: input.book === true };
   const [activitySince, worksOfLogins] = await Promise.all([
     findFirstChatterActivity(db, logins),
-    Promise.all(logins.map(async (login) => (await readPeopleWork(db, { from: readFrom, to: readTo, now, pages: pageIds, userId: login })).get(login)?.work ?? [])),
+    readPeopleWorkBookOfLogins(db, { from: readFrom, to: readTo, now, pages: pageIds, userIds: logins }, book),
   ]);
   // Every work of the person, each with its login, oldest first.
-  const personWork = logins.flatMap((login, at) => worksOfLogins[at]!.map((one) => ({ userId: login, work: one })))
+  const personWork = logins.flatMap((login) => (worksOfLogins.get(login)?.work ?? []).map((one) => ({ userId: login, work: one })))
     .sort((a, b) => a.work.startedAt - b.work.startedAt);
   const loginOf = new Map(personWork.map((one) => [one.work, one.userId]));
   // By the rule (sale-rule-screens.ts): a shift by its report date, a look-in by its day, begun before the window's end.
@@ -526,7 +529,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
     // Whose shifts hold these sales too.
     heldSales.length === 0 && creditedSales.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
-      : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
+      : readPeopleWorkBook(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }, book),
     listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
   ]);
   const othersOf = new Map<number, number[]>();
@@ -537,7 +540,8 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
     const shifts = other.work.filter((one) => one.kind === "shift");
     for (const sale of heldSales) if (shifts.some((one) => workHoldsShiftSale(one, sale))) push(othersOf, sale.transactionId, otherId);
   }
-  const visitSales = new Set(held.filter((one) => one.work.kind === "visit").flatMap((one) => one.sales.map((sale) => sale.transactionId)));
+  // An old look-in's sales alone: a ruled one's are what the rule credits it.
+  const visitSales = new Set(held.filter((one) => one.work.kind === "visit" && !ruled(one.work)).flatMap((one) => one.sales.map((sale) => sale.transactionId)));
   // Every shift holding each sale, old or ruled: the person's own as their rows read them, everyone else's from the team.
   // The person's own shifts begun before the rows' read come from the team's, read back to the earliest sale the rule
   // credits: an old shift of before the switch keeps a sale a later report counts, whatever the window (review 2026-12,
@@ -560,9 +564,11 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
         .map((one) => ({ userId: otherId, ruled: ruled(one), startedAt: one.startedAt, work: one }))),
     ]);
   }
+  // Who wrote last settles the old count alone: a sale only ruled shifts hold is the rule's (`oldSettlementOf`).
   const asked = new Map<number, ShiftSale>();
   for (const sale of [...heldSales, ...creditedSales]) {
-    if ((holdersOf.get(sale.transactionId)?.length ?? 0) > 1 || visitSales.has(sale.transactionId)) asked.set(sale.transactionId, sale);
+    const holders = holdersOf.get(sale.transactionId) ?? [];
+    if ((holders.length > 1 && holders.some((one) => !one.ruled)) || visitSales.has(sale.transactionId)) asked.set(sale.transactionId, sale);
   }
   const lastWriters = await listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery([...asked.values()]) });
   // One decision per sale (`oldSettlementOf`), by person: the old rows' and the ruled ones' alike.
@@ -873,7 +879,7 @@ async function accountStatsInput(app: AppContext, principal: AuthPrincipal, inpu
   });
   return {
     userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
-    realm: realmOf(principal),
+    realm: realmOf(principal), book: realmOf(principal) === "live" && await shiftsFromBook(app),
   };
 }
 
@@ -901,6 +907,7 @@ export async function readTeamChatterStats(
   const { pages } = await personStatsPages(app, { ...window, userIds, assigned });
   const stats = await computeChatterStats(app.db, {
     userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now, realm,
+    book: realm === "live" && await shiftsFromBook(app),
   });
   return { people, stats, serverNow: now.toISOString() };
 }
