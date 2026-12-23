@@ -89,7 +89,7 @@ export function readRecentPeopleWork(app: MemoApp, realm: WorkRealm, now: Date =
     drops: ["shifts", "people"],
     freshMs: WORK_TAIL_FRESH_MS,
     serveMs: WORK_TAIL_SERVE_MS,
-    bypass: (why) => (why === "erasure" ? readWorkTail(app.db, realm, now) : recentWork.read(app.db, realm, now, memoOf(app)?.scope)),
+    bypass: () => recentWork.read(app.db, realm, now, memoOf(app)),
   }, () => readWorkTail(app.db, realm, now));
 }
 

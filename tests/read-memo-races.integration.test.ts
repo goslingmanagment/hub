@@ -5,7 +5,7 @@ import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import type { TeamShiftReportsResponse, TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, insertPersonLogin, insertPersonRow, readErasureStamp,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, insertPersonLogin, insertPersonRow,
   readLiveFingerprint, setConfigOverride, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 
@@ -24,9 +24,9 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
-// The api's memory against a database that changes under it: a write while an answer is computed, an erasure opened by
-// another process, a sale and a sender who came online. And the two short answers of the team's reads, whose memory is
-// shared by every reader: the same numbers as the whole ones, and nothing of a team the reader is not in.
+// The api's memory against a database that changes under it: a write while an answer is computed, a sale and a sender who
+// came online. And the two short answers of the team's reads, whose memory is shared by every reader: the same numbers as
+// the whole ones, and nothing of a team the reader is not in.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -47,13 +47,10 @@ let sends = 9_800_000_000;
 
 const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
 
-/** The memory as the api makes it (bootstrap.ts): the live switch and the erasures, read from this database. */
+/** The memory as the api makes it (bootstrap.ts): the live switch, read from this database. */
 function apiMemory(db: Database): ReadMemo {
   const memo = new ReadMemo({
-    readGuard: async () => {
-      const [enabled, erasure] = await Promise.all([loadEffectiveConfigField(db, app.config, "workboardMemo"), readErasureStamp(db)]);
-      return { enabled: enabled === true, ...erasure };
-    },
+    readEnabled: async () => (await loadEffectiveConfigField(db, app.config, "workboardMemo")) === true,
   });
   attachMemo(db, memo);
   return memo;
@@ -306,38 +303,6 @@ describe("the memory while the database changes", () => {
     expect(memo.size).toBe(kept);
   });
 
-  it("is closed while an erasure is open, whoever opened it, and empty once it is resolved", async (context) => {
-    if (!testDb) return context.skip();
-    const at = recent();
-    const sale = { transactionId: await sell(pages.alfa, at), occurredAt: new Date(at) };
-    let computed = 0;
-    const read = () => remembered({ db, memo }, "erased|x", KEEP, async () => (computed += 1));
-    expect([await read(), await read()]).toEqual([1, 1]);
-    expect((await homesOf(db, [sale])).size).toBe(1);
-    expect(memo.size).toBe(2);
-    // Another process (the CLI) opens an erasure: no tick, no write of the api.
-    const erasure = Number((await q(`insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, started_at)
-      values ('page', 'page:x', $1, false, '{}'::jsonb, now()) returning id`, [ids.olga])).rows[0].id);
-    expect([await read(), await read()]).toEqual([2, 3]);
-    expect((await homesOf(db, [sale])).size).toBe(1);
-    expect(memo.size).toBe(0);
-    await q("update erasure_log set completed_at = now(), resolution_kind = 'completed', resolved_at = now() where id = $1", [erasure]);
-    // What was computed before or during it is never given again.
-    expect([await read(), await read()]).toEqual([4, 4]);
-    // One opened while an answer is computed: the answer is not kept.
-    memo.clearAll();
-    await remembered({ db, memo }, "erased|y", KEEP, async () => {
-      await q(`insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, started_at, completed_at, resolution_kind, resolved_at)
-        values ('page', 'page:y', $1, false, '{}'::jsonb, now(), now(), 'completed', now())`, [ids.olga]);
-      return 1;
-    });
-    expect(memo.size).toBe(0);
-    // A rehearsal erases nothing and closes nothing.
-    await read();
-    await q("insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, started_at) values ('page', 'page:z', $1, true, '{}'::jsonb, now())", [ids.olga]);
-    expect((await memo.guard()).open).toBe(0);
-  });
-
   it("drops the homes when a sale comes, and a waiting PPV's when its sender comes online", async (context) => {
     if (!testDb) return context.skip();
     const live = ticker(memo);
@@ -379,7 +344,7 @@ describe("the memory while the database changes", () => {
     // Boris comes to work: no sale, no report, nobody's card changed. His shift takes the PPV long before its week ends.
     const before = await readLiveFingerprint(db);
     await work(ids.boris, pages.bravo, Date.now() - 3 * HOUR, Date.now());
-    const { drops } = dropsBetween(before, await readLiveFingerprint(db));
+    const drops = dropsBetween(before, await readLiveFingerprint(db));
     expect(drops.has("arrivals")).toBe(true);
     for (const drop of ["sales", "report", "people"] as const) expect(drops.has(drop), drop).toBe(false);
     expect(await homeOfPpv()).toMatchObject({ kind: "waiting" });

@@ -14,7 +14,7 @@ import { ANALYTICS_MAX_CONCURRENT, ANALYTICS_MAX_QUEUE, analyticsBudgetOf } from
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { keptPacked } from "../apps/runtime/src/services/fan-pulse.ts";
 import { sourceTemplates } from "../apps/runtime/src/services/fan-sources.ts";
-import { MEMO_LIMITS, ReadMemo, type MemoGuard } from "../apps/runtime/src/services/read-memo.ts";
+import { MEMO_LIMITS, ReadMemo } from "../apps/runtime/src/services/read-memo.ts";
 import { directoryFigures, figuresOf, joined } from "../apps/workboard/src/screens/fans/pulse/figures.ts";
 
 // The api's memory behind the heavy reads, and the directory of «Пульс», whose pages never wait for their figures.
@@ -25,12 +25,11 @@ vi.mock("../apps/runtime/src/services/fan-pulse.ts", async (original) => ({
   ...await original<object>(), pulseScopeFor: read.scope, readFanPulseCounts: read.counts,
 }));
 
-function appOf(guard: Partial<MemoGuard> = {}, now?: () => number) {
-  const state: MemoGuard = { enabled: true, open: 0, key: "e1", ...guard };
-  const memo = new ReadMemo({ readGuard: async () => ({ ...state }), ...(now ? { now } : {}) });
+function appOf(enabled = true, now?: () => number) {
+  const memo = new ReadMemo({ readEnabled: async () => enabled, ...(now ? { now } : {}) });
   const warn = vi.fn();
   const app = { db: {} as Database, memo, pool: { waitingCount: 0 }, logger: { info: vi.fn(), warn } } as unknown as AppContext;
-  return { app, memo, state, warn };
+  return { app, memo, warn };
 }
 const reply = () => ({ raw: Object.assign(new EventEmitter(), { writableEnded: false, destroyed: false }), header: vi.fn() }) as unknown as Parameters<typeof readPulseDirectory>[1];
 const principal = {
@@ -40,8 +39,8 @@ const principal = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("what the heavy reads keep", () => {
-  it("is nothing while the memory is off, during an erasure, and in a process without one", async () => {
-    for (const { app } of [appOf({ enabled: false }), appOf({ open: 1 }), { app: { db: {} } as AppContext }]) {
+  it("is nothing while the memory is off and in a process without one", async () => {
+    for (const { app } of [appOf(false), { app: { db: {} } as AppContext }]) {
       expect(await pulseKeep(app)).toBeUndefined();
       expect(await shiftReviewKeep(app)).toBeUndefined();
       expect((await sourceKeep(app)).templates).toBeUndefined();
@@ -152,7 +151,7 @@ describe("the pages of «Пульс»", () => {
 
   it("show the figures of a minute ago while they are counted again, and none that something has changed", async () => {
     let at = 1_000_000;
-    const { app, memo } = appOf({}, () => at);
+    const { app, memo } = appOf(true, () => at);
     scopeOf(7, [1]);
     await figures(app);
     await settle();
@@ -216,21 +215,19 @@ describe("the pages of «Пульс»", () => {
     expect(await figures(app)).toEqual([["mia-1", 2], ["mia-2", 2], ["mia-3", 2]]);
   });
 
-  it("wait for their figures when there is nowhere to keep them: the memory off, an erasure going on", async () => {
-    for (const guard of [{ enabled: false }, { open: 1 }]) {
-      const { app, memo } = appOf(guard);
-      const answer = figures(app);
-      await settle();
-      expect([...going.keys()]).toEqual([1, 2]);
-      await finish(1, 2);
-      await finish(3);
-      expect(await answer).toEqual([["mia-1", 2], ["mia-2", 2], ["mia-3", 2]]);
-      expect([memo.size, heavy(app).running]).toEqual([0, 0]);
-    }
+  it("wait for their figures when there is nowhere to keep them: the memory off", async () => {
+    const { app, memo } = appOf(false);
+    const answer = figures(app);
+    await settle();
+    expect([...going.keys()]).toEqual([1, 2]);
+    await finish(1, 2);
+    await finish(3);
+    expect(await answer).toEqual([["mia-1", 2], ["mia-2", 2], ["mia-3", 2]]);
+    expect([memo.size, heavy(app).running]).toEqual([0, 0]);
   });
 
   it("wait for no turn that does not come, and leave none behind", async () => {
-    const { app, warn } = appOf({ enabled: false });
+    const { app, warn } = appOf(false);
     // The queue is full.
     const turns = await occupied(app);
     const queue = Array.from({ length: ANALYTICS_MAX_QUEUE }, () => heavy(app).acquire());

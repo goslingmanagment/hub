@@ -102,8 +102,8 @@ describe("what a reader learns", () => {
     expect(await told(OWNER, [untied("1")], [untied("2")])).toEqual(["sales"]);
   });
 
-  it("is never the database's own queue or an erasure", async () => {
-    expect(await told(OWNER, [row("due", "1"), row("erasure", "1")], [row("due", "2"), row("erasure", "2")])).toEqual([]);
+  it("is never the database's own queue", async () => {
+    expect(await told(OWNER, [row("due", "1")], [row("due", "2")])).toEqual([]);
   });
 
   it("is everything after a restart, or with a cursor of nobody's", async () => {
@@ -219,16 +219,18 @@ describe("the door", () => {
 });
 
 describe("what the memory drops", () => {
-  const keep = { drops: ["sales" as const], freshMs: 600_000, serveMs: 600_000 };
-  const memoOf = () => new ReadMemo({ readGuard: async () => ({ enabled: true, open: 0, key: "none" }) });
+  const memoOf = () => new ReadMemo({ readEnabled: async () => true });
+  const keep = { drops: ["matters" as const], freshMs: 600_000, serveMs: 600_000 };
+  /** An answer made of what never changes here: the ticker goes on for it. */
+  const keepOne = (memo: ReadMemo) => memo.set("k", memo.generationOf(keep.drops), Date.now(), 1, keep);
 
-  it("follows the fingerprint: the changed topic's, whoever came online, everything after an erasure", async () => {
+  it("follows the fingerprint: the changed topic's, whoever came online", async () => {
     const memo = memoOf();
     const online = (who: string) => row("online", "", { pageId: LIVE_A, tag: who });
-    const { live, set } = liveOf([row("due", "1"), online("10")], memo);
+    const { live, ask, set } = liveOf([row("due", "1"), online("10")], memo);
     const generation = (drop: "sales" | "shifts" | "arrivals" | "customs") => memo.generationOf([drop]);
-    memo.set("k", "t", Date.now(), 1, keep);
-    await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
+    await ask(OWNER);
+    keepOne(memo);
     const start = { sales: generation("sales"), shifts: generation("shifts"), arrivals: generation("arrivals"), customs: generation("customs") };
     set([row("due", "2"), online("10")]);
     await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
@@ -245,17 +247,15 @@ describe("what the memory drops", () => {
     expect(generation("shifts")).not.toBe(came.shifts);
     expect(generation("arrivals")).toBe(came.arrivals);
     expect(memo.size).toBe(1);
-    set([row("due", "2"), online("11"), row("erasure", "5")]);
-    await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
-    expect(memo.size).toBe(0);
     live.drain();
   });
 
   it("takes «a message was sent» at most once in fifteen seconds", async () => {
     const memo = memoOf();
     let stamp = 0;
-    const { live, set } = liveOf([], memo);
-    memo.set("k", "t", Date.now(), 1, keep);
+    const { live, ask, set } = liveOf([], memo);
+    await ask(OWNER);
+    keepOne(memo);
     const seen = new Set<string>();
     for (let second = 0; second < 60; second += LIVE_TICK_MS / 1000) {
       set([row("sent", String(++stamp), { pageId: LIVE_A })]);

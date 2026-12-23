@@ -5,14 +5,13 @@ import { memoOf, remembered, type MemoKeep } from "../services/read-memo.ts";
 
 /**
  * The api's memory (services/read-memo.ts) as the heavy reads take it: `keep`, a place to put the slow part that is the
- * same for everybody. Undefined when nothing would be kept (the switch is off, an erasure is going on): the read then goes
- * its plain way and packs nothing for nobody.
+ * same for everybody. Undefined when nothing would be kept (the switch is off): the read then goes its plain way and
+ * packs nothing for nobody.
  */
 async function keepOf(app: AppContext, how: MemoKeep): Promise<Keep | undefined> {
   const memo = memoOf(app);
-  if (memo === undefined) return undefined;
-  const { enabled, open } = await memo.guard();
-  return enabled && open === 0 ? (key, load) => remembered(app, key, how, load) : undefined;
+  if (memo === undefined || !await memo.enabled()) return undefined;
+  return (key, load) => remembered(app, key, how, load);
 }
 
 const MINUTE = 60_000;
@@ -20,8 +19,7 @@ const HOUR = 60 * MINUTE;
 
 /**
  * «Пульс»: a page's core a quarter of an hour as it is, half an hour at the most; its bursts of the past an hour. Nothing
- * but an erasure drops them: whatever moves (turns, sends, holds, tasks, a chat's new head) the read asks the database
- * about every time.
+ * drops them: whatever moves (turns, sends, holds, tasks, a chat's new head) the read asks the database about every time.
  */
 export async function pulseKeep(app: AppContext): Promise<PulseKeep | undefined> {
   const core = await keepOf(app, { drops: [], freshMs: 15 * MINUTE, serveMs: 30 * MINUTE });
@@ -47,15 +45,13 @@ export interface PulseCountsKeep {
  */
 export async function pulseCountsKeep(app: AppContext, viewer: string): Promise<PulseCountsKeep | undefined> {
   const memo = memoOf(app);
-  if (memo === undefined) return undefined;
-  const guard = await memo.guard();
-  if (!guard.enabled || guard.open > 0) return undefined;
+  if (memo === undefined || !await memo.enabled()) return undefined;
   const keyOf = (page: number) => `pulse:counts:${page}:${viewer}`;
   return {
     memo,
     known(page) {
-      // The tag `remembered` keeps under: figures of another generation or erasure are never given.
-      const kept = memo.get(keyOf(page), `${memo.generationOf(PULSE_COUNTS.drops)}@${guard.key}`);
+      // The tag `remembered` keeps under: figures of another generation are never given.
+      const kept = memo.get(keyOf(page), memo.generationOf(PULSE_COUNTS.drops));
       return kept === null ? undefined : { figures: kept.value as FanPulseCounts, old: kept.ageMs >= PULSE_COUNTS.freshMs };
     },
     async count(page, load) {

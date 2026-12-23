@@ -35,7 +35,7 @@ export const LIVE_MAX_WAITERS = 200;
 /** This many failed fingerprints in a row: nobody knows what changed, and the door says so (503). */
 export const LIVE_MAX_FAILURES = 3;
 
-/** The tab's topic each part of the fingerprint belongs to; `due` and `erasure` are the memory's alone. */
+/** The tab's topic each part of the fingerprint belongs to; `due` is the memory's alone. */
 const TOPIC_OF: Partial<Record<LiveSource, WorkboardLiveTopic>> = {
   sales: "sales", claims: "sales", decisions: "sales", reversals: "sales", homes: "sales",
   online: "shifts", sent: "sent", queue: "pulse", leases: "pulse", holds: "pulse", pulseDates: "pulse",
@@ -124,7 +124,7 @@ const DROPS_OF: Record<LiveSource, readonly MemoDrop[]> = {
   page: ["sales", "shifts", "sent", "pulse", "customs", "report", "matters", "people"],
   sales: ["sales"], claims: ["sales"], decisions: ["sales"], reversals: ["sales"], homes: ["sales"], due: ["sales"],
   online: ["shifts"], sent: ["sent"], queue: ["pulse"], leases: ["pulse"], holds: ["pulse"], pulseDates: ["pulse"],
-  customs: ["customs"], findings: ["customs"], report: ["report"], matters: ["matters"], people: ["people"], erasure: [],
+  customs: ["customs"], findings: ["customs"], report: ["report"], matters: ["matters"], people: ["people"],
 };
 
 const rowText = (row: LiveRow) => JSON.stringify([row.source, row.pageId, row.userId, row.test, row.tag, row.pages, row.stamp]);
@@ -142,8 +142,8 @@ function textsBySource(rows: readonly LiveRow[]): Map<LiveSource, string> {
 const onlineUsers = (rows: readonly LiveRow[]) =>
   new Set(rows.flatMap((row) => (row.source === "online" && row.tag !== null ? row.tag.split(",") : [])));
 
-/** What the memory drops between two fingerprints; `everything` — an erasure moved. Pure. */
-export function dropsBetween(before: readonly LiveRow[], after: readonly LiveRow[]): { drops: Set<MemoDrop>; everything: boolean } {
+/** What the memory drops between two fingerprints. Pure. */
+export function dropsBetween(before: readonly LiveRow[], after: readonly LiveRow[]): Set<MemoDrop> {
   const [old, now] = [textsBySource(before), textsBySource(after)];
   const drops = new Set<MemoDrop>();
   for (const source of Object.keys(DROPS_OF) as LiveSource[]) {
@@ -151,7 +151,7 @@ export function dropsBetween(before: readonly LiveRow[], after: readonly LiveRow
   }
   const known = onlineUsers(before);
   if ([...onlineUsers(after)].some((user) => !known.has(user))) drops.add("arrivals");
-  return { drops, everything: old.get("erasure") !== now.get("erasure") };
+  return drops;
 }
 
 interface Waiter {
@@ -312,11 +312,7 @@ export class WorkboardLive {
     this.snapshot = snapshotOf(at, rows);
     if (memo !== undefined) {
       if (before === null) memo.bumpAll();
-      else {
-        const change = dropsBetween(before.rows, rows);
-        if (change.everything) memo.clearAll();
-        memo.bump(change.drops);
-      }
+      else memo.bump(dropsBetween(before.rows, rows));
     }
     this.answerChanged(this.snapshot);
   }

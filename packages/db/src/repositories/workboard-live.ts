@@ -18,7 +18,7 @@ import { testUserSql } from "./realm.ts";
  */
 export const LIVE_SOURCES = [
   "page", "sales", "online", "sent", "claims", "decisions", "reversals", "queue", "leases", "holds", "pulseDates", "customs", "findings", "homes",
-  "due", "report", "matters", "people", "erasure",
+  "due", "report", "matters", "people",
 ] as const;
 export type LiveSource = (typeof LIVE_SOURCES)[number];
 
@@ -98,9 +98,7 @@ export async function readLiveFingerprint(db: Database): Promise<LiveRow[]> {
           (select concat_ws(':', count(*), max(p.updated_at)) from people p where p.is_test = t.test),
           (select md5(string_agg(s::text, '' order by s.id)) from person_schedule_slots s join people p on p.id = s.person_id where p.is_test = t.test),
           (select md5(string_agg(l::text, '' order by l.id)) from person_schedule_leaves l join people p on p.id = l.person_id where p.is_test = t.test))
-        from (values (false), (true)) t(test)
-      union all select 'erasure', null, null, null, null, null, (select concat_ws(':', max(e.id), max(e.resolved_at),
-          count(*) filter (where not e.dry_run and e.resolution_kind is null)) from erasure_log e)`);
+        from (values (false), (true)) t(test)`);
     return result.rows as unknown as LiveRow[];
   }, { accessMode: "read only" });
 }

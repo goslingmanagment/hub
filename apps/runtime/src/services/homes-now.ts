@@ -19,8 +19,8 @@ import type { PeopleLogins, ScreenHome, ShareHolding } from "./sale-rule-screens
  * A sale the kept day does not have (it came a moment ago) is never dropped: its day is computed again for it.
  *
  * NEVER in a transaction and never for a write: there `homesMemoryServes` is false, and `sale_homes` is computed by
- * `refreshSaleHomesForDay` alone. Without the memory (the worker, the switch off, an erasure open) the screens compute
- * one window, as before.
+ * `refreshSaleHomesForDay` alone. Without the memory (the worker, the switch off) the screens compute one window, as
+ * before.
  */
 
 const DAY_MS = 86_400_000;
@@ -93,8 +93,7 @@ export async function computeHomesNow(db: Database, input: { from: Date; to: Dat
 export async function homesMemoryServes(db: Database, now: Date): Promise<boolean> {
   const memo = memoOf({ db });
   if (memo === undefined || Math.abs(memo.now() - now.getTime()) > PRESENT_MS) return false;
-  const guard = await memo.guard();
-  return guard.enabled && guard.open === 0;
+  return memo.enabled();
 }
 
 /**

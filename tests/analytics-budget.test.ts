@@ -189,7 +189,7 @@ describe("runAnalytics", () => {
   });
 
   it("gives a kept answer without a turn", async () => {
-    const memo = new ReadMemo({ readGuard: async () => ({ enabled: true, open: 0, key: "none" }) });
+    const memo = new ReadMemo({ readEnabled: async () => true });
     const app = { ...appOf(), memo };
     const keep = { drops: ["sales" as const], freshMs: 60_000, serveMs: 60_000 };
     const load = vi.fn(async () => "answer");

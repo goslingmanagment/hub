@@ -24,8 +24,8 @@ const COUNT_NOW_MS = 20_000;
  * - `counts=0` — the pages alone: nothing is counted, for whoever opens one page or only asks which are theirs.
  * - Otherwise each page with the figures the api's memory has now; the missing ones and the old ones are counted behind
  *   the answer and kept, so the screen asks again and finds them. The pages never wait for the figures nor fail with them.
- * - With no memory to keep them in (the switch is off, an erasure is going on, a process without one) the figures are
- *   counted before the answer: nobody would ever find them behind it.
+ * - With no memory to keep them in (the switch is off, a process without one) the figures are counted before the answer:
+ *   nobody would ever find them behind it.
  */
 export async function readPulseDirectory(
   app: AppContext, reply: Parameters<typeof replyAbortSignal>[0], principal: AuthPrincipal, query: { counts?: "0" | "1" | undefined } = {},

@@ -5,7 +5,6 @@ import {
   assertRuntimeSchemaReady,
   createDb,
   createPool,
-  readErasureStamp,
   RUNTIME_POOL_LIFETIME,
   type Database,
   type PoolLifetime,
@@ -279,10 +278,7 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
     if (options.processRole === "api") {
       memo = new ReadMemo({
         // On the main pool whoever asks: an answer from the memory never waits behind the statistics pool.
-        readGuard: async () => {
-          const [enabled, erasure] = await Promise.all([loadEffectiveConfigField(db, config, "workboardMemo"), readErasureStamp(db)]);
-          return { enabled: enabled === true, ...erasure };
-        },
+        readEnabled: async () => (await loadEffectiveConfigField(db, config, "workboardMemo")) === true,
         onRefreshError: (error, key) => logger.warn({ err: error, key: key.split("\u0000")[0]!.split("|")[0] }, "a remembered read could not be refreshed"),
       });
       attachMemo(db, memo);
