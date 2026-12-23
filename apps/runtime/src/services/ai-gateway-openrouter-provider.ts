@@ -918,7 +918,7 @@ function createOpenAiCompatGatewayProvider(
           dispatcher = createProxyRequestDispatcher(proxy);
         }
         // The Anthropic provider's dispatcher-injecting fetch wrapper is the
-        // shared transport choke point (raw-fetch ratchet counts it once).
+        // shared transport choke point, the one global `fetch` of both.
         fetchImpl = createStickyConnectFailureFetch(createAnthropicGatewayProxyFetch(dispatcher));
       }
 

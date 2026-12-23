@@ -193,6 +193,7 @@ export async function executeKernelRequest(input: {
   signal?: AbortSignal | undefined;
 }): Promise<Response> {
   const { def, options } = input;
+  // eslint-disable-next-line no-restricted-globals -- the client SDK asks Hub from the client's side: its transport is the client's own
   const fetchImpl = options.fetch ?? fetch;
   const url = `${options.baseUrl}${buildPath(def.path, input.params)}${buildQuery(input.query)}`;
 
@@ -465,6 +466,7 @@ async function openSseResponse(input: {
   signal: AbortSignal;
 }): Promise<Response> {
   const { options } = input;
+  // eslint-disable-next-line no-restricted-globals -- the client SDK asks Hub from the client's side: its transport is the client's own
   const fetchImpl = options.fetch ?? fetch;
   const headers: Record<string, string> = {
     accept: "text/event-stream",

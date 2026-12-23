@@ -5,7 +5,7 @@
 // OFAPI-only dm_message_archive and the hot table are idempotent via the
 // (account_id, platform, message_ref) unique key.
 
-import { FANSLY_WS_LIVE_FIELD, normalizeDmMessageText, sanitizePostgresText } from "@agency_hub_core/shared";
+import { FANSLY_WS_LIVE_FIELD, millsFromDollarsRounded, normalizeDmMessageText, sanitizePostgresText } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
@@ -72,11 +72,11 @@ function nativeMessageBigint(value: unknown): bigint | null {
 }
 
 /** $ → mills for event payload prices (OFAPI payloads carry dollars). */
-function dollarsFieldToMills(value: unknown): bigint | null {
+export function dollarsFieldToMills(value: unknown): bigint | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return null;
   }
-  return BigInt(Math.round(value * 1000));
+  return millsFromDollarsRounded(value);
 }
 
 /** Mills-verbatim event fields (Fansly events carry mills, not dollars). */

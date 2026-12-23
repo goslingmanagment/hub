@@ -95,7 +95,7 @@ export async function forwardModelApplicationToGoogle(
     if (!egress.dispatcher) {
       return { status: "failed", error: "egress: no dispatcher" };
     }
-    const response = await fetchWithEgress(fetch, egress.dispatcher, MODEL_APPLICATION_GOOGLE_FORM_URL, {
+    const response = await fetchWithEgress(egress.dispatcher, MODEL_APPLICATION_GOOGLE_FORM_URL, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: body.toString(),

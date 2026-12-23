@@ -157,7 +157,7 @@ async function downloadHop(
       headers: { accept: FANSLY_CDN_ACCEPT },
     };
     const response = input.dispatcher
-      ? await fetchWithEgress(fetchImpl, input.dispatcher, url, init)
+      ? await fetchWithEgress(input.dispatcher, url, init, fetchImpl)
       : await fetchImpl(url, init);
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => undefined);

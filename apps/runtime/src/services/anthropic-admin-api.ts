@@ -95,6 +95,7 @@ export function createAnthropicAdminClient(input: {
   fetchImpl?: typeof fetch;
   baseUrl?: string;
 }): AnthropicAdminClient {
+  // eslint-disable-next-line no-restricted-globals -- Anthropic's Admin API by the server's own address: the reports of our own organization, no page behind them
   const fetchImpl = input.fetchImpl ?? fetch;
   const baseUrl = input.baseUrl ?? ANTHROPIC_ADMIN_BASE_URL;
 

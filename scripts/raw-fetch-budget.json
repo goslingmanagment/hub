@@ -1,4 +1,0 @@
-{
-  "comment": "Kernel Stage 26 ratchet: raw global-fetch( call sites outside services/egress. ElevenLabs and Telegram now use the mandatory-dispatcher fetchWithEgress seam. Ceiling 6 = ofapi.ts 3 + anthropic provider 1 + hub-agent-cli 1 + a comment in startup.ts. Count may only decrease.",
-  "budget": 6
-}

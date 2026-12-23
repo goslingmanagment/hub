@@ -184,7 +184,7 @@ export async function discoverTelegramChats(
 ): Promise<TelegramDiscoveryResult> {
   let meResponse: Response;
   try {
-    meResponse = await fetchWithEgress(fetch, options.dispatcher, buildTelegramApiUrl(botToken, "getMe"), {
+    meResponse = await fetchWithEgress(options.dispatcher, buildTelegramApiUrl(botToken, "getMe"), {
       signal: AbortSignal.timeout(TELEGRAM_DISCOVER_TIMEOUT_MS),
       redirect: "error",
     });
@@ -201,7 +201,7 @@ export async function discoverTelegramChats(
 
   let updatesResponse: Response;
   try {
-    updatesResponse = await fetchWithEgress(fetch, options.dispatcher, buildTelegramApiUrl(botToken, "getUpdates"), {
+    updatesResponse = await fetchWithEgress(options.dispatcher, buildTelegramApiUrl(botToken, "getUpdates"), {
       signal: AbortSignal.timeout(TELEGRAM_DISCOVER_TIMEOUT_MS),
       redirect: "error",
     });
@@ -396,7 +396,6 @@ export async function sendTelegramMessage(
     for (let attemptNumber = 1; attemptNumber <= TELEGRAM_SEND_MAX_RETRIES + 1; attemptNumber += 1) {
       try {
         const response = await fetchWithEgress(
-          fetch,
           requestOptions.dispatcher,
           buildTelegramApiUrl(creds.botToken, method),
           {
@@ -558,7 +557,6 @@ export async function sendTelegramPhoto(
         form.set("photo", new Blob([new Uint8Array(input.photo)], { type: "image/png" }), "report.png");
 
         const response = await fetchWithEgress(
-          fetch,
           requestOptions.dispatcher,
           buildTelegramApiUrl(creds.botToken, "sendPhoto"),
           {

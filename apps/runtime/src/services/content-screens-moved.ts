@@ -120,6 +120,7 @@ export function createContentopsProbe(options: {
   timeoutMs?: number;
 } = {}): ContentopsProbe {
   const origin = options.origin ?? CONTENTOPS_ORIGIN;
+  // eslint-disable-next-line no-restricted-globals -- ContentOps is our own service: no platform or vendor is called
   const ask = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? 2_500;

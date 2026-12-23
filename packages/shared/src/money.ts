@@ -56,6 +56,15 @@ export function millsFromDollars(value: number | string): Mills {
   return sign * ((whole * 1000n) + BigInt(fraction));
 }
 
+/**
+ * Dollars as a float → mills, rounded to the nearest mill (a half goes up).
+ * For values that arrive as JS numbers and may carry a rest below the mill,
+ * which `millsFromDollars` cuts by the binary value (0.0045 → 4, here 5).
+ */
+export function millsFromDollarsRounded(value: number): Mills {
+  return BigInt(Math.round(value * 1000));
+}
+
 /** Whole cents → mills (the `total_tip_amount_cents` bridge: ×10 exactly). */
 export function millsFromCents(value: number | bigint): Mills {
   const cents = typeof value === "bigint" ? value : BigInt(Math.trunc(value));

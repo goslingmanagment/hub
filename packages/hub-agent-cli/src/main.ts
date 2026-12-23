@@ -111,6 +111,7 @@ export interface HubCliDeps {
 function fetchWithin(timeoutMs: number): typeof fetch {
   return (input, init) => {
     const limit = AbortSignal.timeout(timeoutMs);
+    // eslint-disable-next-line no-restricted-globals -- the agent's own computer asks Hub: no platform is called
     return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
   };
 }
