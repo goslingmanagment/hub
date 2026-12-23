@@ -4,7 +4,7 @@ import { gunzip, gzip } from "node:zlib";
 import { z } from "zod";
 import type { FanPulseDateBody, FanPulseHistory, FanPulseList, FanPulsePage, FanPulsePreview, FanPulseRow } from "@agency_hub_core/contracts";
 import {
-  listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOlderIncoming, pulseOperations, pulseOwnLogins,
+  listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOlderIncoming, pulseOlderOutgoing, pulseOperations, pulseOwnLogins,
   pulseTalks, pulseTasks, pulseThreads, PULSE_TALK_DAYS, savePulseDate,
   type Database, type PulseAccount, type PulseBurst, type PulseChat, type PulseMember, type PulseOperation, type PulsePage, type PulseTalk,
 } from "@agency_hub_core/db";
@@ -12,6 +12,7 @@ import { millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/sh
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import { contactReport } from "./fan-pulse-report.ts";
 import { calibratePulse, peerWeekBounds } from "./fan-pulse-calibration.ts";
 import { DAY, HOUR, ms } from "./fan-pulse-metrics.ts";
 import { pulseRow } from "./fan-pulse-rules.ts";
@@ -98,6 +99,7 @@ export interface PulseCore {
   threads: { conversation: string; head: Date | string | null }[];
   talks: PulseChat[];
   older: { conversation: string; at: Date | string }[];
+  olderOut: { conversation: string; at: Date | string; author: string | null }[];
 }
 
 const spent = (m: PulseMember) => !m.service && !m.award && millsToNumber(m.gross) > 0;
@@ -125,8 +127,14 @@ async function readBursts(db: Read, page: number, now: number, closed: ClosedBur
 
 async function readTalks(db: Read, page: number, conversations: readonly string[], bursts: readonly PulseBurst[]) {
   const talks = await pulseTalks(db, page, conversations, bursts);
-  const spoke = new Set(talks.filter((talk) => talk.partial || talk.events.some((e) => e[1] === "in")).map((talk) => talk.conversation));
-  return { talks, older: await pulseOlderIncoming(db, page, conversations.filter((one) => !spoke.has(one))) };
+  const missing = (kind: "in" | "out") => {
+    const found = new Set(talks.filter((talk) => talk.partial || talk.events.some((e) => e[1] === kind)).map((talk) => talk.conversation));
+    return conversations.filter((one) => !found.has(one));
+  };
+  return {
+    talks, older: await pulseOlderIncoming(db, page, missing("in")),
+    olderOut: await pulseOlderOutgoing(db, page, missing("out")),
+  };
 }
 
 /** A page as any of its viewers finds it: standings, money and personal tails, with nobody's `mine` and no other page. */
@@ -205,15 +213,19 @@ async function readBoard(db: Read, input: Kept & {
   })).map((one) => [one.member, one]));
   const current = eligible.flatMap((m) => m.legacy ? [] : live.get(m.member) ?? []);
   const asked = core ? movedChats(core, current) : current.flatMap((one) => one.conversation ?? []);
-  const fresh = asked.length ? await readTalks(db, page, asked, await readBursts(db, page, now, input.closedBursts)) : { talks: [], older: [] };
+  const fresh = asked.length ? await readTalks(db, page, asked, await readBursts(db, page, now, input.closedBursts)) : { talks: [], older: [], olderOut: [] };
   const own = new Set(await pulseOwnLogins(db, user));
   const again = new Set(asked);
   const chats = [...(core?.talks ?? []).filter((one) => !again.has(one.conversation)), ...fresh.talks];
-  const older = new Map([...core?.older ?? [], ...fresh.older].map((one) => [one.conversation, new Date(one.at)]));
+  const older = new Map([...(core?.older ?? []).filter((one) => !again.has(one.conversation)), ...fresh.older]
+    .map((one) => [one.conversation, new Date(one.at)]));
+  const olderOut = new Map([...(core?.olderOut ?? []).filter((one) => !again.has(one.conversation)), ...fresh.olderOut]
+    .map((one) => [one.conversation, one]));
   const accounts = eligible.flatMap((m): PulseAccount[] => {
-    // The fan's row is gone since the core was read: nobody's.
     const one = live.get(m.member);
-    return one ? [{ ...m, ...one, ...noTask, olderIn: one.conversation && !m.legacy ? older.get(one.conversation) ?? null : null }] : [];
+    if (!one) return [];
+    const key = !m.legacy && one.conversation;
+    return [{ ...m, ...one, ...noTask, olderIn: key ? older.get(key) ?? null : null, olderOut: key ? olderOut.get(key) ?? null : null }];
   });
   return {
     now, members, talks: new Map(chats.map((one) => [one.conversation, talkFor(one, own)])),
@@ -247,16 +259,22 @@ function standings(page: PulsePage, { now, members, accounts }: Board, rows: rea
   };
 }
 
+function studyOf(board: Board, rows: FanPulseRow[], report: boolean | undefined) {
+  const study = calibratePulse(board.accounts, board.talks, board.now);
+  if (report) study.reach = contactReport(board.accounts, board.talks, rows, board.now);
+  return study;
+}
+
 /** The whole page at once (`fanPulseList`). */
 export async function pulseList(app: AppContext, page: PulsePage, user: number, related: number[],
-  options: { keep?: PulseKeep | undefined } = {}): Promise<FanPulseList> {
+  options: { keep?: PulseKeep | undefined; report?: boolean } = {}): Promise<FanPulseList> {
   const kept = await keptFor(app, page.id, Date.now(), options.keep);
   // A reply, payment or task completion arriving mid-read must not appear on just one side of the decision.
   const board = await app.db.transaction((tx) => readBoard(tx, {
     page: page.id, user, related, now: Date.now(), ...kept, tasks: "shown",
   }), SNAPSHOT);
   const rows = board.accounts.map((a) => rowOf(board, a));
-  return { ...standings(page, board, rows), rows, calibration: calibratePulse(board.accounts, board.talks, board.now) };
+  return { ...standings(page, board, rows), rows, calibration: studyOf(board, rows, options.report) };
 }
 
 // ── Queues ──
@@ -281,7 +299,7 @@ export const PULSE_QUEUES = {
   soon: seen((r) => r.signal === "soon"),
   whales: seen(whale),
   whaleRisk: seen((r) => whale(r) && inRadar(r)),
-  afterGoal: seen((r) => whale(r) && inRadar(r) && !!r.fundraiser?.afterDialogue),
+  afterGoal: seen((r) => whale(r) && r.hasChat && r.signal !== "missing" && !!r.fundraiser?.afterDialogue),
   cohort: (r) => !!r.review?.checkpoint,
   reviewed: (r) => !!r.review?.checkpoint?.outcome,
   important: seen((r) => r.important),
@@ -375,7 +393,7 @@ export type FanPulsePart = FanPulseCounts & Pick<FanPulseList, "rows" | "calibra
  * a client keeps rows by `member`. The calibration comes with the first part alone.
  */
 export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer: { user: number; related: readonly number[] },
-  query: { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }, options: { keep?: PulseKeep | undefined } = {}): Promise<FanPulsePart> {
+  query: { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }, options: { keep?: PulseKeep | undefined; report?: boolean } = {}): Promise<FanPulsePart> {
   const { user, related } = viewer;
   const { limit = PULSE_PAGE_SIZE } = query;
   const queue = queueNames.find((name) => name === (query.queue ?? "all"));
@@ -404,7 +422,7 @@ export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer
     const last = part.rows.at(-1);
     return {
       ...countsOf(page, board, ranked), queue, matched: part.matched, rows: part.rows.map((r) => whole.get(r.member)!),
-      calibration: from ? null : calibratePulse(board.accounts, board.talks, now),
+      calibration: from ? null : studyOf(board, ranked, options.report),
       next: part.more && last ? encodeSignedCursor(CURSOR, {
         scope, now: new Date(), state: { asOf: now, after: { priority: last.priority, gross: last.grossMills, member: last.member } },
       }, ring) : null,

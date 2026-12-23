@@ -6,7 +6,6 @@ import {
   FileSearch,
   Layers,
   MessageCircleReply,
-  MessagesSquare,
   Radar,
   RotateCw,
   Clock3,
@@ -203,7 +202,7 @@ function Page({
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
-          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} />}
+          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} mask={mask} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button
             title={data ? "Данные Hub на " + when(data.asOf) + " МСК" : "Обновить"}
@@ -242,22 +241,20 @@ const tileIcon = {
   shift: ListChecks,
   risk: Radar,
   answer: MessageCircleReply,
-  reconnect: MessagesSquare,
   pause: Clock3,
   check: FileSearch,
   all: Layers,
 };
 const tileName = {
   shift: "На смену",
-  risk: "Риск потери",
+  risk: "По сроку",
   answer: "Ответить",
-  reconnect: "Пора написать",
   pause: "Пауза",
   check: "Проверить",
   all: "Все",
 };
-const main = ["shift", "reconnect", "answer", "check", "pause", "risk", "all"] as const;
-const extra = ["return", "personal", "whaleRisk", "afterGoal", "whales", "important", "written", "planned", "upcoming", "returns", "soon", "tips", "tasks", "mine",
+const main = ["shift", "risk", "answer", "check", "pause", "all"] as const;
+const extra = ["reconnect", "return", "personal", "whaleRisk", "afterGoal", "whales", "important", "written", "planned", "upcoming", "returns", "soon", "tips", "tasks", "mine",
   "guard", "sent", "cohort", "reviewed", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 const requestedQueue = (params: URLSearchParams) => options.find((opt) => params.get("queue") === opt);
@@ -536,13 +533,13 @@ function Board({ params, desk, board, figures, mask, user }: {
               Сверить отправку · {uncertain}</button>
           </div>}
         {view === "reconnect" && <div className="fp-frozen">
-          Пауза прошла, есть личная тема. Откройте чат и сверьте последнюю реплику перед сообщением.
+          Здесь часть чатов без дополнительных проверок. Все наступившие сроки видны во вкладке «По сроку».
         </div>}
         {view === "planned" && <div className="fp-frozen">
           Назначенные проверки видны всем, кто работает со страницей. После проверки снимите дату или выберите новую.
         </div>}
         {view === "pause" && <div className="fp-frozen">
-          В срок проверки чат вернётся в смену, если ничего не изменится. Без даты ждём указанного события. Время по Москве.
+          Пока ждём, повторно писать не нужно. Дата подскажет, когда вернуться к чату. Без даты ждём указанного события. Время по Москве.
         </div>}
         {view === "afterGoal" && <div className="fp-frozen">
           После личного разговора отправили ссылку на сбор. Новое обращение можно проверить через неделю. На входящие отвечайте сразу.

@@ -21,7 +21,7 @@ vi.mock("@agency_hub_core/db", async (original) => ({
   ...await original<object>(),
   pulseMembers: read.members, pulseOperations: read.operations, pulseTalks: read.talks, pulseTasks: read.tasks, pulseOwnLogins: read.logins,
   pulseThreads: async (_db: unknown, _page: number, members: number[]) => members.map((member) => ({ conversation: `c${member}`, head: heads.get(member)! })),
-  pulseBursts: read.bursts, pulseOlderIncoming: async () => [], sourceTemplateFingerprints: read.templates,
+  pulseBursts: read.bursts, pulseOlderIncoming: async () => [], pulseOlderOutgoing: async () => [], sourceTemplateFingerprints: read.templates,
 }));
 
 const now = Date.parse("2026-12-22T13:00:00Z");

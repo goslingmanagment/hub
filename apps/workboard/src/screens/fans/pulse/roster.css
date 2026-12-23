@@ -36,6 +36,14 @@
 .fp-table [data-lane=answer] .fp-lane { color: var(--ui-good-text); }
 .fp-table [data-lane=personal] .fp-lane { color: var(--wb-purple); }
 .fp-table [data-risk], .fp-table [data-lane=check] .fp-lane { color: var(--ui-warn-text); }
+.fp-table [data-contact=watch] .fp-lane {
+  background: color-mix(in srgb, #f7c42b 24%, var(--ui-bg)); color: var(--ui-warn-text);
+}
+.fp-table [data-contact=priority] .fp-lane {
+  background: var(--ui-accent-fill); color: var(--ui-on-fill); font-weight: 630;
+}
+.fp-table [data-contact=priority] .fp-last b { color: var(--ui-accent); font-weight: 650; }
+.fp-table [data-contact=waiting] .fp-lane { color: var(--ui-text-2); background: var(--ui-hover-soft); }
 .fp-table .fp-quick { width: 92px; text-align: center; padding-right: 14px; }
 .fp-quick div { display: flex; justify-content: center; gap: 3px; }
 .fp-quick button {
@@ -43,7 +51,7 @@
 }
 .fp-quick button:where(:hover,[aria-pressed=true]) { color: var(--ui-good-text); background: var(--ui-good-soft); }
 .fp-quick button:last-child:where(:hover,[aria-pressed=true]) { color: var(--ui-accent); background: var(--ui-accent-soft); }
-.fp-table .fp-compact, .fp-quick > svg { display: none; }
+.fp-table :is(.fp-compact,.fp-mini-fan,.fp-mini-team), .fp-quick > svg { display: none; }
 @container (max-width: 1120px) {
   .fp-table .fp-seen { display: none; }
   .fp-table .fp-gross, .fp-table .fp-spend30 { width: 11%; }
@@ -77,7 +85,8 @@
 @container (max-width: 515px) {
   .fp-table .fp-team, .fp-table .fp-last, .fp-action small { display: none; }
   .fp-table .fp-action { width: 41%; }
-  .fp-table .fp-action .fp-compact { display: block; }
+  .fp-table .fp-name :is(.fp-mini-team,.fp-mini-fan), .fp-table .fp-action .fp-why-line { display: block; }
+  .fp-table .fp-action .fp-why-line { white-space: normal; }
 }
 @media (min-width: 1101px) and (max-height: 760px) {
   .fp-table td { height: 57px; }
@@ -117,7 +126,8 @@
   .fp-table[data-previews] .fp-activity { display: none; }
 }
 @container (max-width: 1070px) {
-  .fp-table[data-previews] .fp-team { display: none; }
+  .fp-table[data-previews] :is(.fp-team,.fp-sub) { display: none; }
+  .fp-table[data-previews] .fp-name .fp-mini-team { display: block; }
   .fp-table[data-previews] .fp-last, .fp-table[data-previews] .fp-spend30 { width: 103px; }
   .fp-table[data-previews] .fp-gross { width: 98px; }
   .fp-table[data-previews] .fp-action { width: 140px; }
@@ -131,6 +141,7 @@
 }
 @container (max-width: 735px) {
   .fp-table[data-previews] .fp-last { display: none; }
+  .fp-table[data-previews] .fp-name .fp-mini-fan { display: block; }
   .fp-table[data-previews] th:first-child { width: 160px; }
 }
 @container (max-width: 610px) {
@@ -144,7 +155,7 @@
   .fp-table[data-previews] :is(th,td) { width: auto; height: auto; border: 0; }
   .fp-table[data-previews] th:first-child, .fp-table[data-previews] .fp-action { width: auto; }
   .fp-table[data-previews] th { position: static; padding-block: 8px; }
-  .fp-table[data-previews] th.fp-latest-line, .fp-table[data-previews] .fp-action .fp-compact { display: none; }
+  .fp-table[data-previews] th.fp-latest-line { display: none; }
   .fp-table[data-previews] .fp-action .fp-why-line { display: block; white-space: normal; text-align: right; }
   .fp-table[data-previews] .fp-action .fp-lane { margin-left: auto; }
   .fp-table[data-previews] td:first-child { grid-column: 1; grid-row: 1; }

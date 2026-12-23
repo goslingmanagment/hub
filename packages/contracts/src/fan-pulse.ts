@@ -68,7 +68,13 @@ const paymentTest = z.object({
   fanFirst: count, teamFirst: count, quiet: count, tied: count, paid: count, replied: count,
   earlier: count, earlierFirst: count, later: count, laterFirst: count,
 });
+const outreach = z.object({ attempts: count, fans: count, replies: count, returned: count, pending: count });
 const calibration = z.object({
+  /** Visible roster, this page only. Staff aggregates are restricted to the owner session. */
+  reach: z.object({
+    from: isoTimestamp, eligible: count, waiting: count, backlog: count, priority: count, archiveChecks: count,
+    total: outreach, team: z.array(outreach.extend({ name: z.string().nullable() })),
+  }).optional(),
   from: isoTimestamp, cut: isoTimestamp, until: isoTimestamp, excluded: count,
   /** Clean personal restarts on this page by prior active days (0–1, 2–4, 5+). */
   restarts: z.object({ sparse: trial, occasional: trial, frequent: trial }).optional(),
@@ -92,6 +98,13 @@ const row = z.object({
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
   queue: z.object({ name: z.string(), mine: z.boolean(), by: z.string().nullable(), leased: z.boolean() }).nullable(),
   lastIn: instant, lastOut: instant, author: z.string().nullable(), lastPaid: instant,
+  /** Present when the team contact schedule governs this row. All dates are instants. */
+  contact: z.object({
+    since: isoTimestamp, group: z.enum(["new", "active", "rare"]), days: count, attempts: count,
+    interval: count, stage: z.enum(["waiting", "watch", "priority", "due", "backlog"]),
+  }).optional(),
+  /** A later verified personal send on a sibling page in this viewer's scope. */
+  otherContact: z.object({ at: isoTimestamp, author: z.string().nullable(), pageLabel: z.string() }).optional(),
   lastTip: instant, lastTaskAt: instant, lastQuestion: instant, recentReturn: z.boolean(),
   daily: z.array(count), // 14 MSK days, ending today, incoming conversation only.
   gaps: z.array(count), median: z.number().nullable(), payMedian: z.number().nullable(),

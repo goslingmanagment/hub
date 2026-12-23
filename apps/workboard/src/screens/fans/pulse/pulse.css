@@ -78,6 +78,10 @@
 .fp-reason[data-lane=answer] strong { color: var(--ui-good-text); }
 .fp-reason[data-lane=return] { background: var(--wb-wash); }
 .fp-reason[data-lane=return] strong { color: var(--ui-accent); }
+.fp-reason[data-contact=watch] { background: color-mix(in srgb, #f7c42b 19%, var(--ui-bg)); }
+.fp-reason[data-contact=watch] strong { color: var(--ui-warn-text); }
+.fp-reason[data-contact=priority] { background: var(--ui-accent-soft); }
+.fp-reason[data-contact=priority] strong { color: var(--ui-accent); }
 .fp-rhythm { gap: 14px; font-size: 13px; }
 .fp-rhythm .fp-bars { flex: 1; height: 40px; }
 .fp-rhythm > div { width: 100px; color: var(--ui-text-3); }

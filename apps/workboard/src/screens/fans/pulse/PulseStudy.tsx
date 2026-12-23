@@ -19,7 +19,7 @@ function fraction(hit: number, count: number) {
 }
 type Result = FanPulseCalibration["windows"][number]["total"];
 const rate = (r: Result) => fraction(r.replies, r.attempts);
-const tabs = { rhythm: "Угасание", restart: "Возвраты китов", payment: "Пауза после оплаты" };
+const tabs = { reach: "Контакт с базой", rhythm: "Старые правила", restart: "Возвраты китов", payment: "Пауза после оплаты" };
 
 function Signals({ data }: { data: FanPulseCalibration }) {
   return <>
@@ -67,25 +67,48 @@ function Payments({ data }: { data: FanPulseCalibration }) {
         <td>{current.quiet}</td><td>{current.tied}</td></tr></tbody></table></div>
     <p>Фан вернулся первым за первые три недели · {fraction(current.earlierFirst, current.earlier)}.
       За последние две · {fraction(current.laterFirst, current.later)}. За следующие семь суток писали {current.replied}, покупали или давали чаевые {current.paid}.</p>
-    <p>Меняется только историческая выборка. В текущей очереди для холодного контакта действует пауза семь дней после оплаты.</p>
+    <p>Это сравнение исторических правил. Срок текущей проверки виден в карточке фана.</p>
   </>;
 }
 
-export function PulseStudy({ calibration: data, figures, page }: { calibration: FanPulseCalibration | null; figures: Figures; page: string }) {
+type Reach = NonNullable<FanPulseCalibration["reach"]>;
+function Contacts({ report: r, mask }: { report: Reach; mask: boolean }) {
+  function line(name: string, value: Reach["total"], key: string | null) {
+    return <tr key={JSON.stringify(key)}><th scope="row">{name}</th>
+      <td>{value.fans}</td><td>{value.returned}</td><td>{value.attempts}</td><td>{value.replies}</td><td>{value.pending}</td></tr>;
+  }
+  return <>
+    <p>В приоритете {r.priority} · До срока {r.waiting} · Давние чаты {r.backlog} · Сверить архив {r.archiveChecks}</p>
+    <strong>Личные обращения за 30 дней · с {day(r.from)}</strong>
+    <div><table aria-label="Результаты личных обращений">
+      <thead><tr><th>Команда</th><th>Фанов</th><th>Ответили</th><th>Попыток</th><th>С ответом</th><th>Ещё ждём</th></tr></thead>
+      <tbody>
+        {line("Всего", r.total, "@total")}
+        {!mask && r.team.map((t) => line(t.name ?? "Без подписи", t, t.name))}
+      </tbody>
+    </table></div>
+    <p>Для расчёта хватило данных по {r.eligible} чатам. Учитываем первое личное сообщение после 72 часов тишины на этой странице.
+      Рассылки, ссылки и платные сообщения в попытки не входят.</p>
+    <p>«Ответили» — сколько разных фанов ответили в течение 72 часов. «С ответом» — сколько попыток получили такой ответ.
+      «Ещё ждём» — время на ответ не истекло. Один фан может быть у нескольких чаттеров, в итоге он учтён один раз.</p>
+  </>;
+}
+
+export function PulseStudy({ calibration: data, figures, page, mask }: { calibration: FanPulseCalibration | null; figures: Figures; page: string; mask: boolean }) {
   const [open, show] = useState(false);
-  const [tab, select] = useState<keyof typeof tabs>("rhythm");
+  const [tab, select] = useState<keyof typeof tabs>(data?.reach ? "reach" : "rhythm");
   if (!data) return null;
   const { all = 0, risk = 0, whaleRisk = 0 } = figures.counts;
   return <>
-    <button className="fp-study-button" onClick={() => show(true)} title="Проверка правил на истории страницы" aria-label="Статистика Пульса">
+    <button className="fp-study-button" onClick={() => show(true)} title="Статистика реактивации страницы" aria-label="Статистика Пульса">
       <ChartNoAxesCombined size={17} /><span>Статистика</span>
     </button>
-    {open && <Modal title={"Пульс · " + page} size="wide" onClose={() => show(false)}>
+    {open && <Modal title={"Реактивация · " + page} size="wide" onClose={() => show(false)}>
       <div className="fp-study">
-        <p>Видимых спендеров · {all} · В риске · {risk} · Из них китов · {whaleRisk}</p>
-        <div className="fp-study-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) =>
+        <p>Видимых спендеров · {all} · По сроку · {risk} · Из них китов · {whaleRisk}</p>
+        <div className="fp-study-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).filter((key) => key !== "reach" || data.reach).map((key) =>
           <button key={key} aria-pressed={tab === key} onClick={() => select(key)}>{tabs[key]}</button>)}</div>
-        {tab === "rhythm" ? <Signals data={data}/> : tab === "restart" ? <Returns data={data}/> : <Payments data={data}/>}
+        {tab === "reach" && data.reach ? <Contacts report={data.reach} mask={mask}/> : tab === "rhythm" || tab === "reach" ? <Signals data={data}/> : tab === "restart" ? <Returns data={data}/> : <Payments data={data}/>}
         <small>Только архив этой страницы с доступной историей. Показываем наблюдения. По ним нельзя установить, что стало причиной ответа.</small>
       </div>
     </Modal>}
