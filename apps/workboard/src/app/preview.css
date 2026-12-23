@@ -119,5 +119,6 @@
 @media (max-width: 500px) {
   .wb-preview-bar > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 4px; }
   .wb-preview-bar .wb-preview-open { max-width: 100%; justify-self: start; }
-  .wb-preview-read { grid-column: 1/-1; grid-row: 2; }
+  .wb-preview-read { grid-column: 1; grid-row: 2; }
+  .wb-preview-bar .wb-note { grid-column: 2; grid-row: 2; }
 }

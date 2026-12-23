@@ -14,6 +14,7 @@ import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/form
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
 import { dropMatters } from "./answered";
 import {
@@ -239,7 +240,7 @@ export function ChargebackDecisionCard({
     return `${verb} (база ${formatMills(group.totalMaxBaseMills)})`;
   })();
 
-  const busy = decideMutation.isPending;
+  const busy = useMoneyOff() || decideMutation.isPending;
   const quoteWaiting = quoteLoading
     || (partialOpen && parsedInputs.valid && quotePayload.length > 0 && !quoteFailed && answeredKey !== quotePayloadKey);
   const decidedModes = [...new Set(

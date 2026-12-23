@@ -237,6 +237,26 @@
 .wb-boardbar a:hover { color: var(--ui-text); }
 .wb-boardbar-day { border-left: 1px solid var(--ui-line-strong); padding-left: 15px; margin-left: 4px; }
 .wb-boardbar-hub { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 12px; }
+/* What is said of the age of the numbers (RowsNote.tsx). A blink of «обновляется» is not worth a look: it shows if it lasts. */
+.wb-note {
+  display: flex; align-items: center; gap: 7px; flex: none;
+  font-size: 12px; white-space: nowrap; color: var(--ui-text-2);
+}
+.wb-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-warn); }
+.wb-note[data-state="offline"] { color: var(--ui-warn-text); }
+.wb-note[data-state="updating"] { animation: wb-note-late 0s 800ms backwards; }
+.wb-note[data-state="updating"]::before { background: var(--ui-accent); }
+.wb-note[data-state="updating"]:not(.wb-note--floating) > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.wb-boardbar-day + .wb-note { margin-left: auto; }
+.wb-note--floating {
+  position: fixed; bottom: 16px; left: 50%; translate: -50%; z-index: var(--ui-z-header); pointer-events: none;
+  padding: 6px 12px; border-radius: 999px; background: var(--ui-surface); box-shadow: var(--ui-shadow-float);
+}
+@keyframes wb-note-late { from { visibility: hidden; } }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-note[data-state="updating"]::before { animation: wb-note-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes wb-note-pulse { 50% { opacity: .35; } }
 .wb-help-tips { display: grid; gap: 18px; }
 .wb-help-tips p { color: var(--ui-text-2); margin: 4px 0; }
 [data-wb-site] .wb-main { width: 100%; max-width: var(--wb-width); margin-inline: auto; }
@@ -261,6 +281,7 @@
 @media (min-width: 768px) {
   .wb-tools .wb-mode { display: none; }
   [data-ui-full-window] .wb-boardbar { display: none; }
+  :root:not([data-ui-full-window]) .wb-frame .wb-note--floating { display: none; }
   [data-ui-full-window] .wb-tools .wb-mode { display: flex; height: 38px; }
   [data-wb-site][data-ui-full-window] .wb-main { max-width: none; }
   [data-wb-site][data-ui-full-window] .wb-header__bar { padding: 16px 0 6px; }
@@ -294,6 +315,7 @@
 @media (max-width: 767px) {
   :root[data-wb-site] { --ui-side-width: 268px; --wb-gutter: 14px; --wb-pad: 16px; --wb-gap: 14px; --wb-radius: 14px; }
   .wb-boardbar, .wb-tools :is(.wb-rail-toggle, .wb-rail-help) { display: none; }
+  .wb-note--floating { bottom: calc(72px + env(safe-area-inset-bottom)); }
   [data-wb-site] .wb-header__bar { padding-top: 16px; gap: 12px; }
   [data-wb-site] .wb-header__title { font-size: 26px; }
   [data-wb-site] .wb-header__slot { min-width: 0; max-width: 100%; }

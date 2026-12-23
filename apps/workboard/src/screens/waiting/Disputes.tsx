@@ -7,6 +7,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { kernel, writeFailed } from "@/shared/hub";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
 import { useMe } from "@/shared/useMe";
 import { dropMatters } from "./answered";
@@ -144,7 +145,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
     },
   });
   // A decision is given once: recorded, its buttons stay off for as long as the window takes to close.
-  const off = decide.isPending || decide.isSuccess;
+  const off = useMoneyOff() || decide.isPending || decide.isSuccess;
   const data = read.data;
   const nameOf = (userId: number) => data?.parties.find((one) => one.userId === userId)?.name ?? "";
   // The case is open while a question of it waits (a dispute or an appeal over a chatters' move or Gengar's verdict that
@@ -390,6 +391,7 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
       return onDone();
     },
   });
+  const off = useMoneyOff() || decide.isPending;
   return (
     <li className="wt-off">
       <div className="wt-off__main">
@@ -402,8 +404,8 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
             {report.pages.map((one) => <option key={one} value={one}>{one}</option>)}
           </Select>
         )}
-        <Button size="sm" variant="primary" loading={decide.isPending && decide.variables === "confirm"} disabled={decide.isPending} onClick={() => decide.mutate("confirm")}>Подтвердить</Button>
-        <Button size="sm" variant="ghost" loading={decide.isPending && decide.variables === "reject"} disabled={decide.isPending} onClick={() => decide.mutate("reject")}>Отклонить</Button>
+        <Button size="sm" variant="primary" loading={decide.isPending && decide.variables === "confirm"} disabled={off} onClick={() => decide.mutate("confirm")}>Подтвердить</Button>
+        <Button size="sm" variant="ghost" loading={decide.isPending && decide.variables === "reject"} disabled={off} onClick={() => decide.mutate("reject")}>Отклонить</Button>
       </div>
     </li>
   );
@@ -499,7 +501,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
   const data = read.data;
   const candidates = data?.candidates ?? [];
   const waiting = data?.waitingDecisions ?? [];
-  const busy = give.isPending || keep.isPending;
+  const busy = useMoneyOff() || give.isPending || keep.isPending;
   return (
     <Modal
       title="Ничьи продажи"
@@ -639,6 +641,7 @@ export function UnlinkedModal({ onClose }: { onClose: () => void }) {
       return read.refetch();
     },
   });
+  const off = useMoneyOff() || link.isPending;
   return (
     <Modal title="Решения из ledger без продажи" size="wide" onClose={onClose}>
       {read.isPending && <div className="wt-modal"><Skeleton width="80%" /><Skeleton width="70%" /></div>}
@@ -665,7 +668,7 @@ export function UnlinkedModal({ onClose }: { onClose: () => void }) {
                         <span className="wt-sale__kind">{kindWord(sale.kind)}</span>
                       </span>
                       <Money mills={sale.netMills} />
-                      <Button size="sm" variant="secondary" loading={link.isPending && link.variables?.transactionId === sale.transactionId} disabled={link.isPending}
+                      <Button size="sm" variant="secondary" loading={link.isPending && link.variables?.transactionId === sale.transactionId} disabled={off}
                         onClick={() => link.mutate({ decisionId: decision.id, transactionId: sale.transactionId })}>Это она</Button>
                     </li>
                   ))}

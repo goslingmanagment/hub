@@ -47,6 +47,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks). So does a day.
   - By hand: `cli workboard:rebuild [kinds…]` (`day` — every day's sales); `cli workboard:track off` when the marks slow the
     writers, `on` computes all anew.
+  - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory alone: the page's
+    `#wb-snapshot`, one stream of changes, the rest loaded beside it. A screen reads `useAnswer(builder, question, old query)` in
+    its `data.ts`: no snapshot, or a 404 of `rows`, and the old query answers. A read not made of rows hears of a change by the
+    topics its kind has in `signals.ts`. A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
+    switch it off.
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
     calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 

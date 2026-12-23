@@ -1,0 +1,185 @@
+import { hashKey, replaceEqualDeep } from "@tanstack/react-query";
+import { wbBuild, wbNeedText, type WbBuilder, type WbKindName, type WbNeed, type WbRowSet, type WbViewer } from "@agency_hub_core/shared";
+import type { RowLoader } from "./load.js";
+import type { RowStore } from "./store.js";
+
+/**
+ * The answers of the screens, made of the rows and remembered: the same question of the same rows is not counted twice,
+ * neither by a second component nor by the next drawing. What did not change keeps its identity, so a frame about one
+ * shift draws that shift alone.
+ */
+
+/** Answers no longer on the screen that are kept, a builder: going back finds them. */
+const KEPT = 8;
+
+export type Built<Answer> =
+  | { state: "here"; value: Answer }
+  /** Not all of it is here: never a number made of a part. */
+  | { state: "waiting"; needs: readonly WbNeed[] }
+  | { state: "failed"; needs: readonly WbNeed[]; error: Error; asking: boolean }
+  /** The rows do not have it: it is read as before. */
+  | { state: "absent" };
+
+/** The moment an answer is made for: it moves by itself once a minute, for every answer at once, and never in a drawing. */
+export interface RowClock {
+  now(): Date;
+  readonly tick: number;
+}
+
+/** One question to one builder, as a component listens to it. */
+export interface Reading<Answer> {
+  watch(listener: () => void): () => void;
+  read(): Built<Answer>;
+  /** What it was made of. */
+  kinds(): ReadonlySet<WbKindName>;
+}
+
+interface Entry {
+  built: Built<unknown>;
+  /** What it was made of, asked or not here: `version` of each at that moment. */
+  versions: ReadonlyMap<WbKindName, number>;
+  reads: readonly WbNeed[];
+  era: number;
+  tick: number;
+  /** Of an answer that lacks something: what the loader knew then. */
+  loads: number | null;
+}
+
+interface Question {
+  builder: WbBuilder<unknown, unknown>;
+  query: unknown;
+  entry: Entry | null;
+  watchers: number;
+}
+
+const kindsOf = ({ entry }: Question): ReadonlySet<WbKindName> => new Set(entry?.versions.keys());
+
+const WAITING: Built<never> = { state: "waiting", needs: [] };
+const ABSENT: Built<never> = { state: "absent" };
+
+/** Null — the builder failed on rows that are all here: its mistake must not take the screen, which is read as before. */
+function make(...asked: Parameters<typeof wbBuild<unknown, unknown>>): ReturnType<typeof wbBuild<unknown, unknown>> | null {
+  try {
+    return wbBuild(...asked);
+  } catch (error) {
+    console.error(`Workboard: ${asked[0].operation} was not made of the rows`, error);
+    return null;
+  }
+}
+
+export class RowAnswers {
+  private readonly questions = new Map<WbBuilder<unknown, unknown>, Map<string, Question>>();
+
+  constructor(
+    private readonly store: RowStore, private readonly loader: RowLoader, private readonly clock: RowClock,
+    /** Another question is on the screen, or one has left it: `kinds` are others. */
+    private readonly onOpen: () => void,
+  ) {}
+
+  reading<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Query): Reading<Answer> {
+    const key = hashKey([query]);
+    const ask = () => this.question(builder as WbBuilder<unknown, unknown>, key, query);
+    const kinds = () => kindsOf(ask());
+    return {
+      watch: (listener) => {
+        const question = ask();
+        question.watchers += 1;
+        const stop = this.store.watch({ kinds: () => kindsOf(question), wake: listener });
+        if (question.watchers === 1) this.onOpen();
+        return () => {
+          question.watchers -= 1;
+          stop();
+          if (question.watchers === 0) this.onOpen();
+        };
+      },
+      read: () => this.answer(ask()) as Built<Answer>,
+      kinds,
+    };
+  }
+
+  /** What the open screens are made of. */
+  kinds(): ReadonlySet<WbKindName> {
+    return new Set(this.open().flatMap((question) => [...kindsOf(question)]));
+  }
+
+  /** From which day on the open screens read the kind; «» — all of it. */
+  inUseFrom(kind: WbKindName): string {
+    let from = "9999-12-31";
+    for (const { entry } of this.open()) {
+      for (const read of entry?.reads ?? []) {
+        if (read.kind === kind && (read.days?.from ?? "") < from) from = read.days?.from ?? "";
+      }
+    }
+    return from;
+  }
+
+  /** What the open screens lack of these rows. */
+  missing(rows: Pick<WbRowSet, "read">, viewer: WbViewer): WbNeed[] {
+    const needs = new Map<string, WbNeed>();
+    for (const { builder, query } of this.open()) {
+      const made = make(builder, rows, query, viewer, this.clock.now());
+      if (made?.ok === false) for (const need of made.needs) needs.set(wbNeedText(need), need);
+    }
+    return [...needs.values()];
+  }
+
+  private open(): Question[] {
+    return [...this.questions.values()].flatMap((asked) => [...asked.values()].filter((question) => question.watchers > 0));
+  }
+
+  private question(builder: WbBuilder<unknown, unknown>, key: string, query: unknown): Question {
+    let asked = this.questions.get(builder);
+    if (asked === undefined) this.questions.set(builder, asked = new Map());
+    let question = asked.get(key);
+    if (question === undefined) {
+      question = { builder, query, entry: null, watchers: 0 };
+      const idle = [...asked].filter(([, one]) => one.watchers === 0);
+      for (const [old] of idle.slice(0, Math.max(0, idle.length - KEPT + 1))) asked.delete(old);
+    } else {
+      asked.delete(key);
+    }
+    // The latest asked stands last.
+    asked.set(key, question);
+    return question;
+  }
+
+  private answer(question: Question): Built<unknown> {
+    const { store, loader, clock } = this;
+    const { entry } = question;
+    if (store.base === null) return WAITING;
+    if (entry !== null && entry.era === store.era && entry.tick === clock.tick
+      && (entry.loads === null || entry.loads === loader.version)
+      && [...entry.versions].every(([kind, version]) => store.version(kind) === version)) return entry.built;
+
+    const reads: WbNeed[] = [];
+    const made = make(question.builder, {
+      read: (kind, where) => {
+        reads.push({ kind, ...where });
+        return store.source.read(kind, where);
+      },
+    }, question.query, store.base.viewer, clock.now());
+    question.entry = {
+      built: same(entry?.built, made === null ? ABSENT : made.ok ? { state: "here", value: made.value } : this.lacking(made.needs)),
+      versions: new Map(reads.map(({ kind }) => [kind, store.version(kind)])),
+      reads, era: store.era, tick: clock.tick, loads: made?.ok === false ? loader.version : null,
+    };
+    return question.entry.built;
+  }
+
+  private lacking(needs: readonly WbNeed[]): Built<unknown> {
+    const state = this.loader.stateOf(needs);
+    if (state === "absent") return ABSENT;
+    return state === null ? { state: "waiting", needs } : { state: "failed", needs, ...state };
+  }
+}
+
+/** The answer before, where it says the same: nobody draws it again. */
+function same(before: Built<unknown> | undefined, after: Built<unknown>): Built<unknown> {
+  if (before === undefined || before.state !== after.state) return after;
+  if (before.state === "here" && after.state === "here") {
+    const value = replaceEqualDeep(before.value, after.value);
+    return value === before.value ? before : { state: "here", value };
+  }
+  if (before.state === "failed" && after.state === "failed" && (before.error !== after.error || before.asking !== after.asking)) return after;
+  return "needs" in before && "needs" in after && hashKey(before.needs) !== hashKey(after.needs) ? after : before;
+}

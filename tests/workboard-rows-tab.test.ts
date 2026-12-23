@@ -1,0 +1,523 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  packViewer, WB_KIND_LANES, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbViewer,
+  type WireChange, type WireRow,
+} from "@agency_hub_core/shared";
+
+import type { Built, Reading } from "../apps/workboard/src/shared/rows/answers.ts";
+import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
+import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
+import type { RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
+import { rereadObjects, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
+import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
+import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
+import { setRowsTab, useAnswer } from "../apps/workboard/src/shared/rows/useBuilt.ts";
+import { QueryClient, QueryClientProvider } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+
+// Workboard's rows in a tab, driven by Hub's frames: nothing is lost, nothing old comes back, no number of a part of the rows
+// is shown, and the screen never goes empty while the rows are asked for anew.
+
+const SECOND = 1_000;
+const NOW = Date.parse("2026-12-24T09:00:20Z");
+const VIEWER: WbViewer = {
+  userId: 1, role: "owner", ownLogins: new Set([1]), personId: null, owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null,
+  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: null, relatedPages: new Map(),
+};
+const HEALTHY: WbRowsState["health"] = { unverified: [], rebuilding: [], ledger: { ok: true, asOf: null } };
+
+const sale = (i: string, sum: number, day = "2026-12-24", r = 1): WireRow => ({ k: "sale", i, r, d: day, p: 10, x: sum } as unknown as WireRow);
+const gone = (i: string, r: number): WireChange => ({ k: "sale", i, r, del: 1 });
+const days = (from: string, to = from): WbNeed => ({ kind: "sale", days: { from, to } });
+const TODAY = "2026-12-24";
+
+/** A sum of the period: the very thing that must not be made of a part. */
+const total: WbBuilder<{ from: string; to: string }, { sum: number; at: string }> = {
+  operation: "total",
+  build: (rows, { from, to }, _viewer, now) => ({
+    sum: rows.of("sale", { days: { from, to } }).reduce((sum, row) => sum + Number(row.x), 0), at: now.toISOString().slice(11, 16),
+  }),
+};
+
+const stateOf = (change: Partial<WbRowsState> = {}): WbRowsState => ({
+  schema: 1, build: "a", epoch: "e", cursor: "c:1.w:1", now: new Date().toISOString(), viewer: packViewer(VIEWER), rights: "r", rows: [], sets: [], absent: [],
+  health: HEALTHY, ...change,
+});
+const refusal = (status: number) => Object.assign(new Error(String(status)), { status });
+const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+interface Asked<Args, Answer> {
+  args: Args;
+  answer: (value: Answer) => void;
+  fail: (error: Error) => void;
+}
+/** The other end: what the tab asked, waiting to be answered. */
+function line<Args, Answer>() {
+  const asked: Asked<Args, Answer>[] = [];
+  return { asked, ask: (args: Args) => new Promise<Answer>((resolve, reject) => { asked.push({ args, answer: resolve, fail: reject }); }) };
+}
+
+function open(first: WbRowsState | null) {
+  const rows = line<RowsQuery, WbRowsAnswer>();
+  const streams = line<{ at: FeedAt; signal: AbortSignal }, void>();
+  const polls = line<{ at: FeedAt; wait: number }, readonly WbEvent[]>();
+  const speak: ((event: WbEvent) => void)[] = [];
+  const page = { hidden: false, back: new Set<() => void>(), away: new Set<() => void>() };
+  const seen = { off: [] as (string | undefined)[], out: 0, links: [] as LinkState[], changes: [] as (readonly WireChange[] | "all")[] };
+  const listen = (to: Set<() => void>) => (one: () => void) => {
+    to.add(one);
+    return () => { to.delete(one); };
+  };
+  const tab = new RowsTab({
+    ask: rows.ask,
+    port: {
+      stream: (at, onEvent, signal) => {
+        speak.push(onEvent);
+        const ended = streams.ask({ at, signal });
+        return Promise.race([ended, new Promise<never>((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("cut"))); })]);
+      },
+      poll: (at, wait) => polls.ask({ at, wait }),
+    },
+    page: { hidden: () => page.hidden, onReturn: listen(page.back), onHidden: listen(page.away) },
+    onChanges: (changes) => seen.changes.push(changes), onLink: (state) => seen.links.push(state), onOff: (build) => seen.off.push(build),
+    onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); },
+  });
+  tab.start(first);
+  return {
+    tab, rows: rows.asked, streams: streams.asked, polls: polls.asked, seen,
+    say: (event: WbEvent) => speak.at(-1)!(event),
+    frame: (prev: WbCursor, cursor: WbCursor, ...changes: WireChange[]) => speak.at(-1)!({ t: "rows", prev, cursor, changes, at: new Date().toISOString() }),
+    beat: (dirtyMs = { chat: 0, work: 0 }) => speak.at(-1)!({ t: "beat", cursor: "c:1.w:1", now: new Date().toISOString(), dirtyMs }),
+    hide() {
+      page.hidden = true;
+      page.away.forEach((one) => one());
+    },
+    show() {
+      page.hidden = false;
+      page.back.forEach((one) => one());
+    },
+  };
+}
+type Opened = ReturnType<typeof open>;
+
+/** A screen: it reads an answer, asks for what it lacks and keeps every state it was drawn in. */
+function screen<Query, Answer>({ tab }: Opened, builder: WbBuilder<Query, Answer>, query: Query) {
+  const reading: Reading<Answer> = tab.answers.reading(builder, query);
+  const drawn: Built<Answer>[] = [];
+  let held: readonly WbNeed[] | null = null;
+  let letGo = () => {};
+  const draw = () => {
+    const built = reading.read();
+    if (built === drawn.at(-1)) return;
+    drawn.push(built);
+    const needs = "needs" in built ? built.needs : null;
+    if (needs === held) return;
+    const before = letGo;
+    letGo = needs === null ? () => {} : tab.loader.want(needs);
+    held = needs;
+    before();
+  };
+  draw();
+  const stop = reading.watch(draw);
+  return {
+    drawn,
+    get now() { return drawn.at(-1)!; },
+    get sum() { return drawn.map((one) => (one.state === "here" ? (one.value as { sum: number }).sum : one.state)); },
+    close() {
+      stop();
+      letGo();
+    },
+  };
+}
+
+const opened: Opened[] = [];
+const start = (first: WbRowsState | null = stateOf({ sets: [days(TODAY)], rows: [sale("a", 5), sale("b", 7)] })) => {
+  const one = open(first);
+  opened.push(one);
+  return one;
+};
+const answerOf = (change: Partial<WbRowsAnswer> = {}): WbRowsAnswer => ({ ...stateOf(change), more: null, ...change });
+
+beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
+afterEach(() => {
+  opened.splice(0).forEach(({ tab }) => tab.stop());
+  setRowsTab(null);
+  vi.useRealTimers();
+});
+
+describe("the stream into the rows", () => {
+  it("takes a frame whole, with one wake for it, and goes on from its cursor", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    expect(hub.streams[0]!.args.at).toEqual({ cursor: "c:1.w:1", epoch: "e", rights: "r", schema: 1, build: "a" });
+    hub.frame("c:1.w:1", "c:1.w:2", sale("a", 50, TODAY, 2), gone("b", 2), sale("c", 1, TODAY, 2));
+    hub.frame("c:1.w:2", "c:2.w:2");
+    expect(today.sum).toEqual([12, 51]);
+    expect(hub.tab.store.base?.cursor).toBe("c:2.w:2");
+  });
+
+  it("does not touch a frame whose neighbour was lost: everything is asked for anew, and the old numbers stay until it is here", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.frame("c:1.w:2", "c:1.w:3", sale("a", 500, TODAY, 3));
+    expect(hub.tab.status.of(new Set(["sale"])).state).toBe("updating");
+    await settle();
+    expect(hub.rows[0]!.args).toEqual({ tier: "1" });
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:9", sets: [days(TODAY)], rows: [sale("a", 500, TODAY, 3)] }));
+    await settle();
+    expect(today.sum).toEqual([12, 500]);
+    expect(hub.tab.status.of(new Set(["sale"])).state).toBe("ok");
+    expect(hub.streams.at(-1)!.args.at.cursor).toBe("c:1.w:9");
+    // The reads that are not made of rows do not know what they missed either.
+    expect(hub.seen.changes.at(-1)).toBe("all");
+  });
+
+  it("begins anew with what the open screens are made of, however far back, and shows none of them empty", async () => {
+    const hub = start(stateOf({ sets: [days("2026-12-01", TODAY)], rows: [sale("old", 3, "2026-12-01"), sale("a", 5)] }));
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    const month = screen(hub, total, { from: "2026-12-01", to: TODAY });
+    await settle();
+    hub.say({ t: "resync", why: "floor" });
+    hub.streams[0]!.answer();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ cursor: "c:9.w:9", epoch: "e2", sets: [days(TODAY)], rows: [sale("a", 6, TODAY, 1)] }));
+    await settle();
+    // The rows of today alone are here: nothing on the screen has moved, and the rest is asked for.
+    expect([today.sum, month.sum]).toEqual([[5], [8]]);
+    expect(hub.rows[1]!.args).toEqual({ need: [`sale;days=2026-12-01..${TODAY}`] });
+    hub.rows[1]!.answer(answerOf({ cursor: "c:9.w:10", epoch: "e2", sets: [days("2026-12-01", TODAY)], rows: [sale("old", 4, "2026-12-01"), sale("a", 6)] }));
+    await settle();
+    expect([today.sum, month.sum]).toEqual([[5, 6], [8, 10]]);
+    // From the first of the answers: what changed between the two is told again.
+    expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:9.w:9", epoch: "e2" });
+  });
+
+  it("forgets what is taken away within the very frame that says so", async () => {
+    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }] }));
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "revoke", what: { pages: [11] } });
+    expect(today.sum).toEqual([12, 5]);
+    hub.say({ t: "revoke", what: "all" });
+    expect(hub.tab.store.size).toBe(0);
+    expect(hub.seen.out).toBe(1);
+    expect(hub.streams[0]!.args.signal.aborted).toBe(true);
+  });
+
+  it("makes the answers anew on the minute by Hub's clock, not by this machine's", async () => {
+    const hub = start(stateOf({ now: new Date(NOW + 30 * SECOND).toISOString(), sets: [days(TODAY)] }));
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle(9 * SECOND);
+    expect(today.now).toMatchObject({ value: { at: "09:00" } });
+    await settle(SECOND);
+    expect(today.now).toMatchObject({ value: { at: "09:01" } });
+  });
+});
+
+describe("what is loaded beside the stream", () => {
+  it("shows no number until all of the period is here, and asks one question for everybody who waits", async () => {
+    const hub = start();
+    const week = { from: "2026-12-18", to: TODAY };
+    const [one, other] = [screen(hub, total, week), screen(hub, total, week)];
+    const day = screen(hub, total, { from: "2026-12-20", to: "2026-12-20" });
+    await settle();
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ need: [`sale;days=2026-12-18..${TODAY}`, "sale;days=2026-12-20..2026-12-20"] }]);
+    // The first portion: a part of the week.
+    hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-20")], rows: [sale("x", 2, "2026-12-20"), sale("y", 1, "2026-12-19")], more: "rest" }));
+    await settle();
+    expect(hub.rows[1]!.args).toEqual({ more: "rest" });
+    expect([one.sum, other.sum, day.sum]).toEqual([["waiting"], ["waiting"], ["waiting", 2]]);
+    hub.rows[1]!.answer(answerOf({ sets: [days("2026-12-18", TODAY)], rows: [sale("z", 4, "2026-12-18")] }));
+    await settle();
+    expect([one.sum, other.sum]).toEqual([["waiting", 19], ["waiting", 19]]);
+  });
+
+  it("does not let an answer that took its time bring back an older row, or one that is gone", async () => {
+    const hub = start();
+    const week = screen(hub, total, { from: "2026-12-23", to: TODAY });
+    await settle();
+    hub.frame("c:1.w:1", "c:1.w:5", sale("a", 100, TODAY, 5), gone("b", 5), gone("late", 5));
+    hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)], rows: [sale("a", 5), sale("b", 7), sale("late", 9, "2026-12-23", 4), sale("c", 1, "2026-12-23")] }));
+    await settle();
+    expect(week.sum).toEqual(["waiting", 101]);
+  });
+
+  it("throws away an answer asked for before something was taken from the reader", async () => {
+    const hub = start();
+    const week = screen(hub, total, { from: "2026-12-23", to: TODAY });
+    await settle();
+    hub.say({ t: "revoke", what: { pages: [11] } });
+    hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)], rows: [{ ...sale("theirs", 900, "2026-12-23"), p: 11 }] }));
+    await settle();
+    expect(week.sum).toEqual(["waiting"]);
+    hub.rows[1]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)] }));
+    await settle();
+    expect(week.sum).toEqual(["waiting", 12]);
+  });
+
+  it("says what failed, tries again while somebody waits, and no longer than that", async () => {
+    const hub = start();
+    const week = screen(hub, total, { from: "2026-12-23", to: TODAY });
+    await settle();
+    hub.rows[0]!.fail(refusal(503));
+    await settle();
+    expect(week.now).toMatchObject({ state: "failed", error: { message: "503" }, asking: false });
+    const asked = () => hub.rows.filter(({ args }) => args.need !== undefined).length;
+    await settle(2 * SECOND);
+    expect(asked()).toBe(2);
+    expect(week.now).toMatchObject({ state: "failed", asking: true });
+    hub.rows.at(-1)!.fail(refusal(503));
+    await settle();
+    week.close();
+    await settle(60 * SECOND);
+    expect(asked()).toBe(2);
+  });
+
+  it("leaves to the old read what the rows do not have, and a builder that failed", async () => {
+    const hub = start();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const old = screen(hub, total, { from: "2024-01-01", to: "2024-01-01" });
+    const broken = screen(hub, { operation: "broken", build: () => { throw new Error("no"); } }, {});
+    await settle();
+    hub.rows[0]!.answer(answerOf({ absent: [days("2024-01-01")] }));
+    await settle();
+    expect(old.sum).toEqual(["waiting", "absent"]);
+    expect(broken.sum).toEqual(["absent"]);
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+  });
+
+  it("asks for the rest after the first drawing, and lets the oldest days nobody looks at go first", async () => {
+    const hub = start();
+    await settle(199);
+    expect(hub.rows).toHaveLength(0);
+    await settle(1);
+    expect(hub.rows[0]!.args).toEqual({ tier: "1" });
+    const many = Array.from({ length: 40_000 }, (_, index) => sale(`n${index}`, 1, index < 20_000 ? "2026-10-01" : "2026-11-01"));
+    const october = screen(hub, total, { from: "2026-10-01", to: "2026-10-01" });
+    hub.rows[0]!.answer(answerOf({ sets: [days("2026-10-01", TODAY)], rows: many }));
+    await settle();
+    expect(october.sum).toEqual(["waiting", 20_000]);
+    const load = async (day: string, count: number) => {
+      const shown = screen(hub, total, { from: day, to: day });
+      await settle();
+      hub.rows.at(-1)!.answer(answerOf({ sets: [days(day)], rows: Array.from({ length: count }, (_, index) => sale(`${day}:${index}`, 1, day)) }));
+      await settle();
+      expect(shown.sum).toEqual(["waiting", count]);
+      shown.close();
+    };
+    // Too many; what is on the screen stays, though it is the oldest.
+    await load("2026-09-01", 30_000);
+    expect(october.sum).toHaveLength(2);
+    october.close();
+    await load("2026-12-25", 1);
+    expect(hub.tab.store.size).toBeLessThanOrEqual(60_000);
+    expect(screen(hub, total, { from: "2026-09-01", to: "2026-09-01" }).sum).toEqual(["waiting"]);
+    expect(screen(hub, total, { from: "2026-10-01", to: "2026-10-01" }).sum).toEqual([20_000]);
+  });
+});
+
+describe("the way back to the old reads", () => {
+  it.each([
+    ["the stream is refused", (hub: Opened) => hub.streams[0]!.fail(refusal(404)), undefined],
+    ["the rows are refused", async (hub: Opened) => {
+      await settle(200);
+      hub.rows[0]!.fail(refusal(404));
+    }, undefined],
+    ["Hub's rows are of another shape", (hub: Opened) => hub.say({ t: "hello", epoch: "e", cursor: "c:1.w:1", build: "b", schema: 2, now: new Date().toISOString(), health: HEALTHY }), "b"],
+    ["this code does not read them any more", (hub: Opened) => hub.say({ t: "upgrade", build: "b", compatible: false }), "b"],
+  ])("is taken when %s", async (_name, happen, build) => {
+    const hub = start();
+    await settle();
+    await happen(hub);
+    await settle(60 * SECOND);
+    expect(hub.seen.off).toEqual([build]);
+    expect(hub.streams).toHaveLength(1);
+  });
+
+  it("is not taken for a new build that reads the same rows, nor for a Hub that does not answer", async () => {
+    const hub = start();
+    await settle();
+    hub.say({ t: "upgrade", build: "b", compatible: true });
+    hub.streams[0]!.fail(refusal(502));
+    await settle(200);
+    hub.rows[0]!.fail(refusal(503));
+    await settle(60 * SECOND);
+    expect(hub.seen.off).toEqual([]);
+  });
+
+  it("is taken at once when a page without rows asks for them and there are none", async () => {
+    const hub = start(null);
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    expect(today.sum).toEqual(["waiting"]);
+    hub.rows[0]!.fail(refusal(404));
+    await settle();
+    expect(hub.seen.off).toEqual([undefined]);
+    expect(hub.streams).toHaveLength(0);
+  });
+
+  it("is what a screen's one hook hides: the same words of an answer, whichever way it came", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["old", "total"], { sum: 99, at: "" });
+    const asked = vi.fn();
+    const old = { queryKey: ["old", "total"], queryFn: async () => { asked(); return { sum: 1, at: "" }; }, staleTime: Infinity };
+    const draw = (from: string) => {
+      const Screen = () => {
+        const { data, isPending, isPlaceholderData, dataUpdatedAt } = useAnswer(total, { from, to: TODAY }, old);
+        return `${data?.sum ?? "none"} ${isPending} ${isPlaceholderData} ${dataUpdatedAt > 0}`;
+      };
+      return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Screen)));
+    };
+    expect(draw(TODAY)).toBe("99 false false true");
+    const hub = start();
+    setRowsTab(hub.tab);
+    expect(draw(TODAY)).toBe("12 false false false");
+    // Not all of the period: not the number of another time, nor of a part.
+    expect(draw("2026-12-01")).toBe("none true false false");
+    setRowsTab(null);
+    expect(draw("2026-12-01")).toBe("99 false false true");
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe("the connection", () => {
+  const word = (state: LinkState, asOf: string) => freshWords({ state: state === "down" ? "offline" : "ok", asOf: Date.parse(`2026-12-24T${asOf}Z`) });
+
+  it("is no more after ten seconds without a byte, and says since when", async () => {
+    const hub = start();
+    await settle(3 * SECOND);
+    hub.beat();
+    await settle(9 * SECOND);
+    expect(hub.tab.status.offline).toBe(false);
+    await settle(SECOND);
+    expect(hub.tab.status.of(new Set())).toEqual({ state: "offline", asOf: NOW + 3 * SECOND });
+    expect(freshWords(hub.tab.status.of(new Set()))).toBe(word("down", "09:00:23"));
+    await settle(5 * SECOND);
+    hub.beat();
+    expect(hub.tab.status.of(new Set()).state).toBe("ok");
+  });
+
+  it("asks for frames as answers where the stream does not speak, and tries the stream again in ten minutes", async () => {
+    const hub = start();
+    await settle(5 * SECOND);
+    expect(hub.streams[0]!.args.signal.aborted).toBe(true);
+    await settle(3 * SECOND);
+    expect(hub.polls.map(({ args }) => args)).toEqual([{ at: expect.objectContaining({ cursor: "c:1.w:1" }), wait: 7 }]);
+    hub.polls[0]!.answer([{ t: "rows", prev: "c:1.w:1", cursor: "c:1.w:2", changes: [sale("a", 6, TODAY, 2)], at: "" }]);
+    await settle(SECOND);
+    expect(hub.polls[1]!.args.at.cursor).toBe("c:1.w:2");
+    for (let at = 1; at < 1_000 && hub.streams.length === 1; at += 1) {
+      hub.polls.at(-1)!.answer([]);
+      await settle(3 * SECOND);
+    }
+    expect(hub.tab.status.offline).toBe(false);
+    expect(Date.now() - NOW).toBeGreaterThan(600 * SECOND);
+    expect(Date.now() - NOW).toBeLessThan(620 * SECOND);
+  });
+
+  it("leaves a stream that broke twice in a minute, but not one that Hub ended itself", async () => {
+    const hub = start();
+    for (let at = 0; at < 4; at += 1) {
+      await settle(at === 0 ? 0 : 3 * SECOND);
+      hub.beat();
+      hub.say({ t: "bye", retryMs: 1_000 });
+      hub.streams.at(-1)!.answer();
+      await settle(1_100);
+      // Everybody was told at once, and does not come back at once.
+      expect(hub.streams).toHaveLength(at + 1);
+    }
+    await settle(3 * SECOND);
+    for (let at = 0; at < 2; at += 1) {
+      hub.beat();
+      hub.streams.at(-1)!.fail(new Error("broken"));
+      await settle(2_100);
+    }
+    expect(hub.streams).toHaveLength(6);
+    expect(hub.polls).toHaveLength(1);
+  });
+
+  it("is made anew after a sleep without a word of a break, and let go of in a tab nobody sees", async () => {
+    const hub = start();
+    await settle();
+    hub.beat();
+    // The machine slept: its timers went off an hour late.
+    vi.setSystemTime(NOW + 3_600 * SECOND);
+    await settle(10 * SECOND);
+    expect(hub.seen.links).toEqual(["up", "catching"]);
+    expect(hub.streams).toHaveLength(2);
+    hub.beat();
+    hub.hide();
+    hub.beat();
+    await settle(60 * SECOND);
+    expect(hub.streams.at(-1)!.args.signal.aborted).toBe(true);
+    await settle(600 * SECOND);
+    expect(hub.streams).toHaveLength(2);
+    expect(hub.seen.links).not.toContain("down");
+    hub.show();
+    await settle();
+    expect(hub.streams).toHaveLength(3);
+  });
+});
+
+describe("what is said of the data's age", () => {
+  it("is about the kinds on the screen, the worst of it first, and nothing when all is well", async () => {
+    const hub = start();
+    await settle();
+    const of = (...kinds: WbKindName[]) => freshWords(hub.tab.status.of(new Set(kinds)));
+    hub.beat();
+    expect(of("sale", "ledgerPay")).toBe("");
+    hub.beat({ chat: 9_000, work: 1_000 });
+    expect([of("sale"), of("pulse")]).toEqual(["", "Обновляется"]);
+    hub.say({ t: "state", health: { unverified: [{ kind: "sale", asOf: "2026-12-24T08:05:00Z" }], rebuilding: ["shift"], ledger: { ok: false, asOf: "2026-12-24T07:30:00Z" } } });
+    expect([of("sale", "shift"), of("shift"), of("ledgerPay"), of("page")]).toEqual([
+      "Проверяем, данные на 11:05", "Обновляется", "Данные ledger на 10:30", "",
+    ]);
+    hub.beat();
+    hub.tab.status.setWritten("c:0.w:4");
+    expect([of("page"), of("presence")]).toEqual(["Обновляется", ""]);
+    hub.frame("c:1.w:1", "c:1.w:4");
+    expect(of("page")).toBe("");
+  });
+});
+
+describe("the page's own rows", () => {
+  const page = (text: string | null) => {
+    const script = { textContent: text, removed: false, remove() { this.removed = true; } };
+    return { script, take: () => takeSnapshot({ getElementById: () => (text === null ? null : script) } as unknown as Document) };
+  };
+
+  it("are taken once and leave the document; a page without them or with a broken piece has none", () => {
+    const whole = page(JSON.stringify({ v: 1, me: null, build: "a" }));
+    expect(whole.take()).toEqual({ v: 1, me: null, build: "a" });
+    expect(whole.script.removed).toBe(true);
+    expect([page(null), page("{\"v\":1,"), page("null"), page("{\"v\":2}")].map((one) => one.take())).toEqual([null, null, null, null]);
+  });
+});
+
+describe("the reads that are not made of rows", () => {
+  it("hear of a change of any kind by their topics", () => {
+    for (const kind of Object.keys(WB_KIND_LANES)) expect(Array.isArray(topicsOf([{ k: kind as WbKindName, i: "1", r: 1, del: 1 }]))).toBe(true);
+    expect(topicsOf([sale("a", 1), gone("b", 2), { k: "shift", i: "7:1", r: 1, del: 1 }])).toEqual(["sales", "shifts"]);
+    expect(topicsOf([])).toEqual([]);
+  });
+
+  it("ask again for the changed shift's review alone, once a minute", async () => {
+    const client = new QueryClient();
+    const at = "2026-12-24T07:00:00.000Z";
+    const mine = ["review", "shift", 7, at];
+    const other = ["review", "shift", 8, at];
+    for (const key of [mine, other]) client.setQueryData(key, "read", { updatedAt: NOW - 30 * SECOND });
+    const changed: WireChange[] = [{ k: "shift", i: `7:${Date.parse(at) + 12_345}`, r: 2, del: 1 }];
+    const stale = () => [mine, other].map((key) => client.getQueryState(key)?.isInvalidated);
+    rereadObjects(client, changed);
+    expect(stale()).toEqual([false, false]);
+    await settle(30 * SECOND);
+    rereadObjects(client, changed);
+    expect(stale()).toEqual([true, false]);
+  });
+});

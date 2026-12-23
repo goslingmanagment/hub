@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ShiftReportGone } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { BoardKernel } from "./data";
 import { reportKey } from "./reread";
 import { Ico } from "./icons";
@@ -41,6 +42,7 @@ export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; go
       void queryClient.invalidateQueries({ queryKey: reportKey(shiftId), exact: true });
     },
   });
+  const off = useMoneyOff() || decide.isPending;
   const what = gone.state === "merged" ? "Смена слита с другой, у которой свой отчёт" : "Смена отменена";
   const error = decide.error instanceof KernelApiError
     ? String((decide.error.body as { message?: unknown } | null)?.message ?? "Не получилось: попробуйте ещё раз")
@@ -76,16 +78,16 @@ export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; go
         <div className="acts">
           {asking ? (
             <>
-              <button type="button" className="btn btn--main btn--sm" disabled={decide.isPending}
+              <button type="button" className="btn btn--main btn--sm" disabled={off}
                 onClick={() => decide.mutate({ decision: "cancel", version: askingVersion })}>Да, отменить</button>
               <button type="button" className="btn btn--sec btn--sm" disabled={decide.isPending} onClick={() => setAskingVersion(null)}>Нет</button>
             </>
           ) : (
             <>
-              <button type="button" className="btn btn--main btn--sm" disabled={keepBlocked || decide.isPending}
+              <button type="button" className="btn btn--main btn--sm" disabled={keepBlocked || off}
                 onClick={() => decide.mutate({ decision: "keep", version: gone.version })}
                 title={keepBlocked ? "Продажи этого отчёта уже учтены в отчёте той смены" : undefined}>Оставить отчёт в силе</button>
-              <button type="button" className="btn btn--sec btn--sm" disabled={!canCancel || decide.isPending} onClick={() => setAskingVersion(gone.version)}
+              <button type="button" className="btn btn--sec btn--sm" disabled={!canCancel || off} onClick={() => setAskingVersion(gone.version)}
                 title={cancelBlocked ? "День уже выплачен" : undefined}>Отменить отчёт</button>
             </>
           )}

@@ -1,0 +1,145 @@
+import { WB_SCOPES, type WbEvent, type WbRowsAnswer, type WbSnapshot } from "@agency_hub_core/shared";
+import { z } from "zod";
+
+import { errorResponseSchema } from "./primitives.ts";
+import type { WorkboardNavResponse } from "./routes-workboard-live.ts";
+import type { authStateSchema } from "./routes.ts";
+
+/**
+ * Workboard's rows (packages/shared/src/wb) as a tab and ChatGoose get them.
+ *
+ * **Rows** (`workboardRows`): the parts asked for, of one moment of the database, cut to the reader. **Stream**
+ * (`workboardStream`): what changed after a cursor, as it changes; one address, `text/event-stream` for whoever accepts it
+ * (`streamWorkboard`, sdk-runtime.ts), otherwise one JSON answer of the same events. The page itself comes with the rows of
+ * its first screen inside (`WorkboardSnapshot`).
+ *
+ * The order that loses nothing: rows (or the snapshot) give a cursor, the stream is asked for from that cursor.
+ *
+ * Both answer 404 to whoever is not served from the rows (the live setting `workboardRows`): the screens then read as they
+ * always did.
+ */
+
+/** The longest wait of the stream's JSON form, seconds. */
+export const WORKBOARD_STREAM_MAX_WAIT_SECONDS = 25;
+
+/** The script of the page that holds its `WorkboardSnapshot`. */
+export const WORKBOARD_SNAPSHOT_ID = "wb-snapshot";
+export type WorkboardSnapshot = WbSnapshot<z.infer<typeof authStateSchema>, WorkboardNavResponse>;
+
+const cursorSchema = z.string().regex(/^c:\d{1,15}\.w:\d{1,15}$/);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const partSchema = z.object({
+  kind: z.string(),
+  keys: z.array(z.string()).optional(),
+  pages: z.array(z.number().int()).optional(),
+  users: z.array(z.number().int()).optional(),
+  days: z.object({ from: day, to: day }).optional(),
+});
+const rowSchema = z.object({
+  k: z.string(), i: z.string(), p: z.number().int().optional(), u: z.number().int().optional(), d: day.optional(), r: z.number().int(),
+  x: z.unknown(),
+});
+const goneSchema = z.object({ k: z.string(), i: z.string(), r: z.number().int(), del: z.literal(1) });
+const healthSchema = z.object({
+  unverified: z.array(z.object({ kind: z.string(), asOf: z.string() })),
+  rebuilding: z.array(z.string()),
+  ledger: z.object({ ok: z.boolean(), asOf: z.string().nullable() }),
+});
+
+/** Whose chat ChatGoose has open: the page's label and the fan as the site names them. Read with `scope=narrow` alone. */
+const scopeQuery = {
+  scope: z.enum(WB_SCOPES).default("all"),
+  page: z.string().min(1).max(200).optional(),
+  fan: z.string().min(1).max(200).optional(),
+};
+
+const needText = z.string().min(1).max(4_000);
+
+export const workboardRowsQuerySchema = z.object({
+  /** Everything the moves between the screens need at once. With `scope=narrow` neither this nor `need` is asked. */
+  tier: z.literal("1").optional(),
+  /** Parts by name (`wbNeedText`). */
+  need: z.union([needText, z.array(needText).max(40)]).optional(),
+  /** The rest of an answer, by its own word (`more`); nothing else is asked with it but the scope. */
+  more: z.string().max(8_000).optional(),
+  ...scopeQuery,
+});
+
+/** The kinds' own shapes are not here: `schema` in the answer says whether the reader's code knows them. */
+export const workboardRowsResponseSchema = z.object({
+  schema: z.number().int(),
+  build: z.string(),
+  epoch: z.string(),
+  cursor: cursorSchema,
+  now: z.string(),
+  viewer: z.unknown(),
+  rights: z.string(),
+  rows: z.array(rowSchema),
+  sets: z.array(partSchema),
+  absent: z.array(partSchema),
+  health: healthSchema,
+  more: z.string().nullable(),
+}) as unknown as z.ZodType<WbRowsAnswer>;
+
+export const workboardStreamQuerySchema = z.object({
+  /** Where to go on from, of the last answer or frame, with its `epoch`. None: from now. */
+  cursor: cursorSchema.optional(),
+  epoch: z.string().max(100).optional(),
+  /** `rights`, `schema` and `build` of the rows the reader holds: another one now, and they are told so first. */
+  rights: z.string().max(64).optional(),
+  schema: z.coerce.number().int().min(0).optional(),
+  build: z.string().max(64).optional(),
+  /** The JSON form alone: seconds to wait for something to say. */
+  wait: z.coerce.number().int().min(0).max(WORKBOARD_STREAM_MAX_WAIT_SECONDS).default(0),
+  ...scopeQuery,
+});
+
+/** One frame of the stream (`WbEvent`). */
+export const workboardEventSchema = z.discriminatedUnion("t", [
+  z.object({ t: z.literal("hello"), epoch: z.string(), cursor: cursorSchema, build: z.string(), schema: z.number().int(), now: z.string(), health: healthSchema }),
+  z.object({ t: z.literal("rows"), prev: cursorSchema, cursor: cursorSchema, changes: z.array(z.union([goneSchema, rowSchema])), at: z.string() }),
+  z.object({ t: z.literal("state"), health: healthSchema }),
+  z.object({ t: z.literal("beat"), cursor: cursorSchema, now: z.string(), dirtyMs: z.object({ chat: z.number().int(), work: z.number().int() }) }),
+  z.object({
+    t: z.literal("revoke"),
+    what: z.union([
+      z.literal("all"), z.object({ pages: z.array(z.number().int()) }), z.object({ users: z.array(z.number().int()) }), z.object({ kinds: z.array(z.string()) }),
+    ]),
+  }),
+  z.object({ t: z.literal("resync"), why: z.enum(["epoch", "floor", "too_many", "rights", "kinds", "lost"]) }),
+  z.object({ t: z.literal("upgrade"), build: z.string(), compatible: z.boolean() }),
+  z.object({ t: z.literal("bye"), retryMs: z.number().int() }),
+]) as unknown as z.ZodType<WbEvent>;
+
+export const workboardStreamResponseSchema = z.object({ events: z.array(workboardEventSchema) });
+
+export type WorkboardRowsQuery = z.infer<typeof workboardRowsQuerySchema>;
+export type WorkboardRowsResponse = z.infer<typeof workboardRowsResponseSchema>;
+export type WorkboardStreamQuery = z.infer<typeof workboardStreamQuerySchema>;
+export type WorkboardStreamResponse = z.infer<typeof workboardStreamResponseSchema>;
+
+const errors = {
+  400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 503: errorResponseSchema,
+} as const;
+
+const WHO = "Any session; ChatGoose's device token with `scope=narrow` alone: the person's own shifts and reports of three days, what waits "
+  + "for them, their pages' customs, the one fan whose chat is open. 404 — this reader is not served from the rows. Read-only, database only.";
+
+export const workboardRowRouteSchemas = {
+  workboardRows: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "Workboard's rows the reader has, by parts, with the cursor the stream goes on from",
+    description: `Portions of at most 2 000 rows or 1 MB: \`more\` asks for the next one. ${WHO}`,
+    querystring: workboardRowsQuerySchema,
+    response: { 200: workboardRowsResponseSchema, ...errors },
+  },
+  workboardStream: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "What changed in the reader's rows after a cursor: a stream, or one JSON answer",
+    description: "`accept: text/event-stream` — frames of three lines (`id` the cursor, `event`, `data` one event) until either side "
+      + "closes; four of one session, 200 in all, more get the JSON form at once. Otherwise `{ events }`: as soon as there is something to say, "
+      + `or when \`wait\` seconds have passed. ${WHO}`,
+    querystring: workboardStreamQuerySchema,
+    response: { 200: workboardStreamResponseSchema, ...errors },
+  },
+} as const;

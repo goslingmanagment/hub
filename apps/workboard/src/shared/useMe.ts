@@ -2,8 +2,10 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { kernel, queryClient } from "./hub.js";
 
+export const ME_KEY = ["me"] as const;
+
 const meQuery = queryOptions({
-  queryKey: ["me"],
+  queryKey: ME_KEY,
   queryFn: ({ signal }) => kernel.me({ signal }),
   staleTime: 5 * 60_000,
 });

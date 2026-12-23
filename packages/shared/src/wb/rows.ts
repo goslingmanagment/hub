@@ -1,4 +1,4 @@
-import type { WbKindName, WireChange, WireRow } from "./types.ts";
+import type { WbKindName, WbRevoked, WireChange, WireRow } from "./types.ts";
 
 /** Which rows of a kind: every condition given has to hold, none given — all of them. */
 export interface WbWhere {
@@ -103,7 +103,7 @@ export class WbRowSet {
   }
 
   /** The rows a reader may no longer have. What is left stays whole: it is all there is for them. */
-  drop(what: "all" | { kinds: readonly WbKindName[] } | { pages: readonly number[] }): void {
+  drop(what: "all" | WbRevoked): void {
     if (what === "all") {
       this.kinds.clear();
       return;
@@ -113,10 +113,49 @@ export class WbRowSet {
         if (what.kinds.includes(kind)) this.kinds.delete(kind);
         continue;
       }
-      const lost = [...kept.rows.values()].filter((row) => row.p !== undefined && what.pages.includes(row.p));
+      const lost = [...kept.rows.values()].filter((row) => ("pages" in what
+        ? row.p !== undefined && what.pages.includes(row.p)
+        : row.u !== undefined && what.users.includes(row.u)));
       for (const row of lost) this.forget(kept, row);
       if (lost.length > 0) kept.version += 1;
     }
+  }
+
+  /**
+   * Down to `max` rows: the oldest days go, each of them whole, and with them the word that they are here. Of a kind the days
+   * from `keepFrom` on stay («» — all of them), and so does a row of no day. The kinds that lost something.
+   */
+  trim(max: number, keepFrom: (kind: WbKindName) => string): Set<WbKindName> {
+    const lost = new Set<WbKindName>();
+    let over = this.size - max;
+    if (over <= 0) return lost;
+    const counts = new Map<string, number>();
+    for (const [kind, { byDay }] of this.kinds) {
+      const from = keepFrom(kind);
+      for (const [day, keys] of byDay) if (day < from) counts.set(day, (counts.get(day) ?? 0) + keys.size);
+    }
+    let before = "";
+    for (const day of [...counts.keys()].sort()) {
+      if (over <= 0) break;
+      over -= counts.get(day)!;
+      before = nextDay(day);
+    }
+    for (const [kind, kept] of this.kinds) {
+      const from = keepFrom(kind) < before ? keepFrom(kind) : before;
+      const old = [...kept.byDay].flatMap(([day, keys]) => (day < from ? [...keys] : []));
+      if (old.length === 0) continue;
+      for (const key of old) {
+        this.forget(kept, kept.rows.get(key)!);
+        kept.asked.delete(key);
+      }
+      kept.whole = kept.whole.flatMap((part) => {
+        if (part.days === undefined) return [{ ...part, days: { from, to: LAST_DAY } }];
+        return part.days.to < from ? [] : [{ ...part, days: { from: part.days.from < from ? from : part.days.from, to: part.days.to } }];
+      });
+      kept.version += 1;
+      lost.add(kind);
+    }
+    return lost;
   }
 
   /** The rows of the part; null — the part is not here whole. */
@@ -181,4 +220,5 @@ function covered(whole: readonly WbWhere[], asked: WbWhere): boolean {
   return false;
 }
 
+const LAST_DAY = "9999-12-31";
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

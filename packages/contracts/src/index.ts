@@ -143,6 +143,7 @@ export * from "./routes-team-ledger.ts";
 export * from "./routes-team-questions.ts";
 export * from "./routes-teams.ts";
 export * from "./routes-workboard-live.ts";
+export * from "./routes-workboard-rows.ts";
 export * from "./routes-workboard-today.ts";
 export * from "./routes.ts";
 export * from "./sale-claims.ts";

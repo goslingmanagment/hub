@@ -5,6 +5,7 @@ import { ErrorState, Modal, Spinner } from "@agency_hub_core/ui";
 
 import { previewChatters } from "@/shared/hub";
 import { useOwnName } from "@/shared/identity";
+import { RowsNote } from "@/shared/rows/RowsNote";
 import { useMe } from "@/shared/useMe";
 import { ownerHome, previewHref, previewId } from "./document.js";
 import "./preview.css";
@@ -112,6 +113,7 @@ export function PreviewBar() {
       <div>
         <PreviewButton current={name ?? user?.username ?? "Чаттер"} />
         <span className="wb-preview-read"><LockKeyhole size={13} aria-hidden />Только просмотр</span>
+        <RowsNote />
         <a href={ownerHome} className="wb-preview-return"><ArrowLeft size={16} aria-hidden />Вернуться к себе</a>
       </div>
     </div>

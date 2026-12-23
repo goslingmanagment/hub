@@ -53,6 +53,7 @@ import { accountReportsRouteSchemas } from "./routes-account-reports.ts";
 import { peopleRouteSchemas } from "./routes-people.ts";
 import { teamRouteSchemas } from "./routes-teams.ts";
 import { workboardLiveRouteSchemas } from "./routes-workboard-live.ts";
+import { workboardRowRouteSchemas } from "./routes-workboard-rows.ts";
 import { workboardTodayRouteSchemas } from "./routes-workboard-today.ts";
 import { teamQuestionRouteSchemas } from "./routes-team-questions.ts";
 import { forbiddenWordRouteSchemas } from "./routes-forbidden-words.ts";
@@ -8248,6 +8249,7 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof saleHomesRouteSchemas
   & typeof potsRouteSchemas
   & typeof workboardLiveRouteSchemas
+  & typeof workboardRowRouteSchemas
   & typeof workboardTodayRouteSchemas
   & typeof shiftLiveRouteSchemas
   & typeof personDoorRouteSchemas
@@ -8289,6 +8291,7 @@ export const routeSchemas: RouteSchemas = {
   ...saleHomesRouteSchemas,
   ...potsRouteSchemas,
   ...workboardLiveRouteSchemas,
+  ...workboardRowRouteSchemas,
   ...workboardTodayRouteSchemas,
   ...shiftLiveRouteSchemas,
   ...personDoorRouteSchemas,
