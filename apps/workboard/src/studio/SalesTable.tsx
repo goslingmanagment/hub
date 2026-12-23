@@ -3,7 +3,7 @@ import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-r
 import { RowGlide } from "@agency_hub_core/ui";
 import { day, money, time } from "./format";
 import { Avatar } from "./ui";
-import { dayCaption, displayAmount, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
+import { dayCaption, displayAmount, hasOverview, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
 
 function Delta({ value, old, prior }: { value: number | null; old: number | null | undefined; prior: string }) {
   if (old == null || value == null || old <= 0) return null;
@@ -36,7 +36,7 @@ function RowName({ row, me }: { row: Row; me: boolean }) {
 }
 const extras = (value: Summary) => value.salesNetMills - value.shiftMills;
 function description(v: Summary) {
-  return rowCaption(v) + (extras(v) ? " · В том числе вне смен " + money(extras(v)) : "");
+  return rowCaption(v) + (extras(v) ? " · В том числе зачтено отдельно " + money(extras(v)) : "");
 }
 type PickCell = (row: Row, col?: SalesColumn, source?: HTMLButtonElement) => void;
 export type TableProps = {
@@ -83,8 +83,9 @@ function Amount({
         —
       </span>
     );
-  const action =
-    col.from !== col.to ? "Открыть по дням" : value.shifts === 1 && !extras(value) ? "Открыть смену" : "Показать в журнале";
+  const action = col.from !== col.to ? "Открыть по дням"
+    : !value.shifts ? "Показать подробности"
+    : value.shifts === 1 && !extras(value) ? "Открыть смену" : "Показать в журнале";
   const title = (row.personName ?? "Вся команда") + " · " + dayCaption(col) + " · " + description(value) + " · " + action;
   return (
     <button
@@ -172,13 +173,13 @@ export const SalesTable = memo(function SalesTable({ rows, columns, me, person, 
           const main = row.personName === null || me;
           const peak = main ? Math.max(0, ...row.cells.map((x) => x.salesNetMills)) : 0;
           const selected = person !== "" && person === row.key;
-          const overview = preview && !main && row.total.shifts > 0;
+          const overview = preview && !main && hasOverview(row);
           return (
             <tr key={row.key} className={(main ? "dailyTeam " : "") + (selected ? "dailyPicked" : "")}>
               <th scope="row">
                 <button
                   onClick={(event) => pick(row, undefined, event.currentTarget)}
-                  title={(overview ? "Показатели по сменам · " : "Показать смены · ") + (row.personName ?? "Вся команда")}
+                  title={(overview ? "Продажи по дням и показатели смен · " : "Показать смены · ") + (row.personName ?? "Вся команда")}
                   aria-expanded={overview ? selected && !date : undefined}
                 >
                   <RowName row={row} me={me} />

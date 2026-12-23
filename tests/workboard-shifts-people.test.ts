@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LOGINS_ONLY, peopleIndex, type RegistryPerson } from "../packages/ui/src/people.ts";
-import { loginsByPerson, type LoginRow } from "../apps/workboard/src/screens/shifts/byPerson.ts";
+import { loginsByPerson, salesByDay, type LoginRow } from "../apps/workboard/src/screens/shifts/byPerson.ts";
 
 // Смены count money by login (Hub); the screen shows one row a person. The week's money must not move.
 
@@ -67,5 +67,29 @@ describe("Смены: one row a person", () => {
 
   it("without the registry every login is itself, as before", () => {
     expect(loginsByPerson(logins, LOGINS_ONLY).map((row) => row.username)).toEqual(["den.s", "den-2", "kate.v", "owner"]);
+  });
+
+  it("plots each credited day once across logins, including separate sales with and without a shift", () => {
+    const [person] = loginsByPerson([
+      login(11, "den.s", [1, 0], [100_000, 45_000], null),
+      login(12, "den-2", [1, 0], [480_000, 0], null),
+    ], people);
+    const shifts = [
+      { date: DAYS[0]!, startedAt: "2026-11-08T20:30:00Z", salesNetMills: 100_000 },
+      { date: DAYS[0]!, startedAt: "2026-11-09T14:00:00Z", salesNetMills: 246_400 },
+    ];
+    const days = salesByDay(person!.daily, shifts);
+    expect(days).toMatchObject([
+      { date: DAYS[0], salesNetMills: 580_000, shiftMills: 346_400, list: shifts },
+      { date: DAYS[1], salesNetMills: 45_000, shiftMills: 0, list: [] },
+    ]);
+    expect(days.reduce((sum, day) => sum + day.salesNetMills, 0)).toBe(person!.salesNetMills);
+  });
+
+  it("keeps a shift with no sales and skips an empty day", () => {
+    const { daily } = login(11, "den.s", [1, 0], [0, 0], null);
+    expect(salesByDay(daily, [{ date: DAYS[0]!, salesNetMills: 0 }])).toMatchObject([
+      { date: DAYS[0], salesNetMills: 0, shiftMills: 0 },
+    ]);
   });
 });
