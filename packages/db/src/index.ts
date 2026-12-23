@@ -378,7 +378,8 @@ export * from "./repositories/winback.ts";
 export * from "./repositories/workboard-catalog.ts";
 export * from "./repositories/workboard-home.ts";
 export * from "./repositories/workboard-live.ts";
-// Workboard's rows computed ahead (0487): the projector's marks, rows and revisions.
+// Workboard's rows computed ahead (0487): what their readers take, then the projector's marks, rows and revisions.
+export * from "./repositories/workboard-rows-read.ts";
 export * from "./repositories/workboard-rows.ts";
 export * from "./repositories/workboard-today.ts";
 export * from "./schema-guard.ts";

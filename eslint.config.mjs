@@ -38,7 +38,10 @@ const coreSyntaxRestrictions = [moneyRestriction, ...undiciRestrictions, dynamic
 const clockRestrictions = [
   "NewExpression[callee.name='Date'][arguments.length=0]", "CallExpression[callee.name='Date']", "MemberExpression[object.name='Date'][property.name='now']",
 ].map((selector) => ({ selector, message: "The moment is a parameter (`now: Date`) in Workboard's kinds and packages/shared/src/wb: never the process's clock." }));
-const kindServicesMessage = "A kind of Workboard's rows imports nothing of services/: its rule moves to packages/shared/src/wb or packages/db, or the kind reads the tables itself.";
+const kindServicesMessage = "A kind of Workboard's rows imports nothing of services/ but the modules of `kindServices` (eslint.config.mjs): name the rule's module there, or move it to packages/shared/src/wb or packages/db.";
+// The modules of services/ a kind may call, as paths under it: they read through the database they are given and nothing
+// else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
+const kindServices = [];
 
 const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";
 /** Global transports, under their bare name and as a property of the global object (computed access and destructuring too). */
@@ -229,10 +232,20 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": ["error", {
         paths: coreRestrictedPaths,
-        patterns: [moduleDoorPattern, { group: ["**/services/**"], message: kindServicesMessage }],
+        patterns: [moduleDoorPattern, { group: ["**/services/**", ...kindServices.map((file) => `!**/services/${file}`)], message: kindServicesMessage }],
       }],
     },
   },
+  ...(kindServices.length === 0 ? [] : [{
+    files: kindServices.map((file) => `apps/runtime/src/services/${file}`),
+    rules: {
+      "no-restricted-syntax": ["error", ...coreSyntaxRestrictions, rawMillsRestriction, ...clockRestrictions],
+      "no-restricted-imports": ["error", {
+        paths: coreRestrictedPaths,
+        patterns: [moduleDoorPattern, { group: ["**/read-memo.ts", "**/effective-config.ts"], message: "A kind's rule keeps nothing between reads and has no switches." }],
+      }],
+    },
+  }]),
   {
     // The browser's own package: it asks Hub on the page's address, there is no egress to go through.
     files: ["packages/ui/src/**/*.ts"],

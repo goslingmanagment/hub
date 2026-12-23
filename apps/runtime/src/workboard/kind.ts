@@ -65,6 +65,8 @@ export interface WbKind<Doc = unknown, OwnerDoc = unknown> {
   stage: WbStage;
   /** Raised when the shape of the wire changes. */
   schema: number;
+  /** The first Moscow day `allKeys` names keys of; not given — there is no such day. An older one is not asked of the rows. */
+  since?: string;
   inputs: readonly WbInput[];
   /** The rows of these keys. One it does not answer for is deleted. */
   compute(db: WbRead, keys: readonly string[], now: Date): Promise<readonly WbComputed<Doc, OwnerDoc>[]>;

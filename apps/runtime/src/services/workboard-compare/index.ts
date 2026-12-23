@@ -24,6 +24,7 @@ import { readAutomatedSentTexts } from "../automated-texts.ts";
 import { peerWeekBounds, pulseSunday } from "../fan-pulse-calibration.ts";
 import { saleGaps } from "../send-coverage.ts";
 import { DELAY_BOUNDS } from "../team-sales.ts";
+import { errorCode } from "./error-code.ts";
 import { compareDayHomes } from "./homes.ts";
 import { comparePulseViewers, pulseViewersOf } from "./pulse.ts";
 import { compareShiftWork, shiftWindows } from "./shifts.ts";
@@ -177,13 +178,6 @@ export function moscowWindows(days: number, now: Date): Window[] {
 
 const STATEMENT_TIMEOUT = "57014";
 const SHORTEST_SPLIT_MS = 2 * 3_600_000;
-
-/** The cause a driver's error carries under drizzle's «Failed query» (whose text holds the query's parameters). */
-function errorCode(error: unknown): string {
-  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-  const code = (cause as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : cause instanceof Error ? cause.name : "error";
-}
 
 const added = (one: CompareResult, two: CompareResult): CompareResult => ({
   rows: one.rows + two.rows, onlyOld: one.onlyOld + two.onlyOld, onlyNew: one.onlyNew + two.onlyNew,
