@@ -8039,8 +8039,7 @@ const baseRouteSchemas = {
   // gates the money routes — `owner-session` IS the money scope on the REST
   // surface (there is no separate money capability for cookie sessions; the
   // `read:money` capability exists on the AGENT plane, whose datasets carry the
-  // same data behind it). `tests/contracts-auth-declarations.test.ts` pins both
-  // halves so a later widening cannot happen quietly.
+  // same data behind it).
   statsTags: {
     auth: { kind: "owner-session", scope: "page" },
     tags: ["insights"],

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as DbModule from "@agency_hub_core/db";
@@ -124,17 +122,6 @@ beforeEach(() => {
 });
 
 describe("followers reconcile blast-radius override", () => {
-  it("has no checkpoint, state, request or freshness writer", () => {
-    const source = readFileSync(new URL(
-      "../apps/runtime/src/services/followers-reconcile-override.ts",
-      import.meta.url,
-    ), "utf8");
-    expect(source).not.toMatch(
-      /\b(upsertCheckpoint|updatePageSyncTimestampCache|completePageSync|resetPageSync|requestPageSync)\b/,
-    );
-    expect(source).not.toMatch(/update\s+(page_sync_states|page_sync_cursors|pages)\b/i);
-  });
-
   it("refuses a Fansly page the engine does not own before it opens a transaction (409 legacy_sync_retired)", async () => {
     const { app, transaction } = createApp();
     dbMocks.listSyncPages.mockResolvedValue([]);

@@ -472,6 +472,10 @@ describe("Workboard pots (0443, H11)", () => {
     const reversedItem = feed2.changes.find((c) => c.change === "reversed" && c.distribution.id === postedItem!.distribution.id);
     expect(reversedItem).toBeDefined();
     expect(reversedItem!.distribution.baseMills).toBe(40_001);
+
+    // A later cutover keeps every day already posted, a reversed one too.
+    await expect(setPotsFromSwitch(app.db, { potsFrom: "2026-11-21", setBy: "test", at: msk("2026-11-20 18:30") }))
+      .rejects.toMatchObject({ statusCode: 409, reason: "distributions_exist" });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("enforces global remaining-base invariant across concurrent posts and pot moves, pure preview, reversal, and close safety", async (context) => {

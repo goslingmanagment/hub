@@ -275,18 +275,15 @@ const TAG_SORTS: ReadonlyArray<{ value: TagSort; label: string }> = [
   { value: "platform", label: "На Fansly" },
 ];
 
-export function TagsPanel({ data, source, pageLabel, onPick, initialQuery = "", initialSort = "views" }: {
+export function TagsPanel({ data, source, pageLabel, onPick }: {
   data: Audience;
   source: SourcePick;
   pageLabel: string;
   onPick: (source: SourcePick) => void;
-  /** The search and the order it opens with (a test's way in; the page starts empty, by views). */
-  initialQuery?: string;
-  initialSort?: TagSort;
 }) {
   const [offset, setOffset] = useState(0);
-  const [query, setQuery] = useState(initialQuery);
-  const [picked, setSort] = useState<TagSort>(initialSort);
+  const [query, setQuery] = useState("");
+  const [picked, setSort] = useState<TagSort>("views");
   const all = data.tags?.rows ?? [];
   const rows = useMemo(() => tagRows(data, source), [data, source]);
   // An order is offered only when some tag has its number («К среднему» exists for one source at a time).

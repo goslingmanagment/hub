@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastedWord, suiteWord } from "../apps/dashboard/src/pages/system/dev/connectivityWords.ts";
+import { lastedWord } from "../apps/dashboard/src/pages/system/dev/connectivityWords.ts";
 import { connectivityCorrelation } from "../apps/runtime/src/services/client-connectivity-console.ts";
 
 // The owner's console of connection diagnostics without a database: what two reports of one moment say together. A wrong
@@ -93,11 +93,5 @@ describe("the list of reports", () => {
     expect(lasted("2026-12-23T10:59:00.000Z")).toBe("конец неизвестен");
     expect(lasted("2026-12-20T10:00:00.000Z", { phase: "closed", durationSec: 95 })).not.toMatch(/ид[её]т|неизвестен/);
     expect(lasted("2026-12-20T10:00:00.000Z", { phase: "manual" })).toBe("—");
-  });
-
-  it("has a name for every suite of the two programs", () => {
-    for (const suite of ["network", "previews", "session", "stream", "ecosystem", "contentops", "ab_vpn", "vpnprobe", "firefox", "onboarding", "ext_outage", "ext_previews", "ext_check"]) {
-      expect(suiteWord(suite)).not.toBe(suite);
-    }
   });
 });

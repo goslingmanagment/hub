@@ -151,24 +151,17 @@ export type PublicationMatch =
   | { kind: "ambiguous"; reason: PublicationMatchAmbiguity };
 
 /** Why a match is not one post: the reasons `findPublicationMatch` gives, written after a place (`timeline_…`). */
-export const PUBLICATION_MATCH_AMBIGUITIES = ["several_match", "claimed_by_another", "could_be_unproven"] as const;
-export type PublicationMatchAmbiguity = (typeof PUBLICATION_MATCH_AMBIGUITIES)[number];
+export type PublicationMatchAmbiguity = "several_match" | "claimed_by_another" | "could_be_unproven";
 
 /**
- * Every reason an OnlyFans check writes when it concludes a status (`conclude`): the plain codes here, and the
- * prefixed ones of the type below. A new code is added here or the check does not compile; the words of each are in
- * the one table (contracts publication-words.ts, tests/publication-words.test.ts walks them).
+ * Every reason an OnlyFans check writes when it concludes a status (`conclude`). A new code is added here or the check
+ * does not compile; the words of each are in the one table (contracts publication-words.ts).
  */
-export const ONLYFANS_CHECK_REASONS = [
-  "no_platform_ref", "id_reads_another_post", "not_out_yet", "read_by_id", "list_shows_the_id", "matched_by_content",
-  "still_in_schedule", "posts_incomplete", "absent_by_id_schedule_and_posts", "still_processing", "absent_by_id_and_live_stories",
-  "collected_post_by_id", "found_in_collected_posts", "found_in_schedule_by_id", "found_in_schedule", "withdraw_confirmed_by_read",
-  "found_in_posts", "reads_failed", "post_claimed_by_another", "still_processing_at_last_check", "readiness_unknown",
-] as const;
-/** The prefixes a reason carries a detail after (a match's ambiguity, the schedule's incomplete parts). */
-export const ONLYFANS_CHECK_REASON_PREFIXES = ["posts_", "stories_", "schedule_incomplete:"] as const;
 export type OnlyfansCheckReason =
-  | (typeof ONLYFANS_CHECK_REASONS)[number]
+  | "no_platform_ref" | "id_reads_another_post" | "not_out_yet" | "read_by_id" | "list_shows_the_id" | "matched_by_content"
+  | "still_in_schedule" | "posts_incomplete" | "absent_by_id_schedule_and_posts" | "still_processing" | "absent_by_id_and_live_stories"
+  | "collected_post_by_id" | "found_in_collected_posts" | "found_in_schedule_by_id" | "found_in_schedule" | "withdraw_confirmed_by_read"
+  | "found_in_posts" | "reads_failed" | "post_claimed_by_another" | "still_processing_at_last_check" | "readiness_unknown"
   | `posts_${PublicationMatchAmbiguity}`
   | `stories_${PublicationMatchAmbiguity}`
   | `schedule_incomplete:${string}`;

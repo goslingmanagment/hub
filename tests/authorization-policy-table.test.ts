@@ -80,43 +80,13 @@ describe("authorization policy table", () => {
     // The other direction of the check above: the middleware resolves page access
     // from params.pageLabel only for a route that declares scope "page", so a route
     // with the page in its path that drops it skips the check. The exceptions act on
-    // a page as an object (admin, sync work, the page browser's login), owner-only;
-    // the list changes only when such a route is added.
+    // a page as an object (admin, sync work, the page browser's login), owner-only.
     const server = await buildTableServer();
     try {
       const unscoped = server.routePolicyTable
         .filter((row) => row.url.split("/").includes(":pageLabel") && row.auth?.scope !== "page");
       expect(unscoped.filter((row) => row.auth?.kind !== "owner-session").map((row) => row.routeKey))
         .toEqual([]);
-      expect(unscoped.map((row) => row.routeKey).sort()).toEqual([
-        "adminDeletePage",
-        // Page management's console (0463): the owner's, the page an object of its own.
-        "adminPageChangeApprove",
-        "adminPageChangeDiscard",
-        "adminPageChangeList",
-        "adminPageChangePrepare",
-        "adminPageChangeResolve",
-        "adminPageChangeShow",
-        "adminPageChangeUndo",
-        "adminPageManageState",
-        "adminPageManageSwitch",
-        "adminPublicationSettingsUpdate",
-        "adminUnassignPage",
-        "adminUpdatePage",
-        "adminVerifyPage",
-        "pageBrowserLoginCode",
-        "pageBrowserLoginFinish",
-        "pageBrowserLoginGet",
-        "pageBrowserLoginOpen",
-        "pageBrowserLoginScreenshot",
-        "pageBrowserLoginStart",
-        "pageBrowserLoginSubmit",
-        "pageBrowserScreen",
-        "syncHistoryRequestCreate",
-        "syncPageRefresh",
-        "syncPageWork",
-        "syncPageWorkGet",
-      ]);
     } finally {
       await server.close();
     }

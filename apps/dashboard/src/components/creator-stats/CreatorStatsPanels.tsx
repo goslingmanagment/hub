@@ -848,13 +848,11 @@ const HOUR_MONEY_SERIES: ChartSeries[] = [
   { key: HOUR_REFUNDS_KEY, label: "Возвраты", color: "var(--color-text-muted)" },
 ];
 
-export function LastHoursPanel({ stats, pageLabel, initialMeasure = "views" }: {
+export function LastHoursPanel({ stats, pageLabel }: {
   stats: CreatorStats;
   pageLabel: string;
-  /** The measure it opens with (a test's way in; the page opens on views). */
-  initialMeasure?: HoursMeasure;
 }) {
-  const [measure, setMeasure] = useState<HoursMeasure>(initialMeasure);
+  const [measure, setMeasure] = useState<HoursMeasure>("views");
   const series = useMemo(() => sourceSeries([...new Set(stats.hourlyViews.map((row) => row.source))]), [stats.hourlyViews]);
   const rows = useMemo(() => hourRows(stats.hourlyViews, series, rowTotalViews), [stats.hourlyViews, series]);
   const money = useMemo(() => (measure === "revenue" ? hourRevenuePoints(stats) : null), [measure, stats]);

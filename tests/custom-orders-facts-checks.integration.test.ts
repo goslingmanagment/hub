@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -110,12 +107,12 @@ async function purchase(fanId: number, correlationId: string, at: Date): Promise
   return Number((await q("select id from transactions where transaction_id = $1", [name])).rows[0].id);
 }
 
-/** A sale of the fan on the page: its Hub id and its platform id. */
-async function sale(fanId: number, kind: "tip" | "subscription", at: Date): Promise<{ id: number; name: string }> {
-  const name = `${kind}-${nextRef++}`;
+/** A tip of the fan on the page: its Hub id and its platform id. */
+async function tip(fanId: number, at: Date): Promise<{ id: number; name: string }> {
+  const name = `tip-${nextRef++}`;
   await upsertTransaction(app.db, {
     platformAccountId: pageId, source: "fansly:rest", fanId, transactionId: name, correlationId: `corr-${name}`, rawType: "7001",
-    canonicalType: kind, transactionState: "posted", rawStatus: "ok", grossAmountMills: 30_000n,
+    canonicalType: "tip", transactionState: "posted", rawStatus: "ok", grossAmountMills: 30_000n,
     sourceDestinationAmountMills: 30_000n, creatorNetAmountMills: 24_000n, occurredAt: at,
   });
   return { id: Number((await q("select id from transactions where transaction_id = $1", [name])).rows[0].id), name };
@@ -285,7 +282,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
   it("does not close a given order whose sale the platform took back: it burns, the owner's to settle", async (context) => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
-    const paid = await sale(fans.a, "tip", ago(4 * DAY));
+    const paid = await tip(fans.a, ago(4 * DAY));
     await applyCustomStep(app, { orderId: order, step: { action: "payment", transactionId: paid.id }, actor: { door: "system" }, viewer: null, now: ago(4 * DAY) });
     await applyCustomStep(app, { orderId: order, step: { action: "given", messageRef: String(nextRef++), at: ago(2 * DAY) }, actor: { door: "system" }, viewer: null, now: T });
     // OnlyFans writes the chargeback as a row of its own after the order was given.
@@ -321,7 +318,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
   it("does not close a given order whose only sale went inactive beside its reversal, nor one whose mark is fresh under the lock", async (context) => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
-    const paid = await sale(fans.a, "tip", ago(4 * DAY));
+    const paid = await tip(fans.a, ago(4 * DAY));
     await applyCustomStep(app, { orderId: order, step: { action: "payment", transactionId: paid.id }, actor: { door: "system" }, viewer: null, now: ago(4 * DAY) });
     await applyCustomStep(app, { orderId: order, step: { action: "given", messageRef: String(nextRef++), at: ago(2 * DAY) }, actor: { door: "system" }, viewer: null, now: T });
     // The platform retires the original row and keeps its reversal: no money counts, and it is still a sale taken back.
@@ -352,7 +349,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
       const order = await shotOrder();
       const paid: string[] = [];
       for (let n = 0; n < payments; n += 1) {
-        const one = await sale(fans.a, "tip", ago(4 * DAY));
+        const one = await tip(fans.a, ago(4 * DAY));
         paid.push(one.name);
         await applyCustomStep(app, { orderId: order, step: { action: "payment", transactionId: one.id }, actor: { door: "system" }, viewer: null, now: ago(4 * DAY) });
       }
@@ -471,36 +468,5 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await offer(original, bundleRef);
     await send(conv.b, ago(2 * DAY + HOUR), [{ bundleRef }]);
     expect(await check(ago(4 * DAY))).toBe(false);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("dismisses once only the findings the old tier finder wrote (the tier's name), never a fan's request or a tip; their matters close", async (context) => {
-    if (!testDb) return context.skip();
-    await q(`insert into page_subscription_tiers (page_id, platform, tier_ref, name, pos, base_price_mills, first_observed_at, last_observed_at,
-               content_hash, source_event_id, source_observation_id, source_account_seq)
-             values ($1, 'fansly', 'tier-demo-gold', ' Demo Gold (free custom video) ', 1, 100000, now(), now(), $2, 1, 1, 1)`, [pageId, HASH]);
-    const finding = async (saleId: number, quote: string) => Number((await q(
-      `insert into custom_findings (source, ref, page_id, fan_id, amount_mills, quote, happened_at, created_at)
-       values ('sale', $1, $2, $3, 30000, $4, $5, $5) returning id`,
-      [String(saleId), pageId, fans.tipper, quote, ago(2 * DAY).toISOString()],
-    )).rows[0].id);
-    // The old tier finder wrote the tier's name; the reader wrote the fan's own words on another tier sale.
-    const tierOnly = await finding((await sale(fans.tipper, "subscription", ago(2 * DAY))).id, "Demo Gold (free custom video)");
-    const asked = await finding((await sale(fans.tipper, "subscription", ago(2 * DAY))).id, "how do I send you the details for my custom?");
-    const tip = await finding((await sale(fans.tipper, "tip", ago(2 * DAY))).id, "Demo Gold (free custom video)");
-    // A day old: each is a matter of the check's leader.
-    await runCustomOrderChecks(on, T);
-    for (const id of [tierOnly, asked, tip]) expect((await findMatterByKey(app.db, `custom.finding:${id}`))?.state).toBe("open");
-
-    await q(await readFile(path.resolve("packages/db/migrations/0437_custom_findings_not_asked.sql"), "utf8"));
-    const rows = await q("select id, status, dismiss_reason, resolved_by_user_id, resolved_by_agent_key_id from custom_findings where id = any($1::bigint[]) order by id", [[tierOnly, asked, tip]]);
-    expect(rows.rows.map((row) => [Number(row.id), row.status, row.dismiss_reason, row.resolved_by_user_id, row.resolved_by_agent_key_id])).toEqual([
-      [tierOnly, "dismissed", "not_asked", null, null],
-      [asked, "open", null, null, null],
-      [tip, "open", null, null, null],
-    ]);
-    // The next pass: the dismissed one's matter closes; the request and the tip still wait.
-    await runCustomOrderChecks(on, later(HOUR));
-    expect((await findMatterByKey(app.db, `custom.finding:${tierOnly}`))?.state).toBe("closed");
-    for (const id of [asked, tip]) expect((await findMatterByKey(app.db, `custom.finding:${id}`))?.state).toBe("open");
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

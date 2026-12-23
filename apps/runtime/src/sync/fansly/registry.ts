@@ -16,8 +16,7 @@ import {
 // per resource variant — trigger, period, class, coalescing, SLO, proof,
 // walk and the wire operations it sends.
 // Every (key, trigger) pair an entry declares has its producer — the code that
-// creates or bumps that key's work for that trigger
-// (tests/sync-registry-coverage.test.ts).
+// creates or bumps that key's work for that trigger.
 //
 // "How fresh a resource is" is one line here (a period, a coalescing window);
 // a change to an owner-protected frequency (decision №6) needs the owner.
