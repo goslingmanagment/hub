@@ -1,17 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NARROW_WEB_SESSION_OPERATIONS, routeSchemas, type RouteAuthPolicy } from "@agency_hub_core/contracts";
-
 import { crossOriginRefusal, type OriginCheckInput } from "../apps/runtime/src/api/origin-check.ts";
 import { silentSignInTry } from "../apps/dashboard/src/lib/navigation.ts";
 import {
   NARROW_SESSION_TOKEN_PREFIX,
-  requireDashboardUser,
-  requireOwner,
   sessionTokenDigest,
-  type HumanAuthPrincipal,
 } from "../apps/runtime/src/services/auth.ts";
-import { NARROW_WEB_SESSION_REFUSAL_MESSAGE, narrowWebSessionRefusal } from "../apps/runtime/src/services/narrow-web-session.ts";
 import {
   openSessionToken,
   resolveBrowserNext,
@@ -21,8 +15,8 @@ import {
 } from "../apps/runtime/src/services/signin-handoff.ts";
 
 // One sign-in across the names (ecosystem plan §3.2): the pure halves of the
-// hand-off — where an accept may lead, which cookie changes are taken, what a
-// narrow web session reaches. The flow itself, end to end on a database, is
+// hand-off — where an accept may lead, which cookie changes are taken, how a
+// narrow session's cookie is kept. The flow itself, end to end on a database, is
 // tests/signin-handoff.integration.test.ts.
 
 const production = signinNamesOf({ isProduction: true } as never);
@@ -154,33 +148,6 @@ describe("the Origin check of a change made with a cookie", () => {
 });
 
 describe("the narrow web session", () => {
-  const schemas = routeSchemas as unknown as Record<string, { auth?: RouteAuthPolicy }>;
-  const narrowOwner: HumanAuthPrincipal = {
-    authMethod: "session",
-    user: { id: 1, username: "owner", role: "owner" } as HumanAuthPrincipal["user"],
-    assignedPageIds: [],
-    authSessionId: 5,
-    narrowDeviceTokenId: 9,
-  };
-
-  it("lists no owner, team, device or agent route", () => {
-    const refusedKinds = new Set(["owner-session", "session", "monitoring", "agentKey", "apiKey", "device-token"]);
-    expect(NARROW_WEB_SESSION_OPERATIONS.filter((key) => refusedKinds.has(schemas[key]!.auth!.kind))).toEqual([]);
-    expect(NARROW_WEB_SESSION_OPERATIONS.filter((key) => schemas[key]!.auth!.roles !== undefined)).toEqual([]);
-  });
-
-  it("is refused every route off its list, an owner's too, and the dashboard guard refuses it", () => {
-    expect(narrowWebSessionRefusal("adminListUsers", narrowOwner)?.message).toBe(NARROW_WEB_SESSION_REFUSAL_MESSAGE);
-    expect(narrowWebSessionRefusal("authListDevices", narrowOwner)).not.toBeNull();
-    expect(narrowWebSessionRefusal("authSso", narrowOwner)).not.toBeNull();
-    expect(narrowWebSessionRefusal("me", narrowOwner)).toBeNull();
-    expect(() => requireDashboardUser(narrowOwner)).toThrow(/team's place/);
-    expect(() => requireOwner(narrowOwner)).toThrow(/team's place/);
-    const { narrowDeviceTokenId: _, ...full } = narrowOwner;
-    expect(narrowWebSessionRefusal("adminListUsers", full)).toBeNull();
-    expect(() => requireOwner(full)).not.toThrow();
-  });
-
   it("keeps a digest a build without narrow sessions cannot find", () => {
     const token = `${NARROW_SESSION_TOKEN_PREFIX}abc`;
     expect(sessionTokenDigest(token)).not.toBe(sessionTokenDigest(token.slice(NARROW_SESSION_TOKEN_PREFIX.length)));

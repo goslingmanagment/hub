@@ -9,7 +9,7 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
  * Цепочка продажи (ecosystem plan 2026-11-12, package T): one read (services/sale-chain.ts) behind two doors — a
- * person's session (the narrow one the extension opens too: the shift screen's lines) and an agent key with read:team
+ * person's sign-in (the one the extension opens too: the shift screen's lines) and an agent key with read:team
  * and read:money, cut to its pages and never with pay sums. Database and the ledger's reads the payout panel and
  * «Выплаты → Отчёты» already make.
  */
@@ -20,8 +20,7 @@ export function registerSaleChainRoutes(server: ApiServer, ctx: ApiModuleContext
   server.get("/api/v1/sales/chain", { schema: routeSchemas.saleChain }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    // A narrow session (opened from the extension) reads as a chatter whatever the role.
-    const role = principal.narrowDeviceTokenId === undefined ? principal.user.role : "chatter";
+    const role = principal.user.role;
     // The pages: the viewer's teams' and their own (products package T, `teamPagesFor`), as «Продажи → Список продаж».
     const pageIds = role === "owner" ? [] : (await teamPagesFor(appContext, principal)) ?? principal.assignedPageIds;
     const viewer: ChainViewer = role === "owner"

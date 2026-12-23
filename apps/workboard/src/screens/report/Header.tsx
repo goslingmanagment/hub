@@ -8,7 +8,7 @@ import type { BoardApi } from "./useBoard";
 
 /**
  * The owner's «Оставить отчёт в силе» / «Отменить отчёт» on a gone shift's report: only the owner's full session decides
- * (`gone.canDecide`), so it loads behind the lead boundary and never runs for the extension's narrow session.
+ * (`gone.canDecide`), so it loads behind the lead boundary and never runs in the extension's frame.
  */
 const GoneDecisionBar = leadOnly(() => import("./GoneDecisionBar"));
 

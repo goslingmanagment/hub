@@ -43,7 +43,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, type AgentAuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { readLedgerPayouts } from "./ledger-payouts.ts";
 import { soloPagesForPerson } from "./page-workers.ts";
@@ -114,9 +114,7 @@ export function handinActorOf(principal: HumanAuthPrincipal): HandinPersonActor 
     kind: "person",
     ...(principal.previewOwnerId === undefined ? {} : { preview: true }),
     userId: principal.user.id,
-    // A narrow session or token (`isNarrowPrincipal`: the extension's own, a narrow web session) reads as anyone else —
-    // the person's own reports and their pages' — never as the owner or a lead (review 2026-12), as teams.ts reads it.
-    role: isNarrowPrincipal(principal) ? "chatter" : principal.user.role,
+    role: principal.user.role,
     pageIds: principal.assignedPageIds,
     door: principal.authMethod === "device_token" ? "extension" : "workboard",
   };

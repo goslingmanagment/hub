@@ -22,7 +22,7 @@ import {
   type TrafficBindingsChangeSet,
 } from "@agency_hub_core/db";
 
-import { ForbiddenError, NotFoundError } from "../apps/runtime/src/services/errors.ts";
+import { NotFoundError } from "../apps/runtime/src/services/errors.ts";
 import { pulsePages, pulsePageFor } from "../apps/runtime/src/services/fan-pulse.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView, type SourceKeep } from "../apps/runtime/src/services/fan-sources.ts";
 import { teamPagesFor } from "../apps/runtime/src/services/teams.ts";
@@ -289,7 +289,6 @@ describe("two writers at once (П9.6)", () => {
     expect(await pulsePages(app, reader())).toEqual({ pages: [] });
     await expect(pulsePageFor(app, reader(), "lora-vip-of")).rejects.toBeInstanceOf(NotFoundError);
     expect((await fanSources(app, reader(otherLogin))).sources).toEqual([]);
-    await expect(fanSources(app, { ...reader(), narrowDeviceTokenId: 1 })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(fanSourceHistory(app, reader(), binding, member)).resolves.toMatchObject({ member });
     // The list, the hold and the history take the page's templates, and with them a row's version, from one memory.
     const kept: string[] = [];

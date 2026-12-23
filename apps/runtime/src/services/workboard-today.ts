@@ -33,8 +33,7 @@ import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./tea
  *   (computed live from the minutes, the realm's read of recent-work.ts: never the shift rows, a few minutes behind),
  *   whom the schedule names now and who is not on a shift (a person on a shift now never is), the hours of the next
  *   three days no slot covers (the registry's slots, read as the «whose sale» rule reads them: `slotRuns`); yesterday's
- *   shifts on the teams' pages with no note of a lead (the shift rows: a note names a row). A narrow session (from the
- *   extension) leads nothing here.
+ *   shifts on the teams' pages with no note of a lead (the shift rows: a note names a row).
  */
 
 const MINUTE_MS = 60_000;
@@ -293,7 +292,6 @@ async function teamPart(
   facts: TeamFacts,
   input: { personId: number | null; ownLogins: readonly number[]; labelsOfIds: (pageIds: readonly number[]) => Set<string>; now: number },
 ): Promise<WorkboardTodayResponse["team"]> {
-  if (principal.narrowDeviceTokenId !== undefined) return null;
   const owner = principal.user.role === "owner";
   const test = principal.sandbox?.test === true;
   const records = facts.roles.filter((role) => role.personId === input.personId && role.kind === "lead");

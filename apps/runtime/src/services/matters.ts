@@ -272,14 +272,10 @@ export async function reconcileKindMatters(
 
 type MattersApp = Pick<AppContext, "db">;
 
-/**
- * Who reads: the session's person by their role — except a narrow web session
- * (opened from the extension), which reads as a chatter whatever the role: the
- * person's own matters, never one with money.
- */
+/** Who reads: the person by their role. */
 export async function matterViewerOf(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal): Promise<MatterViewer> {
-  const role = principal.narrowDeviceTokenId === undefined ? principal.user.role as MatterOwnerRole : "chatter";
-  // The pages of the teams the person leads by the records (services/teams.ts); a narrow session leads nothing.
+  const role = principal.user.role as MatterOwnerRole;
+  // The pages of the teams the person leads by the records (services/teams.ts).
   const leadPageIds = role === "owner" ? [] : await ledPagesFor(app, principal);
   // A test person's login reads the test realm's matters only (sandbox/realm.ts).
   return {

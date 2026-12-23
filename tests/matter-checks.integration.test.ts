@@ -11,9 +11,8 @@ import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { AGENT_KEY_TOKEN_PREFIX, assignPageToUser, createUserAccount, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { AGENT_KEY_TOKEN_PREFIX, assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { runMatterChecks } from "../apps/runtime/src/services/matter-checks.ts";
-import { matterViewerOf } from "../apps/runtime/src/services/matters.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -267,9 +266,6 @@ describe("matter checks (package K)", () => {
     const lead = mattersWaitingResponseSchema.parse((await asSession("lead", "/api/v1/matters/waiting")).json());
     expect(lead.groups.map((group) => [group.id, group.count, group.checked])).toEqual([["held", 0, false], ["other", 2, true]]);
     expect(lead).toMatchObject({ total: 2, failed: ["held"] });
-    // A narrow session (from the extension) reads as a chatter whatever the person's role.
-    const narrowOwner = { authMethod: "session", user: { id: users.boss!, role: "owner" }, assignedPageIds: [], narrowDeviceTokenId: 1 } as unknown as HumanAuthPrincipal;
-    expect((await matterViewerOf(app, narrowOwner)).role).toBe("chatter");
 
     // The server's checks are never an agent's to write.
     const refused = await server!.inject({

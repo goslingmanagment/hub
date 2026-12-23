@@ -544,7 +544,7 @@ export const teamHandlers: DemoHandlers = {
     if (until !== undefined && !isValidBusinessDateString(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
     const sales = teamShiftSales(request, pageLabel === undefined ? scope : [pageLabel], days, until);
     const today = moscowDayOf(request.now);
-    if (request.role === "owner" && !request.narrow && !pageLabel && days === 7 && (until ?? today) === today) {
+    if (request.role === "owner" && !pageLabel && days === 7 && (until ?? today) === today) {
       const from = mondayOf(today);
       sales.weeklyPace = {
         from, to: addDays(from, 6),

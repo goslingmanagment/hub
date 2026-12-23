@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { NARROW_WEB_SESSION_OPERATIONS } from "@agency_hub_core/contracts";
-import { deleteSpentHandoffCodes, insertAgentKey } from "@agency_hub_core/db";
+import { PASSWORD_ONLY_OPERATIONS } from "@agency_hub_core/contracts";
+import { createFanslyPage, deleteSpentHandoffCodes, insertAgentKey } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -9,6 +9,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createInvite } from "../apps/runtime/src/services/account-links.ts";
 import {
   AGENT_KEY_TOKEN_PREFIX,
+  PASSWORD_REQUIRED_MESSAGE,
   SESSION_COOKIE_NAME,
   createUserAccount,
   issueDeviceTokenWithPassword,
@@ -16,7 +17,6 @@ import {
   logoutSessionToken,
   setUserPassword,
 } from "../apps/runtime/src/services/auth.ts";
-import { NARROW_WEB_SESSION_REFUSAL_MESSAGE } from "../apps/runtime/src/services/narrow-web-session.ts";
 import {
   acceptHandoffCode,
   checkServerGrant,
@@ -28,6 +28,7 @@ import {
 } from "../apps/runtime/src/services/signin-handoff.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // One sign-in across the names (ecosystem plan §3.2), end to end on a database
@@ -467,53 +468,90 @@ describe("the narrow web session from the extension", () => {
     return { device, url, accepted, session: cookieSet(accepted, SESSION_COOKIE_NAME) };
   }
 
-  it("opens the team's place and is refused every other route — an owner's device too", async (context) => {
-    if (!server) return context.skip();
-    const { session } = await narrowSession("owner", "owner-password-for-tests");
-    expect(session).toBeDefined();
-    expect((await me(TEAM, session)).json()).toMatchObject({ authMethod: "session", narrow: true, user: { role: "owner" } });
-    const preview = await request("GET", `${TEAM}/api/v1/auth/me`, {
-      cookies: { [SESSION_COOKIE_NAME]: session! }, headers: { "x-workboard-preview": String(users.chatterA) },
-    });
-    expect(preview.statusCode).toBe(403);
+  it("THE BOUNDARY: an owner's login acts as a chatter there, by the extension's token and by the session opened from it", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const row = async (text: string, values: unknown[] = []) => Number((await testDb!.pool.query(text, values)).rows[0].id);
+    const model = await row("insert into models (slug, name) values ('mia', 'Mia') returning id");
+    const live = (await createFanslyPage(app.db, { modelId: model, label: "mia-1" }))!.id;
+    await createFanslyPage(app.db, { modelId: model, label: "mia-2" });
+    // Someone else's shift and sale.
+    const shift = await row(
+      `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
+       values ($1, 'closed', '2026-11-10T15:00:00Z', '2026-11-10T23:00:00Z', 480, 300, '2026-11-10', $2::jsonb) returning id`,
+      [users.chatterA, JSON.stringify([{ pageLabel: "mia-1", activeMinutes: 480, messages: 300, salesFrom: "2026-11-10T15:00:00Z" }])],
+    );
+    const sale = await row(
+      `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, platform_fee_mills, occurred_at, source, currency)
+       values ($1, 'boundary-1', 'tip', 'tip', 'posted', 'ok', 50000, 50000, 40000, 10000, '2026-11-10T16:00:00Z', 'fansly:rest', 'USD') returning id`,
+      [live],
+    );
+    await testDb.pool.query(
+      `insert into sale_homes (transaction_id, page_id, occurred_at, net_mills, home, reason, shares, rule_version, computed_at)
+       values ($1, $2, '2026-11-10T16:00:00Z', 40000, 'shift', 'holder', $3::jsonb, 'test', now())`,
+      [sale, live, JSON.stringify([{ userId: users.chatterA, workRef: null, shiftId: shift, percent: 100, mills: 40000 }])],
+    );
 
-    const answered: Record<string, number> = {};
-    const leaked: string[] = [];
+    const { device, session } = await narrowSession("owner", "owner-password-for-tests");
+    expect(session).toBeDefined();
+    const cookies = { [SESSION_COOKIE_NAME]: session! };
+    const byToken = { headers: { authorization: `Bearer ${device.token}` } };
+    const lanes = [["token", byToken], ["session", { cookies }]] as const;
+
+    expect((await request("GET", `${TEAM}/api/v1/auth/me`, byToken)).json()).toMatchObject({ authMethod: "device_token", user: { username: "owner", role: "chatter" } });
+    expect((await me(TEAM, session)).json()).toMatchObject({ authMethod: "session", narrow: true, user: { username: "owner", role: "chatter" }, products: ["workboard"] });
+    expect((await request("GET", `${TEAM}/api/v1/auth/me`, { cookies, headers: { "x-workboard-preview": String(users.chatterA) } })).statusCode).toBe(403);
+
+    // No route of the console, whatever it is; and none of a signed-in browser by the token.
+    const console = new Set(["owner-session", "session", "monitoring"]);
+    const opened: string[] = [];
     let walked = 0;
-    for (const row of server.routePolicyTable) {
-      if (row.auth?.kind === "public" || row.auth?.kind === "hmac") continue;
-      walked += 1;
-      const url = row.url.replace(/:[A-Za-z]+/g, "1").replace("*", "x");
-      const response = await request(row.method as "GET" | "POST" | "DELETE", `${TEAM}${url}`, {
-        cookies: { [SESSION_COOKIE_NAME]: session! },
-        ...(row.method === "GET" || row.method === "DELETE" ? {} : { payload: {} }),
-      });
-      // The list itself (web-session-scopes.ts): a route that joins it in its own PR is walked as answered here.
-      const allowed = (NARROW_WEB_SESSION_OPERATIONS as readonly string[]).includes(row.routeKey);
-      const refused = response.statusCode === 403 && (response.json() as { message?: string }).message === NARROW_WEB_SESSION_REFUSAL_MESSAGE;
-      if (allowed) answered[row.routeKey] = response.statusCode;
-      else if (!refused) leaked.push(`${row.method} ${row.url} → ${response.statusCode}`);
+    for (const route of server.routePolicyTable) {
+      const kind = route.auth!.kind;
+      const url = `${TEAM}${route.url.replace(/:[A-Za-z]+/g, "1").replace("*", "x")}`;
+      const payload = route.method === "GET" || route.method === "DELETE" ? {} : { payload: {} };
+      for (const [lane, as] of lanes) {
+        if (!console.has(kind) && !(lane === "token" && kind === "any-session")) continue;
+        walked += 1;
+        const response = await request(route.method as "GET" | "POST" | "PUT" | "DELETE", url, { ...as, ...payload });
+        if (response.statusCode !== 403) opened.push(`${lane}: ${route.method} ${route.url} → ${response.statusCode}`);
+      }
     }
-    expect(leaked).toEqual([]);
-    expect(walked).toBeGreaterThan(300);
-    expect(answered.me).toBe(200);
-    expect(answered.accountChatterStats).toBe(200);
-    // «Ждут вас» of the chatter's strip: an owner's narrow session reads as a chatter (their own, never money).
-    expect(answered.mattersList).toBe(200);
-    const mine = await request("GET", `${TEAM}/api/v1/matters`, { cookies: { [SESSION_COOKIE_NAME]: session! } });
-    expect((mine.json() as { kinds: Array<{ kind: string }> }).kinds.some((kind) => kind.kind.startsWith("people.") || kind.kind.startsWith("ledger."))).toBe(false);
+    expect(opened).toEqual([]);
+    expect(walked).toBeGreaterThan(600);
+
+    // What asks for the password.
+    for (const key of PASSWORD_ONLY_OPERATIONS) {
+      const route = server.routePolicyTable.find((one) => one.routeKey === key)!;
+      const response = await request(route.method as "GET" | "POST" | "PUT" | "DELETE", `${TEAM}${route.url.replace(/:[A-Za-z]+/g, "1")}`, {
+        cookies, ...(route.method === "GET" || route.method === "DELETE" ? {} : { payload: {} }),
+      });
+      expect({ status: response.statusCode, message: (response.json() as { message?: string }).message }, key).toEqual({ status: 403, message: PASSWORD_REQUIRED_MESSAGE });
+    }
+
+    // Other people's money and what waits for the owner.
+    for (const [lane, as] of lanes) {
+      expect((await request("GET", `${TEAM}/api/v1/shift-reports/${shift}`, as)).statusCode, lane).toBe(403);
+      expect((await request("GET", `${TEAM}/api/v1/sales/chain?saleId=${sale}`, as)).statusCode, lane).toBe(404);
+    }
+    const matters = await request("GET", `${TEAM}/api/v1/matters`, { cookies });
+    expect(matters.statusCode, matters.body).toBe(200);
+    expect((matters.json() as { kinds: Array<{ kind: string }> }).kinds.filter((kind) => /^(people|ledger)\./u.test(kind.kind))).toEqual([]);
+
+    // Every page, as the extension works.
+    const bootstrap = await request("GET", `${HUB}/api/v1/client/bootstrap`, byToken);
+    expect(bootstrap.statusCode, bootstrap.body).toBe(200);
+    expect(bootstrap.json()).toMatchObject({ identity: { username: "owner", role: "chatter", tokenClient: "chat-extension" } });
+    expect((bootstrap.json() as { pages: Array<{ pageLabel: string }> }).pages.map((page) => page.pageLabel).sort()).toEqual(["mia-1", "mia-2"]);
 
     // The API document and the page browser's screen go through the dashboard guard: refused too.
-    const docs = await request("GET", `${TEAM}/documentation/json`, { cookies: { [SESSION_COOKIE_NAME]: session! } });
-    expect(docs.statusCode).toBe(403);
-    // nginx's question: a narrow session is nobody to the names behind it.
-    expect((await request("GET", `${TEAM}/api/v1/auth/introspect`, { cookies: { [SESSION_COOKIE_NAME]: session! } })).statusCode).toBe(401);
+    expect((await request("GET", `${TEAM}/documentation/json`, { cookies })).statusCode).toBe(403);
+    // nginx's question: such a session is nobody to the names behind it.
+    expect((await request("GET", `${TEAM}/api/v1/auth/introspect`, { cookies })).statusCode).toBe(401);
     // It never travels to another name: the sign-in page instead.
-    const hop = await request("GET", `${TEAM}/api/v1/auth/sso?${new URLSearchParams({ to: HUB, state: "a".repeat(64) })}`, {
-      cookies: { [SESSION_COOKIE_NAME]: session! },
-    });
+    const hop = await request("GET", `${TEAM}/api/v1/auth/sso?${new URLSearchParams({ to: HUB, state: "a".repeat(64) })}`, { cookies });
     expect(String(hop.headers.location)).toMatch(new RegExp(`^${TEAM}/login\\?`));
-  });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("opens a chatter's «Кастомы» and «Начало», never writes where payouts go, and reads as a chatter", async (context) => {
     if (!server) return context.skip();
@@ -531,10 +569,8 @@ describe("the narrow web session from the extension", () => {
       cookies, headers: { origin: TEAM }, payload: { text: "somewhere else" },
     });
     expect(payout.statusCode).toBe(403);
-    expect((payout.json() as { message?: string }).message).toBe(NARROW_WEB_SESSION_REFUSAL_MESSAGE);
-    for (const url of ["/api/v1/auth/devices", "/api/v1/auth/usage"]) {
-      expect((await request("GET", `${TEAM}${url}`, { cookies })).statusCode, url).toBe(403);
-    }
+    expect((payout.json() as { message?: string }).message).toBe(PASSWORD_REQUIRED_MESSAGE);
+    expect((await request("GET", `${TEAM}/api/v1/auth/devices`, { cookies })).statusCode).toBe(403);
 
     // An owner's device: the board as a chatter's, never every order with the owner's steps.
     const owner = await narrowSession("owner", "owner-password-for-tests");
@@ -620,7 +656,7 @@ describe("the narrow web session from the extension", () => {
     expect(direct.statusCode).toBe(403);
   });
 
-  it("learns only whether where the person is paid is written, never the text — on no read of its list", async (context) => {
+  it("learns only whether where the person is paid is written, never the text — on no read it reaches", async (context) => {
     if (!server) return context.skip();
     // The person of the registry writes where they are paid, with the password behind the session. The sessions are
     // made by the service, not through the sign-in route: its per-address limit is this file's other tests'.
@@ -695,16 +731,16 @@ describe("the narrow web session from the extension", () => {
     const narrowDetails = (start.json() as { payoutDetails: { text: string | null; updatedAt: string } | null }).payoutDetails;
     expect(narrowDetails).toEqual({ text: null, updatedAt: (withPassword.json() as { payoutDetails: { updatedAt: string } }).payoutDetails.updatedAt });
     expect(start.body).not.toContain(PAYOUT_MARK);
-    // Nor on any other read of the narrow list (web-session-scopes.ts): a route that joins it is walked here.
+    // Nor on any other read a session of the team's place reaches.
     let walked = 0;
     for (const row of server.routePolicyTable) {
-      if (row.method !== "GET" || !(NARROW_WEB_SESSION_OPERATIONS as readonly string[]).includes(row.routeKey)) continue;
+      if (row.method !== "GET" || !["any", "any-session"].includes(row.auth!.kind)) continue;
       walked += 1;
       const url = row.url.replace(/:[A-Za-z]+/g, "1").replace("*", "x");
       const response = await request("GET", `${TEAM}${url}`, { cookies });
       expect(response.body, row.routeKey).not.toContain(PAYOUT_MARK);
     }
-    expect(walked).toBeGreaterThan(5);
+    expect(walked).toBeGreaterThan(80);
   });
 
   it("dies with its device token", async (context) => {

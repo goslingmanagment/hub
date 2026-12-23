@@ -118,7 +118,7 @@ function Items<T extends { pageLabel: string; conversationRef: string }>({ items
   return <ul className="shl-items">{items.map((item) => <li key={`${item.pageLabel}:${item.conversationRef}`}>{render(item)}</li>)}</ul>;
 }
 
-/** One block's line: what, how many, the details, and which fans (a full session). */
+/** One block's line: what, how many, the details, and which fans. */
 function Line({ tone, title, hint, facts, children, fold }: { fold?: boolean; tone: "warning" | "danger" | "info"; title: ReactNode; hint: string; facts?: readonly (string | null)[]; children?: ReactNode }) {
   const shown = (facts ?? []).filter((fact): fact is string => fact !== null);
   const className = `shl-line shl-line--${tone}`;

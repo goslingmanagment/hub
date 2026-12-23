@@ -5,8 +5,8 @@ import { answerQuestion, askTeamQuestion, closeQuestion, readTeamQuestions, read
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
- * Вопросы тому, кто решает (products plan §4.6): a person's session asks, reads and closes; the decider answers from a
- * full session. The rules are services/team-questions.ts over services/teams.ts. Database only.
+ * Вопросы тому, кто решает (products plan §4.6): a person asks, reads and closes; the decider answers. The rules are
+ * services/team-questions.ts over services/teams.ts. Database only.
  */
 export function registerTeamQuestionRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;

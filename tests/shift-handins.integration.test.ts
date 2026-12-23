@@ -651,7 +651,7 @@ describe("the shift report: who reads, who writes", () => {
     expect((await checks()).awaitingConfirm.map((one) => one.shiftId)).not.toContain(shiftA);
   });
 
-  it("reads a narrow token of the owner or a lead as anyone's: the owner's reads no other person's report or shifts, the lead's no draft", async (context) => {
+  it("reads the owner's extension token as anyone's, no other person's report or shifts; the lead's as the lead's", async (context) => {
     if (!testDb) return context.skip();
     const narrow = async (name: string) => (await issueDeviceTokenForUserId(app, { userId: await fixtureUserId(app, name), label: "ext", clientProfile: "chat-extension" })).token;
     const asToken = (token: string, url: string) => server!.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
@@ -661,12 +661,12 @@ describe("the shift report: who reads, who writes", () => {
     const list = await asToken(owner, `/api/v1/shift-reports?from=2026-11-09&to=2026-11-11&userId=${await fixtureUserId(app, "anna")}`);
     expect(list.statusCode, list.body).toBe(200);
     expect(list.json().shifts).toEqual([]);
-    // A draft not handed in: the lead's own session previews it, the lead's extension token reads no draft.
+    // A draft not handed in: the lead previews it, by their session and by their extension's token.
     const draft = await insertShift(await fixtureUserId(app, "anna"), "mia-1", "2026-11-13T15:00:00Z", "2026-11-13T23:00:00Z");
     expect(shiftReportResponseSchema.parse((await asSession("lead", "GET", `/api/v1/shift-reports/${draft}`)).json()).view?.source).toBe("draft");
     const read = await asToken(await narrow("lead"), `/api/v1/shift-reports/${draft}`);
     expect(read.statusCode, read.body).toBe(200);
-    expect(shiftReportResponseSchema.parse(read.json()).view).toBeNull();
+    expect(shiftReportResponseSchema.parse(read.json()).view?.source).toBe("draft");
   });
   it("keeps a counted report of a cancelled shift as it is and asks the owner: read-only to the person, kept in force once, never cancelled after", async (context) => {
     if (!testDb) return context.skip();

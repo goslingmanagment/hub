@@ -3,8 +3,8 @@ import type { TeamWinBackApproachSaveBody } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 
 /**
- * «Возврат фанов»: the owner's approaches and their one write, apart from data.ts: the tabs every role opens (and a
- * narrow session, tests/narrow-session-screens.test.ts) never reach them; only the team's route of the tab does.
+ * «Возврат фанов»: the owner's approaches and their one write, apart from data.ts: the tabs every role opens
+ * never reach them; only the team's route of the tab does.
  */
 
 const APPROACHES_KEY = ["sales", "win-back-approaches"] as const;

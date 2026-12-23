@@ -17,8 +17,8 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // Workboard's five live numbers of a going shift (`accountShiftLive`): the review's chats of the shift at this minute,
 // the socket's fan messages the archive lacks yet, the fans' payments (a post's tip left out by its sender and time, an
 // OnlyFans webhook late by its row's time, an answer from the payment's own time, a confirmed send of the chatter's or a
-// colleague's before the archive has it), a purchase a minute ago taking its PPV off at once, a narrow session's counts
-// with no fan, a page taken from the login naming no fan, and a login of nobody alone.
+// colleague's before the archive has it), a purchase a minute ago taking its PPV off at once, a page taken from
+// the login naming no fan, and a login of nobody alone.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -259,17 +259,6 @@ describe("the live numbers of a going shift", () => {
     const events = await listShiftPaidEvents(app.db, { pageIds: [pages.f], from: at(150), to: new Date(T0 + 1) });
     expect(events.map((one) => [one.conv, one.kind])).toEqual([[CONV.paid, "tip"]]);
     expect(Object.keys(events[0]!).sort()).toEqual(["conv", "kind", "knownAt", "messageRef", "occurredAt", "pageId", "platform"]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("gives a narrow session every count and no fan: no names, no chats", async (context) => {
-    if (!testDb) return context.skip();
-    const answer = await live(principalOf(users.chatter, "lv-chatter", [pages.f, pages.o], { narrowDeviceTokenId: 1 }));
-    const [shift] = answer.shifts;
-    expect(shift!.ppv).toEqual({ count: 2, chats: 2, oldestSeconds: 100 * 60, fanActive: 0, twoInRowChats: 0 });
-    expect(shift!.paid).toEqual({ count: 1, oldestSeconds: 20 * 60 });
-    expect(shift!.waiting).toEqual({ over: 2, oldestSeconds: 50 * 60, cameBack: 1 });
-    expect(JSON.stringify(answer)).not.toContain("Live Fan");
-    expect(JSON.stringify(answer)).not.toContain(CONV.wait);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("takes a PPV off M1 the moment its fan's purchase of a minute ago is known, before any offer or archive catches up", async (context) => {

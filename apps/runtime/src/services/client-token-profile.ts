@@ -1,40 +1,9 @@
-import {
-  CLIENT_TOKEN_PROFILES,
-  clientTokenProfileAllows,
-  type ClientTokenProfile,
-} from "@agency_hub_core/contracts";
-
-import type { AuthPrincipal } from "./auth.ts";
-import { ForbiddenError } from "./errors.ts";
+import { CLIENT_TOKEN_PROFILES, type ClientTokenProfile } from "@agency_hub_core/contracts";
 
 /**
- * The narrow device token of a client profile (chat-extension hub-pr-plan
- * H-3): what it may call and how its captures are journaled. The profile is
- * read off the token row into `HumanAuthPrincipal.clientProfile`; the request
- * never names it.
+ * How the captures of a client's own device token are journaled. The profile is read off the token row into
+ * `HumanAuthPrincipal.clientProfile`; the request never names it.
  */
-
-/** The narrow token's refusal: a plain 403 with no `reason`. A 403 never
- *  wipes a client's sign-in. */
-export const CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE = "This route is not available to this client";
-
-/**
- * The refusal of a route outside the caller's profile, or null. Pure: the API
- * server's onRequest hook runs it right after the policy verdict. Only a human
- * principal with a profile is narrowed: a full device token, a cookie session
- * and an agent key pass through untouched.
- */
-export function clientTokenRouteRefusal(
-  routeKey: string,
-  principal: AuthPrincipal | null,
-): ForbiddenError | null {
-  if (principal === null || principal.kind !== undefined || principal.clientProfile === undefined) {
-    return null;
-  }
-  return clientTokenProfileAllows(principal.clientProfile, routeKey)
-    ? null
-    : new ForbiddenError(CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE);
-}
 
 /** The capture kinds a token of this profile may send; anything else refuses the whole batch. */
 export function clientTokenIngestKinds(profile: ClientTokenProfile): readonly string[] {
@@ -49,7 +18,7 @@ const PROFILE_CLIENT_VERSION: Record<ClientTokenProfile, RegExp> = {
 };
 
 /**
- * The producer a narrow token's captures journal under: decided by the
+ * The producer such a token's captures journal under: decided by the
  * profile, not by the header. `<profile>@<v>` for an `x-client-version` of
  * `<profile>/<v>` (v as sent, any length), otherwise `<profile>@unknown`.
  * On a `chat-extension/<v>` header this is exactly the stamp H-12a gives a full

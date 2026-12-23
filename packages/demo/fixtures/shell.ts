@@ -18,8 +18,8 @@ function principal(request: DemoRequest) {
       assignedPages: DEMO_PAGES.filter((page) => user.pages.includes(page.label)
         || (request.scenario === "source-chatter" && user.role === "chatter" && page.label === "mia-vip-of")).map(pageRef),
     },
-    // The products' switcher, as the server answers (a narrow session: Workboard alone).
-    products: productsOf({ role: user.role, narrow: request.narrow === true }),
+    // The products' switcher, as the server answers.
+    products: productsOf({ role: user.role }),
     // Workboard lists Money from this flag. Match the demo chatter's accountPay and its pay-off scenario.
     ownMoney: request.role === "chatter" && request.scenario !== "pay-off",
     // The teams (products package T, model ids): the team lead leads «Mia Hart»; a chatter works it, and leads it too in
@@ -32,7 +32,7 @@ function principal(request: DemoRequest) {
 
 /** The demo's chatter leads «Mia Hart» by a record (scenario `chatter-lead`). */
 export function chatterLeads(request: DemoRequest): boolean {
-  return request.role === "chatter" && request.narrow !== true && request.scenario === "chatter-lead";
+  return request.role === "chatter" && request.scenario === "chatter-lead";
 }
 
 function pageRef(page: DemoPage) {

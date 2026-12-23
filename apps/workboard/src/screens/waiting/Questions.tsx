@@ -7,7 +7,6 @@ import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
-import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { Keep } from "@/shared/Keep";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
@@ -18,8 +17,7 @@ import { QUESTIONS_KEY, teamQuestionsQuery } from "./myQuestions";
  * Вопросы тому, кто решает (products plan §4.6), Workboard's door: «Спросить» in «Ждут вас» asks the decider of the
  * page's model (Hub finds them: the team's lead, the owner when there is none); a question opens by the address
  * (`?question=<id>`, the link of both its matters) — the decider answers «Можно» or «Нельзя» with a line, the asker
- * reads the answer and marks it read, or withdraws a question still open. Answering is a decision: a session opened from
- * the extension shows the way to the password instead.
+ * reads the answer and marks it read, or withdraws a question still open.
  */
 
 /** The asker's open questions, the newest first; `pending` — not read yet. */
@@ -263,7 +261,6 @@ function QuestionFacts({ question }: { question: TeamQuestion }) {
 
 /** A question by the address: the decider answers it, the asker reads the answer or withdraws it. */
 export function QuestionModal({ id, onClose }: { id: number; onClose: () => void }) {
-  const { narrow } = useMe();
   const refresh = useRefresh();
   const queryClient = useQueryClient();
   const [line, setLine] = useState("");
@@ -309,7 +306,7 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
   let actions = <Button variant="ghost" onClick={onClose}>Закрыть</Button>;
   // A swap is decided before its hours (Hub refuses «Можно» once they began, Moscow time).
   const swapBegun = question?.swap ? Date.parse(`${question.swap.date}T${question.swap.start}:00+03:00`) <= Date.now() : false;
-  if (question?.canAnswer && !narrow) {
+  if (question?.canAnswer) {
     actions = (
       <>
         <Button variant="secondary" loading={answer.isPending && answer.variables === "no"} disabled={answered} onClick={() => answer.mutate("no")}>Нельзя</Button>
@@ -341,15 +338,12 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
       {question && (
         <div className="wt-ask">
           <QuestionFacts question={question} />
-          {question.canAnswer && (narrow
-            ? <PasswordWayIn text="Чтобы ответить, войдите на сайте с паролем." />
-            : (
-              <Field label="Пояснение" hint="Одной строкой, по желанию: его увидит тот, кто спросил">
-                {(control) => <TextInput {...control} data-autofocus value={line} onChange={(event) => setLine(event.target.value)} maxLength={500} />}
-              </Field>
-            ))}
+          {question.canAnswer && (
+            <Field label="Пояснение" hint="Одной строкой, по желанию: его увидит тот, кто спросил">
+              {(control) => <TextInput {...control} data-autofocus value={line} onChange={(event) => setLine(event.target.value)} maxLength={500} />}
+            </Field>
+          )}
           {question.mine && question.state === "open" && <p className="wt-ask__lead">Ждёт ответа. Ответ придёт сюда, в «Ждут вас».</p>}
-          {question.swap?.canRevoke && narrow && <PasswordWayIn text="Чтобы отменить подмену, войдите на сайте с паролем." />}
           {question.canAnswer && swapBegun && <p className="wt-ask__lead">Подмена уже началась: ответьте «Нельзя» или оставьте.</p>}
         </div>
       )}

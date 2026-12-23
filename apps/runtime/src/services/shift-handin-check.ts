@@ -65,7 +65,7 @@ import { SHIFT_REPORT_CHECK_MINUTES } from "@agency_hub_core/contracts";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import type { HumanAuthPrincipal } from "./auth.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import { reportSums } from "./sale-claim-rules.ts";
@@ -464,14 +464,11 @@ const shiftCancelledKey = (shiftId: number) => `${SHIFT_CANCELLED_KIND}:${shiftI
 const isGone = (state: string) => state === "dropped" || state === "merged";
 const dayMonth = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
 
-/**
- * The owner's full cookie session — never a device token, never a narrow one: the one who decides a gone shift's report.
- * The route asks the same (`owner-session`).
- */
+/** The owner's cookie session, never a device token: the one who decides a gone shift's report. The route asks the same (`owner-session`). */
 function decidesGone(principal: HumanAuthPrincipal): boolean {
-  return principal.authMethod === "session" && !isNarrowPrincipal(principal) && principal.user.role === "owner";
+  return principal.authMethod === "session" && principal.user.role === "owner";
 }
-/** The same reader on the board (`handinActorOf`: a cookie session is the `workboard` door, a narrow one reads as a chatter). */
+/** The same reader on the board (`handinActorOf`: a cookie session is the `workboard` door). */
 const actorDecidesGone = (actor: HandinActor) => actor.kind === "person" && actor.role === "owner" && actor.door === "workboard";
 
 /**

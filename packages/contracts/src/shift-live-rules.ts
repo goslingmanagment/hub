@@ -368,21 +368,6 @@ export function shiftLiveStaleBySends(
   return since;
 }
 
-/** The blocks' lists of fans, cut for the session: `items` stay only for a full one. */
-interface WithItems {
-  ppv: { items?: unknown[] | undefined };
-  paid: { items?: unknown[] | undefined };
-  waiting: { items?: unknown[] | undefined };
-}
-
-/** A live shift as a narrow session (no password) gets it: every count, no fan. Pure. */
-export function shiftLiveWithoutItems<T extends WithItems>(shift: T): T {
-  const { items: _ppv, ...ppv } = shift.ppv;
-  const { items: _paid, ...paid } = shift.paid;
-  const { items: _waiting, ...waiting } = shift.waiting;
-  return { ...shift, ppv, paid, waiting };
-}
-
 /**
  * The most urgent first, then cut to SHIFT_LIVE_ITEMS_MAX: the active ones (`active`) before the rest, each part by the
  * longest wait (`seconds`). Pure.

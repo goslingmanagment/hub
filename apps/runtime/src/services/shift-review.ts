@@ -1052,7 +1052,7 @@ export async function readTeamShiftReview(
   requireTeamReader(principal);
   // The wall (sandbox/realm.ts): a reviewer reads the shifts of their realm only.
   if ((await userIsTest(app, query.userId)) !== isTestPrincipal(principal)) throw new NotFoundError("The person has no shift at that time");
-  if (principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined) return (await computeShiftReview(app, query, options)).review;
+  if (principal.user.role === "owner") return (await computeShiftReview(app, query, options)).review;
   // Anyone else reads the review WHOLE (transcripts, «откуда текст») on the pages of their teams (answer 4):
   // `teamPagesFor`, services/teams.ts. A shift with none of them is not theirs to open.
   const granted = (await teamPagesFor(app, principal)) ?? [];

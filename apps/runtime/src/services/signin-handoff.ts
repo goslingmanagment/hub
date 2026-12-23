@@ -20,7 +20,6 @@ import type { AppContext } from "../bootstrap.ts";
 import {
   authenticateSessionById,
   createWebSessionTx,
-  findLiveSession,
   liveFullSession,
   recordAudit,
   roleCanUseSession,
@@ -176,8 +175,7 @@ export const WORKBOARD_MOVED_HEADER = "x-workboard-moved";
 /**
  * A Workboard page asked for on a former name of the team (`chatgoose.…/workboard/report/812?sale=9`: the released
  * extension's «Мои смены» and «Отчёт», Telegram messages, bookmarks, an agent's link): the same path and query on the
- * team's name, through the one-time hand-off, so whoever is signed in on the old name arrives signed in — a full
- * session as itself, a narrow one (the extension's, no password) as a narrow one of its device (`carryNarrowSession`);
+ * team's name, through the one-time hand-off, so whoever is signed in on the old name arrives signed in;
  * nobody signed in there → straight on (`silent`), where the team's name asks for the sign-in. The browser keeps the
  * address's `#…` across the redirects. Only while nginx says Workboard moved (`moved`, WORKBOARD_MOVED_HEADER); never
  * the board's frames or Workboard's built files. Null: not such a request.
@@ -450,47 +448,6 @@ export async function issueWebLink(app: AppContext, input: {
     expiresAt,
   });
   return { url: `${names.team}/api/v1/auth/sso/accept?${new URLSearchParams({ code }).toString()}`, expiresAt: expiresAt.toISOString() };
-}
-
-/**
- * A narrow session (the extension's one-time link, no password: `issueWebLink`) on a former name of the team, asked to
- * lead on to a Workboard page on the team's name (`workboardOnFormerTeamRedirect`): a narrow code of the same device
- * for the team's name, the same kind `issueWebLink` mints — the narrow session lives in the team's place, and that
- * place has moved. The address of its accept, or null: not that case (another name or target, not a Workboard page, no
- * live narrow session here), and the caller goes on as for nobody signed in. The device and its person are checked
- * again at the accept.
- */
-export async function carryNarrowSession(app: AppContext, input: {
-  here: string;
-  target: string;
-  next: string;
-  sessionToken: string | undefined;
-}): Promise<string | null> {
-  const names = signinNamesOf(app.config);
-  if (!input.sessionToken || !names.formerTeams.has(input.here) || input.target !== names.team) return null;
-  let next: URL;
-  try {
-    next = new URL(input.next);
-  } catch {
-    return null;
-  }
-  if (next.origin !== names.team || !isWorkboardPagePath(next.pathname)) return null;
-  const session = await findLiveSession(app, input.sessionToken);
-  if (!session || session.narrowDeviceTokenId === null) return null;
-  const { code, digest } = newCode();
-  await insertHandoffCode(app.db, {
-    codeDigest: digest,
-    kind: "narrow",
-    target: names.team,
-    userId: session.userId,
-    sessionId: null,
-    deviceTokenId: session.narrowDeviceTokenId,
-    stateDigest: null,
-    sealedSession: null,
-    next: input.next,
-    expiresAt: codeExpiry(),
-  });
-  return `${names.team}/api/v1/auth/sso/accept?${new URLSearchParams({ code }).toString()}`;
 }
 
 // --- Accepting on a name ----------------------------------------------------

@@ -44,8 +44,8 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
  * Отчёт смены (ecosystem plan 2026-11-12, package F): the shift and its report,
  * three doors to one service (services/shift-handins.ts). The person's session
  * (Workboard; the narrow one the extension opens too) and the extension's
- * device token call the same routes (`/api/v1/shift-reports…`, both on their
- * allow-lists); an agent key with write:shift_reports writes «со слов»
+ * device token call the same routes (`/api/v1/shift-reports…`); an agent
+ * key with write:shift_reports writes «со слов»
  * (`/api/v1/agent/shift-reports…`), every write checked against the sender's
  * Telegram id; the ledger's key reads the handed-in versions (read:team and
  * read:money). Database only, and the ledger's payouts read at a hand-in.

@@ -7,7 +7,6 @@ import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from 
 import { Button, cx, ErrorState, Notice, RowGlide, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { readFailure, telegramHref, useCustomBoard, useCustomDone, useCustomFindings, useCustomsReread } from "./data";
 import { FindingList, RecordForm, findingFan, type FindingDrafts } from "./facts-banners";
@@ -138,8 +137,7 @@ function OrderFold({ kind, orders, view, query }: {
 const withAmount = (item: CustomFinding) => item.source === "sale" || (item.amountMills ?? 0) > 0;
 
 export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
-  const me = useMe();
-  const narrow = frame !== undefined || !me.data || me.narrow;
+  const framed = frame !== undefined;
   const [params, setParams] = useSearchParams();
   const board = useCustomBoard(null);
   const refresh = useCustomsReread();
@@ -190,10 +188,10 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     });
   }, [code, params, setParams]);
   const view = useMemo<CardView>(() => ({
-    code, owner: data?.viewer.owner === true, now: data?.serverNow ?? "", narrow,
+    code, owner: data?.viewer.owner === true, now: data?.serverNow ?? "", framed,
     closeCompleted: () => change({ order: null }, true),
     toggle: (next) => change({ order: code === next ? null : next, finding: null, sale: null }),
-  }), [change, code, data?.viewer.owner, data?.serverNow, narrow]);
+  }), [change, code, data?.viewer.owner, data?.serverNow, framed]);
   if (!data) return <div className="wb-content">{board.isPending ? <Skeleton height={400} />
     : <ErrorState onRetry={() => void board.refetch()}>{readFailure(board.error)}</ErrorState>}</div>;
   const held = data.orders.filter((order) => order.holdReason !== null && keep(order));
@@ -218,7 +216,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     return (
       <Fold label={label} icon={Icon} warn={warn} count={items.length} hint={names(items.map(findingFan))} {...(amount != null && { amount })}
         reveal={selected ? String(focus) : query || null}>
-        <FindingList narrow={narrow} drafts={drafts} items={items} modelOf={modelOf} orders={data.orders} focus={selected ? focus : null}
+        <FindingList framed={framed} drafts={drafts} items={items} modelOf={modelOf} orders={data.orders} focus={selected ? focus : null}
           onOpenOrder={(order) => { setText(""); change({ order, model: null, sale: null, finding: null }); }} />
       </Fold>
     );
@@ -282,7 +280,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
         {data.capped && <p className="cf-muted">Показаны первые 500 заказов.</p>}
         {hasDone && done.data?.capped && <p className="cf-muted">Загружена только часть отданных и закрытых заказов.</p>}
       </div>
-      {outside && !(hasDone && done.isPending) && <OrderDrawer code={code} narrow={narrow} viewerOwner={data.viewer.owner} onClose={() => change({ order: null })} />}
+      {outside && !(hasDone && done.isPending) && <OrderDrawer code={code} framed={framed} viewerOwner={data.viewer.owner} onClose={() => change({ order: null })} />}
     </>
   );
 }

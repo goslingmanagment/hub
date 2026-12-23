@@ -50,7 +50,7 @@ pages that account is granted; the owner is granted every page implicitly.
 | Dashboard — `/models`, revenue (`session`) | yes | no (403) | **no (403)** — the console's own reads (`team-lead-reads.ts`) | no (403) | no (403) | no (403) | — | no (403) |
 | Cabinet `/account` — `/auth/devices`, `/auth/usage` (`any-session`) | yes | no (403) | yes | no (403) | **yes** | no (403) | `/auth/devices` yes, `/auth/usage` no (403) | no (403) |
 | `/auth/me` (`any`) | yes | yes | yes | yes | yes | yes | yes, `products: ["contentops"]` | yes |
-| Clients — `/pages`, `/pages/{label}/…` (`any` + page scope) | every page | every page | assigned | assigned | assigned | **assigned** | — | **listed reads only**, by the role's reach; `/pages` no (403) |
+| Clients — `/pages`, `/pages/{label}/…` (`any` + page scope) | every page | every page | assigned | assigned | assigned | **assigned** | — | yes, by the role's reach |
 | Chat-extension bootstrap — `/client/bootstrap` (`apiKey`) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
 | Chat-extension shared recaps — `/client/pages/{label}/conversations/{fan}/recaps` (`apiKey` + page scope) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
 | Chat-extension archive feed — `/client/pages/{label}/conversations/{fan}/feed` (`apiKey` + page scope) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
@@ -99,9 +99,8 @@ account binds an OnlyFans page, never a Fansly one). A
 live agent key is refused with 403 even on a page it is granted. Its own
 suite was removed on 2026-10-20; what holds it now: the chat-extension token's
 bootstrap (assigned pages only) in `rights-matrix.integration` › *chatter,
-chat-extension token*, the route walk of
-`device-token-client-profile.integration`, and the switches and bindings in
-`client-features.test.ts`.
+chat-extension token*, an owner's in `signin-handoff.integration` › *THE
+BOUNDARY*, and the switches and bindings in `client-features.test.ts`.
 
 Publications (docs/plans/2026-10-23-wall-posts) are the owner's: only the
 owner's cookie session drafts, approves, cancels, answers "unknown" and sets a
@@ -295,8 +294,8 @@ is narrower than the page grant on purpose:
   shared recaps (403 / 404 with the policy enforced, `409
   client_feature_disabled` / `not_granted` in `log` mode).
 
-The chat-extension token saves a dossier this way only: the older write is
-not on its list. No test holds its row now: its suite was removed on 2026-10-20.
+The chat-extension token saves a dossier this way only. No test holds its row
+now: its suite was removed on 2026-10-20.
 
 Fresh text (chat-extension H-4c, `liveTextContext` on the AI feature stream;
 Fansly since R20 HF-8б) adds no right and no route. A caller who may generate for a page may send the
@@ -461,10 +460,9 @@ The "new subscribers" list (chat-extension H-7c) answers who subscribed to a
 page, or came back to it, inside a window of up to 720 hours: the fan's id and
 names, when they subscribed, their subscription as the hub holds it, a
 summary of the chat (times and a count, no text) and where the greeting
-stands. A full device token of the same role already reads the page's
-subscribers (`/pages/{label}/subscribers`); the chat-extension token does not
-reach that route, so this list is how that token learns of a page's
-subscribers, and only of those of the window:
+stands. The whole list of a page's subscribers is
+`/pages/{label}/subscribers`, by the role's reach; here only those of the
+window:
 
 - only on a page granted to the caller (page scope, as on every page route),
   and only while the owner's `newcomers` switch is on for it. A page that is
@@ -485,19 +483,26 @@ page and the switch, never in their place. No test holds its row now: its suite 
 The **chat-extension token** (chat-extension H-3) is a device token the
 extension asks for at password sign-in with `client: "chat-extension"`. The
 sign-in echoes `client`, the token row keeps the profile for good (a trigger
-refuses any change), and the bootstrap names it in `identity.tokenClient`. It
-reaches only the routes of `CLIENT_TOKEN_PROFILES["chat-extension"]`
-(`packages/contracts/src/client-token-scopes.ts`):
-who am I, the bootstrap, the persona catalogue without prompt texts, the AI
-feature stream, the recap status, the shared recaps, the dossier save from a
-stored generation, the fan and conversation profiles, the spenders reads, the
-Spenders statistics and the awaiting-reply queue, its own AI spend, the capture lane and revoking itself. Every other route
-answers a plain 403 with no `reason`, in **both** auth-policy modes, before any
-handler runs; page scope still applies on the listed routes, and a revoked or
-expired token still answers 401 with its reason. On the capture lane it sends
-only `ai_acceptance`, journaled as `chat-extension@<version>`, and
-`client_health` (chat-extension H-11b), and it can never carry the desktop
-harvest capability. A `client_health` report is never journaled, from any
+refuses any change), and the bootstrap names it in `identity.tokenClient`.
+From then on it signs in without a password, and so does the Workboard session
+opened from it (`authWebLink`, `narrow` in `/auth/me`). **One rule covers both**
+(`withoutPassword`, `apps/runtime/src/services/auth.ts`): such a sign-in has the
+rights of its person's role, except that
+
+- an owner acts as a chatter there: no owner console, no other people's money
+  and no decision, though every page of its realm stays open to it;
+- no dashboard route opens to it, a team lead's neither (`requireDashboardUser`);
+- what asks for the password stays closed, a plain 403 with no `reason`: where
+  the person is paid, the password, the list of sign-ins and ending them, the
+  decision of a dispute between two chatters (`PASSWORD_ONLY_OPERATIONS`,
+  `packages/contracts/src/web-session-scopes.ts`). Where payouts go is not even
+  told: only that it is written, and when.
+
+Page scope applies to it as to anyone, and a revoked or expired token answers
+401 with its reason; the session opened from it ends with it. On the capture
+lane the token sends only `ai_acceptance`, journaled as
+`chat-extension@<version>`, and `client_health` (chat-extension H-11b), and it
+can never carry the desktop harvest capability. A `client_health` report is never journaled, from any
 token: the journal keeps the payload and the user forever. The lane folds it
 into hourly rollups that hold no user, page or fan (the `client_health_*_hourly`
 tables) and drops the report; with `chatExtensionHealthIngestEnabled` off (or
@@ -520,9 +525,10 @@ its suite was removed on 2026-10-20. Its AI generations wait for
 the owner's switches (`chatExtensionEnabled`, the Coach / Recap / Review flags) and its
 version for `chatExtensionMinVersion`, and each generation record is labelled
 `clientProfile: "chat-extension"`. A full device token of the same person is
-untouched. Held by `device-token-client-profile.integration` (every route of
-the policy table walked by a narrow and a full token in both modes) and by
-`rights-matrix.integration` › *chatter, chat-extension token*.
+untouched. Held by `signin-handoff.integration` › *THE BOUNDARY* (an owner's
+token and the session opened from it, on every route of the console), by
+`device-token-client-profile.integration` and by `rights-matrix.integration` ›
+*chatter, chat-extension token*.
 
 **Connection diagnostics** turn that rule around: the extension's two routes
 (`clientConnectivityReport`, `clientConnectivityTicket`) take its narrow token
@@ -600,11 +606,12 @@ control.
   **«Завершить все входы»** (terminate all access) for a real cut-off, and
   deactivation to close the account. (A legacy API key used to survive it
   too; that half of the trap is gone with the lane.)
-- **The chat-extension token narrows a client, not a person.** It keeps a
-  leaked or misbehaving extension inside the extension's routes; the person
-  who signed it in can still sign in again with the same password and take a
-  full device token. An application rollback to a hub older than H-3 also
-  reads a narrow token as a full one until the next forward deploy. Before
+- **The chat-extension token narrows a client, not a person.** A leaked one
+  opens what its person's role opens, never the owner's part and never what
+  asks for the password; the person who signed it in can still sign in again
+  with the same password and take a full device token. An application rollback
+  to a hub older than H-3 also reads a narrow token as a full one until the
+  next forward deploy. Before
   rolling back past H-3, list the live narrow tokens read-only
   (`select id, user_id, label from device_tokens where client_profile is not
   null and revoked_at is null and expires_at > now()`) and revoke each one in

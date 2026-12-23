@@ -95,7 +95,7 @@ export const shiftReportNoteRouteSchemas = {
     tags: ["client"],
     summary: "Per person and report day, what stands between the shifts' sales by the rule and the report: sales in no report, sums by word, a post changed by hand",
     description: "Workboard «Смены» and «Мои смены»; read-only. The owner: every person's days. Anyone else — a team "
-      + "lead, a chatter — and a narrow session whatever the role: their own person's days alone (people's shift reports "
+      + "lead, a chatter: their own person's days alone (people's shift reports "
       + "from the ledger are the owner's and one's own). `pageLabel` narrows to one page: 404 for a page that does not "
       + "exist, 403 for one the viewer does not reach. Shifts and "
       + "their sales are `teamShiftSales`' by the rule; the reports are the ledger's GET /v1/reports, /v1/report-days and "

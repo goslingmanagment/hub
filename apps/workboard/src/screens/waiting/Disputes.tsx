@@ -6,7 +6,9 @@ import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/form
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { kernel, writeFailed } from "@/shared/hub";
+import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { ChainMoney } from "@/shared/saleChain";
+import { useMe } from "@/shared/useMe";
 import { dropMatters } from "./answered";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
@@ -79,6 +81,7 @@ function SaleLine({ sale }: { sale: NonNullable<SaleDisputeResponse["sale"]> }) 
 /** The owner's dispute of a sale: both statements, the facts, the four answers with what each gives. */
 export function DisputeModal({ transactionId, claimId, onClose }: { transactionId: number | null; claimId: number | null; onClose: () => void }) {
   const done = useDone(onClose);
+  const { narrow } = useMe();
   const read = useQuery({
     queryKey: ["sale-claims", "dispute", transactionId, claimId],
     queryFn: ({ signal }) => (transactionId !== null
@@ -206,51 +209,56 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                 </Notice>
               )}
               <h3 className="wt-modal__title">Ваше решение</h3>
-              <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
-              <div className="wt-outcomes">
-                {gengar !== null && (
-                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables?.key === gengar.key} disabled={off}
-                    onClick={() => decide.mutate(gengar)} className="wt-outcome">
-                    <span className="wt-outcome__label">{gengar.label}</span>
-                    <span className="wt-outcome__gives">{gengar.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
-                  </Button>
-                )}
-                {data.outcomes.map((one) => (
-                  <Button
-                    key={one.key || one.outcome}
-                    size="md"
-                    variant={one.outcome === "nobody" || one.outcome === "dismiss" ? "ghost" : "secondary"}
-                    loading={decide.isPending && decide.variables === one}
-                    disabled={off}
-                    onClick={() => decide.mutate(one)}
-                    className="wt-outcome"
-                  >
-                    <span className="wt-outcome__label">{one.label}</span>
-                    {one.gives.length > 0 && one.outcome !== "nobody" && (
-                      <span className="wt-outcome__gives">{one.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
+              {/* Deciding moves the sale from one colleague to another: Hub takes it only with the password. */}
+              {narrow ? <PasswordWayIn text="Чтобы решить спор, войдите на сайте с паролем." /> : (
+                <>
+                  <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
+                  <div className="wt-outcomes">
+                    {gengar !== null && (
+                      <Button size="md" variant="secondary" loading={decide.isPending && decide.variables?.key === gengar.key} disabled={off}
+                        onClick={() => decide.mutate(gengar)} className="wt-outcome">
+                        <span className="wt-outcome__label">{gengar.label}</span>
+                        <span className="wt-outcome__gives">{gengar.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
+                      </Button>
                     )}
-                  </Button>
-                ))}
-              </div>
-              {sidesChanged && (
-                // Above the split, never inside it: it stays whatever the sides are now (three of them too).
-                <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
+                    {data.outcomes.map((one) => (
+                      <Button
+                        key={one.key || one.outcome}
+                        size="md"
+                        variant={one.outcome === "nobody" || one.outcome === "dismiss" ? "ghost" : "secondary"}
+                        loading={decide.isPending && decide.variables === one}
+                        disabled={off}
+                        onClick={() => decide.mutate(one)}
+                        className="wt-outcome"
+                      >
+                        <span className="wt-outcome__label">{one.label}</span>
+                        {one.gives.length > 0 && one.outcome !== "nobody" && (
+                          <span className="wt-outcome__gives">{one.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
+                        )}
+                      </Button>
+                    ))}
+                  </div>
+                  {sidesChanged && (
+                    // Above the split, never inside it: it stays whatever the sides are now (three of them too).
+                    <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
+                  )}
+                  {data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") && (
+                    <SplitCard key={splitReset} data={data} pending={off} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
+                      onDecide={(one) => decide.mutate(one)} />
+                  )}
+                  <p className="wt-modal__hint">
+                    {data.home?.kind === "before_rule"
+                      ? "Продажа раньше 2 нояб., до правила: решение запишется для истории, но чья она и отчёты не изменятся."
+                      : <>
+                        {"Решение встанет выше правила. "}
+                        {data.reports.length > 0
+                          ? `Новую версию с вашим решением получат отчёты, сданные в системе (сдавать заново не нужно): ${data.reports.map((one) => `${one.name} за ${formatDay(one.reportDate)}`).join(", ")} `
+                          : "Отчётов, сданных в системе, с этой продажей нет. "}
+                        {"Отчёт постом в «Отчётности» никто не пересчитает: решение возьмёт следующий отчёт."}
+                      </>}
+                  </p>
+                </>
               )}
-              {data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") && (
-                <SplitCard key={splitReset} data={data} pending={off} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
-                  onDecide={(one) => decide.mutate(one)} />
-              )}
-              <p className="wt-modal__hint">
-                {data.home?.kind === "before_rule"
-                  ? "Продажа раньше 2 нояб., до правила: решение запишется для истории, но чья она и отчёты не изменятся."
-                  : <>
-                    {"Решение встанет выше правила. "}
-                    {data.reports.length > 0
-                      ? `Новую версию с вашим решением получат отчёты, сданные в системе (сдавать заново не нужно): ${data.reports.map((one) => `${one.name} за ${formatDay(one.reportDate)}`).join(", ")} `
-                      : "Отчётов, сданных в системе, с этой продажей нет. "}
-                    {"Отчёт постом в «Отчётности» никто не пересчитает: решение возьмёт следующий отчёт."}
-                  </>}
-              </p>
             </section>
           )}
         </div>

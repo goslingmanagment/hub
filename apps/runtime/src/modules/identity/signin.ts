@@ -12,7 +12,6 @@ import {
   SSO_STATE_TTL_SECONDS,
   acceptHandoffCode,
   bareOriginOf,
-  carryNarrowSession,
   checkServerGrant,
   defaultLandingOf,
   isClientState,
@@ -159,10 +158,6 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
       throw new BadRequestError("`state` is not a state digest");
     }
     if (!session) {
-      // A Workboard page leaving a former name of the team (workboardOnFormerTeamRedirect) with the extension's narrow
-      // session here: a narrow one of the same device on the team's name.
-      const narrow = silent ? await carryNarrowSession(appContext, { here, target, next, sessionToken: request.cookies[SESSION_COOKIE_NAME] }) : null;
-      if (narrow !== null) return reply.redirect(narrow, 302);
       // A silent try (the other name asking whether someone is signed in here):
       // nobody → back where it came from, which shows its own sign-in page.
       // Its `next` carries the marker that stops a second try (LoginPage).

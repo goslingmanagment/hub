@@ -3,7 +3,7 @@ import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type D
 
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, laneOfDays, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
-import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
+import type { AuthPrincipal } from "./auth.ts";
 import { eachAtMost, numbersOf, readLiveJobNumbers, shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
@@ -613,11 +613,11 @@ export async function readTeamShiftSales(
   const now = new Date();
   const { days, until } = input.query;
   const pages = await teamReadPages(app, principal, { pageLabel: input.query.pageLabel, pageScope: input.pageScope });
-  const hideNobody = principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined;
+  const hideNobody = principal.user.role !== "owner";
   const response = input.query.with === "numbers"
     ? await salesWithNumbers(app, { days, until, now, pages, scope: input.pageScope ?? "all", realm: realmOf(principal), hideNobody })
     : (await teamShiftSalesRead(app.db, { days, until, now, pages, hideNobody, book: !isTestPrincipal(principal) })).response;
-  if (principal.user.role !== "owner" || isNarrowPrincipal(principal) || isTestPrincipal(principal)
+  if (principal.user.role !== "owner" || isTestPrincipal(principal)
     || principal.previewOwnerId !== undefined || days !== 7 || input.query.pageLabel !== undefined
     || (until !== undefined && until !== moscowDayOf(+now))) return response;
   // Keep the sales screen usable even if the weekly snapshot cannot be read.

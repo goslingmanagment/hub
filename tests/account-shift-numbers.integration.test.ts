@@ -127,7 +127,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     await expect(readAccountShiftNumbers(app, me, { days: 3, from: at(first, "00:00").toISOString() })).rejects.toThrow(/days/);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("averages the period's quality over its closed shifts alone, and gives a narrow session the same", async (context) => {
+  it("averages the period's quality over its closed shifts alone", async (context) => {
     if (!testDb) return context.skip();
     await shift(users.live, at(dayBack(1), "10:00"), at(dayBack(1), "13:00"));
     // Going on: the last minute a minute ago.
@@ -139,10 +139,6 @@ describe("a person's own numbers by `days`/`until`", () => {
     expect(full.period.shifts).toBe(2);
     expect(full.period.quality.shifts).toBe(1);
     expect(full.period.workedMinutes).toBe(full.shifts.reduce((sum, one) => sum + one.workedMinutes, 0));
-
-    const narrow = await readAccountShiftNumbers(app, principalOf(users.live, "numbers-live", { narrowDeviceTokenId: 1 }), { days: 2 });
-    expect(narrow.shifts.map((one) => one.startedAt)).toEqual(full.shifts.map((one) => one.startedAt));
-    expect(narrow.period.quality.shifts).toBe(1);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("counts a night begun before the window whose report day is the window's first", async (context) => {

@@ -36,7 +36,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../../bootstrap.ts";
-import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
+import { requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
 import { isTestAgent, testPageIds } from "../sandbox/realm.ts";
 import type { AgentCustomScope } from "./agent.ts";
@@ -251,8 +251,6 @@ export async function actOnCustomFinding(
 ): Promise<{ finding: CustomFinding }> {
   requireSessionUser(principal);
   const human = principal as HumanAuthPrincipal;
-  // A narrow session (from the extension, no password) resolves nothing (`isNarrowPrincipal`).
-  if (isNarrowPrincipal(human)) throw new NotFoundError("The finding was not found");
   return actOnCustomFindingAs(app, { person: human, findingId: input.findingId, body: input.body, now, actor: { door: "workboard", userId: human.user.id } });
 }
 

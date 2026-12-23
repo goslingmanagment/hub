@@ -34,14 +34,14 @@ function workboardNav(request: DemoRequest): KernelOperationResponse<"workboardN
   };
   const start = read<ReturnType<DemoHandler<"accountStart">>>(personStartHandlers.accountStart);
   const waiting = read<ReturnType<DemoHandler<"mattersWaiting">>>(mattersHandlers.mattersWaiting);
-  const own = request.role === "owner" && request.narrow !== true;
+  const own = request.role === "owner";
   const part = waiting.products.find((product) => product.id === "workboard");
   return {
     ownName: start.person?.displayName ?? start.username,
     newcomer: request.role === "chatter" && start.start !== null && start.start.newcomer && start.start.done < start.start.total,
     learn: read<ReturnType<DemoHandler<"learnPages">>>(learnHandlers.learnPages).pages.length > 0,
-    sources: request.narrow === true ? null : read<ReturnType<DemoHandler<"fanSources">>>(fanSourceHandlers.fanSources).sources.length,
-    pulsePages: request.narrow === true ? null : read<ReturnType<DemoHandler<"fanPulsePages">>>(fanPulseHandlers.fanPulsePages).pages.length,
+    sources: read<ReturnType<DemoHandler<"fanSources">>>(fanSourceHandlers.fanSources).sources.length,
+    pulsePages: read<ReturnType<DemoHandler<"fanPulsePages">>>(fanPulseHandlers.fanPulsePages).pages.length,
     waitingCount: own ? { value: part?.count ?? 0, unknown: part !== undefined && !part.checked } : { value: waiting.total, unknown: waiting.failed.length > 0 },
     ruleFrom: addDays(mskDay(request.now.getTime()), -DEMO_RULE_FROM_DAYS),
     ofapiEnabled: own ? true : null,

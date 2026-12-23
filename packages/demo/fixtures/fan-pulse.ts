@@ -3,8 +3,8 @@ import { millsFromDollars, millsToNumber, SPENDER_TIERS, spenderTierOf } from "@
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
 
-function directory({ role, narrow, scenario }: DemoRequest) {
-  if (narrow || scenario === "source-guest") return [];
+function directory({ role, scenario }: DemoRequest) {
+  if (scenario === "source-guest") return [];
   return DEMO_DATA_PAGES.slice(0, role === "owner" ? undefined : role === "team_lead" ? 4 : 2)
     .map(({ label, platform, modelName, username }) => ({ pageLabel: label, model: modelName, platform, account: username }));
 }

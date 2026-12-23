@@ -4,11 +4,11 @@
  * role. `hub-demo-scenario`: `today-first` — a team lead's first days (the card «Первый день»); `today-noteam` — a team
  * lead with no team yet; `today-empty` — nothing anywhere (every empty state); `chatter-lead` — the chatter leads «Mia
  * Hart» (shell.ts). «Сейчас» of the shift going on (`accountShiftLive`): who waits now, by default; `shift-live-empty` —
- * nobody; `shift-live-stale` — a page whose data is late; a narrow session gets the counts without the fans.
+ * nobody; `shift-live-stale` — a page whose data is late.
  */
 import {
   DEFAULT_HOME_PREFERENCES, workboardHomeViewSchema, type WorkboardHomeView,
-  comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey, shiftThresholdLeft,
+  comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftRowKey, shiftThresholdLeft,
   type KernelOperationResponse, type LiveShift,
 } from "@agency_hub_core/contracts";
 import { mondayOf } from "@agency_hub_core/look/moscow";
@@ -82,7 +82,7 @@ function workboardToday(request: DemoRequest): Today {
       { code: "K-14", pageLabel: "mia-1", fanName: "Jake", since: iso(now - 26 * HOUR_MS) },
     ],
   };
-  const leads = request.narrow !== true && (user.role === "owner" || user.role === "team_lead" || chatterLeads(request));
+  const leads = user.role === "owner" || user.role === "team_lead" || chatterLeads(request);
   if (!leads) return { ...own, team: null, serverNow: request.now.toISOString() };
   const ledIds = user.role === "owner" ? DEMO_MODELS.map((model) => model.id) : request.scenario === "today-noteam" && user.role === "team_lead" ? [] : [1];
   const teams = DEMO_MODELS.filter((model) => ledIds.includes(model.id)).map((model) => ({
@@ -216,8 +216,7 @@ function accountShiftLive(request: DemoRequest): ShiftLiveAnswer {
       stalePages: [],
     };
   }
-  // A narrow session (the extension's, no password): the counts, never the fans.
-  return { serverNow: request.now.toISOString(), shifts: [request.narrow === true ? shiftLiveWithoutItems(shift) : shift] };
+  return { serverNow: request.now.toISOString(), shifts: [shift] };
 }
 
 type Newcomers = KernelOperationResponse<"teamNewcomers">;
@@ -225,7 +224,7 @@ type Newcomers = KernelOperationResponse<"teamNewcomers">;
 /** «Команда → Новички»: one newcomer stuck on the extension's sign-in, one in her first week with two shifts. */
 function teamNewcomers(request: DemoRequest): Newcomers | ReturnType<typeof demoError> {
   const user = demoUserByRole(request.role);
-  const leads = request.narrow !== true && (user.role === "owner" || user.role === "team_lead" || chatterLeads(request));
+  const leads = user.role === "owner" || user.role === "team_lead" || chatterLeads(request);
   if (!leads) return demoError(403, "Forbidden", "«Новички» are the team lead's");
   const now = request.now.getTime();
   if (request.scenario === "today-empty") return { newcomers: [], serverNow: request.now.toISOString() };

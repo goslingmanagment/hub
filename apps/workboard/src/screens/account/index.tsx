@@ -31,7 +31,7 @@ import "./account.css";
  * read and change is the session's own (any live session; Hub scopes it to the
  * person): nothing here an owner could not also open about themselves. A
  * narrow session (from the extension, no password) reads none of it: one panel
- * with the way to the password instead (NARROW_WEB_SESSION_PASSWORD_ONLY).
+ * with the way to the password instead (PASSWORD_ONLY_OPERATIONS).
  * Where payouts go is everyone's here, as on a newcomer's «Начало» (the same
  * card; a narrow session sees only whether it is written, with the way to the
  * password).

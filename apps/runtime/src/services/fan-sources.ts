@@ -15,7 +15,7 @@ import {
 import { millsToNumber, moscowDayOfMs, sumMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { autoOpenings, isAutomatedText } from "./automated-texts.ts";
 import { serverUserId } from "./chatspace-tab-watch.ts";
 import { inConversationOf } from "./client-in-conversation.ts";
@@ -36,7 +36,7 @@ function describe(link: ReviewedLink): FanSource {
 /** Direct page access only. A reviewed source can separately grant access to one binding. */
 export async function reactivationAccess(app: AppContext, principal: AuthPrincipal) {
   requireSessionUser(principal);
-  if (isNarrowPrincipal(principal) || isTestPrincipal(principal)) throw new ForbiddenError("Full live session required");
+  if (isTestPrincipal(principal)) throw new ForbiddenError("Live session required");
   const pages = await teamPagesFor(app, principal);
   let scope = pages;
   let reader: { chatter: number } | undefined;

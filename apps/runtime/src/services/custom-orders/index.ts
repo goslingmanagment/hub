@@ -83,7 +83,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../../bootstrap.ts";
-import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
+import { requireHumanPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
 import {
   cardOf,
@@ -148,29 +148,20 @@ export async function customLeads(db: Database): Promise<Array<{ userId: number;
   return listUsersWithPersonRight(db, "customs_lead");
 }
 
-/**
- * The viewer of a human principal: their role and pages, and whether their person «ведёт кастомы». A narrow session
- * (opened from the extension, no password) reads as a chatter whatever the role, as everywhere it is let in; so does the
- * extension's own narrow token (`clientProfile`: the fan panel's «Отдан», the frame's «Записать кастом», package R5, and
- * Workboard's «Кастомы» in the frame). Narrow, it is never the customs lead either (`isNarrowPrincipal`): it sees the
- * orders of its own pages alone, resolves no finding, and takes no lead's step on an order of no known page.
- */
+/** The viewer of a human principal: their role and pages, and whether their person «ведёт кастомы». */
 export async function customViewerOf(app: CustomApp, principal: HumanAuthPrincipal): Promise<CustomViewer> {
   const leads = await customLeads(app.db);
-  const narrow = isNarrowPrincipal(principal);
-  const role = !narrow && (principal.user.role === "owner" || principal.user.role === "team_lead")
-    ? principal.user.role
-    : "chatter";
+  const role = principal.user.role === "owner" || principal.user.role === "team_lead" ? principal.user.role : "chatter";
   const test = principal.sandbox?.test === true;
   const facts = await teamFactsFor(app, principal);
   // The team's cut (services/teams.ts): the pages of the viewer's teams plus the pages their login was granted.
   const team = role === "owner" ? undefined : await teamPagesFor(app, principal);
   return {
-    userId: principal.user.id, role, pageIds: team ?? principal.assignedPageIds, lead: !narrow && leads.some((lead) => lead.userId === principal.user.id),
+    userId: principal.user.id, role, pageIds: team ?? principal.assignedPageIds, lead: leads.some((lead) => lead.userId === principal.user.id),
     // What the login works: the writes of the chat's side go by it, never by the team's read cut.
     workPageIds: principal.assignedPageIds,
-    // Who leads which step, by the one rule (leaders.ts): a narrow session from the extension leads nothing.
-    leads: narrow ? { check: [], shoot: [] } : ledPhasesOf(facts, principal.user.id, test),
+    // Who leads which step, by the one rule (leaders.ts).
+    leads: ledPhasesOf(facts, principal.user.id, test),
     // The test realm (sandbox/realm.ts): the lead and the owner see every order of THEIR realm only.
     realm: { test, testPageIds: await listTestPageIds(app.db) },
   };
@@ -492,7 +483,7 @@ async function visibleOrder(app: CustomApp, viewer: CustomViewer, code: string):
 }
 
 export async function readCustomOrder(app: CustomApp, principal: AuthPrincipal, code: string, now: Date = new Date()): Promise<CustomOrderDetailResponse> {
-  requireBoardReader(principal);
+  requireHumanPrincipal(principal);
   return customOrderAs(app, principal, code, now);
 }
 
@@ -1333,31 +1324,12 @@ async function boardStep(app: CustomApp, viewer: CustomViewer, order: CustomOrde
   }
 }
 
-/** The extension's own narrow token (its profile `chat-extension`): it reads as a chatter (customViewerOf). */
-function isExtensionToken(principal: AuthPrincipal): principal is HumanAuthPrincipal {
-  return principal.kind !== "agent" && principal.authMethod === "device_token" && principal.clientProfile === "chat-extension";
-}
-
 /**
- * Who reads the board: a cookie session, or the extension's own narrow token — Workboard's «Кастомы» in its frame over
- * the site (the launcher's row), whose requests the extension runs with that token. Either reads as the viewer it is;
- * the token as a chatter whatever the role (customViewerOf), as a narrow session.
+ * The door a write on the board is recorded by: Workboard by a session, the extension by its device token (its fan panel's
+ * «Записать кастом» and «Отдан», and Workboard's «Кастомы» in its frame over the site).
  */
-export function requireBoardReader(principal: AuthPrincipal): asserts principal is HumanAuthPrincipal {
-  if (isExtensionToken(principal)) return;
-  requireSessionUser(principal);
-}
-
-/**
- * Who writes on the board: a cookie session, or the extension's own narrow token (products package R5) for what its
- * fan panel does — «Записать кастом» in the board's own form in its frame, and «Отдан» — and for the steps of
- * Workboard's «Кастомы» in the same frame. The token reads as a chatter (customViewerOf): it takes a narrow session's
- * steps (`mayTakeStep` of that viewer) and no other, whoever the person is. Answers the door the write is recorded by.
- */
-function boardWriterDoor(principal: AuthPrincipal): "workboard" | "extension" {
-  if (isExtensionToken(principal)) return "extension";
-  requireSessionUser(principal);
-  return "workboard";
+function boardWriterDoor(principal: HumanAuthPrincipal): "workboard" | "extension" {
+  return principal.authMethod === "device_token" ? "extension" : "workboard";
 }
 
 /**
@@ -1379,11 +1351,11 @@ export async function actOnCustomOrder(
   input: { code: string; body: CustomOrderActionBody },
   now: Date = new Date(),
 ): Promise<CustomOrderDetailResponse> {
+  requireHumanPrincipal(principal);
   const door = boardWriterDoor(principal);
-  const human = principal as HumanAuthPrincipal;
-  const viewer = await customViewerOf(app, human);
+  const viewer = await customViewerOf(app, principal);
   const order = await visibleOrder(app, viewer, input.code);
-  await boardStepAs(app, { viewer, order, body: input.body, actor: { door, userId: human.user.id }, now });
+  await boardStepAs(app, { viewer, order, body: input.body, actor: { door, userId: principal.user.id }, now });
   return answerFor(door, await detailOf(app, viewer, (await findCustomOrder(app.db, order.id))!, now));
 }
 
@@ -1472,7 +1444,7 @@ export async function readCustomOrderTakers(
   principal: AuthPrincipal,
   query: { pageLabel: string; transactionRef?: string | undefined },
 ): Promise<CustomOrderTakersResponse> {
-  requireBoardReader(principal);
+  requireHumanPrincipal(principal);
   const viewer = await customViewerOf(app, principal);
   const page = await findPageSummaryByLabel(app.db, query.pageLabel);
   if (!page || !seesOrder(viewer, { pageId: page.id })) throw new NotFoundError(`Page "${query.pageLabel}" was not found`);
@@ -1571,9 +1543,9 @@ export async function createCustomOrderOnBoard(
   body: CustomOrderCreateBody,
   now: Date = new Date(),
 ): Promise<CustomOrderDetailResponse> {
+  requireHumanPrincipal(principal);
   const door = boardWriterDoor(principal);
-  const human = principal as HumanAuthPrincipal;
-  const viewer = await customViewerOf(app, human);
+  const viewer = await customViewerOf(app, principal);
   let pageId: number;
   let fanId: number | null = null;
   let conversationRef: string | null = null;
@@ -1603,12 +1575,12 @@ export async function createCustomOrderOnBoard(
   }
   const telegramRef = body.telegramRef === undefined ? null : parseTelegramRef(body.telegramRef);
   // «Принял»: the one chosen, else the sale's one home, else the person recording when a chatter of the page; else nobody.
-  const taker = await recordTakerOf(app.db, { pageId, acceptedBy: body.acceptedBy, transactionId: payment, userId: human.user.id });
+  const taker = await recordTakerOf(app.db, { pageId, acceptedBy: body.acceptedBy, transactionId: payment, userId: principal.user.id });
   const id = await recordCustomOrder(app, {
     pageId, fanId, buyer: fanId === null && body.fan !== undefined ? body.fan.slice(0, 300) : null, conversationRef, card: body.card,
     deadlineOn: null, acceptedByUserId: taker?.taker.userId ?? null, origin: door, paymentTransactionId: payment,
     taker: taker === null ? null : { source: taker.source, ref: taker.ref, name: taker.taker.name, person: taker.person },
-    telegramRefs: telegramRef === null ? [] : [telegramRef], actor: { door, userId: human.user.id }, now,
+    telegramRefs: telegramRef === null ? [] : [telegramRef], actor: { door, userId: principal.user.id }, now,
     ...(body.priceMills === undefined ? {} : { priceMills: body.priceMills, personFields: ["priceMills"] }),
   });
   return answerFor(door, await detailOf(app, viewer, (await findCustomOrder(app.db, id))!, now));

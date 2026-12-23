@@ -1,7 +1,7 @@
 import { Navigate, useLocation } from "react-router";
 import { useAuthMe } from "@/api/queries";
 import { KernelApiError } from "@/api/sdk";
-import { ACCOUNT_SCREEN, WORKBOARD_HOME, buildLoginRoute, cabinetRedirect, workboardHere } from "@/lib/navigation";
+import { ACCOUNT_SCREEN, buildLoginRoute, cabinetRedirect, workboardHere } from "@/lib/navigation";
 import { LeaveForWorkboard } from "@/routes/ToWorkboard";
 
 // `/account`, the old cabinet. «Аккаунт и устройства» is Workboard's screen
@@ -10,8 +10,7 @@ import { LeaveForWorkboard } from "@/routes/ToWorkboard";
 // смены», anyone else to the account screen on this host.
 //
 // Workboard has one address, the team's name: from the console's name everyone
-// goes there signed in (workboardHere). A narrow session (opened from the extension) opens the
-// team's place alone: the account's devices and password are not its to change.
+// goes there signed in (workboardHere).
 
 export function ChatterLayout() {
   const location = useLocation();
@@ -49,7 +48,6 @@ export function ChatterLayout() {
   }
 
   const chatter = data.user.role === "chatter";
-  if (data.narrow) return <LeaveForWorkboard href={WORKBOARD_HOME} />;
   const left = chatter ? cabinetRedirect(new URLSearchParams(location.search)) : null;
   return <LeaveForWorkboard href={workboardHere(left ?? ACCOUNT_SCREEN)} />;
 }

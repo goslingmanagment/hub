@@ -13,7 +13,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics } from "./analytics-budget.ts";
-import { isNarrowPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { readLiveJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { dayOfWork, middleOfWork, netOf, teamReadPages, teamShiftOf, type ComputedWork } from "./chatter-shifts.ts";
 import { perHour, saleKindOf } from "./chatter-stats.ts";
@@ -71,7 +71,7 @@ export function teamPeriodOf(query: { from: string; to: string }, now: Date): { 
 
 /** The owner reading as the owner of the live agency: the AI spend is theirs alone. */
 export function readsAiSpend(principal: HumanAuthPrincipal): boolean {
-  return principal.user.role === "owner" && !isNarrowPrincipal(principal) && realmOf(principal) === "live";
+  return principal.user.role === "owner" && realmOf(principal) === "live";
 }
 
 /** What a viewer's team window is: the period, the money's pages (a page asked), the viewer's pages, the realm. */
@@ -86,7 +86,7 @@ async function windowInputOf(
   const realm = realmOf(principal);
   return {
     days, until, pages, scope: pageScope ?? "all", realm,
-    hideNobody: principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined,
+    hideNobody: principal.user.role !== "owner",
   };
 }
 
@@ -396,7 +396,7 @@ async function personOf(
  * on the viewer's pages in the window (`seenInWindow`).
  */
 async function seesLogin(app: AppContext, principal: HumanAuthPrincipal, userId: number): Promise<boolean> {
-  if (principal.user.role === "owner" && !isNarrowPrincipal(principal)) return true;
+  if (principal.user.role === "owner") return true;
   if (principal.user.id === userId) return true;
   const facts = await teamFactsFor(app, principal);
   const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));

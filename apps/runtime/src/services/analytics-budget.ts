@@ -242,9 +242,9 @@ export async function runAnalytics<T>(
 }
 
 /**
- * Who asks, as far as the answer depends on it: the person's login and role, the session's kind (narrow or full, a
- * device token's profile), the realm and the pages the person is given. An agent key by its id. Two callers of the
- * same key get the same answer.
+ * Who asks, as far as the answer depends on it: the person's login and role, the session's kind (with or without a
+ * password, a device token's profile), the realm and the pages the person is given. An agent key by its id. Two callers
+ * of the same key get the same answer.
  */
 export function principalKeyOf(principal: AuthPrincipal): string {
   if (principal.kind === "agent") return `agent:${principal.agentKeyId}:${[...principal.pageIds].sort((a, b) => a - b).join(",")}`;
@@ -257,6 +257,7 @@ export function principalKeyOf(principal: AuthPrincipal): string {
     ...(principal.previewOwnerId === undefined ? [] : ["preview", principal.previewOwnerId]),
     principal.narrowDeviceTokenId ?? "",
     principal.clientProfile ?? "",
+    principal.everyPage === true ? "every-page" : "",
     realmOf(principal),
     JSON.stringify(principal.sandbox ?? null),
     [...principal.assignedPageIds].sort((a, b) => a - b).join(","),

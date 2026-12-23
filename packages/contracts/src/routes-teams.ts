@@ -102,7 +102,7 @@ export const teamRouteSchemas = {
   teamRoleSet: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "Grant or take back «видит команду», «ведёт кастомы» (the model's lead, the owner) or «ведёт команду» (the owner)",
-    description: "A full session (not the extension's). A record is never deleted: taking it back marks it. A person "
+    description: "A record is never deleted: taking it back marks it. A person "
       + "of the test team gets records of test models only. Database only.",
     body: teamRoleSetBodySchema,
     response: { 200: teamRoleSetResponseSchema, ...errors },
@@ -118,7 +118,7 @@ export const teamRouteSchemas = {
   reviewNoteAdd: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "A lead's (or the owner's) note to the chatter on a shift or one chat of it",
-    description: "The lead of a model of the shift, or the owner; a full session. Database only.",
+    description: "The lead of a model of the shift, or the owner. Database only.",
     body: reviewNoteAddBodySchema,
     response: { 200: reviewNoteAddResponseSchema, ...errors },
   },

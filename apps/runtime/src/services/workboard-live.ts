@@ -6,7 +6,7 @@ import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveQuery, type WorkboardLiveRespo
 import { readLiveFingerprint, type LiveRow, type LiveSource } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import type { HumanAuthPrincipal } from "./auth.ts";
 import { customLeads } from "./custom-orders/index.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { NotFoundError, ServiceUnavailableError } from "./errors.ts";
@@ -46,7 +46,7 @@ const TOPIC_OF: Partial<Record<LiveSource, WorkboardLiveTopic>> = {
 export interface LiveViewer {
   test: boolean;
   userId: number;
-  /** The owner in a full session of theirs: every page of the realm, every report, the matters about money. */
+  /** The owner: every page of the realm, every report, the matters about money. */
   owner: boolean;
   /** The pages of their team reads; null — every page of the realm. */
   pages: ReadonlySet<number> | null;
@@ -59,7 +59,7 @@ export interface LiveViewer {
 }
 
 export async function liveViewerOf(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal): Promise<LiveViewer> {
-  const owner = principal.user.role === "owner" && !isNarrowPrincipal(principal);
+  const owner = principal.user.role === "owner";
   const [pages, facts, led, leads] = await Promise.all([
     teamPagesFor(app, principal), teamFactsFor(app, principal), ledPagesFor(app, principal), customLeads(app.db),
   ]);
@@ -68,7 +68,7 @@ export async function liveViewerOf(app: Pick<AppContext, "db">, principal: Human
   const people = new Set(facts.working.filter((row) => ledPages.has(row.pageId)).map((row) => row.personId));
   if (personId !== null) people.add(personId);
   const customs = pagesOfModels(facts, teamsOfPerson(facts, personId).customs);
-  const everyCustom = owner || (!isNarrowPrincipal(principal) && leads.some((lead) => lead.userId === principal.user.id));
+  const everyCustom = owner || leads.some((lead) => lead.userId === principal.user.id);
   return {
     test: realmOf(principal) === "test",
     userId: principal.user.id,

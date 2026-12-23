@@ -39,7 +39,7 @@ const TEAM_ROLES_KEY = ["team", "roles"] as const;
  */
 export function useViewer(): { meId: number | null; fullOwner: boolean } {
   const me = useAuthMe().data;
-  return { meId: me?.user.id ?? null, fullOwner: me?.user.role === "owner" && me.test !== true && me.narrow !== true };
+  return { meId: me?.user.id ?? null, fullOwner: me?.user.role === "owner" && me.test !== true };
 }
 
 /** Everyone of the registry (`teamPeople`): the list, every card and every team screen's names read the same entry. */

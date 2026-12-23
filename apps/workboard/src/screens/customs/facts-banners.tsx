@@ -221,9 +221,9 @@ function LinkFindingModal({ finding, orders, onClose }: { finding: CustomFinding
 }
 
 /** What the reader actually saved, with recent chat only for the open finding. */
-export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onOpenOrder }: {
+export function FindingList({ items, modelOf, orders, focus, drafts, framed, onOpenOrder }: {
   items: CustomFinding[];
-  narrow: boolean;
+  framed: boolean;
   drafts: FindingDrafts;
   modelOf: (page: string | null) => string | null;
   orders: readonly CustomBoardOrder[];
@@ -293,7 +293,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                           {review.proofAt && <small>{formatDateTime(review.proofAt, { yearUnlessCurrent: true })}</small>}
                         </span>
                       )}
-                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview after={review?.proofAt ?? review?.file?.at} />}
+                      {!framed && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview after={review?.proofAt ?? review?.file?.at} />}
                     </div>
                     <div className="cf-muted">
                       {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
@@ -304,7 +304,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                         : "Проверьте договорённость и оплату по переписке."}</p>
                     </div>
                   </div>
-                  {narrow
+                  {framed
                     ? <PasswordWayIn text="Находка доступна только для просмотра." />
                     : recording === finding.id
                     ? <div className="cf-swap-in"><RecordForm key={finding.id} finding={finding} drafts={drafts} onClose={() => setRecording(null)}
@@ -325,7 +325,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
           );
         })}
       </ul>
-      {!narrow && linking && <LinkFindingModal finding={linking} orders={orders} onClose={() => setLinking(null)} />}
+      {!framed && linking && <LinkFindingModal finding={linking} orders={orders} onClose={() => setLinking(null)} />}
     </>
   );
 }

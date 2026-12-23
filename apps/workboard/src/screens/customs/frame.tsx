@@ -129,10 +129,9 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
 /**
  * `/frame/customs`: «Кастомы» in the extension's frame over the site (the launcher's row «Кастомы»): Workboard's facts
  * screen itself — «Сроки» and «Календарь», the order's panel — every request over the extension's port, run with its
- * device token, which Hub reads as a narrow session (a chatter's view and steps on the person's own pages, whatever the
- * role; no finding). It opens on every model with «Только мой ход» off: the address carries nothing more. The screen is
- * kept loaded while folded (the extension hides it) and reads itself again on each open (`show`); «Свернуть» and Esc
- * say `collapse`.
+ * device token: the person's own board and steps; a finding is only read there. It opens on every model with «Только мой
+ * ход» off: the address carries nothing more. The screen is kept loaded while folded (the extension hides it) and reads
+ * itself again on each open (`show`); «Свернуть» and Esc say `collapse`.
  */
 export function FrameCustomsScreen() {
   useEffect(() => ahead(loadFacts), []);

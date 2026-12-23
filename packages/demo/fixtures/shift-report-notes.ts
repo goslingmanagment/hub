@@ -139,8 +139,8 @@ function shiftReportNotes(request: DemoRequest): Answer | DemoReply {
   if (!Number.isInteger(days) || days < 1 || days > 31) return demoError(400, "Bad Request", "days — целое от 1 до 31.");
   const until = queryString(request, "until");
   if (until !== undefined && !BUSINESS_DATE.test(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
-  // As Hub: everyone's days for the owner; one's own for a team lead, a chatter and a narrow session.
-  const scope = request.narrow || request.role !== "owner" ? null : viewerPages(request);
+  // As Hub: everyone's days for the owner; one's own for a team lead and a chatter.
+  const scope = request.role !== "owner" ? null : viewerPages(request);
   const pageLabel = queryString(request, "pageLabel");
   if (pageLabel !== undefined) {
     if (!demoPage(pageLabel)) return demoError(404, "Not Found", `Страницы «${pageLabel}» нет.`);
