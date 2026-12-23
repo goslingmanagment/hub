@@ -397,8 +397,7 @@ const extensionLane: ClientLane = {
 };
 
 export const CLIENT_LANES: Partial<Record<ClientSdkName, ClientLane>> = {
-  // H-3: signed in narrow; client-sdk-registry.test.ts holds its rows'
-  // operations inside CLIENT_TOKEN_PROFILES["chat-extension"].
+  // H-3: signed in narrow.
   "chat-extension": extensionLane,
 };
 

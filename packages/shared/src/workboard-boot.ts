@@ -31,7 +31,7 @@ export interface WorkboardBootAddress {
 
 /** Who opened the page, as the screens see them (apps/workboard/src/shared/useMe.ts). */
 export interface WorkboardBootViewer {
-  /** `chatter` for every narrow session; null — no Workboard screen is theirs (a content manager). */
+  /** Null — no Workboard screen is theirs (a content manager). */
   role: "owner" | "team_lead" | "chatter" | null;
   leads: boolean;
   canReactivate: boolean;
@@ -69,18 +69,16 @@ export function workboardBootFirst({ path }: WorkboardBootAddress): string[] {
 /** The viewer from the answer of `me`. */
 export function workboardBootViewer(me: {
   user: { role: string };
-  narrow?: boolean | undefined;
   test?: boolean | undefined;
   teams?: { lead: readonly unknown[] } | undefined;
 }): WorkboardBootViewer {
-  const narrow = me.narrow === true;
   const own = me.user.role;
-  const known = own === "owner" || own === "team_lead" || own === "chatter" ? own : null;
+  const role = own === "owner" || own === "team_lead" || own === "chatter" ? own : null;
   const leadsByRecords = (me.teams?.lead.length ?? 0) > 0;
   return {
-    role: known !== null && narrow ? "chatter" : known,
-    leads: !narrow && (own === "owner" || own === "team_lead" || leadsByRecords),
-    canReactivate: !narrow && me.test !== true && (own === "owner" || own === "chatter" || leadsByRecords),
+    role,
+    leads: role === "owner" || role === "team_lead" || leadsByRecords,
+    canReactivate: me.test !== true && (role === "owner" || role === "chatter" || leadsByRecords),
   };
 }
 

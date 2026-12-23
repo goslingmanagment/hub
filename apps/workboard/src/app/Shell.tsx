@@ -76,7 +76,7 @@ const DOCK = ["today", "waiting", "shifts"];
  */
 function WorkboardFrame({ children }: { children: ReactNode }) {
   const me = useMe();
-  const { user, role, accountRole } = me;
+  const { user, role } = me;
   const location = useLocation();
   const navigate = useNavigate();
   // Where the person is going, while the next screen's code is on its way: the menu answers the press itself, the bar over
@@ -125,7 +125,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         hrefOf={hrefOf}
         intentOf={intentOf}
         counts={{ waiting }}
-        account={preview ? null : { name: nav.data?.ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
+        account={preview ? null : { name: nav.data?.ownName ?? user.username, role, signOut, onAccount: () => navigate("/account") }}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >

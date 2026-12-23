@@ -10,8 +10,8 @@ import "./home.css";
 
 /**
  * «Сегодня» — Workboard's home for every role (products plan §2.3, package W): one screen, the role changes what is in
- * it. A chatter: their own day (Own.tsx). Whoever leads a team: the teams first (Team.tsx, behind the lead boundary: a
- * narrow session leads nothing), then their own shifts if they work any.
+ * it. A chatter: their own day (Own.tsx). Whoever leads a team: the teams first (Team.tsx, behind the lead boundary),
+ * then their own shifts if they work any.
  */
 const TeamToday = leadOnly(() => import("./Team.js").then((module) => module.teamReady()));
 

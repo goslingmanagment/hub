@@ -1,9 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  CLIENT_TOKEN_PROFILES,
-  errorResponseSchema,
-} from "@agency_hub_core/contracts";
+import { errorResponseSchema } from "@agency_hub_core/contracts";
 import {
   createFanslyPage,
   createModel,
@@ -18,14 +15,12 @@ import {
   createUserAccount,
   setUserPassword,
 } from "../apps/runtime/src/services/auth.ts";
-import { CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE } from "../apps/runtime/src/services/client-token-profile.ts";
 import { connectivityReport } from "./helpers/connectivity-report.ts";
 import {
   resetIntegrationDatabase,
   startIntegrationTestDatabase,
   type StartedTestDatabase,
 } from "./helpers/db.ts";
-import { armNoOutboundTrap } from "./helpers/no-outbound.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
@@ -34,22 +29,17 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // verify (tests/helpers/cheap-argon2.ts).
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-// chat-extension H-3: the narrow device token. Issued through the real
-// password sign-in with `client: "chat-extension"`, it reaches only the
-// profile's routes (CLIENT_TOKEN_PROFILES); a full token of the same person
-// is untouched. The allowlist's static half (keys, kinds, paths) is
+// chat-extension H-3: the narrow device token, issued through the real
+// password sign-in with `client: "chat-extension"`: its page scope, its end,
+// and the operations it alone reaches. What an owner's may do is
+// tests/signin-handoff.integration.test.ts; the profile's static half,
 // tests/client-token-scopes.test.ts.
 
 const PASSWORDS = { owner: "owner-secret", chatter: "chatter-secret" } as const;
 const AUDIT = { source: "cli" } as const;
 const EXTENSION_VERSION = "chat-extension/1.4.2";
-/** Route kinds that take no principal: the allowlist does not apply to them. */
-const NO_PRINCIPAL_KINDS = new Set(["public", "hmac"]);
-/** Test-only: a request carrying it stops right after the auth hooks (see the walk). */
-const WALK_HEADER = "x-test-route-walk";
 
 type ApiServer = Awaited<ReturnType<typeof buildApiServer>>;
-type InjectResponse = Awaited<ReturnType<ApiServer["inject"]>>;
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -67,28 +57,12 @@ async function signIn(body: Record<string, unknown>, clientVersion = EXTENSION_V
   });
 }
 
-function bearer(token: string, extra: Record<string, string> = {}) {
-  return { authorization: `Bearer ${token}`, "x-client-version": EXTENSION_VERSION, ...extra };
+function bearer(token: string) {
+  return { authorization: `Bearer ${token}`, "x-client-version": EXTENSION_VERSION };
 }
 
-async function call(token: string, method: "GET" | "DELETE", url: string, extra: Record<string, string> = {}) {
-  return server!.inject({ method, url, headers: bearer(token, extra) });
-}
-
-/** The narrow token's refusal: 403, the plain envelope, never a `reason`. */
-function expectRouteRefused(response: InjectResponse) {
-  expect(response.statusCode, response.body).toBe(403);
-  const body = response.json<Record<string, unknown>>();
-  expect(body).toEqual({ error: "forbidden", message: CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE, statusCode: 403 });
-  expect(errorResponseSchema.safeParse(body).success).toBe(true);
-}
-
-/** A concrete URL for a registered route: the chatter's page for :pageLabel, "1" for any other parameter. */
-function concreteUrl(url: string): string {
-  return url
-    .replace(":pageLabel", "lora-of")
-    .replace(/:[A-Za-z]+/g, "1")
-    .replace(/\*$/, "x");
+async function call(token: string, method: "GET" | "DELETE", url: string) {
+  return server!.inject({ method, url, headers: bearer(token) });
 }
 
 describe("narrow chat-extension device token (H-3)", () => {
@@ -130,14 +104,6 @@ describe("narrow chat-extension device token (H-3)", () => {
     }
 
     server = await buildApiServer(app);
-    // The route walk below asks only what the auth hooks decide: a request
-    // carrying WALK_HEADER stops right after them (this hook is the last
-    // onRequest hook), so no handler runs, no stream opens, nothing is written.
-    server.addHook("onRequest", async (request, reply) => {
-      if (request.headers[WALK_HEADER] === "1") {
-        await reply.code(299).send({ reachedHandler: true });
-      }
-    });
     await server.ready();
 
     const narrow = await signIn({ mode: "active", client: "chat-extension" });
@@ -157,73 +123,19 @@ describe("narrow chat-extension device token (H-3)", () => {
     await testDb?.stop();
   });
 
-  it("walks every route of the policy table: the narrow token reaches its list only, a full token is untouched", async (context) => {
-    if (!server) return context.skip();
-    const allowed: readonly string[] = CLIENT_TOKEN_PROFILES["chat-extension"].operations;
-    const trap = await armNoOutboundTrap(testDb!);
-    let refused = 0;
-    let passed = 0;
-    try {
-      for (const row of server.routePolicyTable) {
-        const request = {
-          method: row.method as "GET",
-          url: concreteUrl(row.url),
-          ...(row.method === "GET" ? {} : { payload: {} }),
-        };
-        const label = `${row.method} ${row.url} (${row.routeKey}, ${row.auth?.kind})`;
-        const narrow = await server.inject({ ...request, headers: bearer(narrowToken, { [WALK_HEADER]: "1" }) });
-        const full = await server.inject({
-          ...request,
-          headers: { authorization: `Bearer ${fullToken}`, "x-client-version": "2.7.1", [WALK_HEADER]: "1" },
-        });
-
-        // A full token never meets the narrow token's refusal.
-        expect(full.body, label).not.toContain(CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE);
-        if (NO_PRINCIPAL_KINDS.has(row.auth!.kind) || allowed.includes(row.routeKey)) {
-          // On its list (or on a route with no principal) the narrow token
-          // gets exactly what a full token of the same person gets.
-          expect({ status: narrow.statusCode, body: narrow.json() }, label)
-            .toEqual({ status: full.statusCode, body: full.json() });
-          passed += 1;
-        } else {
-          expect(narrow.statusCode, label).toBe(403);
-          expect(narrow.json(), label)
-            .toEqual({ error: "forbidden", message: CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE, statusCode: 403 });
-          refused += 1;
-        }
-      }
-      // The refused routes never reached a handler, so nothing left the process.
-      await trap.assertNoOutbound();
-    } finally {
-      await trap.restore();
-    }
-    expect(refused + passed).toBe(server.routePolicyTable.length);
-    expect(passed).toBeGreaterThanOrEqual(allowed.length);
-    expect(refused).toBeGreaterThan(200);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("the list works and keeps the page scope; a revoked narrow token says token_revoked", async (context) => {
+  it("keeps the page scope; a revoked narrow token says token_revoked", async (context) => {
     if (!server) return context.skip();
     expect((await call(narrowToken, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
     expect((await call(narrowToken, "GET", "/api/v1/pages/lora-of/spender-autolists")).statusCode).toBe(200);
-    // An unassigned page on a listed route: the ordinary page refusal, not the client one.
-    const foreign = await call(narrowToken, "GET", "/api/v1/pages/mia-of/spender-autolists");
-    expect(foreign.statusCode, foreign.body).toBe(403);
-    expect(foreign.body).not.toContain(CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE);
-    expect((await call(fullToken, "GET", "/api/v1/pages/mia-of/spender-autolists")).statusCode).toBe(403);
-
-    for (const url of [
-      "/api/v1/pages",
-      "/api/v1/pages/lora-of/subscribers",
-      "/api/v1/ai/personas",
-    ]) {
-      expectRouteRefused(await call(narrowToken, "GET", url));
-      expect((await call(fullToken, "GET", url)).body).not.toContain(CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE);
+    // An unassigned page: the ordinary page refusal, for this token as for a full one.
+    for (const token of [narrowToken, fullToken]) {
+      const foreign = await call(token, "GET", "/api/v1/pages/mia-of/spender-autolists");
+      expect(foreign.statusCode, foreign.body).toBe(403);
     }
 
     const revoked = await call(narrowToken, "DELETE", "/api/v1/auth/device-tokens/current");
     expect(revoked.statusCode, revoked.body).toBe(200);
-    // A dead token is a 401 with its reason everywhere, on and off the list.
+    // A dead token is a 401 with its reason everywhere.
     for (const url of ["/api/v1/auth/me", "/api/v1/pages"]) {
       const response = await call(narrowToken, "GET", url);
       expect(response.statusCode, `${url} ${response.body}`).toBe(401);
@@ -232,7 +144,7 @@ describe("narrow chat-extension device token (H-3)", () => {
     expect((await call(fullToken, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("two listed operations take the narrow token alone: a full token of the same person is refused by name", async (context) => {
+  it("two operations take the narrow token alone: a full token of the same person is refused by name", async (context) => {
     if (!server) return context.skip();
     Object.assign(app.config, { chatExtensionEnabled: true, chatExtensionConnectivityEnabled: true });
     for (const [url, payload] of [
@@ -243,7 +155,6 @@ describe("narrow chat-extension device token (H-3)", () => {
       expect((await send(narrowToken)).statusCode, url).toBe(201);
       const refused = await send(fullToken);
       expect(refused.statusCode, url).toBe(403);
-      // Not the allow-list's word: the operation itself asks for the extension's profile.
       expect(refused.json<{ message: string }>().message).toBe("Connection reports are the chat extension's own");
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);

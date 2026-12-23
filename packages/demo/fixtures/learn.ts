@@ -28,7 +28,7 @@ const PAGES: Kept[] = [
 
 const approvals = new Map<string, boolean>();
 const approvedOf = (page: Kept) => approvals.get(page.slug) ?? page.approved;
-const owner = (request: DemoRequest) => request.role === "owner" && request.narrow !== true;
+const owner = (request: DemoRequest) => request.role === "owner";
 
 function meta(page: Kept, request: DemoRequest): LearnPageMeta {
   const publishedAt = new Date(request.now.getTime() - page.daysAgo * DAY).toISOString();

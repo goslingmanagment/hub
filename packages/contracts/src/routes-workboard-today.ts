@@ -158,7 +158,7 @@ export const workboardTodayResponseSchema = z.object({
   })),
   /** Custom orders shot and not given yet on the person's pages: «отдайте фану». */
   customsToGive: z.array(z.object({ code: z.string(), pageLabel: z.string().nullable(), fanName: z.string().nullable(), since: isoTimestamp })),
-  /** The teams the viewer leads (the owner: every team); null — the viewer leads none (or a narrow session). */
+  /** The teams the viewer leads (the owner: every team); null — the viewer leads none. */
   team: z.object({
     /** The viewer leads by a record granted in the last three days, or leads nothing yet: the card «Первый день». */
     firstDay: z.boolean(),
@@ -324,14 +324,14 @@ export const workboardTodayRouteSchemas = {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "Workboard «Сегодня»: the previous shift's comment, customs to give; the teams the viewer leads",
     description: "Any session; read-only, database only. The team part only for a person who leads a team by its "
-      + "records and the owner (never a narrow session), cut to those teams. No money of people.",
+      + "records and the owner, cut to those teams. No money of people.",
     response: { 200: workboardTodayResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
   teamNewcomers: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "«Команда → Новички»: each newcomer's first week in the teams the viewer leads",
     description: "The owner every team; a person who leads a team by its records, that team's newcomers; anyone else 403. "
-      + "A full session (not the extension's). «Начало» as Hub sees it, the first shifts with their quality and notes, the "
+      + "«Начало» as Hub sees it, the first shifts with their quality and notes, the "
       + "team's norm. Database only; no money of people, never where a person is paid.",
     response: { 200: teamNewcomersResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },

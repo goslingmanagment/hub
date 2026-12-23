@@ -10,7 +10,6 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useSourceLinks } from "@/shared/reactivation";
 import { useTurn } from "./useTurn.js";
 import { useMe } from "@/shared/useMe";
-import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { Avatar, Card } from "./Card.js";
 import { Reader } from "./Reader.js";
 import { accessLost, actionDetail, actionName, canChat, clock, compareRows, day, elapsed, groupMatches, lane, lastName,
@@ -38,7 +37,7 @@ export function ReactivationScreen({ modes, privacy }: {
   modes?: ReactNode;
   privacy?: { mask: boolean; toggle: () => void };
 } = {}) {
-  const { user, narrow, canReactivate: allowed } = useMe();
+  const { user, canReactivate: allowed } = useMe();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const links = useSourceLinks(user?.id, allowed, true);
@@ -78,8 +77,7 @@ export function ReactivationScreen({ modes, privacy }: {
           {mask ? <EyeOff size={17} /> : <Eye size={17} />}</button>
       </div>} />
     <div className="wb-content sf-wrap">
-      {narrow ? <PasswordWayIn text="Для просмотра переписки войдите на сайте с паролем." />
-        : !allowed || unavailable || (!links.isPending && !error && !source) ? <div className="sf-empty">
+      {!allowed || unavailable || (!links.isPending && !error && !source) ? <div className="sf-empty">
           {allowed && params.has("source") ? <>Источник недоступен<button onClick={() => setParams(modes ? { mode: "sources" } : {})}>К доступным источникам</button></>
             : "Нет доступных источников"}</div>
         : error && !data ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>

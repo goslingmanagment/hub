@@ -14,7 +14,7 @@ import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson 
  * steps of «Начало» as Hub sees them (people/start.ts), the first shifts with the review's quality (chatter-numbers.ts,
  * the stored numbers) and whether a lead wrote a note, beside the team's norm (account-shift-numbers.ts `teamAverage`).
  * Nothing is counted a second way. Who reads: the owner (every team of his realm) and a person who leads a team by its
- * records (that team); never a narrow session. No money of people; never where a person is paid.
+ * records (that team). No money of people; never where a person is paid.
  */
 
 const DAY_MS = 86_400_000;
@@ -25,7 +25,6 @@ const NORM_DAYS = 14;
 
 export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<TeamNewcomersResponse> {
   requireSessionUser(principal);
-  if (principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("«Новички» need the password");
   const owner = principal.user.role === "owner";
   const test = principal.sandbox?.test === true;
   const facts = await teamFactsFor(app, principal);

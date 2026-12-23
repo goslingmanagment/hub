@@ -23,7 +23,6 @@ const OWNER = viewerOf("owner");
 const LEAD = viewerOf("team_lead", { teams: { lead: [1] } });
 const CHATTER = viewerOf("chatter", { teams: { lead: [] } });
 const LEADING_CHATTER = viewerOf("chatter", { teams: { lead: [1] } });
-const NARROW_OWNER = viewerOf("owner", { narrow: true });
 
 const readsOf = (path: string, viewer: WorkboardBootViewer) => workboardBootPlan(workboardBootAddress(`/workboard${path}`)!, viewer, NOW).reads;
 
@@ -67,7 +66,7 @@ describe("the addresses of the first reads", () => {
     const reports = await asked((kernel) => [
       kernel.teamShiftReports({ query: shiftParams(window, page) }), kernel.teamShiftReports({ query: { ...shiftParams(window, page), userId: 7 } }),
     ]);
-    for (const viewer of [OWNER, LEAD, CHATTER, NARROW_OWNER]) expect(readsOf(`/shifts/reports${search}`, viewer)).toEqual([NAV, reports[0]]);
+    for (const viewer of [OWNER, LEAD, CHATTER]) expect(readsOf(`/shifts/reports${search}`, viewer)).toEqual([NAV, reports[0]]);
     const and = search === "" ? "?" : "&";
     expect(readsOf(`/shifts/reports${search}${and}person=7`, OWNER)).toEqual([NAV, reports[1]]);
     expect(readsOf(`/shifts/reports${search}${and}person=kate`, OWNER)).toEqual([NAV, reports[0]]);
@@ -81,7 +80,7 @@ describe("the addresses of the first reads", () => {
       query: { from: window.from, to: window.to, ...(page ? { pageLabel: page } : {}) },
     })]);
     expect(readsOf(`/team${search}`, LEADING_CHATTER)).toEqual([NAV, ...summary]);
-    expect(readsOf(`/team${search}`, NARROW_OWNER)).toEqual([NAV]);
+    expect(readsOf(`/team${search}`, CHATTER)).toEqual([NAV]);
   });
 
   it("are the home's of who opened it", async () => {
@@ -101,8 +100,7 @@ describe("the addresses of the first reads", () => {
     expect(readsOf("/?home=mine", OWNER)).toEqual(team);
     expect(readsOf("/", LEADING_CHATTER)).toEqual(own);
     expect(readsOf("/?home=team", LEADING_CHATTER)).toEqual(team);
-    // Opened from the extension, the owner is a chatter here.
-    expect(readsOf("/?home=team", NARROW_OWNER)).toEqual(own);
+    expect(readsOf("/?home=team", CHATTER)).toEqual(own);
   });
 
   it("are the other screens' own", async () => {
@@ -111,7 +109,6 @@ describe("the addresses of the first reads", () => {
     expect(readsOf("/waiting", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: { ...list, view: "inbox" } })])]);
     expect(readsOf("/customs/K-12", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.customOrdersBoard({ query: {} })])]);
     expect(readsOf("/reactivation", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} })])]);
-    expect(readsOf("/reactivation", NARROW_OWNER)).toEqual([NAV]);
     expect(readsOf("/report", CHATTER)).toEqual(await asked((kernel) => [kernel.shiftReportCurrent()]));
     expect(readsOf("/report/812?sale=9", CHATTER)).toEqual(await asked((kernel) => [kernel.shiftReport({ params: { shiftId: 812 } })]));
     // A shift's key in the address: a Moscow minute, or an instant (`shiftKey`, shared/links.tsx).
@@ -143,7 +140,6 @@ describe("the addresses of the first reads", () => {
     for (const search of ["?pulsePage=", "?mode=sources", "?source=4", "?pulsePage=mia-1&mode=sources", "?pulsePage=mia-1&source=4"]) {
       expect(readsOf(`/reactivation${search}`, CHATTER), search).toEqual(listOnly);
     }
-    expect(readsOf("/reactivation?pulsePage=mia-1", NARROW_OWNER)).toEqual([NAV]);
   });
 
   it("begin with the live cursor only where Workboard's frame takes it", () => {

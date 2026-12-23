@@ -1,6 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,134 +6,26 @@ import {
   CLIENT_TOKEN_PROFILES,
   authIssueDeviceTokenWithPasswordBodySchema,
   authIssueDeviceTokenWithPasswordResponseSchema,
-  clientTokenAllowlistApplies,
-  operationsOutsideClientTokenProfile,
-  routeSchemas,
-  type RouteAuthPolicy,
 } from "@agency_hub_core/contracts";
 import { platforms, type Platform } from "@agency_hub_core/shared";
 
 import { OPERATION_FEATURES } from "../apps/runtime/src/modules/ai/index.ts";
 import { clientAiFeatureExistsOn, clientAiFeatureFlag } from "../apps/runtime/src/services/client-ai-switch.ts";
 import { CLIENT_FEATURE_REQUIREMENTS, clientFeatureExistsOn } from "../apps/runtime/src/services/client-features.ts";
-import {
-  CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE,
-  clientTokenIngestKinds,
-  clientTokenIngestProducer,
-  clientTokenRouteRefusal,
-} from "../apps/runtime/src/services/client-token-profile.ts";
-import type { AuthPrincipal, HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { ForbiddenError } from "../apps/runtime/src/services/errors.ts";
+import { clientTokenIngestKinds, clientTokenIngestProducer } from "../apps/runtime/src/services/client-token-profile.ts";
 import { INGEST_KIND_ALLOWLIST } from "../apps/runtime/src/services/ingest-observations.ts";
-import { kernelOperations } from "../packages/sdk/src/operations.ts";
 
-// chat-extension H-3: the narrow device token's allowlist. The integration
-// half (every route walked by a narrow and a full token in both enforcement
-// modes) is tests/device-token-client-profile.integration.test.ts.
+// chat-extension H-3: the narrow device token's profile, its captures and its AI switch. The token itself, on a
+// database: tests/device-token-client-profile.integration.test.ts; what it may do: tests/signin-handoff.integration.test.ts.
 
 const EXTENSION = CLIENT_TOKEN_PROFILES["chat-extension"];
-const operations: readonly string[] = EXTENSION.operations;
-const schemas = routeSchemas as unknown as Record<string, { auth?: RouteAuthPolicy }>;
-const paths = kernelOperations as unknown as Record<string, { method: string; path: string }>;
-
-function principal(overrides: Partial<HumanAuthPrincipal> = {}): HumanAuthPrincipal {
-  return {
-    authMethod: "device_token",
-    user: { id: 7, username: "chatter", role: "chatter" } as HumanAuthPrincipal["user"],
-    assignedPageIds: [1],
-    deviceTokenId: 11,
-    ...overrides,
-  };
-}
 
 describe("CLIENT_TOKEN_PROFILES[\"chat-extension\"]", () => {
-  it("names only routes that exist, once each", () => {
-    expect(operations.filter((key) => !(key in schemas))).toEqual([]);
-    expect(new Set(operations).size).toBe(operations.length);
-  });
-
-  it("holds no cookie-session, agent or monitoring route", () => {
-    const refusedKinds = new Set(["owner-session", "session", "any-session", "agentKey", "monitoring"]);
-    expect(operations.filter((key) => refusedKinds.has(schemas[key]!.auth!.kind))).toEqual([]);
-  });
-
-  it("reaches no OFAPI route and no event stream", () => {
-    const reached = operations.map((key) => paths[key]?.path);
-    expect(reached.every((path) => typeof path === "string")).toBe(true);
-    expect(reached.filter((path) => path!.startsWith("/api/v1/ofapi") || path!.startsWith("/api/v1/events"))).toEqual([]);
-  });
-
-  it("never lists the persona texts or the raw gateway", () => {
-    for (const key of [
-      "aiPersonasList",
-      "aiPersonaUpsert",
-      "aiPersonaArchive",
-      "aiGatewayStream",
-    ]) {
-      expect(key in schemas, key).toBe(true);
-      expect(operations, key).not.toContain(key);
-    }
-  });
-
-  it("[R20 HF-4б] holds the voice-note routes, page-scoped; the released clients' page list stays off", () => {
-    for (const key of ["voiceNoteCreate", "voiceNoteStatus", "voiceNoteAudio", "voiceNoteAllowance"]) {
-      expect(operations, key).toContain(key);
-      expect(schemas[key]!.auth, key).toEqual({ kind: "apiKey", scope: "page" });
-      expect(paths[key]!.path, key).toMatch(/^\/api\/v1\/pages\/:pageLabel\/voice-notes(\/|$)/);
-    }
-    // `capabilities.voiceNotes` on GET /api/v1/pages is the released clients'
-    // hint; the narrow token reads the bootstrap's `voice` instead.
-    expect(operations).not.toContain("pages");
-    expect(clientTokenRouteRefusal("pages", principal({ clientProfile: "chat-extension" }))).toBeInstanceOf(ForbiddenError);
-  });
-
   it("captures only ai_acceptance, a journaled kind, and client_health, which is never journaled", () => {
     expect(clientTokenIngestKinds("chat-extension")).toEqual(["ai_acceptance", "client_health"]);
     // Every kind of the profile has a home: the journal's allowlist, or the
     // health intake (H-11b), which folds the report into rollups with no user.
     expect(EXTENSION.ingestKinds.filter((kind) => !INGEST_KIND_ALLOWLIST.has(kind))).toEqual([CLIENT_HEALTH_INGEST_KIND]);
-  });
-
-  it("finds the operations a frozen SDK calls that the profile refuses (the H-1a registry check)", () => {
-    expect(operationsOutsideClientTokenProfile("chat-extension", ["me", "clientBootstrap"])).toEqual([]);
-    expect(operationsOutsideClientTokenProfile("chat-extension", ["me", "pages", "aiPersonasList"]))
-      .toEqual(["pages", "aiPersonasList"]);
-    // The sign-in and health take no principal: no token is checked there.
-    expect(operationsOutsideClientTokenProfile("chat-extension", ["authIssueDeviceTokenWithPassword", "health"]))
-      .toEqual([]);
-    expect(operationsOutsideClientTokenProfile("chat-extension", ["noSuchRoute"])).toEqual(["noSuchRoute"]);
-  });
-
-  // Critic 2 on H-1a: a registered chat-extension SDK must call nothing its
-  // narrow token is refused, and the compat suite must sign it in narrow, or a
-  // key missing from the list shows up first in prod. H-1a's registry
-  // (apps/runtime/src/services/client-sdk-registry.ts) is not on this PR's
-  // base; this arms itself the moment both are on main, in either merge order,
-  // and fails the PR that lands second until the check holds. (H-1a's own
-  // laneFor already refuses a chat-extension row that has no compat lane.)
-  it("holds every registered chat-extension SDK inside the list, run with a narrow token", async () => {
-    const registryFile = resolve("apps/runtime/src/services/client-sdk-registry.ts");
-    if (!existsSync(registryFile)) return;
-    const { CLIENT_SDK_REGISTRY } = await import(registryFile) as {
-      CLIENT_SDK_REGISTRY: ReadonlyArray<{
-        bundleSha256: string;
-        clients: ReadonlyArray<{ name: string }>;
-        operations: readonly string[];
-      }>;
-    };
-    expect(Array.isArray(CLIENT_SDK_REGISTRY)).toBe(true);
-    const rows = CLIENT_SDK_REGISTRY.filter((row) => row.clients.some((client) => client.name === "chat-extension"));
-    for (const row of rows) {
-      expect(operationsOutsideClientTokenProfile("chat-extension", row.operations), row.bundleSha256).toEqual([]);
-    }
-    if (rows.length > 0) {
-      const compat = ["tests/client-sdk-compat.integration.test.ts", "tests/helpers/client-sdk-compat.ts"]
-        .filter((file) => existsSync(file))
-        .map((file) => readFileSync(file, "utf8"))
-        .join("\n");
-      expect(compat, "the compat suite signs chat-extension rows in with client: \"chat-extension\"")
-        .toMatch(/client:\s*["']chat-extension["']/);
-    }
   });
 });
 
@@ -166,37 +55,6 @@ describe("the password sign-in body and its echo", () => {
       expect(authIssueDeviceTokenWithPasswordResponseSchema.parse({ ...issued, client })).toMatchObject({ client });
     }
     expect(authIssueDeviceTokenWithPasswordResponseSchema.parse(issued)).not.toHaveProperty("client");
-  });
-});
-
-describe("the route guard", () => {
-  it("applies to every kind that takes a principal", () => {
-    const kinds: Array<[RouteAuthPolicy["kind"], boolean]> = [
-      ["public", false], ["hmac", false],
-      ["monitoring", true], ["session", true], ["any-session", true], ["owner-session", true],
-      ["apiKey", true], ["device-token", true], ["agentKey", true], ["any", true],
-    ];
-    for (const [kind, applies] of kinds) {
-      expect(clientTokenAllowlistApplies({ kind } as RouteAuthPolicy), kind).toBe(applies);
-    }
-  });
-
-  it("refuses a narrow token outside its list with a reason-less 403, and nobody else", () => {
-    const narrow = principal({ clientProfile: "chat-extension" });
-    expect(clientTokenRouteRefusal("clientBootstrap", narrow)).toBeNull();
-    expect(clientTokenRouteRefusal("ingestObservations", narrow)).toBeNull();
-    const refusal = clientTokenRouteRefusal("pages", narrow);
-    expect(refusal).toBeInstanceOf(ForbiddenError);
-    expect(refusal).toMatchObject({ statusCode: 403, code: "forbidden", message: CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE });
-    expect(refusal).not.toHaveProperty("reason");
-
-    const agent: AuthPrincipal = {
-      kind: "agent", authMethod: "agent_key", agentKeyId: 1, keyName: "k", capabilities: [], pageIds: [],
-    };
-    for (const other of [principal(), principal({ authMethod: "session", authSessionId: 3 }), agent, null]) {
-      expect(clientTokenRouteRefusal("pages", other)).toBeNull();
-      expect(clientTokenRouteRefusal("adminListUsers", other)).toBeNull();
-    }
   });
 });
 

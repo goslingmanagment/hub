@@ -12,7 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { kernelOperations } from "../sdk/src/operations.ts";
 import { routeSchemas } from "../contracts/src/routes.ts";
-import { narrowWebSessionAllows } from "../contracts/src/web-session-scopes.ts";
+import { PASSWORD_ONLY_OPERATIONS } from "../contracts/src/web-session-scopes.ts";
 import { demoError, isDemoReply, type DemoRequest, type DemoRole } from "./core.ts";
 
 // The fixtures load through Vite's module graph on every request, so an edit
@@ -30,8 +30,8 @@ interface Route {
 
 const ROLE_COOKIE = "hub-demo-role";
 /**
- * The narrow web session the extension opens (no password): `/__demo/role?as=chatter&narrow=1`. `me` says `narrow`,
- * and every operation off NARROW_WEB_SESSION_OPERATIONS answers Hub's own 403, as the API server does.
+ * The narrow web session the extension opens (no password): `/__demo/role?as=chatter&narrow=1`. `me` says `narrow`, an
+ * owner acts as a chatter, and what asks for the password or is the console's answers Hub's own 403, as the API server does.
  */
 const NARROW_COOKIE = "hub-demo-narrow";
 /** A screen's other demo state (`hub-demo-scenario=healthy`): set by hand or by a screenshot tool. */
@@ -100,6 +100,12 @@ type SchemaLike = { safeParse: (value: unknown) => { success: boolean; error?: {
 function responseSchema(key: string, status: number): SchemaLike | undefined {
   const route = (routeSchemas as unknown as Record<string, { response?: Record<number, SchemaLike> }>)[key];
   return route?.response?.[status];
+}
+
+/** What a sign-in without a password is refused: what asks for the password, and the console's own routes. */
+function needsPassword(key: string): boolean {
+  const kind = (routeSchemas as unknown as Record<string, { auth: { kind: string } }>)[key]?.auth.kind;
+  return kind === "owner-session" || kind === "session" || (PASSWORD_ONLY_OPERATIONS as readonly string[]).includes(key);
 }
 
 export interface DemoApiOptions {
@@ -267,17 +273,18 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
             send(response, 401, { error: "unauthorized", message: "Демо: вход не выполнен", statusCode: 401 });
             return;
           }
-          const role = ROLES.find((item) => item === roleCookie) ?? "owner";
           const narrow = readCookie(request, NARROW_COOKIE) === "1";
+          const ownRole = ROLES.find((item) => item === roleCookie) ?? "owner";
+          const role = narrow && ownRole === "owner" ? "chatter" : ownRole;
           const preview = request.headers["x-workboard-preview"];
           if (preview !== undefined || route.key === "workboardPreviewChatters") {
-            if (role !== "owner" || narrow || roleCookie === "anon" || (method !== "GET" && route.key !== "spenderBatch")) {
+            if (role !== "owner" || roleCookie === "anon" || (method !== "GET" && route.key !== "spenderBatch")) {
               send(response, 403, { error: "forbidden", message: "Только просмотр для владельца", statusCode: 403 });
               return;
             }
             if (preview !== undefined) response.setHeader("x-workboard-preview", preview);
           }
-          if (narrow && route.key !== "me" && !narrowWebSessionAllows(route.key)) {
+          if (narrow && needsPassword(route.key)) {
             send(response, 403, { error: "forbidden", message: "This sign-in opens only the team's place", statusCode: 403 });
             return;
           }

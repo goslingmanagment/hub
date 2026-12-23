@@ -3,9 +3,7 @@ import { Link, useParams } from "react-router";
 import type { LearnPageMeta } from "@agency_hub_core/contracts";
 import { EmptyState, ErrorState, Markdown, Skeleton, Switch, toast } from "@agency_hub_core/ui";
 import { formatDay } from "@agency_hub_core/ui/format";
-import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useMe } from "@/shared/useMe";
 import { learnPagesQuery } from "@/shared/learn";
 import { kernel } from "@/shared/hub";
 import "./learn.css";
@@ -49,7 +47,6 @@ function PageRow({ page, canApprove }: { page: LearnPageMeta; canApprove: boolea
 }
 
 export function LearnScreen() {
-  const { narrow, accountRole } = useMe();
   const read = useQuery(learnPagesQuery());
   const pages = read.data?.pages ?? [];
   const canApprove = read.data?.canApprove ?? false;
@@ -73,8 +70,6 @@ export function LearnScreen() {
     body = (
       <>
         {canApprove && <p className="learn-lead">Команда видит только страницы с включённым «Показывать команде».</p>}
-        {/* The owner in a session opened from the extension reads; approving needs the password. */}
-        {narrow && accountRole === "owner" && <PasswordWayIn text="Чтобы показывать страницы команде, войдите на сайте с паролем." />}
         <ul className="learn-list">{pages.map((page) => <PageRow key={page.slug} page={page} canApprove={canApprove} />)}</ul>
       </>
     );

@@ -219,8 +219,8 @@ describe("Workboard's page", () => {
   it("reads an owner's narrow session as a chatter's", async (context) => {
     if (!server) return context.skip();
     const { got } = run((await get("boot-owner (narrow)", "/workboard/")).body);
-    expect(got.get("/api/v1/auth/me")?.body).toMatchObject({ narrow: true });
-    // A read the narrow list refuses is not worth promising.
+    expect(got.get("/api/v1/auth/me")?.body).toMatchObject({ narrow: true, user: { username: "boot-owner", role: "chatter" } });
+    // A read such a session is refused is not worth promising.
     expect([...got].filter(([url, told]) => told.status === 403 && !url.startsWith("/api/v1/workboard/live")).map(([url]) => url)).toEqual([]);
   });
 });

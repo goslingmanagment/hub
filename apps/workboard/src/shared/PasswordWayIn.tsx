@@ -15,9 +15,9 @@ function frameSignInHref(): string {
 
 /**
  * A narrow session (opened from the extension, no password) does not change what needs the person's password behind
- * it: where they are paid, their devices and password (`NARROW_WEB_SESSION_PASSWORD_ONLY`). Where a screen of the
- * chatter's part would offer such a change, it shows this instead — never an error: the sign-in page of this site with
- * the password, and back to the same place.
+ * it: where they are paid, their devices and password, a decision on two colleagues' dispute
+ * (`PASSWORD_ONLY_OPERATIONS`). Where a screen would offer such a change, it shows this instead — never an error: the
+ * sign-in page of this site with the password, and back to the same place.
  */
 export function PasswordWayIn({ text = "Чтобы изменить, войдите на сайте с паролем." }: { text?: string }) {
   const framed = inExtensionFrame();

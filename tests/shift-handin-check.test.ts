@@ -147,11 +147,11 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
       .toEqual({ state: "merged", version: 3, counts: false, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
   });
 
-  it("is decided only by the owner's full cookie session: a narrow one, a device token and anyone else are refused before anything is read", async () => {
-    const principal = (role: string, narrow: boolean, authMethod = "session") => ({
-      authMethod, user: { id: 1, role }, assignedPageIds: [], ...(narrow ? { narrowDeviceTokenId: 5 } : {}),
+  it("is decided only by the owner's cookie session: a device token and anyone else are refused before anything is read", async () => {
+    const principal = (role: string, authMethod = "session") => ({
+      authMethod, user: { id: 1, role }, assignedPageIds: [],
     }) as unknown as HumanAuthPrincipal;
-    for (const who of [principal("owner", true), principal("owner", false, "device_token"), principal("team_lead", false), principal("chatter", false)]) {
+    for (const who of [principal("owner", "device_token"), principal("team_lead"), principal("chatter")]) {
       await expect(decideGoneReport(app, who, { shiftId: 41, decision: "cancel", version: 2 })).rejects.toMatchObject({ statusCode: 403 });
     }
     // The owner's own device token reads the board as the owner and is still not the one who decides there.

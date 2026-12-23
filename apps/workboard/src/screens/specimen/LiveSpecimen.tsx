@@ -1,11 +1,11 @@
 import { Card, Section } from "@agency_hub_core/ui";
-import { shiftLiveWithoutItems, type LiveShift } from "@agency_hub_core/contracts";
+import type { LiveShift } from "@agency_hub_core/contracts";
 import { ShiftLiveView } from "@/shared/ShiftLive";
 
 /**
- * «Сейчас» of a shift going on (`ShiftLive`) in its states: a full session with the fans named, nothing waits, a fan
- * who wrote again before 20 minutes, a narrow session (the counts alone) and a page whose data is late, each whole and
- * as the going card's line. Invented data, no request.
+ * «Сейчас» of a shift going on (`ShiftLive`) in its states: the fans named, nothing waits, a fan
+ * who wrote again before 20 minutes and a page whose data is late, each whole and as the going card's line. Invented
+ * data, no request.
  */
 
 const MIN = 60;
@@ -66,10 +66,6 @@ export const LIVE_CAME_BACK: LiveShift = {
   },
 };
 
-const narrow = shiftLiveWithoutItems(LIVE_FULL);
-/** As the server counts it for a narrow session: a fan active by their own word alone (it reads no presence). */
-export const LIVE_NARROW: LiveShift = { ...narrow, ppv: { ...narrow.ppv, fanActive: 1 } };
-
 export const LIVE_STALE: LiveShift = {
   ...LIVE_EMPTY,
   waiting: { over: 1, oldestSeconds: 24 * MIN, cameBack: 0, items: [{ pageLabel: "mia-2", platform: "onlyfans", conversationRef: "700000109", fanName: "Dan", waitingSeconds: 24 * MIN, cameBack: false }] },
@@ -77,10 +73,9 @@ export const LIVE_STALE: LiveShift = {
 };
 
 const STATES: Array<{ title: string; shift: LiveShift; asOf?: string }> = [
-  { title: "Полная сессия: кто ждёт", shift: LIVE_FULL },
+  { title: "Кто ждёт", shift: LIVE_FULL },
   { title: "Никто не ждёт", shift: LIVE_EMPTY },
   { title: "Написал снова, ждёт меньше 20 минут", shift: LIVE_CAME_BACK },
-  { title: "Узкая сессия: только числа", shift: LIVE_NARROW },
   { title: "Данные страницы опаздывают, опрос не ответил", shift: LIVE_STALE, asOf: "14:32" },
 ];
 

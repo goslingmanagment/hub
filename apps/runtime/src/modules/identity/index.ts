@@ -67,15 +67,14 @@ function clearCookie(reply: {
   });
 }
 
-/** `me`'s products: the login's role, the narrow session, the test realm and the person's role in the registry. */
+/** `me`'s products: the login's role, the test realm and the person's role in the registry. */
 async function productsOfPrincipal(app: AppContext, principal: Awaited<ReturnType<ApiModuleContext["auth"]["requirePrincipal"]>>) {
-  const narrow = principal.narrowDeviceTokenId !== undefined;
   const test = principal.kind !== "agent" && principal.sandbox?.test === true;
   // The person's role only widens the list (a content manager's ContentOps): a registry that does not answer leaves it
   // to the login's role rather than failing «who am I».
   let personRole: string | null = null;
   let leadsCustoms = false;
-  if (!narrow && principal.user.role !== "owner" && principal.kind !== "agent") {
+  if (principal.user.role !== "owner" && principal.kind !== "agent") {
     try {
       const personId = await findPersonIdOfLogin(app.db, principal.user.id);
       personRole = personId === null ? null : (await findPersonRowById(app.db, personId))?.role ?? null;
@@ -84,7 +83,7 @@ async function productsOfPrincipal(app: AppContext, principal: Awaited<ReturnTyp
       personRole = null;
     }
   }
-  return productsOf({ role: principal.user.role, narrow, test, personRole, leadsCustoms });
+  return productsOf({ role: principal.user.role, test, personRole, leadsCustoms });
 }
 
 /** `me`'s `ownMoney`; a registry that does not answer reads as off rather than failing «who am I». */
@@ -101,7 +100,7 @@ async function teamsOfPrincipal(app: AppContext, principal: Awaited<ReturnType<A
   if (principal.kind === "agent") return { mine: [], view: [], lead: [] };
   try {
     const teams = await viewerTeams(app, principal);
-    return { mine: teams.mine, view: teams.view, lead: principal.narrowDeviceTokenId === undefined ? teams.lead : [] };
+    return { mine: teams.mine, view: teams.view, lead: teams.lead };
   } catch {
     return { mine: [], view: [], lead: [] };
   }
@@ -162,9 +161,9 @@ export function registerIdentityRoutes(server: ApiServer, ctx: ApiModuleContext)
     return {
       authMethod: principal.authMethod,
       user: principal.authMethod === "device_token" ? userForClosedEnum(principal.user) : principal.user,
-      // A narrow web session says so: Workboard opens the team's place alone for it.
+      // A session without a password says so: Workboard shows the way in with one where it is asked for.
       ...(principal.narrowDeviceTokenId === undefined ? {} : { narrow: true as const }),
-      // The products this person crosses between with the frame's switcher (a narrow session: Workboard alone).
+      // The products this person crosses between with the frame's switcher.
       products: await productsOfPrincipal(appContext, principal),
       // Whose teams this person is in, sees and leads (services/teams.ts, the one place that answers it). The owner
       // reads every team: his answer stays as it was.

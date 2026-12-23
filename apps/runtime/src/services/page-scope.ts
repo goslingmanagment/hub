@@ -23,7 +23,7 @@ export function pageScopeFor(principal: AuthPrincipal) {
   }
   // The test realm (services/sandbox/realm.ts): a test owner sees the test pages only; a live owner every page but
   // those (no filter at all while there is no test page).
-  return principal.user.role === "owner" ? ownerPageScope(principal) : principal.assignedPageIds;
+  return principal.user.role === "owner" || principal.everyPage === true ? ownerPageScope(principal) : principal.assignedPageIds;
 }
 
 /**

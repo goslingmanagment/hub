@@ -46,15 +46,15 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { recordAudit, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import { recordAudit, requireHumanPrincipal, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { moscowDayOf } from "./chatter-shifts.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { slotMinute, slotTime } from "./people/index.ts";
 import { standingLinesOn, weekdayOfDay } from "./sale-rule.ts";
 import { pageIsTest, requireSameRealm } from "./sandbox/realm.ts";
 import {
-  deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamAsker, requireTeamReader, teamFactsFor,
-  teamPagesFor, teamsOfPerson, type Decider,
+  deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamReader, teamFactsFor, teamPagesFor,
+  teamsOfPerson, type Decider,
 } from "./teams.ts";
 
 /**
@@ -62,11 +62,9 @@ import {
  * 0418) and its two matters, of which it is the one writer: `question.asked` waits for the decider while the question is
  * open, `question.answered` for the asker until they have read the answer.
  *
- * - Asking: any person's session (the extension's narrow one too), on a page of their teams or their own
- *   (`teamPagesFor`). Who decides is `deciderOf` of the page's model at that moment, kind `work`: the team's lead, the
+ * - Asking: any person, from Workboard or the extension, on a page of their teams or their own (`teamPagesFor`). Who decides is `deciderOf` of the page's model at that moment, kind `work`: the team's lead, the
  *   owner when the team has none or its lead is the asker.
- * - Answering: the decider (any login of their person) or the owner, a full session — the narrow one is refused by the
- *   operations' list (web-session-scopes.ts, password-only).
+ * - Answering: the decider (any login of their person) or the owner, in Workboard.
  * - Reading: the asker, the decider and the owner; anyone else is told it does not exist.
  * - The test realm (sandbox/realm.ts): a question lives in its page's realm; a principal of the other realm — the live
  *   owner and a test question, the test owner and a live one — is told it does not exist, by id as in the list.
@@ -84,13 +82,6 @@ const RECENT_MS = 30 * 86_400_000;
 
 const notFound = () => new NotFoundError("No such question");
 
-/** A narrow door: the web session opened from the extension, or the extension's own narrow token (package R5). */
-const isNarrow = (principal: HumanAuthPrincipal) => principal.narrowDeviceTokenId !== undefined || principal.clientProfile !== undefined;
-
-function isOwnerSession(principal: HumanAuthPrincipal): boolean {
-  return principal.user.role === "owner" && !isNarrow(principal);
-}
-
 /** Every living login of a login's person (itself when it is nobody's). Pure. */
 function loginsOf(facts: TeamFacts, userId: number): number[] {
   const person = personOfLogin(facts, userId);
@@ -100,10 +91,9 @@ function loginsOf(facts: TeamFacts, userId: number): number[] {
 
 const kindWord = (kind: string) => TEAM_QUESTION_KIND_WORDS[kind as TeamQuestionKind] ?? kind;
 
-/** Whether the viewer decides the question NOW (`deciderNow`), or is the owner; never a narrow session. */
+/** Whether the viewer decides the question NOW (`deciderNow`), or is the owner. */
 function decidesIt(facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean {
-  if (isNarrow(principal)) return false;
-  if (isOwnerSession(principal)) return true;
+  if (principal.user.role === "owner") return true;
   const now = deciderNow(facts, row);
   if (now.kind !== "team_lead") return false;
   const me = personOfLogin(facts, principal.user.id);
@@ -155,13 +145,13 @@ function deciderNow(facts: TeamFacts, row: TeamQuestionRow): Decider {
 async function wireOf(app: QuestionsApp, facts: TeamFacts, principal: HumanAuthPrincipal, rows: readonly TeamQuestionRow[], now: Date = new Date()): Promise<TeamQuestion[]> {
   const names = await listHandinNames(app.db, rows.flatMap((row) => [row.askerUserId, row.deciderUserId, row.answeredByUserId].filter((id): id is number => id !== null)));
   const own = loginsOf(facts, principal.user.id);
-  const owner = isOwnerSession(principal);
+  const owner = principal.user.role === "owner";
   const swaps = await swapsOf(app, facts, principal, rows, now);
   const me = personOfLogin(facts, principal.user.id);
   return rows.map((row) => {
     // An open question's decider is the rule's now; an answered one keeps whom it was asked of (history).
     const now = row.state === "open" ? deciderNow(facts, row) : null;
-    const decides = now !== null && now.kind === "team_lead" && principal.narrowDeviceTokenId === undefined && (me === null ? own.includes(now.userId) : now.personId === me);
+    const decides = now !== null && now.kind === "team_lead" && (me === null ? own.includes(now.userId) : now.personId === me);
     const decider = now === null
       ? (row.deciderUserId === null ? { kind: "owner" as const, name: "Владелец" } : { kind: "team_lead" as const, name: names.get(row.deciderUserId) ?? `#${row.deciderUserId}` })
       : now.kind === "owner" ? { kind: "owner" as const, name: "Владелец" } : { kind: "team_lead" as const, name: now.name };
@@ -193,7 +183,7 @@ async function wireOf(app: QuestionsApp, facts: TeamFacts, principal: HumanAuthP
  * the person who covers a swap (they are named in it), the owner.
  */
 function reads(facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean {
-  if (isOwnerSession(principal)) return true;
+  if (principal.user.role === "owner") return true;
   const own = loginsOf(facts, principal.user.id);
   const me = personOfLogin(facts, principal.user.id);
   const now = deciderNow(facts, row);
@@ -239,7 +229,7 @@ export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrinci
     return { questions: await wireOf(app, facts, principal, [row]), serverNow: now.toISOString() };
   }
   const own = loginsOf(facts, principal.user.id);
-  const owner = isOwnerSession(principal);
+  const owner = principal.user.role === "owner";
   const me = personOfLogin(facts, principal.user.id);
   // The owner's are cut to his realm (a test owner's to the test pages); anyone else's: their own, the ones of the models
   // they lead now (the rule decides below, `reads`), the swaps they cover.
@@ -255,7 +245,7 @@ export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrinci
 }
 
 export async function askTeamQuestion(app: QuestionsApp, principal: AuthPrincipal, body: TeamQuestionAskBody, now: Date = new Date()): Promise<TeamQuestionWriteResponse> {
-  requireTeamAsker(principal, body.kind);
+  requireHumanPrincipal(principal);
   const page = await findPageSummaryByLabel(app.db, body.pageLabel);
   if (!page) throw new NotFoundError(`Page "${body.pageLabel}" was not found`);
   const scope = await teamPagesFor(app, principal);

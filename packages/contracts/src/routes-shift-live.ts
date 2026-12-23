@@ -12,8 +12,7 @@
  *
  * The rules are shift-live-rules.ts and the review's (shift-review-rules.ts): the same chats, waits and replies as
  * «Разбор смены» and «Смены», live. No amount of money and no colleague's name anywhere. `items` — which fans, at most
- * SHIFT_LIVE_ITEMS_MAX each, the most urgent first, after the full counts — only for a full session: a narrow one (the
- * extension's, no password) gets the counts alone, and Hub reads no fan's name, presence or chat for it.
+ * SHIFT_LIVE_ITEMS_MAX each, the most urgent first, after the full counts.
  */
 import { z } from "zod";
 
@@ -74,7 +73,7 @@ export const liveShiftSchema = z.object({
     chats: count,
     /** The oldest stood this long, seconds (0 — none). */
     oldestSeconds: count,
-    /** Of the chats, the ones whose fan wrote after the PPV, or (a full session) is online. */
+    /** Of the chats, the ones whose fan wrote after the PPV, or is online. */
     fanActive: count,
     /** Of the chats, the ones with PPV after PPV. */
     twoInRowChats: count,
@@ -128,7 +127,7 @@ export const shiftLiveRouteSchemas = {
     description: "Workboard «Моя смена» and the going card of «Мои смены», polled each minute while a shift goes on; "
       + "read-only, database only, never cached for the person (`Cache-Control: private, no-store`). The session's person, "
       + "every login of theirs, their realm and the pages they reach; a stand-in page reads no chat. No amount and no "
-      + "colleague's name; `items` (which fans) only for a full session, never a narrow one.",
+      + "colleague's name.",
     response: { 200: accountShiftLiveResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
 } as const;

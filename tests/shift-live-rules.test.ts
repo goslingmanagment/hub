@@ -6,7 +6,6 @@ import {
   SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
   SHIFT_LIVE_ITEMS_MAX,
   averagePriceMills,
-  liveShiftSchema,
   shiftLivePace,
   shiftLivePaid,
   shiftLivePpv,
@@ -15,12 +14,10 @@ import {
   shiftLiveWaiting,
   shiftLiveWaitingCounts,
   shiftLiveWaitingNamed,
-  shiftLiveWithoutItems,
   shiftPpvWithoutFollowUp,
   shiftReviewCounts,
   shiftReviewWaits,
   shiftThresholdLeft,
-  type LiveShift,
   type ShiftReviewRuleChat,
   type ShiftReviewRuleMessage,
 } from "@agency_hub_core/contracts";
@@ -559,7 +556,7 @@ describe("M4 and M5: what the shift lacks, and the pace", () => {
   });
 });
 
-describe("the live shift's pages late, its fans and a narrow session", () => {
+describe("the live shift's pages late and its fans", () => {
   const now = START + 200 * MIN;
 
   it("leaves a page the shift handed over out of the pages late", async () => {
@@ -590,23 +587,5 @@ describe("the live shift's pages late, its fans and a narrow session", () => {
     const named = shiftLiveUrgentFirst(items, (one) => one.seconds, (one) => one.active);
     expect(named).toHaveLength(SHIFT_LIVE_ITEMS_MAX);
     expect(named.slice(0, 3).map((one) => one.chat)).toEqual(["p:2", "p:13", "p:12"]);
-  });
-
-  it("gives a narrow session every count and no fan", () => {
-    const full: LiveShift = {
-      key: "7:2026-11-20T08:00:00.000Z", startedAt: "2026-11-20T08:00:00.000Z", pages: ["a-1"], threshold: null,
-      ppv: { count: 1, chats: 1, oldestSeconds: 3_700, fanActive: 1, twoInRowChats: 0, items: [{
-        pageLabel: "a-1", platform: "fansly", conversationRef: "1", fanName: "Fan", ppvs: 1, oldestSeconds: 3_700, fanWrote: true, fanOnline: true, twoInRow: false,
-      }] },
-      paid: { count: 1, oldestSeconds: 700, items: [{ pageLabel: "a-1", platform: "fansly", conversationRef: "2", fanName: "Fan 2", kind: "tip", waitingSeconds: 700 }] },
-      waiting: { over: 0, oldestSeconds: 0, cameBack: 0, items: [] },
-      pace: { hourMedianSeconds: null, hourReplies: 0, shiftMedianSeconds: null, shiftReplies: 0 },
-      stalePages: [],
-    };
-    const narrow = shiftLiveWithoutItems(full);
-    expect(liveShiftSchema.parse(narrow)).toEqual(narrow);
-    expect(narrow.ppv).toEqual({ count: 1, chats: 1, oldestSeconds: 3_700, fanActive: 1, twoInRowChats: 0 });
-    expect("items" in narrow.paid || "items" in narrow.waiting).toBe(false);
-    expect(JSON.stringify(narrow)).not.toContain("Fan");
   });
 });

@@ -79,7 +79,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
+import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
@@ -1775,7 +1775,7 @@ export async function answerSaleClaim(
 // ── The owner's decision ─────────────────────────────────────────────────────
 
 function requireOwnerSession(principal: HumanAuthPrincipal) {
-  if (principal.user.role !== "owner" || isNarrowPrincipal(principal)) throw new ForbiddenError("Only the owner decides");
+  if (principal.user.role !== "owner") throw new ForbiddenError("Only the owner decides");
 }
 
 /**
@@ -1799,8 +1799,7 @@ function disputeOwnerOf(facts: TeamFacts, claims: readonly SaleClaimRow[], pageI
 
 /** The owner, or the lead who decides this dispute by `disputeDeciderOf`; anyone else is refused. */
 async function requireDisputeDecider(app: ClaimsApp, principal: HumanAuthPrincipal, claims: readonly SaleClaimRow[]) {
-  if (principal.user.role === "owner" && !isNarrowPrincipal(principal)) return;
-  if (isNarrowPrincipal(principal)) throw new ForbiddenError("Only the owner decides");
+  if (principal.user.role === "owner") return;
   const facts = await teamFactsFor(app);
   const transactionId = claims.find((claim) => claim.transactionId !== null)?.transactionId ?? null;
   const potSale = transactionId !== null && (await listHandinSalesByIds(app.db, [transactionId]))[0]?.home?.home === "pot";
@@ -1858,7 +1857,7 @@ export async function decideSaleDispute(
   // A sale its holder gave to the pot: the owner's three answers (the pot is always his: `deciderOf` kind pot).
   const offer = open.length === 0 && input.transactionId !== undefined ? await potOfferOf(db, input.transactionId) : null;
   if (offer !== null) {
-    if (principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("Only the owner decides");
+    if (principal.user.role !== "owner") throw new ForbiddenError("Only the owner decides");
     if (input.outcome !== "pot" && input.outcome !== "return" && input.outcome !== "nobody") throw new BadRequestError("A sale given to the pot takes «В общак», «Вернуть» or «Никому»", { reason: "pot_offer" });
     // An open offer is a sale with no active decision (`listOpenPotOffers`); in its turn, `decidePotOffer` reads that again.
     requireNamed(null);
@@ -3210,7 +3209,7 @@ export async function readSaleDispute(app: ClaimsApp, principal: HumanAuthPrinci
     const offer = await potOfferOf(app.db, transactionId);
     const decided = offer === null ? await decidedPotOfferOf(app.db, transactionId) : null;
     if (offer !== null || decided !== null) {
-      if (principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("Only the owner decides");
+      if (principal.user.role !== "owner") throw new ForbiddenError("Only the owner decides");
       return offer !== null ? potOfferDisputeOf(app, offer, now) : potOfferDisputeOf(app, decided!.offer, now, decided!.decision);
     }
   }

@@ -815,8 +815,7 @@ export function partOfAnchor(parts: readonly ScreenPart[], hash: string): Screen
 
 /**
  * The name menu's own screen (at the foot of either app's menu, everyone's): «Аккаунт и устройства», a Workboard
- * screen that no section lists. With the menu above it is what a chatter can open from Workboard's frame
- * (tests/narrow-session-screens.test.ts walks both).
+ * screen that no section lists. With the menu above it is what a chatter can open from Workboard's frame.
  */
 export const NAME_MENU_ACCOUNT = { id: "account", path: "/workboard/account", label: "Аккаунт и устройства" } as const;
 

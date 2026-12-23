@@ -4831,7 +4831,7 @@ export const clientRouteSchemas = {
     tags: ["client"],
     summary: "Resolve a held chat-extension send by hand: sent or not sent, with a note",
     description: "A cabinet route for the owner and team leads (cookie session, a page they reach); no device "
-      + "token reaches it and it is on no narrow-token list. Ends the custody of one attempt that is still "
+      + "token reaches it. Ends the custody of one attempt that is still "
       + "`dispatching` or `uncertain-held` (a send set aside as unconfirmed included), after the resolver "
       + "looked at the chat: `sent` (optionally with the "
       + "OnlyFans message id; the first part of a greeting then confirms the greeting) or `not_sent` (the part "
@@ -4857,8 +4857,8 @@ export const clientRouteSchemas = {
     auth: { kind: "session" },
     tags: ["client"],
     summary: "Held chat-extension sends of the pages the viewer reaches, and the ones resolved by hand",
-    description: "A cabinet route for the owner and team leads (cookie session); no device token reaches it and it "
-      + "is on no narrow-token list. Read-only and database-only: it asks OnlyFans nothing and queues nothing. "
+    description: "A cabinet route for the owner and team leads (cookie session); no device token reaches it. "
+      + "Read-only and database-only: it asks OnlyFans nothing and queues nothing. "
       + "`state=held` (the default) lists the sends past their ticket that nobody ended (`uncertain-held`), the "
       + "longest held first; a send still inside its ticket is in flight and is not listed. `state=resolved` lists "
       + "the sends ended by hand, the last resolved first, each with its resolver, time, outcome and note. The "

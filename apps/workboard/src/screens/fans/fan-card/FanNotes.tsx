@@ -3,8 +3,6 @@ import { toast } from "sonner";
 import type { PageFanDetailResponse } from "@agency_hub_core/contracts";
 import { useCreateFanNote } from "@/screens/fans/data";
 import { usePeopleIndex } from "@/shared/people";
-import { PasswordWayIn } from "@/shared/PasswordWayIn";
-import { useMe } from "@/shared/useMe";
 import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatDateTime } from "@agency_hub_core/ui/format";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
@@ -36,8 +34,6 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
   useEffect(() => { dispatchNoteDraft({ type: "principal", principalId }); }, [principalId]);
   const createNote = useCreateFanNote();
   const authors = useAuthors();
-  // A narrow session (from the extension) reads the notes; writing one needs the password.
-  const { narrow } = useMe();
 
   async function handleAddNote() {
     const body = noteBody.trim();
@@ -62,7 +58,6 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
         <h2 id="fan-notes-title" className="card-title">Заметка для страницы {pageLabel}</h2>
       </div>
       <div className="card-body fan-notes">
-        {narrow ? <PasswordWayIn text="Чтобы добавить заметку, войдите на сайте с паролем." /> : <>
         <textarea
           aria-label="Новая заметка о фане"
           value={noteBody}
@@ -76,7 +71,6 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
             {createNote.isPending ? <><Spinner /> Сохраняем…</> : "Добавить заметку"}
           </button>
         </div>
-        </>}
         {notes === null ? <p className="fan-muted-line fan-wait"><Skeleton width="60%" /></p> : notes.length === 0 ? (
           <p className="fan-muted-line">Заметок пока нет.</p>
         ) : (

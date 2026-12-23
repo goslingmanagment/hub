@@ -11,7 +11,7 @@ export * from "./agent-reports.ts";
 export * from "./agent-team.ts";
 export * from "./chat-team.ts";
 export * from "./chatter-stats.ts";
-// Narrow device-token profiles (the chat extension's route allowlist, H-3).
+// Narrow device-token profiles (the chat extension's, H-3).
 export * from "./client-token-scopes.ts";
 export * from "./contract-hash.ts";
 export * from "./custom-order-rules.ts";
@@ -158,7 +158,7 @@ export * from "./shift-review-parts.ts";
 export * from "./shift-review-rules.ts";
 export * from "./system-state.ts";
 export * from "./waiting-groups.ts";
-// The narrow web session's route allowlist.
+// What a session opened without a password leaves to one opened with it.
 export * from "./web-session-scopes.ts";
 // Client-side stop-reason predicate (coach-chat spec §8): surfaced through the
 // contracts barrel — the same path that carries shared TYPES to the SDK — so

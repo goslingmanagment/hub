@@ -3,7 +3,7 @@ import { hasShiftRows } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
 import { principalKeyOf } from "./analytics-budget.ts";
-import { isNarrowPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import type { HumanAuthPrincipal } from "./auth.ts";
 import { pulsePages } from "./fan-pulse.ts";
 import { fanSources } from "./fan-sources.ts";
 import { readLearnPages } from "./learn-pages.ts";
@@ -25,9 +25,8 @@ export function readWorkboardNav(app: AppContext, principal: HumanAuthPrincipal)
 }
 
 async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
-  const narrow = isNarrowPrincipal(principal);
-  // «Источники» and «Пульс» are a full live session's (services/fan-sources.ts); anyone else is refused there.
-  const fans = !narrow && !isTestPrincipal(principal);
+  // «Источники» and «Пульс» are of the live realm (services/fan-sources.ts); a test login is refused there.
+  const fans = !isTestPrincipal(principal);
   const liveOwner = fans && principal.user.role === "owner";
   const [start, learn, sources, pulse, waiting, rule, hasOwnShifts] = await Promise.all([
     readAccountStart(app, principal),
@@ -55,9 +54,9 @@ async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<Wo
 async function waitingCount(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse["waitingCount"]> {
   // Who leads a team reads their role's matters too; a plain person reads the inbox, whose list hides the findings.
   const role = principal.user.role;
-  const leads = !isNarrowPrincipal(principal) && (role === "owner" || role === "team_lead" || (await ledPagesFor(app, principal)).length > 0);
+  const leads = role === "owner" || role === "team_lead" || (await ledPagesFor(app, principal)).length > 0;
   const waiting = await readMattersWaiting(app, principal, leads ? {} : { view: "inbox" });
-  if (role !== "owner" || isNarrowPrincipal(principal)) return { value: waiting.total, unknown: waiting.failed.length > 0 };
+  if (role !== "owner") return { value: waiting.total, unknown: waiting.failed.length > 0 };
   const part = waiting.products.find((product) => product.id === "workboard");
   return { value: part?.count ?? 0, unknown: part !== undefined && !part.checked };
 }

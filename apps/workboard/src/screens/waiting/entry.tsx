@@ -21,11 +21,11 @@ import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./
 
 /**
  * «Ждут вас» (products plan §2.3, §4.4): one menu item for every role. Whoever leads a team (the owner, a team lead, a
- * chatter who leads by the records) gets the team's list with its windows (disputes, held sends); anyone else, a
- * chatter and every narrow session from the extension, their own list: a colleague's question on their sale answered in
- * the line, a report to confirm, a post to fix, customs to give. The same list component and the same groups. Both ask
- * whoever decides the same way (products plan §4.6): «Спросить», the asker's open questions above the list, a question
- * opened by its matters' link (`?question=`) — the same windows (Questions.tsx).
+ * chatter who leads by the records) gets the team's list with its windows (disputes, held sends); a chatter who leads
+ * nothing, their own list: a colleague's question on their sale answered in the line, a report to confirm, a post to
+ * fix, customs to give. The same list component and the same groups. Both ask whoever decides the same way (products
+ * plan §4.6): «Спросить», the asker's open questions above the list, a question opened by its matters' link
+ * (`?question=`) — the same windows (Questions.tsx).
  */
 export const waitingParts = ({ leadsTeam }: Viewer) => (leadsTeam ? [TeamWaiting] : []);
 

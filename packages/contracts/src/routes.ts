@@ -323,7 +323,7 @@ export const authIssueDeviceTokenWithPasswordBodySchema = z.object({
   label: z.string().min(1).max(120),
   // active → a live device token (the only mode left; the field stays required).
   mode: deviceTokenIssueModeEnum,
-  // chat-extension H-3: a narrow token bound to this client's route allowlist
+  // chat-extension H-3: a narrow token bound to this client's profile
   // (client-token-scopes.ts), stored immutably on the token. A hub
   // without H-3 drops the key and issues a full token, so the client requires
   // the echo below (and the bootstrap's identity.tokenClient) before using it.
@@ -361,8 +361,8 @@ export const adminTerminateAllAccessResponseSchema = z.object({
 export const authStateSchema = z.object({
   authMethod: z.enum(["session", "device_token"]),
   user: authUserSchema,
-  /** Present only on a NARROW web session (opened from the extension, web-session-scopes.ts):
-   *  it opens the team's place alone, whatever `user.role` says. */
+  /** Present only on a NARROW web session (opened from the extension, no password): it opens the team's place, an
+   *  owner's as a chatter (`user.role` says so), and leaves PASSWORD_ONLY_OPERATIONS to a session with the password. */
   narrow: z.literal(true).optional(),
   /** The products this person crosses between with the frame's switcher (products.ts `productsOf`), in its order.
    *  Optional: the sign-in's answer and older servers leave it out. */

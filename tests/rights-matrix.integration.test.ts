@@ -599,7 +599,7 @@ describe("§7 — roles", () => {
       .toBe(403);
   }, 60_000);
 
-  it("chatter, chat-extension token: the extension's own surface and nothing else (H-3)", async (context) => {
+  it("chatter, chat-extension token: the chatter's own rights, no cabinet route (H-3)", async (context) => {
     const setup = requireSetup(context);
     if (!setup) return;
     await registerChatter(setup.app, ["lora-fansly", "lora-of"]);
@@ -619,37 +619,31 @@ describe("§7 — roles", () => {
     expect(issued.statusCode, issued.body).toBe(200);
     expect(issued.json<{ client: string | null }>().client).toBe("chat-extension");
     const bearer = { authorization: `Bearer ${issued.json<{ token: string }>().token}` };
-    const narrowRefusal = { error: "forbidden", message: "This route is not available to this client", statusCode: 403 };
 
-    // Console, dashboard, cabinet, the plain page list, a page route off its
-    // list: one reason-less 403 for all of them.
+    // Console, dashboard, cabinet: a token is no cookie session.
     for (const url of [
       "/api/v1/admin/users",
       "/api/v1/models",
       "/api/v1/auth/devices",
-      "/api/v1/pages",
-      "/api/v1/pages/lora-fansly/subscribers",
       // The cabinet's list of held chat-extension sends (H-7e): the owner's
       // and a team lead's cookie, never the extension's own token.
       "/api/v1/client-send-custody",
     ]) {
-      const response = await get(setup.server, url, bearer);
-      expect(response.statusCode, url).toBe(403);
-      expect(response.json(), url).toEqual(narrowRefusal);
+      expect((await get(setup.server, url, bearer)).statusCode, url).toBe(403);
     }
 
-    // On its list: who am I, the bootstrap (assigned pages only), a page-scoped
-    // read of an assigned page, and the page scope still holds on it.
+    // Who am I, the bootstrap (assigned pages only), the page-scoped reads of
+    // an assigned page, and the page scope still holds on them.
     expect((await get(setup.server, "/api/v1/auth/me", bearer)).statusCode).toBe(200);
     const bootstrap = await get(setup.server, "/api/v1/client/bootstrap", bearer);
     expect(bootstrap.statusCode).toBe(200);
     const identity = bootstrap.json<{ identity: { tokenClient: string | null }; pages: Array<{ pageLabel: string }> }>();
     expect(identity.identity.tokenClient).toBe("chat-extension");
     expect(identity.pages.map((page) => page.pageLabel).sort()).toEqual(["lora-fansly", "lora-of"]);
-    expect((await get(setup.server, "/api/v1/pages/lora-of/spender-autolists", bearer)).statusCode).toBe(200);
-    const foreign = await get(setup.server, "/api/v1/pages/lora-vip/spender-autolists", bearer);
-    expect(foreign.statusCode).toBe(403);
-    expect(foreign.json()).not.toEqual(narrowRefusal);
+    for (const read of ["spender-autolists", "subscribers"]) {
+      expect((await get(setup.server, `/api/v1/pages/lora-of/${read}`, bearer)).statusCode, read).toBe(200);
+      expect((await get(setup.server, `/api/v1/pages/lora-vip/${read}`, bearer)).statusCode, read).toBe(403);
+    }
   }, 60_000);
 
   it("rows «connection reports»: the extension's token alone sends, the owner's session alone reads", async (context) => {

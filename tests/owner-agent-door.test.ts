@@ -13,7 +13,6 @@ import { computeAuthPolicyVerdict } from "../apps/runtime/src/api/auth-policy.ts
 import {
   canAccessPage,
   isAgentPrincipal,
-  isNarrowPrincipal,
   requireAgentPrincipal,
   requireHumanPrincipal,
   requireOwnerAgentPrincipal,
@@ -83,7 +82,6 @@ describe("the owner's agent door: its principal", () => {
     expect(() => requireHumanPrincipal(ownerAgent)).toThrow(/agent keys/);
     expect(() => requireAgentPrincipal(ownerAgent)).toThrow(/agent key/);
     expect(isAgentPrincipal(ownerAgent)).toBe(false);
-    expect(isNarrowPrincipal(ownerAgent)).toBe(false);
     expect(() => requireOwnerAgentPrincipal(ownerSession)).toThrow(/owner's agent key/);
     expect(() => requireOwnerAgentPrincipal(agentKey)).toThrow(/owner's agent key/);
     expect(pageScopeFor(ownerAgent)).toEqual([]);

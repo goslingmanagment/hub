@@ -37,7 +37,7 @@ export async function personForContentops(app: Pick<AppContext, "db">, user: Sig
     state: person.state,
     models: person.modelSlugs,
     customsModels: customs,
-    products: productsOf({ role: user.role, narrow: false, test, personRole: person.role, leadsCustoms: customs.length > 0 }),
+    products: productsOf({ role: user.role, test, personRole: person.role, leadsCustoms: customs.length > 0 }),
   };
 }
 

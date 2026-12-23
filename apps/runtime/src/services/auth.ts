@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import argon2 from "argon2";
 
-import { isClientTokenProfile, OWNER_AGENT_CAPABILITY, type ClientTokenProfile } from "@agency_hub_core/contracts";
+import { isClientTokenProfile, OWNER_AGENT_CAPABILITY, PASSWORD_ONLY_OPERATIONS, type ClientTokenProfile } from "@agency_hub_core/contracts";
 
 import {
   assignUserToPage,
@@ -139,20 +139,12 @@ export interface HumanAuthPrincipal {
   authSessionId?: number;
   /** Owner viewing an approved Workboard read. The cookie and authSessionId still belong to this owner. */
   previewOwnerId?: number;
-  /**
-   * chat-extension H-3: the narrow token's client profile, copied from the
-   * token row (never from the request). Present only for such a token: the API
-   * server then refuses every route outside the profile's allowlist
-   * (client-token-profile.ts). Absent = a full principal, as before.
-   */
+  /** Which client the device token was issued to (`chat-extension`), from the token row, never from the request. */
   clientProfile?: ClientTokenProfile;
-  /**
-   * A NARROW web session (opened from the extension, web-session-scopes.ts):
-   * the device token it lives by, from the session row. Present only for one:
-   * the API server refuses every route outside NARROW_WEB_SESSION_OPERATIONS
-   * and `requireDashboardUser` refuses it. Absent = a full session, as before.
-   */
+  /** A Workboard session opened from the extension, without a password: the device token it lives by, from its row. */
   narrowDeviceTokenId?: number;
+  /** An owner's sign-in without a password (`withoutPassword`): a chatter that opens every page of its realm. */
+  everyPage?: true;
   /**
    * The test realm (0414, services/sandbox/realm.ts): set for an owner of either realm and for every test login,
    * from the person behind the login. Absent: a live non-owner, whose pages are live by the database.
@@ -220,17 +212,6 @@ export function isAgentPrincipal(principal: AuthPrincipal): principal is AgentAu
 /** The owner's agent door's principal (an `act:owner` key). Never an agent's, never a person's. */
 export function isOwnerAgentPrincipal(principal: AuthPrincipal): principal is OwnerAgentPrincipal {
   return principal.kind === "owner_agent";
-}
-
-/**
- * Whether a person's principal is NARROW, whatever the role: a narrow web session (opened from the extension, no
- * password: `narrowDeviceTokenId`) or a device token of a client profile (the extension's own: `clientProfile`). It
- * reads as a chatter: it leads nothing and never holds the owner's scope. The one answer for every read and step that
- * decides by it (custom orders' viewer and findings, the team's cut in services/teams.ts). An agent key is never one:
- * its grant decides.
- */
-export function isNarrowPrincipal(principal: AuthPrincipal): boolean {
-  return principal.kind === undefined && (principal.narrowDeviceTokenId !== undefined || principal.clientProfile !== undefined);
 }
 
 /**
@@ -1228,10 +1209,9 @@ export async function authenticateSessionToken(app: AppContext, sessionToken: st
   const sandbox = await principalSandboxOf(app, user);
   return {
     authMethod: "session" as const,
-    user,
+    ...(session.narrowDeviceTokenId === null ? { user } : { ...withoutPassword(user), narrowDeviceTokenId: session.narrowDeviceTokenId }),
     assignedPageIds: await pageScopeOfLogin(app, user),
     authSessionId: session.id,
-    ...(session.narrowDeviceTokenId === null ? {} : { narrowDeviceTokenId: session.narrowDeviceTokenId }),
     ...(sandbox === undefined ? {} : { sandbox }),
   } satisfies AuthPrincipal;
 }
@@ -1323,6 +1303,25 @@ export async function logoutSessionToken(app: AppContext, sessionToken: string) 
   return true;
 }
 
+/**
+ * THE BOUNDARY of a sign-in without a password (the extension's token and the Workboard session opened from it): an
+ * owner acts as a chatter there, so no check of the owner's role anywhere opens the console, other people's money or a
+ * decision to it. It still opens every page of its realm, as the extension always worked. Any other role is as it is.
+ * Beside it stand `requireDashboardUser` and `passwordOnlyRefusal`.
+ */
+function withoutPassword(user: AuthenticatedUser): { user: AuthenticatedUser; everyPage?: true } {
+  return user.role === "owner" ? { user: { ...user, role: "chatter" }, everyPage: true } : { user };
+}
+
+/** What a session opened without a password is told where the password is asked for: a plain 403 with no `reason`. */
+export const PASSWORD_REQUIRED_MESSAGE = "This sign-in opens only the team's place";
+
+/** The refusal of an operation that asks for the password (PASSWORD_ONLY_OPERATIONS), or null. A token never reaches one: they take a cookie. */
+export function passwordOnlyRefusal(routeKey: string, principal: AuthPrincipal | null | undefined): ForbiddenError | null {
+  if (!principal || principal.kind !== undefined || principal.narrowDeviceTokenId === undefined) return null;
+  return (PASSWORD_ONLY_OPERATIONS as readonly string[]).includes(routeKey) ? new ForbiddenError(PASSWORD_REQUIRED_MESSAGE) : null;
+}
+
 export function canAccessPage(principal: AuthPrincipal, pageId: number) {
   // The agent branch comes FIRST and returns: an agent key is granted exactly
   // the pages it was issued for, and the owner short-circuit below must stay
@@ -1335,7 +1334,7 @@ export function canAccessPage(principal: AuthPrincipal, pageId: number) {
     return false;
   }
 
-  if (principal.user.role === "owner") {
+  if (principal.user.role === "owner" || principal.everyPage === true) {
     // The wall of the test realm (sandbox/realm.ts): a live owner never opens a test page, a test owner only those.
     return ownerCanAccessPage(principal, pageId);
   }
@@ -1349,10 +1348,10 @@ export function requireDashboardUser(
   if (principal.authMethod !== "session") {
     throw new ForbiddenError("Dashboard routes require a cookie session");
   }
-  // A narrow web session opens the team's place alone — an owner's device too:
-  // no owner or team route, screen, stream or document, whatever the role.
+  // A session without a password opens the team's place alone: no owner or
+  // team route, screen, stream or document, a team lead's neither.
   if (principal.narrowDeviceTokenId !== undefined) {
-    throw new ForbiddenError("This sign-in opens only the team's place");
+    throw new ForbiddenError(PASSWORD_REQUIRED_MESSAGE);
   }
   if (!roleCanUseDashboard(principal.user.role)) {
     throw new ForbiddenError("This role cannot access dashboard routes");
@@ -1505,10 +1504,9 @@ export async function authenticateDeviceToken(
   return {
     principal: {
       authMethod: "device_token" as const,
-      user,
+      ...(isClientTokenProfile(record.clientProfile) ? { ...withoutPassword(user), clientProfile: record.clientProfile } : { user }),
       assignedPageIds: await pageScopeOfLogin(app, user),
       deviceTokenId: record.id,
-      ...(isClientTokenProfile(record.clientProfile) ? { clientProfile: record.clientProfile } : {}),
       ...(sandbox === undefined ? {} : { sandbox }),
     },
     failure: null,

@@ -181,12 +181,11 @@ describe("the screens' switch to the one rule", () => {
     }]);
 
     // A chatter reads their own days alone, whoever the reports are of; so does a team lead (people's reports from the
-    // ledger are the owner's); a narrow session reads as a chatter whatever the role.
+    // ledger are the owner's).
     expect((await notes(session(first, "screens-first", "chatter"), [report(1, day, [])])).notes).toEqual(cut.notes);
     expect((await notes(session(second, "screens-second", "chatter"), [report(1, day, [])])).notes).toEqual([]);
     expect((await notes(session(second, "screens-second", "team_lead"), [report(1, day, [])])).notes).toEqual([]);
     expect((await notes(session(first, "screens-first", "team_lead"), [report(1, day, [])])).notes).toEqual(cut.notes);
-    expect((await notes(session(second, "screens-second", "owner", { narrowDeviceTokenId: 7 }), [report(1, day, [])])).notes).toEqual([]);
     // The ledger away: nothing is known of the days, said as such.
     await expect(readShiftReportNotes(app, owner, { query: { days: 7, until: nextDay }, pageScope: undefined }, {
       fetchImpl: (async () => new Response("{}", { status: 502 })) as unknown as typeof fetch, now,

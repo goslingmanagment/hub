@@ -27,22 +27,18 @@ export function homePath(_role?: Role | null): string {
 /** What a screen may know of the person: from the answer of `me`, or of nobody yet. */
 export function viewerOf(me: KernelOperationResponse<"me"> | undefined) {
   const user = me?.user;
-  // A narrow session (opened from the extension) opens the chatter's part alone, whatever the
-  // person's role: Hub refuses it every team and owner read, so the screens and the menu follow.
-  const narrow = me?.narrow === true;
   return {
     user,
-    role: (narrow ? "chatter" : user?.role ?? null) as Role | null,
-    /** The person's own role, for what the menu says about them. */
-    accountRole: (user?.role ?? null) as Role | null,
-    narrow,
+    role: (user?.role ?? null) as Role | null,
+    /** Signed in without a password (from the extension): what needs it shows the way to it (PasswordWayIn). */
+    narrow: me?.narrow === true,
     /** The owner: Доступ and the money are theirs only (Hub checks it too). */
-    isOwner: !narrow && user?.role === "owner",
+    isOwner: user?.role === "owner",
     /** The agency's owner, not the test team's: accounts, AI spend and agents' proposals are read by him alone (Hub
      *  refuses the test owner them, so the screens leave those blocks out, as for a team lead). */
-    fullOwner: !narrow && user?.role === "owner" && me?.test !== true,
+    fullOwner: user?.role === "owner" && me?.test !== true,
     // A chatter can have one source without access to its page. Only the server knows which links to show.
-    canReactivate: !narrow && me?.test !== true && (user?.role === "owner"
+    canReactivate: me?.test !== true && (user?.role === "owner"
       || user?.role === "chatter" || (me?.teams?.lead.length ?? 0) > 0),
     /** A person of the test team: the ledger is never asked about it, so its reports and money are none, not «away». */
     test: me?.test === true,
@@ -55,9 +51,9 @@ export function viewerOf(me: KernelOperationResponse<"me"> | undefined) {
     teams: me?.teams ?? null,
     /**
      * Opens «Команда» (products plan §2.3): the owner, a team lead, or a chatter who leads a team by its records (package
-     * T: authority comes from the records, so a chatter with one leads that team and stays a chatter). Never a narrow session.
+     * T: authority comes from the records, so a chatter with one leads that team and stays a chatter).
      */
-    leadsTeam: !narrow && (user?.role === "owner" || user?.role === "team_lead" || (me?.teams?.lead.length ?? 0) > 0),
+    leadsTeam: user?.role === "owner" || user?.role === "team_lead" || (me?.teams?.lead.length ?? 0) > 0,
   };
 }
 

@@ -907,8 +907,8 @@ for a flag of the page. A page's flag is the page's own row of `chatExtensionFea
 of the narrow token runs until the owner names the page. A full device token (the released Fansly
 extension, the desktop) is asked none of this. A refusal is `409 client_feature_disabled` with its `reason`. The
 check runs once, when the generation is asked for: an owner's change while it streams holds from the
-next request, and the generation already admitted finishes. The raw gateway stream is not on the
-narrow token's route list at all. The restricted generation record of a narrow token carries
+next request, and the generation already admitted finishes. The raw gateway stream takes no device
+token at all. The restricted generation record of a narrow token carries
 `params.clientProfile = "chat-extension"`; a full token's params are unchanged.
 
 ## Quota and Ledger

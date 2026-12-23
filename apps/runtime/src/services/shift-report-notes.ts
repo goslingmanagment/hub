@@ -10,7 +10,7 @@ import { listMatterPageLabels, listSalePlatformRefs, type Database, type ShiftSa
 import { formatUsdFromMills, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { millsOf } from "./ledger-payouts.ts";
 import { readTeamLedgerReportsWithBreakdowns } from "./ledger-team-reports.ts";
@@ -333,11 +333,10 @@ async function labelsOf(db: Database, pageIds: readonly number[]): Promise<Set<s
 /**
  * Whose days a session reads. People's shift reports from the agency ledger are the owner's alone (`teamLedgerReports`
  * refuses a team lead) and one's own (`accountReports`): so everyone's days for the owner; their own person's days for
- * anyone else, a team lead too — and for a narrow session (the one the extension opens, no password) whatever the
- * role, as every read it may make.
+ * anyone else, a team lead too.
  */
-export function readsEveryone(principal: { kind?: unknown; narrowDeviceTokenId?: number | undefined; clientProfile?: unknown; user: { role: string } }): boolean {
-  return !isNarrowPrincipal(principal as AuthPrincipal) && principal.user.role === "owner";
+export function readsEveryone(principal: { user: { role: string } }): boolean {
+  return principal.user.role === "owner";
 }
 
 export async function readShiftReportNotes(

@@ -334,7 +334,7 @@ export async function readTeamPeople(app: Pick<AppContext, "db">, principal: Hum
   const realm = realmOf(principal);
   const rows = await listPersonRows(app.db, realm);
   const parts = await loadParts(app.db);
-  const owner = principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined;
+  const owner = principal.user.role === "owner";
   const unlinked = owner ? await listUnlinkedLoginRows(app.db, realm) : [];
   if (!owner) {
     // Anyone else (a team lead by records, a chatter): the people of the viewer's teams (services/teams.ts) — who they
@@ -391,7 +391,7 @@ export async function readPersonForOwner(app: Pick<AppContext, "db">, code: stri
 async function sessionCard(db: Db, row: PersonRow, now: Date, principal?: AuthPrincipal): Promise<AdminPersonResponse> {
   const card = await personDetail(db, row, now);
   if (row.role === "owner" && principal?.authMethod === "session" && principal.authSessionId !== undefined
-    && principal.narrowDeviceTokenId === undefined && principal.user.role === "owner" && realmOf(principal) === "live") {
+    && principal.user.role === "owner" && realmOf(principal) === "live") {
     const current = await ownSaleTelegram(db, row.id, principal.user.id);
     if (current && current.primaryId === row.telegramUserId) card.saleTelegramId = current.userId;
   }

@@ -70,10 +70,10 @@ function seeded(now: number): Kept[] {
 }
 
 const nameOf = (id: number | null) => DEMO_USERS.find((user) => user.id === id)?.name ?? "";
-const viewerOf = (request: DemoRequest): DemoUser => demoUserByRole(request.narrow ? "chatter" : request.role);
+const viewerOf = (request: DemoRequest): DemoUser => demoUserByRole(request.role);
 
-function wire(kept: Kept, viewer: DemoUser, narrow: boolean): TeamQuestion {
-  const owner = viewer.role === "owner" && !narrow;
+function wire(kept: Kept, viewer: DemoUser): TeamQuestion {
+  const owner = viewer.role === "owner";
   return {
     id: kept.id,
     kind: kept.kind,
@@ -96,13 +96,13 @@ function wire(kept: Kept, viewer: DemoUser, narrow: boolean): TeamQuestion {
       date: kept.swap.date, pages: kept.swap.pages, start: kept.swap.start, end: kept.swap.end, absent: kept.swap.absent, cover: kept.swap.cover,
       approved: kept.answer === "yes" && !kept.swap.revoked,
       revoked: kept.answer === "yes" && kept.swap.revoked,
-      canRevoke: kept.answer === "yes" && !kept.swap.revoked && !narrow && (owner || kept.deciderId === viewer.id),
+      canRevoke: kept.answer === "yes" && !kept.swap.revoked && (owner || kept.deciderId === viewer.id),
     },
   };
 }
 
-function reads(kept: Kept, viewer: DemoUser, narrow: boolean): boolean {
-  return (viewer.role === "owner" && !narrow) || kept.askerId === viewer.id || kept.deciderId === viewer.id;
+function reads(kept: Kept, viewer: DemoUser): boolean {
+  return viewer.role === "owner" || kept.askerId === viewer.id || kept.deciderId === viewer.id;
 }
 
 /** The questions as matters of the demo's «Ждут вас» (matters.ts): the decider's while open, the asker's until read. */
@@ -126,15 +126,14 @@ const notFound = (): DemoReply => demoError(404, "Not Found", "No such question"
 export const askHandlers: DemoHandlers = {
   teamQuestions: (request): TeamQuestionsResponse | DemoReply => {
     const viewer = viewerOf(request);
-    const narrow = request.narrow === true;
-    const list = seeded(request.now.getTime()).filter((kept) => reads(kept, viewer, narrow));
+    const list = seeded(request.now.getTime()).filter((kept) => reads(kept, viewer));
     const id = Number(request.query.id ?? Number.NaN);
     if (Number.isSafeInteger(id) && id > 0) {
       const one = list.find((kept) => kept.id === id);
       if (!one) return notFound();
-      return { questions: [wire(one, viewer, narrow)], serverNow: request.now.toISOString() };
+      return { questions: [wire(one, viewer)], serverNow: request.now.toISOString() };
     }
-    return { questions: list.map((kept) => wire(kept, viewer, narrow)), serverNow: request.now.toISOString() };
+    return { questions: list.map((kept) => wire(kept, viewer)), serverNow: request.now.toISOString() };
   },
   teamQuestionAsk: (request): TeamQuestionWriteResponse | DemoReply => {
     const viewer = viewerOf(request);
@@ -155,24 +154,23 @@ export const askHandlers: DemoHandlers = {
       } : null,
     };
     seeded(request.now.getTime()).unshift(kept);
-    return { question: wire(kept, viewer, request.narrow === true), savedAt: request.now.toISOString() };
+    return { question: wire(kept, viewer), savedAt: request.now.toISOString() };
   },
   teamQuestionAnswer: (request): TeamQuestionWriteResponse | DemoReply => {
     const viewer = viewerOf(request);
     const kept = seeded(request.now.getTime()).find((one) => one.id === Number(request.params.id));
-    if (!kept || !reads(kept, viewer, request.narrow === true)) return notFound();
-    if (!wire(kept, viewer, request.narrow === true).canAnswer) return demoError(403, "Forbidden", "Only whoever decides answers it");
+    if (!kept || !reads(kept, viewer)) return notFound();
+    if (!wire(kept, viewer).canAnswer) return demoError(403, "Forbidden", "Only whoever decides answers it");
     const body = request.body as { answer: "yes" | "no"; text?: string };
     Object.assign(kept, { state: "answered", answer: body.answer, answerText: body.text ?? null, answeredBy: viewer.id, answeredAt: request.now.getTime() });
-    return { question: wire(kept, viewer, false), savedAt: request.now.toISOString() };
+    return { question: wire(kept, viewer), savedAt: request.now.toISOString() };
   },
   teamSwaps: (request): TeamSwapsResponse => {
     const viewer = viewerOf(request);
-    const narrow = request.narrow === true;
     const now = request.now.getTime();
     return {
       swaps: seeded(now).filter((kept) => kept.swap !== null && kept.answer === "yes" && !kept.swap.revoked && kept.swap.date >= day(now, 0))
-        .map((kept) => ({ ...wire(kept, viewer, narrow).swap!, questionId: kept.id })),
+        .map((kept) => ({ ...wire(kept, viewer).swap!, questionId: kept.id })),
       serverNow: request.now.toISOString(),
     };
   },
@@ -180,9 +178,9 @@ export const askHandlers: DemoHandlers = {
     const viewer = viewerOf(request);
     const kept = seeded(request.now.getTime()).find((one) => one.id === Number(request.params.id));
     if (!kept || kept.swap === null) return notFound();
-    if (!wire(kept, viewer, request.narrow === true).swap?.canRevoke) return demoError(403, "Forbidden", "Only whoever decided it takes it back");
+    if (!wire(kept, viewer).swap?.canRevoke) return demoError(403, "Forbidden", "Only whoever decided it takes it back");
     kept.swap.revoked = true;
-    return { question: wire(kept, viewer, false), savedAt: request.now.toISOString() };
+    return { question: wire(kept, viewer), savedAt: request.now.toISOString() };
   },
   teamQuestionClose: (request): TeamQuestionWriteResponse | DemoReply => {
     const viewer = viewerOf(request);
@@ -191,6 +189,6 @@ export const askHandlers: DemoHandlers = {
     const how = (request.body as { how: "withdraw" | "seen" }).how;
     if (how === "withdraw") kept.state = "withdrawn";
     else kept.seen = true;
-    return { question: wire(kept, viewer, request.narrow === true), savedAt: request.now.toISOString() };
+    return { question: wire(kept, viewer), savedAt: request.now.toISOString() };
   },
 };

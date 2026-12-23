@@ -32,6 +32,7 @@ import {
   authenticateSessionToken,
   canAccessPage,
   isAgentPrincipal,
+  passwordOnlyRefusal,
   requireLiveOwner,
   SESSION_COOKIE_NAME,
   type AuthFailure,
@@ -69,7 +70,6 @@ import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../se
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
-import { narrowWebSessionRefusal } from "../services/narrow-web-session.ts";
 import { asFanReader, FAN_READ_OPERATIONS } from "../services/fan-reads.ts";
 import { WORKBOARD_MOVED_HEADER, signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect, workboardSecondBoardRedirect } from "../services/signin-handoff.ts";
 import { contentopsAddress, contentopsDownPage, contentScreenOf, createContentopsProbe, pageOf, postOf, testOwnerPage } from "../services/content-screens-moved.ts";
@@ -117,8 +117,7 @@ import {
   ensureSyncQueues,
   reconcileQueueRetention,
 } from "../services/sync-queue.ts";
-import { CHATTER_SITE_ORIGIN, clientTokenAllowlistApplies } from "@agency_hub_core/contracts";
-import { clientTokenRouteRefusal } from "../services/client-token-profile.ts";
+import { CHATTER_SITE_ORIGIN } from "@agency_hub_core/contracts";
 import { PREVIEW_HEADER, previewLoginId, previewPrincipal } from "../services/workboard-preview.ts";
 import { recordClientVersionObservation } from "../services/client-versions.ts";
 import { ensureOfapiQueues } from "../services/ofapi-events.ts";
@@ -592,17 +591,9 @@ export async function buildApiServer(appContext: AppContext) {
       pageLabelParam,
     });
 
-    // chat-extension H-3: a narrow client token reaches only its profile's
-    // routes (client-token-profile.ts).
-    if (clientTokenAllowlistApplies(entry.auth)) {
-      const principal = await resolvePrincipal(request);
-      const refusal = clientTokenRouteRefusal(entry.key, principal)
-        // The narrow web session (opened from the extension): the team's place
-        // alone, an owner's device included (web-session-scopes.ts).
-        ?? narrowWebSessionRefusal(entry.key, principal);
-      if (refusal) {
-        throw refusal;
-      }
+    const passwordRefusal = passwordOnlyRefusal(entry.key, request.auth);
+    if (passwordRefusal) {
+      throw passwordRefusal;
     }
 
     // The must_change_password route allowlist is gone

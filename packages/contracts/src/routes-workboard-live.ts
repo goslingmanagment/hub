@@ -56,7 +56,7 @@ export const workboardNavResponseSchema = z.object({
   newcomer: z.boolean(),
   /** «Обучение» has a page for the reader. */
   learn: z.boolean(),
-  /** The reviewed traffic links the reader may open; null — not for this session (the extension's narrow one, the test team). */
+  /** The reviewed traffic links the reader may open; null — not for the test team. */
   sources: z.number().int().nonnegative().nullable(),
   /** The pages of «Пульс» the reader may open; null — as `sources`. */
   pulsePages: z.number().int().nonnegative().nullable(),

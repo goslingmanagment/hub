@@ -32,11 +32,7 @@ import {
 
 type App = Pick<AppContext, "db">;
 
-const isOwner = (principal: HumanAuthPrincipal) => principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined;
-
-function requireFullSession(principal: HumanAuthPrincipal) {
-  if (principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("Войдите на сайте с паролем");
-}
+const isOwner = (principal: HumanAuthPrincipal) => principal.user.role === "owner";
 
 export async function readTeamRoles(app: App, principal: HumanAuthPrincipal, now = new Date()): Promise<TeamRolesResponse> {
   requireTeamReader(principal);
@@ -84,7 +80,6 @@ async function codesOf(app: App, personIds: readonly number[]): Promise<Map<numb
 
 export async function setTeamRole(app: App, principal: HumanAuthPrincipal, body: TeamRoleSetBody, now = new Date()) {
   requireTeamReader(principal);
-  requireFullSession(principal);
   const person = await findPersonRowByCode(app.db, body.personCode);
   if (person === null) throw new NotFoundError("Person not found");
   const facts = await teamFactsFor(app);
@@ -133,7 +128,6 @@ async function shiftFor(app: App, principal: HumanAuthPrincipal, userId: number,
 /** Whether the principal leads a model of the shift's pages (the owner: always). */
 async function leadsShift(app: App, principal: HumanAuthPrincipal, pageIds: readonly number[]): Promise<boolean> {
   if (isOwner(principal)) return true;
-  if (principal.narrowDeviceTokenId !== undefined) return false;
   const facts = await teamFactsFor(app, principal);
   const me = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
   return pageIds.some((pageId) => {
@@ -165,7 +159,6 @@ export async function addReviewNote(
   now = new Date(),
 ) {
   requireTeamReader(principal);
-  requireFullSession(principal);
   const shift = await shiftFor(app, principal, body.userId, body.at);
   if (shift === null) throw new NotFoundError("The person has no shift at that time");
   if (!(await leadsShift(app, principal, shift.pageIds))) throw new ForbiddenError("Заметку оставляет тот, кто ведёт команду");
