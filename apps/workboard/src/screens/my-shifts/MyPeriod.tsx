@@ -6,6 +6,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { KIND_SHORT } from "./model";
+import { SkeletonLine } from "./SkeletonLine";
 
 /**
  * «Мои смены»: the period in numbers — what a lead's card of the person shows them («Команда → Работа, Продажи»), from
@@ -46,8 +47,10 @@ function ppvBoughtPrice(own: PeriodNumbers): string | undefined {
 
 function tilesOf(stats: JournalStats, numbers: Numbers | undefined, numbersFailed: boolean): Tile[] {
   const pending = numbers === undefined && !numbersFailed;
-  const wait = (value: () => Tile["value"]) => (pending ? <Skeleton width={72} height={24} radius={6} /> : numbers === undefined ? <span className="mys-tile-away">не пришли</span> : value());
+  const wait = (value: () => Tile["value"]) => (pending ? <SkeletonLine width={72} height={24} /> : numbers === undefined ? <span className="mys-tile-away">не пришли</span> : value());
   const own = numbers?.period.numbers;
+  // The quiet line under a number that waits: its place, so the row under it does not move.
+  const waitSub = <SkeletonLine width={48} />;
   const ppvShare = own ? shareOf(own.ppvBought, own.ppvSent) : null;
   const fansShare = own ? shareOf(own.fansPaid, own.fansWritten) : null;
   const { bestShift, biggestSale, streakDays, longestStreakDays } = stats.records;
@@ -55,19 +58,19 @@ function tilesOf(stats: JournalStats, numbers: Numbers | undefined, numbersFaile
     {
       label: "PPV куплено",
       value: wait(() => (own!.ppvSent === 0 ? "0" : `${formatCount(own!.ppvBought)} из ${formatCount(own!.ppvSent)}`)),
-      sub: ppvShare === null ? undefined : shareText(ppvShare),
+      sub: pending ? waitSub : ppvShare === null ? undefined : shareText(ppvShare),
       hint: "Платные сообщения, которые вы отправили фанам в сменах периода, и сколько из них купили. На всех страницах, рассылки не в счёте.",
     },
     {
       label: "Цена PPV",
       value: wait(() => ppvSentPrice(own!)),
-      sub: own ? ppvBoughtPrice(own) : undefined,
+      sub: pending ? waitSub : own ? ppvBoughtPrice(own) : undefined,
       hint: "Средняя цена платных сообщений, которые вы отправили в сменах периода, и средняя цена купленных из них. Рассылки не в счёте.",
     },
     {
       label: "Фаны заплатили",
       value: wait(() => (own!.fansWritten === 0 ? "0" : `${formatCount(own!.fansPaid)} из ${formatCount(own!.fansWritten)}`)),
-      sub: fansShare === null ? undefined : shareText(fansShare),
+      sub: pending ? waitSub : fansShare === null ? undefined : shareText(fansShare),
       hint: "Фаны, которым вы писали в сменах периода, и сколько из них заплатили на той же странице до конца смены. На каждой странице фан считается один раз за период, даже если вы писали ему в нескольких сменах.",
     },
     {

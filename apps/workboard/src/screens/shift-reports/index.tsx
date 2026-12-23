@@ -298,7 +298,7 @@ export function ShiftReportsScreen() {
                 </header>
                 <ol className="mys-feed">
                   {reports.map((report: Report) => (
-                    <ReportCard key={report.shiftId} report={report} numbers={numbersFor(report, numbers.data)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
+                    <ReportCard key={report.shiftId} report={report} numbers={numbers.isPending ? "pending" : numbersFor(report, numbers.data)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
                   ))}
                 </ol>
               </section>

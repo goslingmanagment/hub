@@ -48,8 +48,9 @@ import {
 } from "./data";
 import { useMyMoneyParts } from "./MyMoney";
 import { MyPeriod, MyPeriodSheets, MyPeriodSheetsSkeleton, MyPeriodSkeleton } from "./MyPeriod";
-import { PeriodQualityLine, numbersOfRow } from "./MyQuality";
+import { PeriodQualityLine, PeriodQualitySkeleton, numbersOfRow } from "./MyQuality";
 import { ShiftCard } from "./ShiftCard";
+import { SkeletonLine } from "./SkeletonLine";
 import "./my-shifts.css";
 
 /**
@@ -154,10 +155,7 @@ function FactsLine({ facts, previous, versus, unavailable, onRetry, retrying }: 
 function FactsSkeleton() {
   return (
     <div className="mys-facts" aria-hidden>
-      <Skeleton width={72} />
-      <Skeleton width={140} />
-      <Skeleton width={180} />
-      <Skeleton width={96} />
+      <div className="ui-facts">{[64, 186, 224, 96].map((width) => <SkeletonLine key={width} width={width} />)}</div>
     </div>
   );
 }
@@ -288,11 +286,11 @@ export function MyShiftsScreen() {
     periodFacts = (
       <div className="mys-meta">
         <FactsLine facts={facts} previous={previousMills} versus={versus} unavailable={unavailable} onRetry={() => void read.refetch()} retrying={read.isFetching} />
-        {numbers.data && <PeriodQualityLine answer={numbers.data} />}
+        {numbers.isPending ? <PeriodQualitySkeleton /> : numbers.data && <PeriodQualityLine answer={numbers.data} />}
       </div>
     );
   } else if (!facts && read.isPending) {
-    periodFacts = <FactsSkeleton />;
+    periodFacts = <div className="mys-meta"><FactsSkeleton /><PeriodQualitySkeleton /></div>;
   }
 
   const words = periodWords(period);
@@ -334,7 +332,7 @@ export function MyShiftsScreen() {
                 key={row.key}
                 row={row}
                 userId={userId}
-                numbers={numbersOfRow(numbers.data, row.shift)}
+                numbers={numbers.isPending ? "pending" : numbersOfRow(numbers.data, row.shift)}
                 maxSaleMills={maxSaleMills}
                 accrual={money.accrual.get(row.key)}
                 note={notes.get(row.key)}

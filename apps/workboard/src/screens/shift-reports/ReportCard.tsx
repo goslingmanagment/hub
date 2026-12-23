@@ -86,8 +86,8 @@ function NextComment({ comments }: { comments: Report["comments"] }) {
 /** Drawn again only when something of its own changed: the feed is read again often and holds every shift of the period. */
 export const ReportCard = memo(function ReportCard({ report, numbers, maxSaleMills, search, back }: {
   report: Report;
-  /** The shift's own numbers; undefined — none (yet). */
-  numbers: ShiftNumbersAnswer | undefined;
+  /** The shift's own numbers; `pending` — still being read; undefined — none. */
+  numbers: ShiftNumbersAnswer | "pending" | undefined;
   maxSaleMills: number;
   /** The screen's address query: the shift's page keeps its period and page. */
   search: string;
@@ -116,7 +116,7 @@ export const ReportCard = memo(function ReportCard({ report, numbers, maxSaleMil
       money={<ReportMoney report={report} />}
       track={track}
       kinds={parts === null ? null : { parts, basis: report.report !== null ? "report" : "rule" }}
-      numbers={numbers === undefined ? undefined : { numbers: numbers.numbers, quality: qualityOfChatterNumbers(numbers.numbers), ongoing: numbers.ongoing }}
+      numbers={numbers === undefined || numbers === "pending" ? numbers : { numbers: numbers.numbers, quality: qualityOfChatterNumbers(numbers.numbers), ongoing: numbers.ongoing }}
       maxSaleMills={maxSaleMills}
       note={report.comments.length > 0 ? <NextComment comments={report.comments} /> : undefined}
       // One's own step with its button: the note is the button's hint (posts copied of two models stay in sight). A

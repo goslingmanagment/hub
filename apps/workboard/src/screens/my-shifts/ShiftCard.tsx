@@ -16,7 +16,7 @@ import { useCardHeight } from "./cardHeights";
 import { AccrualLine } from "./MyMoney";
 import type { MoneyDay } from "./money";
 import { ShiftLive } from "@/shared/ShiftLive";
-import { ShiftNumbersLine, type ShiftNumbers } from "./MyQuality";
+import { ShiftNumbersLine, ShiftNumbersSkeleton, type ShiftNumbers } from "./MyQuality";
 import { ShiftTrack, type TrackShift } from "./ShiftTrack";
 
 /**
@@ -125,7 +125,8 @@ export interface ShiftCardFrameProps {
   track: TrackShift | null;
   /** What its sales are made of; null — no shift. */
   kinds: { parts: KindsParts; basis: "rule" | "report" } | null;
-  numbers: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> | undefined;
+  /** The shift's numbers; `pending` — still being read, their place is held; undefined — none. */
+  numbers: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> | "pending" | undefined;
   /** A shift going on, one's own: what waits for the person now (`ShiftLive`, compact); absent — none. */
   live?: ReactNode;
   /** The beads of every card are sized against this sale. */
@@ -198,7 +199,7 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
       {track !== null && <div className="mys-card__track"><ShiftTrack shift={track} maxSaleMills={maxSaleMills} /></div>}
       {kinds !== null && <div className="mys-card__kinds"><KindsLine parts={kinds.parts} ongoing={ongoing} basis={kinds.basis} /></div>}
       {live !== undefined && live !== null && <div className="mys-card__live">{live}</div>}
-      {numbers !== undefined && <div className="mys-card__nums"><ShiftNumbersLine shift={numbers} /></div>}
+      {numbers !== undefined && <div className="mys-card__nums">{numbers === "pending" ? <ShiftNumbersSkeleton /> : <ShiftNumbersLine shift={numbers} />}</div>}
       {note !== undefined && note !== null && <div className="mys-card__note">{note}</div>}
       <div className="mys-card__foot">
         {step.words !== "" && (
@@ -220,8 +221,8 @@ export interface ShiftCardProps {
   row: MyShiftRow;
   /** The person's login asked, for the shift's page when the shift names none of its own; null — not known yet. */
   userId: number | null;
-  /** The shift's numbers (`accountShiftNumbers`); undefined — none (yet). */
-  numbers: ShiftNumbers | undefined;
+  /** The shift's numbers (`accountShiftNumbers`); `pending` — still being read; undefined — none. */
+  numbers: ShiftNumbers | "pending" | undefined;
   /** The period's biggest sale: the beads of every card are sized against it. */
   maxSaleMills: number;
   accrual: MoneyDay | undefined;
@@ -268,7 +269,7 @@ export const ShiftCard = memo(function ShiftCard({ row, userId, numbers, maxSale
       money={<CardMoney row={row} accrual={accrual} />}
       track={shift}
       kinds={shift === null ? null : { parts: { count: shift.sales.length, mills: shift.salesNetMills, byKind: shift.byKind }, basis: "rule" }}
-      numbers={numbers}
+      numbers={shift === null ? undefined : numbers}
       live={shift?.ongoing === true ? <ShiftLive hasOngoing shiftKey={row.key} startedAt={shift.startedAt} compact /> : undefined}
       maxSaleMills={maxSaleMills}
       note={note === undefined ? undefined : <ReportNoteLine placed={note} own sum={false} />}

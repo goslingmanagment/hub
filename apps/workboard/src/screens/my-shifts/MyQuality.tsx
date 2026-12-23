@@ -9,6 +9,7 @@ import { Tooltip } from "@agency_hub_core/ui";
 import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { METRICS, PER_SHIFT_HINT, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
+import { SkeletonLine } from "./SkeletonLine";
 
 type Answer = KernelOperationResponse<"accountShiftNumbers">;
 type Quality = Answer["shifts"][number]["quality"];
@@ -55,6 +56,15 @@ export function PeriodQualityLine({ answer }: { answer: Answer }) {
   return (
     <div className="mys-quality" title={PER_SHIFT_HINT}>
       <Cells cells={cellsOf(answer.period.quality, answer.team, true)} className="mys-quality__list" />
+    </div>
+  );
+}
+
+/** The line's place while it loads: three numbers with the team's, as wide as they usually are. */
+export function PeriodQualitySkeleton() {
+  return (
+    <div className="mys-quality" aria-hidden>
+      <div className="mys-quality__list">{[320, 248, 248].map((width, index) => <SkeletonLine key={index} width={width} />)}</div>
     </div>
   );
 }
@@ -125,6 +135,15 @@ export function ShiftNumbersLine({ shift }: { shift: Pick<ShiftNumbers, "numbers
           </Tooltip>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** A card's numbers while they load: grey words as wide as the numbers usually are, so they take the same lines. */
+export function ShiftNumbersSkeleton() {
+  return (
+    <ul className="mys-nums" aria-hidden>
+      {[107, 77, 250, 123, 92, 183, 139, 138].map((width, index) => <li key={index} className="mys-nums__item"><SkeletonLine width={width} /></li>)}
     </ul>
   );
 }

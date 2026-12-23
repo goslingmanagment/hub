@@ -9,8 +9,8 @@ import type { MyShiftRow, MyShiftsWindow } from "./model.js";
  * «Мои деньги» on «Мои смены» (ecosystem package H1) — the data and what it shows, apart from the screen's own reads
  * (data.ts) so the two never wait on each other. One read, `accountPay` { from, to }: the session user's own pay as the
  * agency ledger keeps it, behind the person's switch «видит свои деньги». Off, the answer says so and the screen stays
- * exactly as it was: nothing is drawn while it loads, when it is off, or when it fails for any reason but the ledger
- * being away. Sums only, never a rate. Query keys start with "my-shifts".
+ * exactly as it was: nothing is drawn when it is off, or when it fails for any reason but the ledger being away. Sums
+ * only, never a rate. Query keys start with "my-shifts".
  */
 
 export type MoneyDay = AccountPay["days"][number];
