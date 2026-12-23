@@ -8,10 +8,9 @@ import {
   judgeFanslySendHolderTermination,
   parseProcStatStartToken,
   type FanslySendOsProbe,
-} from "../apps/runtime/src/services/fansly-send-guard/index.ts";
+} from "../apps/runtime/src/services/fansly-send-guard/os-probe.ts";
 
-// The send guard's robustness points and helpers added in its second step
-// (PR B2).
+// The OS probe and the termination judge the Sync Engine takes a page over by.
 
 function errno(code: string) {
   return Object.assign(new Error(`${code}: fixture`), { code });

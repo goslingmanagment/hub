@@ -1,23 +1,11 @@
 import type { Dispatcher } from "undici";
 
-// The send contract of a Fansly page: a lease is one admission for ONE
-// physical request, and its check runs synchronously right before the request
-// headers are written. The Sync Engine admits by its pacer and reuses the
-// check (`composeFanslySendCheck`) and the lease shape (the socket's Upgrade).
-//
-// Plan §2.5 step 1 is where the contract comes from: the legacy engine's
-// per-page guard, one row per page shared by every process (a conditional
-// UPDATE of the row, by DB clock, in the runtime). Under it:
-//   1. `acquire` returns once the page had no request in flight and at least
-//      S × (1 + u) passed since the previous request COMPLETED;
-//   2. the sender dispatches through `lease.bind(dispatcher)`, whose
-//      interceptor checks the lease synchronously right before the request
-//      headers are written (undici `onRequestStart`) and aborts the request
-//      otherwise — a second dispatch of the same lease (a redirect hop, undici's
-//      hidden 421 re-send) is refused there, so zero bytes reach the origin;
-//   3. `complete` is written after the response body was read, or after the
-//      error or timeout. It is the only thing that opens the page again.
-// The legacy senders are deleted (step 4); their journal rows stay.
+// The send check of a Fansly request: it runs synchronously right before the
+// request headers are written, for ONE physical request. The Sync Engine admits
+// by its pacer and answers with the refusals below; the wire layer's own send
+// composes the check onto its dispatcher (`composeFanslySendCheck`), so a second
+// dispatch of one admission (a redirect hop, undici's hidden 421 re-send) is
+// refused there and zero bytes reach the origin.
 
 /** Who sent. A closed vocabulary, mirrored by the CHECK on
  *  `fansly_send_log.source` (migration 0225, widened by
@@ -55,48 +43,8 @@ export const FANSLY_SEND_OUTCOMES = [
   "confirmed_terminated",
 ] as const;
 export type FanslySendOutcome = (typeof FANSLY_SEND_OUTCOMES)[number];
-/** What a lease holder reports. `confirmed_terminated` is written only by the
- *  confirmation of a dead holder, never by the holder itself. */
-export type FanslySendCompletionOutcome = Exclude<FanslySendOutcome, "confirmed_terminated">;
 
-export interface FanslySendGuardAcquireInput {
-  /** The request's operation (`account_me`, `messages`, …), for the journal. */
-  operation: string;
-  /** The timeout the request runs under. The send window and the lease term
-   *  are derived from it. */
-  requestTimeoutMs: number;
-  /** Admission cancellation. A capture that lands after the signal fired is
-   *  released before `acquire` rejects. */
-  signal?: AbortSignal | null;
-}
-
-export interface FanslySendLease {
-  readonly token: string;
-  /** The page this lease admits a request of. */
-  readonly pageId: number;
-  /** True once the bound dispatcher wrote request headers for this lease. */
-  readonly sent: boolean;
-  /** True once the bound dispatcher refused a dispatch of this lease. */
-  readonly sendRefused: boolean;
-  /** The dispatcher with this lease's send check composed on top. Bind per
-   *  request: the check closes over THIS lease (an AsyncLocalStorage read inside
-   *  `onRequestStart` can see a previous request's context). */
-  bind(dispatcher: Dispatcher): Dispatcher;
-  /** Write the completion. Idempotent; resolves once it is durable. `headers`
-   *  are the answer's safe headers, for a holder that classifies the answer; a
-   *  guard that journals the send keeps the status only. */
-  complete(input: {
-    outcome: FanslySendCompletionOutcome;
-    httpStatus?: number | null;
-    headers?: Readonly<Record<string, string>>;
-  }): Promise<void>;
-}
-
-export interface FanslySendGuard {
-  acquire(input: FanslySendGuardAcquireInput): Promise<FanslySendLease>;
-}
-
-/** Why a send check refused a dispatch. The first three are every lease's;
+/** Why a send check refused a dispatch. The first three are every admission's;
  *  `pace` (closer than S × (1 + u) to the previous send) and `takeover_floor`
  *  (before the first-send floor after an ownership takeover) are the Sync
  *  Engine pacer's, which reuses this check contract (`composeFanslySendCheck`).
@@ -129,7 +77,7 @@ export type FanslySendRefusalReason =
   | "write_refused"
   | "memo_stale";
 
-/** A dispatch the lease's send check refused. Nothing was written to the
+/** A dispatch the send check refused. Nothing was written to the
  *  socket for it. */
 export class FanslySendRefusedError extends Error {
   constructor(readonly reason: FanslySendRefusalReason) {
@@ -138,8 +86,8 @@ export class FanslySendRefusedError extends Error {
   }
 }
 
-/** The synchronous check a lease runs when the transport is about to write the
- *  request headers. Returns the refusal, or null when the request may go. */
+/** The synchronous check run when the transport is about to write the request
+ *  headers. Returns the refusal, or null when the request may go. */
 export type FanslySendCheck = () => FanslySendRefusedError | null;
 
 /**

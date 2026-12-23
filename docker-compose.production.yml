@@ -32,10 +32,9 @@ services:
       start_period: 10s
 
   api:
-    # Plan §2.5: on SIGTERM the api admits no new Fansly request and lets the
-    # one in flight finish (its timeout is at most 30 s) and write its
-    # completion to the page's send guard. Cut short, the page would stay
-    # closed until the deploy's confirmation of the stopped containers.
+    # On SIGTERM the api drains Workboard's waiting tabs, stops its watchdog,
+    # heartbeat and monitor (bounded at 5 s each, side by side) and closes the
+    # server once the requests under way have answered.
     stop_grace_period: 45s
     build: .
     image: ${RUNTIME_IMAGE:-agency_hub_core/runtime:production}
