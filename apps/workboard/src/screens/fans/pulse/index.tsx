@@ -532,7 +532,8 @@ function Board({ params, desk, board, figures, mask, user }: {
         <AppliedFilters filters={filters} replace={refine} />
         <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
         <div ref={list} className="fp-list">
-          {rows.length > 0 && <Roster rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
+          {rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching}
+            rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}

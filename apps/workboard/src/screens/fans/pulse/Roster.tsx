@@ -1,4 +1,8 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
+import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
+import { kernel } from "@/shared/hub";
 import { usd, when } from "../sources/model.js";
 import {
   action, cues, elapsed, lanes, markKey, risk, shortName, signalLabel, sortLabels, whale,
@@ -8,6 +12,9 @@ import "./roster.css";
 
 export type Column = "gross" | "spend30" | "last" | "seen";
 type Props = {
+  user: number;
+  pageLabel: string;
+  searching: boolean;
   rows: Row[];
   picked: number;
   asOf: string;
@@ -28,8 +35,34 @@ export function ActivityBars({ row }: { row: Row }) {
   </span>;
 }
 
-function Person({ row: r, current, asOf, mask, frozen, marks, open, mark }: Pick<Props, "asOf" | "mask" | "frozen" | "marks" | "open" | "mark"> & {
-  row: Row; current: boolean;
+type Preview = FanPulsePreview | "loading" | "error" | undefined;
+
+function LastMessage({ message, row }: { message: Preview; row: Row }) {
+  if (!row.hasChat) return <small>Нет чата</small>;
+  if (message === "error") return <small>Не удалось загрузить</small>;
+  if (message === "loading") return <span className="fp-line-loading" aria-label="Загружаем сообщение" />;
+  if (!message || message.conversation !== row.conversation) return <small>Нет сообщений</small>;
+  const { kind, sender, at, media, text } = message;
+  const incoming = kind === "fan" || kind === "tip";
+  const author = kind === "deleted" ? "Сообщение удалено" : kind === "pending" ? "Сообщение загружается"
+    : kind === "tip" ? "Фан · чаевые" : kind === "fan" ? "Фан"
+    : kind === "mass" ? "Рассылка" + (sender ? " · " + sender : "")
+    : kind === "fundraiser" ? "Сбор · " + (sender ?? "Страница") : sender ?? "Страница";
+  const files = media === 1 ? "Вложение" : "Вложений · " + media;
+  return <>
+    <span className="fp-line-by">
+      <b title={author} data-side={incoming ? "fan" : kind === "us" ? "team" : undefined}>{author}</b>
+      <time dateTime={at} title="По Москве">{when(at)}</time>
+      {media > 0 && <Paperclip size={13} aria-label={files} />}
+    </span>
+    {kind !== "pending" && kind !== "deleted" && <span className="fp-line-text" dir="auto" title={text || undefined}>
+      {text || (media ? files : kind === "tip" ? "Без комментария" : "Без текста")}
+    </span>}
+  </>;
+}
+
+function Person({ row: r, current, asOf, mask, frozen, marks, open, mark, message }: Pick<Props, "asOf" | "mask" | "frozen" | "marks" | "open" | "mark"> & {
+  row: Row; current: boolean; message: Preview;
 }) {
   const name = shortName(r, mask);
   const canRead = !mask && r.hasChat;
@@ -55,6 +88,7 @@ function Person({ row: r, current, asOf, mask, frozen, marks, open, mark }: Pick
         </span>
       </button>
     </td>
+    {!mask && <td className="fp-latest-line"><LastMessage message={message} row={r} /></td>}
     <td className="fp-gross">
       <b>{usd(r.grossMills)}</b>
       <small>{r.rank && "№" + r.rank}{whale(r) && <i title="Кит от $600">◆ Кит</i>}</small>
@@ -90,6 +124,44 @@ function Person({ row: r, current, asOf, mask, frozen, marks, open, mark }: Pick
   </tr>;
 }
 
+type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy">;
+
+/** A narrower filter or a review mark can reuse the same request while its list is current. */
+function useMembers(rows: Row[], asOf: string, mask: boolean) {
+  const wanted = mask ? [] : rows.filter((r) => r.hasChat).map((r) => r.member);
+  const [batch, setBatch] = useState({ asOf, ids: wanted });
+  if (batch.asOf !== asOf || (!wanted.length && batch.ids.length) || wanted.some((id) => !batch.ids.includes(id))) {
+    setBatch({ asOf, ids: wanted });
+  }
+  return mask ? "" : batch.ids.join(",");
+}
+
+/** One history read per visible group. A deep link near the end must not fetch previews for the entire queue. */
+function Group({ rows, picked, user, pageLabel, searching, ...props }: GroupProps) {
+  const body = useRef<HTMLTableSectionElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (props.mask) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
+    observer.observe(body.current!);
+    return () => observer.disconnect();
+  }, [props.mask]);
+  const members = useMembers(rows, props.asOf, props.mask);
+  const previews = useQuery({
+    queryKey: ["fanPulsePreviews", user, pageLabel, props.asOf, members] as const,
+    queryFn: ({ signal }) => kernel.fanPulsePreviews({ params: { pageLabel }, query: { members } }, { signal }),
+    enabled: visible && !!members && !searching, gcTime: 0, staleTime: 30_000, retry: false, refetchOnWindowFocus: "always",
+    meta: { suppressGlobalError: true },
+    // Filtering or marking a row can change the batch while the other conversations stay on screen.
+    placeholderData: (previous, query) => members && query?.queryKey[1] === user && query.queryKey[2] === pageLabel
+      && query.queryKey[3] === props.asOf ? previous : undefined,
+  });
+  const failed = previews.isPaused || previews.isError;
+  const messages = new Map(previews.data?.messages.map((line) => [line.member, line]));
+  return <tbody ref={body}>{rows.map((row, i) => <Person {...props} key={row.member} row={row} current={i === picked}
+    message={failed ? "error" : messages.get(row.member) ?? (previews.isFetching || previews.isPending ? "loading" : undefined)} />)}</tbody>;
+}
+
 export function Roster({ rows, picked, sort, reverse, sortBy, ...props }: Props) {
   function heading(column: Column, label: string) {
     const active = sort === column || (column === "last" && sort === "gap");
@@ -99,18 +171,19 @@ export function Roster({ rows, picked, sort, reverse, sortBy, ...props }: Props)
       <button onClick={() => sortBy(column)} title={sortLabels[column === "last" && sort === "last" ? "gap" : column]}>{label}<Icon size={13} aria-hidden /></button>
     </th>;
   }
-  return <table className="fp-table" aria-label="Спендеры" onKeyDown={(event) => {
+  return <table className="fp-table" data-previews={!props.mask || undefined} aria-label="Спендеры" onKeyDown={(event) => {
     if (event.altKey || event.metaKey || event.ctrlKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-    const current = (event.target as HTMLElement).closest("tbody tr");
+    const current = (event.target as HTMLElement).closest<HTMLTableRowElement>("tbody tr");
     if (!current) return;
-    const next = event.key === "ArrowUp" ? current.previousElementSibling : current.nextElementSibling;
-    if (!next) return;
+    const next = event.currentTarget.rows[current.rowIndex + (event.key === "ArrowUp" ? -1 : 1)];
+    if (!next || next.rowIndex === 0) return;
     event.preventDefault();
     next.querySelector<HTMLButtonElement>(".fp-person")?.focus({ preventScroll: true });
     next.scrollIntoView({ block: "nearest" });
   }}>
     <thead><tr>
       <th scope="col">Фан</th>
+      {!props.mask && <th scope="col" className="fp-latest-line">Последнее сообщение</th>}
       {heading("gross", "Всего")}
       {heading("spend30", "За 30 дней")}
       {heading("last", "Писал фан")}
@@ -120,6 +193,10 @@ export function Roster({ rows, picked, sort, reverse, sortBy, ...props }: Props)
       <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Действие"}</th>
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
-    <tbody>{rows.map((row, i) => <Person {...props} key={row.member} row={row} current={i === picked} />)}</tbody>
+    {Array.from({ length: Math.ceil(rows.length / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
+      const start = i * FAN_PULSE_PREVIEW_BATCH;
+      return <Group {...props} key={[props.user, props.pageLabel, props.mask, start].join(":")}
+        rows={rows.slice(start, start + FAN_PULSE_PREVIEW_BATCH)} picked={picked - start} />;
+    })}
   </table>;
 }

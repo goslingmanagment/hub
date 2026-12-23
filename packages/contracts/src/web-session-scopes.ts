@@ -189,6 +189,7 @@ export const NARROW_WEB_SESSION_PASSWORD_ONLY = [
   // The source board, including its conversations and each reader's private lists, needs a full session.
   "fanPulsePages",
   "fanPulseList",
+  "fanPulsePreviews",
   "fanPulseHistory",
   "fanSources",
   "fanSourceList",

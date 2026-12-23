@@ -23,7 +23,7 @@ import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
-import { pulseHistory, pulseList, pulsePageFor, readFanPulsePaged } from "../../services/fan-pulse.ts";
+import { pulseHistory, pulseList, pulsePageFor, pulsePreviews, readFanPulsePaged } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
 import { pulseKeep, sourceKeep } from "../kept.ts";
 import { readPulseDirectory } from "../pulse-directory.ts";
@@ -56,6 +56,15 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     }
     return analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id } },
       (app) => pulseList(app, page, user, related, { keep }));
+  });
+
+  server.get("/api/v1/fan-pulse/:pageLabel/previews", { schema: routeSchemas.fanPulsePreviews }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const principal = await requirePrincipal(request);
+    const { page } = await pulsePageFor(appContext, principal, request.params.pageLabel);
+    const members = [...new Set(request.query.members.split(",").map(Number))].sort((a, b) => a - b);
+    return analyticsRead(appContext, reply, { op: "fanPulsePreviews", lane: "fast", principal, pageScope: [page.id], query: { members } },
+      (app) => pulsePreviews(app, page, members));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel/members/:member", { schema: routeSchemas.fanPulseHistory }, async (request, reply) => {

@@ -68,6 +68,7 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 crossPageFanDetail": "the sampled fan does not exist",
     "404 crossPageFanTransactions": "the sampled fan does not exist",
     "403 fanPulseList": "the sampled page is outside the reader's teams",
+    "403 fanPulsePreviews": "the reader cannot preview conversations outside their teams",
     "403 fanPulseHistory": "a member number is never a page grant",
     "404 fanSourceList": "the sampled binding has no reviewed source",
     "404 fanSourceHistory": "the sampled binding has no reviewed source",

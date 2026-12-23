@@ -110,6 +110,26 @@ function figuresOf(rows: readonly FanPulseRow[], now: Date) {
   };
 }
 
+function conversation(row: FanPulseRow) {
+  const story = row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
+    : row.cue === "officeParty" ? "We've got our company party tomorrow. Finally a night away from spreadsheets!"
+    : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
+    : row.member === 8 ? "How was your weekend? I took a few pictures on that trail you told me about, want to see them?"
+    : row.member === 12 ? "" : row.member === 18 ? "Are you still around? 👋"
+    : "I finally booked that trip we talked about!";
+  const reply = row.cue === "dogOutside" ? "Training takes time, she'll get there!"
+    : row.cue === "officeParty" ? "Is there a dress code?" : row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊";
+  const lines: FanPulseHistory["messages"] = [
+    { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: story, media: row.member === 12 ? 2 : 0, priceMills: null },
+    { id: "2", at: row.lastOut!, kind: "us", sender: row.author,
+      text: reply, media: 0, priceMills: null },
+  ];
+  if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
+    text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
+  lines.sort((a, b) => a.at.localeCompare(b.at));
+  return lines;
+}
+
 export const fanPulseHandlers: DemoHandlers = {
   fanPulsePages: (request) => ({
     pages: directory(request).map((page) => {
@@ -147,24 +167,22 @@ export const fanPulseHandlers: DemoHandlers = {
     return { page, ...standing, counts, queue: name, matched: list.length, rows: list.slice(from, to),
       calibration: cursor === undefined ? calibration : null, next: to < list.length ? String(to) : null };
   },
+  fanPulsePreviews: (request) => {
+    const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
+    if (!page) return demoError(404, "not_found", "No such page");
+    const members = new Set(queryString(request, "members")?.split(",").map(Number));
+    const messages = example(page.pageLabel, request.now).flatMap((row) => {
+      if (!members.has(row.member) || !row.conversation) return [];
+      const { at, kind, sender, text, media } = conversation(row).at(-1)!;
+      return [{ member: row.member, conversation: row.conversation, at, kind, sender, text, media }];
+    });
+    return { messages };
+  },
   fanPulseHistory: (request) => {
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
     const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
     if (!row?.hasChat) return demoError(404, "not_found", "No such member");
-    const story = row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
-      : row.cue === "officeParty" ? "We've got our company party tomorrow. Finally a night away from spreadsheets!"
-      : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
-      : "I finally booked that trip we talked about!";
-    const reply = row.cue === "dogOutside" ? "Training takes time, she'll get there!"
-      : row.cue === "officeParty" ? "Is there a dress code?" : row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊";
-    const lines: FanPulseHistory["messages"] = [
-      { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: story, media: 0, priceMills: null },
-      { id: "2", at: row.lastOut!, kind: "us", sender: row.author,
-        text: reply, media: 0, priceMills: null },
-    ];
-    if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
-      text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
-    lines.sort((a, b) => a.at.localeCompare(b.at));
+    const lines = conversation(row);
     // The first conversation on shift spans two slices so the reader can go back across a day boundary.
     if (row.member === 2) {
       const earlier = [

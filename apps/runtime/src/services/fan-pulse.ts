@@ -2,9 +2,9 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
 import { z } from "zod";
-import type { FanPulseHistory, FanPulseList, FanPulsePage, FanPulseRow } from "@agency_hub_core/contracts";
+import type { FanPulseHistory, FanPulseList, FanPulsePage, FanPulsePreview, FanPulseRow } from "@agency_hub_core/contracts";
 import {
-  listPulsePages, pulseBursts, pulseConversation, pulseMembers, pulseOlderIncoming, pulseOperations, pulseOwnLogins,
+  listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOlderIncoming, pulseOperations, pulseOwnLogins,
   pulseTalks, pulseTasks, pulseThreads, PULSE_TALK_DAYS,
   type Database, type PulseAccount, type PulseBurst, type PulseChat, type PulseMember, type PulseOperation, type PulsePage, type PulseTalk,
 } from "@agency_hub_core/db";
@@ -386,6 +386,19 @@ export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer
       }, ring) : null,
     };
   }, SNAPSHOT);
+}
+
+/** Only this read gets excerpts. The directory, searches of the whole roster and the shared counts stay text-free. */
+export async function pulsePreviews(app: AppContext, page: PulsePage, members: readonly number[]): Promise<{ messages: FanPulsePreview[] }> {
+  const rows = await pulseLatestMessages(app.db, page.id, members);
+  return {
+    messages: rows.map(({ member, conversation, kind, sender, at, media, text }) => {
+      const line = text.trim().replace(/\s+/gu, " ");
+      const chars = Array.from(line);
+      return { member, conversation, kind, sender, at: new Date(at).toISOString(), media,
+        text: chars.length > 180 ? chars.slice(0, 179).join("") + "…" : line };
+    }),
+  };
 }
 
 export async function pulseHistory(app: AppContext, page: PulsePage, member: number, before?: string): Promise<FanPulseHistory> {

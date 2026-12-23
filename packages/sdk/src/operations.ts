@@ -387,6 +387,7 @@ export const kernelOperations = {
   fanPulseHistory: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel/members/:member" },
   fanPulseList: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel" },
   fanPulsePages: { method: "GET", path: "/api/v1/fan-pulse" },
+  fanPulsePreviews: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel/previews" },
   fanSourceHistory: { method: "GET", path: "/api/v1/fan-sources/:binding/members/:member" },
   fanSourceHold: { method: "PUT", path: "/api/v1/fan-sources/:binding/members/:member/hold" },
   fanSourceList: { method: "GET", path: "/api/v1/fan-sources/:binding" },

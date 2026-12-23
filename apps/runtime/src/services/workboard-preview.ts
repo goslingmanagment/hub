@@ -20,7 +20,7 @@ const reads: ReadonlySet<string> = new Set([
   "teamAuthorship", "teamChatterNumbers", "teamChatterStats", "teamPeopleSummary", "teamPersonShifts",
   "teamEmptyHours", "teamGreetings", "teamSalesList", "teamSalesPpv", "teamSalesReplies", "teamShifts",
   "teamShiftSales", "teamShiftReports", "teamShiftReview", "teamShiftReviewSummary", "teamShiftReviewChat", "reviewNotes", "teamWinBackApproaches", "teamWinBackResults",
-  "fanPages", "fanPulsePages", "fanPulseList", "fanPulseHistory", "fanSources", "fanSourceList", "fanSourceHistory",
+  "fanPages", "fanPulsePages", "fanPulseList", "fanPulsePreviews", "fanPulseHistory", "fanSources", "fanSourceList", "fanSourceHistory",
   "pageFanCard", "pageFanDetail", "pageFanProfile", "pageFanProfileVersion", "pageFanProfileVersions",
   "pageFanTransactions", "pageFanWorkedWith", "crossPageFanDetail", "crossPageFanTransactions", "pageConversationPreview",
   "pageDeletedFans", "pageFollowers", "pageSubscribers", "pageSpenderAutoListDetail", "pageSpenderAutoLists",
