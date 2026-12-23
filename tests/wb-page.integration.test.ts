@@ -9,6 +9,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
 import { pagesCheck } from "../apps/runtime/src/services/workboard-compare/rows/pages.ts";
+import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -41,7 +42,7 @@ describe("the rows of pages", () => {
     await createUserAccount(app, { username: "anna", role: "chatter" }, { source: "cli" });
     for (const name of ["boss", "anna"] as const) readers[name] = { ...(await principalOfLogin(app, await fixtureUserId(app, name)))!, authSessionId: 1 };
     readers.anna = { ...readers.anna, assignedPageIds: [first!.id] };
-    bench = new RowsBench(testDb.pool);
+    bench = new RowsBench(testDb.pool, WB_KINDS.filter((kind) => kind.kind === "page"));
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

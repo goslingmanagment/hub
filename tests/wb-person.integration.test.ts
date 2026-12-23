@@ -16,6 +16,7 @@ import { accountStartCheck } from "../apps/runtime/src/services/workboard-compar
 import { teamPeopleCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamPeople.ts";
 import { teamRolesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamRoles.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
+import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -108,7 +109,7 @@ describe("the rows of people", () => {
     if (!testDb) return;
     app = createTestAppContext(testDb);
     await fixture();
-    bench = new RowsBench(testDb.pool);
+    bench = new RowsBench(testDb.pool, WB_KINDS.filter((kind) => kind.kind === "person"));
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
