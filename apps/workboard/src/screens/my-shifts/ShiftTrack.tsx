@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Money, Tooltip } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
@@ -49,7 +50,8 @@ function hourMarks(start: number, end: number): number[] {
   return marks;
 }
 
-export function ShiftTrack({ shift, maxSaleMills }: { shift: TrackShift; maxSaleMills: number }) {
+/** The card around it is drawn with every navigation (`useNavigate`): the line and its beads only when they changed. */
+export const ShiftTrack = memo(function ShiftTrack({ shift, maxSaleMills }: { shift: TrackShift; maxSaleMills: number }) {
   const start = Date.parse(shift.startedAt);
   const end = Math.max(Date.parse(shift.endedAt), start + 60_000);
   const span = end - start;
@@ -106,4 +108,4 @@ export function ShiftTrack({ shift, maxSaleMills }: { shift: TrackShift; maxSale
       </div>
     </div>
   );
-}
+});

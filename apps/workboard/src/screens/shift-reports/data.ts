@@ -21,7 +21,9 @@ export * from "./model.js";
 const MINUTE = 60_000;
 
 export type ReportsAnswer = KernelOperationResponse<"teamShiftReports">;
-export type NumbersAnswer = KernelOperationResponse<"teamChatterNumbers">;
+type NumbersAnswer = KernelOperationResponse<"teamChatterNumbers">;
+/** One shift's numbers (`numbersFor`): the same object while the answer says the same of it. */
+export type ShiftNumbersAnswer = NumbersAnswer["chatters"][number]["shifts"][number];
 
 export interface ReportsParams {
   window: ShiftsWindow;

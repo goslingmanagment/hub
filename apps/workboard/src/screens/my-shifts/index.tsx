@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import {
   Badge,
@@ -261,12 +261,12 @@ export function MyShiftsScreen() {
   const previousMills = data?.previous.reportedMills ?? null;
   const versus = `К ${comparison.label}${comparison.sameTime ? " на это же время" : ""}, по отчётам`;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
-  const toggle = (row: MyShiftRow, next: boolean) => setOpen((current) => {
+  const toggle = useCallback((row: MyShiftRow, next: boolean) => setOpen((current) => {
     const updated = new Set(current);
     if (next) updated.add(row.key);
     else updated.delete(row.key);
     return updated;
-  });
+  }), []);
   // `?report=<day>` (a post to fix, «Ждут вас»): that day's report opens in its card, once the rows are here.
   const askedDay = new URLSearchParams(location.search).get("report");
   const opened = useRef<string | null>(null);
@@ -339,7 +339,8 @@ export function MyShiftsScreen() {
                 accrual={money.accrual.get(row.key)}
                 note={notes.get(row.key)}
                 open={open.has(row.key)}
-                onOpen={(next) => toggle(row, next)}
+                onOpen={toggle}
+                search={location.search}
                 back={backHere}
               />
             ))}

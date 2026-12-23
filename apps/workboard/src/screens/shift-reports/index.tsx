@@ -30,6 +30,7 @@ import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useSearchParam } from "@/shared/useSearchParam";
+import { numbersFor } from "../shifts/data.js";
 import { dayTitle, keeps, stateFilterOf, useReportNumbers, useTeamShiftReports, type Report, type StateFilter, type Tally } from "./data.js";
 import { ReportCard } from "./ReportCard.js";
 import "../my-shifts/my-shifts.css";
@@ -297,7 +298,7 @@ export function ShiftReportsScreen() {
                 </header>
                 <ol className="mys-feed">
                   {reports.map((report: Report) => (
-                    <ReportCard key={report.shiftId} report={report} numbers={numbers.data} maxSaleMills={maxSaleMills} back={back} />
+                    <ReportCard key={report.shiftId} report={report} numbers={numbersFor(report, numbers.data)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
                   ))}
                 </ol>
               </section>

@@ -104,7 +104,7 @@ export const TOPIC_RULES: readonly TopicRule[] = [
   { key: ["my-shifts", "numbers"], topics: ["sent", "shifts"], every: NUMBERS_EVERY },
   { key: ["my-shifts", "report-notes"], topics: ["sales", "report"], every: MINUTE },
   { key: ["my-shifts", "money"], topics: ["report"], every: MINUTE },
-  { key: ["shift-reports"], topics: ["sales", "shifts", "report"] },
+  { key: ["shift-reports"], topics: ["sales", "shifts", "report"], every: 30 * SECOND },
   { key: ["report"], topics: ["sales", "shifts", "report"] },
   { key: ["review", "report"], topics: ["sales", "report"] },
   { key: ["review", "own-report"], topics: ["sales", "report"] },
