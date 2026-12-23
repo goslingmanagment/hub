@@ -39,7 +39,7 @@ function Bubble({ line, name }: { line: Message; name: string }) {
 }
 
 export function Transcript({ name, messages, target, hasMore, busy, loadingMore, loadMore }: {
-  name: string; messages: Message[]; target: string | undefined;
+  name: string; messages: Message[]; target: { id: string } | undefined;
   hasMore: boolean; busy: boolean; loadingMore: boolean; loadMore: () => void;
 }) {
   const reader = useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ export function Transcript({ name, messages, target, hasMore, busy, loadingMore,
     const line = excerpt.current;
     box.scrollTop = line ? line.offsetTop - Math.max(48, (box.clientHeight - line.offsetHeight) / 2) : box.scrollHeight;
     // The modal may already have taken focus while the first page was loading.
-    if (document.activeElement === box.closest('[role="dialog"]')) box.focus({ preventScroll: true });
+    if (line || document.activeElement === box.closest('[role="dialog"]')) box.focus({ preventScroll: true });
   }, [target]);
   // Only a prepend moves the reading position. A background refresh must not jump to the end.
   useLayoutEffect(() => {
@@ -73,7 +73,7 @@ export function Transcript({ name, messages, target, hasMore, busy, loadingMore,
       {days.map(([label, lines]) => <div key={label}>
         <div className="fp-day">{label}</div>
         {lines.map((m) =>
-          <div key={m.id} ref={m.id === target ? excerpt : undefined} data-excerpt={m.id === target || undefined}>
+          <div key={m.id} ref={m.id === target?.id ? excerpt : undefined} data-excerpt={m.id === target?.id || undefined}>
             <Bubble line={m} name={name} />
           </div>)}
       </div>)}

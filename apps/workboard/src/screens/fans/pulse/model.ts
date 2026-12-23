@@ -13,7 +13,6 @@ export const visible = (r: Row) => r.account === "seen";
 // The server assigns “missing” instead of a signal whenever contactability is unconfirmed.
 export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymentWatch(r) || r.signal === "soon");
 export const shortName = (r: Row, mask: boolean) => mask ? "Фан " + (r.rank ? "№" + r.rank : "· архив") : r.name;
-export const lastIsFan = (r: Row) => !!r.lastIn && (!r.lastOut || r.lastIn > r.lastOut);
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
 interface Times { lastIn: number; seenAt: number; lastTip: number; lastPaid: number; nextCheck: number; lastByMe: number }
 // A row's moments in numbers, parsed once per row of an answer: sorting and grouping read them many times over.
@@ -165,20 +164,24 @@ export const sortLabels = {
   last: "Недавно писали", seen: "Недавно заходили", paid: "Последние оплаты", tip: "Последние чаевые",
 };
 export type Sort = keyof typeof sortLabels;
-export function compare(key: Sort) {
+export function compare(key: Sort, reverse = false) {
+  const direction = reverse ? -1 : 1;
   return (a: Row, b: Row) => {
     if (key === "gap" && a.lastIn !== b.lastIn) return (timesOf(a).lastIn || Infinity) - (timesOf(b).lastIn || Infinity);
     if (key === "rank" && a.rank !== b.rank) return (a.rank ?? Infinity) - (b.rank ?? Infinity);
-    if (key === "seen") return timesOf(b).seenAt - timesOf(a).seenAt;
+    if (key === "seen") {
+      const first = timesOf(a).seenAt, second = timesOf(b).seenAt;
+      return reverse && first && second ? first - second : second - first;
+    }
     if (key === "tip") return timesOf(b).lastTip - timesOf(a).lastTip;
     if (key === "last") return timesOf(b).lastIn - timesOf(a).lastIn;
     if (key === "paid") return timesOf(b).lastPaid - timesOf(a).lastPaid;
     if (key === "active") return b.metrics.active28 - a.metrics.active28;
-    if (key === "spend30") return b.metrics.spend30Mills - a.metrics.spend30Mills;
+    if (key === "spend30") return direction * (b.metrics.spend30Mills - a.metrics.spend30Mills);
     if (key === "due" && a.nextCheck !== b.nextCheck) return (timesOf(a).nextCheck || Infinity) - (timesOf(b).nextCheck || Infinity);
     if (key === "author") return timesOf(b).lastByMe - timesOf(a).lastByMe;
     if (key === "priority" && a.priority !== b.priority) return b.priority - a.priority;
-    return b.grossMills - a.grossMills || a.member - b.member;
+    return direction * (b.grossMills - a.grossMills) || a.member - b.member;
   };
 }
 

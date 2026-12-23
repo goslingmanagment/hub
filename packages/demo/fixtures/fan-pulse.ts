@@ -60,7 +60,7 @@ function example(page: string, now: Date) {
         upper: 2, regular: true, starts: [3, 2, 1], declining: false, usualReplyMinutes: 45,
         pendingSince: lane === "answer" ? lastIn : null, hour: 19, hourHits: 7, startDays: 10,
         returnGapHours: 76, replyHours: 5, payDays: 4, payThreshold: 8, payDrop: false, lastPurchase: at(235 + i),
-        spend30Mills: millsToNumber(millsFromDollars(21)), prior30Mills: millsToNumber(millsFromDollars(16)),
+        spend30Mills: millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
       reason: similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"

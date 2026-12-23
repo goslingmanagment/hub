@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import {
   ArrowDownWideNarrow,
@@ -9,10 +9,7 @@ import {
   Radar,
   RotateCw,
   Undo2,
-  Check,
   ChevronDown,
-  ChevronRight,
-  Clock3,
   Eye,
   EyeOff,
   ListChecks,
@@ -31,20 +28,14 @@ import type { Figures } from "./figures.js";
 import { usePulseDesk, type PulseDesk } from "./pageData.js";
 import { hasBookmarks, useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
-import { Details, ActivityBars, type DetailTab } from "./Details.js";
-import { accessLost, clock, usd, when } from "../sources/model.js";
+import { Details } from "./Details.js";
+import { Roster, type Column } from "./Roster.js";
+import { accessLost, clock, when } from "../sources/model.js";
 import {
-  action,
   collections,
   compare,
-  cues,
-  elapsed,
-  lanes,
-  whale,
   markKey,
-  risk,
   shortName,
-  signalLabel,
   sortLabels,
   visible,
   type Collection,
@@ -268,15 +259,6 @@ const requestedQueue = (params: URLSearchParams) => options.find((opt) => params
 const defaultSort = (view: Collection): Sort =>
   view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" ? "due" : "priority";
 
-// The phone reader covers the list. Do not fetch a hidden conversation on entry.
-const readerQuery = "(max-width: 1100px)";
-function subscribeToReader(update: () => void) {
-  const media = window.matchMedia(readerQuery);
-  media.addEventListener("change", update);
-  return () => media.removeEventListener("change", update);
-}
-const isOverlay = () => window.matchMedia(readerQuery).matches;
-
 function Board({ params, desk, board, figures, mask, user }: {
   params: URLSearchParams; desk: PulseDesk; board: FanPulseList; figures: Figures; mask: boolean; user: number;
 }) {
@@ -285,6 +267,7 @@ function Board({ params, desk, board, figures, mask, user }: {
   const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
   const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows, desk.whole);
   const [query, setQuery] = useState("");
+  const [lastRead, setLastRead] = useState<number>();
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
   const { view, whole, complete, switching } = desk;
@@ -294,8 +277,15 @@ function Board({ params, desk, board, figures, mask, user }: {
     const marked = name === "shift" ? board.rows.filter((r) => r.shift && visible(r) && marks.has(markKey(r))).length : 0;
     return Math.max(0, (figures.counts[name] ?? 0) - marked);
   };
-  const [order, setOrder] = useState<{ view: Collection; sort: Sort }>();
+  const [order, setOrder] = useState<{ view: Collection; sort: Sort; reverse?: boolean }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
+  const reverse = order?.view === view && !!order.reverse;
+  const sortBy = (column: Column) => {
+    const next = column === "last" && sort === "last" ? "gap" : column;
+    setOrder({ view, sort: next, reverse: next === sort && !reverse });
+    setLastRead(undefined);
+    setLimit(60);
+  };
   const key = mask ? "" : query.trim().toLowerCase();
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
   const narrowed = !!key || segment > 0 || applied(filters).length > 0;
@@ -309,8 +299,8 @@ function Board({ params, desk, board, figures, mask, user }: {
     [found, filters, marks],
   );
   const rows = useMemo(
-    () => (switching ? [] : (cut ? pool.filter(cut) : [...pool]).sort(compare(sort))),
-    [pool, cut, sort, switching],
+    () => (switching ? [] : (cut ? pool.filter(cut) : [...pool]).sort(compare(sort, reverse))),
+    [pool, cut, sort, reverse, switching],
   );
   const receipts = useMemo(() => {
     if (view !== "whaleRisk" && view !== "sent") return [];
@@ -319,10 +309,6 @@ function Board({ params, desk, board, figures, mask, user }: {
   }, [view, found, filters, marks, cut]);
   const verified = receipts.filter(confirmed).length;
   const uncertain = receipts.filter(reconcile).length;
-  const overlay = useSyncExternalStore(subscribeToReader, isOverlay);
-  const [lastRead, setLastRead] = useState<number>();
-  const [tab, choose] = useState<DetailTab>("review");
-  const [chatStart, setChatStart] = useState<{ message?: string; fromList: boolean }>();
   const asked = params.get("member");
   // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
   const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
@@ -332,9 +318,9 @@ function Board({ params, desk, board, figures, mask, user }: {
     if (looking) needEveryone();
   }, [looking]);
   const searching = !whole && looking && !desk.everyoneFailed;
-  const index = asked ? rows.findIndex((r) => String(r.member) === asked)
-    : overlay ? rows.findIndex((r) => r.member === lastRead) : 0;
-  const row = rows[index];
+  // Only an explicit member opens the reader. The last row is a return point, never a request for its history.
+  const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
+  const row = asked ? rows[index] : undefined;
   // The reader nears the end of the part: the next one comes before it is asked for.
   const nearEnd = !!row && !narrowed && desk.hasMore && index >= rows.length - 3;
   const { more: readOn } = desk;
@@ -350,36 +336,32 @@ function Board({ params, desk, board, figures, mask, user }: {
   const frozen = view === "reviewed" || view === "cohort";
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const parent = list.current;
-    const selected = parent?.querySelector<HTMLButtonElement>(".fp-person[aria-current=true]");
-    if (!parent || !selected) return;
-    if (overlay) {
-      if (asked) setLastRead(row?.member);
-      else selected.scrollIntoView({ block: "nearest" });
-      return;
+    if (list.current) list.current.scrollTop = 0;
+  }, [view, sort, reverse, key, conditions]);
+  useEffect(() => {
+    if (row) setLastRead(row.member);
+    else if (!asked && lastRead !== undefined) {
+      // After stepping through several fans the original opener is no longer the return point.
+      const current = list.current?.querySelector<HTMLButtonElement>(".fp-person[aria-current=true]");
+      current?.focus({ preventScroll: true });
+      current?.scrollIntoView({ block: "nearest" });
     }
-    const listBox = parent.getBoundingClientRect();
-    const item = selected.getBoundingClientRect();
-    if (item.top < listBox.top) parent.scrollTop += item.top - listBox.top;
-    else if (item.bottom > listBox.bottom) parent.scrollTop += item.bottom - listBox.bottom;
-  }, [row?.member, index, view, sort, conditions, asked, overlay]);
-  const update = (next: Collection, member?: number, replace = false, chat = false) => {
+  }, [row?.member, asked, lastRead]);
+  const update = (next: Collection, member?: number, replace = false) => {
     const changed = new URLSearchParams(params);
     changed.set("pulsePage", board.page.pageLabel);
     changed.set("queue", next);
-    if (member === undefined) changed.delete("member");
-    else changed.set("member", String(member));
-    if (chat) changed.set("chat", "1");
-    else changed.delete("chat");
+    if (member === undefined) {
+      changed.delete("member");
+      changed.delete("chat");
+    } else {
+      changed.set("member", String(member));
+      changed.set("chat", "1");
+    }
     setParams(changed, { replace, preventScrollReset: true });
-  };
-  const openChat = (fan: Row, messageId?: string) => {
-    setChatStart({ message: messageId, fromList: overlay && !asked });
-    update(view, fan.member, !!asked, true);
   };
   const select = (next: Collection, member?: number, keepQuery = false) => {
     if (!keepQuery) setQuery("");
-    choose("review");
     setLastRead(undefined);
     setLimit(60);
     setOrder(undefined);
@@ -392,15 +374,15 @@ function Board({ params, desk, board, figures, mask, user }: {
     setLimit(60);
     if (asked) update(view, undefined, true);
   };
-  const mark = (value: Mark) => {
-    if (!row) return;
+  const mark = (fan: Row, value: Mark) => {
     const updated = new Map(marks);
-    const id = markKey(row);
+    const id = markKey(fan);
     if (updated.get(id) === value) updated.delete(id);
     else updated.set(id, value);
-    const next = rows[index + 1] ?? rows[index - 1];
     startTransition(() => {
       setMarks(updated);
+      if (row?.member !== fan.member) return;
+      const next = rows[index + 1] ?? rows[index - 1];
       if (view === "shift" || view === "later" || view === "seen" || filters.mark !== "any") {
         update(view, next?.member, true);
       } else if (next && updated.has(id)) update(view, next.member, true);
@@ -461,26 +443,8 @@ function Board({ params, desk, board, figures, mask, user }: {
             {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{size(name)}</b>
           </button>)}
       </div>
-      <div className="fp-split" data-picked={(!!asked && !!row) || undefined}>
-        <section
-          className="fp-queue"
-          onKeyDown={(event) => {
-            if (
-              event.target instanceof HTMLInputElement ||
-              event.target instanceof HTMLSelectElement ||
-              event.altKey ||
-              event.metaKey ||
-              event.ctrlKey
-            )
-              return;
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-            event.preventDefault();
-            step(event.key === "ArrowUp" ? -1 : 1);
-            requestAnimationFrame(() =>
-              list.current?.querySelector<HTMLButtonElement>(".fp-person[aria-current=true]")?.focus({ preventScroll: true }),
-            );
-          }}
-        >
+      <section className="fp-queue">
+        <div className="fp-top">
           <div className="fp-band">
             <h2>
               {groups[view].label} <small>{total}</small>
@@ -495,33 +459,6 @@ function Board({ params, desk, board, figures, mask, user }: {
               </div>
             )}
           </div>
-          {receipts.length > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
-            <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
-              Задания за 48 ч · {receipts.length}
-              <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
-                onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
-                Совпали с чатом · {verified}</button>
-              <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
-                onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
-                Сверить отправку · {uncertain}</button>
-            </div>}
-          {view === "afterGoal" && <div className="fp-frozen">
-            После личного разговора отправили ссылку на сбор. Она не сбрасывает паузу в общении.
-          </div>}
-          {frozen && <div className="fp-frozen">
-            {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
-            В списке сохранены и те, кто уже вышел из риска.
-          </div>}
-          {desk.everyoneFailed && looking && <div className="fp-moved" role="status">
-            Не удалось просмотреть всю страницу. Показана только часть списка.
-            <button onClick={desk.refetch}>Повторить</button>
-          </div>}
-          {asked && !row && !switching && !searching && <div className="fp-moved" role="status">
-            {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
-            {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
-              Открыть {shortName(missing, mask)}</button>}
-            <button onClick={() => update(view, undefined, true)}>К списку</button>
-          </div>}
           <div className="fp-tools">
             <label>
               <Search size={16} />
@@ -539,160 +476,100 @@ function Board({ params, desk, board, figures, mask, user }: {
                 }}
               />
               {key && (
-                <button aria-label="Очистить поиск" onClick={() => setQuery("")}>
+                <button aria-label="Очистить поиск" onClick={() => { setLastRead(undefined); setQuery(""); }}>
                   <X size={15} />
                 </button>
               )}
             </label>
             <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found}
               complete={whole || complete} onOpen={() => { if (!complete) needEveryone(); }} />
-            <span className="fp-sort" title={sortLabels[sort]} data-active={sort !== defaultSort(view) || undefined}>
+            <span className="fp-sort" title="Сортировка" data-active={sort !== defaultSort(view) || undefined}>
               <ArrowDownWideNarrow size={17} />
-              <select aria-label="Сортировка" value={sort} onChange={(e) => setOrder({ view, sort: e.target.value as Sort })}>
+              <select aria-label="Сортировка" value={reverse ? "reverse" : sort} onChange={(e) => {
+                setLastRead(undefined);
+                setLimit(60);
+                setOrder({ view, sort: e.target.value as Sort });
+              }}>
+                {reverse && <option value="reverse" disabled>{sort === "seen" ? "Давно не заходили" : sortLabels[sort] + " ↑"}</option>}
                 {Object.entries(sortLabels).map(([v, label]) => (
                   <option key={v} value={v}>{label}</option>
                 ))}
               </select>
             </span>
           </div>
-          {elsewhere.length > 0 && <div className="fp-moved">
-            За пределами списка найдено ещё {elsewhere.length}
-            <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
+        </div>
+        {receipts.length > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
+          <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
+            Задания за 48 ч · {receipts.length}
+            <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
+              onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
+              Совпали с чатом · {verified}</button>
+            <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
+              onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
+              Сверить отправку · {uncertain}</button>
           </div>}
-          <AppliedFilters filters={filters} replace={refine} />
-          <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
-          <div className="fp-columns">
-            <span>Фан · траты</span>
-            <span>{frozen ? "После среза" : "Диалог"}</span>
-            <span>14 дней</span>
-            <span title="Действие и кто писал лично">Действие · автор</span>
-          </div>
-          <div ref={list} className="fp-list" key={view + sort + key + JSON.stringify(conditions)}>
-            {rows.slice(0, shownTo).map((r, i) => (
-              <Person
-                row={r}
-                frozen={frozen}
-                mask={mask}
-                picked={i === index}
-                asOf={board.asOf}
-                key={r.member}
-                mark={marks.get(markKey(r))}
-                pick={() => { choose("review"); update(view, r.member, !!asked); }}
-                openChat={() => openChat(r)}
-              />
-            ))}
-            {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
-            {!rows.length && !switching && !searching && (
-              <div className="fp-blank">
-                {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
-                {narrowed ? (
-                  <button onClick={() => select(view)}>Сбросить условия</button>
-                ) : (
-                  view !== "all" && <button onClick={() => select("all")}>Все видимые</button>
-                )}
-              </div>
-            )}
-            {(shownTo < rows.length || (desk.hasMore && rows.length > 0)) && (
-              <button className="fp-earlier" disabled={shownTo >= rows.length && desk.loadingMore} onClick={() => {
-                setLimit(shownTo + 60);
-                if (shownTo + 60 > rows.length) desk.more();
-              }}>
-                {shownTo >= rows.length && desk.loadingMore ? "Загружаем…"
-                  : shownTo >= rows.length && desk.moreFailed ? "Не загрузилось. Повторить"
-                    : "Показать ещё" + (narrowed && !whole ? "" : " · " + (total - Math.min(shownTo, rows.length)))}
-              </button>
-            )}
-          </div>
-        </section>
-        {row && (!overlay || asked) && (
-          <Details
-            tab={tab}
-            choose={choose}
-            overlay={overlay}
-            chat={!!asked && params.get("chat") === "1" && !mask && row.hasChat}
-            message={chatStart?.message}
-            openChat={(id) => openChat(row, id)}
-            closeChat={() => update(view, overlay && chatStart?.fromList ? undefined : row.member, true)}
-            row={row}
-            board={board}
-            user={user}
-            mask={mask}
-            mark={marks.get(markKey(row))}
-            setMark={mark}
-            index={index}
-            count={total}
-            close={() => update(view, undefined, true)}
-            step={(n) => step(n < 0 ? -1 : 1)}
-          />
-        )}
-      </div>
+        {view === "afterGoal" && <div className="fp-frozen">
+          После личного разговора отправили ссылку на сбор. Она не сбрасывает паузу в общении.
+        </div>}
+        {frozen && <div className="fp-frozen">
+          {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
+          В списке сохранены и те, кто уже вышел из риска.
+        </div>}
+        {desk.everyoneFailed && looking && <div className="fp-moved" role="status">
+          Не удалось просмотреть всю страницу. Показана только часть списка.
+          <button onClick={desk.refetch}>Повторить</button>
+        </div>}
+        {asked && !row && !switching && !searching && <div className="fp-moved" role="status">
+          {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
+          {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
+            Открыть {shortName(missing, mask)}</button>}
+          <button onClick={() => update(view, undefined, true)}>К списку</button>
+        </div>}
+        {elsewhere.length > 0 && <div className="fp-moved">
+          За пределами списка найдено ещё {elsewhere.length}
+          <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
+        </div>}
+        <AppliedFilters filters={filters} replace={refine} />
+        <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
+        <div ref={list} className="fp-list">
+          {rows.length > 0 && <Roster rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
+            mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
+            open={(r) => update(view, r.member, !!asked)} mark={mark} />}
+          {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
+          {!rows.length && !switching && !searching && (
+            <div className="fp-blank">
+              {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
+              {narrowed ? (
+                <button onClick={() => select(view)}>Сбросить условия</button>
+              ) : (
+                view !== "all" && <button onClick={() => select("all")}>Все видимые</button>
+              )}
+            </div>
+          )}
+          {(shownTo < rows.length || (desk.hasMore && rows.length > 0)) && (
+            <button className="fp-earlier" disabled={shownTo >= rows.length && desk.loadingMore} onClick={() => {
+              setLimit(shownTo + 60);
+              if (shownTo + 60 > rows.length) desk.more();
+            }}>
+              {shownTo >= rows.length && desk.loadingMore ? "Загружаем…"
+                : shownTo >= rows.length && desk.moreFailed ? "Не загрузилось. Повторить"
+                  : "Показать ещё" + (narrowed && !whole ? "" : " · " + (total - Math.min(shownTo, rows.length)))}
+            </button>
+          )}
+        </div>
+      </section>
+      {row && <Details
+        row={row}
+        board={board}
+        user={user}
+        mask={mask}
+        mark={marks.get(markKey(row))}
+        setMark={(value) => mark(row, value)}
+        index={index}
+        count={total}
+        close={() => update(view, undefined, true)}
+        step={step}
+      />}
     </>
-  );
-}
-
-function Person({
-  row: r,
-  frozen,
-  mask,
-  picked,
-  asOf,
-  mark,
-  pick,
-  openChat,
-}: {
-  row: Row;
-  frozen: boolean;
-  mask: boolean;
-  picked: boolean;
-  asOf: string;
-  mark: Mark | undefined;
-  pick: () => void;
-  openChat: () => void;
-}) {
-  const flow = frozen ? r.review?.checkpoint : null;
-  const sender = mask ? "Команда" : r.author || "Страница";
-  const recent = r.lastOut ? sender + " · " + elapsed(asOf, r.lastOut) : "Нет личных";
-  const status = flow ? ({ fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных" })[flow.first]
-    : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
-  const canRead = !mask && r.hasChat;
-  const indicator = mark === "seen" ? <Check size={16} aria-label="Просмотрено" />
-    : mark === "later" ? <Clock3 size={15} aria-label="Отложено" /> : <ChevronRight size={16} />;
-  return (
-    <div className="fp-row">
-      <button className="fp-person" data-lane={r.lane} aria-current={picked} onClick={canRead ? openChat : pick}
-        aria-haspopup={canRead ? "dialog" : undefined} title={canRead ? "Открыть чат" : undefined}>
-        <span className="fp-name">
-          <span className="fp-face" data-swatch={r.member % 6} aria-hidden>
-            {mask ? "·" : r.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
-          </span>
-          <span>
-            <b>{shortName(r, mask)}</b>
-            <small>
-              {usd(r.grossMills)} {whale(r) && <i title="Кит от $600">◆</i>}
-            </small>
-            {r.fundraiser?.afterDialogue && <small className="fp-goal-tag" title={"Ссылка на сбор · " + when(r.fundraiser.at) + " МСК"}>
-              Сбор · {elapsed(asOf, r.fundraiser.at)}
-            </small>}
-          </span>
-        </span>
-        <span>
-          <b data-risk={risk(r) || undefined}>{status}</b>
-          <small>
-            {flow ? (r.lane === "archive" ? "Вне очереди" : signalLabel[r.signal]) : r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
-          </small>
-        </span>
-        <ActivityBars row={r} />
-        <span>
-          <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
-          {!mask && r.cue && <small className="fp-cue" title={cues[r.cue].next}>{cues[r.cue].title}</small>}
-          <small title={recent}>{r.queue?.mine ? "Моё задание" : recent}</small>
-          <small className="fp-mobile-gap">{flow ? status : r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Без входящих"}</small>
-        </span>
-        {!canRead && indicator}
-      </button>
-      {canRead && <button className="fp-show-review" title="Открыть разбор" aria-label={"Разбор · " + r.name} onClick={pick}>
-        {indicator}
-      </button>}
-    </div>
   );
 }
