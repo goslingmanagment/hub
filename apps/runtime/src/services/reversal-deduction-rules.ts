@@ -91,25 +91,27 @@ function commentOfShift(
   return general || null;
 }
 
-/**
- * Computes all eligible clawback targets (people from handed-in shift reports >= 2026-11-18, and Workboard pots
- * >= max('2026-11-18', potsFrom)) for one linked reversal event. Pure.
- */
-export function deductionTargetsOf(input: {
+/** What tells the pots a sale was in. */
+export interface PotExposureInput {
   transactionId: number;
-  modelSlug: string;
-  reports: readonly CurrentReport[];
-  personOfUser: ReadonlyMap<number, DeductionPersonInfo>;
-  shiftComments?: ReadonlyMap<number, { comment: string | null; modelComments: Record<string, string> }>;
   potSaleHome: PotSaleHomeRow | undefined;
   pots: readonly Pick<PotRow, "id" | "code" | "name" | "pageIds" | "intakeReasons" | "opensOn" | "closesOn" | "state">[];
   potsFrom: string | null;
   activePotParts: readonly ActivePotDistPartWithLinesRow[];
   departedPersonCodes: ReadonlySet<string>;
-}): DeductionTarget[] {
-  const out: DeductionTarget[] = [];
+}
 
-  // 1. Person targets from current handed-in report versions >= REVERSAL_DEDUCTIONS_FROM (merging all logins of one person).
+/**
+ * Computes all eligible clawback targets (people from handed-in shift reports >= 2026-11-18, and Workboard pots
+ * >= max('2026-11-18', potsFrom)) for one linked reversal event. Pure.
+ */
+export function deductionTargetsOf(input: PotExposureInput & {
+  modelSlug: string;
+  reports: readonly CurrentReport[];
+  personOfUser: ReadonlyMap<number, DeductionPersonInfo>;
+  shiftComments?: ReadonlyMap<number, { comment: string | null; modelComments: Record<string, string> }>;
+}): DeductionTarget[] {
+  // Person targets from current handed-in report versions >= REVERSAL_DEDUCTIONS_FROM (merging all logins of one person).
   const byPerson = new Map<number, {
     person: DeductionPersonInfo;
     reportDate: string;
@@ -159,99 +161,97 @@ export function deductionTargetsOf(input: {
       departedShareMills: 0,
       maxBaseMills: entry.countedBaseMills,
     }));
-  out.push(...personTargets);
+  return [...personTargets, ...potDeductionTargetsOf(input)];
+}
 
-  // 2. Workboard pot targets >= max('2026-11-18', potsFrom).
+/** The pots' half of it: Workboard pot targets >= max('2026-11-18', potsFrom). It asks nothing of the reports. */
+export function potDeductionTargetsOf(input: PotExposureInput): PotDeductionTarget[] {
   const potSince = potDeductionsSince(input.potsFrom);
-  if (potSince !== null) {
-    const potById = new Map(input.pots.map((pot) => [pot.id, pot]));
-    const specs: PotRoutingSpec[] = input.pots.map((pot) => ({
-      id: pot.id,
-      code: pot.code,
-      pageIds: pot.pageIds,
-      intakeReasons: pot.intakeReasons,
-      opensOn: pot.opensOn,
-      closesOn: pot.closesOn,
-      state: pot.state,
-    }));
+  if (potSince === null) return [];
+  const potById = new Map(input.pots.map((pot) => [pot.id, pot]));
+  const specs: PotRoutingSpec[] = input.pots.map((pot) => ({
+    id: pot.id,
+    code: pot.code,
+    pageIds: pot.pageIds,
+    intakeReasons: pot.intakeReasons,
+    opensOn: pot.opensOn,
+    closesOn: pot.closesOn,
+    state: pot.state,
+  }));
 
-    const distByPot = new Map<number, { distributed: number; departed: number; potCode: string; potName: string; potState: "open" | "closed" }>();
-    let distributedAllPots = 0;
-    for (const part of input.activePotParts) {
-      if (part.transactionId !== input.transactionId) continue;
-      const saleDay = input.potSaleHome?.day ?? part.distributionDay;
-      if (saleDay < potSince && part.distributionDay < potSince) continue;
-      distributedAllPots += part.partBaseMills;
-      const departedLinesSum = part.lines.reduce(
-        (sum, line) => sum + (input.departedPersonCodes.has(line.personCode) ? line.baseMills : 0),
-        0,
-      );
-      const partDeparted = computePartDepartedShareMills(part.partBaseMills, part.distributionBaseMills, departedLinesSum);
-      const prev = distByPot.get(part.potId);
-      if (prev === undefined) {
-        distByPot.set(part.potId, {
-          distributed: part.partBaseMills,
-          departed: partDeparted,
-          potCode: part.potCode,
-          potName: part.potName,
-          potState: part.potState,
-        });
-      } else {
-        prev.distributed += part.partBaseMills;
-        prev.departed += partDeparted;
-      }
-    }
-
-    const potExposure = new Map<number, { potCode: string; potName: string; potState: "open" | "closed"; countedBaseMills: number; departedShareMills: number }>();
-    for (const [potId, info] of distByPot) {
-      potExposure.set(potId, {
-        potCode: info.potCode,
-        potName: info.potName,
-        potState: info.potState,
-        countedBaseMills: info.distributed,
-        departedShareMills: Math.min(info.distributed, info.departed),
+  const distByPot = new Map<number, { distributed: number; departed: number; potCode: string; potName: string; potState: "open" | "closed" }>();
+  let distributedAllPots = 0;
+  for (const part of input.activePotParts) {
+    if (part.transactionId !== input.transactionId) continue;
+    const saleDay = input.potSaleHome?.day ?? part.distributionDay;
+    if (saleDay < potSince && part.distributionDay < potSince) continue;
+    distributedAllPots += part.partBaseMills;
+    const departedLinesSum = part.lines.reduce(
+      (sum, line) => sum + (input.departedPersonCodes.has(line.personCode) ? line.baseMills : 0),
+      0,
+    );
+    const partDeparted = computePartDepartedShareMills(part.partBaseMills, part.distributionBaseMills, departedLinesSum);
+    const prev = distByPot.get(part.potId);
+    if (prev === undefined) {
+      distByPot.set(part.potId, {
+        distributed: part.partBaseMills,
+        departed: partDeparted,
+        potCode: part.potCode,
+        potName: part.potName,
+        potState: part.potState,
       });
+    } else {
+      prev.distributed += part.partBaseMills;
+      prev.departed += partDeparted;
     }
+  }
 
-    if (input.potSaleHome !== undefined && input.potSaleHome.home === "pot" && input.potSaleHome.day >= potSince) {
-      const routed = routePotOfSale(input.potSaleHome, specs, input.potsFrom);
-      if (routed.status === "routed") {
-        const pot = potById.get(routed.potId);
-        if (pot !== undefined) {
-          const prev = potExposure.get(pot.id);
-          const distHere = prev?.countedBaseMills ?? 0;
-          const distElsewhere = Math.max(0, distributedAllPots - distHere);
-          const routedExposure = Math.max(distHere, Math.max(0, input.potSaleHome.netMills - distElsewhere));
-          if (routedExposure > 0) {
-            potExposure.set(pot.id, {
-              potCode: pot.code,
-              potName: pot.name,
-              potState: pot.state,
-              countedBaseMills: routedExposure,
-              departedShareMills: Math.min(routedExposure, prev?.departedShareMills ?? 0),
-            });
-          }
+  const potExposure = new Map<number, { potCode: string; potName: string; potState: "open" | "closed"; countedBaseMills: number; departedShareMills: number }>();
+  for (const [potId, info] of distByPot) {
+    potExposure.set(potId, {
+      potCode: info.potCode,
+      potName: info.potName,
+      potState: info.potState,
+      countedBaseMills: info.distributed,
+      departedShareMills: Math.min(info.distributed, info.departed),
+    });
+  }
+
+  if (input.potSaleHome !== undefined && input.potSaleHome.home === "pot" && input.potSaleHome.day >= potSince) {
+    const routed = routePotOfSale(input.potSaleHome, specs, input.potsFrom);
+    if (routed.status === "routed") {
+      const pot = potById.get(routed.potId);
+      if (pot !== undefined) {
+        const prev = potExposure.get(pot.id);
+        const distHere = prev?.countedBaseMills ?? 0;
+        const distElsewhere = Math.max(0, distributedAllPots - distHere);
+        const routedExposure = Math.max(distHere, Math.max(0, input.potSaleHome.netMills - distElsewhere));
+        if (routedExposure > 0) {
+          potExposure.set(pot.id, {
+            potCode: pot.code,
+            potName: pot.name,
+            potState: pot.state,
+            countedBaseMills: routedExposure,
+            departedShareMills: Math.min(routedExposure, prev?.departedShareMills ?? 0),
+          });
         }
       }
     }
-
-    const potTargets = [...potExposure.entries()]
-      .filter(([, info]) => info.countedBaseMills > 0)
-      .sort((a, b) => a[1].potCode.localeCompare(b[1].potCode) || a[0] - b[0])
-      .map(([potId, info]): PotDeductionTarget => ({
-        target: "pot",
-        potId,
-        potCode: info.potCode,
-        potName: info.potName,
-        potState: info.potState,
-        countedBaseMills: info.countedBaseMills,
-        departedShareMills: info.departedShareMills,
-        maxBaseMills: info.potState === "open" ? Math.max(0, info.countedBaseMills - info.departedShareMills) : 0,
-      }));
-    out.push(...potTargets);
   }
 
-  return out;
+  return [...potExposure.entries()]
+    .filter(([, info]) => info.countedBaseMills > 0)
+    .sort((a, b) => a[1].potCode.localeCompare(b[1].potCode) || a[0] - b[0])
+    .map(([potId, info]): PotDeductionTarget => ({
+      target: "pot",
+      potId,
+      potCode: info.potCode,
+      potName: info.potName,
+      potState: info.potState,
+      countedBaseMills: info.countedBaseMills,
+      departedShareMills: info.departedShareMills,
+      maxBaseMills: info.potState === "open" ? Math.max(0, info.countedBaseMills - info.departedShareMills) : 0,
+    }));
 }
 
 /** Matches an active `reversal_deductions` row to a computed `DeductionTarget`. */

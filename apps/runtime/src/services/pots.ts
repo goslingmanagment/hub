@@ -1,17 +1,11 @@
-import { z } from "zod";
-
 import type {
-  LegacyLedgerPot,
-  PotChargeItem,
   PotCreateBody,
   PotDetailResponse,
   PotDistributionItem,
   PotDistributionPreviewResponse,
-  PotEligibleSale,
   PotFormula,
   PotSummary,
   PotsListResponse,
-  PotUnroutedSale,
   PotUpdateBody,
 } from "@agency_hub_core/contracts";
 import {
@@ -29,16 +23,12 @@ import {
   holdPotAutoPost,
   insertPot,
   insertPotDistribution,
-  listActivePotChargeAbsorptions,
   listActivePotChargeAbsorptionsForDay,
   listActivePotPartsForDay,
   listActivePotPartsForTransactions,
-  listHandinNames,
-  listLinkedReversalEvents,
   listMatterPageLabels,
   listOpenMattersOfKinds,
   listPersonRows,
-  listPotAutoPostHeldTransactionIds,
   listPotAutoPostHolds,
   listPotCatalogModelsAndPages,
   listPotDistributions,
@@ -56,12 +46,9 @@ import {
   sumActiveAbsorbedByDeductions,
   sumActiveAbsorbedByTransactions,
   sumActiveDistributedByTransactions,
-  sumActiveDistributedByTransactionsInPot,
-  summarizeActiveDistributionsByPot,
   updatePot,
   type Database,
   type MatterActor,
-  type PotDistributionRow,
   type PotIntakeReason,
   type PotRow,
   type PotSaleHomeRow,
@@ -73,17 +60,27 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { moscowDayOf } from "./chatter-shifts.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
-import { ledgerChecked, ledgerGet, list, micros, millsOf, type LedgerReadApp } from "./ledger-payouts.ts";
+import { ledgerChecked, ledgerGet, type LedgerReadApp } from "./ledger-payouts.ts";
+import { ledgerPotShowSchema, noPotsArchive, potsArchiveOf, type PotsArchive } from "./pots-archive.ts";
+import {
+  computePotsSnapshot,
+  potParticipantsOn,
+  potsCatalogOf,
+  readPotCharges,
+  routingSpecsOf,
+  toDistributionWires,
+  toPotSale,
+  toPotSummary,
+} from "./pots-books.ts";
 import {
   computePotDistributionLines,
   hasSaleLeftPot,
   potCoversPageDay,
   resolvePotParticipants,
   routePotOfSale,
-  type PotRoutingSpec,
 } from "./pots-rules.ts";
 import { POT_OBSHAK } from "./sale-rule.ts";
-import { loadParticipantContext, type ParticipantLookupContext } from "./page-workers.ts";
+import { loadParticipantContext, loadWorkingDays, type ParticipantLookupContext } from "./page-workers.ts";
 import { outstandingPotDeduction, remainingPotSaleBase } from "./reversal-deduction-rules.ts";
 import { absorbPotChargesWithin } from "./reversal-deductions.ts";
 import { listPendingPotChargebackTransactionIds } from "./reversal-deductions-read.ts";
@@ -111,66 +108,17 @@ export const POT_UNROUTED_KIND = "pot.unrouted";
 export const POT_NO_PARTICIPANTS_KIND = "pot.no_participants";
 export const POT_SALE_LEFT_KIND = "pot.sale_left";
 
-// ── Ledger schemas (legacy pots archive + pre-cutover coverage check) ────────
-
-const ledgerPotParticipantSchema = z.object({
-  person: z.string(),
-  from: z.string(),
-  to: z.string().nullable().optional().transform((v) => v ?? null),
-});
-
-const ledgerPotSchema = z.object({
-  slug: z.string(),
-  name: z.string(),
-  model: z.string(),
-  pages: list(z.string()),
-  starts_at: z.string(),
-  ends_at: z.string().nullable().optional().transform((v) => v ?? null),
-  participants: list(ledgerPotParticipantSchema).optional().default([]),
-  status: z.string(),
-  sales: z.number().int().nonnegative().optional().default(0),
-  net_micros: micros.optional().default(0),
-});
-
-const ledgerPotsListSchema = z.object({
-  pots: list(ledgerPotSchema),
-});
-
-const ledgerPotShowSchema = z.object({
-  pot: ledgerPotSchema,
-});
-
 // ── Ledger reads (NEVER called under any DB lock!) ───────────────────────────
 
 export async function readLegacyLedgerPots(
   app: LedgerReadApp,
   options: { fetchImpl?: typeof fetch } = {},
-): Promise<{ available: boolean; error: string | null; pots: LegacyLedgerPot[] }> {
-  if (app.config.ledgerPayoutsKey == null && options.fetchImpl === undefined) {
-    return { available: false, error: "Ledger не подключён", pots: [] };
-  }
+): Promise<PotsArchive> {
+  if (app.config.ledgerPayoutsKey == null && options.fetchImpl === undefined) return potsArchiveOf(undefined);
   try {
-    const body = await ledgerGet(app, "/v1/pots", {}, { client: "workboard-pots", ...options });
-    const parsed = ledgerChecked(app.logger, ledgerPotsListSchema, body, "/v1/pots", "ledger pots: unexpected answer");
-    return {
-      available: true,
-      error: null,
-      pots: parsed.pots.map((pot): LegacyLedgerPot => ({
-        slug: pot.slug,
-        name: pot.name,
-        model: pot.model,
-        pages: pot.pages,
-        startsAt: pot.starts_at,
-        endsAt: pot.ends_at,
-        status: pot.status,
-        sales: pot.sales,
-        netMills: millsOf(pot.net_micros),
-        participants: pot.participants.map((p) => ({ person: p.person, from: p.from, to: p.to })),
-      })),
-    };
+    return potsArchiveOf(await ledgerGet(app, "/v1/pots", {}, { client: "workboard-pots", ...options }), app.logger);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { available: false, error: message, pots: [] };
+    return noPotsArchive(error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -338,19 +286,7 @@ export async function setPotsFromSwitch(
   });
 }
 
-// ── Participant loading helper (matches H8 `liveNobodyContext`) ──────────────
-
-function routingSpecsOf(pots: readonly PotRow[]): PotRoutingSpec[] {
-  return pots.map((pot) => ({
-    id: pot.id,
-    code: pot.code,
-    pageIds: pot.pageIds,
-    intakeReasons: pot.intakeReasons,
-    opensOn: pot.opensOn,
-    closesOn: pot.closesOn,
-    state: pot.state,
-  }));
-}
+// ── Checks of a pot's definition ─────────────────────────────────────────────
 
 function uniqueReasons(reasons: readonly PotIntakeReason[]): PotIntakeReason[] {
   return [...new Set(reasons)].sort() as PotIntakeReason[];
@@ -397,224 +333,6 @@ function validatePotConfig(input: {
   }
 }
 
-interface PotStatsEntry {
-  eligibleBaseMills: number;
-  postedBaseMills: number;
-  balanceMills: number;
-  chargedMills: number;
-  outstandingChargeMills: number;
-  eligibleCount: number;
-  distributionsCount: number;
-}
-
-function toPotSummary(
-  pot: PotRow,
-  labelOf: ReadonlyMap<number, string>,
-  stats: PotStatsEntry,
-): PotSummary {
-  return {
-    id: pot.id,
-    code: pot.code,
-    name: pot.name,
-    modelId: pot.modelId,
-    modelSlug: pot.modelSlug,
-    modelName: pot.modelName,
-    pageIds: pot.pageIds,
-    pageLabels: pot.pageIds.map((id) => labelOf.get(id) ?? `#${id}`),
-    intakeReasons: pot.intakeReasons,
-    opensOn: pot.opensOn,
-    closesOn: pot.closesOn,
-    participantsMode: pot.participantsMode,
-    participants: pot.participants,
-    formula: pot.formula,
-    autoPost: pot.autoPost,
-    state: pot.state,
-    eligibleBaseMills: stats.eligibleBaseMills,
-    postedBaseMills: stats.postedBaseMills,
-    balanceMills: stats.balanceMills,
-    chargedMills: stats.chargedMills,
-    outstandingChargeMills: stats.outstandingChargeMills,
-    eligibleCount: stats.eligibleCount,
-    distributionsCount: stats.distributionsCount,
-    createdAt: pot.createdAt.toISOString(),
-    updatedAt: pot.updatedAt.toISOString(),
-  };
-}
-
-async function toDistributionWires(db: Database, rows: readonly PotDistributionRow[]): Promise<PotDistributionItem[]> {
-  const userIds = [...new Set(rows.flatMap((row) => [row.postedByUserId, row.reversedByUserId].filter((id): id is number => id !== null)))];
-  const names = await listHandinNames(db, userIds);
-  return rows.map((row) => ({
-    id: row.id,
-    potId: row.potId,
-    day: row.day,
-    formula: row.formula,
-    baseMills: row.baseMills,
-    lines: row.lines,
-    parts: row.parts.map((part) => ({
-      transactionId: part.transactionId,
-      pageId: part.pageId,
-      pageLabel: part.pageLabel ?? `#${part.pageId}`,
-      baseMills: part.baseMills,
-    })),
-    postedAt: row.postedAt.toISOString(),
-    postedByName: row.postedByUserId === null ? null : names.get(row.postedByUserId) ?? `#${row.postedByUserId}`,
-    reversedAt: row.reversedAt?.toISOString() ?? null,
-    reversedByName: row.reversedByUserId === null ? null : names.get(row.reversedByUserId) ?? `#${row.reversedByUserId}`,
-    reversedReason: row.reversedReason,
-  }));
-}
-
-interface PotsSnapshot {
-  potsFrom: string | null;
-  pots: PotRow[];
-  statsByPot: Map<number, PotStatsEntry>;
-  routedSalesByPot: Map<number, Array<{
-    sale: PotSaleHomeRow;
-    distributedAll: number;
-    absorbedAll: number;
-    remaining: number;
-    chargebackHeld: boolean;
-  }>>;
-  unrouted: PotUnroutedSale[];
-}
-
-async function computePotsSnapshot(db: Database): Promise<PotsSnapshot> {
-  const { potsFrom } = await readPotsSwitch(db);
-  const pots = await listPots(db);
-  const specs = routingSpecsOf(pots);
-  const potIds = pots.map((p) => p.id);
-  const [distSummaries, activePotDeductions] = await Promise.all([
-    summarizeActiveDistributionsByPot(db, potIds),
-    listReversalDeductions(db, { potIds, targets: ["pot"], states: ["active"] }),
-  ]);
-  const absorbedByDed = await sumActiveAbsorbedByDeductions(db, activePotDeductions.map((d) => d.id));
-
-  const statsByPot = new Map<number, PotStatsEntry>();
-  const routedSalesByPot = new Map<number, Array<{
-    sale: PotSaleHomeRow;
-    distributedAll: number;
-    absorbedAll: number;
-    remaining: number;
-    chargebackHeld: boolean;
-  }>>();
-  const potStateById = new Map(pots.map((pot) => [pot.id, pot.state]));
-
-  for (const pot of pots) {
-    const dist = distSummaries.get(pot.id) ?? { postedBaseMills: 0, distributionsCount: 0 };
-    statsByPot.set(pot.id, {
-      eligibleBaseMills: dist.postedBaseMills,
-      postedBaseMills: dist.postedBaseMills,
-      balanceMills: 0,
-      chargedMills: 0,
-      outstandingChargeMills: 0,
-      eligibleCount: 0,
-      distributionsCount: dist.distributionsCount,
-    });
-    routedSalesByPot.set(pot.id, []);
-  }
-
-  for (const ded of activePotDeductions) {
-    if (ded.potId === null) continue;
-    const stats = statsByPot.get(ded.potId);
-    const state = potStateById.get(ded.potId);
-    if (stats === undefined || state === undefined) continue;
-    stats.chargedMills += ded.baseMills;
-    stats.outstandingChargeMills += outstandingPotDeduction(state, ded.baseMills, absorbedByDed.get(ded.id) ?? 0);
-  }
-
-  const unrouted: PotUnroutedSale[] = [];
-  if (potsFrom !== null) {
-    const sales = await listPotSaleHomesSince(db, { sinceDay: potsFrom });
-    const saleTxIds = sales.map((sale) => sale.transactionId);
-    const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
-      sumActiveDistributedByTransactions(db, saleTxIds),
-      sumActiveAbsorbedByTransactions(db, saleTxIds),
-      listPendingPotChargebackTransactionIds(db, saleTxIds),
-    ]);
-
-    for (const sale of sales) {
-      const dist = distributedAll.get(sale.transactionId) ?? 0;
-      const abs = absorbedAll.get(sale.transactionId) ?? 0;
-      const remaining = remainingPotSaleBase(sale.netMills, dist, abs);
-      const chargebackHeld = pendingHeld.has(sale.transactionId);
-      const routed = routePotOfSale(sale, specs, potsFrom);
-      if (routed.status === "routed") {
-        routedSalesByPot.get(routed.potId)!.push({ sale, distributedAll: dist, absorbedAll: abs, remaining, chargebackHeld });
-        const stats = statsByPot.get(routed.potId)!;
-        if (!chargebackHeld) {
-          stats.balanceMills += remaining;
-          if (remaining > 0) stats.eligibleCount += 1;
-        }
-      } else if (routed.status === "unrouted" && remaining > 0) {
-        unrouted.push({
-          transactionId: sale.transactionId,
-          pageId: sale.pageId,
-          pageLabel: sale.pageLabel,
-          modelSlug: sale.modelSlug,
-          kind: sale.canonicalType,
-          occurredAt: sale.occurredAt.toISOString(),
-          day: sale.day,
-          netMills: sale.netMills,
-          remainingBaseMills: remaining,
-          reason: sale.reason,
-          pot: sale.pot,
-          why: routed.why,
-          matchingPotCodes: routed.matchingPotCodes,
-        });
-      }
-    }
-  }
-
-  for (const stats of statsByPot.values()) {
-    const rawRemaining = stats.balanceMills;
-    stats.balanceMills = rawRemaining - stats.outstandingChargeMills;
-    stats.eligibleBaseMills = stats.postedBaseMills + rawRemaining;
-  }
-
-  return { potsFrom, pots, statsByPot, routedSalesByPot, unrouted };
-}
-
-/** A pot sale whose base is not (all) distributed yet, where the routing puts it: its open pot, its day, what remains. */
-export interface PendingPotSale {
-  pot: PotRow;
-  transactionId: number;
-  day: string;
-  remainingMills: number;
-}
-
-/**
- * The base the pots will still post by themselves, sale by sale, from the same snapshot as the owner's
- * «Общаки»: a sale routed to an open auto-post pot with remaining base > 0, not held against auto-post (an owner's
- * reversal leaves it to a post by hand, as does a pot without auto-post: no promise to a person there), and not held
- * by a pending chargeback or unpaid pot debt. For a person's own expected share (`accountPots`, pots-mine.ts).
- */
-export async function listPendingPotSales(db: Database): Promise<{
-  potsFrom: string | null;
-  pots: PotRow[];
-  pending: PendingPotSale[];
-  statsByPot: ReadonlyMap<number, Pick<PotStatsEntry, "balanceMills" | "outstandingChargeMills">>;
-}> {
-  const snapshot = await computePotsSnapshot(db);
-  const candidates: PendingPotSale[] = [];
-  for (const pot of snapshot.pots) {
-    const outstanding = snapshot.statsByPot.get(pot.id)?.outstandingChargeMills ?? 0;
-    if (pot.state !== "open" || !pot.autoPost || outstanding > 0) continue;
-    for (const entry of snapshot.routedSalesByPot.get(pot.id) ?? []) {
-      if (entry.remaining > 0 && !entry.chargebackHeld) {
-        candidates.push({ pot, transactionId: entry.sale.transactionId, day: entry.sale.day, remainingMills: entry.remaining });
-      }
-    }
-  }
-  const held = await listPotAutoPostHeldTransactionIds(db, candidates.map((sale) => sale.transactionId));
-  return {
-    potsFrom: snapshot.potsFrom,
-    pots: snapshot.pots,
-    pending: candidates.filter((sale) => !held.has(sale.transactionId)),
-    statsByPot: snapshot.statsByPot,
-  };
-}
-
 /** Keeps the single aggregate `pot.unrouted:open` health matter in sync (no per-sale matters). */
 export async function syncUnroutedPotMatter(db: Database, now: Date): Promise<number> {
   const snapshot = await computePotsSnapshot(db);
@@ -656,7 +374,7 @@ export async function readPotsList(
     listPotCatalogModelsAndPages(app.db),
     listPersonRows(app.db),
     options.includeLegacyArchive === false
-      ? Promise.resolve({ available: false, error: null, pots: [] as LegacyLedgerPot[] })
+      ? Promise.resolve<PotsArchive>({ available: false, error: null, pots: [] })
       : readLegacyLedgerPots(app, options),
   ]);
 
@@ -666,10 +384,7 @@ export async function readPotsList(
     unroutedCount: snapshot.unrouted.length,
     unroutedBaseMills: snapshot.unrouted.reduce((sum, item) => sum + item.remainingBaseMills, 0),
     unrouted: snapshot.unrouted,
-    models: models.map((m) => ({ id: m.modelId, slug: m.modelSlug, name: m.modelName, pages: m.pages })),
-    people: peopleRows
-      .filter((person) => person.kind === "human" && (person.role === "chatter" || person.role === "team_lead"))
-      .map((person) => ({ code: person.code, displayName: person.displayName, role: person.role, state: person.state })),
+    ...potsCatalogOf(models, peopleRows),
     legacyArchive,
     serverNow: now.toISOString(),
   };
@@ -684,88 +399,19 @@ export async function readPotDetail(
   const pot = await findPotById(app.db, potId);
   if (pot === null) throw new NotFoundError("Общак не найден");
 
-  const [snapshot, pages, distributions, participantCtx, potDeductions, activeAbsorptionsHere] = await Promise.all([
+  const [snapshot, pages, distributions, workers] = await Promise.all([
     computePotsSnapshot(app.db),
     listMatterPageLabels(app.db),
     listPotDistributions(app.db, pot.id),
-    loadParticipantContext(app.db, participantDay),
-    listReversalDeductions(app.db, { potIds: [pot.id], targets: ["pot"] }),
-    listActivePotChargeAbsorptions(app.db, { potIds: [pot.id] }),
+    loadWorkingDays(app.db, { from: participantDay, to: participantDay }),
   ]);
-
-  const routedEntries = snapshot.routedSalesByPot.get(pot.id) ?? [];
-  const [distributedHere, absorbedByDed, reversalEvents] = await Promise.all([
-    sumActiveDistributedByTransactionsInPot(app.db, pot.id, routedEntries.map((entry) => entry.sale.transactionId)),
-    sumActiveAbsorbedByDeductions(app.db, potDeductions.map((d) => d.id)),
-    potDeductions.length === 0
-      ? Promise.resolve([])
-      : listLinkedReversalEvents(app.db, { eventIds: [...new Set(potDeductions.map((d) => d.reversalId))] }),
-  ]);
-
-  const absorbedHereByTx = new Map<number, number>();
-  for (const row of activeAbsorptionsHere) {
-    absorbedHereByTx.set(row.donorTransactionId, (absorbedHereByTx.get(row.donorTransactionId) ?? 0) + row.baseMills);
-  }
-  const fanByReversal = new Map(reversalEvents.map((ev) => [ev.id, ev.fanName ?? ev.fanUsername ?? null]));
-
-  const sales: PotEligibleSale[] = routedEntries.map((entry) => {
-    const here = distributedHere.get(entry.sale.transactionId) ?? 0;
-    const elsewhere = Math.max(0, entry.distributedAll - here);
-    const absHere = absorbedHereByTx.get(entry.sale.transactionId) ?? 0;
-    const absElsewhere = Math.max(0, entry.absorbedAll - absHere);
-    return {
-      transactionId: entry.sale.transactionId,
-      pageId: entry.sale.pageId,
-      pageLabel: entry.sale.pageLabel,
-      kind: entry.sale.canonicalType,
-      occurredAt: entry.sale.occurredAt.toISOString(),
-      day: entry.sale.day,
-      netMills: entry.sale.netMills,
-      distributedElsewhereMills: elsewhere,
-      distributedHereMills: here,
-      absorbedElsewhereMills: absElsewhere,
-      absorbedHereMills: absHere,
-      remainingBaseMills: entry.remaining,
-      chargebackHeld: entry.chargebackHeld,
-      reason: entry.sale.reason,
-    };
-  });
-
-  const charges: PotChargeItem[] = potDeductions.map((ded) => {
-    const absorbed = ded.state === "active" ? absorbedByDed.get(ded.id) ?? 0 : 0;
-    const outstanding = ded.state === "active" ? outstandingPotDeduction(pot.state, ded.baseMills, absorbed) : 0;
-    return {
-      deductionId: ded.id,
-      reversalId: ded.reversalId,
-      transactionId: ded.transactionId,
-      pageLabel: pages.labelOf.get(ded.pageId) ?? `#${ded.pageId}`,
-      fanName: fanByReversal.get(ded.reversalId) ?? null,
-      countedBaseMills: ded.countedBaseMills,
-      baseMills: ded.baseMills,
-      absorbedMills: absorbed,
-      outstandingMills: outstanding,
-      state: ded.state,
-      decidedAt: ded.decidedAt.toISOString(),
-    };
-  });
-
-  const activeParticipants = resolvePotParticipants({
-    day: participantDay,
-    mode: pot.participantsMode,
-    pageIds: pot.pageIds,
-    listed: pot.participants,
-    people: participantCtx.people,
-    workingPages: participantCtx.workingPages,
-    slots: participantCtx.slots,
-  });
-
   return {
     potsFrom: snapshot.potsFrom,
     pot: toPotSummary(pot, pages.labelOf, snapshot.statsByPot.get(pot.id)!),
-    activeParticipants,
-    sales,
+    activeParticipants: potParticipantsOn(pot, workers, participantDay),
+    sales: snapshot.routedSalesByPot.get(pot.id)!.map(toPotSale),
     distributions: await toDistributionWires(app.db, distributions),
-    charges,
+    charges: (await readPotCharges(app.db, snapshot, [pot], pages.labelOf)).get(pot.id)!,
     serverNow: now.toISOString(),
   };
 }

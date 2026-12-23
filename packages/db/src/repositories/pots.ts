@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 
@@ -447,28 +447,39 @@ async function listPartsByDistributionIds(db: Database, distributionIds: readonl
   return out;
 }
 
-export async function findPotDistributionById(db: Database, id: number): Promise<PotDistributionRow | null> {
+/** With their parts, the latest first. */
+async function distributionsWhere(db: Database, where: SQL): Promise<PotDistributionRow[]> {
   const result = await db.execute<Row>(sql`
     select id, pot_id, to_char(day, 'YYYY-MM-DD') as day, formula, base_mills, lines,
       posted_at, posted_by_user_id, reversed_at, reversed_by_user_id, reversed_reason
     from pot_distributions
-    where id = ${id}`);
-  const row = result.rows[0];
-  if (!row) return null;
-  const parts = await listPartsByDistributionIds(db, [id]);
-  return distributionOf(row, parts.get(id) ?? []);
+    where ${where}
+    order by day desc, id desc`);
+  const parts = await listPartsByDistributionIds(db, result.rows.map((row) => num(row.id)));
+  return result.rows.map((row) => distributionOf(row, parts.get(num(row.id)) ?? []));
 }
 
-export async function listPotDistributions(db: Database, potId: number): Promise<PotDistributionRow[]> {
+export async function findPotDistributionById(db: Database, id: number): Promise<PotDistributionRow | null> {
+  return (await distributionsWhere(db, sql`id = ${id}`))[0] ?? null;
+}
+
+export const listPotDistributions = (db: Database, potId: number): Promise<PotDistributionRow[]> =>
+  distributionsWhere(db, sql`pot_id = ${potId}`);
+
+export async function listPotDistributionsOfDays(db: Database, places: readonly { potId: number; day: string }[]): Promise<PotDistributionRow[]> {
+  if (places.length === 0) return [];
+  return distributionsWhere(db, sql`(pot_id, day) in (
+    select * from unnest(${ids(places.map((place) => place.potId))}, ${sql.param(places.map((place) => place.day))}::date[]))`);
+}
+
+/** The days a pot has distributions of, reversed ones too, and everybody with a line of one that stands. */
+export async function listPotDistributionDays(db: Database): Promise<Map<number, { days: string[]; personCodes: string[] }>> {
   const result = await db.execute<Row>(sql`
-    select id, pot_id, to_char(day, 'YYYY-MM-DD') as day, formula, base_mills, lines,
-      posted_at, posted_by_user_id, reversed_at, reversed_by_user_id, reversed_reason
-    from pot_distributions
-    where pot_id = ${potId}
-    order by day desc, id desc`);
-  const distIds = result.rows.map((row) => num(row.id));
-  const parts = await listPartsByDistributionIds(db, distIds);
-  return result.rows.map((row) => distributionOf(row, parts.get(num(row.id)) ?? []));
+    select d.pot_id, array_agg(distinct d.day::text) as days,
+           coalesce(array_agg(distinct line ->> 'personCode') filter (where d.reversed_at is null), '{}') as person_codes
+      from pot_distributions d cross join lateral jsonb_array_elements(d.lines) as line
+     group by d.pot_id`);
+  return new Map(result.rows.map((row) => [num(row.pot_id), { days: strArray(row.days), personCodes: strArray(row.person_codes) }]));
 }
 
 /**
@@ -487,21 +498,21 @@ export async function sumActiveDistributedByTransactions(db: Database, transacti
   return new Map(result.rows.map((row) => [num(row.transaction_id), num(row.total_mills)]));
 }
 
-/** Sum of non-reversed distributed `base_mills` per transaction WITHIN one specific pot. */
-export async function sumActiveDistributedByTransactionsInPot(
-  db: Database,
-  potId: number,
-  transactionIds: readonly number[],
-): Promise<Map<number, number>> {
-  const unique = [...new Set(transactionIds.filter(Number.isSafeInteger))];
-  if (unique.length === 0) return new Map();
-  const result = await db.execute<{ transaction_id: string | number; total_mills: string | number }>(sql`
-    select pp.transaction_id, coalesce(sum(pp.base_mills), 0)::bigint as total_mills
+/** The same sums, pot by pot: a sale that moved may have been distributed in two. */
+export async function sumActiveDistributedByPotOfTransactions(db: Database, transactionIds: readonly number[]): Promise<Map<number, Map<number, number>>> {
+  const byTransaction = new Map<number, Map<number, number>>();
+  if (transactionIds.length === 0) return byTransaction;
+  const result = await db.execute<{ transaction_id: string | number; pot_id: string | number; total_mills: string | number }>(sql`
+    select pp.transaction_id, d.pot_id, sum(pp.base_mills)::bigint as total_mills
     from pot_distribution_parts pp
     join pot_distributions d on d.id = pp.distribution_id
-    where d.reversed_at is null and d.pot_id = ${potId} and pp.transaction_id = any(${ids(unique)})
-    group by pp.transaction_id`);
-  return new Map(result.rows.map((row) => [num(row.transaction_id), num(row.total_mills)]));
+    where d.reversed_at is null and pp.transaction_id = any(${ids(transactionIds)})
+    group by pp.transaction_id, d.pot_id`);
+  for (const row of result.rows) {
+    const id = num(row.transaction_id);
+    byTransaction.set(id, (byTransaction.get(id) ?? new Map<number, number>()).set(num(row.pot_id), num(row.total_mills)));
+  }
+  return byTransaction;
 }
 
 /** Non-reversed distribution totals and counts per pot id. */

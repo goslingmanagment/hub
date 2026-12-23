@@ -256,6 +256,26 @@ export async function listLinkedReversalEvents(
   }));
 }
 
+/** Which of these sales a platform took back, with nothing else of it. */
+export async function listLinkedReversalSales(db: Database, transactionIds: readonly number[]): Promise<{ id: number; transactionId: number }[]> {
+  if (transactionIds.length === 0) return [];
+  const result = await db.execute<Row>(sql`
+    select id, original_transaction_row_id as transaction_id from payment_reversals
+     where state = 'linked' and original_transaction_row_id = any(${ids(transactionIds)})`);
+  return result.rows.map((row) => ({ id: num(row.id), transactionId: num(row.transaction_id) }));
+}
+
+/** Whose money a linked reversal took back: the fan's name, else their username. */
+export async function listReversalFanNames(db: Database, reversalIds: readonly number[]): Promise<Map<number, string | null>> {
+  if (reversalIds.length === 0) return new Map();
+  const result = await db.execute<Row>(sql`
+    select r.id, coalesce(nullif(btrim(f.display_name), ''), nullif(btrim(f.username), '')) as name
+      from payment_reversals r join transactions s on s.id = r.original_transaction_row_id
+      left join fans f on f.id = coalesce(r.fan_id, s.fan_id)
+     where r.state = 'linked' and r.id = any(${ids(reversalIds)})`);
+  return new Map(result.rows.map((row) => [num(row.id), optStr(row.name)]));
+}
+
 /** Locks payment_reversals rows in ascending id order inside the caller's transaction. */
 export async function lockPaymentReversalsByIds(
   db: Database,

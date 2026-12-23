@@ -51,6 +51,12 @@ export async function listWbLedgerHashes(db: Database): Promise<(WbLedgerPlace &
   return result.rows.map((row) => ({ feed: row.feed, scope: row.scope, hash: row.body_hash }));
 }
 
+/** What is kept of a door; undefined — nothing yet. */
+export async function readWbLedgerBody(db: Database, { feed, scope }: WbLedgerPlace): Promise<unknown> {
+  const result = await db.execute<{ body: unknown }>(sql`select body from wb_ledger_raw where feed = ${feed} and scope = ${scope}`);
+  return result.rows[0]?.body;
+}
+
 const WRITE_AT_ONCE = 50;
 
 /** The bodies that changed, those that are gone and the moment they are of, in one transaction: nobody sees half of it. */

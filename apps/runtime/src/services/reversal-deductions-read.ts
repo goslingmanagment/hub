@@ -3,6 +3,7 @@ import {
   listActivePotDistPartsWithLines,
   listCurrentReportsOfSales,
   listLinkedReversalEvents,
+  listLinkedReversalSales,
   listLoginPeople,
   listPersonRows,
   listPots,
@@ -23,6 +24,7 @@ import {
   outstandingPotDeduction,
   pendingOf,
   pendingTargetsOf,
+  potDeductionTargetsOf,
   saleReversalStatusOf,
   type DeductionPersonInfo,
   type DeductionTarget,
@@ -234,22 +236,22 @@ export function toReversalDeductionEventWire(
   };
 }
 
-/** Transaction ids of pot sales held from auto-post and manual post because a chargeback decision is pending. */
-export async function listPendingPotChargebackTransactionIds(
-  db: Database,
-  transactionIds?: readonly number[],
-): Promise<Set<number>> {
-  const evaluated = await evaluateReversalEvents(db, {
-    ...(transactionIds === undefined ? {} : { transactionIds }),
-    includeComments: false,
-  });
-  const held = new Set<number>();
-  for (const item of evaluated) {
-    if (item.pendingTargets.some((target) => target.target === "pot")) {
-      held.add(item.event.transactionId);
-    }
-  }
-  return held;
+/** Which of these pot sales wait for the owner's decision on a chargeback, and are held from auto-post and manual post. */
+export async function listPendingPotChargebackTransactionIds(db: Database, transactionIds: readonly number[]): Promise<Set<number>> {
+  const events = await listLinkedReversalSales(db, transactionIds);
+  if (events.length === 0) return new Set();
+  const txIds = [...new Set(events.map((event) => event.transactionId))];
+  const { potsFrom } = await readPotsSwitch(db);
+  const pots = await listPots(db);
+  const saleHomes = await listSaleHomesForPotCheck(db, txIds);
+  const activePotParts = await listActivePotDistPartsWithLines(db, txIds);
+  const deductions = await listReversalDeductions(db, { reversalIds: events.map((event) => event.id), states: ["active"] });
+  const departedPersonCodes = new Set((await listPersonRows(db)).filter((person) => person.state === "left").map((person) => person.code));
+  return new Set(events.filter(({ id, transactionId }) => pendingTargetsOf({
+    eventState: "linked",
+    targets: potDeductionTargetsOf({ transactionId, potSaleHome: saleHomes.get(transactionId), pots, potsFrom, activePotParts, departedPersonCodes }),
+    activeDeductions: deductions.filter((row) => row.reversalId === id),
+  }).length > 0).map((event) => event.transactionId));
 }
 
 /** Compact chargeback badge per sale for `SaleChain` and `ShiftReportRow`. */

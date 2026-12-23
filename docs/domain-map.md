@@ -50,6 +50,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     nobody holds, decisions with no sale, chargebacks. `offPlatformPending`, `saleNobody`, `saleDecisionsUnlinked`,
     `reversalDeductionsQueue` are made of it, and `services/owner-money-tasks.ts` is their rule on both roads. What a chargeback
     comes to in pay is the ledger's live word: Hub adds it to the answer, no row has it.
+  - `pot` — a row for the list of the pots (`all`), one a pot, one a pot's day: a tip writes its day and its pot, not all the
+    pot ever gave. `potsList`, `potDetail`, `accountPots` are made of it. The owner sees the whole (`owner_doc`); anybody else
+    their own lines, their part of what is to come, and the balance of a pot they are in today. A builder's null — a pot
+    or a day the rows do not have (people are named only for the days still to be given out) — is asked of the old read. The
+    ledger's old pots come from the mirror, so an answer made of rows has them as of its last visit.
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
     often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
@@ -102,7 +107,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 | Report lines against sales | `report-line-pairs.ts`, shown by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |
 | A sale's way to a payout | `sale-chain.ts` (reads only) | Says «неизвестно» when a source does not answer |
 | What holds a payout | `payout-sale-blockers.ts` | One selector for Workboard and `hub sale questions --person`: all logins and pages of the person |
-| Pots | `pots.ts`, `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |
+| Pots | `pots.ts` (writes), `pots-books.ts` (what a pot holds, whose it is on a day), `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |
 | Chargebacks, refunds | `payment-reversals.ts` (`recordReversal`), `fansly-refunds.ts` | The sale stays as it was; a negated row beside it counts only when tied to it for sure. Fansly names refunds only in the daily statistics buckets |
 | Deductions for them | `reversal-deductions.ts`, `reversal-deduction-rules.ts` | Only on the owner's decision; the ledger takes the whole snapshot |
 | Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`ledger-payouts.ts`). Hub computes no pay; its mirror of the ledger (`wb_ledger_raw`) is for screens alone |

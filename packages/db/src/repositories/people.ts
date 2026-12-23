@@ -593,18 +593,30 @@ export async function setStaffingDay(db: Database, day: string): Promise<void> {
   await db.execute(sql`select set_config('agency_hub.staffing_day', ${day}, true)`);
 }
 
-export async function listWorkingPeopleOnDay(db: Database, day: string): Promise<PersonRow[]> {
+/** Who worked on some of these Moscow days, a row for each stretch of them, both ends in. The state a person has now says nothing of then. */
+export async function listWorkingPeople(
+  db: Database, days: { from: string; to: string },
+): Promise<{ person: PersonRow; fromDay: string; toDay: string | null }[]> {
   const result = await db.execute<Row>(sql`
-    select ${PERSON_COLUMNS} from people p join person_working_periods w on w.person_id = p.id
-    where w.from_day <= ${day}::date and (w.to_day is null or w.to_day >= ${day}::date)`);
-  return result.rows.map((row) => personOf({ ...row, state: "working" }));
+    select ${PERSON_COLUMNS}, w.from_day::text as from_day, w.to_day::text as to_day
+      from people p join person_working_periods w on w.person_id = p.id
+     where w.from_day <= ${days.to}::date and (w.to_day is null or w.to_day >= ${days.from}::date)`);
+  return result.rows.map((row) => ({
+    person: personOf({ ...row, state: "working" }), fromDay: String(row.from_day), toDay: nullableText(row.to_day),
+  }));
 }
 
-export async function listWorkingPagesOnDay(db: Database, personIds: readonly number[], day: string) {
+/** The pages they worked on some of these days, the same way. */
+export async function listWorkingPages(
+  db: Database, personIds: readonly number[], days: { from: string; to: string },
+): Promise<{ personId: number; pageId: number; fromDay: string; toDay: string | null }[]> {
   const result = await db.execute<Row>(sql`
-    select person_id, page_id from person_working_page_periods where person_id = any(${ids(personIds)})
-      and from_day <= ${day}::date and (to_day is null or to_day >= ${day}::date)`);
-  return result.rows.map((row) => ({ personId: Number(row.person_id), pageId: Number(row.page_id) }));
+    select person_id, page_id, from_day::text as from_day, to_day::text as to_day
+      from person_working_page_periods
+     where person_id = any(${ids(personIds)}) and from_day <= ${days.to}::date and (to_day is null or to_day >= ${days.from}::date)`);
+  return result.rows.map((row) => ({
+    personId: Number(row.person_id), pageId: Number(row.page_id), fromDay: String(row.from_day), toDay: nullableText(row.to_day),
+  }));
 }
 
 /** The person's working pages become exactly `pageIds`, in that order. */
