@@ -111,5 +111,10 @@
       transition: none !important;
       animation: none !important;
     }
+
+    /* Its own rule: a browser without this part would drop the whole list above. */
+    *::details-content {
+      transition: none !important;
+    }
   }
 }

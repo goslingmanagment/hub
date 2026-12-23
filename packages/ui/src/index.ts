@@ -51,6 +51,7 @@ export { PageLabel, PageLabels, platformWord, type PageLabelProps } from "./comp
 export { PeriodControl } from "./components/PeriodControl.js";
 export { RateBar, type RateBarProps } from "./components/RateBar.js";
 export { Person, type PersonStatus } from "./components/Person.js";
+export { RowGlide } from "./components/rowGlide.js";
 export { SearchInput, type SearchInputProps } from "./components/SearchInput.js";
 export { Segmented, type SegmentedOption } from "./components/Segmented.js";
 export { Skeleton, SkeletonText, Spinner } from "./components/Skeleton.js";

@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
+import { RowGlide } from "@agency_hub_core/ui";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import { usePrefetch } from "@/shared/prefetch";
 import { reviewTarget } from "@/shared/reviewTarget";
@@ -184,6 +185,7 @@ export function HomeJournal({
   open,
   usual,
 }: Props) {
+  const lines = useRef<HTMLDivElement>(null);
   const current = journalOrder(search, personal);
   const { sort, ascending } = current;
   const full = search.get("all") !== "0";
@@ -303,7 +305,8 @@ export function HomeJournal({
               <Arrow size={15} />
             </button>
           </div>
-          <div role="list">
+          <RowGlide of={lines} order={visible.map(({ x }) => x.key).join()} />
+          <div role="list" ref={lines}>
             {visible.map(({ x }) => (
               <JournalLine key={x.key} s={x} usual={usual} open={open} personal={personal} />
             ))}

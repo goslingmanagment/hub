@@ -1,5 +1,5 @@
 import { CircleCheck, ExternalLink } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import {
   WAITING_PRODUCTS, waitingGroupOf, waitingProductOf, waitingToneOf, worstWaitingTone,
   type ClientSendCustodyListItem, type Matter, type TeamLedgerQuestion, type WaitingProductId, type WaitingTone,
@@ -9,6 +9,7 @@ import { StatusDot } from "../components/Badge.js";
 import { Disclosure } from "../components/Disclosure.js";
 import { fanText } from "../components/Fan.js";
 import { Notice } from "../components/Notice.js";
+import { RowGlide } from "../components/rowGlide.js";
 import { formatDay, formatDateTime, formatMills, formatWeekdayDay } from "../format.js";
 import { partLabel, purposeLabel } from "../heldSends.js";
 import { ruPlural } from "../plural.js";
@@ -531,13 +532,14 @@ export function WaitingList(props: WaitingListProps) {
   const { waiting, info, others, uncheckedKinds, onlyTitle, count } = arrange(props);
   const { now, page } = props;
   const unchecked = uncheckedWords(uncheckedKinds);
+  const one = useRef<HTMLDivElement>(null);
   // A group's tone, as the Home's chip has it: its worst matter's; a group with a kind not checked at least orange.
   const toneOf = (group: { id: WaitingGroupId; lines: readonly Line[] }): WaitingTone | null => worstWaitingTone([
     ...group.lines.map((line) => (line.matter === null ? null : waitingToneOf(line.matter.kind))),
     uncheckedKinds.some((kind) => waitingGroupOf(kind) === group.id) ? "warn" : null,
   ]);
   const sheet = (groups: typeof waiting) => (
-    <div className="wt-sheet">
+    <div className="wt-sheet" ref={props.byProduct ? undefined : one}>
       {groups.map((group) => {
         const decisionMatters = group.id === "chargebacks" && props.context.renderChargebackDecisions !== undefined
           ? group.lines
@@ -588,7 +590,13 @@ export function WaitingList(props: WaitingListProps) {
             </section>
           );
         })
-      ) : sheet(waiting)}
+      ) : (
+        <>
+          {/* A line answered leaves, and the ones under it close up. */}
+          <RowGlide of={one} rows=".wt-line, .wt-group__title" order={waiting.flatMap((group) => [group.id, ...group.lines.map((line) => line.key)]).join()} />
+          {sheet(waiting)}
+        </>
+      )}
       {info && (
         <div className="wt-sheet wt-sheet--info">
           <Group id="info" title={info.title} lines={info.lines} now={now} />
