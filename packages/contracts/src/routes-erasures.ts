@@ -1,10 +1,6 @@
 /**
- * Стирание фана, the ledger's side: the ledger keeps its own copies of what Hub served it (report lines and their
- * notes, «мимо площадки», the old decisions' and questions' words, its sales' payloads), which Hub's erasure cannot
- * reach. This feed serves, after a cursor, every fan erasure Hub has completed, with what the ledger needs to find its
- * rows — the platform and the fan's ref, exactly as Hub's tombstone (`erasure_log`) keeps them — and nothing more: no
- * name, no sale ids (Hub keeps no list of the erased fan's sales: the anonymized sales are not tied back to him, and a
- * list here would tie them again). The ledger finds his sales by the fan id its own sales carry, and blanks the words.
+ * Стирание фана, the ledger's side: the ledger's job `hub-erasures` asks this feed which fans to blank in its own
+ * copies. Hub erases nobody since 2026-12-23, so the list is always empty; the shape stays for the released ledger.
  */
 import { z } from "zod";
 
@@ -17,7 +13,7 @@ export const agentErasuresFeedQuerySchema = z.object({
 });
 
 export const agentErasuresFeedItemSchema = z.object({
-  /** The erasure's id in Hub (its tombstone); the feed's order and its cursor. */
+  /** The erasure's id in Hub; the feed's order and its cursor. */
   id: intId,
   platform: z.enum(["onlyfans", "fansly"]),
   /** The fan's platform id, as the fan scope named him (`fans.platform_user_id`). */
@@ -44,10 +40,8 @@ const errors = {
 export const erasureRouteSchemas = {
   agentErasuresFeed: {
     auth: { kind: "agentKey" }, tags: ["agent"],
-    summary: "Every fan erasure Hub completed, after a cursor: the platform and the fan's ref, for the ledger to blank its own copies (needs read:team and read:money)",
-    description: "Database only. An erasure is served once it completed (dry runs, page and model scopes never); erasures run "
-      + "one at a time under one lock, so they complete in the order of their ids and `next` never passes one not served "
-      + "yet. An erasure none of whose pages is in the key's grant is left out, and `next` moves past it.",
+    summary: "The fans Hub erased, for the ledger to blank its own copies: always empty (needs read:team and read:money)",
+    description: "Hub erases nobody, so `erasures` is empty and `next` is `since` (or \"0\"). Kept for the ledger's job `hub-erasures`.",
     querystring: agentErasuresFeedQuerySchema,
     response: { 200: agentErasuresFeedResponseSchema, ...errors },
   },

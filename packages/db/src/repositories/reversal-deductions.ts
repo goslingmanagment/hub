@@ -380,7 +380,7 @@ export async function readLiveReversalDeductionsRev(db: Database): Promise<numbe
 
 /**
  * All live person/agency deduction rows for the Ledger snapshot (`GET /api/v1/agent/reversal-deductions`),
- * ordered deterministically by `d.id asc`. `fanName` is joined live from `fans` so fan erasure immediately clears it.
+ * ordered deterministically by `d.id asc`. `fanName` is joined live from `fans`.
  */
 export async function listLiveSnapshotReversalDeductions(db: Database): Promise<ReversalSnapshotDeductionRow[]> {
   const result = await db.execute<Row>(sql`
@@ -443,7 +443,7 @@ export async function listActiveDeductionsOfVoidedOrMergedReversals(
   }));
 }
 
-/** Writes an object_events row for a payment_reversal decision (note stays here so fan erasure clears WORK_TEXT_KEYS). */
+/** Writes an object_events row for a payment_reversal decision (the note is kept here alone). */
 export async function insertPaymentReversalEvent(
   db: Database,
   input: { reversalId: number; event: string; actor: MatterActor; changes: Record<string, unknown>; at: Date },

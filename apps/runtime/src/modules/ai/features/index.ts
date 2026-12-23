@@ -441,10 +441,9 @@ export async function prepareAiFeatureStream(
   }
   const feature = featureKey as OperationFeature;
   const policy = FEATURE_POLICIES[feature];
-  // Fansly's conversationRef is the canonical groupId, NOT the fan — the
-  // fan-erasure reachability fix keys off this in two spots (the coach-chat /
-  // short-fan-summary fanRef gate and the persisted fan_ref fallback). The
-  // access check below guarantees body.platform matches stored.page.platform.
+  // Fansly's conversationRef is the canonical groupId, NOT the fan: the
+  // coach-chat / short-fan-summary fanRef gate keys off this. The access check
+  // below guarantees body.platform matches stored.page.platform.
   const isFanslyRequest = body.platform === "fansly";
   // chat-extension Telegram spec §5.6: a Telegram page runs Reply, Fix and
   // Coach only, on the chat the extension sends. Checked here as well as in the
@@ -499,9 +498,9 @@ export async function prepareAiFeatureStream(
   }
   assertNoteFieldsRequestShape(feature, body);
   assertDraftPurposeRequestShape(feature, body);
-  // Blocker 2 / P1-1 (fan-erasure reachability): on Fansly the conversationRef is
-  // the canonical groupId, NOT the fan — so a restricted row keyed only by
-  // conversation_ref survives fan-scope erasure. REQUIRE the explicit fanRef on
+  // Blocker 2 / P1-1: on Fansly the conversationRef is the canonical groupId,
+  // NOT the fan, so a restricted row keyed only by conversation_ref does not say
+  // whose it is. REQUIRE the explicit fanRef on
   // the writer paths that NEW clients drive: coach-chat AND short fan-summary
   // (the short recap is the canonical two-slot writer). Only new clients send
   // coachHistory/summaryMode, so tightening this breaks no released client, and
@@ -519,7 +518,7 @@ export async function prepareAiFeatureStream(
       "fanRef is required on fansly for coach-chat and short fan-summary",
     );
   }
-  // The same erasure rule for the notes fill: its record holds the facts of one
+  // The same rule for the notes fill: its record holds the facts of one
   // fan (name, age, location), so on Fansly, where conversationRef is the
   // groupId, the record must carry the fan. A new feature: no released client
   // sends it without fanRef.
@@ -610,8 +609,8 @@ export async function prepareAiFeatureStream(
         "gate_voice_unsupported_platform",
       );
     }
-    // The script's record carries the fan (the render's source check and the
-    // fan's erasure read it), so the fan is always named. chat-extension R20
+    // The script's record carries the fan (the render's source check reads
+    // it), so the fan is always named. chat-extension R20
     // HF-4а: a request whose transcript the hub loads itself may name the
     // group (`conversationRef`) and the fan apart, because its pair was
     // checked above (a contradicted pair is already 409). The client-context
@@ -1624,17 +1623,10 @@ export async function prepareAiFeatureStream(
     platformUserId: fanRef,
     conversationId: body.conversationRef,
     // Off-wire: the fan this generation is ABOUT, stored as the restricted
-    // record's fan_ref so fan-scope erasure reaches coach/recap rows whose
-    // conversation_ref is the canonical Fansly groupId (spec §5). Round-4 P1-3
-    // dropped the old `isFanslyRequest ? conversationRef` fallback: a legacy row
-    // (conversationRef = fanAccountId) is ALREADY reachable through the erasure
-    // predicate's conversation_ref arm, so the fallback added nothing for it —
-    // while POISONING a canonical row by stamping its groupId into fan_ref (a
-    // non-fan id the erasure of some OTHER fan could never match, and the erasure
-    // of THIS fan already reaches via conversation_ref). Persist the real fan or
-    // NULL. The gate above already REQUIRES an explicit fanRef on the canonical
-    // writer paths (coach-chat / short fan-summary), so those rows always carry
-    // a true fan identity.
+    // record's fan_ref (spec §5): the real fan or NULL, never conversationRef,
+    // which on Fansly may be a groupId. The gate above already REQUIRES an
+    // explicit fanRef on the canonical writer paths (coach-chat / short
+    // fan-summary), so those rows always carry a true fan identity.
     fanRef: body.fanRef ?? null,
     model,
     reasoningEffort: body.reasoningEffort

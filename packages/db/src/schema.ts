@@ -3069,8 +3069,7 @@ export const aiPersonas = pgTable(
 
 // The DP 6-A restricted capture class — every gateway generation's
 // prompt blocks VERBATIM + completion + params, keyed by the gateway-issued
-// generation ref. Owner-only reads; excluded from lake exports; inside the
-// erasure reach.
+// generation ref. Owner-only reads; excluded from lake exports.
 export const aiGenerationContent = pgTable(
   "ai_generation_content",
   {
@@ -3087,8 +3086,8 @@ export const aiGenerationContent = pgTable(
     pageId: bigint("page_id", { mode: "number" }),
     conversationRef: text("conversation_ref"),
     // The fan this generation is ABOUT (spec §5): coach/recap requests send a
-    // canonical conversation_ref (groupId) + separate fan_ref, so fan-scope
-    // erasure matches on either. NULL for legacy/raw-gateway rows.
+    // canonical conversation_ref (groupId) + separate fan_ref. NULL for
+    // legacy/raw-gateway rows.
     fanRef: text("fan_ref"),
     promptBlocks: jsonbSafe("prompt_blocks").$type<unknown[]>().notNull(),
     completion: text("completion").notNull(),
@@ -3111,8 +3110,8 @@ export const aiGenerationContent = pgTable(
 );
 
 // AI media describer (0212, docs/runbooks/ai-media-describe.md): restricted
-// class like ai_generation_content — owner-only reads, lake-excluded, inside
-// fan and page erasure. Text only; image bytes never rest on the hub.
+// class like ai_generation_content — owner-only reads, lake-excluded. Text
+// only; image bytes never rest on the hub.
 export type AiMediaDescriptionStatus =
   | "pending"
   | "awaiting_source"
@@ -3145,59 +3144,6 @@ export const aiAcceptanceEvents = pgTable(
     ),
     // The golden-signals acceptance gauge counts the last hour (0355).
     occurredAtIdx: index("ai_acceptance_events_occurred_at_idx").on(table.occurredAt),
-  }),
-);
-
-// Erasure tombstones — every break-glass erasure run (dry or
-// executed) records its scope, initiator, per-plane plan, and (executions)
-// the counts actually removed. An unresolved executed row died mid-flight and
-// a successful same-scope re-run marks it superseded after convergence.
-export const erasureLog = pgTable(
-  "erasure_log",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    scopeType: text("scope_type").notNull(),
-    scopeRef: text("scope_ref").notNull(),
-    initiatedBy: bigint("initiated_by", { mode: "number" })
-      .references(() => users.id)
-      .notNull(),
-    dryRun: boolean("dry_run").notNull(),
-    plan: jsonbSafe("plan").$type<Record<string, unknown>>().notNull(),
-    executedCounts: jsonbSafe("executed_counts").$type<Record<string, unknown>>(),
-    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
-    completedAt: timestamp("completed_at", { withTimezone: true }),
-    resolutionKind: text("resolution_kind").$type<"completed" | "superseded">(),
-    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    supersededById: bigint("superseded_by_id", { mode: "number" }),
-    executionProtocol: text("execution_protocol").$type<"global-erasure-lock-v1">(),
-  },
-  (table) => ({
-    scopeIdx: index("erasure_log_scope_idx").on(
-      table.scopeType,
-      table.scopeRef,
-      table.startedAt,
-    ),
-    unresolvedScopeIdx: index("erasure_log_unresolved_scope_idx")
-      .on(table.scopeType, table.scopeRef, table.startedAt, table.id)
-      .where(sql`${table.dryRun} = false and ${table.resolutionKind} is null`),
-    supersededByFk: foreignKey({
-      name: "erasure_log_superseded_by_fk",
-      columns: [table.supersededById],
-      foreignColumns: [table.id],
-    }).onDelete("restrict"),
-    resolutionKindCheck: check("erasure_log_resolution_kind_check", sql`
-      ${table.resolutionKind} is null or ${table.resolutionKind} in ('completed', 'superseded')
-    `),
-    executionProtocolCheck: check("erasure_log_execution_protocol_check", sql`
-      ${table.executionProtocol} is null or ${table.executionProtocol} = 'global-erasure-lock-v1'
-    `),
-    resolutionShapeCheck: check("erasure_log_resolution_shape_check", sql`
-      (${table.resolutionKind} is null and ${table.resolvedAt} is null and ${table.supersededById} is null)
-      or (${table.resolutionKind} = 'completed' and ${table.completedAt} is not null
-          and ${table.resolvedAt} is not null and ${table.supersededById} is null)
-      or (${table.resolutionKind} = 'superseded' and ${table.completedAt} is null
-          and ${table.resolvedAt} is not null and ${table.supersededById} is not null)
-    `),
   }),
 );
 

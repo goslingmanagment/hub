@@ -947,7 +947,7 @@ pnpm cli sync chats note --page lora-1 --chat 810272281019305984 --note 'profile
   answer (`sync_attempts` is kept 30 days; the observations stay) and the owner's note. Read-only.
 - `note` is the owner's observation on the chat's episode (its open one, else its newest), with the instant it was
   made (`--at`, default now). It writes the episode's `owner_note` and `owner_note_at` only, with an audit row
-  (`admin.sync_chat_unavailability_note`: the note's digest and length — the note itself is erased with the chat).
+  (`admin.sync_chat_unavailability_note`: the note's digest and length, never its words).
 - Neither sends a request to Fansly, and there is no lever to end an episode: it ends with a served read.
 
 When `chats_refused` pages: `sync chats unavailable` shows the chats `refusing` since minutes. Read their raw

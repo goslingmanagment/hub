@@ -6,12 +6,11 @@
 // The ledger is append-only, so a repair appends a SUPERSEDING event (schema
 // 2, data.supersedesEventId) and leaves the original in place. The superseding
 // event's dedup key is `supersedes:<original event id>`, claimed in
-// domain_event_keys like any other key. That one convention gives three
+// domain_event_keys like any other key. That one convention gives two
 // properties without a new table:
 //   * at most one superseding event per original, by the (account_id,
 //     dedup_key) primary key — a repair re-run dedupes to zero;
-//   * "is event E superseded?" is one primary-key probe from E's own row;
-//   * erasure already removes domain_event_keys with their events.
+//   * "is event E superseded?" is one primary-key probe from E's own row.
 //
 // Scope, stated so nobody over-reads it: the Wave-2 corrections reconciler's
 // superseding MESSAGE events keep their own fingerprint keys

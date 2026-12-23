@@ -282,7 +282,7 @@ async function remakeAt(db: Database, input: { subject: Subject; catalog: PageCa
 
 /**
  * What a page's own list on the site showed (the extension's observers): JOURNALED FIRST — one `observations` row per
- * row the site showed, keyed by the page and the platform's reference (digests only: a key outlives a fan's erasure) —
+ * row the site showed, keyed by the page and the platform's reference (digests only) —
  * then kept as a sighting while Hub holds no transaction with that reference. Idempotent by (page, reference). Only a
  * person with the board, on a page their token may work.
  */

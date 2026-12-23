@@ -78,7 +78,7 @@ export * from "./routes-connectivity.ts";
 export * from "./routes-custom-candidates.ts";
 // Заказ кастома (package I), spread by routes.ts.
 export * from "./routes-custom-orders.ts";
-// Стирание фана: the ledger's feed of the erasures Hub completed.
+// Стирание фана: the ledger's feed, always empty.
 export * from "./routes-erasures.ts";
 export * from "./routes-fan-queues.ts";
 export * from "./routes-fans.ts";

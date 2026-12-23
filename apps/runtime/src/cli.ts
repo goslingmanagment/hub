@@ -1895,8 +1895,8 @@ export function buildProgram() {
         }
         // Blocker 2 (P1-3): canonical Fansly coach-chat REQUIRES --fan so the
         // stored record's fan_ref carries the fan identity (conversationRef is
-        // the groupId, which survives fan-scope erasure). Fail fast to match the
-        // server gate before any provider spend.
+        // the groupId). Fail fast to match the server gate before any provider
+        // spend.
         if (
           (
             options.feature === "coach-chat"
@@ -2265,8 +2265,8 @@ export function buildProgram() {
         // The worker timer does the same; this is the offline repair path.
         const resolvePayload = fanslyWsLivePayloadResolver(app);
         const live: Record<string, number> = {};
-        // One forward walk: a receipt left pending (failure, erasure in
-        // progress, another applier) is passed, never listed again.
+        // One forward walk: a receipt left pending (failure, another applier)
+        // is passed, never listed again.
         let after = 0;
         for (let batch = 0; batch < limit; batch++) {
           const pending = await listPendingFanslyWsLiveReceipts(app.db, {

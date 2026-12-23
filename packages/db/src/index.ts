@@ -158,8 +158,6 @@ export * from "./repositories/dm-message-archive.ts";
 export * from "./repositories/dm-message-candidate.ts";
 export * from "./repositories/domain-event-supersession.ts";
 export * from "./repositories/domain-events.ts";
-export * from "./repositories/erasure-fence.ts";
-export * from "./repositories/erasure.ts";
 // A fan's account state on a page, a chatter's browser signal and the page's re-check (fan-account-state-v1, 0374).
 export * from "./repositories/fan-account-state.ts";
 // FBuddy's tier and Fansly's «Recent Spender» mark of a fan, from chatters' browsers (fan-badges-v1, 0373).

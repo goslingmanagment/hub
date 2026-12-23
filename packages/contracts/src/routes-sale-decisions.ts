@@ -211,7 +211,7 @@ export const agentSaleDecisionsFeedQuerySchema = z.object({
 
 /**
  * A decision as the feed carries it: as it is now. Its structured fields carry no fan's name (the sale is Hub's id and
- * its page); `note` is the team's free text, served as written — it may name the fan, and a fan's erasure clears it.
+ * its page); `note` is the team's free text, served as written — it may name the fan.
  */
 export const agentSaleDecisionFeedDecisionSchema = z.object({
   id: intId,

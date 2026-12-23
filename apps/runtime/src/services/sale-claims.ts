@@ -1880,7 +1880,7 @@ export async function decideSaleDispute(
     }
   }
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
-  // Why a question was closed without a decision: kept on the claim (`close_note`, which a fan's erasure clears), never in the audit.
+  // Why a question was closed without a decision: kept on the claim (`close_note`), never in the audit.
   const closeNote = note === null ? {} : { closeNote: note };
   const activeDecisionId = async (db: Database) => transactionId === null ? null
     : (await listActiveSaleDecisions(db, [transactionId])).get(transactionId)?.id ?? null;

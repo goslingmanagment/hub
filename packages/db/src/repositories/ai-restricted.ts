@@ -27,8 +27,7 @@ export interface InsertAiGenerationContentInput {
   pageId: number | null;
   conversationRef: string | null;
   /** The fan this generation is about (spec §5). NULL when the request carried
-   * no separate fanRef (legacy/raw-gateway/internal); fan erasure
-   * matches on conversation_ref OR fan_ref. */
+   * no separate fanRef (legacy/raw-gateway/internal). */
   fanRef: string | null;
   promptBlocks: unknown[];
   completion: string;

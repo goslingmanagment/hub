@@ -102,7 +102,7 @@ export function chargebackDecisionFindings(items: readonly EvaluatedReversalEven
         since: row.firstSeenAt.toISOString(),
         ...(custom === null ? {} : { customCode: custom, customState: row.customOrderState }),
       },
-      // Never embed fanRef in matter link (fan erasure invariant); open the Workboard Chargebacks group.
+      // Never embed fanRef in a matter's link; open the Workboard Chargebacks group.
       link: "/workboard/waiting#chargebacks",
     };
   });
@@ -141,7 +141,7 @@ export function chargebackReviewFindings(rows: readonly ChargebackReviewCandidat
         since: row.firstSeenAt.toISOString(),
         ...(custom === null ? {} : { customCode: custom, customState: row.customOrderState }),
       },
-      // Never embed fanRef in matter link (fan erasure invariant); open the Workboard Chargebacks group.
+      // Never embed fanRef in a matter's link; open the Workboard Chargebacks group.
       link: "/workboard/waiting#chargebacks",
     };
   });

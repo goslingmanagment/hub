@@ -26,7 +26,7 @@ import { testPageIds } from "./sandbox/realm.ts";
  * of a decision on a page outside the key's pages is held back for the key and listed until it may read it; then it
  * gets a new place at the end of the feed and comes through the cursor, so an answer that is lost is asked again and
  * brings it again. The structured fields carry no fan's name — the sale is named by Hub's id and its page; `note` is
- * the team's free text, served as written (it may name the fan; a fan's erasure clears it).
+ * the team's free text, served as written (it may name the fan).
  */
 
 type FeedApp = Pick<AppContext, "db">;

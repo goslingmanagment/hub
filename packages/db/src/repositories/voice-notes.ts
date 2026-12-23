@@ -240,7 +240,7 @@ export async function casVoiceNoteDispatch(
 
 /**
  * Refreshes ownership of a process-local queued waiter. The state predicate
- * makes a late heartbeat harmless after dispatch, erasure, or sweep.
+ * makes a late heartbeat harmless after dispatch or sweep.
  */
 export async function touchQueuedVoiceNote(
   db: Database,
