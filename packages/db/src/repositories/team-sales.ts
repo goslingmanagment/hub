@@ -185,8 +185,9 @@ export async function listReplyDelayCounts(
     with raw as (
       select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref, m.occurred_at as at, m.is_sent_by_me as mine,
         m.fan_native_id, m.message_type,
-        md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
-          || jsonb_array_length(m.media_metadata)::text) as shape,
+        -- A burst is the page's own messages alone: a fan's message needs no shape.
+        case when m.is_sent_by_me then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
+          || jsonb_array_length(m.media_metadata)::text) end as shape,
         m.is_sent_by_me and ${automatedMessageSql("m", input.automatedTexts)} as automated
       from message_archive m
       where m.conversation_ref is not null
@@ -204,31 +205,26 @@ export async function listReplyDelayCounts(
       where not r.mine or (not r.automated and coalesce(r.message_type, 1) <> 2 and not exists (
         select 1 from bursts b where b.page_id = r.page_id and b.shape = r.shape and b.hour = date_trunc('hour', r.at)))
     ),
-    -- g: the page's personal messages so far in the chat; the fan's messages of group k−1 (after the (k−1)-th personal
-    -- message) wait for the k-th; the row before a personal message carries its group's first fan message.
-    ordered as (
+    -- Counted from the chat's end: a personal message and the fan's messages between it and the page's one before carry
+    -- one number, so a group is one reply and what it answered. 0 is the tail nobody answered.
+    answered as (
       select *, count(*) filter (where mine) over (
-        partition by page_id, conv order by at, message_ref rows between unbounded preceding and current row) as g
+        partition by page_id, conv order by at desc, message_ref desc rows between unbounded preceding and current row) as reply_no
       from msgs
     ),
-    grouped as (
-      select *,
-        min(at) filter (where not mine) over (partition by page_id, conv, g) as group_waited_from,
-        max(fan_native_id) filter (where not mine) over (partition by page_id, conv, g) as group_fan_ref
-      from ordered
-    ),
-    chained as (
-      select *,
-        lag(g) over (partition by page_id, conv order by at, message_ref) as prev_g,
-        lag(group_waited_from) over (partition by page_id, conv order by at, message_ref) as waited_from,
-        lag(group_fan_ref) over (partition by page_id, conv order by at, message_ref) as fan_ref
-      from grouped
+    turns as (
+      select page_id,
+        max(platform) filter (where mine) as platform, max(message_ref) filter (where mine) as message_ref, max(at) filter (where mine) as at,
+        min(at) filter (where not mine) as waited_from, max(fan_native_id) filter (where not mine) as fan_ref
+      from answered
+      where reply_no > 0
+      group by page_id, conv, reply_no
     ),
     replies as (
-      select r.page_id, r.platform, r.message_ref, r.at, r.waited_from, r.fan_ref
-      from chained r
-      where r.mine and r.prev_g = r.g - 1 and r.waited_from is not null
-        and r.at >= ${from} and r.waited_from > r.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
+      select t.page_id, t.platform, t.message_ref, t.at, t.waited_from, t.fan_ref
+      from turns t
+      where t.waited_from is not null
+        and t.at >= ${from} and t.waited_from > t.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
     ),
     -- The fan by the page's platform and id (fans_platform_user_uniq: one row at most), then their purchases on the page
     -- within a day after the reply (transactions (fan_id, platform_account_id, occurred_at)): never a scan of every fan of

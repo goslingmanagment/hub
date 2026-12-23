@@ -110,10 +110,17 @@ export async function listAutomatedTextCandidates(
 
 type DirectWindow = { from: Date; to: Date; pages: readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] };
 
-// Read whole clock hours for burst classification even on a short sliding window.
-function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQL {
+/**
+ * The CTEs of the pages' personal messages (`personal`). Read whole clock hours for burst classification even on a
+ * short sliding window. `withInShift`: the column `in_shift` too, a probe of the activity minutes per message.
+ *
+ * The bursts and Hub's own OnlyFans sends are left out by `not coalesce(… in (…), false)`: the same answer as a
+ * correlated `not exists`, a null included, and a hashed set the planner cannot turn into a loop per message.
+ */
+function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly string[], withInShift: boolean): SQL {
+  const pages = sql`any(${sql.param([...pageIds])}::bigint[])`;
   return sql`
-    with outgoing as (
+    with outgoing as materialized (
       select m.account_id as page_id, m.platform, m.message_ref, m.fan_native_id, m.occurred_at, m.conversation_ref,
         md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
           || jsonb_array_length(m.media_metadata)::text) as shape,
@@ -126,7 +133,7 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQ
         -- A deleted Fansly stub that never got its content (no text, media or price) is not a send of anyone.
         and not (m.deleted_at is not null and m.content_pending and coalesce(m.text_plain, '') = ''
           and jsonb_array_length(m.media_metadata) = 0 and coalesce(m.price_mills, 0) = 0)
-        and ${pageFilter}
+        and m.account_id = ${pages}
     ),
     bursts as (
       select page_id, shape, date_trunc('hour', occurred_at) as hour
@@ -134,29 +141,27 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQ
       group by 1, 2, 3
       having count(distinct conversation_ref) >= ${input.burstMinFans}
     ),
-    candidates as (
-      select o.*,
-        exists (
-          select 1 from client_send_attributions a
-          where a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
-        ) as authored,
+    candidates as materialized (
+      -- The attribution's primary key is (platform, page_id, platform_message_id): one row at most.
+      select o.*, a.platform_message_id is not null as authored${withInShift ? sql`,
         exists (
           select 1 from chatter_activity_minutes c
           where c.page_id = o.page_id and c.minute = date_trunc('minute', o.occurred_at)
-        ) as in_shift
+        ) as in_shift` : sql``}
       from outgoing o
+      left join client_send_attributions a
+        on a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
       where o.occurred_at >= ${input.from.toISOString()}::timestamptz and o.occurred_at < ${input.to.toISOString()}::timestamptz
-        and not o.automated and not exists (
-        select 1 from bursts b
-        where b.page_id = o.page_id and b.shape = o.shape and b.hour = date_trunc('hour', o.occurred_at)
-      )
+        and not o.automated
+        and not coalesce((o.page_id, o.shape, date_trunc('hour', o.occurred_at)) in (select b.page_id, b.shape, b.hour from bursts b), false)
     ),
     personal as (
       select c.* from candidates c
-      where not exists (
-        select 1 from ofapi_commands cmd where c.platform = 'onlyfans' and cmd.page_id = c.page_id
-          and cmd.platform_message_id = c.message_ref and cmd.kind in ('send_text_message_v1','send_media_message_v1','send_message_v2')
-      ) and (c.authored or not exists (
+      where (c.platform <> 'onlyfans' or not coalesce((c.page_id, c.message_ref) in (
+        select cmd.page_id, cmd.platform_message_id from ofapi_commands cmd
+        where cmd.page_id = ${pages} and cmd.platform_message_id is not null
+          and cmd.kind in ('send_text_message_v1','send_media_message_v1','send_message_v2')
+      ), false)) and (c.authored or not exists (
         select 1 from page_dm_threads th join page_subscriptions sub
           on sub.platform_account_id = th.platform_account_id and sub.fan_id = th.fan_id
         where th.platform_account_id = c.page_id and th.platform_conversation_id = c.conversation_ref
@@ -169,7 +174,7 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQ
 export async function listDirectSends(db: Database, input: DirectWindow) {
   if (!input.pages.length) return [];
   const messages = await db.execute<{ page_id: string; message_ref: string; fan_native_id: string | null; occurred_at: Date; authored: boolean }>(sql`
-    ${directOutgoing(input, sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`)}
+    ${directOutgoing(input, input.pages.map(String), false)}
     select page_id, message_ref, fan_native_id, occurred_at, authored from personal order by occurred_at, message_ref`);
   return messages.rows.map((row) => ({
     pageId: Number(row.page_id), id: row.message_ref, fan: row.fan_native_id, at: new Date(row.occurred_at).getTime(), authored: row.authored,
@@ -218,12 +223,11 @@ export async function listPageAuthorshipDays(
   // serves the window instead of a scan of the whole archive (review 2026-10-25: ~1 s on 1M rows).
   const pageIds = await pageIdsOf(db, input.pages);
   if (pageIds.length === 0) return [];
-  const pageFilter = sql`m.account_id = any(${sql.param(pageIds)}::bigint[])`;
   const result = await db.execute<{
     page_id: string | number; page_label: string; platform: string; day: string; personal: string | number; authored: string | number;
     in_shift: string | number; in_shift_authored: string | number;
   }>(sql`
-    ${directOutgoing(input, pageFilter)}
+    ${directOutgoing(input, pageIds, true)}
     select x.*, p.label as page_label, p.platform
     from (
       select page_id, to_char(occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,

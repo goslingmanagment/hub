@@ -1,4 +1,4 @@
-import { Agent, ProxyAgent, buildConnector, request } from "undici";
+import { Agent, ProxyAgent, buildConnector, fetch as undiciFetch, request } from "undici";
 import { SocksClient } from "socks";
 
 // The sanctioned undici request for non-platform diagnostics that
@@ -43,6 +43,17 @@ function buildDispatcherOptions() {
     keepAliveMaxTimeout: DISPATCHER_KEEP_ALIVE_MAX_TIMEOUT_MS,
     keepAliveTimeoutThreshold: DISPATCHER_KEEP_ALIVE_TIMEOUT_THRESHOLD_MS,
   } as const;
+}
+
+/**
+ * A fetch over connections of its own that stay open between requests (the process's own fetch closes an idle one
+ * after 4 s). For the agency's own services alone, never a platform or a vendor. The dispatcher and the fetch are of
+ * one undici: Node's built-in fetch takes no foreign Agent for sure. An idle connection never holds the process.
+ */
+export function createKeepAliveFetch(options: { connections: number; keepAliveTimeoutMs: number }): typeof fetch {
+  const dispatcher = new Agent({ connections: options.connections, keepAliveTimeout: options.keepAliveTimeoutMs });
+  const send = (input: Parameters<typeof undiciFetch>[0], init?: Parameters<typeof undiciFetch>[1]) => undiciFetch(input, { ...init, dispatcher });
+  return send as unknown as typeof fetch;
 }
 
 export function createRequestDispatcher() {

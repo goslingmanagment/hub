@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_hub_core/db";
 import { millsFromDollars } from "@agency_hub_core/shared";
-import { calibratePulse } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
+import { calibratePulse, peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { collections, markKey, readyToWrite, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
@@ -303,6 +303,56 @@ describe("Pulse baselines and coverage", () => {
       expect(test.members).toBe(test.fanFirst + test.teamFirst + test.tied + test.quiet);
       expect(test.members).toBe(test.earlier + test.later);
     }
+  });
+
+  it("asks the other pages' weeks by one bit each exactly as the five looks through their times did", () => {
+    const WEEK = 7 * DAY;
+    for (const today of [now, pulseSunday(now), pulseSunday(now) - 1, pulseSunday(now) + 1]) {
+      const sunday = pulseSunday(today);
+      expect(sunday).toBeLessThanOrEqual(today);
+      expect(today - sunday).toBeLessThan(WEEK);
+      expect(new Date(sunday).toISOString()).toMatch(/T07:00:00[.]000Z$/);
+      expect(new Date(sunday).getUTCDay()).toBe(0);
+      const bounds = peerWeekBounds(today);
+      // The database's width_bucket over the same bounds: the last bound not after the moment, 1-based.
+      const maskOf = (times: number[]) => times.reduce((mask, at) =>
+        at < bounds[0] || at >= bounds[5] ? mask : mask | (1 << (5 - bounds.filter((bound) => bound <= at).length)), 0);
+      const edges = bounds.flatMap((bound) => [bound - 1, bound, bound + 1]).concat(sunday - 1, sunday, today, today - 50 * DAY);
+      const cases = [[], ...edges.map((at) => [at]), ...edges.flatMap((at) => edges.map((other) => [at, other]))];
+      for (const times of cases) {
+        const mask = maskOf(times);
+        for (let i = 5; i > 0; i--) {
+          const t = sunday - i * WEEK;
+          expect((mask & (1 << (i - 1))) !== 0).toBe(times.some((at) => at < t && at >= t - WEEK));
+        }
+      }
+    }
+  });
+
+  it("drops only the weeks marked active elsewhere from the pauses", () => {
+    const sunday = pulseSunday(now);
+    // A steady fan who went quiet, answered within a day, before each of the five Sundays.
+    const periods = (peerMask?: number) => {
+      const events: PulseEvent[] = [];
+      for (let i = 5; i > 0; i--) {
+        const t = sunday - i * 7 * DAY;
+        for (const back of [6.6, 6.3, 5.6, 5.3, 4.6]) events.push(line(t - back * DAY, "in", "hey"));
+        events.push(line(t - 4 * DAY, "out", "hi"));
+      }
+      const start = sunday - 200 * DAY;
+      for (let at = start; at < sunday - 6 * 7 * DAY; at += DAY) events.push(line(at, "in", "hey"));
+      events.sort((a, b) => a[0] - b[0]);
+      const paid: PulsePayment[] = [[start, "tip", gross(600), false]];
+      return calibratePulse([{ ...account, payments: paid, ...(peerMask === undefined ? {} : { peerMask }) }], new Map([["33", talk(events)]]), now)
+        .paymentTests.find((test) => test.turns && test.days === 0)!.periods;
+    };
+    const all = periods();
+    expect(all).toBeGreaterThan(0);
+    expect(periods(0)).toBe(all);
+    expect(periods(0b11111)).toBe(0);
+    const each = [0, 1, 2, 3, 4].map((bit) => all - periods(1 << bit));
+    expect(each.reduce((sum, dropped) => sum + dropped, 0)).toBe(all);
+    expect(Math.max(...each)).toBe(1);
   });
 
   it("keeps all eligible rows filterable, including a whale outside the first thirty", () => {

@@ -1,5 +1,5 @@
 import type { FanPulseCalibration } from "@agency_hub_core/contracts";
-import type { PulseAccount, PulseTalk } from "@agency_hub_core/db";
+import type { PeerWeekBounds, PulseAccount, PulseTalk } from "@agency_hub_core/db";
 import { millsFromDollars, millsToNumber, SPENDER_TIERS, sumMills } from "@agency_hub_core/shared";
 import { breaksRhythm, cadence, cadenceLimits, DAY, dayIndex, episodes, HOUR } from "./fan-pulse-metrics.ts";
 
@@ -48,14 +48,26 @@ function summarizePauses(pauses: Pause[], sunday: number) {
   });
 }
 
+/** The latest Sunday 10:00 MSK not after `now`. */
+export function pulseSunday(now: number): number {
+  const day = Math.floor((now - 7 * HOUR) / DAY);
+  return (day - (day + 4) % 7) * DAY + 7 * HOUR;
+}
+
+/** The weeks `PulseAccount.peerMask` answers for: the one before each of the five Sundays the pauses are measured from. */
+export function peerWeekBounds(now: number): PeerWeekBounds {
+  const sunday = pulseSunday(now);
+  const back = (weeks: number) => sunday - weeks * 7 * DAY;
+  return [back(6), back(5), back(4), back(3), back(2), back(1)];
+}
+
 /** Replay complete future windows against the evidence available at each cutoff. The audience
  * is today's identifiable archive, so this is a descriptive check, never a causal estimate. */
 export function calibratePulse(accounts: PulseAccount[], talks: Map<string, PulseTalk>, now: number): FanPulseCalibration {
   const from = now - 60 * DAY, cut = now - 23 * DAY, until = now - 2 * DAY;
   const samples: Observation[] = [];
   const pauses: Pause[] = [];
-  const day = Math.floor((now - 7 * HOUR) / DAY);
-  const sunday = (day - (day + 4) % 7) * DAY + 7 * HOUR;
+  const sunday = pulseSunday(now);
   const minSpend = millsToNumber(millsFromDollars(25));
   const weeks = [week(), week()];
   const people = [new Set<number>(), new Set<number>()];
@@ -90,7 +102,7 @@ export function calibratePulse(accounts: PulseAccount[], talks: Map<string, Puls
       const before = inputs.filter((at) => at < t);
       const fan = before.at(-1);
       if (!fan || fan <= t - 21 * DAY || earliest > fan - 90 * DAY || grossAt(t) < minSpend
-        || a.peerTimes?.some((at) => at < t && at >= t - 7 * DAY)) continue;
+        || ((a.peerMask ?? 0) & (1 << (i - 1))) !== 0) continue;
       const sent = history.filter((e) => e[1] === "out" && e[0] > fan && e[0] < t);
       const last = sent.at(-1);
       if (!last || last[0] > t - 2 * DAY || sent[0]![0] - fan >= 2 * DAY

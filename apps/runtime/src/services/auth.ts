@@ -1205,6 +1205,9 @@ export async function liveFullSession(app: AppContext, sessionToken: string | un
   return { session, user };
 }
 
+/** `last_seen_at` is written at most once in this time per session: a screen's burst of reads is one write. */
+const SESSION_TOUCH_EVERY_MS = 60_000;
+
 export async function authenticateSessionToken(app: AppContext, sessionToken: string) {
   const session = await findLiveSession(app, sessionToken);
   if (!session) {
@@ -1216,7 +1219,11 @@ export async function authenticateSessionToken(app: AppContext, sessionToken: st
     return null;
   }
 
-  await touchAuthSession(app.db, session.id);
+  const now = new Date();
+  const notSince = new Date(now.getTime() - SESSION_TOUCH_EVERY_MS);
+  if (!session.lastSeenAt || session.lastSeenAt <= notSince) {
+    await touchAuthSession(app.db, session.id, { now, notSince });
+  }
 
   const sandbox = await principalSandboxOf(app, user);
   return {

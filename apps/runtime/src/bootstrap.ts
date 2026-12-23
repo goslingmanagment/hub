@@ -192,6 +192,8 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       applicationName: "hub-api-analytics",
       max: ANALYTICS_POOL_MAX,
       readOnly: true,
+      // The way back without a release: HUB_ANALYTICS_PLANNER=default in the env and a recreated api container.
+      ssdPlanner: process.env.HUB_ANALYTICS_PLANNER !== "default",
       ...(poolLifetime === undefined ? {} : { lifetime: poolLifetime }),
       timeouts: {
         connectionTimeoutMillis: 15_000,

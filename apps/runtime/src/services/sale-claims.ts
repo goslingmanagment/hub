@@ -514,7 +514,7 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
 }
 
 /**
- * «Ждут вас» read (the list of matters too): a dispute whose time on Gengar's line is over (its deadline passed, or the
+ * The worker's minutely pass: a dispute whose time on Gengar's line is over (its deadline passed, or the
  * setting is 0) is the decider's for good (`arbiter_until` cleared) and, when he has no matter of it yet, gets it now,
  * not at the next claims' pass. Nothing to do — one read and nothing written.
  */

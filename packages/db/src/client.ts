@@ -82,9 +82,17 @@ export type CreatePoolOptions = {
   applicationName?: string;
   /** Every session starts read-only (`default_transaction_read_only = on`): a write fails in the database itself. */
   readOnly?: boolean;
+  /** Every session plans for an SSD and sorts in more memory (`SSD_PLANNER_OPTIONS`). For the statistics pool alone. */
+  ssdPlanner?: boolean;
   /** At most this many connections (a positive integer). Absent: node-postgres' default (10). */
   max?: number;
 };
+
+/**
+ * The cluster keeps the planner's defaults of a spinning disk (random_page_cost 4, effective_io_concurrency 1) on an
+ * NVMe server. Parallel workers stay off (the cluster's 0): the container's /dev/shm is 64 MB.
+ */
+const SSD_PLANNER_OPTIONS = "-c random_page_cost=1.1 -c effective_io_concurrency=200 -c work_mem=32MB";
 
 /** The server-side timeouts a pooled session runs with, as Postgres reports
  *  them (`current_setting`: `1min`, `30s`, `0` for none). */
@@ -142,11 +150,15 @@ export function createPool(connectionString: string, options: CreatePoolOptions 
   if (options.max !== undefined && (!Number.isInteger(options.max) || options.max < 1)) {
     throw new Error(`createPool: max must be a positive integer, got ${options.max}`);
   }
+  const sessionOptions = [
+    ...(options.readOnly === true ? ["-c default_transaction_read_only=on"] : []),
+    ...(options.ssdPlanner === true ? [SSD_PLANNER_OPTIONS] : []),
+  ].join(" ");
   const pool = new Pool({
     connectionString,
     ...(options.max === undefined ? {} : { max: options.max }),
     ...(options.applicationName === undefined ? {} : { application_name: options.applicationName }),
-    ...(options.readOnly === true ? { options: "-c default_transaction_read_only=on" } : {}),
+    ...(sessionOptions === "" ? {} : { options: sessionOptions }),
     ...(timeouts === undefined ? {} : {
       connectionTimeoutMillis: timeouts.connectionTimeoutMillis,
       statement_timeout: timeouts.statementTimeoutMs,
