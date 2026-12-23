@@ -251,6 +251,9 @@ const MODULE_MATRIX: Array<{
   { module: "audience", url: "/api/v1/pages/lana/subscribers", cells: { anon: 401, chatter: "allowed", lead: "allowed", owner: "allowed" } },
   { module: "ai", url: "/api/v1/admin/usage/chatters", cells: { anon: 401, chatter: 403, lead: 403, owner: "allowed" } },
   { module: "ops", url: "/api/v1/sync/overview", cells: { anon: 401, chatter: 403, lead: 403, owner: "allowed" } },
+  // Lifts the block that stops a mass removal of followers: no owner check of their own behind the declaration.
+  { module: "ops", method: "POST", url: "/api/v1/admin/sync/followers-reconcile/blast-radius/preview", cells: { anon: 401, chatter: 403, lead: 403, owner: "allowed" } },
+  { module: "ops", method: "POST", url: "/api/v1/admin/sync/followers-reconcile/blast-radius/apply", cells: { anon: 401, chatter: 403, lead: 403, owner: "allowed" } },
 ];
 
 describe("per-module role matrix (Stage 19)", () => {
