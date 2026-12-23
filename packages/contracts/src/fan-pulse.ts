@@ -11,8 +11,8 @@ const page = z.object({
 const lane = z.enum(["answer", "personal", "return", "check", "wait", "hold", "archive"]);
 /** The queues of a page's list, as its screen names them; those of a reader's own marks («Отложены», «Просмотрено») are the browser's. */
 export const FAN_PULSE_QUEUES = [
-  "shift", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
-  "important", "written", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
+  "shift", "reconnect", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
+  "important", "written", "planned", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
 ] as const;
 const queueName = z.enum(FAN_PULSE_QUEUES);
 const queueCounts = z.partialRecord(queueName, count);
@@ -73,12 +73,22 @@ const paymentTest = z.object({
 });
 const calibration = z.object({
   from: isoTimestamp, cut: isoTimestamp, until: isoTimestamp, excluded: count,
+  /** Clean personal restarts on this page by prior active days (0–1, 2–4, 5+). */
+  restarts: z.object({ sparse: trial, occasional: trial, frequent: trial }).optional(),
   windows: z.array(z.object({
     group: z.enum(["all", "early", "late", "paid", "tip", "unpaid", "active", "sparse"]),
     total: trial, before: trial, after: trial,
   })),
   weeks: z.array(forecasts), paymentTests: z.array(paymentTest), sunday: isoTimestamp,
 });
+const teamDate = z.strictObject({
+  revision: count.max(2_147_483_646),
+  schedule: z.strictObject({ day: z.iso.date(), purpose: z.enum(["request", "promise", "topic"]) }).nullable(),
+});
+export const fanPulseDateBodySchema = teamDate.extend({ conversation: z.string().min(1).max(128) });
+export const fanPulseDateResultSchema = z.object({ revision: count });
+export type FanPulseDateBody = z.infer<typeof fanPulseDateBodySchema>;
+export type FanPulseDate = z.infer<typeof teamDate>;
 const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
@@ -92,7 +102,10 @@ const row = z.object({
   signal: z.enum(["fade", "lost", "soon", "pay", "quiet", "start", "stable", "few", "archive", "never", "missing"]),
   important: z.boolean(), reviewAt: instant,
   lane, metrics, review: review.nullable(), lastByMe: instant, nextCheck: instant,
-  priority: count, shift: z.boolean(), needsAttention: z.boolean(),
+  priority: count, shift: z.boolean(), needsAttention: z.boolean(), reconnect: z.boolean(),
+  /** A fan's dated request or timing clue, never an agreement to buy. No message bodies. */
+  reminder: z.object({ kind: z.enum(["request", "payday", "weekend"]), at: isoTimestamp, due: isoTimestamp }).nullable(),
+  teamDate: teamDate.nullable().optional(),
   dispatch: z.enum(["none", "pending", "record", "sent", "post"]), dispatchedAt: instant, dispatchedBy: z.string().nullable(),
   fundraiser: z.object({
     at: isoTimestamp, by: z.string().nullable(), afterDialogue: z.boolean(), similarTask: z.boolean(),
@@ -103,13 +116,13 @@ const row = z.object({
   topic: z.enum(["travel", "plans", "work", "hobby", "pet", "food", "project"]).nullable(), topicAt: instant,
   // A suggested angle tied to the fan's utterance at topicAt. No DM excerpts on the roster.
   cue: z.enum(["dogOutside", "newPet", "shortTrip", "longDrive", "officeParty", "workload",
-    "movieTitle", "exam", "concert", "newHome"]).nullable(),
+    "movieTitle", "exam", "concert", "newHome", "game", "holidayPlans", "language", "holidayMeal"]).nullable(),
   reason: z.enum(["access", "history", "boundary", "unknown", "queued", "dispatch", "hold", "order", "chargeback",
     "elsewhere", "repeat", "question", "paid", "tip", "waiting", "rhythm", "recent", "low", "inactive", "review", "early",
     "approval", "complaint", "consent", "promise", "attachment", "budget", "space", "closed", "reaction",
     "confirmedTip", "oldTurn", "reader", "complete", "stale", "noTopic", "ourOffer", "support", "confirmed", "post", "renewal", "sparse", "later",
     "topic", "returning", "paused", "contribution", "withdrawn", "social", "newTurn", "fundraiser",
-    "budgetTopic", "followUp", "checkIn", "fanPromise"]),
+    "budgetTopic", "followUp", "checkIn", "fanPromise", "reminder", "afterSupport", "missedReply", "revisit", "teamDate"]),
 });
 export const fanPulseListSchema = z.object({
   page, ...standings, rows: z.array(row), calibration: calibration.nullable(),

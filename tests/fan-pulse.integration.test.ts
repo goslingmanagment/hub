@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fanPulseListSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, pulseOperations } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, pulseOperations, savePulseDate } from "@agency_hub_core/db";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import { peerWeekBounds } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { importPulseReviews } from "../apps/runtime/src/services/fan-pulse-review.ts";
@@ -70,9 +70,20 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   const latest = async () => (await pulsePreviews(app, scope, [member])).messages;
   expect(await latest()).toMatchObject([{ member, conversation: "37000", at: iso(10), kind: "fundraiser", text: history.messages.at(-1)!.text }]);
 
+  const sender = (await pool.query("insert into users (username,role) values ('pulse-sender','chatter') returning id")).rows[0].id;
+  // Two tabs may both see the chat without a date. A stale change must not replace
+  // the other chatter's choice, including after a deliberate clear.
+  const input = { conversation: record.conversation, revision: 0, schedule: { day: "2100-01-02", purpose: "topic" as const } };
+  const setDay = (revision: number) => savePulseDate(db, id, member, sender, { ...input, revision });
+  expect(await savePulseDate(db, id, member, sender, { ...input, conversation: "37001" })).toBeNull();
+  expect(await Promise.all([setDay(0), setDay(0)])).toEqual(expect.arrayContaining([{ revision: 1 }, null]));
+  expect((await list()).rows[0]).toMatchObject({ lane: "answer", teamDate: { revision: 1, schedule: input.schedule } });
+  expect(await savePulseDate(db, id, member, sender, { ...input, revision: 1, schedule: null })).toEqual({ revision: 2 });
+  expect(await setDay(1)).toBeNull();
+  expect((await list()).rows[0]?.teamDate).toEqual({ revision: 2, schedule: null });
+
   // The queue and the extension journal the same send independently. A greeting
   // before the intact campaign caption is safe to reconcile only for one candidate.
-  const sender = (await pool.query("insert into users (username,role) values ('pulse-sender','chatter') returning id")).rows[0].id;
   const queue = (await pool.query(`insert into fan_queues (page_id,name,scenario,requested_by_user_id,created_by_user_id)
     values ($1,'Test goal','{}',$2,$2) returning id`, [id, sender])).rows[0].id;
   const draft = "My list! https://fansly.com/post/8000?ref=abc";

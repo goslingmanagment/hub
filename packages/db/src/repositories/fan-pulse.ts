@@ -81,6 +81,7 @@ export type PulseOperation = FanAccountStateFacts & {
   queue: { name: string; by: string | null; leased: boolean; mine: boolean } | null;
   missingTimes?: (number | null)[]; peerMask?: number; held: boolean; dispatched: boolean; reversal: boolean; custom: boolean;
   assessment?: unknown; elsewhere: boolean;
+  teamDate?: { revision: number; schedule: { day: string; purpose: "request" | "promise" | "topic" } | null } | null;
   /** The last reported send to the fan on the page within 48 hours, anyone's. */
   lastSend?: Date | null;
 };
@@ -248,6 +249,10 @@ export async function pulseOperations(
       c.public_checked_at as "publicCheckedAt",c.public_found as "publicFound",
       coalesce(pf.is_subscriber,false) as subscribed,pf.external_presence_at as seen,
       c.conversation,c.is_visible as visible,c.history_state as history,c.last_message_at as head,
+      (select jsonb_build_object('revision',d.revision,'schedule',case when d.review_day is not null then
+          jsonb_build_object('day',to_char(d.review_day,'YYYY-MM-DD'),'purpose',d.purpose) end)
+        from fan_pulse_dates d where d.page_id=${page} and d.thread_id=c.thread and d.fan_id=c.fan_id
+        order by d.revision desc limit 1) as "teamDate",
       (select jsonb_set(r.assessment,'{checkpoint}',coalesce((
           select h.assessment->'checkpoint' from fan_pulse_reviews h
           where h.page_id=r.page_id and h.fan_id=r.fan_id and h.thread_id=r.thread_id
@@ -460,7 +465,8 @@ export async function pulseTalks(
       coalesce(json_agg(json_build_array(floor(extract(epoch from occurred_at)*1000)::bigint,kind,author,
         words ~ '[?？]',price>0,coalesce(content_pending,false),btrim(words)='',words ~* '(https?://|/post/)',media,sender,
         case when kind<>'bulk' and not coalesce(content_pending,false) and (
-          pos<=case when kind='fundraiser' then 2 else 20 end
+          pos<=case when kind='fundraiser' then 2
+            when kind in ('in','out') and occurred_at>now()-interval '14 days' then 48 else 20 end
           or (kind='out' and occurred_at>now()-interval '30 days' and words ~* '(thank|thx|grazie|merci|danke|спасиб|благодар|tysm|appreciate)')
           or (kind='in' and words ~* '(stop|alone|unsubscribe|message me|dm me|write to me|text me|contact me|пиши|писать|покое)')
         ) then words end)
@@ -477,12 +483,11 @@ export type PulseHistoryItem = {
 const PAGE_SIZE = 70;
 type ChatLine = PulseHistoryItem & { member: number; conversation: string };
 
-/** The preview and the reader take the same slice of the same authorized thread, including ties,
- * pending lines and deletions. The outer join distinguishes a chat with no lines from no access. */
-async function chatLines(db: Database, page: number, members: readonly number[], limit: number, before?: string) {
-  const result = await db.execute<ChatLine | { id: null }>(sql`
-    with chosen as materialized (
-      select f.id::int as member,t.platform_conversation_id as conversation,f.platform_user_id as ref,p.platform
+/** Resolve the same ranked spender and current thread for reads and a shared review date. */
+function chosenChats(page: number, members: readonly number[]) {
+  return sql`
+      select f.id::int as member,t.platform_conversation_id as conversation,f.platform_user_id as ref,p.platform,
+        t.id as thread,t.is_visible,f.deleted_detected_at
       from pages p join fan_spend_lifetime s on s.platform_account_id=p.id and s.fan_id=any(${ids(members)})
         join fans f on f.id=s.fan_id and f.platform=p.platform
         join lateral ${threadOf(page, sql`f.id`)} t on true
@@ -493,7 +498,34 @@ async function chatLines(db: Database, page: number, members: readonly number[],
           where o.platform_account_id=p.id and o.gross_amount_mills>=s.gross_amount_mills
             and (g.deleted_detected_at is null)=(f.deleted_detected_at is null)
             and (o.gross_amount_mills>s.gross_amount_mills or (g.platform_user_id,g.id)<(f.platform_user_id,f.id)))<${LIMIT}
-    ), slice as materialized (
+  `;
+}
+
+/** Revisions are consecutive, including a cleared date. Only one concurrent writer
+ * can append to the revision the reader saw, even when both saw no previous row. */
+export async function savePulseDate(db: Database, page: number, member: number, user: number,
+  input: NonNullable<PulseOperation["teamDate"]> & { conversation: string }) {
+  const { schedule, conversation, revision } = input;
+  const result = await db.execute<{ revision: number }>(sql`
+    with chosen as materialized (${chosenChats(page, [member])})
+    insert into fan_pulse_dates(page_id,thread_id,fan_id,revision,changed_by,review_day,purpose)
+    select ${page},c.thread,c.member,${revision + 1},${user},${schedule?.day ?? null}::date,${schedule?.purpose ?? null}
+    from chosen c left join lateral (
+      select d.revision,d.review_day from fan_pulse_dates d
+      where d.page_id=${page} and d.thread_id=c.thread and d.fan_id=c.member
+      order by d.revision desc limit 1
+    ) prev on true
+    where c.conversation=${conversation} and c.is_visible and c.deleted_detected_at is null
+      and coalesce(prev.revision,0)=${revision} and (${schedule !== null} or prev.review_day is not null)
+    on conflict do nothing returning revision`);
+  return result.rows[0] ?? null;
+}
+
+/** The preview and the reader take the same slice of the same authorized thread, including ties,
+ * pending lines and deletions. The outer join distinguishes a chat with no lines from no access. */
+async function chatLines(db: Database, page: number, members: readonly number[], limit: number, before?: string) {
+  const result = await db.execute<ChatLine | { id: null }>(sql`
+    with chosen as materialized (${chosenChats(page, members)}), slice as materialized (
       select c.member as pulse_member,m.* from chosen c cross join lateral (
         select m.* from message_archive m
         where m.account_id=${page} and m.platform=c.platform and m.conversation_ref=c.conversation and m.occurred_at<=now()

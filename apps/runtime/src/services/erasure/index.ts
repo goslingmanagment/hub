@@ -2726,6 +2726,14 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
       select count(*)::text as n from fan_pulse_reviews where page_id in ${pageIds}`),
   });
 
+  targets.push({
+    plane: "hot",
+    target: "fan_pulse_dates",
+    action: "cascade",
+    rows: await countOf(app, sql`
+      select count(*)::text as n from fan_pulse_dates where page_id in ${pageIds}`),
+  });
+
   // page_dm_messages counted separately (cascade of page_dm_threads).
   targets.push({
     plane: "hot",

@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
-import { usd, when } from "../sources/model.js";
+import { day, usd, when } from "../sources/model.js";
 import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
+import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
+import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
 import { historyQuery, pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
@@ -133,6 +134,20 @@ function Fundraiser({ row, mask }: Context) {
   </section>;
 }
 
+function ResponseHistory({ row: r, board }: Context) {
+  const active = r.metrics.active28;
+  const sample = board.calibration?.restarts?.[active >= 5 ? "frequent" : active >= 2 ? "occasional" : "sparse"];
+  const similar = active >= 5 ? "от 5 дней" : active >= 2 ? "2–4 дня" : "0–1 день";
+  if (!r.lastIn || !r.lastOut || r.lastIn >= r.lastOut || Date.parse(board.asOf) - Date.parse(r.lastIn) >= 21 * 86_400_000
+    || !sample || sample.attempts < 12 || sample.members < 8) return null;
+  return <details className="fp-response">
+    <summary>Отклик в похожих чатах · {Math.round(100 * sample.replies / sample.attempts)}%</summary>
+    <p>На этой странице за 60 дней фаны отвечали в течение 48 ч после {sample.replies} из {sample.attempts} личных обращений.
+      В группе {sample.members} фанов, писавших {similar} из 28 перед обращением.
+      Учитываем паузы от 2 до 21 дня после нашей реплики. Это статистика группы.</p>
+  </details>;
+}
+
 function Summary(props: Context & Conversation & { open: (id: string) => void }) {
   const { row: r, board: b, mask, open, messages, newer } = props;
   const m = r.metrics;
@@ -143,7 +158,10 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
     const matches = messages?.filter((line) => line.kind === kind && line.at === at);
     return matches?.length === 1 ? matches[0] : undefined;
   };
-  const source = lineAt("fan", r.topicAt);
+  const sourceAt = r.reminder?.at ?? r.topicAt;
+  const weekend = r.reminder?.kind === "weekend";
+  const source = lineAt(weekend ? "us" : "fan", sourceAt);
+  const trigger = resumeOn(r);
   const previous = lineAt("us", r.lastQuestion);
   function moment(kind: "fan" | "us", at: string | null) {
     const line = lineAt(kind, at);
@@ -154,16 +172,26 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
     {newer ? <div role="status" className="fp-reason">В чате есть новые сообщения. Обновляем очередь…</div>
     : <section className="fp-reason" data-lane={r.lane}>
       <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
-      {cue ? <>
+      {weekend ? <p>Мы предложили вернуться к разговору в выходные. Проверьте, осталась ли договорённость в силе.</p>
+      : r.reminder ? <p>{r.reminder.kind === "request"
+        ? "Фан просил связаться с ним " : "Фан упомянул день выплаты "} <b>{day(r.reminder.due)}</b>.
+        {r.reminder.kind === "payday" && " Это не подтверждение заказа."} Проверьте договорённость в переписке.</p>
+      : cue ? <>
         <p className="fp-suggestion">{cue.next}</p>
+        {r.reason === "afterSupport" && <p>{reasons.afterSupport}</p>}
         {r.reason === "followUp" && <p>{previous?.text
           ? <>Прошлый вопрос без ответа<button className="fp-quote" title="Показать в переписке" onClick={() => open(previous.id)}><q>{previous.text}</q></button></>
           : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
         {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
         {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
-        {source?.text && <button className="fp-quote fp-source" title="Показать в переписке" onClick={() => open(source.id)}>
-          <b>Фан · {when(r.topicAt)}</b>{source.text}</button>}
       </> : <p>{reasons[r.reason]}</p>}
+      {r.reconnect && <p>Фан молчит {elapsed(b.asOf, r.lastIn)}{r.median ? ", обычно " + r.median + " д" : ""}.
+        Писал в {m.active28} из последних 28 дней.</p>}
+      {!mask && (r.reminder || cue) && (source?.text
+        ? <button className="fp-quote fp-source" title="Показать в переписке" onClick={() => open(source.id)}>
+          <b>{weekend ? "Мы" : "Фан"} · {when(sourceAt)}</b>{source.text}</button>
+        : <p>{weekend ? "Наша реплика" : "Реплика фана"} · {when(sourceAt)} МСК. Сверьте её в истории.</p>)}
+      {trigger && <p><b>{trigger}</b></p>}
       {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
@@ -176,11 +204,14 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
           : "Для задания нет точного совпадения с сообщением в архиве."}
         {" "}Отметка · {when(r.lastTaskAt)} МСК. Не повторяйте задание.
       </p>}
-      {!cue && r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
+      {r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок проверки" : "Вернётся на проверку"} · {when(r.nextCheck)} МСК</b></p>}
+      {r.reconnect && <ResponseHistory {...props} />}
       {!cue && showTopic(r) && (r.verifiedTopic || !mask && r.topic) && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
     </section>}
+    {!mask && !newer && r.hasChat && r.account === "seen" && r.reason !== "access" && messages &&
+      <TeamDate key={r.teamDate?.revision ?? 0} row={r} user={props.user} board={b} />}
     <div className="fp-summary-numbers">
       <span>Всего<b>{usd(r.grossMills)}</b></span>
       <span>За 30 дней<b>{usd(m.spend30Mills)}</b></span>

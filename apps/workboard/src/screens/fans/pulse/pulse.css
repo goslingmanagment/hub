@@ -60,6 +60,18 @@
 .fp-reason { background: var(--ui-hover-soft); border-radius: 12px; padding: 14px; }
 .fp-reason strong { margin: 0 0 4px; color: var(--ui-text); }
 .fp-reason p + p { margin-top: 4px; font-weight: 500; }
+.fp-response { margin-top: 8px; font-size: 13px; }
+.fp-response summary { cursor: pointer; color: var(--ui-text); font-weight: 550; }
+.fp-response p { margin-top: 6px; }
+.fp-date { font-size: 13px; }
+.fp-date button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-weight: 550; color: var(--ui-accent); }
+.fp-date form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--ui-line); border-radius: 12px; }
+.fp-date label { display: grid; gap: 4px; }
+.fp-date :is(input, select) { height: 36px; width: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--ui-line); border-radius: 7px; color: var(--ui-text); background: var(--ui-surface); }
+.fp-date form > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fp-date button.wb-hot { padding: 0 12px; color: var(--wb-on-accent); background: var(--ui-accent-fill); border-radius: 8px; }
+.fp-date button.wb-hot:hover { background: var(--ui-accent-fill-hover); }
+.fp-date button:disabled { opacity: .6; cursor: default; }
 .fp-reason[data-lane=personal] { background: color-mix(in srgb,var(--wb-purple) 10%, transparent); }
 .fp-reason[data-lane=personal] strong { color: var(--wb-purple); }
 .fp-reason[data-lane=answer] { background: var(--ui-good-soft); }

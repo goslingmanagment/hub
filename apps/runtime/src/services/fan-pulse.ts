@@ -2,16 +2,16 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
 import { z } from "zod";
-import type { FanPulseHistory, FanPulseList, FanPulsePage, FanPulsePreview, FanPulseRow } from "@agency_hub_core/contracts";
+import type { FanPulseDateBody, FanPulseHistory, FanPulseList, FanPulsePage, FanPulsePreview, FanPulseRow } from "@agency_hub_core/contracts";
 import {
   listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOlderIncoming, pulseOperations, pulseOwnLogins,
-  pulseTalks, pulseTasks, pulseThreads, PULSE_TALK_DAYS,
+  pulseTalks, pulseTasks, pulseThreads, PULSE_TALK_DAYS, savePulseDate,
   type Database, type PulseAccount, type PulseBurst, type PulseChat, type PulseMember, type PulseOperation, type PulsePage, type PulseTalk,
 } from "@agency_hub_core/db";
 import { millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
-import { BadRequestError, NotFoundError } from "./errors.ts";
+import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { calibratePulse, peerWeekBounds } from "./fan-pulse-calibration.ts";
 import { DAY, HOUR, ms } from "./fan-pulse-metrics.ts";
 import { pulseRow } from "./fan-pulse-rules.ts";
@@ -44,6 +44,16 @@ export async function pulsePageFor(app: AppContext, principal: AuthPrincipal, la
   const page = pages.find((candidate) => candidate.pageLabel === label);
   if (!page) throw new NotFoundError("No such page");
   return { page, user, related };
+}
+
+export async function setPulseDate(app: AppContext, principal: AuthPrincipal, label: string, member: number, input: FanPulseDateBody) {
+  const { page, user } = await pulsePageFor(app, principal, label);
+  if (input.schedule && Date.parse(input.schedule.day + "T00:00:00+03:00") <= Date.now()) {
+    throw new BadRequestError("Choose a future Moscow day");
+  }
+  const updated = await savePulseDate(app.db, page.id, member, user, input);
+  if (!updated) throw new ConflictError("Refresh the chat and check its current review date");
+  return updated;
 }
 
 // ── What may be kept between reads ──
@@ -261,11 +271,12 @@ const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row,
  * what `pulseRow` decided and decide nothing. «Отложены» and «Просмотрено» are marks of a browser and are not here. */
 export const PULSE_QUEUES = {
   shift: seen((r) => r.shift),
+  reconnect: seen((r) => r.reconnect),
   risk: seen(inRadar),
   answer: seen((r) => r.lane === "answer"),
   return: seen((r) => r.lane === "return"),
   personal: seen((r) => r.lane === "personal"),
-  check: seen((r) => r.lane === "check"),
+  check: seen((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
   all: visible,
   soon: seen((r) => r.signal === "soon"),
   whales: seen(whale),
@@ -275,6 +286,7 @@ export const PULSE_QUEUES = {
   reviewed: (r) => !!r.review?.checkpoint?.outcome,
   important: seen((r) => r.important),
   written: seen((r) => !!r.lastByMe),
+  planned: seen((r) => !!r.teamDate?.schedule),
   upcoming: seen((r, now) => ms(r.nextCheck) > now && ms(r.nextCheck) <= now + 2 * DAY),
   returns: seen((r) => r.recentReturn),
   guard: seen((r) => !!r.caution || r.reason === "boundary" || r.reason === "chargeback"),
@@ -282,7 +294,7 @@ export const PULSE_QUEUES = {
   tips: seen((r, now) => !!r.lastTip && ms(r.lastTip) >= now - 7 * DAY),
   tasks: seen((r) => !!r.queue),
   mine: seen((r) => !!r.queue?.mine),
-  pause: seen((r) => r.lane === "hold"),
+  pause: seen((r) => r.lane === "hold" || r.lane === "wait"),
   other: (r) => !visible(r) && r.account !== "legacy",
   archive: (r) => r.account === "legacy",
 } satisfies Record<string, InQueue>;

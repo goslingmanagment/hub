@@ -17,7 +17,7 @@ function record(w: Week, test: "pulse" | "fixed3" | "fixed7" | "personal" | "ear
   if (silent) w[test][1]!++;
 }
 
-function count(rows: Observation[]) {
+function count(rows: Pick<Observation, "hit" | "member">[]) {
   return { attempts: rows.length, replies: rows.filter((s) => s.hit).length, members: new Set(rows.map((s) => s.member)).size };
 }
 
@@ -66,6 +66,9 @@ export function peerWeekBounds(now: number): PeerWeekBounds {
 export function calibratePulse(accounts: PulseAccount[], talks: Map<string, PulseTalk>, now: number): FanPulseCalibration {
   const from = now - 60 * DAY, cut = now - 23 * DAY, until = now - 2 * DAY;
   const samples: Observation[] = [];
+  const returns: Record<keyof NonNullable<FanPulseCalibration["restarts"]>, Pick<Observation, "hit" | "member">[]> = {
+    sparse: [], occasional: [], frequent: [],
+  };
   const pauses: Pause[] = [];
   const sunday = pulseSunday(now);
   const minSpend = millsToNumber(millsFromDollars(25));
@@ -82,8 +85,17 @@ export function calibratePulse(accounts: PulseAccount[], talks: Map<string, Puls
     const grossAt = (t: number) => millsToNumber(sumMills([a.priorGross ?? "0", ...payments.filter((p) => p[0] < t).map((p) => p[2])]));
     // No incomplete prefix, current balance or future spend is used to qualify the trial.
     for (const e of episodes(history, now)) {
-      if (e.sent < from || e.sent > until || e.gap >= 21 * DAY || e.gap < 2 * DAY
-        || grossAt(e.sent) < SPENDER_TIERS[0].fromMills) continue;
+      if (e.sent < from || e.sent > until || e.gap >= 21 * DAY || e.gap < 2 * DAY) continue;
+      const spend = grossAt(e.sent);
+      // Unlike the whale study below, this is the outcome after OUR last turn, for all spenders.
+      // Cut at the send itself. The reply, later purchases and today's activity cannot select its band.
+      if (spend > 0 && !e.mixed && earliest <= e.sent - 28 * DAY &&
+        history.findLast(([at, kind]) => at < e.sent && (kind === "out" || kind === "in"))?.[1] === "out"
+        && !history.some(([at, kind]) => kind === "fundraiser" && at >= e.sent - 7 * DAY && at < e.sent)) {
+        const active = new Set(inputs.filter((at) => at < e.sent && dayIndex(at) >= dayIndex(e.sent) - 27).map(dayIndex));
+        returns[active.size >= 5 ? "frequent" : active.size >= 2 ? "occasional" : "sparse"].push({ member: a.member, hit: e.reply !== null });
+      }
+      if (spend < SPENDER_TIERS[0].fromMills) continue;
       if (e.mixed || earliest > e.sent - 28 * DAY) {
         excluded++;
         continue;
@@ -150,5 +162,6 @@ export function calibratePulse(accounts: PulseAccount[], talks: Map<string, Puls
     return { group, total: count(all), before: count(all.filter((s) => s.at < cut)), after: count(all.filter((s) => s.at >= cut)) };
   });
   return { from: new Date(from).toISOString(), cut: new Date(cut).toISOString(), until: new Date(until).toISOString(), excluded, windows, weeks,
+    restarts: { sparse: count(returns.sparse), occasional: count(returns.occasional), frequent: count(returns.frequent) },
     sunday: new Date(sunday).toISOString(), paymentTests: summarizePauses(pauses, sunday) };
 }

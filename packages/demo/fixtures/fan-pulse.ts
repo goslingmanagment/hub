@@ -1,4 +1,4 @@
-import type { FanPulseHistory, FanPulseQueue, FanPulseRow } from "@agency_hub_core/contracts";
+import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
@@ -9,6 +9,7 @@ function directory({ role, narrow, scenario }: DemoRequest) {
     .map(({ label, platform, modelName, username }) => ({ pageLabel: label, model: modelName, platform, account: username }));
 }
 
+const teamDates = new Map<string, FanPulseDate>();
 function example(page: string, now: Date) {
   // The list and the conversation are separate requests but refer to the same messages.
   const anchor = new Date(now);
@@ -22,15 +23,17 @@ function example(page: string, now: Date) {
     const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lag - 2);
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
-    const goal = [0, 5, 6, 9, 10, 14].includes(i) ? at(15 + i) : null;
+    const goal = [6, 9, 14, 16, 24].includes(i) ? at(15 + i) : null;
     const similarTask = i === 9;
     const cue = i === 0 ? "shortTrip" : i === 5 ? "dogOutside" : i === 10 ? "officeParty" : null;
     const asked = lane === "hold" || similarTask || cue === "officeParty";
+    const reminder = i === 3 || i === 4 ? { at: lastIn, kind: "request" as const, due: at(i === 3 ? 5 : -12) } : null;
     return {
+      reconnect: !!cue && !goal, reminder,
       member, ref: fan.platformUserId, conversation: i < 92 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
       account: i > 91 ? "legacy" : i > 87 ? "blocked" : "seen", hasChat: i < 92, partial: false,
-      queue: lane === "check" && !goal ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
+      queue: lane === "check" && !goal && !reminder ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
       lastIn, lastOut, author, lastPaid: at(235 + i), lastTip: null,
       lastTaskAt: goal, lastQuestion: asked ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
       daily: Array.from({ length: 14 }, (_, day) => (13 - day < Math.floor(lag / 24) ? 0 : (day * 7 + i) % 12)),
@@ -42,7 +45,7 @@ function example(page: string, now: Date) {
       caution: null, cue, topic: cue === "dogOutside" ? "pet" : cue === "officeParty" ? "work"
         : lane === "personal" || lane === "return" || similarTask ? "travel" : null,
       topicAt: lane === "personal" || lane === "return" || similarTask ? lastIn : null, verifiedTopic: false,
-      window: lane === "personal" ? "rhythm" : null, nextCheck: lane === "wait" ? at(-38) : lane === "personal" ? at(lag - 50) : null,
+      window: lane === "personal" ? "rhythm" : null, nextCheck: reminder?.due ?? (lane === "wait" ? at(-38) : cue || lane === "personal" ? at(lag - 50) : null),
       fundraiser: goal ? { at: goal, by: author, afterDialogue: goal > lastIn && goal > lastOut, similarTask } : null,
       dispatch: similarTask ? "record" : goal ? "post" : "none", dispatchedAt: similarTask ? null : goal,
       dispatchedBy: goal && !similarTask ? author : null, supportAt: null, acknowledged: false, acknowledgedAt: null, tipReplyAt: null,
@@ -63,10 +66,24 @@ function example(page: string, now: Date) {
         spend30Mills: millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
-      reason: similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
+      reason: reminder ? "reminder" : similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "repeat"
         : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
     };
   });
+  for (const row of rows) {
+    const teamDate = teamDates.get(page + "/" + row.member);
+    if (!teamDate) continue;
+    row.teamDate = teamDate;
+    row.version += "-" + teamDate.revision;
+    if (teamDate.schedule && !row.reminder && !row.queue && row.lane !== "answer" && row.lane !== "archive") {
+      row.nextCheck = new Date(teamDate.schedule.day + "T00:00:00+03:00").toISOString();
+      row.shift = row.nextCheck <= iso(now);
+      row.lane = row.shift ? "check" : "wait";
+      row.reason = "teamDate";
+      row.reconnect = false;
+      row.cue = null;
+    }
+  }
   return rows;
 }
 
@@ -79,15 +96,17 @@ function queuesOf(rows: readonly FanPulseRow[], now: number): Record<FanPulseQue
   const risk = seen.filter((r) => r.hasChat && ["fade", "lost", "pay", "quiet", "start", "soon"].includes(r.signal));
   const lane = (name: FanPulseRow["lane"]) => seen.filter((r) => r.lane === name);
   return {
-    shift: seen.filter((r) => r.shift), risk, answer: lane("answer"), return: lane("return"), personal: lane("personal"),
-    check: lane("check"), all: seen, soon: seen.filter((r) => r.signal === "soon"), whales: seen.filter(whale),
+    shift: seen.filter((r) => r.shift), reconnect: seen.filter((r) => r.reconnect), risk, answer: lane("answer"), return: lane("return"), personal: lane("personal"),
+    check: seen.filter((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
+    all: seen, soon: seen.filter((r) => r.signal === "soon"), whales: seen.filter(whale),
     whaleRisk: risk.filter(whale), afterGoal: risk.filter((r) => whale(r) && !!r.fundraiser?.afterDialogue),
     cohort: rows.filter((r) => !!r.review?.checkpoint), reviewed: rows.filter((r) => !!r.review?.checkpoint?.outcome),
     important: seen.filter((r) => r.important), written: seen.filter((r) => !!r.lastByMe),
+    planned: seen.filter((r) => !!r.teamDate?.schedule),
     upcoming: seen.filter((r) => at(r.nextCheck) > now && at(r.nextCheck) <= now + 2 * day), returns: seen.filter((r) => r.recentReturn),
     guard: seen.filter((r) => !!r.caution || r.reason === "boundary" || r.reason === "chargeback"), sent: seen.filter((r) => r.dispatch !== "none"),
     tips: seen.filter((r) => at(r.lastTip) >= now - 7 * day && r.lastTip !== null), tasks: seen.filter((r) => !!r.queue),
-    mine: seen.filter((r) => !!r.queue?.mine), pause: lane("hold"),
+    mine: seen.filter((r) => !!r.queue?.mine), pause: seen.filter((r) => r.lane === "hold" || r.lane === "wait"),
     other: rows.filter((r) => r.account !== "seen" && r.account !== "legacy"), archive: rows.filter((r) => r.account === "legacy"),
   };
 }
@@ -111,7 +130,8 @@ function figuresOf(rows: readonly FanPulseRow[], now: Date) {
 }
 
 function conversation(row: FanPulseRow) {
-  const story = row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
+  const story = row.reminder ? "Please remind me when the weekend comes, I'll be back from my trip."
+    : row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
     : row.cue === "officeParty" ? "We've got our company party tomorrow. Finally a night away from spreadsheets!"
     : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
     : row.member === 8 ? "How was your weekend? I took a few pictures on that trail you told me about, want to see them?"
@@ -131,6 +151,16 @@ function conversation(row: FanPulseRow) {
 }
 
 export const fanPulseHandlers: DemoHandlers = {
+  fanPulseDate: (request) => {
+    const body = fanPulseDateBodySchema.parse(request.body);
+    const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
+    const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
+    if (!page || !row || row.conversation !== body.conversation) return demoError(404, "not_found", "No such chat");
+    if ((row.teamDate?.revision ?? 0) !== body.revision) return demoError(409, "conflict", "Date changed");
+    const revision = body.revision + 1;
+    teamDates.set(page.pageLabel + "/" + row.member, { revision, schedule: body.schedule });
+    return { revision };
+  },
   fanPulsePages: (request) => ({
     pages: directory(request).map((page) => {
       const { counts, standing } = figuresOf(example(page.pageLabel, request.now), request.now);
@@ -153,7 +183,8 @@ export const fanPulseHandlers: DemoHandlers = {
         quiet: members - 30 + index * 4, paid: 8 - index, replied: 18 - index * 2, earlier: members - 20 + index * 2,
         earlierFirst: 10 - index, later: 20 - index * 2, laterFirst: 6 - index };
     }));
-    const calibration = { from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1 };
+    const calibration = { from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1,
+      restarts: { sparse: { attempts: 13, replies: 4, members: 11 }, occasional: { attempts: 18, replies: 8, members: 16 }, frequent: total } };
     const [queue, limit, cursor] = ["queue", "limit", "cursor"].map((name) => queryString(request, name));
     if (queue === undefined && limit === undefined && cursor === undefined) {
       const { fans: _fans, chats: _chats, visibleChats: _visible, ...whole } = standing;

@@ -168,5 +168,7 @@ export function measurePulse(a: PulseAccount, events: PulseEvent[], inputs: numb
     returnGapHours: hits.length >= 3 ? hours(hits.map((e) => e.gap)) : null,
     replyHours: hits.length ? hours(hits.map((e) => e.reply! - e.sent)) : null,
   };
-  return { gaps, median, metrics, support, payMedian, payments, restarts: clean.length, answered: hits.length };
+  // Keep the promised review date still as active days fall out of the rolling display.
+  const atLast = cadenceLimits(rhythm, days.at(-1) ?? today, question);
+  return { gaps, median, metrics, support, payMedian, payments, restarts: clean.length, answered: hits.length, atLast };
 }

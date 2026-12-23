@@ -17,7 +17,7 @@ import { testUserSql } from "./realm.ts";
  * the minute somebody online was last seen: `online` changes when somebody comes or goes, never because a minute passed.
  */
 export const LIVE_SOURCES = [
-  "page", "sales", "online", "sent", "claims", "decisions", "reversals", "queue", "leases", "holds", "customs", "findings", "homes",
+  "page", "sales", "online", "sent", "claims", "decisions", "reversals", "queue", "leases", "holds", "pulseDates", "customs", "findings", "homes",
   "due", "report", "matters", "people", "erasure",
 ] as const;
 export type LiveSource = (typeof LIVE_SOURCES)[number];
@@ -70,6 +70,8 @@ export async function readLiveFingerprint(db: Database): Promise<LiveRow[]> {
         from fan_queue_items q where q.state in ('pending', 'leased') group by q.page_id
       union all select 'leases', l.page_id::int, null, null, null, null, concat_ws(':', count(*), max(l.created_at))
         from client_fan_leases l where l.state = 'active' and l.expires_at > now() group by l.page_id
+      union all select 'pulseDates', d.page_id::int, null, null, null, null, concat_ws(':', count(*), max(d.changed_at))
+        from fan_pulse_dates d group by d.page_id
       union all select 'holds', h.page_id::int, null, null, null, null, concat_ws(':', count(*), sum(h.revision), max(h.until_at))
         from (select s.revision, s.until_at, (select f.platform_account_id from page_link_fans f where f.id = s.link_fan_id) as page_id
           from source_fan_holds s where s.until_at > now()) h group by h.page_id

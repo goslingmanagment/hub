@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   fanPulsePagesSchema, fanPulseListQuerySchema, fanPulseListSchema, fanPulseHistorySchema, fanPulsePreviewsQuerySchema, fanPulsePreviewsSchema,
+  fanPulseDateBodySchema, fanPulseDateResultSchema,
 } from "./fan-pulse.ts";
 import { fanSourceBoardSchema, fanSourceHoldBodySchema, fanSourceHoldResultSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
 import { errorResponseSchema, intId, isoTimestamp, pageParamsSchema } from "./primitives.ts";
@@ -77,6 +78,11 @@ export const fanRouteSchemas = {
     params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
     querystring: z.object({ before: z.string().regex(/^[1-9]\d{0,17}$/).optional() }),
     response: { 200: fanPulseHistorySchema, ...readErrors, 503: errorResponseSchema },
+  },
+  fanPulseDate: {
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "Schedule or close a shared review of a spender chat. Never sends a message.",
+    params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
+    body: fanPulseDateBodySchema, response: { 200: fanPulseDateResultSchema, ...readErrors, 409: errorResponseSchema },
   },
   fanSources: {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads or works with an explicit grant",

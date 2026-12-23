@@ -4,7 +4,7 @@ import { action, cues, lanes, markKey, paymentWatch, readyToWrite, risk, subject
 export const fields = {
   amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
   tier: ["Группа Spenders", { any: "Все группы", Whale: "Whale · $600+", Top: "Top · $350–600", Prime: "Prime · $150–350", Base: "Base · $50–150", Low: "Low · $25–50", Micro: "До $25" }],
-  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Возврат или личное", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "После диалога был сбор", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
+  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Пора написать", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "После диалога был сбор", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
   mine: ["Мой контакт", { any: "Все", yes: "Я писал за 30 дней", no: "Не писал за 30 дней" }],
   subscription: ["Подписка", { any: "Все", yes: "Подписан", no: "Без подписки" }],
   task: ["Задание", { any: "Все", assigned: "С заданием", mine: "Мои задания", free: "Без задания" }],
@@ -23,7 +23,7 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
   if (f.tier !== "any" && spenderTierOf(r.grossMills) !== f.tier) return false;
   if (f.mine !== "any" && !!r.lastByMe !== (f.mine === "yes")) return false;
   if (f.state === "urgent" && !r.needsAttention) return false;
-  if (f.state === "ready" && r.lane !== "return" && r.lane !== "personal") return false;
+  if (f.state === "ready" && !r.reconnect) return false;
   if (f.state === "review" && (readyToWrite(r) || !["return", "personal", "check"].includes(r.lane))) return false;
   if (f.state === "pending" && !r.metrics.pendingSince) return false;
   if (f.state === "fundraiser" && !r.fundraiser?.afterDialogue) return false;
@@ -89,9 +89,22 @@ const changes = [
 const shift = [
   ["Все", () => true],
   ["Сначала", (r: Row) => r.needsAttention],
-  ["С темой", (r: Row) => !!r.cue],
-  ["Вернуть", (r: Row) => r.lane === "personal" || r.lane === "return"],
+  ["Пора написать", (r: Row) => r.reconnect],
+  ["Без ответа", (r: Row) => r.reason === "missedReply"],
   ["Киты", whale],
+] as const;
+const paused = [
+  ["Все", () => true],
+  ["С датой", (r: Row) => !!r.nextCheck],
+  ["Ждём события", (r: Row) => !r.nextCheck],
+] as const;
+const checks = [
+  ["Все", () => true],
+  ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],
+  ["Нужна тема", (r: Row) => !r.reconnect && (r.lane === "return" || r.lane === "personal")],
+  ["Без ответа", (r: Row) => r.reason === "missedReply"],
+  ["Срок наступил", (r: Row) => !!r.nextCheck],
+  ["Вне смены", (r: Row) => !r.shift],
 ] as const;
 const afterGoal = [
   ["Все", () => true],
@@ -106,5 +119,7 @@ export function segmentsFor(view: Collection) {
   if (view === "cohort" || view === "reviewed") return changes;
   if (view === "whaleRisk" || view === "whales") return decisions;
   if (view === "shift") return shift;
+  if (view === "pause") return paused;
+  if (view === "check") return checks;
   return view === "all" ? roster : [];
 }

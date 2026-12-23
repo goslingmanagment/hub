@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
-import { usd, when } from "../sources/model.js";
+import { day, usd, when } from "../sources/model.js";
 import {
-  action, cues, elapsed, lanes, markKey, risk, shortName, signalLabel, sortLabels, whale,
+  action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
 import "./roster.css";
@@ -71,8 +71,20 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных",
   })[r.review.checkpoint.first] : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
   const cue = !mask && r.cue && cues[r.cue];
-  const context = frozen ? status : cue ? cue.title : r.queue?.mine ? "Моё задание" : r.queue ? "С заданием"
-    : r.fundraiser?.afterDialogue ? "Сбор · " + elapsed(asOf, r.fundraiser.at) : status;
+  const changed = typeof message === "object" && (message.conversation !== r.conversation ||
+    message.kind !== "mass" && message.at > asOf);
+  const label = changed ? "Сверить чат" : action(r);
+  const context = changed ? "Есть изменения" : frozen ? status
+    : r.reminder ? when(r.reminder.due)
+    : r.teamDate?.schedule ? "Команда · " + day(r.teamDate.schedule.day)
+    : onPause(r) ? resumeOn(r) ?? when(r.nextCheck)
+    : cue ? cue.title : r.verifiedTopic ? "Тема проверена"
+    : r.reason === "waiting" ? "Вопрос фана" : r.reason === "missedReply" ? "Фан · " + elapsed(asOf, r.lastIn)
+    : r.reason === "afterSupport" ? "Уже поблагодарили"
+    : r.reason === "followUp" || r.reason === "question" ? "Вопрос без ответа"
+    : r.queue?.mine ? "Моё задание" : r.queue ? "С заданием"
+    : r.fundraiser?.afterDialogue ? "Сбор · " + elapsed(asOf, r.fundraiser.at)
+    : r.nextCheck ? "Писал " + r.metrics.active28 + " д из 28" : status;
   const seen = selected === "seen" ? "Снять отметку" : "Просмотрел";
   const later = selected === "later" ? "Вернуть" : "Отложить";
   return <tr data-current={current || undefined} data-lane={r.lane} onClick={() => open(r)}>
@@ -106,8 +118,8 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     </td>
     <td className="fp-seen" title={when(r.seenAt)}>{elapsed(asOf, r.seenAt)}</td>
     <td className="fp-action">
-      <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
-      <small title={cue && !frozen ? cue.next : context}>{context}</small>
+      <b className="fp-lane" title={changed ? label : lanes[r.lane] + " · " + label}>{label}</b>
+      <small className="fp-why-line" title={cue && !changed && !frozen ? cue.next : context}>{context}</small>
       <small className="fp-compact">{r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Нет входящих"}</small>
     </td>
     <td className="fp-quick">
@@ -200,7 +212,7 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
       <th scope="col" className="fp-activity" title="Входящие за 14 дней">14 дней</th>
       <th scope="col" className="fp-team">Команда</th>
       {heading("seen", "Был в сети")}
-      <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Действие"}</th>
+      <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Что и почему"}</th>
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
     {groups.map(({ start, batch }) => (

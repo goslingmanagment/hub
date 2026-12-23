@@ -106,17 +106,17 @@ export function PageIdentity({ page, pages, queue }: {
 }
 
 const metrics = {
-  shift: "На смену", answer: "Ответить", return: "Вернуть", risk: "Риск потери", all: "Видны",
+  shift: "На смену", reconnect: "Пора написать", answer: "Ответить", return: "Вернуть", risk: "Риск потери", all: "Видны",
   whaleRisk: "Киты в риске", whales: "Киты от $600", written: "Я писал · 30 дн.", personal: "Личное",
   mine: "Мои задания", reviewed: "Ручной разбор", tips: "Чаевые · 7 дн.", pause: "Пауза", archive: "Архив",
 } satisfies Partial<Record<Collection, string>>;
 const headings = { ...metrics, ranking: "Spenders" };
 type Column = keyof typeof headings;
 const layouts = {
-  wide: ["shift", "answer", "return", "risk", "compare", "all", "ranking"],
-  medium: ["shift", "answer", "risk", "compare", "ranking"],
-  small: ["shift", "answer", "compare"],
-  mini: ["shift", "compare"],
+  wide: ["shift", "reconnect", "answer", "risk", "compare", "all", "ranking"],
+  medium: ["shift", "reconnect", "answer", "compare", "ranking"],
+  small: ["shift", "reconnect", "compare"],
+  mini: ["shift", "reconnect"],
 } as const;
 
 function useColumns(preferred: Column) {
