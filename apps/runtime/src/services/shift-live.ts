@@ -115,9 +115,10 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
 }
 
 /**
- * The pages whose chats the person's live block reads: the owner every page of the realm (the team reads' cut, `teamPagesFor`; null — every page); anyone else only the pages a login of theirs holds now and the pages of the
- * teams they lead, of their realm. Never a model's other pages by the team alone: a page taken from a login names no fan
- * of it (`readAccountChatterStats`), though its model's other page is still theirs.
+ * The pages whose chats the person's live block reads: the owner every page of the realm (the team reads' cut,
+ * `teamPagesFor`; null — every page); anyone else only the pages a login of theirs holds now and the pages of the teams
+ * they lead, of their realm. Never a model's other pages by the team alone: a page taken from a login names no fan of it
+ * (`readAccountChatterStats`), though its model's other page is still theirs.
  */
 async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal, userIds: readonly number[]): Promise<ReadonlySet<number> | null> {
   if (principal.user.role === "owner") {

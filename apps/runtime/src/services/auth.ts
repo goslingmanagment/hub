@@ -1316,7 +1316,7 @@ function withoutPassword(user: AuthenticatedUser): { user: AuthenticatedUser; ev
 /** What a session opened without a password is told where the password is asked for: a plain 403 with no `reason`. */
 export const PASSWORD_REQUIRED_MESSAGE = "This sign-in opens only the team's place";
 
-/** The refusal of an operation that asks for the password (PASSWORD_ONLY_OPERATIONS), or null. A token never reaches one: they take a cookie. */
+/** The refusal of what asks for the password (PASSWORD_ONLY_OPERATIONS), or null. A token never reaches one: they take a cookie. */
 export function passwordOnlyRefusal(routeKey: string, principal: AuthPrincipal | null | undefined): ForbiddenError | null {
   if (!principal || principal.kind !== undefined || principal.narrowDeviceTokenId === undefined) return null;
   return (PASSWORD_ONLY_OPERATIONS as readonly string[]).includes(routeKey) ? new ForbiddenError(PASSWORD_REQUIRED_MESSAGE) : null;

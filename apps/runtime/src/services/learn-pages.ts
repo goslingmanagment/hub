@@ -11,8 +11,8 @@ import { requireTeamReader } from "./teams.ts";
 /**
  * «Обучение» (products plan 2026-11-13 §2.3): the agent's pages of the section `learn` (agent-reports.ts publishes them,
  * nothing here writes a page), read in Workboard. The owner sees every page of the section and approves each for the
- * team (0421); anyone else — a team lead, a chatter — reads only the approved ones, and another page is the same 404 as one that does not exist. The test realm reads none: the pages are
- * the live agency's. Database only.
+ * team (0421); anyone else — a team lead, a chatter — reads only the approved ones, and another page is the same 404 as
+ * one that does not exist. The test realm reads none: the pages are the live agency's. Database only.
  */
 
 type LearnApp = Pick<AppContext, "db">;

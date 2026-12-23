@@ -62,8 +62,9 @@ import {
  * 0418) and its two matters, of which it is the one writer: `question.asked` waits for the decider while the question is
  * open, `question.answered` for the asker until they have read the answer.
  *
- * - Asking: any person, from Workboard or the extension, on a page of their teams or their own (`teamPagesFor`). Who decides is `deciderOf` of the page's model at that moment, kind `work`: the team's lead, the
- *   owner when the team has none or its lead is the asker.
+ * - Asking: any person, from Workboard or the extension, on a page of their teams or their own (`teamPagesFor`). Who
+ *   decides is `deciderOf` of the page's model at that moment, kind `work`: the team's lead, the owner when the team has
+ *   none or its lead is the asker.
  * - Answering: the decider (any login of their person) or the owner, in Workboard.
  * - Reading: the asker, the decider and the owner; anyone else is told it does not exist.
  * - The test realm (sandbox/realm.ts): a question lives in its page's realm; a principal of the other realm — the live
