@@ -28,6 +28,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { noteParts, placeNotes, type NoteRow } from "@/shared/reportNotes";
 import { useBackState } from "@/shared/links";
+import { useReadAt } from "@/shared/readAt";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { daysOfSeries, shownPeriod } from "@/shared/stalePeriod";
@@ -238,6 +239,7 @@ export function MyShiftsScreen() {
   const waits = before.stale !== null && before.shown !== undefined && isEmpty(before.shown);
   const data = waits ? undefined : before.shown;
   const stale = waits ? null : before.stale;
+  const readAt = useReadAt(read);
   // The numbers are read apart: those of other days than the ones on screen are not theirs.
   const settled = stale === null && !numbers.isPlaceholderData;
   const periodNumbers = settled ? numbers.data : numbersOfDays(numbers.data, stale ?? window, today);
@@ -372,7 +374,7 @@ export function MyShiftsScreen() {
         // The row under the title keeps «Обновлено …» only (the facts are the content's first block): the tabs stand where
         // they stand on «Команда» and «Отчёты».
         meta={" "}
-        updatedAt={data ? read.dataUpdatedAt : undefined}
+        updatedAt={data ? readAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}

@@ -36,6 +36,7 @@ import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { useReadAt } from "@/shared/readAt";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { daysOfSpan, keepPreviousPeriod, shownPeriod, type PeriodDays } from "@/shared/stalePeriod";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
@@ -322,7 +323,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
     kept,
     tooLong,
     refreshing: summary.isFetching && data !== undefined,
-    updatedAt: summary.dataUpdatedAt,
+    updatedAt: useReadAt(summary),
     stale: summary.isRefetchError,
     refresh: () => void summary.refetch(),
     retryQuality: () => void summary.refetch(),
@@ -487,7 +488,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     quality: main,
     tooLong: periodWindow(period) === null,
     refreshing: read.isFetching && data !== undefined,
-    updatedAt: read.dataUpdatedAt,
+    updatedAt: useReadAt(read),
     stale: read.isRefetchError,
     refresh: () => void read.refetch(),
     retryQuality: () => void read.refetch(),

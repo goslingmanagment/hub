@@ -23,6 +23,7 @@ import { stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useBackState } from "@/shared/links";
+import { useReadAt } from "@/shared/readAt";
 import { CHATTER_NUMBERS_KEY } from "@/shared/reads";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
@@ -227,6 +228,7 @@ export function ShiftReportsScreen() {
   const waits = before.stale !== null && !before.shown?.reports.some((report) => keeps(report, filter));
   const data = waits ? undefined : before.shown;
   const stale = waits ? null : before.stale;
+  const readAt = useReadAt(read);
   const numbersWait = !numbers.isError && (numbers.isPending || numbers.isPlaceholderData || stale !== null);
 
   const { days, maxSaleMills } = useMemo(() => {
@@ -326,7 +328,7 @@ export function ShiftReportsScreen() {
         pageFilter
         // The days' heads say the order; the row stays (not the period's dates) so the tabs keep their place.
         meta={" "}
-        updatedAt={data ? read.dataUpdatedAt : undefined}
+        updatedAt={data ? readAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}
