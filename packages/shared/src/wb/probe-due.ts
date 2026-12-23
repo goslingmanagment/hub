@@ -10,15 +10,15 @@ const PRECISION_MS = 30_000;
  *
  * It looks every quarter of an hour, then halves. `extra` — the moments known exactly (the end of a lease or a pause,
  * the Moscow midnight): those are found to the millisecond. A change that comes and goes within an hour has to be there:
- * the steps may miss it.
+ * the steps may miss it. `stepMs` — wider steps, for an answer that costs something and moves by the hour.
  */
-export function probeDue<T>(at: (now: Date) => T, now: Date, horizonMs: number, extra: readonly (Date | null)[]): Date {
+export function probeDue<T>(at: (now: Date) => T, now: Date, horizonMs: number, extra: readonly (Date | null)[], stepMs = STEP_MS): Date {
   const start = now.getTime();
   const end = start + horizonMs;
   const answer = (ms: number) => wbCanonicalJson(at(new Date(ms)));
 
   const moments = new Set([end]);
-  for (let ms = start + STEP_MS; ms < end; ms += STEP_MS) moments.add(ms);
+  for (let ms = start + stepMs; ms < end; ms += stepMs) moments.add(ms);
   for (const bound of extra) {
     if (bound === null) continue;
     const ms = bound.getTime();

@@ -1,11 +1,10 @@
 import { sql } from "drizzle-orm";
 
 import type { Database, PulsePage } from "@agency_hub_core/db";
+import { PULSE_QUEUES, pulseQueueCounts } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../bootstrap.ts";
-import {
-  PULSE_QUEUES, pulseList, pulseQueueCounts, readFanPulseCounts, readFanPulsePaged, type PulseKeep,
-} from "../fan-pulse.ts";
+import { pulseList, readFanPulseCounts, readFanPulsePaged, type PulseKeep } from "../fan-pulse.ts";
 import { exceptAll, type CompareResult } from "./index.ts";
 
 /**

@@ -1,0 +1,280 @@
+import {
+  pulseBusyPagesAt, pulseChatAt, pulseChatsOfHours, pulseContactsAt, pulseFacts, pulseHandAt, pulseHands, pulseHeldLines, pulseKeysOf, pulseLastLines, pulseLinkFans, pulseMemberAt,
+  pulseMembers, pulseOperationAt, pulsePostFans, pulseQueued, pulseStandingKeys, pulseTaskAt, pulseTasks, pulseThreadFans, pulseWrittenBy,
+  PULSE_TALK_DAYS, readDmLiveAhead,
+  type PulseAccount, type PulseChat, type PulseFacts, type PulseMember, type PulseRead, type PulseTask, type PulseTouched, type WbMark,
+} from "@agency_hub_core/db";
+import { FAN_PULSE_QUEUES, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
+
+import { peerWeekBounds, pulseShare, type PulseShare } from "../../services/fan-pulse-calibration.ts";
+import { DAY, HOUR, midnightOf } from "../../services/fan-pulse-metrics.ts";
+import { readTalks } from "../../services/fan-pulse-read.ts";
+import { isPulseFan, pulseReading, type PulseScored } from "../../services/fan-pulse-rules.ts";
+import type { WbComputed, WbKind, WbTableInput } from "../kind.ts";
+import { byPage } from "../page-keys.ts";
+import { answersFor, forReader, mapReaders, type PulseReaders } from "../pulse-readers.ts";
+import type { WbRead } from "../read.ts";
+import { modelBursts } from "./burst.ts";
+
+/** What the page's figures are made of (pulsePage.ts). It never goes out with the fan. */
+export interface PulseTally {
+  gross: number;
+  ref: string;
+  legacy: boolean;
+  service: boolean;
+  award: boolean;
+  chat: boolean;
+  seen: boolean;
+  /** The queues they are in, bits in the order of FAN_PULSE_QUEUES. */
+  queues: PulseReaders<number>;
+  /** Their part of the page's calibration, as of the last Moscow midnight, and the weeks they were active on other pages. */
+  share: PulseShare | null;
+  peerWeeks: PulseFacts["peerWeeks"];
+}
+
+type Fan = Omit<WbPulseDoc, "last">;
+interface PulseStored {
+  /** The fan for whoever nothing of it is about; null — no fan of the list, only a place in the standings. */
+  fan: WbPulseDoc | null;
+  /** What is different for the reader. */
+  patch: PulseReaders<Partial<Fan>>;
+  tally: PulseTally;
+}
+
+const touching = (table: string, what: (mark: WbMark) => Omit<PulseTouched, "page"> | null): WbTableInput => ({
+  table,
+  keysOf: (marks, db) => pulseKeysOf(db, marks.flatMap((mark) => {
+    const one = mark.pageId === null ? null : what(mark);
+    return one === null ? [] : [{ page: mark.pageId!, ...one }];
+  })),
+});
+const byFan = (table: string) => touching(table, ({ ref }) => (ref === null ? null : { fan: Number(ref) }));
+const byRef = (table: string) => touching(table, ({ ref }) => (ref === null ? null : { ref }));
+const byChat = (table: string) => touching(table, ({ ref }) => (ref === null ? null : { conversation: ref }));
+const idsOf = (marks: readonly WbMark[]) => marks.flatMap((mark) => mark.rowId ?? []);
+const byThread = (table: string): WbTableInput => ({ table, keysOf: async (marks, db) => pulseKeysOf(db, await pulseThreadFans(db, idsOf(marks))) });
+
+/**
+ * The fans of «Пульс», a row a fan of a page: who they are, what is known of their chat, what the rule decided
+ * (services/fan-pulse-rules.ts, the same for the old reads) and the chat's last line. A message leads to the one row of
+ * its chat, and to the same fan's on the model's other pages.
+ *
+ * A Fansly message is there from the socket on, before the archive has it; an OnlyFans one comes with the archive.
+ */
+export const pulseKind: WbKind<PulseStored, null> = {
+  kind: "pulse",
+  lane: "chat",
+  stage: 2,
+  schema: 1,
+  inputs: [
+    byChat("message_archive"), byChat("dm_live_messages"),
+    byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),
+    byFan("fan_pulse_dates"), byFan("fan_pulse_reviews"), byFan("fan_queue_items"), byFan("custom_orders"), byFan("payment_reversals"),
+    byRef("client_send_attributions"), byRef("client_send_custody"), byRef("client_fan_leases"), byRef("client_outreach_fans"),
+    byThread("fansly_dm_head_debt"), byThread("page_dm_thread_unavailability"), byThread("page_dm_message_sync_health"),
+    { table: "fans", keysOf: (marks, db) => pulseStandingKeys(db, { fans: idsOf(marks) }) },
+    // The one table whose own row makes the key: it may be gone.
+    { table: "fan_spend_lifetime", keysOf: async (marks) => marks.map((mark) => `${mark.pageId}:${mark.ref}`) },
+    // Another page's number says who is a page of the agency, its being in work who is talked to elsewhere.
+    { table: "pages", keysOf: (_marks, db) => pulseStandingKeys(db) },
+    { table: "page_automated_messages", keysOf: (marks, db) => pulseStandingKeys(db, { besidePages: marks.flatMap((mark) => mark.pageId ?? []) }) },
+    byChat("ofapi_message_coverage"),
+    { view: "wb_v_message_watermark" },
+    { table: "fan_queues", keysOf: async (marks, db) => pulseKeysOf(db, await pulseQueued(db, idsOf(marks))) },
+    { table: "source_fan_holds", keysOf: async (marks, db) => pulseKeysOf(db, await pulseLinkFans(db, idsOf(marks))) },
+    {
+      // Walked whole many times a day; a hold is all the row reads through it, and a deleted line took its hold along.
+      table: "page_link_fans",
+      keysOf: async (marks, db) => {
+        const held = new Set(await pulseHeldLines(db, idsOf(marks)));
+        return pulseKeysOf(db, marks.flatMap(({ op, rowId, pageId, ref }) =>
+          ((op === "D" || held.has(rowId!)) && pageId !== null && ref !== null ? [{ page: pageId, fan: Number(ref) }] : [])));
+      },
+    },
+    touching("creator_post_tips", ({ ref2 }) => (ref2 === null ? null : { ref: ref2 })),
+    {
+      table: "creator_posts",
+      keysOf: async (marks, db, now) => {
+        const oldest = now.getTime() - PULSE_TALK_DAYS * DAY;
+        return pulseKeysOf(db, await pulsePostFans(db, marks.flatMap(({ pageId, ref, at }) =>
+          (pageId === null || ref === null ? [] : [{ page: pageId, post: ref, since: new Date(Math.max(at?.getTime() ?? 0, oldest)) }]))));
+      },
+    },
+    { table: "people", keysOf: async (marks, db) => pulseKeysOf(db, await pulseWrittenBy(db, { persons: idsOf(marks), logins: [] })) },
+    {
+      table: "person_logins",
+      keysOf: async (marks, db) => pulseKeysOf(db, await pulseWrittenBy(db, { persons: idsOf(marks), logins: marks.flatMap((mark) => mark.userId ?? []) })),
+    },
+    {
+      rows: "burst",
+      keysOf: async (changes, db) => pulseKeysOf(db, await pulseChatsOfHours(db,
+        [...byPage(changes.map((change) => change.key))].flatMap(([page, hours]) => hours.map((hour) => ({ page, hour }))))),
+    },
+  ],
+  async compute(db, keys, now) {
+    const rows: WbComputed<PulseStored, null>[] = [];
+    for (const [page, fans] of byPage(keys)) rows.push(...await rowsOfPage(db, page, fans, now));
+    return rows;
+  },
+  allKeys: (db) => pulseStandingKeys(db),
+  forViewer: ({ doc, pageId }, viewer) => ({ ...doc.fan, ...forReader(doc.patch, pageId!, viewer) }),
+};
+
+async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now: Date): Promise<WbComputed<PulseStored, null>[]> {
+  const read: PulseRead = { asOf: now };
+  const members = await pulseMembers(db, page, read, fans);
+  const spenders = members.filter(isPulseFan);
+  const mailings = spenders.length === 0 ? [] : await modelBursts(db, page);
+  const facts = new Map((await pulseFacts(db, page, read, {
+    others: null, weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member), presence: false,
+    bursts: mailings.filter((one) => one.page !== page),
+  })).map((one) => [one.member, one]));
+  const chats = spenders.flatMap(({ member, ref, legacy }) => {
+    const conversation = facts.get(member)?.conversation ?? null;
+    return conversation === null ? [] : [{ member, ref, legacy, conversation }];
+  });
+  // OnlyFans has no socket's messages of its own: the archive is the first to know.
+  if (spenders[0]?.platform === "fansly") read.live = await readDmLiveAhead(db, page, { conversations: chats.map((chat) => chat.conversation) });
+  const bursts = mailings.filter((one) => one.page === page);
+  const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read);
+  const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), undefined, read))
+    .map(({ member, ...task }) => [member, task]));
+  const lines = new Map((await pulseLastLines(db, page, spenders[0]?.platform ?? "", chats, bursts, read)).map((line) => [line.member, line]));
+
+  const talkOf = new Map(talks.map((talk) => [talk.conversation, talk]));
+  const olderOf = new Map(older.map((one) => [one.conversation, new Date(one.at)]));
+  const olderOutOf = new Map(olderOut.map((one) => [one.conversation, one]));
+  const readings = spenders.flatMap((member) => {
+    const known = facts.get(member.member);
+    if (known === undefined) return [];
+    const line = lines.get(member.member);
+    return [{
+      member, facts: known, task: tasks.get(member.member) ?? { lastTask: null, confirmation: null, similarPostAt: null },
+      chat: known.conversation === null ? undefined : talkOf.get(known.conversation),
+      olderIn: known.conversation === null ? null : olderOf.get(known.conversation) ?? null,
+      olderOut: known.conversation === null ? null : olderOutOf.get(known.conversation) ?? null,
+      last: line === undefined ? null
+        : { at: new Date(line.at).toISOString(), kind: line.kind, sender: line.sender, media: line.media, text: pulsePreviewText(line.text) },
+    }];
+  });
+  const senders = new Map(readings.map((one) => [one.member.member, loginsOf(one, now.getTime())]));
+  const hands = await pulseHands(db, [...new Set([...senders.values()].flat())]);
+  const live = new Set(read.live?.lines.map((message) => message.ref));
+  return [
+    ...members.filter((m) => !isPulseFan(m)).map((m) => placeOnly(page, m, now)),
+    ...readings.map((one) => {
+      const own = new Set(senders.get(one.member.member));
+      return fanRowOf(page, one, { hands: hands.filter((logins) => logins.some((login) => own.has(login))), live }, now);
+    }),
+  ];
+}
+
+/** The archive takes in what a chat was proven by in a minute; its mark of how far it is moves with every message. */
+const PROOF_WAIT = 60_000;
+
+/** What was read of a fan. */
+export interface FanReading {
+  member: PulseMember;
+  facts: PulseFacts;
+  task: PulseTask;
+  chat: PulseChat | undefined;
+  /** The fan's last message before the chat's tail, when there is none in it; and the team's. */
+  olderIn: Date | null;
+  olderOut: { at: Date | string; author: string | null } | null;
+  last: WbPulseLine | null;
+}
+
+const NOBODY = { logins: new Set<number>(), elsewhere: false, otherContact: null };
+
+/** Whoever a reader may be to find something of their own here: the senders the rule tells apart, and the task's hands. */
+function loginsOf({ chat, facts: { queue } }: FanReading, now: number): number[] {
+  const said = chat?.events.filter((event) => event[1] !== "bulk") ?? [];
+  const senders = said.filter((event, i) => i >= said.length - 20 || event[0] > now - 30 * DAY).flatMap((event) => event[9] ?? []);
+  return [...new Set([...senders, ...[queue?.lease, queue?.assignee].flatMap((hand) => hand?.login ?? [])])];
+}
+
+/** The people who may find something of their own here, by their logins, and the socket's messages ahead of the archive. */
+interface FanSurroundings { hands: readonly number[][]; live: ReadonlySet<string> }
+
+const accountAt = (one: FanReading, t: number, talk: PulseChat | null, live: ReadonlySet<string>): PulseAccount => ({
+  ...pulseMemberAt(one.member, t), ...pulseOperationAt(one.facts, t, NOBODY, live), ...pulseTaskAt(one.task, t),
+  ...(one.member.legacy ? { olderIn: null, olderOut: null } : { olderIn: olderInAt(one, talk), olderOut: olderOutAt(one, talk) }),
+});
+
+/** What the rule says of the fan at `t`, a moment not before the reading, to everyone it may differ for. */
+export function fanAnswersAt(one: FanReading, { hands, live }: FanSurroundings, t: number) {
+  const { facts, chat } = one;
+  const talk = chat === undefined ? null : pulseChatAt(chat, t);
+  const account = accountAt(one, t, talk, live);
+  const reading = pulseReading(account, talk ?? undefined, t);
+  const { hand } = pulseHandAt(facts, t);
+  const contacts = pulseContactsAt(facts, t);
+  const answers = answersFor(hands, { busy: pulseBusyPagesAt(facts, t), contacts: contacts.map(({ page }) => page) }, ({ elsewhere, contact, logins }) =>
+    withoutClock(reading({
+      elsewhere, otherContact: contacts.find(({ page }) => page === contact)?.contact ?? null,
+      mine: hand !== null && logins.includes(hand.login), own: new Set(logins),
+    })));
+  return {
+    // What the rule may be silent of: until this moment the page's calibration left the chat out (`pulseShare`).
+    whole: !account.incomplete && account.history === "complete",
+    fan: answers.base,
+    patch: mapReaders(answers, (fan) => difference(answers.base, fan)),
+    queues: mapReaders(answers, (fan) => pulseQueuesOf(fan, t).reduce((bits, queue) => bits | (1 << FAN_PULSE_QUEUES.indexOf(queue)), 0)),
+  };
+}
+
+export function fanRowOf(page: number, one: FanReading, around: FanSurroundings, now: Date): WbComputed<PulseStored, null> {
+  const { member, facts, chat, last } = one;
+  const { fan, patch, queues } = fanAnswersAt(one, around, now.getTime());
+  const midnight = midnightOf(now.getTime());
+  return {
+    key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
+    doc: {
+      fan: { ...fan, last }, patch,
+      tally: {
+        ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
+        share: pulseShare(accountAt(one, now.getTime(), chat ?? null, around.live), chat, midnight), peerWeeks: facts.peerWeeks,
+      },
+    },
+    ownerDoc: null,
+    audience: { chatPages: [page] },
+    dueAt: probeDue((moment) => fanAnswersAt(one, around, moment.getTime()), now, midnight + DAY - now.getTime(), [
+      facts.queue?.leaseUntil, facts.leasedUntil, facts.heldUntil, facts.quarantinedUntil, facts.history === "awaited" ? now.getTime() + PROOF_WAIT : null,
+    ].map((until) => (until == null ? null : new Date(until))), 3 * HOUR),
+  };
+}
+
+/** The fan's last message before what is left of the chat's tail: a day later the tail itself may have lost it. */
+function olderInAt({ chat, olderIn }: FanReading, talk: PulseChat | null): Date | null {
+  if (talk?.events.some((event) => event[1] === "in")) return null;
+  const said = chat?.events.findLast((event) => event[1] === "in");
+  return said === undefined ? olderIn : new Date(said[0]);
+}
+
+/** And the team's, with its author. */
+function olderOutAt({ chat, olderOut }: FanReading, talk: PulseChat | null): FanReading["olderOut"] {
+  if (talk?.events.some((event) => event[1] === "out")) return null;
+  const said = chat?.events.findLast((event) => event[1] === "out" && !event[5]);
+  return said === undefined ? olderOut : { at: new Date(said[0]), author: said[2] };
+}
+
+const withoutClock = ({ rank: _, seenAt: __, contact, otherContact, ...fan }: PulseScored): Fan =>
+  ({ ...fan, contact: contact ?? null, otherContact: otherContact ?? null });
+
+function difference(from: Fan, to: Fan): Partial<Fan> {
+  return Object.fromEntries(Object.entries(to).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(from[field as keyof Fan])));
+}
+
+const placeOf = ({ gross, ref, legacy, service, award }: PulseMember) => ({ gross: millsToNumber(gross), ref, legacy, service, award });
+
+/** The agency's own page, a winner of prizes, somebody who paid nothing: they hold a place, and nobody sees them. */
+function placeOnly(page: number, member: PulseMember, now: Date): WbComputed<PulseStored, null> {
+  return {
+    key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
+    doc: {
+      fan: null, patch: { base: {}, own: [], beside: null },
+      tally: { ...placeOf(member), chat: false, seen: false, queues: { base: 0, own: [], beside: null }, share: null, peerWeeks: [] },
+    },
+    ownerDoc: null, audience: {}, dueAt: new Date(midnightOf(now.getTime()) + DAY),
+  };
+}

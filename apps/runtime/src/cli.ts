@@ -1510,7 +1510,7 @@ export function buildProgram() {
       const input: unknown = JSON.parse(await readStdinText());
       const pool = createPool(loadConfig().databaseUrl, { applicationName: "pulse-review", readOnly: !options.apply });
       try {
-        const { importPulseReviews } = await import("./services/fan-pulse-review.ts");
+        const { importPulseReviews } = await import("./services/fan-pulse-review-import.ts");
         console.log(JSON.stringify(await importPulseReviews(createDb(pool), input, !!options.apply)));
       } finally {
         await pool.end();

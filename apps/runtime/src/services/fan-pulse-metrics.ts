@@ -5,6 +5,8 @@ import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 export const dayIndex = (at: number) => Math.floor((at + 3 * HOUR) / DAY);
+/** The Moscow midnight the day of `at` began with. */
+export const midnightOf = (at: number) => dayIndex(at) * DAY - 3 * HOUR;
 export const ms = (value: string | Date | null | undefined) => value ? new Date(value).getTime() : 0;
 export const iso = (value: number) => value ? new Date(value).toISOString() : null;
 const distinct = (dates: number[]) => [...new Set(dates.map(dayIndex))];

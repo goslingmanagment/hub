@@ -1055,6 +1055,15 @@ function liveIsNewer(live: DmLiveReaderMessage, rest: { messageId: string; at: D
   return compareMessageIds(live.platformMessageId, rest.messageId) > 0;
 }
 
+/** What a reader may show of the overlay: a message the socket gave whole, not deleted, not found missing by a REST read. */
+const shownLive = (m: SQL) => sql`${m}.deleted_at is null and ${m}.sender_platform_user_id is not null
+      and ${m}.created_at is not null and ${m}.content is not null and ${m}.confirm_outcome is distinct from 'not_found'`;
+
+const heldByArchive = (m: SQL) => sql`exists (
+        select 1 from message_archive held
+        where held.account_id = ${m}.page_id and held.platform = 'fansly' and held.message_ref = ${m}.platform_message_id
+      )`;
+
 /** The overlay arm of readDmLiveUnion: visible, unconfirmed (for this
  * reader's store) overlay rows of one known chat, newest first. */
 async function listDmLiveReaderMessages(
@@ -1066,10 +1075,7 @@ async function listDmLiveReaderMessages(
         select 1 from page_dm_messages held
         where held.platform_account_id = m.page_id and held.platform_message_id = m.platform_message_id
       )`
-    : sql`exists (
-        select 1 from message_archive held
-        where held.account_id = m.page_id and held.platform = 'fansly' and held.message_ref = m.platform_message_id
-      )`;
+    : heldByArchive(sql`m`);
   // A row the parity check settled against the archive is held there (both
   // writers set `message_archive` only after reading its archive row, and no
   // path deletes an archive row), so skip it before the per-row archive probe:
@@ -1104,11 +1110,7 @@ async function listDmLiveReaderMessages(
       on t.platform_account_id = m.page_id and t.platform_conversation_id = m.platform_conversation_id
     where m.page_id = ${input.pageId}
       and m.platform_conversation_id = ${input.platformConversationId}
-      and m.deleted_at is null
-      and m.sender_platform_user_id is not null
-      and m.created_at is not null
-      and m.content is not null
-      and m.confirm_outcome is distinct from 'not_found'
+      and ${shownLive(sql`m`)}
       ${settledByStore}
       and not ${heldByStore}
     order by m.created_at desc, m.platform_message_id desc
@@ -1128,6 +1130,71 @@ async function listDmLiveReaderMessages(
     }),
     attachments: liveAttachments(row.attachments),
   }));
+}
+
+/** A socket's message in the archive's words, for a reader of many chats at once (`readDmLiveAhead`). */
+export interface DmLiveLine {
+  conversation: string;
+  ref: string;
+  /** The archive's times are whole seconds: the same message has the same one before and after it gets there. */
+  at: string;
+  sent: boolean;
+  role: "fan" | "model" | "unknown";
+  type: number | null;
+  text: string;
+  tip: boolean;
+  media: number;
+}
+
+/** What the socket knows and the archive does not yet: messages, and archived ones deleted since, by their ids. */
+export interface DmLiveAhead {
+  lines: readonly DmLiveLine[];
+  gone: readonly string[];
+}
+
+/** A tip travels as an attachment of its own kind. */
+const TIP_CONTENT_TYPE = 7;
+
+/**
+ * The overlay of a Fansly page ahead of the message archive: of these chats, or all the page sent within these spans.
+ * The rule is readDmLiveUnion's (a REST row wins, a socket deletion hides it), for readers that take the archive in their
+ * own SQL. A row parity settled is in the archive, whatever store it was settled by; `excluded` was settled by none. What the
+ * page sent needs no chat of a known fan, as in the archive: a mailing is counted by it.
+ */
+export async function readDmLiveAhead(
+  db: Pick<Database, "execute">, pageId: number,
+  of: { conversations: readonly string[] } | { sentWithin: readonly { from: Date; to: Date }[] },
+): Promise<DmLiveAhead> {
+  const chats = "conversations" in of;
+  if ((chats ? of.conversations : of.sentWithin).length === 0) return { lines: [], gone: [] };
+  const theirs = (m: SQL) => (chats
+    ? sql`${m}.platform_conversation_id = any(${sql.param([...of.conversations])}::text[])`
+    : sql`${m}.is_sent_by_page and exists (
+        select from unnest(${sql.param(of.sentWithin.map(({ from }) => from.toISOString()))}::timestamptz[], ${sql.param(of.sentWithin.map(({ to }) => to.toISOString()))}::timestamptz[]) s(from_at, to_at)
+        where ${m}.created_at >= s.from_at and ${m}.created_at < s.to_at)`);
+  const lines = await db.execute<{
+    conversation: string; ref: string; at: Date | string; sent: boolean; role: DmLiveLine["role"]; type: number | null; content: string; attachments: unknown;
+  }>(sql`
+    select m.platform_conversation_id as conversation, m.platform_message_id as ref, m.created_at as at, m.is_sent_by_page as sent,
+      ${chats ? sql`case when m.is_sent_by_page then 'model' when t.partner_platform_user_id = m.sender_platform_user_id then 'fan' else 'unknown' end` : sql`'model'`} as role,
+      m.message_type as type, m.content, m.attachments
+    from dm_live_messages m
+    ${chats ? sql`join page_dm_threads t on t.platform_account_id = m.page_id and t.platform_conversation_id = m.platform_conversation_id` : sql``}
+    where m.page_id = ${pageId} and (m.confirmed_at is null or m.confirm_outcome = 'excluded')
+      and ${theirs(sql`m`)} and ${shownLive(sql`m`)} and not ${heldByArchive(sql`m`)}`);
+  const gone = await db.execute<{ ref: string }>(sql`
+    select m.platform_message_id as ref from dm_live_messages m
+    where m.page_id = ${pageId} and m.deleted_at is not null and ${theirs(sql`m`)}`);
+  return {
+    lines: lines.rows.map(({ conversation, ref, at, sent, role, type, content, attachments }) => {
+      const files = liveAttachments(attachments);
+      return {
+        conversation, ref, sent, role, type, at: new Date(Math.floor(new Date(at).getTime() / 1000) * 1000).toISOString(),
+        text: normalizeDmMessageText(content), tip: files.some((file) => file.contentType === TIP_CONTENT_TYPE), media: files.length,
+      };
+    }),
+    gone: gone.rows.map((row) => row.ref),
+  };
 }
 
 /** The stored attachments as the live decoder wrote them (`{contentType,

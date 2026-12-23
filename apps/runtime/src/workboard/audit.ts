@@ -63,7 +63,7 @@ export const WB_PACES: Record<WbKindName, Pace> = {
   moneyTask: CALENDAR, ledgerPay: CALENDAR, ledgerReport: CALENDAR, ledgerQuestion: CALENDAR, guide: CALENDAR,
   page: STATE, person: STATE, work: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
   matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,
-  sourceHealth: STATE, presence: STATE, pulse: STATE, pulsePage: STATE, sourceFan: STATE, source: STATE,
+  sourceHealth: STATE, presence: STATE, burst: STATE, pulse: STATE, pulsePage: STATE, sourceFan: STATE, source: STATE,
   sourceView: STATE, sourceSync: STATE, sourceTexts: STATE,
 };
 

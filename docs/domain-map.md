@@ -62,6 +62,18 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     What Hub cannot read, or cannot add up to the ledger's own sum, leaves the row without its field. Then, for a day before
     the mirror's and while the mirror lags, the old GET asks the ledger as before (`workboard/ledger-read.ts`). Never of the
     rows: a payout's brief, a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
+  - «Реактивация» is four kinds of the lane `chat` (0511): `fanPulsePages`, `fanPulseList`, `fanPulsePreviews` are made of them.
+    `pulse` — a fan of a page, one row for everybody: who they are, what `services/fan-pulse-rules.ts` decided, the chat's last
+    line. What is a reader's own (whether the fan is talked to on another page open to them, who wrote last there, their own
+    messages, the task in their hand) lies in it as ready answers, and `forViewer` takes one (`workboard/pulse-readers.ts`).
+    The SQL gives moments (`pulseFacts`, `pulseMembers`, `pulseTasks`, `pulseTalks`), the pure `pulse…At(t)` beside it say what
+    they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
+  - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before
+    it. `pulsePage` — a page's figures, added up of what each fan's row left for it, the calibration as of the last Moscow
+    midnight. `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
+  - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
+    OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. Read the old way: a chat's
+    history, and the owner's own list, for his thirty days (`calibration.reach`) are in no row.
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
     often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
