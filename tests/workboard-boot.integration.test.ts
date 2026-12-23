@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride, type Database } from "@agency_hub_core/db";
@@ -203,6 +203,9 @@ describe("Workboard's page", () => {
     if (!server) return context.skip();
     inside = [];
     let answered = 0;
+    // The clock stands still: a wait counted in seconds is the same in the page and in the request after it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => { vi.useRealTimers(); });
     for (const who of Object.keys(cookies)) {
       for (const screen of SCREENS) {
         const page = await get(who, `/workboard/${screen}`);
