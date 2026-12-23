@@ -30,6 +30,11 @@ export const clock = (t: string | number | null | undefined) => (t != null ? loc
 export const atSecond = (at: number) => clock(at) + ":" + String(new Date(at).getUTCSeconds()).padStart(2, "0");
 export const edgeClock = (at: number) => (at % 60000 ? atSecond(at) : clock(at));
 export const HMS = (n: number) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+/** A date no one could read is said, never thrown: one bad value must not take the screen down. */
+const said = (format: Intl.DateTimeFormat, t: string | number) => {
+  const at = new Date(t);
+  return Number.isNaN(at.getTime()) ? "—" : format.format(at);
+};
 const dayFormatter = (weekday: boolean, month: "long" | "short") =>
   new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month, ...(weekday ? { weekday: "short" } : {}) });
 const days = {
@@ -39,9 +44,9 @@ const days = {
   weekdayLong: dayFormatter(true, "long"),
 };
 export const day = (t: string | number, weekday = false, long = false) =>
-  (weekday ? (long ? days.weekdayLong : days.weekdayShort) : long ? days.long : days.short).format(new Date(t)).replace(/\.$/, "");
+  said(weekday ? (long ? days.weekdayLong : days.weekdayShort) : long ? days.long : days.short, t).replace(/\.$/, "");
 const fullDays = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" });
-export const fullDay = (d: string) => fullDays.format(new Date(d)).replace(/^./, (x) => x.toUpperCase());
+export const fullDay = (d: string) => said(fullDays, d).replace(/^./, (x) => x.toUpperCase());
 export const span = (from: string, to: string) =>
   from === to
     ? day(from)
