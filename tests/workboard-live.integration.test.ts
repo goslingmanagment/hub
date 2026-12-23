@@ -58,8 +58,7 @@ beforeAll(async () => {
   if (!testDb) return;
   const app = createTestAppContext(testDb);
   const db = app.db as Database;
-  const owner = await createUserAccount(app, { username: "live-owner", role: "owner" }, { source: "cli" });
-  await setUserPassword(app, { userId: owner.id, password: PASSWORD }, { source: "cli" });
+  await createUserAccount(app, { username: "live-owner", role: "owner", password: PASSWORD }, { source: "cli" });
   for (const name of ["one", "two"]) {
     const model = await createModel(db, { slug: `m-${name}`, name });
     pages[name] = (await createFanslyPage(db, { modelId: model.id, label: `page-${name}` })).id;
