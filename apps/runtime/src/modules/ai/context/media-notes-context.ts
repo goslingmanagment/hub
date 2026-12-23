@@ -141,7 +141,6 @@ export function requestMediaDescriptionsInBackground(
           senderRole: item.sender,
           messageAt: new Date(item.sentAt),
         },
-        observedAt: input.now,
         now: input.now,
       });
     }

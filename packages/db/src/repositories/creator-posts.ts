@@ -9,10 +9,6 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { enqueueSaleHomeRefreshDays } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 
 type LatestObservedProjectionTable = "creator_posts" | "creator_post_tips";
 
@@ -378,126 +374,99 @@ export interface UpsertCreatorPostTipInput {
 
 export type UpsertCreatorPostTipResult =
   | { status: "applied"; applied: true; id: number }
-  | { status: "unchanged" | "deferred" | "erasure_fenced"; applied: false; id: null };
+  | { status: "unchanged"; applied: false; id: null };
 
 export async function upsertCreatorPostTip(
   db: Database,
   input: UpsertCreatorPostTipInput,
 ): Promise<UpsertCreatorPostTipResult> {
   return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    // This projection is replayable from retained post-tip events. Serialize
-    // its check+write with governed erasure so an event loaded before deletion
-    // cannot restore the fan id or verbatim note after that deletion commits.
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.accountId))) {
-      return { status: "deferred", applied: false, id: null } as const;
-    }
-    const materialAt = input.occurredAt < input.observedAt
-      ? input.occurredAt
-      : input.observedAt;
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.accountId,
-        platform: input.platform,
-        refs: [input.tipSenderPlatformUserId],
-        materialAt,
-      })
-    ) {
-      return { status: "erasure_fenced", applied: false, id: null } as const;
-    }
-    return upsertCreatorPostTipUnfenced(database, input);
-  });
-}
-
-async function upsertCreatorPostTipUnfenced(
-  db: Database,
-  input: UpsertCreatorPostTipInput,
-): Promise<UpsertCreatorPostTipResult> {
-  const result = await db.execute<{ id: string; first: boolean }>(sql`
-    insert into creator_post_tips (
-      account_id,
-      platform,
-      platform_post_id,
-      platform_tip_id,
-      tip_sender_platform_user_id,
-      post_tip_amount_mills,
-      occurred_at,
-      receiver_transaction_ref,
-      sender_transaction_ref,
-      tip_goal_ref,
-      tip_message_text,
-      first_observed_at,
-      last_observed_at,
-      content_hash,
-      source_event_id,
-      source_observation_id,
-      source_account_seq,
-      created_at,
-      updated_at
-    ) values (
-      ${input.accountId},
-      ${input.platform},
-      ${input.platformPostId},
-      ${input.platformTipId},
-      ${input.tipSenderPlatformUserId},
-      ${input.postTipAmountMills},
-      ${input.occurredAt},
-      ${input.receiverTransactionRef},
-      ${input.senderTransactionRef},
-      ${input.tipGoalRef},
-      ${input.tipMessageText},
-      ${input.observedAt},
-      ${input.observedAt},
-      ${input.contentHash},
-      ${input.sourceEventId},
-      ${input.sourceObservationId},
-      ${input.sourceAccountSeq},
-      now(),
-      now()
-    )
-    on conflict (account_id, platform_tip_id, platform_post_id) do update set
-      platform = ${newerCreatorPostTipValue("platform")},
-      tip_sender_platform_user_id = ${newerCreatorPostTipValue(
-        "tip_sender_platform_user_id",
-      )},
-      post_tip_amount_mills = ${newerCreatorPostTipValue("post_tip_amount_mills")},
-      occurred_at = ${newerCreatorPostTipValue("occurred_at")},
-      receiver_transaction_ref = ${newerCreatorPostTipValue("receiver_transaction_ref")},
-      sender_transaction_ref = ${newerCreatorPostTipValue("sender_transaction_ref")},
-      tip_goal_ref = ${newerCreatorPostTipValue(
-        "tip_goal_ref",
-        sql`case
-          when ${input.tipGoalAttribution} = 'unknown'
-            and creator_post_tips.tip_goal_ref is not null
-          then creator_post_tips.tip_goal_ref
-          else excluded.tip_goal_ref
-        end`,
-      )},
-      tip_message_text = ${newerCreatorPostTipValue("tip_message_text")},
-      first_observed_at = least(
-        creator_post_tips.first_observed_at,
-        excluded.first_observed_at
-      ),
-      last_observed_at = greatest(
-        creator_post_tips.last_observed_at,
-        excluded.last_observed_at
-      ),
-      content_hash = ${newerCreatorPostTipValue("content_hash")},
-      source_event_id = ${newerCreatorPostTipValue("source_event_id")},
-      source_observation_id = ${newerCreatorPostTipValue("source_observation_id")},
-      source_account_seq = ${newerCreatorPostTipValue("source_account_seq")},
-      updated_at = now()
-    where excluded.first_observed_at < creator_post_tips.first_observed_at
-      or excluded.last_observed_at > creator_post_tips.last_observed_at
-      or (
-        excluded.last_observed_at = creator_post_tips.last_observed_at
-        and excluded.source_account_seq > creator_post_tips.source_account_seq
+    const result = await tx.execute<{ id: string; first: boolean }>(sql`
+      insert into creator_post_tips (
+        account_id,
+        platform,
+        platform_post_id,
+        platform_tip_id,
+        tip_sender_platform_user_id,
+        post_tip_amount_mills,
+        occurred_at,
+        receiver_transaction_ref,
+        sender_transaction_ref,
+        tip_goal_ref,
+        tip_message_text,
+        first_observed_at,
+        last_observed_at,
+        content_hash,
+        source_event_id,
+        source_observation_id,
+        source_account_seq,
+        created_at,
+        updated_at
+      ) values (
+        ${input.accountId},
+        ${input.platform},
+        ${input.platformPostId},
+        ${input.platformTipId},
+        ${input.tipSenderPlatformUserId},
+        ${input.postTipAmountMills},
+        ${input.occurredAt},
+        ${input.receiverTransactionRef},
+        ${input.senderTransactionRef},
+        ${input.tipGoalRef},
+        ${input.tipMessageText},
+        ${input.observedAt},
+        ${input.observedAt},
+        ${input.contentHash},
+        ${input.sourceEventId},
+        ${input.sourceObservationId},
+        ${input.sourceAccountSeq},
+        now(),
+        now()
       )
-    returning id::text as id, first_observed_at = last_observed_at as first
-  `);
-  const row = result.rows[0];
-  if (row?.first) await enqueueSaleHomeRefreshDays(db, [moscowDayOfMs(input.occurredAt.getTime())]);
-  return row === undefined
-    ? { status: "unchanged", applied: false, id: null }
-    : { status: "applied", applied: true, id: Number(row.id) };
+      on conflict (account_id, platform_tip_id, platform_post_id) do update set
+        platform = ${newerCreatorPostTipValue("platform")},
+        tip_sender_platform_user_id = ${newerCreatorPostTipValue(
+          "tip_sender_platform_user_id",
+        )},
+        post_tip_amount_mills = ${newerCreatorPostTipValue("post_tip_amount_mills")},
+        occurred_at = ${newerCreatorPostTipValue("occurred_at")},
+        receiver_transaction_ref = ${newerCreatorPostTipValue("receiver_transaction_ref")},
+        sender_transaction_ref = ${newerCreatorPostTipValue("sender_transaction_ref")},
+        tip_goal_ref = ${newerCreatorPostTipValue(
+          "tip_goal_ref",
+          sql`case
+            when ${input.tipGoalAttribution} = 'unknown'
+              and creator_post_tips.tip_goal_ref is not null
+            then creator_post_tips.tip_goal_ref
+            else excluded.tip_goal_ref
+          end`,
+        )},
+        tip_message_text = ${newerCreatorPostTipValue("tip_message_text")},
+        first_observed_at = least(
+          creator_post_tips.first_observed_at,
+          excluded.first_observed_at
+        ),
+        last_observed_at = greatest(
+          creator_post_tips.last_observed_at,
+          excluded.last_observed_at
+        ),
+        content_hash = ${newerCreatorPostTipValue("content_hash")},
+        source_event_id = ${newerCreatorPostTipValue("source_event_id")},
+        source_observation_id = ${newerCreatorPostTipValue("source_observation_id")},
+        source_account_seq = ${newerCreatorPostTipValue("source_account_seq")},
+        updated_at = now()
+      where excluded.first_observed_at < creator_post_tips.first_observed_at
+        or excluded.last_observed_at > creator_post_tips.last_observed_at
+        or (
+          excluded.last_observed_at = creator_post_tips.last_observed_at
+          and excluded.source_account_seq > creator_post_tips.source_account_seq
+        )
+      returning id::text as id, first_observed_at = last_observed_at as first
+    `);
+    const row = result.rows[0];
+    if (row?.first) await enqueueSaleHomeRefreshDays(tx as unknown as Database, [moscowDayOfMs(input.occurredAt.getTime())]);
+    return row === undefined
+      ? { status: "unchanged", applied: false, id: null }
+      : { status: "applied", applied: true, id: Number(row.id) };
+  });
 }

@@ -2,8 +2,6 @@ import { sql } from "drizzle-orm";
 
 import {
   applyMessageEventsToArchive,
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
   type Database,
   type MessageArchiveEventRow,
 } from "@agency_hub_core/db";
@@ -21,24 +19,12 @@ export async function serveOfapiMessageMaterialPage(
 ) {
   return db.transaction(async (tx) => {
     const database = tx as unknown as Database;
-    if (!await tryAcquireDmArchiveWriterFenceLock(database, input.accountId)) {
-      return { kind: "deferred" as const };
-    }
-    const items: Record<string, unknown>[] = [];
-    for (const item of input.items) {
-      const createdAt = new Date(String(item.createdAt));
-      if (!await isDmArchiveScopeFenced(database, {
-        pageId: input.accountId,
-        refs: [input.chatId],
-        materialAt: createdAt < input.observationReceivedAt ? createdAt : input.observationReceivedAt,
-      })) items.push(item);
-    }
-    const appended = await appendOfapiMessageMaterialPage(database, { ...input, items });
+    const appended = await appendOfapiMessageMaterialPage(database, input);
     const eventIds = appended.events.filter(event => event.dedupKey.startsWith("msg-material:"))
       .map(event => event.eventId);
     if (eventIds.length > 0) {
       // Both id and provider time pin the immutable events and prune partitions.
-      const times = [...new Set(items.map(item => new Date(String(item.createdAt)).toISOString()))];
+      const times = [...new Set(input.items.map(item => new Date(String(item.createdAt)).toISOString()))];
       const events = await database.execute<{
         id: string; account_seq: string; type: string; occurred_at: Date;
         fan_identity_ref: string | null; conversation_ref: string | null;
@@ -66,6 +52,6 @@ export async function serveOfapiMessageMaterialPage(
       });
     }
     return { kind: "materialized" as const, appended: appended.appended, deduped: appended.deduped,
-      itemCount: input.items.length, dropped: input.items.length - items.length };
+      itemCount: input.items.length };
   });
 }

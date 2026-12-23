@@ -151,10 +151,8 @@ async function candidate(pageId: number, platform: AiMediaPlatform, mediaRef: st
       senderRole: "fan",
       messageAt: new Date("2026-09-28T11:00:00Z"),
     },
-    observedAt: NOW,
     now: NOW,
   });
-  if (result.status !== "applied") throw new Error(`candidate not applied: ${result.status}`);
   return result.descriptionId;
 }
 

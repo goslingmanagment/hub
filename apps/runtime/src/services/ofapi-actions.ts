@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { decryptJsonWithKeyVersion, encryptJson, OFAPI_MIRROR_BUDGET_DEFAULTS } from "@agency_hub_core/shared";
-import { checkOfapiCurrentBinding, findPageById, insertAuditEvent, insertObservation, reserveOfapiDayCredits, settleOfapiDayCreditReservation, isDmArchiveScopeFenced, tryAcquireDmArchiveWriterFenceLock, type Database } from "@agency_hub_core/db";
+import { checkOfapiCurrentBinding, findPageById, insertAuditEvent, insertObservation, reserveOfapiDayCredits, settleOfapiDayCreditReservation, type Database } from "@agency_hub_core/db";
 import { ofapiActionSchema, ofapiActionIntentSchema, type OfapiAction } from "@agency_hub_core/contracts";
 import type { AppContext } from "../bootstrap.ts";
 import { AppError, BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
@@ -25,8 +25,7 @@ type Row = { id: string; page_id: string; actor_user_id: string; action: string;
 const fingerprint = (app: AppContext) => createHash("sha256").update(app.config.ofapiApiKey ?? "").digest("hex");
 const operation = (action: string) => `ofapi_command_action_${action}`;
 /** The TWO-KEY owner-action mutex `(9003011, 1)`: one per cluster, held through
- * capture and subject indexing; erasure/index.ts takes the same two-key lock
- * before planning. It is NOT the same lock as the ONE-KEY
+ * capture and settlement. It is NOT the same lock as the ONE-KEY
  * `pg_advisory_xact_lock(9003011)` the binding writers take (ofapi-bindings.ts,
  * repositories/ofapi.ts) — Postgres keys (int, int) and (bigint) advisory locks
  * in different spaces, so the two never contend. Numbers and arity are wire
@@ -60,10 +59,6 @@ export function actionSubjectRefs(command: OfapiAction): string[] {
   const refs = [value.userId, value.fanId, ...(Array.isArray(value.userIds) ? value.userIds : []),
     ...(command.action === "user_list_add_users" && Array.isArray(value.ids) ? value.ids : [])];
   return [...new Set(refs.filter((ref): ref is string => typeof ref === "string" && /^[1-9]\d*$/.test(ref)))].sort();
-}
-async function erasureGuard(db: Database, command: OfapiAction, at: Date, refs = actionSubjectRefs(command)) {
-  if (!await tryAcquireDmArchiveWriterFenceLock(db, command.pageId)) throw new ConflictError("An erasure is currently active for this page");
-  if (await isDmArchiveScopeFenced(db, { pageId: command.pageId, refs, materialAt: at })) throw new ConflictError("This action predates an erasure");
 }
 function safeId(value: unknown): string | null {
   if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
@@ -147,7 +142,6 @@ export async function prepareOfapiAction(app: AppContext, input: { id: string; c
   await validateOfapiActionMedia(app, command, accountId);
   const frozen: Frozen = { command, accountId, generation, credential: fingerprint(app), pageLabel: page.page.label };
   await app.db.transaction(async tx => {
-    await erasureGuard(tx as unknown as Database, command, new Date());
     const identity = await tx.execute(sql`insert into ofapi_action_identities(id) values(${input.id}) on conflict do nothing returning id`);
     if (!identity.rows.length) {
       const existing = (await tx.execute<Row>(sql`select * from ofapi_action_intents where id=${input.id}`)).rows[0];
@@ -183,7 +177,7 @@ export function classifyOfapiActionResult(command: OfapiAction, request: OfapiAc
 }
 
 /** Local replay uses the encrypted receipt even if the first settlement crashed. */
-async function repairActionReceipt(app: AppContext, id: string, fenceDb: Database) {
+async function repairActionReceipt(app: AppContext, id: string) {
   const intent = await rowById(app, id);
   const row = intent.response_observation_id ? { id: intent.response_observation_id } : (await app.db.execute<{ id: string }>(sql`select observation_id as id from observation_keys where source='operator' and idempotency_key=${actionObservationKey(id)}`)).rows[0];
   if (!row) return dto(app, intent);
@@ -199,7 +193,6 @@ async function repairActionReceipt(app: AppContext, id: string, fenceDb: Databas
   const text = Buffer.from(source.bodyBase64, "base64").toString("utf8");
   try { body = text.length ? JSON.parse(text) : ""; } catch { /* Malformed bytes remain authoritative evidence. */ }
   const refs = [...new Set([...intent.subject_refs, ...actionSubjectRefs(frozen.command), ...ofapiActionResponseSubjectRefs(frozen.command, asRecord(body)?.data)])].sort();
-  await erasureGuard(fenceDb, frozen.command, new Date(intent.created_at), refs);
   const status = Number(payload.status);
   const outcome = classifyOfapiActionResult(frozen.command, request, status, body);
   const meta = parseResponseMeta(body, source.headers);
@@ -241,7 +234,6 @@ async function dispatchCurrentAction(app: AppContext, id: string, actorUserId: n
   if (intent.state !== "prepared") return dto(app, intent);
   const frozen = decrypt<Frozen>(app, intent.body_encrypted);
   const command = ofapiActionSchema.parse(frozen.command);
-  await erasureGuard(bindingDb, command, new Date(intent.created_at));
   const issue = ofapiActionAdmissionIssue(command, new Date());
   if (issue) throw new ConflictError(issue);
   const { request, accountId } = await authority(app, command, frozen, bindingDb);
@@ -281,7 +273,7 @@ async function dispatchCurrentAction(app: AppContext, id: string, actorUserId: n
       payload: { intentId: id, subjectRefs: actionSubjectRefs(command), status: raw.status, encryptedBody: encryptJson({ frozen, bodyBase64: raw.bodyBytes.toString("base64"), headers: raw.headers, actorUserId }, app.config.encryptionKey, app.config.encryptionKeyVersion) },
       payloadHash: createHash("sha256").update(raw.bodyBytes).digest() });
     await app.db.execute(sql`update ofapi_action_intents set response_observation_id=${observation.observationId} where id=${id}`);
-    await repairActionReceipt(app, id, bindingDb);
+    await repairActionReceipt(app, id);
     await insertAuditEvent(app.db, { actorUserId, source: "api", eventType: "admin.ofapi_action_dispatched", metadata: { id, pageId: command.pageId, action: command.action, observationId: observation.observationId } });
   } catch (error) {
     if (claimed) await app.db.execute(sql`update ofapi_action_intents set state='indeterminate',error_code=${error instanceof OfapiGovernedRequestError ? `${error.phase}_${error.reason}` : "local_capture_or_settlement_pending"}
@@ -323,12 +315,7 @@ export async function loadOfapiActionResponse(app: AppContext, observationId: nu
   return { status: payload.status, text: Buffer.from(source.bodyBase64, "base64").toString("utf8") };
 }
 export async function repairOfapiAction(app: AppContext, id: string) {
-  const intent = await rowById(app, id);
-  const frozen = decrypt<Frozen>(app, intent.body_encrypted);
-  return withActionLock(app.db, async tx => {
-    await erasureGuard(tx, frozen.command, new Date(intent.created_at));
-    return repairActionReceipt(app, id, tx);
-  });
+  return withActionLock(app.db, () => repairActionReceipt(app, id));
 }
 
 /** A dispatch that never reached capture or settlement is stranded after two minutes; the row becomes indeterminate. */

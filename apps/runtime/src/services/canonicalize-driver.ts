@@ -21,7 +21,6 @@ import {
   type DomainEventPartitionCoverage,
   DomainEventTargetMonthsUnattachedError,
   getObservationParseVersion,
-  isDmArchiveScopeFenced,
   listObservationsForReplay,
   listDetachedPartitionsHoldingAccount,
   listObservedPostRefsForCapture,
@@ -31,7 +30,6 @@ import {
   ProjectionCheckpointClaimedError,
   recordObservationQuarantine,
   type ReplayObservationRow,
-  tryAcquireDmArchiveWriterFenceLock,
 } from "@agency_hub_core/db";
 import {
   CATALOG_BATCH_EPOCH_LEAD_MS,
@@ -549,10 +547,9 @@ async function runFamily(
     }
     pagesUsed += 1;
     afterId = rows[rows.length - 1]!.id;
-    // Prefetch only facts that cannot append under this run's binding map.
-    // Mapped bodies must be read at their own turn: retaining one across an
-    // earlier row's processing would widen the read-to-erasure race. Exports
-    // resolve their target accounts from the body, so they are never eligible.
+    // Prefetch only facts that cannot append under this run's binding map;
+    // mapped bodies are read at their own turn. Exports resolve their target
+    // accounts from the body, so they are never eligible.
     const bindingWaitRows = family.source === "webhook" ? rows.filter(row =>
       row.accountId === null && row.platform !== null && row.platform.length > 0
       && row.nativeAccountRef !== null && row.nativeAccountRef.length > 0
@@ -694,28 +691,6 @@ async function runFamily(
           // key is what lets a version bump mint EXTRA events for an
           // already-checkpointed observation without colliding.
           for (const targetAccountId of new Set(accountIds)) {
-            if (exportLifecycle) {
-              // Team exports retain shared bytes after page erasure. Append
-              // each account under its material-time fence so replay cannot
-              // recreate that account's deleted canonical lifecycle facts.
-              const result = await app.db.transaction(async tx => {
-                if (!await tryAcquireDmArchiveWriterFenceLock(tx, targetAccountId!)) throw new Error("Erasure is in progress");
-                if (await isDmArchiveScopeFenced(tx, { pageId: targetAccountId!, refs: [], materialAt: row.receivedAt })) return { appended: 0, deduped: 0 };
-                return appendDomainEvents(tx, targetAccountId!, inputs);
-              });
-              totals.appended += result.appended; totals.deduped += result.deduped;
-              continue;
-            }
-            if (inputs.some(event => event.type === "ofapi.post_like_observed" || event.type === "ofapi.chat_queue_observed")) {
-              const materialAt = new Date(Math.min(row.receivedAt.getTime(), ...inputs.flatMap(event => [event.data.sourceAt,event.data.queueDate].filter((value):value is string=>typeof value === "string").map(value=>Date.parse(value)).filter(Number.isFinite))));
-              const result = await app.db.transaction(async tx => {
-                if (!await tryAcquireDmArchiveWriterFenceLock(tx,targetAccountId!)) throw new Error("Erasure is in progress");
-                if (await isDmArchiveScopeFenced(tx,{pageId:targetAccountId!,refs:inputs.map(event=>event.fanIdentityRef),materialAt})) return {appended:0,deduped:0};
-                return appendMixedDomainEvents(tx,targetAccountId!,inputs,checkpoint);
-              });
-              totals.appended += result.appended; totals.deduped += result.deduped;
-              continue;
-            }
             const result = family.projectionOnly === true
               ? await appendProjectionOnlyDomainEvents(app.db, targetAccountId!, inputs, checkpoint)
               : family.mixed === true

@@ -36,10 +36,8 @@ export interface ReadthroughReconcileRunResult {
   stamped: number;
   upserts: number;
   noops: number;
-  /** Items dropped permanently (erasure-fenced). */
-  drops: number;
   parseSkips: number;
-  /** Observations deferred behind the erasure fence lock (retry next run). */
+  /** Observations over the run's item budget (retried next run). */
   deferred: number;
   errored: number;
   conflicts: Record<ReadthroughConflictField, number>;
@@ -74,7 +72,6 @@ function emptyResult(): ReadthroughReconcileRunResult {
     stamped: 0,
     upserts: 0,
     noops: 0,
-    drops: 0,
     parseSkips: 0,
     deferred: 0,
     errored: 0,
@@ -129,7 +126,7 @@ export interface OfapiCaptureObservationForMaterialization {
 
 export type OfapiCaptureObservationMaterializationResult =
   | { kind: "stamped_noop"; rejected: boolean; reason?: string }
-  | { kind: "materialized"; appended: number; deduped: number; itemCount: number; dropped: number }
+  | { kind: "materialized"; appended: number; deduped: number; itemCount: number }
   | { kind: "deferred" }
   | { kind: "account_missing" };
 
@@ -168,7 +165,6 @@ export async function materializeOfapiCaptureObservation(
       : "capture_interactive",
     items: page.items,
   });
-  if (result.kind === "deferred") return result;
   await markObservationParsed(app.db, {
     observationId: row.id,
     receivedAt: row.receivedAt,
@@ -218,7 +214,6 @@ export async function runOfapiCaptureMaterialization(
         }
         budget.itemsLeft -= result.itemCount;
         totals.upserts += result.appended;
-        totals.drops += result.dropped;
         totals.noops += result.deduped;
         totals.stamped += 1;
       } catch (error) {

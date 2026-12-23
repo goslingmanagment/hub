@@ -130,12 +130,8 @@ async function candidate(input: {
       senderRole,
       messageAt: input.messageAt ?? new Date("2026-09-28T11:00:00Z"),
     },
-    observedAt: NOW,
     now: NOW,
   });
-  if (result.status !== "applied") {
-    throw new Error(`candidate not applied: ${result.status}`);
-  }
   return result.descriptionId;
 }
 

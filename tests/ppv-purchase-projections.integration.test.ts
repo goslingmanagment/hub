@@ -291,7 +291,7 @@ describe("PPV purchases in every hub projection (H2, INC-001)", () => {
       retentionPolicy: "default",
       retainUntil: new Date("2100-01-01T00:00:00Z"),
     });
-    expect(stale.status).not.toBe("fenced");
+    expect(stale.status).not.toBe("deferred");
     expect((await stateOf(page.id, MESSAGE)).dmIsOpened).toBe(true);
 
     // A replayed unlock is idempotent: nothing left to mark, still opened.

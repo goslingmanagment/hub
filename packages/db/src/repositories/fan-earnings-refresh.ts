@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
-import { tryAcquireDmArchiveWriterFenceLock } from "./erasure-fence.ts";
 
 export type FanEarningsRefreshWindow = "lifetime" | "monthly";
 export const fanEarningsPlane = (window: FanEarningsRefreshWindow) => `fan_earnings_${window}`;
@@ -92,9 +91,6 @@ export async function claimFanEarningsRotation(
 ): Promise<FanEarningsClaim | null> {
   const token = randomUUID();
   return db.transaction(async (tx) => {
-    if (!await tryAcquireDmArchiveWriterFenceLock(tx, input.pageId)) {
-      throw new Error("Earnings refresh deferred by active erasure");
-    }
     await tx.execute(sql`
       insert into subject_refresh_state (page_id, plane, subject_ref)
       values (${input.pageId}, ${fanEarningsPlane(input.window)}, ${input.fanRef})
@@ -119,7 +115,7 @@ export async function claimFanEarningsRotation(
 
 /** Renew only the original claim, including after a slow fetch. The caller
  * must renew and settle inside one owned page-sync transaction. This never
- * acquires a replacement token, consumes R+1 or recreates erased state. */
+ * acquires a replacement token, consumes R+1 or recreates a missing row. */
 export async function renewFanEarningsClaim(
   db: Database,
   claim: FanEarningsClaim,

@@ -50,7 +50,6 @@
     "tests/client-send-attributions.integration.test.ts": 1.4,
     "tests/client-send-custody-archive.integration.test.ts": 1,
     "tests/client-spender-stats.integration.test.ts": 1.2,
-    "tests/client-voice-conversation-pair.integration.test.ts": 1.2,
     "tests/content-manager-signin.integration.test.ts": 2,
     "tests/content-screens-moved.integration.test.ts": 1,
     "tests/conversation-depth.integration.test.ts": 0.8,

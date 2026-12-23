@@ -16,10 +16,9 @@
 // events for them — the corrections reconciler appends their first events);
 // UPDATEs never touch emitted (the reconciler owns advancing it).
 //
-// Concurrency: the erasure fence shared try-lock + scope check run inside
-// the same transaction (inherited from Wave 1); the row is
-// SELECTed FOR UPDATE so concurrent candidates for one message serialize;
-// an INSERT race is resolved by onConflictDoNothing + re-select.
+// Concurrency: the row is SELECTed FOR UPDATE so concurrent candidates for
+// one message serialize; an INSERT race is resolved by onConflictDoNothing +
+// re-select.
 
 import { and, eq, sql } from "drizzle-orm";
 
@@ -29,10 +28,6 @@ import {
   computeDmMaterialFingerprint,
   type DmMaterialTuple,
 } from "./dm-material-fingerprint.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 import type { DmMessageArchiveMediaItem } from "./dm-message-archive.ts";
 
 export type DmCandidateSource = "webhook" | "rest_reconcile" | "command";
@@ -76,7 +71,7 @@ export interface MessageFactCandidate {
   retainUntil: Date;
 }
 
-export type DmCandidateReduceStatus = "deferred" | "fenced" | "written" | "noop";
+export type DmCandidateReduceStatus = "deferred" | "written" | "noop";
 
 export interface DmCandidateReduceResult {
   status: DmCandidateReduceStatus;
@@ -263,11 +258,6 @@ export function mergeCandidate(
   };
 }
 
-function earliest(...dates: Array<Date | null | undefined>): Date {
-  const known = dates.filter((value): value is Date => value != null);
-  return known.reduce((min, value) => (value < min ? value : min));
-}
-
 function provenanceUpdate(
   current: Record<string, string>,
   fields: readonly string[],
@@ -312,23 +302,6 @@ export async function reduceDmMessageCandidate(
   const now = new Date();
   return db.transaction(async (tx) => {
     const database = tx as unknown as Database;
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, candidate.platformAccountId))) {
-      return { status: "deferred" as const };
-    }
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: candidate.platformAccountId,
-        refs: [
-          candidate.fanPlatformUserId,
-          candidate.platformConversationId,
-          candidate.senderPlatformUserId,
-        ],
-        materialAt: earliest(candidate.messageCreatedAt, candidate.sourceReceivedAt),
-      })
-    ) {
-      return { status: "fenced" as const };
-    }
-
     let existing = await selectRowForUpdate(database, candidate);
 
     if (!existing) {
@@ -505,8 +478,7 @@ export type DmPurchaseFactStatus =
  * annotation on a message that already exists, so it NEVER inserts (a stub
  * built from a notification would be a message with no material), and it
  * touches no source_* provenance (the webhook candidate path would overwrite
- * the message's own journal lineage with the notification's). UPDATE-only,
- * so there is nothing for the erasure fence to guard against resurrecting.
+ * the message's own journal lineage with the notification's).
  *
  * Fingerprints: material_fingerprint is recomputed from the reduced head, as
  * every material write must. emitted_fingerprint advances WITH it only when

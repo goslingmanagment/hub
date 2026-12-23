@@ -73,14 +73,13 @@ export async function recordOnlyFansMediaCandidates(
         const kind = kindOf(item.type);
         // Media the page cannot view is a locked body, never described.
         if (!mediaId || !kind || item.canView === false) continue;
-        const result = await upsertAiMediaDescriptionCandidate(app.db, {
+        await upsertAiMediaDescriptionCandidate(app.db, {
           pageId: input.pageId, platform: "onlyfans", mediaRef: mediaId,
           variant: kind === "photo" ? "full" : "poster", mediaKind: kind, senderRole: "fan",
           fanPlatformUserId: fanId, status: live ? "pending" : "dormant", sourceObservationId: input.eventId,
           link: { messageRef: messageId, conversationRef: fanId, fanPlatformUserId: fanId, senderRole: "fan", messageAt },
-          observedAt: input.observedAt,
         });
-        if (result.status === "applied") written += 1;
+        written += 1;
       }
       return written;
     }
@@ -95,13 +94,12 @@ export async function recordOnlyFansMediaCandidates(
       const mediaId = idText(item.id);
       const kind = kindOf(item.type);
       if (!mediaId || !kind || !previews.has(mediaId)) continue;
-      const result = await upsertAiMediaDescriptionCandidate(app.db, {
+      await upsertAiMediaDescriptionCandidate(app.db, {
         pageId: input.pageId, platform: "onlyfans", mediaRef: mediaId, variant: "preview", mediaKind: kind,
         senderRole: "model", fanPlatformUserId: null, status: "pending", sourceObservationId: input.eventId,
         link: { messageRef: messageId, conversationRef: fanId, fanPlatformUserId: fanId, senderRole: "model", messageAt },
-        observedAt: input.observedAt,
       });
-      if (result.status === "applied") written += 1;
+      written += 1;
     }
     return written;
   } catch (error) {

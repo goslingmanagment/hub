@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import type { AiMediaDescriptionStatus } from "../schema.ts";
-import { isDmArchiveScopeFenced, tryAcquireDmArchiveWriterFenceLock } from "./erasure-fence.ts";
 
 // AI media describer (0212, docs/runbooks/ai-media-describe.md). Restricted
 // class: description text and where a file appeared. Nothing here stores or
@@ -68,14 +67,13 @@ export interface UpsertAiMediaCandidateInput {
   status: "pending" | "awaiting_source" | "dormant";
   sourceObservationId: number | null;
   link: AiMediaDescriptionLinkInput;
-  /** When the material was observed (erasure fence bound). */
-  observedAt: Date;
   now?: Date;
 }
 
-export type UpsertAiMediaCandidateResult =
-  | { status: "applied"; descriptionId: number; descriptionStatus: AiMediaDescriptionStatus }
-  | { status: "deferred" | "erasure_fenced" };
+export interface UpsertAiMediaCandidateResult {
+  descriptionId: number;
+  descriptionStatus: AiMediaDescriptionStatus;
+}
 
 function toDate(value: unknown): Date | null {
   if (value === null || value === undefined) {
@@ -115,8 +113,6 @@ function mapRow(row: Record<string, unknown>): AiMediaDescriptionRow {
  * event re-applies the same row and link. An existing row only ever learns a
  * newer source observation and an earlier first message; a row waiting for a
  * source becomes pending when one arrives. Terminal rows are never reopened.
- * Serialized against a running erasure through the DM archive fence, so a
- * sweep can never resurrect an erased fan's media.
  */
 export async function upsertAiMediaDescriptionCandidate(
   db: Database,
@@ -125,22 +121,7 @@ export async function upsertAiMediaDescriptionCandidate(
   const now = input.now ?? new Date();
   return db.transaction(async (tx) => {
     const database = tx as unknown as Database;
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.pageId))) {
-      return { status: "deferred" } as const;
-    }
     const messageAt = input.link.messageAt;
-    const materialAt = messageAt !== null && messageAt < input.observedAt ? messageAt : input.observedAt;
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.pageId,
-        platform: input.platform,
-        refs: [input.fanPlatformUserId, input.link.fanPlatformUserId, input.link.conversationRef],
-        materialAt,
-      })
-    ) {
-      return { status: "erasure_fenced" } as const;
-    }
-
     const upserted = await database.execute<{ id: string; status: AiMediaDescriptionStatus }>(sql`
       insert into ai_media_descriptions (
         page_id, platform, media_ref, variant, media_kind, sender_role,
@@ -206,7 +187,7 @@ export async function upsertAiMediaDescriptionCandidate(
       )
       on conflict (description_id, message_ref) do nothing
     `);
-    return { status: "applied", descriptionId, descriptionStatus: row.status } as const;
+    return { descriptionId, descriptionStatus: row.status };
   });
 }
 

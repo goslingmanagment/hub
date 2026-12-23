@@ -33,10 +33,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 import { textArrayLiteralParam as subjectRefArrayParam } from "./projection-sql.ts";
 
 export type EngagementPlatform = "fansly" | "onlyfans";
@@ -104,52 +100,6 @@ export interface UpsertPlatformNotificationInput extends EngagementLineage {
  * own event idempotent.
  */
 export async function upsertPlatformNotification(
-  db: Database,
-  input: UpsertPlatformNotificationInput,
-): Promise<
-  | { status: "applied"; applied: true }
-  | { status: "unchanged" | "deferred" | "erasure_fenced"; applied: false }
-> {
-  return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.pageId))) {
-      return { status: "deferred", applied: false } as const;
-    }
-    if (await isPlatformNotificationErasureFenced(database, input)) {
-      return { status: "erasure_fenced", applied: false } as const;
-    }
-    return upsertPlatformNotificationUnfenced(database, input);
-  });
-}
-
-/**
- * The erasure scope fence `upsertPlatformNotification` applies: an erasure of
- * the notification's actor (or its page) that started after the notification
- * was material refuses the row. A read; exported so a dry-run can count what
- * the upsert would refuse.
- */
-async function isPlatformNotificationErasureFenced(
-  db: Database,
-  input: Pick<
-    UpsertPlatformNotificationInput,
-    "pageId" | "platform" | "typeCode" | "correlationRef" | "correlationGroupRef" | "occurredAt" | "observedAt"
-  >,
-): Promise<boolean> {
-  const materialAt = input.occurredAt < input.observedAt
-    ? input.occurredAt
-    : input.observedAt;
-  const actorRef = input.typeCode === 3002
-    ? input.correlationRef
-    : input.correlationGroupRef;
-  return isDmArchiveScopeFenced(db, {
-    pageId: input.pageId,
-    platform: input.platform,
-    refs: [actorRef],
-    materialAt,
-  });
-}
-
-async function upsertPlatformNotificationUnfenced(
   db: Database,
   input: UpsertPlatformNotificationInput,
 ): Promise<
@@ -234,11 +184,7 @@ export async function upsertPostLike(
   db: Database,
   input: UpsertPostLikeInput,
 ): Promise<{ applied: boolean }> {
-  return db.transaction(async tx => {
-    const writer=tx as unknown as Database;
-    if(!await tryAcquireDmArchiveWriterFenceLock(writer,input.pageId)) throw new Error("Post-like projection deferred by erasure");
-    if(await isDmArchiveScopeFenced(writer,{pageId:input.pageId,platform:input.platform,refs:[input.likerPlatformUserId],materialAt:new Date(Math.min(input.occurredAt.getTime(),input.observedAt.getTime()))})) return {applied:false};
-  const result = await writer.execute(sql`
+  const result = await db.execute(sql`
     insert into post_likes (
       page_id, platform, subject_kind, subject_ref, liker_platform_user_id,
       state, occurred_at, notification_ref, discovered_via,
@@ -266,7 +212,6 @@ export async function upsertPostLike(
     returning page_id
   `);
   return { applied: (result.rowCount ?? 0) > 0 };
-  });
 }
 
 // ── the post_replies walk queue (WP-F5) ──────────────────────────────────────

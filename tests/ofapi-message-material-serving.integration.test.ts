@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  createModel, createOnlyFansPage, createUser, DM_ARCHIVE_ERASURE_FENCE_LOCK_NS,
+  createModel, createOnlyFansPage,
   insertObservation, listAiTranscriptUnionMessages,
 } from "@agency_hub_core/db";
 
@@ -66,7 +66,7 @@ describe("captured OFAPI material serving", () => {
   it("commits an inclusive ascending tail directly to AI without claiming history coverage or advancing the sweep", async () => {
     const f = await fixture();
     expect(await materializeOfapiCaptureObservation(f.app, f.row)).toMatchObject({
-      kind: "materialized", itemCount: 3, dropped: 0,
+      kind: "materialized", itemCount: 3,
     });
     expect((await transcript(f.pageId)).map(row => row.textPlain)).toEqual(ITEMS.map(row => row.text).reverse());
     expect(await parseVersion(f.row.id)).toBe(OFAPI_CAPTURE_MATERIALIZER_VERSION);
@@ -119,28 +119,5 @@ describe("captured OFAPI material serving", () => {
     expect((await transcript(old.pageId)).map(row => row.textPlain)).toEqual(
       ITEMS.map(item => `edited ${item.text}`).reverse(),
     );
-  });
-
-  it("defers during erasure, drops erased historical material and permits new messages after the fence", async () => {
-    const f = await fixture();
-    const client = await testDb.pool.connect();
-    try {
-      await client.query("begin");
-      await client.query("select pg_advisory_xact_lock($1::int, $2::int)", [DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, f.pageId]);
-      expect(await materializeOfapiCaptureObservation(f.app, f.row)).toEqual({ kind: "deferred" });
-      expect(await parseVersion(f.row.id)).toBe(0);
-    } finally {
-      await client.query("rollback");
-      client.release();
-    }
-    const owner = await createUser(testDb.db, { username: "owner", role: "owner", passwordHash: "x" });
-    await testDb.pool.query(`insert into erasure_log(scope_type, scope_ref, initiated_by, dry_run, plan, started_at)
-      values ('fan', $1, $2, false, '{}', '2026-07-16T23:00Z')`, [`fan:onlyfans:${CHAT}`, owner!.id]);
-    expect(await materializeOfapiCaptureObservation(f.app, f.row)).toMatchObject({ kind: "materialized", dropped: 3 });
-    expect(await transcript(f.pageId)).toHaveLength(0);
-    const fresh = await fixture({ pageId: f.pageId, receivedAt: new Date("2026-07-16T23:10Z"),
-      items: [{ id: "11470000000004", createdAt: "2026-07-16T23:09Z", isSentByMe: false, text: "after erasure" }] });
-    await materializeOfapiCaptureObservation(f.app, fresh.row);
-    expect((await transcript(f.pageId)).map(row => row.textPlain)).toEqual(["after erasure"]);
   });
 });

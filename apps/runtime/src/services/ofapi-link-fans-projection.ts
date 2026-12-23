@@ -19,7 +19,6 @@ import {
   applyLinkFansPage,
   type Database,
   diffLinkFanProjectionStates,
-  isDmArchiveScopeFenced,
   lastLinkFanJournalIdBefore,
   type LinkFanProjectionDiff,
   lockLinkFanProjection,
@@ -33,7 +32,6 @@ import {
   listLinkFanJournalRowsAfter,
   lockLinkFanJournalCursor,
   readLinkFanJournalCursor,
-  tryAcquireDmArchiveWriterFenceLock,
   tryLockLinkFanProjection,
 } from "@agency_hub_core/db";
 import {
@@ -182,54 +180,12 @@ export async function readLinkFanJournalBody(
   return resolved.payload;
 }
 
-/**
- * What an executed erasure covers of this journal page (the fence every
- * projection of retained material uses, repositories/erasure-fence.ts), as of
- * the page's capture: `page` — a page (or model) erasure of the page, started
- * at or after it: nothing of the page may be written; else `fans` — the fans
- * the page names whom a fan erasure started at or after it covers: their items
- * are left out and the rest of the page applies. Call holding the fence's
- * shared lock.
- */
-async function linkFanJournalRowFence(
-  tx: Database,
-  pageId: number,
-  row: LinkFanJournalRow,
-  parsed: LinkFansPageParse,
-): Promise<{ page: boolean; fans: Set<string> }> {
-  const fence = { pageId, platform: "onlyfans" as const, materialAt: row.capturedAt };
-  if (await isDmArchiveScopeFenced(tx, { ...fence, refs: [] })) return { page: true, fans: new Set() };
-  const refs = parsed.ok
-    ? [...new Set([...parsed.page.subscribers, ...parsed.page.spenders].map((item) => item.platformUserId))]
-    : [];
-  const fans = new Set<string>();
-  // One question for the page; one per fan only when it says someone is covered.
-  if (refs.length > 0 && await isDmArchiveScopeFenced(tx, { ...fence, refs })) {
-    for (const ref of refs) {
-      if (await isDmArchiveScopeFenced(tx, { ...fence, refs: [ref] })) fans.add(ref);
-    }
-  }
-  return { page: false, fans };
-}
-
-/** The page without the items of the fans an erasure covers. */
-function withoutFencedFans(parsed: LinkFansPageParse, fans: ReadonlySet<string>): LinkFansPageParse {
-  if (!parsed.ok || fans.size === 0) return parsed;
-  const subscribers = parsed.page.subscribers.filter((item) => !fans.has(item.platformUserId));
-  const spenders = parsed.page.spenders.filter((item) => !fans.has(item.platformUserId));
-  const dropped = parsed.page.subscribers.length - subscribers.length + parsed.page.spenders.length - spenders.length;
-  return { ok: true, page: { ...parsed.page, subscribers, spenders, itemCount: Math.max(0, parsed.page.itemCount - dropped) } };
-}
-
-export type LinkFanJournalRowOutcome = "applied" | "skipped" | "fenced";
+export type LinkFanJournalRowOutcome = "applied" | "skipped";
 
 /**
- * Apply one journal row and move the cursor past it: a page a page (or
- * model) erasure covers is not applied (and no cursor is created for it — an
- * erased page keeps none); the items of fans a fan erasure covers are left
- * out and the rest applies; a body that does not hold together is skipped
- * with a warning. Call in a transaction holding the page's projection lock
- * and the erasure fence's shared lock, with the cursor right before the row.
+ * Apply one journal row and move the cursor past it; a body that does not
+ * hold together is skipped with a warning. Call in a transaction holding the
+ * page's projection lock, with the cursor right before the row.
  */
 export async function applyLinkFanJournalRow(
   ctx: ProjectionContext,
@@ -239,23 +195,6 @@ export async function applyLinkFanJournalRow(
   body: unknown,
 ): Promise<LinkFanJournalRowOutcome> {
   const parsed = parseLinkFansJournalPage(row.endpoint, body);
-  const fence = await linkFanJournalRowFence(tx, pageId, row, parsed);
-  if (fence.page) {
-    await advanceLinkFanJournalCursor(tx, { pageId, rawPayloadId: row.id, applied: false });
-    return "fenced";
-  }
-  return applyUnfencedLinkFanJournalRow(ctx, tx, pageId, row, withoutFencedFans(parsed, fence.fans));
-}
-
-/** The part after the fence check: apply (or skip as unreadable) and move
- *  the cursor. */
-async function applyUnfencedLinkFanJournalRow(
-  ctx: ProjectionContext,
-  tx: Database,
-  pageId: number,
-  row: LinkFanJournalRow,
-  parsed: LinkFansPageParse,
-): Promise<"applied" | "skipped"> {
   if (parsed.ok) {
     await applyLinkFansPage(tx, { ...parsed.page, pageId, rawPayloadId: row.id, capturedAt: row.capturedAt });
   } else {
@@ -269,8 +208,6 @@ async function applyUnfencedLinkFanJournalRow(
 export interface LinkFanProjectionStats {
   applied: number;
   skipped: number;
-  /** Journal pages a page (or model) erasure covers, passed over unapplied. */
-  fenced: number;
   /** Journal rows were left for a later call (the page cap, or the lock was
    *  held by a rebuild). */
   pending: boolean;
@@ -281,17 +218,16 @@ export interface LinkFanProjectionStats {
 
 /**
  * Apply the page's journal rows after its cursor, oldest first, up to
- * `maxPages`, each in its own transaction under the page's projection lock
- * and the erasure fence's shared lock. Never waits for either: while a
- * rebuild or an erasure holds one, the call returns at once and the rows wait
- * for the next call. A body that cannot be read now throws, leaving its row
- * for the next call.
+ * `maxPages`, each in its own transaction under the page's projection lock.
+ * Never waits for it: while a rebuild holds it, the call returns at once and
+ * the rows wait for the next call. A body that cannot be read now throws,
+ * leaving its row for the next call.
  */
 export async function projectLinkFanJournal(
   ctx: ProjectionContext,
   input: { pageId: number; maxPages: number },
 ): Promise<LinkFanProjectionStats> {
-  const stats: LinkFanProjectionStats = { applied: 0, skipped: 0, fenced: 0, pending: false, ruleMismatch: false };
+  const stats: LinkFanProjectionStats = { applied: 0, skipped: 0, pending: false, ruleMismatch: false };
   for (let step = 0; step < input.maxPages; step += 1) {
     const cursor = await readLinkFanJournalCursor(ctx.db, input.pageId);
     if (cursor !== null && cursor.rule !== LINK_ATTRIBUTION_RULE) {
@@ -303,24 +239,13 @@ export async function projectLinkFanJournal(
     if (!row) return stats;
     const body = await readLinkFanJournalBody(ctx, ctx.db, row);
     const outcome = await ctx.db.transaction(async (tx) => {
-      // A rebuild, or an erasure of the page, is running: come back later.
+      // A rebuild is running: come back later.
       if (!(await tryLockLinkFanProjection(tx, input.pageId))) return "busy" as const;
-      if (!(await tryAcquireDmArchiveWriterFenceLock(tx, input.pageId))) return "busy" as const;
-      // An erasure of the page that ran since the body was read: nothing of
-      // it is written, not even a cursor. A fan erasure only takes that fan's
-      // items out of the page; the page goes on.
-      const parsed = parseLinkFansJournalPage(row.endpoint, body);
-      const fence = await linkFanJournalRowFence(tx, input.pageId, row, parsed);
-      if (fence.page) {
-        return (await advanceLinkFanJournalCursor(tx, { pageId: input.pageId, rawPayloadId: row.id, applied: false }))
-          ? "fenced" as const
-          : "fenced_no_cursor" as const;
-      }
       const locked = await lockLinkFanJournalCursor(tx, input.pageId, LINK_ATTRIBUTION_RULE);
       if (locked.rule !== LINK_ATTRIBUTION_RULE) return "rule" as const;
       // Another writer moved the cursor since it was read: read it again.
       if (locked.lastRawPayloadId !== afterId) return "moved" as const;
-      return applyUnfencedLinkFanJournalRow(ctx, tx, input.pageId, row, withoutFencedFans(parsed, fence.fans));
+      return applyLinkFanJournalRow(ctx, tx, input.pageId, row, body);
     });
     if (outcome === "busy") {
       stats.pending = true;
@@ -330,15 +255,8 @@ export async function projectLinkFanJournal(
       stats.ruleMismatch = true;
       return stats;
     }
-    // The page's material is erased and it has no cursor to move: stop here
-    // (the erasure's leftovers, if any, are met again next call, unapplied).
-    if (outcome === "fenced_no_cursor") {
-      stats.fenced += 1;
-      return stats;
-    }
     if (outcome === "applied") stats.applied += 1;
     if (outcome === "skipped") stats.skipped += 1;
-    if (outcome === "fenced") stats.fenced += 1;
   }
   const cursor = await readLinkFanJournalCursor(ctx.db, input.pageId);
   const rest = await listLinkFanJournalRowsAfter(ctx.db, {
@@ -354,9 +272,8 @@ export interface LinkFanProjectionRebuild {
   written: boolean;
   /** The rebuild started at this instant as if the journal began there. */
   from: string | null;
-  /** Journal pages applied, skipped as not holding together, and passed
-   *  over because an erasure covers them. */
-  journalPages: { applied: number; skipped: number; fenced: number };
+  /** Journal pages applied, and skipped as not holding together. */
+  journalPages: { applied: number; skipped: number };
   /** The rebuild against the state it replaces. */
   diff: LinkFanProjectionDiff;
 }
@@ -369,8 +286,7 @@ class LinkFanRebuildDryRun extends Error {
 
 /**
  * link-fans:reproject — rebuild one page's projection from its journal, in
- * ONE transaction holding the page's projection lock and the erasure fence's
- * shared lock: read the current state,
+ * ONE transaction holding the page's projection lock: read the current state,
  * empty it, replay every link_fans_* journal row (from `from`, when given)
  * through the same functions the sweep uses, read the result and compare.
  * Without `write` the transaction rolls back and only the comparison is
@@ -389,15 +305,10 @@ export async function rebuildLinkFanProjection(
   try {
     return await ctx.db.transaction(async (tx) => {
       await lockLinkFanProjection(tx, input.pageId);
-      // The erasure fence's shared lock for the whole rebuild: an erasure of
-      // the page waits for it, and it never starts under a running erasure.
-      if (!(await tryAcquireDmArchiveWriterFenceLock(tx, input.pageId))) {
-        throw new Error("An erasure of this page is running; run the rebuild again after it");
-      }
       const before = await readLinkFanProjectionState(tx, input.pageId);
       const startAfterId = input.from ? await lastLinkFanJournalIdBefore(tx, input.pageId, input.from) : 0;
       await resetLinkFanProjection(tx, { pageId: input.pageId, rule: LINK_ATTRIBUTION_RULE, startAfterId });
-      const journalPages = { applied: 0, skipped: 0, fenced: 0 };
+      const journalPages = { applied: 0, skipped: 0 };
       let afterId = startAfterId;
       for (;;) {
         const rows = await listLinkFanJournalRowsAfter(tx, { pageId: input.pageId, afterId, limit: 200 });

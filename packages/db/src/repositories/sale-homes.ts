@@ -236,7 +236,7 @@ export async function listSalePlatformRefs(db: Database, transactionIds: readonl
 
 /**
  * Removes `sale_homes` rows in [from, to) whose sale is no longer active on the read pages OR whose source transaction
- * no longer exists (including erased or vanished transactions on inactive pages), so the `sale_homes` DELETE trigger
+ * no longer exists (including vanished transactions on inactive pages), so the `sale_homes` DELETE trigger
  * emits `retract` on the feed while historical homes of soft-deleted pages whose transactions still exist survive.
  * Derived projection hygiene, never deletes captured facts.
  */

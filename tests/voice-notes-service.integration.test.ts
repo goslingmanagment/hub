@@ -6,10 +6,8 @@ import {
   createFanslyPage,
   createModel,
   createOnlyFansPage,
-  DM_ARCHIVE_ERASURE_FENCE_LOCK_NS,
   getVoiceNoteByClientRequestId,
   getVoiceNoteById,
-  insertErasureLog,
   insertAiGenerationContent,
   releaseStaleIndeterminateVoiceBudgets,
   sweepVoiceNotes,
@@ -387,57 +385,6 @@ describe("voice-notes service: admission gates", () => {
     await expect(
       createVoiceNote(appContext, noProfile.principal, noProfile.page.label, noProfile.body()),
     ).rejects.toMatchObject({ code: "voice_no_profile" });
-  });
-
-  it("rejects pre-erasure Fansly source material before row, budget, or provider side effects", async (ctx) => {
-    if (!testDb) return ctx.skip();
-    const { provider, state } = fakeProvider(() => okAudio(12));
-    const p = await provision({ provider });
-    const body = p.body();
-    await insertErasureLog(testDb.db, {
-      scopeType: "fan",
-      scopeRef: `fan:fansly:${CONVERSATION_REF}`,
-      initiatedBy: p.principal.user.id,
-      dryRun: false,
-      plan: { resolvedPageIds: [p.page.id] },
-    });
-
-    await expect(
-      createVoiceNote(appContext, p.principal, p.page.label, body),
-    ).rejects.toMatchObject({ code: "voice_source_invalid", statusCode: 400 });
-    expect(
-      await getVoiceNoteByClientRequestId(testDb.db, p.principal.user.id, body.clientRequestId),
-    ).toBeNull();
-    expect(await spentForScope(`page:${p.page.id}`)).toBe(0);
-    expect(await spentForScope("global")).toBe(0);
-    expect(state.calls).toBe(0);
-  });
-
-  it("returns retryable availability without side effects while erasure owns the page fence", async (ctx) => {
-    if (!testDb) return ctx.skip();
-    const { provider, state } = fakeProvider(() => okAudio(12));
-    const p = await provision({ provider });
-    const body = p.body();
-    const erasureClient = await testDb.pool.connect();
-    try {
-      await erasureClient.query("begin");
-      await erasureClient.query(
-        "select pg_advisory_xact_lock($1, $2)",
-        [DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, p.page.id],
-      );
-
-      await expect(
-        createVoiceNote(appContext, p.principal, p.page.label, body),
-      ).rejects.toMatchObject({ code: "voice_provider_unavailable", statusCode: 503 });
-      expect(
-        await getVoiceNoteByClientRequestId(testDb.db, p.principal.user.id, body.clientRequestId),
-      ).toBeNull();
-      expect(await spentForScope(`page:${p.page.id}`)).toBe(0);
-      expect(state.calls).toBe(0);
-    } finally {
-      await erasureClient.query("rollback").catch(() => {});
-      erasureClient.release();
-    }
   });
 
   it("returns stateless quota denial without durable row cardinality or budget charge", async (ctx) => {
@@ -960,8 +907,7 @@ describe("voice-notes service: dispatch log hygiene", () => {
 
 describe("voice-notes service on an OnlyFans page", () => {
   // On OnlyFans the chat id IS the fan id (the extension over ChatSpace): the
-  // render names one ref, the fan's, and the fan's erasure is keyed by the
-  // OnlyFans platform.
+  // render names one ref, the fan's.
   const FAN_ID = "424242";
 
   it("renders a voice note whose chat is the fan, with or without the fan named again", async (ctx) => {
@@ -997,28 +943,6 @@ describe("voice-notes service on an OnlyFans page", () => {
       await getVoiceNoteByClientRequestId(testDb.db, p.principal.user.id, body.clientRequestId),
     ).toBeNull();
     expect(await spentForScope(`page:${p.page.id}`)).toBe(0);
-    expect(state.calls).toBe(0);
-  });
-
-  it("is fenced by the OnlyFans fan's erasure", async (ctx) => {
-    if (!testDb) return ctx.skip();
-    const { provider, state } = fakeProvider(() => okAudio(SCRIPT_CHARS));
-    const p = await provision({ provider, platform: "onlyfans", sourceConversationRef: FAN_ID });
-    await insertErasureLog(testDb.db, {
-      scopeType: "fan",
-      scopeRef: `fan:onlyfans:${FAN_ID}`,
-      initiatedBy: p.principal.user.id,
-      dryRun: false,
-      plan: { resolvedPageIds: [p.page.id] },
-    });
-    const body = p.body({ conversationRef: FAN_ID });
-
-    await expect(
-      createVoiceNote(appContext, p.principal, p.page.label, body),
-    ).rejects.toMatchObject({ code: "voice_source_invalid", statusCode: 400 });
-    expect(
-      await getVoiceNoteByClientRequestId(testDb.db, p.principal.user.id, body.clientRequestId),
-    ).toBeNull();
     expect(state.calls).toBe(0);
   });
 });

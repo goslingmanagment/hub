@@ -9,15 +9,6 @@ import type { Database } from "../client.ts";
 // SQL as in services/onlyfans-registration.ts `isOnlyfansRegistrationUid`.
 const REAL_UID_SQL = sql`f.platform_user_id ~ '^[1-9][0-9]{0,9}$'`;
 
-/**
- * An erasure of the fan was run, by its id or its username (`fan:onlyfans:<ref>`), finished or not: fail-closed, as
- * the archive's fence (erasure-fence.ts) — a run that died mid-flight still fences.
- */
-const NOT_ERASED_SQL = sql`not exists (
-  select 1 from erasure_log realm_e
-  where realm_e.scope_type = 'fan' and not realm_e.dry_run
-    and lower(realm_e.scope_ref) in ('fan:onlyfans:' || f.platform_user_id, 'fan:onlyfans:' || lower(coalesce(f.username, ''))))`;
-
 /** No link of the fan to a test page (0414): the curve is the live agency's. */
 const NO_TEST_LINK_SQL = sql`not exists (
   select 1 from page_fans realm_pf join pages realm_p on realm_p.id = realm_pf.platform_account_id
@@ -122,10 +113,8 @@ export async function readOnlyfansJoinDays(db: Database, platformUserIds: readon
 }
 
 /**
- * Writes OnlyFans' registration day onto fans Hub already has a row of and holds none for: never a new row (an erased
- * fan is not brought back), never over a stored day, never a username or a deleted mark, and never onto a fan an
- * erasure was run for — checked in the update itself, so an erasure running beside it is never passed by. Returns the
- * ids it wrote.
+ * Writes OnlyFans' registration day onto fans Hub already has a row of and holds none for: never a new row, never over
+ * a stored day, never a username or a deleted mark. Returns the ids it wrote.
  */
 export async function fillOnlyfansJoinDays(
   db: Database,
@@ -140,7 +129,6 @@ export async function fillOnlyfansJoinDays(
     update fans f set created_at_external = v.day
     from unnest(${sql.param(ids)}::text[], ${sql.param(days)}::timestamptz[]) as v(platform_user_id, day)
     where f.platform = 'onlyfans' and f.platform_user_id = v.platform_user_id and f.created_at_external is null
-      and ${NOT_ERASED_SQL}
     returning f.platform_user_id
   `);
   return result.rows.map((row) => row.platform_user_id);
@@ -149,8 +137,6 @@ export async function fillOnlyfansJoinDays(
 export interface OnlyfansJoinDayCandidate {
   platformUserId: string;
   createdAtExternal: Date | null;
-  /** An erasure was run for the fan (by id or username, finished or not). */
-  erased: boolean;
   /** The fan is linked to a test page (0414). */
   testRealm: boolean;
 }
@@ -162,15 +148,14 @@ export async function readOnlyfansJoinDayCandidates(
 ): Promise<OnlyfansJoinDayCandidate[]> {
   const unique = [...new Set(platformUserIds)];
   if (unique.length === 0) return [];
-  const result = await db.execute<{ platform_user_id: string; created_at_external: Date | string | null; erased: boolean; test_realm: boolean }>(sql`
-    select f.platform_user_id, f.created_at_external, not (${NOT_ERASED_SQL}) as erased, not (${NO_TEST_LINK_SQL}) as test_realm
+  const result = await db.execute<{ platform_user_id: string; created_at_external: Date | string | null; test_realm: boolean }>(sql`
+    select f.platform_user_id, f.created_at_external, not (${NO_TEST_LINK_SQL}) as test_realm
     from fans f
     where f.platform = 'onlyfans' and f.platform_user_id = any(${sql.param(unique)}::text[])
   `);
   return result.rows.map((row) => ({
     platformUserId: row.platform_user_id,
     createdAtExternal: row.created_at_external === null ? null : dateOf(row.created_at_external),
-    erased: row.erased,
     testRealm: row.test_realm,
   }));
 }

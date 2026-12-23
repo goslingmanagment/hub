@@ -3,10 +3,6 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { dmMessageArchive } from "../schema.ts";
 import { reduceDmMessageCandidate } from "./dm-message-candidate.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 
 export type DmMessageArchiveSource = "webhook" | "command" | "rest_reconcile" | "rest_backfill";
 export type DmMessageArchiveEventType =
@@ -70,12 +66,9 @@ export interface TombstoneDmMessageArchiveInput {
 }
 
 export type DmMessageArchiveWriteStatus =
-  /** An erasure holds the exclusive fence lock — write deferred, caller
-   * leaves its journal row/observation retryable (sweep retries). */
+  /** Lost the insert race to a writer not visible yet — the caller leaves
+   * its journal row/observation retryable (the sweep retries). */
   | "deferred"
-  /** An executed erasure covers this material (material-time-bounded) —
-   * terminal skip; the caller stamps its journal row 'erasure_fenced'. */
-  | "fenced"
   /** The row was inserted or materially updated. */
   | "written"
   /** The conflict-update guard matched nothing — true material no-op. */
@@ -90,13 +83,8 @@ export interface DmMessageArchiveWriteResult {
 // The amendment-3 per-field precedence lives in ONE place now — the candidate
 // reducer (dm-message-candidate.ts, "no competing writers", v7 amendment 8).
 // These writers keep their Wave-1 signatures and adapt inputs into
-// MessageFactCandidate; the erasure fence and all merge/no-op semantics are
-// enforced inside the reducer.
-
-function earliest(...dates: Array<Date | null | undefined>): Date {
-  const known = dates.filter((value): value is Date => value != null);
-  return known.reduce((min, value) => (value < min ? value : min));
-}
+// MessageFactCandidate; all merge/no-op semantics are enforced inside the
+// reducer.
 
 /**
  * Webhook material writer (Wave-2 candidate adapter). A late/retried webhook
@@ -143,70 +131,54 @@ export async function tombstoneDmMessageArchive(
   input: TombstoneDmMessageArchiveInput,
 ): Promise<DmMessageArchiveWriteResult> {
   const now = new Date();
-  return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.platformAccountId))) {
-      return { status: "deferred" as const };
-    }
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.platformAccountId,
-        refs: [],
-        materialAt: earliest(input.deletedAt, input.sourceReceivedAt),
-      })
-    ) {
-      return { status: "fenced" as const };
-    }
-
-    const [row] = await database
-      .insert(dmMessageArchive)
-      .values({
-        platform: input.platform,
-        platformAccountId: input.platformAccountId,
-        ofapiAccountId: input.ofapiAccountId,
-        platformMessageId: input.platformMessageId,
-        senderRole: "unknown",
-        isSentByMe: false,
-        textPlain: "",
-        isTip: false,
-        tipAmountMills: 0n,
-        deletedAt: input.deletedAt,
+  const [row] = await db
+    .insert(dmMessageArchive)
+    .values({
+      platform: input.platform,
+      platformAccountId: input.platformAccountId,
+      ofapiAccountId: input.ofapiAccountId,
+      platformMessageId: input.platformMessageId,
+      senderRole: "unknown",
+      isSentByMe: false,
+      textPlain: "",
+      isTip: false,
+      tipAmountMills: 0n,
+      deletedAt: input.deletedAt,
+      source: input.source,
+      sourceEventType: input.sourceEventType,
+      sourceIdempotencyKey: input.sourceIdempotencyKey,
+      sourceJournalId: input.sourceJournalId,
+      sourceFanoutSeq: input.sourceFanoutSeq ?? null,
+      sourceReceivedAt: input.sourceReceivedAt,
+      rawShapeVersion: "ofapi-message-v1",
+      mediaMetadata: [],
+      retentionPolicy: input.retentionPolicy,
+      retainUntil: input.retainUntil,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [
+        dmMessageArchive.platform,
+        dmMessageArchive.ofapiAccountId,
+        dmMessageArchive.platformMessageId,
+      ],
+      set: {
+        deletedAt: sql`coalesce(${dmMessageArchive.deletedAt}, ${input.deletedAt}::timestamptz)`,
         source: input.source,
         sourceEventType: input.sourceEventType,
         sourceIdempotencyKey: input.sourceIdempotencyKey,
         sourceJournalId: input.sourceJournalId,
         sourceFanoutSeq: input.sourceFanoutSeq ?? null,
         sourceReceivedAt: input.sourceReceivedAt,
-        rawShapeVersion: "ofapi-message-v1",
-        mediaMetadata: [],
         retentionPolicy: input.retentionPolicy,
         retainUntil: input.retainUntil,
         updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [
-          dmMessageArchive.platform,
-          dmMessageArchive.ofapiAccountId,
-          dmMessageArchive.platformMessageId,
-        ],
-        set: {
-          deletedAt: sql`coalesce(${dmMessageArchive.deletedAt}, ${input.deletedAt}::timestamptz)`,
-          source: input.source,
-          sourceEventType: input.sourceEventType,
-          sourceIdempotencyKey: input.sourceIdempotencyKey,
-          sourceJournalId: input.sourceJournalId,
-          sourceFanoutSeq: input.sourceFanoutSeq ?? null,
-          sourceReceivedAt: input.sourceReceivedAt,
-          retentionPolicy: input.retentionPolicy,
-          retainUntil: input.retainUntil,
-          updatedAt: now,
-        },
-        setWhere: sql`${dmMessageArchive.deletedAt} is null`,
-      })
-      .returning();
+      },
+      setWhere: sql`${dmMessageArchive.deletedAt} is null`,
+    })
+    .returning();
 
-    return row ? { status: "written" as const, row } : { status: "noop" as const };
-  });
+  return row ? { status: "written", row } : { status: "noop" };
 }
 
 export interface UpsertDmMessageArchiveFromReadthroughInput {

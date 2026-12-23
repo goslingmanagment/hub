@@ -15,10 +15,7 @@ const OFAPI_JOURNAL_PROJECTION_SWEEP_LIMIT = 200;
 
 export type OfapiJournalProjectionOutcome =
   | { status: "projected" }
-  | { status: "skipped"; reason: string }
-  /** PR4: an erasure holds the fence lock — the caller leaves the journal
-   * row pending (no attempt burned); the sweep retries post-erasure. */
-  | { status: "deferred" };
+  | { status: "skipped"; reason: string };
 
 type OfapiJournalSweepRow = Awaited<ReturnType<typeof listOfapiWebhookEventsForDmProjection>>[number];
 
@@ -32,18 +29,11 @@ export async function settleOfapiJournalProjection(
   spec: {
     project: () => Promise<OfapiJournalProjectionOutcome>;
     failureLog: string;
-    deferredLog?: string;
     markFailureLog?: string;
   },
 ) {
   try {
     const outcome = await spec.project();
-    if (outcome.status === "deferred") {
-      // Erasure fence lock held: leave the row pending/failed unchanged —
-      // the sweep retries after the erasure commits, no attempt burned.
-      app.logger.info({ eventId: row.id, eventType: row.eventType }, spec.deferredLog);
-      return;
-    }
     await markOfapiWebhookEventProjection(app.db, {
       id: row.id,
       status: outcome.status,

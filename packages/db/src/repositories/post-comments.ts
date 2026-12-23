@@ -37,10 +37,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 import { millsParam, textArrayLiteralParam as textArrayParam } from "./projection-sql.ts";
 
 export type PostCommentPlatform = "fansly" | "onlyfans";
@@ -103,35 +99,6 @@ export interface UpsertPostCommentInput extends PostCommentLineage {
 }
 
 export async function upsertPostComment(
-  db: Database,
-  input: UpsertPostCommentInput,
-): Promise<
-  | { status: "applied"; applied: true }
-  | { status: "unchanged" | "deferred" | "erasure_fenced"; applied: false }
-> {
-  return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.pageId))) {
-      return { status: "deferred", applied: false } as const;
-    }
-    const materialAt = input.occurredAt < input.observedAt
-      ? input.occurredAt
-      : input.observedAt;
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.pageId,
-        platform: input.platform,
-        refs: [input.authorRef],
-        materialAt,
-      })
-    ) {
-      return { status: "erasure_fenced", applied: false } as const;
-    }
-    return upsertPostCommentUnfenced(database, input);
-  });
-}
-
-async function upsertPostCommentUnfenced(
   db: Database,
   input: UpsertPostCommentInput,
 ): Promise<

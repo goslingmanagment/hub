@@ -198,7 +198,7 @@ export async function archiveOfapiDmEvent(
     if (!messageId) {
       return { status: "skipped" as const, reason: "delete_without_message_id" };
     }
-    const tombstoned = await tombstoneDmMessageArchive(app.db, {
+    await tombstoneDmMessageArchive(app.db, {
       platform: "onlyfans",
       platformAccountId: page.id,
       ofapiAccountId: row.ofapiAccountId,
@@ -213,12 +213,6 @@ export async function archiveOfapiDmEvent(
       retentionPolicy: "default",
       retainUntil,
     });
-    if (tombstoned.status === "deferred") {
-      return { status: "deferred" as const };
-    }
-    if (tombstoned.status === "fenced") {
-      return { status: "skipped" as const, reason: "erasure_fenced" };
-    }
     return { status: "archived" as const };
   }
 
@@ -258,10 +252,6 @@ export async function archiveOfapiDmEvent(
   if (written.status === "deferred") {
     return { status: "deferred" as const };
   }
-  if (written.status === "fenced") {
-    return { status: "skipped" as const, reason: "erasure_fenced" };
-  }
-
   return { status: "archived" as const };
 }
 
@@ -306,12 +296,11 @@ export async function runOfapiDmColdArchiveForSettledRow(
         "OFAPI DM cold archive stored webhook event",
       );
     } else if (outcome.status === "deferred") {
-      // An erasure holds the fence lock (PR4): leave the row PENDING (the
-      // claim above set it) — the minutely sweep retries after the erasure
-      // commits, with no attempt burned. NO memoization by design.
+      // Another writer is inserting the message: leave the row PENDING (the
+      // claim above set it) — the minutely sweep retries, no attempt burned.
       app.logger.info(
         { eventId: row.id, eventType: row.eventType },
-        "OFAPI DM cold archive deferred behind an erasure fence lock; sweep retries",
+        "OFAPI DM cold archive deferred behind another writer of the message; sweep retries",
       );
     } else {
       await markOfapiWebhookEventArchive(app.db, {

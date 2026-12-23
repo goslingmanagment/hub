@@ -59,7 +59,7 @@ import {
 } from "./client-onlyfans-feed-money.ts";
 import { loadClientSwitches, requireClientFeatureOnLabel, type ClientFeatureRequest } from "./client-switches.ts";
 import { clientVersionOf } from "./client-send-attributions.ts";
-import { ClientFeatureDisabledError, ServiceUnavailableError } from "./errors.ts";
+import { ClientFeatureDisabledError } from "./errors.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import {
   projectDmMessageDeletedInTransaction,
@@ -292,7 +292,7 @@ export function onlyfansFeedSighting(
   }
 }
 
-/** A short one-way digest: what a key names a fan by, never the fan's id itself (fan erasure clears columns, not keys). Pure. */
+/** A short one-way digest: what a key names a fan by, never the fan's id itself. Pure. */
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
 }
@@ -375,12 +375,10 @@ async function writeFanFacts(db: Database, pageId: number, record: Extract<Clien
 async function writeRecord(db: Database, page: ClientBootstrapPageRow, creatorRef: string, record: ClientOnlyfansFeedRecord, receivedAt: Date): Promise<void> {
   switch (record.kind) {
     case "message": {
-      const outcome = await projectDmMessageInTransaction(db, page, onlyfansFeedProjectedMessage(record, creatorRef), receivedAt, {
+      await projectDmMessageInTransaction(db, page, onlyfansFeedProjectedMessage(record, creatorRef), {
         live: record.via === "socket",
         provider: "chatspace",
       });
-      // An erasure holds the page's fence: nothing of this record commits; the client says it again.
-      if (outcome.status === "deferred") throw new ServiceUnavailableError("The page's chats are being erased; try again");
       return;
     }
     case "deleted": {
@@ -455,7 +453,7 @@ async function journal(db: Database, input: JournalInput) {
     kind: CLIENT_ONLYFANS_FEED_OBSERVATION_KIND,
     payload,
     payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest(),
-    // Digests only: a key outlives a fan's erasure, so it names no fan.
+    // Digests only: a key names no fan.
     idempotencyKey: `onlyfans_feed:${page.id}:${digest(onlyfansFeedRecordKey(record))}:${onlyfansFeedRecordFingerprint(record)}`,
     observedAt: Number.isNaN(observedAt.getTime()) ? null : observedAt,
     actorPrincipalId: input.userId,

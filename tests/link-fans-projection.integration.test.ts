@@ -251,58 +251,6 @@ describe("link ↔ fan projection (ofapi_subscription_period_equal_split.v1)", (
       .toEqual([[at(36, 30), "absent"], [at(36, 30), "absent"]]);
   });
 
-  it("never writes back what an erasure took: the page's erased material, or a page naming an erased fan", async () => {
-    const page = await seedPage();
-    await seedFans(page.id, [1, 2]);
-    const owner = (await testDb!.pool.query<{ id: string }>(
-      "insert into users (username, role) values ('lf-owner', 'owner') returning id::text")).rows[0]!.id;
-
-    // A fan erasure of fan 2 that started after walk 2 was captured — and
-    // whose deletion stopped after its tombstone, so the journal still holds
-    // fan 2 on walk 2's page, the very first page there is no cursor for yet
-    // (a fan erasure must not stall the page): the page applies without fan 2.
-    await trialWalk(page.id, { linkId: "7", requestSeq: 2, start: at(6), pages: [[subscriber(1, true), subscriber(2, true)]] });
-    await trialWalk(page.id, { linkId: "7", requestSeq: 3, start: at(8), pages: [[subscriber(1, true)]] });
-    await testDb!.pool.query(
-      `insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, started_at)
-       values ('fan', 'fan:onlyfans:2', $1, false, '{}'::jsonb, $2)`, [owner, at(7)]);
-    expect(await project(page.id)).toMatchObject({ applied: 2, fenced: 0, pending: false });
-    expect((await walks(page.id)).map((row) => [row.seq, row.items])).toEqual([[2, 1], [3, 1]]);
-    expect((await periods(page.id)).map((row) => row.fan)).toEqual(["1"]);
-    expect((await testDb!.pool.query("select 1 from fans where platform_user_id = '2'")).rowCount).toBe(1);
-    expect((await testDb!.pool.query(
-      "select 1 from page_link_fans lf join fans f on f.id = lf.fan_id where f.platform_user_id = '2'")).rowCount).toBe(0);
-
-    // An erasure of the whole page (its rows gone, its tombstone in place) and
-    // a journal page captured before it that a run had already read: nothing
-    // is written back, not even the cursor.
-    await testDb!.pool.query(
-      `insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, started_at)
-       values ('page', 'page:lf-vip', $1, false, $2::jsonb, $3)`,
-      [owner, JSON.stringify({ resolvedPageIds: [page.id] }), at(13)]);
-    for (const table of ["page_link_fan_periods", "page_link_fans", "page_link_fan_walks", "page_link_fan_journal_cursors"]) {
-      await testDb!.pool.query(`delete from ${table} where platform_account_id = $1`, [page.id]);
-    }
-    await trialWalk(page.id, { linkId: "7", requestSeq: 3, start: at(12), pages: [[subscriber(1, true)]] });
-    expect(await project(page.id)).toMatchObject({ applied: 0, fenced: 1 });
-    for (const table of ["page_link_fan_periods", "page_link_fans", "page_link_fan_walks", "page_link_fan_journal_cursors"]) {
-      expect((await testDb!.pool.query(`select 1 from ${table} where platform_account_id = $1`, [page.id])).rowCount)
-        .toBe(0);
-    }
-
-    // While an erasure of the page runs (its exclusive fence lock held), the
-    // projection writes nothing and comes back later.
-    const eraser = await testDb!.pool.connect();
-    try {
-      await eraser.query("begin");
-      await eraser.query("select pg_advisory_xact_lock(815402, $1::integer)", [page.id]);
-      expect(await project(page.id)).toMatchObject({ applied: 0, fenced: 0, pending: true });
-      await eraser.query("rollback");
-    } finally {
-      eraser.release();
-    }
-  });
-
   it("rows naming a fan go with the fan's page_fans row (an older image's page erasure)", async () => {
     const page = await seedPage();
     await seedFans(page.id, [1, 2]);

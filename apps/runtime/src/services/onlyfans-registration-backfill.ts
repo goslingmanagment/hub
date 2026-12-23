@@ -20,7 +20,7 @@ import {
 /**
  * «Регистрация» on OnlyFans, the one-off backfill (owner, 2026-12-05): the registration days OnlyFans already told
  * Hub, read back from the archive and written onto the fans Hub has a row of and holds no day for. No platform
- * request, no new row, no fan brought back, never over a stored day, never an estimate.
+ * request, no new row, never over a stored day, never an estimate.
  *
  * The archive, each read in bounded steps up to where it stood when the run began:
  * - `sync_raw_payloads` (`dm_conversations`, `ofapi_users_list`): ONE walk of the table by its key, a span of ids at a
@@ -34,8 +34,7 @@ import {
  * database); each date stays bound to the user object it sits on (services/onlyfans-registration.ts
  * `joinDateOfOfapiUser`), never found by a walk of the envelope. A body that is missing or not JSON is counted.
  *
- * Dropped: a page's own account, an account two answers disagree about (counted), a fan of a test page (0414), a fan
- * an erasure was run for (by id or username, finished or not: fail-closed; the write checks it again itself). Before
+ * Dropped: a page's own account, an account two answers disagree about (counted), a fan of a test page (0414). Before
  * it writes, the known days with the new ones must grow with the numbers as the estimate requires (the watch's rule):
  * otherwise it refuses, and a dry-run says it would. A dry-run by default; prints counts only, never a fan's number or
  * name, and a failure names only its step and the database's error code (repositories' errors carry the bound values).
@@ -218,10 +217,9 @@ export interface OnlyfansRegistrationBackfillSummary {
   told: number;
   accounts: number;
   conflicting: number;
-  /** Dropped: a page's own account, a fan of a test page, an erased fan, no row in Hub. */
+  /** Dropped: a page's own account, a fan of a test page, no row in Hub. */
   pageOwnAccounts: number;
   testRealm: number;
-  erased: number;
   noRow: number;
   /** Rows with a day already: the same one, another one (kept). */
   sameStored: number;
@@ -432,7 +430,6 @@ export async function runOnlyfansRegistrationBackfill(
 
   const found = collector.consistent();
   let noRow = 0;
-  let erased = 0;
   let testRealm = 0;
   let sameStored = 0;
   let differentStored = 0;
@@ -442,8 +439,7 @@ export async function runOnlyfansRegistrationBackfill(
     noRow += part.length - candidates.length;
     for (const candidate of candidates) {
       const day = found.get(candidate.platformUserId)!;
-      if (candidate.erased) erased += 1;
-      else if (candidate.testRealm) testRealm += 1;
+      if (candidate.testRealm) testRealm += 1;
       else if (candidate.createdAtExternal === null) toWrite.push({ platformUserId: candidate.platformUserId, day });
       else if (candidate.createdAtExternal.getTime() === day.getTime()) sameStored += 1;
       else differentStored += 1;
@@ -479,7 +475,6 @@ export async function runOnlyfansRegistrationBackfill(
     conflicting: collector.conflicting,
     pageOwnAccounts: pageOwnAccounts.size,
     testRealm,
-    erased,
     noRow,
     sameStored,
     differentStored,
@@ -509,7 +504,7 @@ export function formatOnlyfansRegistrationBackfill(summary: OnlyfansRegistration
     ...reads,
     `  missing or unreadable bodies: ${summary.unreadable}`,
     `days told: ${summary.told}; accounts: ${summary.accounts}; told two days (skipped): ${summary.conflicting}`,
-    `dropped: pages' own accounts ${summary.pageOwnAccounts}, test realm ${summary.testRealm}, erased ${summary.erased}, no row in Hub ${summary.noRow}`,
+    `dropped: pages' own accounts ${summary.pageOwnAccounts}, test realm ${summary.testRealm}, no row in Hub ${summary.noRow}`,
     `stored already: the same day ${summary.sameStored}, another day (kept) ${summary.differentStored}`,
     `order with the known days: ${summary.inversions} out of order, ${summary.severeInversions} by more than a day`,
     outcome,
