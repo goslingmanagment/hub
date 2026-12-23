@@ -42,6 +42,9 @@ const kindServicesMessage = "A kind of Workboard's rows imports nothing of servi
 // The modules of services/ a kind may call, as paths under it: they read through the database they are given and nothing
 // else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
 const kindServices = [
+  "people/person-rules.ts",
+  "people/start-rules.ts",
+  "team-rules.ts",
 ];
 
 const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";
@@ -233,7 +236,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": ["error", {
         paths: coreRestrictedPaths,
-        patterns: [moduleDoorPattern, { group: ["**/services/**", ...kindServices.map((file) => `!**/services/${file}`)], message: kindServicesMessage }],
+        patterns: [moduleDoorPattern, { regex: `/services/(?!(?:${kindServices.join("|").replaceAll(".", "\\.")})$)`, message: kindServicesMessage }],
       }],
     },
   },

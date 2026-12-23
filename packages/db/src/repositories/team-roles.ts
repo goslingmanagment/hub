@@ -6,7 +6,7 @@ import type { Database } from "../client.ts";
  * Teams (0415): a team is a model. The facts every team decision is computed from, read whole (the agency is a few
  * dozen people and pages): who works which model's pages (`person_working_pages`), the live team records
  * (`team_roles`), which person each login is, which model each page is of. The rules live in the runtime's
- * `services/teams.ts`; this file only reads and writes.
+ * `services/team-rules.ts`; this file only reads and writes.
  */
 
 type Row = Record<string, unknown>;
@@ -60,7 +60,7 @@ function roleOf(row: Row): TeamRoleRow {
  * had them (the owner; the customs lead for the shooting) until they can answer.
  */
 export function signedInLoginSql(user: SQL = sql`u`): SQL {
-  return sql`(${user}.password_hash is not null and ${user}.disabled_at is null and ${user}.deleted_at is null)`;
+  return sql`(${user}.has_password and ${user}.disabled_at is null and ${user}.deleted_at is null)`;
 }
 
 /** True for a person who has a login that leads (`signedInLoginSql`). */
@@ -72,7 +72,7 @@ export function personLeadsSql(personId: SQL): SQL {
 export async function loadTeamFacts(db: Database): Promise<TeamFacts> {
   const [pages, models, working, roles, logins, people] = await Promise.all([
     db.execute<Row>(sql`select id, model_id, label from pages`),
-    db.execute<Row>(sql`select id, slug, name from models`),
+    db.execute<Row>(sql`select id, slug, name from models order by id`),
     db.execute<Row>(sql`
       select w.person_id, w.page_id from person_working_pages w join people p on p.id = w.person_id where p.state <> 'left'`),
     db.execute<Row>(sql`

@@ -6,7 +6,7 @@ import { teamAverage } from "./account-shift-numbers.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { qualityOfRow, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ForbiddenError } from "./errors.ts";
-import { isNewcomerRow, loadStartFacts, personStart } from "./people/start.ts";
+import { isNewcomerRow, loadStartFacts, personStart } from "./people/start-rules.ts";
 import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
 
 /**

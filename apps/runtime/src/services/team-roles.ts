@@ -12,11 +12,10 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, type HumanAuthPrincipal } from "./auth.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { teamRolesOf } from "./team-rules.ts";
 import {
-  deciderOf,
   modelOfPageId,
   personOfLogin,
-  readModelsOf,
   requireTeamReader,
   teamFactsFor,
   teamPagesFor,
@@ -38,40 +37,8 @@ export async function readTeamRoles(app: App, principal: HumanAuthPrincipal, now
   const facts = await teamFactsFor(app, principal);
   const me = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
   const owner = isOwner(principal);
-  const modelIds = new Set(owner ? facts.models.map((model) => model.modelId) : readModelsOf(me));
-  const peopleCodes = await codesOf(app, facts.people.map((person) => person.personId));
-  const nameOf = (personId: number) => facts.people.find((person) => person.personId === personId)?.name ?? "";
-  const nameOfLogin = (userId: number | null) => {
-    if (userId === null) return null;
-    const personId = personOfLogin(facts, userId);
-    return personId === null ? null : nameOf(personId);
-  };
-  return {
-    models: facts.models.filter((model) => modelIds.has(model.modelId)).map((model) => {
-      const lead = deciderOf(facts, model.modelId, "work");
-      return {
-        id: model.modelId, slug: model.slug, name: model.name,
-        canGrant: owner || me.lead.includes(model.modelId),
-        canGrantLead: owner,
-        leadName: lead.kind === "team_lead" ? lead.name : null,
-      };
-    }),
-    records: facts.roles.filter((role) => modelIds.has(role.modelId)).map((role) => ({
-      personId: role.personId,
-      personCode: peopleCodes.get(role.personId) ?? "",
-      personName: nameOf(role.personId),
-      modelId: role.modelId,
-      kind: role.kind,
-      grantedByName: owner ? nameOfLogin(role.grantedByUserId) ?? (role.grantedByUserId === null ? null : "владелец") : nameOfLogin(role.grantedByUserId),
-      grantedAt: role.grantedAt.toISOString(),
-    })),
-    serverNow: now.toISOString(),
-  };
-}
-
-async function codesOf(app: App, personIds: readonly number[]): Promise<Map<number, string>> {
-  if (personIds.length === 0) return new Map();
-  return listPersonCodes(app.db, personIds);
+  const codes = await listPersonCodes(app.db, facts.people.map((person) => person.personId));
+  return { ...teamRolesOf(facts, me, owner, codes), serverNow: now.toISOString() };
 }
 
 export async function setTeamRole(app: App, principal: HumanAuthPrincipal, body: TeamRoleSetBody, now = new Date()) {

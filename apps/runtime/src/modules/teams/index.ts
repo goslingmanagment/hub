@@ -1,7 +1,10 @@
-import { routeSchemas } from "@agency_hub_core/contracts";
+import { routeSchemas, type TeamRolesResponse } from "@agency_hub_core/contracts";
+import { teamRolesBuilder } from "@agency_hub_core/shared";
 
 import { requireHumanPrincipal } from "../../services/auth.ts";
 import { addReviewNote, readReviewNotes, readTeamRoles, setTeamRole } from "../../services/team-roles.ts";
+import { requireTeamReader } from "../../services/teams.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
@@ -15,7 +18,11 @@ export function registerTeamRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.get("/api/v1/team/roles", { schema: routeSchemas.teamRoles }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return readTeamRoles(appContext, principal);
+    requireTeamReader(principal);
+    const old = () => readTeamRoles(appContext, principal);
+    // Every model's records are Hub «Люди»'s; a row holds the ones of a person's own teams.
+    if (principal.user.role === "owner") return old();
+    return fromRows<Record<never, never>, TeamRolesResponse>(appContext, principal, teamRolesBuilder, {}, old);
   });
 
   server.post("/api/v1/team/roles", { schema: routeSchemas.teamRoleSet }, async (request) => {

@@ -1,4 +1,5 @@
-import { routeSchemas } from "@agency_hub_core/contracts";
+import { routeSchemas, type AccountStartResponse, type TeamPeopleResponse } from "@agency_hub_core/contracts";
+import { accountStartBuilder, teamPeopleBuilder } from "@agency_hub_core/shared";
 
 import {
   agentProposalView,
@@ -14,8 +15,9 @@ import {
   settlePersonImportNote,
   updatePerson,
 } from "../../services/people/index.ts";
-import { readAccountStart, setOwnPayoutDetails } from "../../services/people/start.ts";
+import { payoutTextMasked, readAccountStart, setOwnPayoutDetails } from "../../services/people/start.ts";
 import { auditCtx } from "../../api/request-auth.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, withAgentTimeout, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -39,7 +41,10 @@ export function registerPeopleRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/account/start", { schema: routeSchemas.accountStart }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readAccountStart(appContext, principal);
+    const old = () => readAccountStart(appContext, principal);
+    // Where they are paid is in no row: a session that is told the words reads them the old way. So does a login of nobody.
+    if (!payoutTextMasked(principal)) return old();
+    return await fromRows<Record<never, never>, AccountStartResponse | null>(appContext, principal, accountStartBuilder, {}, old) ?? await old();
   });
 
   server.put("/api/v1/account/payout-details", { schema: routeSchemas.accountPayoutDetailsSet }, async (request) => {
@@ -51,7 +56,10 @@ export function registerPeopleRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/team/people", { schema: routeSchemas.teamPeople }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readTeamPeople(appContext, principal);
+    const old = () => readTeamPeople(appContext, principal);
+    // The owner's list is Hub «Люди»'s too: contacts, keys and notes are in no row.
+    if (principal.user.role === "owner") return old();
+    return fromRows<Record<never, never>, TeamPeopleResponse>(appContext, principal, teamPeopleBuilder, {}, old);
   });
 
   server.get("/api/v1/admin/people/:code", { schema: routeSchemas.adminPerson }, async (request) => {

@@ -32,6 +32,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     In shadow: the days are still queued by hand and the worker's passes go on; `wb_audit` says `missed_mark` when they knew
     of a day the marks did not. A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
     fails without it) and its columns under `wb_track` (the loop reads as `wb_projector` up to the first write).
+  - A rule has one home: a kind calls what the old read calls, from a pure module named in `kindServices` (`eslint.config.mjs`).
+  - `person` — everyone of the registry, for their team; in their own row, `own`: «Начало» and the records of their teams.
+    `teamPeople`, `teamRoles`, `accountStart` are made of it. Not in it, so read the old way: what only Hub «Люди» shows (contacts,
+    keys, notes, the owner's list) and where a person is paid: the row knows only since when it is written.
+    The role reads `users.has_password`, `person_payout_details.written_at` and, every quarter of an hour, `wb_v_login_seen`.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
