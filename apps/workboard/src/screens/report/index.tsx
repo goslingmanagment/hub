@@ -11,6 +11,7 @@ import { BoardKernel, useCurrentReport, useReport } from "./data";
 import { startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
 import { openedAgain, rereadOnChange } from "./reread";
+import { useTabLive } from "./tabLive";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
@@ -95,6 +96,7 @@ export function ReportScreen() {
   useEffect(() => {
     document.title = TITLE;
   }, []);
+  useTabLive(shiftId);
   return (
     <BoardKernel.Provider value={sessionKernel}>
       {params.shiftId !== undefined && shiftId === null

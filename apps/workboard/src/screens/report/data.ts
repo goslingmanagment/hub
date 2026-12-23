@@ -23,7 +23,7 @@ function useKernel(): KernelClient {
 /**
  * How often the board looks again: the check every second or three, a gone shift's report while the minute pass moves it
  * to the shift it joined, a running shift every minute, and a closed one while a page's collection stands (`minute`:
- * five of them while the frame's live channel says what changed, frameLive.ts).
+ * five of them while the live channel says what changed, frameLive.ts and tabLive.ts).
  */
 function pollOf(report: ShiftReportResponse | undefined, minute: number): number | false {
   if (report?.gone?.moving === true) return import.meta.env.DEV ? 3_000 : 15_000;
