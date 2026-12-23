@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
 import { livePageSql, testPageSql } from "./realm.ts";
-import { broadcastCtesSql, hiGreetingSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
+import { broadcastCtesSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
 
 // The reads of Команда → «Разбор смены» (apps/runtime services/shift-review.ts):
 // the chats a chatter's shift touched with their messages, who sent each page
@@ -28,6 +28,9 @@ import { broadcastCtesSql, hiGreetingSql, notOwnAccountChatSql, notOwnAccountMes
 // not `seen`: it brings in no chat and leaves no fan waiting. A deletion that
 // came before the message's content (a content_pending stub, no text) stays
 // only when seen: the quick ones are recalls, nothing to show.
+
+/** At least three characters that are no space, punctuation or control. */
+const THREE_CHARACTERS = Array.from({ length: 3 }, () => "[^[:space:][:punct:][:cntrl:]]").join("[[:space:][:punct:][:cntrl:]]*");
 
 export interface ShiftReviewMessageRow {
   pageId: number;
@@ -124,7 +127,7 @@ export async function listShiftReviewMessages(
     deleted_at: Date | string | null; hi: boolean; priced_hint: boolean; meaningful: boolean;
   }>(sql`
     with unarchived_sends as materialized (
-      select a.page_id, a.platform, a.platform_message_id, a.fan_ref, a.priced
+      select a.page_id, a.platform, a.platform_message_id, a.fan_ref, a.priced, a.user_id, a.observed_at, a.composed_with
       from client_send_attributions a
       where a.platform = 'fansly' and a.page_id = any(${pages})
         and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
@@ -136,9 +139,12 @@ export async function listShiftReviewMessages(
         m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
         case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
         false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen, ${sentMediaKeySql("m")} as media_key,
-        m.is_sent_by_me and ${hiGreetingSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref" })} as hi,
-        false as priced_hint
+        a.composed_with is not distinct from 'hi' as hi,
+        coalesce(a.priced, false) as priced_hint, a.user_id as author_id, a.observed_at as reported_at
       from message_archive m
+      -- The reported send of a page message, joined once: its author, whether it was a Hi greeting (hiGreetingSql) and priced.
+      left join client_send_attributions a
+        on m.is_sent_by_me and a.page_id = m.account_id and a.platform = m.platform and a.platform_message_id = m.message_ref
       where m.account_id = any(${pages}) and m.conversation_ref is not null
         and (not m.content_pending or ${seenMessageSql("m", input.deletedUnseenSeconds)})
         and m.occurred_at > ${horizon} and m.occurred_at < ${to}
@@ -151,8 +157,8 @@ export async function listShiftReviewMessages(
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
         true as unarchived, l.deleted_at,
         l.deleted_at is null or l.deleted_at >= l.created_at + make_interval(secs => ${input.deletedUnseenSeconds}) as seen,
-        '' as media_key, ${hiGreetingSql({ pageId: "a.page_id", platform: "a.platform", ref: "a.platform_message_id" })} as hi,
-        coalesce(a.priced, false) as priced_hint
+        '' as media_key, a.composed_with is not distinct from 'hi' as hi,
+        coalesce(a.priced, false) as priced_hint, a.user_id as author_id, a.observed_at as reported_at
       from unarchived_sends a
       -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
       -- join over a scan of the whole socket table.
@@ -172,7 +178,8 @@ export async function listShiftReviewMessages(
         false as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
         l.sender_platform_user_id as fan_native_id,
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
-        true as unarchived, l.deleted_at, true as seen, '' as media_key, false as hi, false as priced_hint
+        true as unarchived, l.deleted_at, true as seen, '' as media_key, false as hi, false as priced_hint,
+        null::bigint as author_id, null::timestamptz as reported_at
       from dm_live_messages l
       join pages lp on lp.id = l.page_id and lp.platform = 'fansly'
       where l.page_id = any(${pages}) and not l.is_sent_by_page and l.created_at is not null
@@ -182,12 +189,6 @@ export async function listShiftReviewMessages(
         and not exists (
           select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)
         and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}
-    ),
-    mine as materialized (
-      select a.page_id, a.platform, a.platform_message_id as ref
-      from client_send_attributions a
-      where a.user_id = ${input.userId} and a.page_id = any(${pages})
-        and a.observed_at >= ${from} and a.observed_at < ${to}
     ),
     worked_windows as (
       select * from unnest(${windowPageIds}, ${windowFroms}, ${windowTos}) as w(page_id, w_from, w_to)
@@ -199,7 +200,7 @@ export async function listShiftReviewMessages(
       where pm.at >= w.w_from and pm.at < w.w_to and not pm.sent and pm.seen
       union
       select pm.page_id, pm.conv from page_msgs pm
-      join mine x on x.page_id = pm.page_id and x.platform = pm.platform and x.ref = pm.ref
+      where pm.author_id = ${input.userId} and pm.reported_at >= ${from} and pm.reported_at < ${to}
       union
       select page_id, conv from (
         select distinct on (pm.page_id, pm.conv) pm.page_id, pm.conv, pm.sent
@@ -239,7 +240,7 @@ export async function listShiftReviewMessages(
     ),
     ${broadcastCtesSql("broadcast_msgs", { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords })}
     select p.page_id, p.platform, p.conv, p.ref, p.at, p.sent,
-      case when ${allTexts}::boolean or (p.sent and a.user_id is null) or (${mineTexts}::boolean and p.sent and a.user_id = ${input.userId})
+      case when ${allTexts}::boolean or (p.sent and p.author_id is null) or (${mineTexts}::boolean and p.sent and p.author_id = ${input.userId})
         -- As much as the automated-text rule reads (message-authorship.ts): an automated message is told here by its text.
         then left(p.text_plain, ${sql.raw(String(AUTOMATED_TEXT_PREFIX_CHARS))}) end as text,
       case when p.sent and p.price_mills > 0 then p.price_mills end as price_mills,
@@ -250,17 +251,17 @@ export async function listShiftReviewMessages(
         where b.page_id = p.page_id and b.hour = date_trunc('hour', p.at)
           and b.shape = md5(coalesce(p.text_plain, '') || '|' || coalesce(p.price_mills, 0)::text || '|' || p.media::text))
         or exists (select 1 from broadcast_refs r where r.page_id = p.page_id and r.ref = p.ref)) as mass,
-      a.user_id as author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
+      p.author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
       -- Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
-      p.sent and coalesce(p.price_mills, 0) <= 0 and (p.priced_hint or coalesce(a.priced, false)) as priced_hint,
+      p.sent and coalesce(p.price_mills, 0) <= 0 and p.priced_hint as priced_hint,
       -- Before the text is hidden below: whether a page message says anything (a follow-up of a PPV, the rules').
-      p.media > 0 or char_length(regexp_replace(coalesce(p.text_plain, ''), '[[:space:][:punct:][:cntrl:]]+', '', 'g')) >= 3 as meaningful,
-      case when not (p.sent and (coalesce(p.price_mills, 0) > 0 or p.priced_hint or coalesce(a.priced, false))) then null
+      -- Three characters that are none of these, whatever stands between them: the match ends at the third.
+      p.media > 0 or coalesce(p.text_plain, '') ~ ${THREE_CHARACTERS} as meaningful,
+      case when not (p.sent and (coalesce(p.price_mills, 0) > 0 or p.priced_hint)) then null
         else ${ppvBoughtSql({ pageId: "p.page_id", platform: "p.platform", ref: "p.ref", conv: "p.conv", at: "p.at" })}
       end as bought
     from picked p
-    left join client_send_attributions a on p.sent and a.page_id = p.page_id and a.platform = p.platform and a.platform_message_id = p.ref
-    left join users u on u.id = a.user_id
+    left join users u on u.id = p.author_id
     order by p.page_id, p.conv, p.at, p.ref`);
   const num = (value: string | number | null) => (value === null ? null : Number(value));
   return result.rows.map((row) => ({
@@ -387,23 +388,33 @@ export async function listShiftReviewFans(
   }));
 }
 
+/** A fan's language is told by this many of their last messages: a chat's whole history is never read for it. */
+const FAN_LANGUAGE_MESSAGES = 100;
+
 /**
- * Of these chats, the ones whose fan writes Russian: in Russian letters in at least a quarter of their messages, over
- * the whole archive (deleted ones too) — a fan quiet for days still writes Russian, and one Russian word among a
- * thousand English messages is not that. By `<page id>:<conversation ref>`.
+ * Of these chats, the ones whose fan writes Russian: in Russian letters in at least a quarter of their last
+ * `FAN_LANGUAGE_MESSAGES` messages before `before` (deleted ones too) — a fan quiet for days still writes Russian, so
+ * the shift's own window cannot say it, and one Russian word among a hundred English messages is not that. By
+ * `<page id>:<conversation ref>`.
  */
 export async function listChatsFanWroteRussian(
   db: Database,
-  chats: ReadonlyArray<{ pageId: number; conv: string }>,
+  input: { chats: ReadonlyArray<{ pageId: number; conv: string }>; before: Date },
 ): Promise<Set<string>> {
+  const { chats } = input;
   if (chats.length === 0) return new Set();
   const result = await db.execute<{ page_id: string | number; conv: string }>(sql`
     select w.page_id, w.conv
     from unnest(${sql.param(chats.map((chat) => String(chat.pageId)))}::bigint[], ${sql.param(chats.map((chat) => chat.conv))}::text[]) as w(page_id, conv)
     cross join lateral (
-      select count(*) as fan, count(*) filter (where m.text_plain ~ '[А-Яа-яЁё]') as russian
-      from message_archive m
-      where m.account_id = w.page_id and m.conversation_ref = w.conv and not m.is_sent_by_me
+      select count(*) as fan, count(*) filter (where last.text_plain ~ '[А-Яа-яЁё]') as russian
+      from (
+        select m.text_plain from message_archive m
+        where m.account_id = w.page_id and m.conversation_ref = w.conv and not m.is_sent_by_me
+          and m.occurred_at < ${input.before.toISOString()}::timestamptz
+        order by m.occurred_at desc
+        limit ${FAN_LANGUAGE_MESSAGES}
+      ) last
     ) c
     where c.russian > 0 and c.russian * 4 >= c.fan`);
   return new Set(result.rows.map((row) => `${row.page_id}:${row.conv}`));

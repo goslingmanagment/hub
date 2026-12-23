@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fanPulseListSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, pulseAccounts } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, pulseOperations } from "@agency_hub_core/db";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import { peerWeekBounds } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { importPulseReviews } from "../apps/runtime/src/services/fan-pulse-review.ts";
-import { pulseHistory, pulseList } from "../apps/runtime/src/services/fan-pulse.ts";
+import { pulseHistory, pulseList, readFanPulseCounts, readFanPulsePaged } from "../apps/runtime/src/services/fan-pulse.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -116,8 +116,72 @@ it("marks the weeks a fan was active on the model's other page, each from its Su
       values ($1,'fansly',$2,$3,'fan',false,$4,'hey')`, [other, ref, `48${ref}`, new Date(at)]);
     expected.set(fan, mask);
   }
-  const masks = async (related: number[]) => new Map((await pulseAccounts(db, here, 1, related, bounds)).map((row) => [row.member, row.peerMask]));
+  const masks = async (related: number[]) => new Map((await pulseOperations(db, here, { user: 1, related, weeks: bounds, members: [...expected.keys()] })).map((row) => [row.member, row.peerMask]));
   expect(await masks([here, other])).toEqual(expected);
   // A page the viewer may not see says nothing.
   expect([...(await masks([here])).values()]).toEqual(moments.map(() => 0));
+}, INTEGRATION_TEST_TIMEOUT_MS);
+
+it("gives a page in parts and counts as its list has it, an old task on the rows shown, and says nothing of a page the viewer lacks", async (ctx) => {
+  if (!fixture) return ctx.skip();
+  const app = createTestAppContext(fixture);
+  const { db, pool } = fixture;
+  const model = await createModel(db, { slug: "parts", name: "Parts" });
+  const here = (await createFanslyPage(db, { modelId: model!.id, label: "parts-1" }))!.id;
+  const other = (await createFanslyPage(db, { modelId: model!.id, label: "parts-2" }))!.id;
+  const page = { id: here, model: "Parts", account: "parts", pageLabel: "parts-1", platform: "fansly" as const };
+  const [mine, theirs] = (await pool.query("insert into users (username,role) values ('parts-one','chatter'),('parts-two','chatter') returning id::int")).rows.map((row) => row.id as number);
+  const queue = (await pool.query(`insert into fan_queues (page_id,name,scenario,requested_by_user_id,created_by_user_id)
+    values ($1,'Old goal','{}',$2,$2) returning id`, [here, mine])).rows[0].id;
+  for (let i = 0; i < 7; i++) {
+    const ref = `2730${i}`;
+    const fan = Number((await pool.query("insert into fans (platform,platform_user_id,username) values ('fansly',$1,$1) returning id", [ref])).rows[0].id);
+    await pool.query("insert into page_fans (fan_id,platform_account_id,account_probe_at,account_probe_resolved) values ($1,$2,now(),true)", [fan, here]);
+    await pool.query(`insert into fan_spend_lifetime (platform_account_id,fan_id,gross_amount_mills,creator_net_amount_mills,last_transaction_at)
+      values ($1,$2,$3,$3,now())`, [here, fan, millsFromDollars(300 + 100 * (i % 3))]);
+    await pool.query(`insert into page_dm_threads (platform_account_id,fan_id,platform_conversation_id,partner_platform_user_id,last_message_at,is_visible,history_state)
+      values ($1,$2,$3,$4,now()-interval '3 days',true,'complete'),($5,$2,$6,$4,now()-interval '5 minutes',true,'complete')`, [here, fan, `37${ref}`, ref, other, `38${ref}`]);
+    await pool.query(`insert into message_archive (account_id,platform,conversation_ref,message_ref,sender_role,is_sent_by_me,occurred_at,text_plain)
+      values ($1,'fansly',$2,$3,'fan',false,now()-interval '4 days','hello there'),($1,'fansly',$2,$4,'model',true,now()-interval '3 days',$8),
+        ($5,'fansly',$6,$7,'model',true,now()-interval '5 minutes',$9)`, [here, `37${ref}`, `47${ref}`, `48${ref}`, other, `38${ref}`, `49${ref}`, `How was your day, fan ${i}?`, `on the other page ${i}`]);
+    await pool.query(`insert into client_send_attributions (platform,page_id,platform_message_id,fan_ref,conversation_ref,user_id,source,priced,with_media,observed_at,observation_id)
+      values ('fansly',$1,$2,$3,$4,$5,'fansly-extension',false,false,now()-interval '3 days',8),('fansly',$6,$7,$3,$8,$9,'fansly-extension',false,false,now()-interval '5 minutes',9)`,
+    [here, `48${ref}`, ref, `37${ref}`, mine, other, `49${ref}`, `38${ref}`, theirs]);
+    // A task done years before anything a queue weighs.
+    await pool.query(`insert into fan_queue_items (page_id,queue_id,fan_id,fan_ref,rank,state,done_at,done_by_user_id,text,observation_id)
+      values ($1,$2,$3,$4,$5,'sent','2024-02-01T10:00:00Z',$6,'An old line',4)`, [here, queue, fan, ref, i + 1, mine]);
+  }
+  const viewers = [{ user: mine!, related: [here, other] }, { user: theirs!, related: [here] }];
+  const kept = new Map<string, unknown>();
+  const one = async <T>(key: string, load: () => Promise<T>) => {
+    if (!kept.has(key)) kept.set(key, await load());
+    return kept.get(key) as T;
+  };
+  const told = [];
+  for (const viewer of viewers) {
+    const whole = await pulseList(app, page, viewer.user, viewer.related);
+    // Two readings, two moments: what the row decides, not the times it counts from now.
+    const decided = (rows: typeof whole.rows) => rows.map(({ member, lane, reason, lastByMe, lastTaskAt }) => ({ member, lane, reason, lastByMe, lastTaskAt }));
+    const remembered = await pulseList(app, page, viewer.user, viewer.related, { keep: { core: one, recurring: one } });
+    expect(decided(remembered.rows)).toEqual(decided(whole.rows));
+    expect(whole.rows).toHaveLength(7);
+    const rows = [];
+    let cursor: string | null | undefined;
+    do {
+      const part = await readFanPulsePaged(app, page, viewer, { limit: 3, ...(cursor ? { cursor } : {}) });
+      rows.push(...part.rows);
+      cursor = part.next;
+    } while (cursor);
+    expect(rows.map((row) => row.member).sort((a, b) => a - b)).toEqual(whole.rows.map((row) => row.member).sort((a, b) => a - b));
+    expect(rows.every((row) => row.lastTaskAt === "2024-02-01T10:00:00.000Z")).toBe(true);
+    const { pages: [counts] } = await readFanPulseCounts(app, { ...viewer, pages: [page] });
+    expect(counts).toMatchObject({ fans: 7, counts: { all: 7, written: viewer.user === mine ? 7 : 0 } });
+    told.push(whole);
+  }
+  // The colleague on the other page is talking to every fan now: the one who works both pages is told, the other is not.
+  const reasons = told.map((list) => [...new Set(list.rows.map((row) => row.reason))]);
+  expect(reasons[0]).toEqual(["elsewhere"]);
+  expect(reasons[1]).not.toContain("elsewhere");
+  await expect(readFanPulsePaged(app, page, viewers[1]!, { limit: 3, cursor: (await readFanPulsePaged(app, page, viewers[0]!, { limit: 3 })).next! }))
+    .rejects.toMatchObject({ reason: "cursor_invalid" });
 }, INTEGRATION_TEST_TIMEOUT_MS);

@@ -150,7 +150,10 @@ export async function sourceSyncState(db: Database, source: ReviewedLink) {
 }
 
 /** Some welcomes recur over weeks without a burst in a single hour. Only cache
- * fingerprints of frequent unsigned templates, never a page of message bodies. */
+ * fingerprints of frequent unsigned templates, never a page of message bodies.
+ * OnlyFans alone: one text, letter for letter, of 40 characters or more, sent to
+ * 100 chats of the page or more. The whole archive of the page is read, so whoever
+ * calls it often keeps the answer (services/fan-sources.ts `sourceTemplates`). */
 export async function sourceTemplateFingerprints(db: Database, page: number) {
   const result = await db.execute<{ digest: string }>(sql`
     select md5(m.text_plain) as digest from message_archive m
