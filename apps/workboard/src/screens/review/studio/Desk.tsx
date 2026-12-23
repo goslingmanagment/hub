@@ -472,7 +472,9 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
       )
         return;
       const target = e.target as Element;
-      if (target.closest?.("input,textarea,select,[contenteditable=true],[role=slider]")) return;
+      if (target.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      // A slider keeps its own keys (arrows, Home, End, Enter, Escape); the letters step through the chats from it too.
+      if (e.key.length > 1 && target.closest?.("[role=slider]")) return;
       const rect = parent.current?.getBoundingClientRect();
       if (!rect || rect.top > innerHeight * 0.65 || rect.bottom < innerHeight * 0.3) return;
       if (e.key === "/" || e.key === "?") {
