@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ShiftReviewChat, ShiftReviewMessage } from "@agency_hub_core/contracts";
+import { shiftReviewSearch, type ShiftReviewChat, type ShiftReviewMessage } from "@agency_hub_core/contracts";
 import type { ShiftReviewFanRow, ShiftReviewMessageRow } from "@agency_hub_core/db";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
@@ -10,7 +10,7 @@ import type { ComputedWork, PersonWork } from "../apps/runtime/src/services/chat
 import { BadRequestError, NotFoundError } from "../apps/runtime/src/services/errors.ts";
 import type { Keep } from "../apps/runtime/src/services/fan-pulse.ts";
 import {
-  computeShiftReview, readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary, readTeamShiftReview, reviewChatPart, searchReview,
+  computeShiftReview, readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary, readTeamShiftReview, reviewChatPart,
 } from "../apps/runtime/src/services/shift-review.ts";
 import { requireTeamReader } from "../apps/runtime/src/services/teams.ts";
 
@@ -233,7 +233,7 @@ describe("a search in the shift", () => {
         ref: `${n}-${m}`, at: at(m).toISOString(), side: "fan" as const, text, priceMills: null, bought: null, tipMills: null, media: 0, inShift: true, by: null, mass: false, byName: null, mine: null,
       })),
     }));
-    const result = searchReview(chats, "word");
+    const result = shiftReviewSearch(chats, "word");
     expect(result.chats.length + result.found.length).toBe(50);
     expect(result).toMatchObject({ total: 120, chatsTotal: 30 });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(15_000);

@@ -7,7 +7,7 @@ import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 
 import { type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_PAGES, type DemoUser } from "../world.ts";
-import { DAY, HOUR, MIN, between, intBetween, isoAt, mskDay, mskMidnight, pick, rng, windowDays, windowStart } from "./team-world.ts";
+import { DAY, HOUR, MIN, between, intBetween, isoAt, mskDay, mskMidnight, pick, rng, windowDays, type DemoPeriod } from "./team-world.ts";
 
 // --- Greetings and broadcasts ---
 
@@ -57,16 +57,16 @@ const PRICES = [9.99, 12.99, 14.99, 19.99, 24.99, 29.99] as const;
 
 type Broadcast = KernelOperationResponse<"teamGreetings">["broadcasts"][number];
 
-function broadcastsOf(request: DemoRequest, label: string, platform: string, subscribers: number, days: number): Broadcast[] {
+function broadcastsOf(request: DemoRequest, label: string, platform: string, subscribers: number, { from, to }: DemoPeriod): Broadcast[] {
   const profile = GREETING_PROFILES[label];
   if (!profile || profile.broadcasts === 0) return [];
   const now = request.now.getTime();
   const rows: Broadcast[] = [];
-  for (const day of windowDays(request.now, days)) {
+  for (const day of windowDays(request.now, Math.ceil((now - from) / DAY))) {
     const random = rng(`broadcast:${label}:${day}`);
     if (random() > profile.broadcasts) continue;
     const at = mskMidnight(day) + pick(random, [3, 4, 5, 20, 22]) * HOUR + intBetween(random, 0, 59) * MIN;
-    if (at > now - 30 * MIN) continue;
+    if (at > now - 30 * MIN || at < from || at >= to) continue;
     const priced = random() < 0.45;
     const deliveries = Math.round(subscribers * between(random, 0.55, 0.9));
     const ageDays = (now - at) / DAY;
@@ -89,17 +89,16 @@ function broadcastsOf(request: DemoRequest, label: string, platform: string, sub
   return rows;
 }
 
-export function teamGreetings(request: DemoRequest, scope: readonly string[], days: number): KernelOperationResponse<"teamGreetings"> {
+export function teamGreetings(request: DemoRequest, scope: readonly string[], period: DemoPeriod): KernelOperationResponse<"teamGreetings"> {
   const now = request.now.getTime();
-  const from = windowStart(request.now, days);
+  const { from, to: end, days } = period;
   const pages: KernelOperationResponse<"teamGreetings">["pages"] = [];
   const broadcasts: Broadcast[] = [];
   for (const page of DEMO_PAGES) {
     if (!scope.includes(page.label)) continue;
     const profile = GREETING_PROFILES[page.label];
     if (!profile) continue;
-    const random = rng(`greetings:${page.label}:${days}:${mskDay(now)}`);
-    const end = now;
+    const random = rng(`greetings:${page.label}:${days}:${mskDay(end)}`);
     const liveDays = Math.max(0, (end - from) / DAY);
     const recentDays = Math.max(0, Math.min(7, (end - Math.max(from, now - 7 * DAY)) / DAY));
     const newSubscribers = Math.round(profile.perDay * liveDays * between(random, 0.85, 1.15));
@@ -107,7 +106,7 @@ export function teamGreetings(request: DemoRequest, scope: readonly string[], da
     const autoWelcomed = Math.round(newSubscribers * profile.auto * between(random, 0.97, 1));
     const greeted = Math.min(newSubscribers, Math.round(newSubscribers * profile.greeted * between(random, 0.9, 1.1)));
     const notGreeted = newSubscribers - greeted;
-    const pageBroadcasts = broadcastsOf(request, page.label, page.platform, page.subscribers, days);
+    const pageBroadcasts = broadcastsOf(request, page.label, page.platform, page.subscribers, period);
     broadcasts.push(...pageBroadcasts);
     if (newSubscribers === 0 && pageBroadcasts.length === 0) continue;
     pages.push({
@@ -130,7 +129,7 @@ export function teamGreetings(request: DemoRequest, scope: readonly string[], da
     });
   }
   broadcasts.sort((left, right) => right.sentAt.localeCompare(left.sentAt));
-  return { from: isoAt(from), to: request.now.toISOString(), pages, broadcasts: broadcasts.slice(0, 100), serverNow: request.now.toISOString() };
+  return { from: isoAt(from), to: isoAt(end), pages, broadcasts: broadcasts.slice(0, 100), serverNow: request.now.toISOString() };
 }
 
 // --- Win-back ---
@@ -159,9 +158,8 @@ function chatterUntil(user: DemoUser, now: number): number {
   return now;
 }
 
-export function teamWinBackResults(request: DemoRequest, scope: readonly string[], days: number): KernelOperationResponse<"teamWinBackResults"> {
+export function teamWinBackResults(request: DemoRequest, scope: readonly string[], { from, to, days }: DemoPeriod): KernelOperationResponse<"teamWinBackResults"> {
   const now = request.now.getTime();
-  const from = windowStart(request.now, days);
   const rows: KernelOperationResponse<"teamWinBackResults">["rows"] = [];
   /** Days of [start, end) that lie at least `age` days before now. */
   const span = (start: number, end: number, age: number) => Math.max(0, (Math.min(end, now - age * DAY) - start) / DAY);
@@ -169,7 +167,7 @@ export function teamWinBackResults(request: DemoRequest, scope: readonly string[
     for (const user of DEMO_CHATTERS) {
       if (!user.pages.some((label) => scope.includes(label))) continue;
       const start = Math.max(from, now - WIN_BACK_SINCE_DAYS * DAY);
-      const end = Math.min(chatterUntil(user, now), approach.active ? now : now - TEASER_RETIRED_DAYS * DAY);
+      const end = Math.min(to, chatterUntil(user, now), approach.active ? now : now - TEASER_RETIRED_DAYS * DAY);
       if (end <= start) continue;
       const random = rng(`winback:${approach.id}:${user.username}:${days}`);
       const perDay = (PICKS_PER_DAY[user.username] ?? 1) * approach.popularity * between(random, 0.7, 1.3);
@@ -200,5 +198,5 @@ export function teamWinBackResults(request: DemoRequest, scope: readonly string[
     }
   }
   rows.sort((left, right) => left.approachId - right.approachId || right.attempts - left.attempts);
-  return { from: isoAt(from), to: request.now.toISOString(), rows, serverNow: request.now.toISOString() };
+  return { from: isoAt(from), to: isoAt(to), rows, serverNow: request.now.toISOString() };
 }

@@ -1,6 +1,6 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { ShiftReviewChat } from "@agency_hub_core/contracts";
+import type { ShiftReviewChat, ShiftReviewChatAsk } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { kernel } from "@/shared/hub";
@@ -8,19 +8,15 @@ import { reviewKey } from "@/shared/reviewTarget";
 import { chatBusyIn, chatMatches, reviewWaits, type ReviewWait } from "@agency_hub_core/ui/shiftReview";
 import type { ReviewIndex, ReviewTranscript } from "./contract.js";
 import { indexOf } from "./reviewIndex.js";
-export { indexOf, transcriptOf, SILENCE_MINUTES } from "./reviewIndex.js";
+export { indexOf, shiftOf, transcriptOf, SILENCE_MINUTES } from "./reviewIndex.js";
 
 /**
  * Разбор смены — the data layer (spec §4.2). The screen reads only this file.
  *
- * Future contract (phase 2): the shift review split in two —
- *   `teamShiftReviewIndex { userId, at }` → `ReviewIndex`: the shift, its totals, its pulse and the chat index with
- *     the reasons to look (no transcripts);
- *   `teamShiftReviewChat { userId, at, chat }` → `ReviewTranscript`: one chat's messages and waits.
- * The totals, the waits' owner, the reasons (look.ts) and the pulse are then Hub's definitions (`@agency_hub_core/ui/shiftReview`).
- *
- * Phase 1 adapter: one `teamShiftReview { userId, at }` (owner only) carries everything; this file derives the
- * index and the transcripts from it. A shift going on or just ended is read again every 2 min; an older one does not change.
+ * Two answers are asked for at once, one read in Hub: `teamShiftReviewSummary` (no message's words), which the screen
+ * opens with, and the whole `teamShiftReview`, which the pulse minute by minute, the reasons to look and the desk are
+ * derived from here. Until the whole is there a conversation is read by `teamShiftReviewChat`, a run at a time, and the
+ * words are looked for by Hub (`teamShiftReviewSearch`). A shift going on or just ended is read again every 2 min; an older one does not change.
  * Query keys start with "review".
  */
 
@@ -38,6 +34,47 @@ export function reviewQuery(userId: number, at: string) {
       const data = query.state.data;
       return data !== undefined && shiftSettling(data.shift, data.serverNow) ? 120_000 : false;
     },
+  });
+}
+
+/** What the screen opens with. Not asked for once the whole review is there: it is the same, cut. */
+export function reviewSummaryQuery(userId: number, at: string) {
+  return queryOptions({
+    queryKey: ["review", "summary", userId, at] as const,
+    queryFn: ({ signal }) => kernel.teamShiftReviewSummary({ query: { userId, at } }, { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/** A conversation by runs, from its first message or around `msg`; it grows both ways. */
+export function reviewChatQuery(userId: number, at: string, chat: string, msg: string | null) {
+  const run = (ask: ShiftReviewChatAsk, signal: AbortSignal) => kernel.teamShiftReviewChat({ query: { userId, at, chat, ...ask } }, { signal });
+  return infiniteQueryOptions({
+    queryKey: ["review", "chat", userId, at, chat, msg] as const,
+    queryFn: async ({ pageParam, signal }) => {
+      try {
+        return await run(pageParam, signal);
+      } catch (error) {
+        // An old address may name a message that is no longer in the chat: the chat itself still opens.
+        if (pageParam.around === undefined || hubErrorStatus(error) !== 404) throw error;
+        return run({}, signal);
+      }
+    },
+    initialPageParam: (msg === null ? {} : { around: msg }) as ShiftReviewChatAsk,
+    getPreviousPageParam: (first): ShiftReviewChatAsk | null => first.earlier === null ? null : { before: first.earlier },
+    getNextPageParam: (last): ShiftReviewChatAsk | null => last.later === null ? null : { after: last.later },
+    staleTime: 60_000,
+  });
+}
+
+/** The words looked for by Hub. They go in the body, and the answer is not kept once it is off the screen. */
+export function reviewSearchQuery(userId: number, at: string, q: string) {
+  return queryOptions({
+    queryKey: ["review", "search", userId, at, q] as const,
+    queryFn: ({ signal }) => kernel.teamShiftReviewSearch({ body: { userId, at, q } }, { signal }),
+    enabled: q !== "",
+    staleTime: 60_000,
+    gcTime: 0,
   });
 }
 

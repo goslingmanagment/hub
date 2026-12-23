@@ -10,16 +10,18 @@ type Props = {
   replace: (value: Filters) => void;
   rows: Row[];
   marks: Marks;
+  /** `rows` is everyone of the queue; else a number of them says nothing. */
+  complete: boolean;
 };
 
-function Dialog({ filters, replace, rows, marks, close }: Props & { close: () => void }) {
+function Dialog({ filters, replace, rows, marks, complete, close }: Props & { close: () => void }) {
   const [draft, set] = useState(filters);
   const count = rows.filter((row) => filtered(row, draft, marks)).length;
   return (
     <Modal title="Фильтры" onClose={close} actions={
       <>
         <Button variant="ghost" icon={RotateCcw} onClick={() => set(initial)}>Сбросить</Button>
-        <Button variant="primary" onClick={() => { replace(draft); close(); }}>Показать · {count}</Button>
+        <Button variant="primary" onClick={() => { replace(draft); close(); }}>{complete ? "Показать · " + count : "Показать"}</Button>
       </>
     }>
       <div className="fp-filter-fields">
@@ -36,7 +38,7 @@ function Dialog({ filters, replace, rows, marks, close }: Props & { close: () =>
   );
 }
 
-export function FilterButtons(props: Props & { owner: boolean }) {
+export function FilterButtons(props: Props & { owner: boolean; onOpen: () => void }) {
   const [open, show] = useState(false);
   const { filters, replace, owner } = props;
   const count = applied(filters).length;
@@ -49,7 +51,7 @@ export function FilterButtons(props: Props & { owner: boolean }) {
         <UserRoundCheck size={16} /><span>{label}</span>
       </button>
       <button className="fp-filter" aria-label="Фильтры" title="Фильтры" aria-haspopup="dialog" data-active={!!count || undefined}
-        onClick={() => show(true)}>
+        onClick={() => { props.onOpen(); show(true); }}>
         <ListFilter size={17} /><span>Фильтры</span>{count > 0 && <b>{count}</b>}
       </button>
       {open && <Dialog {...props} close={() => show(false)} />}
@@ -75,8 +77,8 @@ export function AppliedFilters({ filters, replace }: Pick<Props, "filters" | "re
   );
 }
 
-export function Segments({ view, rows, active, onChange }: {
-  view: Collection; rows: Row[]; active: number; onChange: (i: number) => void;
+export function Segments({ view, rows, complete, active, onChange }: {
+  view: Collection; rows: Row[]; complete: boolean; active: number; onChange: (i: number) => void;
 }) {
   const [explain, show] = useState(false);
   const items = segmentsFor(view);
@@ -86,8 +88,8 @@ export function Segments({ view, rows, active, onChange }: {
       {items.map(([name, matches], i) => {
         const n = rows.filter(matches).length;
         return (
-          <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={!n && i !== 0}>
-            {name} <b>{n}</b>
+          <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={complete && !n && i !== 0}>
+            {name} {complete && <b>{n}</b>}
           </button>
         );
       })}

@@ -1,9 +1,7 @@
 import {
   routeSchemas,
-  shiftReviewChat,
-  shiftReviewSearch,
-  shiftReviewSummary,
   type TeamShiftReviewChatResponse,
+  type TeamShiftReviewQuery,
   type TeamShiftReviewSearchResponse,
   type TeamShiftReviewSummaryResponse,
   type WorkboardLiveQuery,
@@ -14,13 +12,11 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
-import { NotFoundError } from "../../services/errors.ts";
-import { readTeamShiftReview } from "../../services/shift-review.ts";
-import { requireTeamReader } from "../../services/teams.ts";
+import { readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary } from "../../services/shift-review.ts";
 import { readWorkboardLive } from "../../services/workboard-live.ts";
 import { readWorkboardNav } from "../../services/workboard-nav.ts";
-import { analyticsRead } from "../analytics-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+import { sharedShiftReview } from "./shift-review-read.ts";
 
 /**
  * Workboard's quick reads (contracts, routes-workboard-live.ts): «what changed» — one handler under two addresses, the
@@ -55,28 +51,31 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
     return readWorkboardNav(appContext, principal);
   });
 
-  /** The one review behind the three parts: they share its computation while it runs. */
-  async function review(request: FastifyRequest, reply: FastifyReply, { userId, at }: { userId: number; at: string }) {
+  /** The reader and the review the three parts are cut from (one computation for whatever is asked at once). */
+  async function reviewer(request: FastifyRequest, reply: FastifyReply) {
     const principal = await requirePrincipal(request);
-    requireTeamReader(principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftReview", principal, query: { userId, at } },
-      (app) => readTeamShiftReview(app, principal, { userId, at }));
+    return { principal, review: (query: TeamShiftReviewQuery) => sharedShiftReview(appContext, reply, principal, query) };
   }
 
   server.get("/api/v1/team/shift-review/summary", {
     schema: routeSchemas.teamShiftReviewSummary,
-  }, async (request, reply): Promise<TeamShiftReviewSummaryResponse> => shiftReviewSummary(await review(request, reply, request.query)));
+  }, async (request, reply): Promise<TeamShiftReviewSummaryResponse> => {
+    const { principal, review } = await reviewer(request, reply);
+    return readShiftReviewSummary(appContext, principal, request.query, { review });
+  });
 
   server.get("/api/v1/team/shift-review/chat", {
     schema: routeSchemas.teamShiftReviewChat,
   }, async (request, reply): Promise<TeamShiftReviewChatResponse> => {
-    const answer = shiftReviewChat(await review(request, reply, request.query), request.query.chat);
-    if (answer === null) throw new NotFoundError("The chat is not of this shift");
-    return answer;
+    const { principal, review } = await reviewer(request, reply);
+    return readShiftReviewChat(appContext, principal, request.query, { review });
   });
 
-  // A read, though a POST: what is looked for stays out of the address and the logs.
+  // A read, though a POST: what is looked for stays out of the address, the logs and every key.
   server.post("/api/v1/team/shift-review/search", {
     schema: routeSchemas.teamShiftReviewSearch,
-  }, async (request, reply): Promise<TeamShiftReviewSearchResponse> => shiftReviewSearch(await review(request, reply, request.body), request.body));
+  }, async (request, reply): Promise<TeamShiftReviewSearchResponse> => {
+    const { principal, review } = await reviewer(request, reply);
+    return readShiftReviewSearch(appContext, principal, request.body, { review });
+  });
 }

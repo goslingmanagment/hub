@@ -7,7 +7,7 @@ import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
 import { clock, day, usd, when } from "../sources/model.js";
 import { accountLabel, action, cues, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
-import { pageQuery } from "./pageData.js";
+import { pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 
@@ -33,7 +33,7 @@ function useConversation({ board, row, user, mask }: Context, visible: boolean) 
   const latest = history.data?.pages[0]?.messages;
   const newer = !mask && !!latest?.some((m) => m.kind !== "mass" && m.at > board.asOf);
   useEffect(() => {
-    if (newer) void client.invalidateQueries({ queryKey: pageQuery(user, pageLabel).queryKey, exact: true }, { cancelRefetch: false });
+    if (newer) void client.invalidateQueries({ queryKey: pageKey(user, pageLabel) }, { cancelRefetch: false });
   }, [newer, client, user, pageLabel]);
   return { history, newer };
 }

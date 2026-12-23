@@ -31,8 +31,11 @@ export async function pulseScopeFor(app: AppContext, principal: AuthPrincipal) {
   return { user, pages, related: pages.map((p) => p.id) };
 }
 
+/** The pages of a scope as a client names them. */
+export const pulseDirectory = ({ pages }: { pages: readonly PulsePage[] }) => pages.map(describe);
+
 export async function pulsePages(app: AppContext, principal: AuthPrincipal) {
-  return { pages: (await pulseScopeFor(app, principal)).pages.map(describe) };
+  return { pages: pulseDirectory(await pulseScopeFor(app, principal)) };
 }
 
 /** No binding-only grants and no browser-supplied scope. Do this before taking an analytics slot. */
@@ -224,7 +227,7 @@ function standings(page: PulsePage, { now, members, accounts }: Board, rows: rea
 
 /** The whole page at once (`fanPulseList`). */
 export async function pulseList(app: AppContext, page: PulsePage, user: number, related: number[],
-  options: { keep?: PulseKeep } = {}): Promise<FanPulseList> {
+  options: { keep?: PulseKeep | undefined } = {}): Promise<FanPulseList> {
   const core = await coreOf(app, page.id, options.keep);
   // A reply, payment or task completion arriving mid-read must not appear on just one side of the decision.
   const board = await app.db.transaction((tx) => readBoard(tx, {
@@ -295,7 +298,7 @@ function countsOf(page: PulsePage, board: Board, rows: readonly FanPulseRow[]): 
 /** The counters of these of the viewer's pages (`pulseScopeFor`), one page after another: the same rows as the list's,
  * counted here instead of in the browser. */
 export async function readFanPulseCounts(app: AppContext, input: { user: number; pages: readonly PulsePage[]; related: readonly number[] },
-  options: { keep?: PulseKeep } = {}): Promise<{ pages: FanPulseCounts[] }> {
+  options: { keep?: PulseKeep | undefined } = {}): Promise<{ pages: FanPulseCounts[] }> {
   const pages: FanPulseCounts[] = [];
   for (const page of input.pages) {
     const core = await coreOf(app, page.id, options.keep);
@@ -348,7 +351,7 @@ export type FanPulsePart = FanPulseCounts & Pick<FanPulseList, "rows" | "calibra
  * a client keeps rows by `member`. The calibration comes with the first part alone.
  */
 export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer: { user: number; related: readonly number[] },
-  query: { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }, options: { keep?: PulseKeep } = {}): Promise<FanPulsePart> {
+  query: { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }, options: { keep?: PulseKeep | undefined } = {}): Promise<FanPulsePart> {
   const { user, related } = viewer;
   const { limit = PULSE_PAGE_SIZE } = query;
   const queue = queueNames.find((name) => name === (query.queue ?? "all"));

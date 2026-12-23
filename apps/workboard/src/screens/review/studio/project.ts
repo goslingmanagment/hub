@@ -5,14 +5,89 @@ import {
   silentTailAnswerKeys,
   shiftReviewSeen,
   shiftReviewMedian,
+  type ShiftReviewMessage,
   type TeamShiftReviewResponse,
 } from "@agency_hub_core/contracts";
 import { aiUnedited, countedSaleMills, isHi } from "@agency_hub_core/ui/shiftReview";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
-import type { ReviewIndex, ReviewTranscript, ReviewWait } from "../contract.js";
+import type { ReviewIndex, ReviewShift, ReviewTranscript, ReviewWait } from "../contract.js";
 import { ordered } from "../look.js";
 import { minuteOf, isReply, isSend, type Thread, type Utterance, type Conversations } from "./conversation.js";
 import type { Minute, Pulse, Shift } from "./types.js";
+
+type PpvWithoutFollowUp = ReturnType<typeof shiftPpvWithoutFollowUp>[number];
+
+/** A message as the desk shows it. `beside`: what is known of it only from the rest of the shift. */
+export function utteranceOf(m: ShiftReviewMessage, beside: { missed?: PpvWithoutFollowUp | undefined; tail?: boolean } = {}): Utterance {
+  const a = m.mine;
+  const at = Date.parse(m.at);
+  return {
+    ref: m.ref,
+    at,
+    side: m.side === "fan" ? "fan" : (m.by ?? "none"),
+    text: m.text,
+    media: m.media,
+    mass: m.mass,
+    before: !m.inShift,
+    unseen: !shiftReviewSeen(m),
+    deleted: !!m.deletedAt,
+    hi: !!m.hi || !!(a && isHi(a)),
+    unarchived: m.unarchived,
+    mine: !!a,
+    ...(m.tipMills && { tip: Number(m.tipMills) }),
+    ...((m.priceMills !== null || m.pricedHint) && {
+      price: m.priceMills === null ? null : Number(m.priceMills),
+      bought: !!m.bought,
+    }),
+    ...(beside.missed && { abandoned: true, twice: beside.missed.twoInRow, after: beside.missed.fanWrote }),
+    ...(a && {
+      origin: a.origin,
+      edited: a.edited,
+      raw: aiUnedited(a),
+      marks: a.marks,
+      repeats: a.repeats,
+      part: a.part,
+      ping: a.composedWith === "ping",
+      copied: a.composedWith === "hand" && a.origin === "ai",
+      expanded: a.fixExpanded,
+      button: ["hand", "reply", "fix", "hi", "ping", "coach"].indexOf(a.composedWith ?? ""),
+      ...(a.aiShare != null && { share: Math.round(a.aiShare * 100) }),
+      ...(a.replySeconds != null &&
+        !m.mass &&
+        shiftReviewSeen(m) && {
+          reply: a.replySeconds,
+          tail: beside.tail,
+        }),
+    }),
+  };
+}
+
+const credited = (sale: { verdict: string }) => sale.verdict === "mine" || sale.verdict === "both";
+
+/** The shift's name, time, pages and sales: the same of the whole review and of its summary. */
+export function figuresOf(data: Pick<TeamShiftReviewResponse, "sales">, shift: ReviewShift, personName: string): Shift {
+  const sales = data.sales.filter(credited).map((x) => ({
+    ref: x.saleRef,
+    at: x.at,
+    kind: x.kind,
+    chatKey: x.chatKey,
+    pageLabel: x.pageLabel,
+    netMills: countedSaleMills(x),
+    ...(x.shareMills != null && { grossShare: Number(x.netMills) }),
+  }));
+  return {
+    id: shift.start,
+    personName,
+    reportDate: shiftWhen(shift).payDay,
+    startedAt: shift.startedAt,
+    endedAt: shift.endedAt,
+    ongoing: shift.ongoing,
+    workedMinutes: shift.workedMinutes,
+    salesNetMills: shift.salesNetMills,
+    sales,
+    pages: shift.pages.map((q) => q.pageLabel),
+  };
+}
 
 /** Keep the shift, messages, waits and sales on one clock and one authorized response. */
 export function project(
@@ -36,28 +111,8 @@ export function project(
       "look",
     ).map((r, i) => [r.key, i + 1]),
   );
-  const credits = data.sales.filter((x) => x.verdict === "mine" || x.verdict === "both");
-  const sales = credits.map((x) => ({
-    ref: x.saleRef,
-    at: x.at,
-    kind: x.kind,
-    chatKey: x.chatKey,
-    pageLabel: x.pageLabel,
-    netMills: countedSaleMills(x),
-    ...(x.shareMills != null && { grossShare: Number(x.netMills) }),
-  }));
-  const s: Shift = {
-    id,
-    personName,
-    reportDate: shiftWhen(shift).payDay,
-    startedAt: shift.startedAt,
-    endedAt: shift.endedAt,
-    ongoing: shift.ongoing,
-    workedMinutes: shift.workedMinutes,
-    salesNetMills: shift.salesNetMills,
-    sales,
-    pages: shift.pages.map((q) => q.pageLabel),
-  };
+  const credits = data.sales.filter(credited);
+  const s = figuresOf(data, shift, personName);
   const points: Minute[] = minutes.map((m) => [
     m.pace - m.paceHi,
     m.replyMedianSeconds,
@@ -99,48 +154,8 @@ export function project(
     const messages: Utterance[] = chat.messages
       .filter((m) => m.inShift || Date.parse(m.at) < start)
       .map((m) => {
-        const a = m.mine;
         const at = Date.parse(m.at);
-        const missedOffer = followUps.get(row.key + "|" + at);
-        const entry: Utterance = {
-          ref: m.ref,
-          at,
-          side: m.side === "fan" ? "fan" : (m.by ?? "none"),
-          text: m.text,
-          media: m.media,
-          mass: m.mass,
-          before: !m.inShift,
-          unseen: !shiftReviewSeen(m),
-          deleted: !!m.deletedAt,
-          hi: !!m.hi || !!(a && isHi(a)),
-          unarchived: m.unarchived,
-          mine: !!a,
-          ...(m.tipMills && { tip: Number(m.tipMills) }),
-          ...((m.priceMills !== null || m.pricedHint) && {
-            price: m.priceMills === null ? null : Number(m.priceMills),
-            bought: !!m.bought,
-          }),
-          ...(missedOffer && { abandoned: true, twice: missedOffer.twoInRow, after: missedOffer.fanWrote }),
-          ...(a && {
-            origin: a.origin,
-            edited: a.edited,
-            raw: aiUnedited(a),
-            marks: a.marks,
-            repeats: a.repeats,
-            part: a.part,
-            ping: a.composedWith === "ping",
-            copied: a.composedWith === "hand" && a.origin === "ai",
-            expanded: a.fixExpanded,
-            button: ["hand", "reply", "fix", "hi", "ping", "coach"].indexOf(a.composedWith ?? ""),
-            ...(a.aiShare != null && { share: Math.round(a.aiShare * 100) }),
-            ...(a.replySeconds != null &&
-              !m.mass &&
-              shiftReviewSeen(m) && {
-                reply: a.replySeconds,
-                tail: shiftReviewReplyTail(m, chat.key, tails),
-              }),
-          }),
-        };
+        const entry = utteranceOf(m, { missed: followUps.get(row.key + "|" + at), tail: shiftReviewReplyTail(m, chat.key, tails) });
         if (page && isSend(entry)) page.sent++;
         if (page && entry.hi && !entry.before && !entry.unseen && !entry.mass && entry.mine) page.hi++;
         if (isReply(entry) && points.length) {

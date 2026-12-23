@@ -37,7 +37,7 @@ export function Reader(props: Props) {
   const client = useQueryClient();
   // Keep the reader mounted across edits and new replies. Its version belongs to the result, not the key.
   const history = useQuery({
-    queryKey: ["fanSourceHistory", props.user, binding, row.id], gcTime: 0, retry: false, refetchInterval: 15_000,
+    queryKey: ["fanSourceHistory", props.user, binding, row.id], retry: false, refetchInterval: 15_000,
     refetchOnWindowFocus: "always", refetchOnReconnect: "always",
     queryFn: ({ signal }) => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }, { signal }),
   });

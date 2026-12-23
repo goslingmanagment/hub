@@ -26,12 +26,12 @@ const HOME_LINES: Partial<Record<string, string>> = {
 const MINUTE_MS = 60_000;
 /** A stretch without one message this long, pauses aside, is offered over the pulse. */
 export const SILENCE_MINUTES = 20;
-/** The whole index of one shift, from today's one answer. */
-export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWait[]): ReviewIndex {
+/** The shift itself, of the whole review or of its summary: nothing of its chats is needed. */
+export function shiftOf(data: Omit<TeamShiftReviewResponse, "chats">): ReviewShift {
   const start = Date.parse(data.shift.startedAt);
   const end = Date.parse(data.shift.endedAt);
   const pauses = data.shift.pauses.map((pause) => ({ from: Date.parse(pause.from), to: Date.parse(pause.to) }));
-  const shift: ReviewShift = {
+  return {
     userId: data.shift.userId,
     username: data.shift.username,
     kind: data.shift.kind,
@@ -67,6 +67,12 @@ export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWai
     deleted: data.deleted,
     serverNow: data.serverNow,
   };
+}
+
+/** The whole index of one shift, from today's one answer. */
+export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWait[]): ReviewIndex {
+  const shift = shiftOf(data);
+  const { pauses } = shift;
   const mine = myMessages(data);
   const minutes = pulseOf(data, waits);
   const summaries = summariesOf(data, waits);

@@ -1,4 +1,4 @@
-import { routeSchemas } from "@agency_hub_core/contracts";
+import { routeSchemas, type FanPulsePages } from "@agency_hub_core/contracts";
 import {
   createFanNote,
   findPlatformFan,
@@ -23,8 +23,10 @@ import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
-import { pulseHistory, pulseList, pulsePageFor, pulsePages } from "../../services/fan-pulse.ts";
+import { pulseHistory, pulseList, pulsePageFor, readFanPulsePaged } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
+import { pulseKeep, sourceKeep } from "../kept.ts";
+import { readPulseDirectory } from "../pulse-directory.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -35,17 +37,25 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
 
-  server.get("/api/v1/fan-pulse", { schema: routeSchemas.fanPulsePages }, async (request, reply) => {
+  server.get("/api/v1/fan-pulse", { schema: routeSchemas.fanPulsePages }, async (request, reply): Promise<FanPulsePages> => {
     reply.header("Cache-Control", "private, no-store");
-    return pulsePages(appContext, await requirePrincipal(request));
+    return readPulseDirectory(appContext, reply, await requirePrincipal(request));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel", { schema: routeSchemas.fanPulseList }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await requirePrincipal(request);
     const { page, user, related } = await pulsePageFor(appContext, principal, request.params.pageLabel);
-    return analyticsRead(appContext, reply, { op: "fanPulseList", principal, pageScope: related, query: { page: page.id } },
-      (app) => pulseList(app, page, user, related));
+    const keep = await pulseKeep(appContext);
+    const { queue, limit, cursor } = request.query;
+    // A queue in parts; asked for nothing in particular — everyone at once, as the page was always read.
+    if (queue !== undefined || limit !== undefined || cursor !== undefined) {
+      return analyticsRead(appContext, reply, {
+        op: "fanPulsePart", lane: "heavy", principal, pageScope: related, query: { page: page.id, queue, limit, cursor },
+      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep }));
+    }
+    return analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id } },
+      (app) => pulseList(app, page, user, related, { keep }));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel/members/:member", { schema: routeSchemas.fanPulseHistory }, async (request, reply) => {
@@ -65,17 +75,19 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
 
   server.get("/api/v1/fan-sources/:binding", { schema: routeSchemas.fanSourceList }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceList(appContext, await requirePrincipal(request), Number(request.params.binding));
+    return fanSourceList(appContext, await requirePrincipal(request), Number(request.params.binding), { keep: await sourceKeep(appContext) });
   });
 
   server.get("/api/v1/fan-sources/:binding/members/:member", { schema: routeSchemas.fanSourceHistory }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceHistory(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member));
+    return fanSourceHistory(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member),
+      { keep: await sourceKeep(appContext) });
   });
 
   server.put("/api/v1/fan-sources/:binding/members/:member/hold", { schema: routeSchemas.fanSourceHold }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceHold(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member), request.body);
+    return fanSourceHold(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member), request.body,
+      { keep: await sourceKeep(appContext) });
   });
 
   server.put("/api/v1/fan-sources/:binding/view", { schema: routeSchemas.fanSourceSaveView }, async (request, reply) => {

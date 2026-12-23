@@ -30,7 +30,7 @@ import { windowStats, sum, type Range } from "./Timeline";
 import { binNames, pulsePace, type Conversations, type Filter } from "./conversation";
 import type { Pulse, Shift, ShiftSale, Tab } from "./types";
 
-const hourly = (s: Shift) => perHourMills(s.salesNetMills, s.workedMinutes);
+export const hourly = (s: Shift) => perHourMills(s.salesNetMills, s.workedMinutes);
 
 function Purchase({ sale }: { sale: ShiftSale }) {
   const { fullOwner } = useMe();
@@ -473,12 +473,13 @@ export function Breaks({ p, choose, c }: { p: Pulse; c?: Conversations; choose: 
 }
 export function ShiftSales({
   s,
-  c,
+  chatOf,
   find,
   description,
 }: {
   s: Shift;
-  c: Conversations;
+  /** The purchase has a conversation to open beside it. */
+  chatOf: (x: ShiftSale) => boolean;
   find: (x: ShiftSale) => void;
   description: ReactNode;
 }) {
@@ -515,7 +516,7 @@ export function ShiftSales({
                     <Line label={clock(x.at) + " · " + x.pageLabel + " · " + saleWords(x.kind)} key={i}>
                       <Purchase sale={x} />
                     </Line>
-                    {c.threads.some((t) => t.key === x.chatKey && t.payments.some((y) => y.at === Date.parse(x.at))) && (
+                    {chatOf(x) && (
                       <button
                         className="cIco"
                         aria-label={"Открыть чат продажи в " + clock(x.at)}

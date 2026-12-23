@@ -92,7 +92,7 @@ export const fallback = (m: Utterance) =>
         : m.deleted
           ? "Удалено"
           : "Без текста";
-function Marks({ m }: { m: Utterance }) {
+export function Marks({ m }: { m: Utterance }) {
   if (m.price === undefined && !m.media && !m.tip && !m.deleted && !m.unarchived && !m.repeats && !m.marks?.length)
     return null;
   return (

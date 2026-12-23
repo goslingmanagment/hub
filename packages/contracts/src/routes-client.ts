@@ -4381,6 +4381,7 @@ export const clientRouteSchemas = {
       400: errorResponseSchema,
       401: errorResponseSchema,
       403: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
   teamGreetings: {
@@ -4399,6 +4400,7 @@ export const clientRouteSchemas = {
       400: errorResponseSchema,
       401: errorResponseSchema,
       403: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
   clientFanCard: {
@@ -4677,6 +4679,7 @@ export const clientRouteSchemas = {
       400: errorResponseSchema,
       401: errorResponseSchema,
       403: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
   teamWinBackApproaches: {
@@ -4767,6 +4770,7 @@ export const clientRouteSchemas = {
       400: errorResponseSchema,
       401: errorResponseSchema,
       403: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
   teamSalesReplies: {
@@ -4782,6 +4786,7 @@ export const clientRouteSchemas = {
       400: errorResponseSchema,
       401: errorResponseSchema,
       403: errorResponseSchema,
+      503: errorResponseSchema,
     },
   },
   clientAudienceNew: {

@@ -17,11 +17,11 @@ import { pulseReport } from "../../services/shift-report-board.ts";
 import { readTeamChatterNumbers } from "../../services/chatter-numbers.ts";
 import { readAccountShiftNumbers } from "../../services/account-shift-numbers.ts";
 import { readTeamAuthorship } from "../../services/team-authorship.ts";
-import { readTeamShiftReview } from "../../services/shift-review.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
+import { sharedShiftReview } from "./shift-review-read.ts";
 
 /**
  * Chat Memory: the extension's beat (`clientActivity`, a device token's) and
@@ -79,12 +79,8 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
   // Команда → «Разбор смены»: one shift opened up (the owner only).
   server.get("/api/v1/team/shift-review", {
     schema: routeSchemas.teamShiftReview,
-  }, async (request, reply): Promise<TeamShiftReviewResponse> => {
-    const principal = await requirePrincipal(request);
-    requireTeamReader(principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftReview", principal, query: request.query },
-      (app) => readTeamShiftReview(app, principal, request.query));
-  });
+  }, async (request, reply): Promise<TeamShiftReviewResponse> =>
+    sharedShiftReview(appContext, reply, await requirePrincipal(request), request.query));
 
   server.get("/api/v1/team/authorship", {
     schema: routeSchemas.teamAuthorship,

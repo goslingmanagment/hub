@@ -4,7 +4,7 @@ import { readTeamSalesPpv, readTeamSalesReplies } from "../../services/team-sale
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
-import { daysOnly } from "./sales-period.ts";
+import { SALES_KEEP } from "../kept.ts";
 
 /**
  * Chat Memory week 6 «Продажи»: PPV conversion by page, chatter and price
@@ -22,7 +22,7 @@ export function registerTeamSalesRoutes(server: ApiServer, ctx: ApiModuleContext
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamSalesPpv", principal, pageScope: pageScope ?? "all", query: daysOnly(request.query) },
+    return analyticsRead(appContext, reply, { op: "teamSalesPpv", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamSalesPpv(app, principal, { query: request.query, pageScope }));
   });
 
@@ -32,7 +32,7 @@ export function registerTeamSalesRoutes(server: ApiServer, ctx: ApiModuleContext
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamSalesReplies", principal, pageScope: pageScope ?? "all", query: daysOnly(request.query) },
+    return analyticsRead(appContext, reply, { op: "teamSalesReplies", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamSalesReplies(app, principal, { query: request.query, pageScope }));
   });
 }

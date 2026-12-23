@@ -177,6 +177,13 @@ export function parseReview(q: URLSearchParams, p: Pulse, c: Conversations): Sel
     bin: show === "median" ? small("bin", 0, 6) : undefined,
   };
 }
+/** The tab an address names. */
+export function tabFrom(q: URLSearchParams): Tab {
+  const name = q.get("review");
+  if (name === "chats" || name === "sales" || name === "quality" || name === "report") return name;
+  if (!name && ["chat", "msg", "show", "span", "q"].some((k) => q.has(k))) return "chats";
+  return "pulse";
+}
 export const reviewQuery = (s: Selection, tab: Tab, p: Pulse, c: Conversations) => {
   const q = new URLSearchParams();
   if (tab !== "pulse") q.set("review", tab);

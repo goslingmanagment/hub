@@ -1,6 +1,5 @@
 import { lazy, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams, Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownWideNarrow,
   FileSearch,
@@ -21,14 +20,15 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { FanPulseList, FanPulsePage } from "@agency_hub_core/contracts";
+import type { FanPulseList, FanPulsePages } from "@agency_hub_core/contracts";
 import { carryParams } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
-import { pageQuery } from "./pageData.js";
-import { useBookmarks, useMask } from "./bookmarks.js";
+import type { Figures } from "./figures.js";
+import { usePulseDesk, type PulseDesk } from "./pageData.js";
+import { hasBookmarks, useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
 import { Details, ActivityBars, type DetailTab } from "./Details.js";
 import { accessLost, clock, usd, when } from "../sources/model.js";
@@ -86,7 +86,7 @@ export function PulseScreen() {
   const pages = usePulsePages(user?.id, canReactivate, true);
   const links = useSourceLinks(user?.id, canReactivate);
   const privacy = useMask();
-  const overview = useOverview(user?.id, pages.data?.pages);
+  const overview = useOverview();
   const directory = pages.isError || pages.isPaused ? [] : (pages.data?.pages ?? []);
   const hasSources = !!links.data?.sources.length && !links.isError;
   const requested = params.has("pulsePage") || params.has("pulseModel");
@@ -172,8 +172,8 @@ function Page({
   reload,
 }: {
   params: URLSearchParams;
-  page: FanPulsePage;
-  pages: FanPulsePage[];
+  page: FanPulsePages["pages"][number];
+  pages: FanPulsePages["pages"];
   user: number;
   hasSources: boolean;
   mask: boolean;
@@ -182,36 +182,36 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const list = useQuery(pageQuery(user, pageLabel));
+  const desk = usePulseDesk(user, page, queue);
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
   }, [page.account, pageLabel]);
-  const denied = accessLost(list.error);
-  const data = list.isError || list.isPaused ? undefined : list.data;
+  const denied = accessLost(desk.error);
+  const { board: data, figures } = desk;
   useEffect(() => {
     if (data) lastPages.set(user, pageLabel);
   }, [user, pageLabel, data]);
   const refresh = () => {
     reload();
-    void list.refetch();
+    desk.refetch();
   };
   return (
     <div className="wb-content fp-content">
       <header className="fp-heading">
         <div className="fp-identity">
           <PageIdentity page={page} pages={pages} queue={queue} />
-          {data && <Coverage key={pageLabel} board={data} />}
+          {figures && <Coverage key={pageLabel} board={figures} page={pageLabel} />}
           {data && <small title={"Данные Hub на " + when(data.asOf) + " МСК"}>{clock(data.asOf)} МСК</small>}
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
-          {data && <PulseStudy key={pageLabel} board={data} />}
+          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button
             title={data ? "Данные Hub на " + when(data.asOf) + " МСК" : "Обновить"}
             aria-label="Обновить данные"
-            disabled={list.isFetching}
+            disabled={desk.fetching}
             onClick={refresh}
           >
             <RotateCw size={16} />
@@ -219,11 +219,11 @@ function Page({
         </div>
       </header>
       <div className="fp-desk">
-        {data ? (
-          <Board key={pageLabel} params={params} board={data} mask={mask} user={user} />
+        {data && figures ? (
+          <Board key={pageLabel} params={params} desk={desk} board={data} figures={figures} mask={mask} user={user} />
         ) : (
           <div className="fp-blank" role="status">
-            {list.isPending && !list.isPaused ? (
+            {desk.pending ? (
               <>
                 <Radio size={24} />
                 Сверяем диалоги и покупки…
@@ -276,15 +276,23 @@ function subscribeToReader(update: () => void) {
 }
 const isOverlay = () => window.matchMedia(readerQuery).matches;
 
-function Board({ params, board, mask, user }: { params: URLSearchParams; board: FanPulseList; mask: boolean; user: number }) {
+function Board({ params, desk, board, figures, mask, user }: {
+  params: URLSearchParams; desk: PulseDesk; board: FanPulseList; figures: Figures; mask: boolean; user: number;
+}) {
   const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
   const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
-  const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows);
+  const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows, desk.whole);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
-  const view = requestedQueue(params) ?? (board.rows.some((r) => r.shift) ? "shift" : "all");
+  const { view, whole, complete, switching } = desk;
+  // Hub's figures while a part of the page is here; the marks of this tab are the browser's own.
+  const size = (name: Collection) => {
+    if (whole || name === "later" || name === "seen") return groups[name].rows.length;
+    const marked = name === "shift" ? board.rows.filter((r) => r.shift && visible(r) && marks.has(markKey(r))).length : 0;
+    return Math.max(0, (figures.counts[name] ?? 0) - marked);
+  };
   const [order, setOrder] = useState<{ view: Collection; sort: Sort }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
   const key = mask ? "" : query.trim().toLowerCase();
@@ -300,8 +308,8 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
     [found, filters, marks],
   );
   const rows = useMemo(
-    () => (cut ? pool.filter(cut) : [...pool]).sort(compare(sort)),
-    [pool, cut, sort],
+    () => (switching ? [] : (cut ? pool.filter(cut) : [...pool]).sort(compare(sort))),
+    [pool, cut, sort, switching],
   );
   const receipts = useMemo(() => {
     if (view !== "whaleRisk" && view !== "sent") return [];
@@ -314,9 +322,23 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
   const [lastRead, setLastRead] = useState<number>();
   const [tab, choose] = useState<DetailTab>("review");
   const asked = params.get("member");
+  // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
+  const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
+    || (!complete && (narrowed || sort !== "priority" || view === "whaleRisk" || view === "sent")) || hasBookmarks(user, board.page.pageLabel));
+  const { needEveryone } = desk;
+  useEffect(() => {
+    if (looking) needEveryone();
+  }, [looking]);
+  const searching = !whole && looking && !desk.everyoneFailed;
   const index = asked ? rows.findIndex((r) => String(r.member) === asked)
     : overlay ? rows.findIndex((r) => r.member === lastRead) : 0;
   const row = rows[index];
+  // The reader nears the end of the part: the next one comes before it is asked for.
+  const nearEnd = !!row && !narrowed && desk.hasMore && index >= rows.length - 3;
+  const { more: readOn } = desk;
+  useEffect(() => {
+    if (nearEnd) readOn();
+  }, [nearEnd, rows.length]);
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
   const elsewhere = useMemo(() => {
     if (!key || view === "all") return [];
@@ -377,13 +399,17 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
     });
   };
   const done = groups.seen.rows.filter((r) => r.shift).length;
-  const remaining = groups.shift.rows.length;
+  const remaining = size("shift");
   const shiftTotal = remaining + done;
   const more = !main.some((v) => v === view);
   function step(delta: 1 | -1) {
     const selected = rows[index + delta];
     if (selected) update(view, selected.member, true);
+    else if (delta > 0) desk.more();
   }
+  // Of the queue as it is asked for: with nothing narrowed Hub knows how many follow the part shown.
+  const total = narrowed || whole ? rows.length : Math.max(rows.length, size(view));
+  const shownTo = Math.max(limit, index + 1);
   return (
     <>
       <nav className="fp-groups" aria-label="Группы спендеров">
@@ -398,7 +424,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             >
               <Icon size={16} />
               <span>{tileName[v]}</span>
-              <b>{groups[v].rows.length}</b>
+              <b>{size(v)}</b>
             </button>
           );
         })}
@@ -414,7 +440,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             </option>
             {extra.map((v) => (
               <option key={v} value={v}>
-                {groups[v].label} · {groups[v].rows.length}
+                {groups[v].label} · {size(v)}
               </option>
             ))}
           </select>
@@ -422,9 +448,9 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
       </nav>
       <div className="fp-shortcuts" role="group" aria-label="Быстрые списки">
         {(["whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "upcoming", "later", "seen"] as const)
-          .filter((name) => groups[name].rows.length || name === view || name === "whaleRisk")
+          .filter((name) => size(name) || name === view || name === "whaleRisk")
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
-            {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{groups[name].rows.length}</b>
+            {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{size(name)}</b>
           </button>)}
       </div>
       <div className="fp-split" data-picked={(!!asked && !!row) || undefined}>
@@ -449,7 +475,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
         >
           <div className="fp-band">
             <h2>
-              {groups[view].label} <small>{rows.length}</small>
+              {groups[view].label} <small>{total}</small>
             </h2>
             {view === "shift" && (
               <div className="fp-progress">
@@ -478,7 +504,11 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
             В списке сохранены и те, кто уже вышел из риска.
           </div>}
-          {asked && !row && <div className="fp-moved" role="status">
+          {desk.everyoneFailed && looking && <div className="fp-moved" role="status">
+            Не удалось просмотреть всю страницу. Показана только часть списка.
+            <button onClick={desk.refetch}>Повторить</button>
+          </div>}
+          {asked && !row && !switching && !searching && <div className="fp-moved" role="status">
             {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
             {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
               Открыть {shortName(missing, mask)}</button>}
@@ -506,7 +536,8 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
                 </button>
               )}
             </label>
-            <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found} />
+            <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found}
+              complete={whole || complete} onOpen={() => { if (!complete) needEveryone(); }} />
             <span className="fp-sort" title={sortLabels[sort]} data-active={sort !== defaultSort(view) || undefined}>
               <ArrowDownWideNarrow size={17} />
               <select aria-label="Сортировка" value={sort} onChange={(e) => setOrder({ view, sort: e.target.value as Sort })}>
@@ -521,7 +552,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
           </div>}
           <AppliedFilters filters={filters} replace={refine} />
-          <Segments view={view} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
+          <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
           <div className="fp-columns">
             <span>Фан · траты</span>
             <span>{frozen ? "После среза" : "Диалог"}</span>
@@ -529,7 +560,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             <span title="Действие и кто писал лично">Действие · автор</span>
           </div>
           <div ref={list} className="fp-list" key={view + sort + key + JSON.stringify(conditions)}>
-            {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
+            {rows.slice(0, shownTo).map((r, i) => (
               <Person
                 row={r}
                 frozen={frozen}
@@ -541,7 +572,8 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
                 pick={() => update(view, r.member, !!asked)}
               />
             ))}
-            {!rows.length && (
+            {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
+            {!rows.length && !switching && !searching && (
               <div className="fp-blank">
                 {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
                 {narrowed ? (
@@ -551,9 +583,14 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
                 )}
               </div>
             )}
-            {Math.max(limit, index + 1) < rows.length && (
-              <button className="fp-earlier" onClick={() => setLimit(Math.max(limit, index + 1) + 60)}>
-                Показать ещё · {rows.length - Math.max(limit, index + 1)}
+            {(shownTo < rows.length || (desk.hasMore && rows.length > 0)) && (
+              <button className="fp-earlier" disabled={shownTo >= rows.length && desk.loadingMore} onClick={() => {
+                setLimit(shownTo + 60);
+                if (shownTo + 60 > rows.length) desk.more();
+              }}>
+                {shownTo >= rows.length && desk.loadingMore ? "Загружаем…"
+                  : shownTo >= rows.length && desk.moreFailed ? "Не загрузилось. Повторить"
+                    : "Показать ещё" + (narrowed && !whole ? "" : " · " + (total - Math.min(shownTo, rows.length)))}
               </button>
             )}
           </div>
@@ -570,7 +607,7 @@ function Board({ params, board, mask, user }: { params: URLSearchParams; board: 
             mark={marks.get(markKey(row))}
             setMark={mark}
             index={index}
-            count={rows.length}
+            count={total}
             close={() => update(view, undefined, true)}
             step={(n) => step(n < 0 ? -1 : 1)}
           />

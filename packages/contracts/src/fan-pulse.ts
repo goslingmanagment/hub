@@ -16,10 +16,20 @@ export const FAN_PULSE_QUEUES = [
 ] as const;
 const queueName = z.enum(FAN_PULSE_QUEUES);
 const queueCounts = z.partialRecord(queueName, count);
+/** The longest signed cursor a list gives (services/fan-pulse.ts signs about 270 characters). */
+export const FAN_PULSE_CURSOR_MAX = 512;
+/** Of everyone in «Пульс» (`fans`): with a chat, and with a chat of those the page sees. */
+const everyone = { fans: count, chats: count, visibleChats: count };
+/** A page's figures without a single fan: what its list opens with. */
+const standings = {
+  asOf: isoTimestamp, total: count, loaded: count, legacy: count, service: count, awards: count, zero: count, legacyTotal: count,
+  tiers: z.array(z.object({ total: count, unavailable: count })),
+};
+const standing = z.object({ ...standings, ...everyone });
 /** A signal invites inspection. It never gives permission to contact someone or acquire a turn. */
 export const fanPulsePagesSchema = z.object({
-  /** `counts` — the people in each queue; absent — not counted: the page's list says. */
-  pages: z.array(page.extend({ counts: queueCounts.optional() })),
+  /** `counts` — the people in each queue, `standing` — the page's figures of that moment; absent — not counted: the page's list says. */
+  pages: z.array(page.extend({ counts: queueCounts.optional(), standing: standing.optional() })),
 });
 /** Without any of them — the whole list, as ever. */
 export const fanPulseListQuerySchema = z.object({
@@ -28,7 +38,7 @@ export const fanPulseListQuerySchema = z.object({
   /** At most this many rows, and the cursor of the rest (`next`). */
   limit: z.coerce.number().int().min(1).max(200).optional(),
   /** The `next` of the answer before. */
-  cursor: z.string().min(1).max(200).optional(),
+  cursor: z.string().min(1).max(FAN_PULSE_CURSOR_MAX).optional(),
 });
 const disposition = z.enum(["hold", "done", "check", "answer", "team", "live", "back"]);
 const caution = z.enum(["budget", "space", "consent", "approval", "complaint", "promise", "attachment", "occasion", "thanks"]).nullable();
@@ -102,11 +112,14 @@ const row = z.object({
     "budgetTopic", "followUp", "checkIn", "fanPromise"]),
 });
 export const fanPulseListSchema = z.object({
-  page, asOf: isoTimestamp, total: count, loaded: count, legacy: count, service: count, awards: count,
-  zero: count, legacyTotal: count, rows: z.array(row), calibration: calibration.nullable(),
-  tiers: z.array(z.object({ total: count, unavailable: count })),
-  /** Of an answer cut by `queue` or `limit`: the people in each queue, and the cursor of the next rows (null — no more). Absent — `rows` is everyone. */
-  counts: queueCounts.optional(), next: z.string().nullable().optional(),
+  page, ...standings, rows: z.array(row), calibration: calibration.nullable(),
+  /**
+   * Of an answer cut by `queue`, `limit` or `cursor`: the people in each queue, the queue it is and all its people
+   * (`matched`), and the cursor of the next rows (null — no more). Absent — `rows` is everyone. The calibration comes
+   * with the first part alone.
+   */
+  counts: queueCounts.optional(), queue: queueName.optional(), matched: count.optional(), next: z.string().nullable().optional(),
+  ...z.object(everyone).partial().shape,
 });
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
@@ -121,6 +134,9 @@ export type FanPulseCalibration = z.infer<typeof calibration>;
 export type FanPulsePage = z.infer<typeof page>;
 export type FanPulseQueue = (typeof FAN_PULSE_QUEUES)[number];
 export type FanPulseListQuery = z.infer<typeof fanPulseListQuerySchema>;
+export type FanPulsePages = z.infer<typeof fanPulsePagesSchema>;
+export type FanPulseCounts = z.infer<typeof queueCounts>;
+export type FanPulseStanding = z.infer<typeof standing>;
 export type FanPulseList = z.infer<typeof fanPulseListSchema>;
 export type FanPulseRow = z.infer<typeof row>;
 export type FanPulseHistory = z.infer<typeof fanPulseHistorySchema>;

@@ -33,6 +33,9 @@ export function mskHour(at: number): number {
   return new Date(at + MSK).getUTCHours();
 }
 
+/** A period of the demo's world, unix ms: [from, to), and its Moscow days. */
+export interface DemoPeriod { from: number; to: number; days: number }
+
 /** The start of a window of `days` whole Moscow days, today included. */
 export function windowStart(now: Date, days: number): number {
   return mskMidnight(addDays(mskDay(now.getTime()), -(days - 1)));

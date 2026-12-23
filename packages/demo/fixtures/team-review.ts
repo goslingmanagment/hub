@@ -1,4 +1,4 @@
-import { classifyShiftBreaks, shiftReviewChat, shiftReviewCounts, shiftReviewHi, shiftReviewSearch, shiftReviewSummary, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewSearchBody } from "@agency_hub_core/contracts";
+import { classifyShiftBreaks, shiftReviewChatRun, shiftReviewCounts, shiftReviewHi, shiftReviewSearch, shiftReviewSummary, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewSearchBody } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
 import { myMessages, reviewWaits, shiftQuality, summariesOf, totalsOf, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
@@ -857,11 +857,15 @@ export function teamShiftReviewSummary(request: DemoRequest): KernelOperationRes
 
 export function teamShiftReviewChat(request: DemoRequest): KernelOperationResponse<"teamShiftReviewChat"> | DemoReply {
   const review = teamShiftReview(request);
-  return isDemoReply(review) ? review : shiftReviewChat(review, queryString(request, "chat") ?? "") ?? demoError(404, "Not Found", "Этого чата в смене нет.");
+  if (isDemoReply(review)) return review;
+  const chat = review.chats.find((one) => one.key === queryString(request, "chat"));
+  const run = chat === undefined ? null
+    : shiftReviewChatRun(chat, { after: queryString(request, "after"), before: queryString(request, "before"), around: queryString(request, "around") });
+  return run === null ? demoError(404, "Not Found", "Этого чата или сообщения в смене нет.") : { ...run, serverNow: review.serverNow };
 }
 
 export function teamShiftReviewSearch(request: DemoRequest): KernelOperationResponse<"teamShiftReviewSearch"> | DemoReply {
   const body = request.body as TeamShiftReviewSearchBody;
   const review = teamShiftReview({ ...request, query: { userId: String(body.userId), at: body.at } });
-  return isDemoReply(review) ? review : shiftReviewSearch(review, body);
+  return isDemoReply(review) ? review : { ...shiftReviewSearch(review.chats, body.q, body.side), serverNow: review.serverNow };
 }

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, RotateCw, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -20,7 +21,7 @@ import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { ChatList } from "./ChatList.js";
-import { useShiftReview, useShiftsAround, type ReviewFilter, type ReviewIndex, type ReviewModel, type ReviewPausePolicy, type ReviewShift } from "./data.js";
+import { reviewSummaryQuery, useShiftReview, useShiftsAround, type ReviewFilter, type ReviewIndex, type ReviewModel, type ReviewPausePolicy, type ReviewShift } from "./data.js";
 import { Evidence } from "./Evidence.js";
 import { LOOK, focusOf, ordered } from "./look.js";
 import { Pulse } from "./Pulse.js";
@@ -377,6 +378,8 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
 
 const loadStudioReview = () => import("./studio/Review.js");
 const StudioReview = lazy(loadStudioReview);
+const loadPreview = () => import("./studio/Preview.js");
+const ReviewPreview = lazy(loadPreview);
 
 export function ReviewScreen() {
   const { userId: rawUser, shiftStart } = useParams();
@@ -405,14 +408,28 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   // The review is read by everyone who reads the team (products package T: the owner, the model's team and its lead);
   // Hub answers 403 to anyone else, and the screen says so.
   const { query, model } = useShiftReview(userId, at, me.role !== null);
+  // The new board opens with the summary and turns to the whole review when it comes, unless the reader is in the
+  // middle of something there (`held`).
+  const summary = useQuery({ ...reviewSummaryQuery(userId, at), enabled: studio && me.role !== null && !query.data });
+  const [held, hold] = useState(false);
   const [params, update] = useReviewParams();
   useEffect(() => {
     // The new board's review is asked for beside the shift, not after it (a failure is said where it is drawn).
-    if (studio) loadStudioReview().catch(() => undefined);
+    if (!studio) return;
+    loadPreview().catch(() => undefined);
+    loadStudioReview().catch(() => undefined);
   }, []);
+  const status = query.isError ? hubErrorStatus(query.error) : null;
+  const denied = [400, 401, 403, 404].some((one) => one === status);
+  const first = studio && summary.data && !denied ? (
+    <Suspense fallback={<Loading back={back} />}>
+      <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold}
+        failed={query.isError} retry={() => void query.refetch()} />
+    </Suspense>
+  ) : null;
+  if (first && (!model || held)) return first;
   if (!model) {
     if (query.isError) {
-      const status = hubErrorStatus(query.error);
       return (
         <Problem
           back={back}
@@ -427,7 +444,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     return <Loading back={back} />;
   }
   if (studio && query.data) {
-    return <Suspense fallback={<Loading back={back} />}>
+    return <Suspense fallback={first ?? <Loading back={back} />}>
       <StudioReview model={model} data={query.data} back={back} refresh={()=>void query.refetch()}
         fetching={query.isFetching} error={query.isError} description={salesHint(model.index)}/>
     </Suspense>;

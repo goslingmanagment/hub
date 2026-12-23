@@ -399,6 +399,68 @@ describe("teams: who sees whom (package T)", () => {
     expect((me.json() as { teams?: { lead: number[] } }).teams?.lead).toEqual([ids.modelA]);
   });
 
+  it("the review's parts say what the review says, and to nobody the review is closed to", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const at = new Date(shiftStart + 60 * 60_000).toISOString();
+    // Two of Anna's sends with their words, and the fan's answer between them.
+    for (const [ref, mine, minutes, words] of [["597000", true, 3, "Good evening, Sir"], ["1", false, 4, "hello you"], ["597001", true, 6, "How was the day?"]] as const) {
+      await testDb.db.execute(sql`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain)
+        values (${ids.pageA}, 'fansly', '200000000000000001', ${ref}, ${mine ? "model" : "fan"}, ${mine}, ${new Date(shiftStart + minutes * 60_000).toISOString()}::timestamptz, ${words})`);
+    }
+    const shift = (userId: number, when = at) => `userId=${userId}&at=${encodeURIComponent(when)}`;
+    const read = (path: string, who = "lena") => get(`/api/v1/team/shift-review${path}`, who);
+    const search = (body: object, who = "lena") =>
+      server!.inject({ method: "POST", url: "/api/v1/team/shift-review/search", headers: { cookie: cookies[who]! }, payload: body });
+    type Chat = { key: string; messages: Array<{ ref: string; text: string }> };
+    const whole = (await read(`?${shift(ids.chatterA)}`)).json() as { shift: object; sales: unknown[]; chats: Chat[] };
+    const summary = await read(`/summary?${shift(ids.chatterA)}`);
+    expect(summary.statusCode, summary.body).toBe(200);
+    const cut = summary.json() as { shift: object; sales: unknown[]; chats: Array<{ key: string }>; totals: { messages: number } };
+    expect([cut.shift, cut.sales, cut.chats.map((chat) => chat.key)]).toEqual([whole.shift, whole.sales, whole.chats.map((chat) => chat.key)]);
+    expect(cut.totals.messages).toBe(2);
+    expect(cut.chats[0]).not.toHaveProperty("messages");
+
+    const chat = whole.chats.find((one) => one.messages.some((message) => message.text !== ""))!;
+    const said = chat.messages.find((message) => message.text !== "")!;
+    const key = `&chat=${encodeURIComponent(chat.key)}`;
+    for (const place of ["", `&around=${encodeURIComponent(said.ref)}`]) {
+      const talk = await read(`/chat?${shift(ids.chatterA)}${key}${place}`);
+      expect(talk.statusCode, talk.body).toBe(200);
+      expect(talk.json()).toMatchObject({ chat: { key: chat.key, messages: chat.messages }, earlier: null, later: null, total: chat.messages.length });
+    }
+    const found = await search({ userId: ids.chatterA, at, q: said.text });
+    expect(found.statusCode, found.body).toBe(200);
+    expect((found.json() as { found: Array<{ chat: string; ref: string }> }).found).toContainEqual(expect.objectContaining({ chat: chat.key, ref: said.ref }));
+
+    // Not there: the moment, the chat, the message. Two places at once: a mistake.
+    const nowhere = new Date(shiftStart - 9 * DAY_MS).toISOString();
+    expect((await read(`/summary?${shift(ids.chatterA, nowhere)}`)).statusCode).toBe(404);
+    expect((await read(`/chat?${shift(ids.chatterA)}&chat=none`)).statusCode).toBe(404);
+    expect((await read(`/chat?${shift(ids.chatterA)}${key}&after=none`)).statusCode).toBe(404);
+    expect((await read(`/chat?${shift(ids.chatterA)}${key}&after=${encodeURIComponent(said.ref)}&before=${encodeURIComponent(said.ref)}`)).statusCode).toBe(400);
+    expect((await search({ userId: ids.chatterA, at: nowhere, q: "a" })).statusCode).toBe(404);
+    // Team B's shift: every part answers a stranger as the review does.
+    const closed = (await read(`?${shift(ids.chatterB)}`)).statusCode;
+    expect(closed).toBeGreaterThanOrEqual(403);
+    expect((await read(`/summary?${shift(ids.chatterB)}`)).statusCode).toBe(closed);
+    expect((await read(`/chat?${shift(ids.chatterB)}${key}`)).statusCode).toBe(closed);
+    expect((await search({ userId: ids.chatterB, at, q: "a" })).statusCode).toBe(closed);
+  });
+
+  it("the five reads of «Продажи» take the days from–to, and refuse them beside other days", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const from = dayOf(today.getTime() - 6 * DAY_MS);
+    const to = dayOf(today.getTime());
+    for (const path of ["sales/ppv", "sales/replies", "empty-hours", "greetings", "win-back/results"]) {
+      const pair = await get(`/api/v1/team/${path}?from=${from}&to=${to}`, "olga");
+      expect(pair.statusCode, `${path}: ${pair.body}`).toBe(200);
+      const days = (await get(`/api/v1/team/${path}?days=7`, "olga")).json() as { from: string };
+      expect((pair.json() as { from: string }).from, path).toBe(days.from);
+      expect((await get(`/api/v1/team/${path}?from=${from}&to=${to}&days=30`, "olga")).statusCode, path).toBe(400);
+      expect((await get(`/api/v1/team/${path}?from=${from}`, "olga")).statusCode, path).toBe(400);
+    }
+  });
+
   it("the lead grants «видит команду» on team A only; the chatter cannot grant", async (context) => {
     if (!server || !testDb) return context.skip();
     const grant = (who: string, modelId: number) => server!.inject({
