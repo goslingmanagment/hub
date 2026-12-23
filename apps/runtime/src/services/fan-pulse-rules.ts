@@ -174,7 +174,11 @@ function decision(a: PulseAccount, w: Window): Decision {
   // A reply in the conversation plus one later approach is one restart, not two.
   // After that approach the clock can bring the chat back for review only.
   const tried = !clock.renewal && (c.approaches > 0 || c.sessions >= 2 || c.sent.length > 3 || c.questions.length >= 2);
-  const due = Math.max(clock.due, tried ? outgoing + 7 * DAY : 0, w.atLast.active28 < 5 && !whale ? paid + 7 * DAY : 0);
+  // Keep the existing early review for established spenders. Compute it even
+  // before it is due, so the date shown in Pause is the one the shift will use.
+  const personalDue = w.early && clock.kind === "rhythm" && !tried && !c.closed && !c.social && !supported
+    ? Math.min(w.early, clock.due) : clock.due;
+  const due = Math.max(personalDue, tried ? outgoing + 7 * DAY : 0, paid + (w.atLast.active28 < 5 && !whale ? 7 : 2) * DAY);
   const when = (reason: Reason, weight = 50) => due > now
     ? decide("hold", reason, 14, due, clock.kind) : decide("check", reason, weight, due, clock.kind);
   if (tried) return when("repeat");

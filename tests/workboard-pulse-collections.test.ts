@@ -4,8 +4,7 @@ import {
   type Mark, type Marks, type Row, type Sort,
 } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 
-// The queues of «Пульс» in one walk with the moments parsed once: the same queues, in the same order, as the filter per
-// queue they replaced. The original is kept here word for word.
+// Check the single-pass grouping against independent filters for every queue.
 
 function originalCompare(key: Sort) {
   return (a: Row, b: Row) => {
@@ -33,11 +32,12 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
   const due = millis(asOf) + 2 * 86_400_000;
   return {
     shift: { label: "На смену", rows: focus },
+    reconnect: { label: "Пора написать", rows: current.filter((r) => r.reconnect) },
     risk: { label: "Риск потери", rows: current.filter(inRadar) },
     answer: { label: "Ответить", rows: current.filter((r) => r.lane === "answer") },
     return: { label: "Вернуть", rows: current.filter((r) => r.lane === "return") },
     personal: { label: "Личное", rows: current.filter((r) => r.lane === "personal") },
-    check: { label: "Проверить", rows: current.filter((r) => r.lane === "check") },
+    check: { label: "Проверить", rows: current.filter((r) => r.lane === "check" || !r.reconnect && ["return", "personal"].includes(r.lane)) },
     all: { label: "Все видимые", rows: current },
     soon: { label: "На подходе", rows: current.filter((r) => r.signal === "soon") },
     whales: { label: "Киты от $600", rows: current.filter(whale) },
@@ -47,6 +47,7 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
     reviewed: { label: "Ручной разбор", rows: frozen.filter((r) => r.review?.checkpoint?.outcome) },
     important: { label: "От $250", rows: current.filter((r) => r.important) },
     written: { label: "Я писал лично за 30 дней", rows: current.filter((r) => r.lastByMe) },
+    planned: { label: "Даты команды", rows: current.filter((r) => r.teamDate?.schedule) },
     upcoming: { label: "Проверка за 48 ч", rows: current.filter((r) => millis(r.nextCheck) > millis(asOf) && millis(r.nextCheck) <= due) },
     returns: { label: "Вернулись за 48 ч", rows: current.filter((r) => r.recentReturn) },
     guard: { label: "Ограничения", rows: current.filter((r) => r.caution || r.reason === "boundary" || r.reason === "chargeback") },
@@ -54,7 +55,7 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
     tips: { label: "Чаевые за 7 дней", rows: current.filter((r) => r.lastTip && millis(r.lastTip) >= tipsFrom) },
     tasks: { label: "С заданием", rows: current.filter((r) => r.queue) },
     mine: { label: "Мои задания", rows: current.filter((r) => r.queue?.mine) },
-    pause: { label: "Пауза", rows: current.filter((r) => r.lane === "hold") },
+    pause: { label: "Пауза", rows: current.filter((r) => r.lane === "hold" || r.lane === "wait") },
     later: { label: "Отложены", rows: current.filter(paused) },
     seen: { label: "Просмотрено", rows: current.filter((r) => marks.get(markKey(r)) === "seen") },
     other: { label: "Вне доступа", rows: rows.filter((r) => !visible(r) && r.account !== "legacy") },
@@ -82,6 +83,8 @@ function rowsOf(count: number, seed: number): Row[] {
     member, version: "v" + member, name: "fan " + member, rank: pick([null, member + 1]),
     account: pick(["seen", "seen", "seen", "seen", "legacy", "deleted", "blocked", "unknown"]),
     hasChat: next() > 0.2, shift: next() > 0.6,
+    reconnect: next() > 0.7,
+    teamDate: pick([null, { revision: 1, schedule: null }, { revision: 2, schedule: { purpose: "topic", day: "2026-12-24" } }]),
     lane: pick(["answer", "return", "personal", "check", "wait", "hold", "archive"]),
     signal: pick(["fade", "lost", "soon", "pay", "quiet", "start", "few", "stable", "archive", "never", "missing"]),
     reason: pick(["boundary", "chargeback", "topic", "waiting"]),
