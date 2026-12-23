@@ -7,6 +7,7 @@ import {
   WORKBOARD_BOOT_ME,
   workboardBootAddress,
   workboardBootChunks,
+  workboardBootFirst,
   workboardBootPlan,
   workboardBootViewer,
   workboardFrameChunks,
@@ -30,7 +31,7 @@ import { internalRequestHeaders } from "./internal-request.ts";
  * wall, narrow session and hidden fields as the tab's request would. No service is called from here.
  */
 
-/** All the reads together; what is not ready by then the tab asks for itself. */
+/** All the reads together; what is not ready by then the tab asks for itself, and joins the read still going. */
 const BOOT_MS = 1_500;
 const PARALLEL_READS = 4;
 const MARK = "<!--wb-boot-->";
@@ -72,9 +73,13 @@ async function readPage(dist: string): Promise<Page | null> {
   return { head: html.slice(0, head), body: html.slice(head, mark), tail: html.slice(mark + MARK.length), manifest };
 }
 
-/** The address of a request that may get the stream: a person's own opening of a page, never the browser's guess of one. */
+/**
+ * The address of a request that may get the stream: a person's own opening of a page, never the browser's guess of one,
+ * nor a page asked for as something else (a script's `fetch`, a frame). A browser that does not say what for is believed.
+ */
 function bootable(request: FastifyRequest): WorkboardBootAddress | null {
   if (request.method !== "GET" || request.headers.cookie === undefined || request.headers["sec-purpose"] !== undefined) return null;
+  if ((request.headers["sec-fetch-dest"] || "document") !== "document") return null;
   return workboardBootAddress(request.url);
 }
 
@@ -133,26 +138,27 @@ export async function sendWorkboardDocument(
     // nginx passes each piece on as it comes.
     "x-accel-buffering": "no",
   });
-  const expected = `window.__wbBootOpen=true;window.__wbExpect=${literalOf([WORKBOARD_BOOT_LIVE, WORKBOARD_BOOT_ME])};`;
+  const first = workboardBootFirst(address);
+  const expected = `window.__wbBootOpen=true;window.__wbExpect=${literalOf(first)};`;
   write(`${page.head}${preload(workboardBootChunks(address))}<script>${expected}</script>${page.body}`);
   void fill();
   return reply.send(out);
 
   async function fill() {
+    // Only a closed tab cuts a read off, as it would the tab's own. A late one goes on after the page has ended: the tab
+    // asks for it at once and joins it (services/read-flight.ts), where a read cut off would begin from nothing.
     const closed = replyAbortSignal(reply);
-    // Closed or out of time, the reads still going are cut off as a tab's own would be.
-    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(BOOT_MS)]);
-    try {
-      await answers(signal);
-    } catch (err) {
-      if (!signal.aborted) request.log.warn({ err }, "Workboard's page: the first answers failed");
-      else if (!closed.signal.aborted) request.log.info("Workboard's page: the first answers were cut off by time");
-    } finally {
-      closed.dispose();
-      if (out.writable) out.end(`<script>window.__wbBootOpen=false;window.dispatchEvent(new Event("wb:boot"))</script>${page!.tail}`);
-    }
+    const reading = answers(closed.signal).catch((err: unknown) => {
+      if (!closed.signal.aborted) request.log.warn({ err }, "Workboard's page: the first answers failed");
+    }).finally(() => { closed.dispose(); });
+    let timer: NodeJS.Timeout | undefined;
+    const time = new Promise<"late">((resolve) => { timer = setTimeout(resolve, BOOT_MS, "late"); });
+    if (await Promise.race([reading, time]) === "late") request.log.info("Workboard's page: some of the first answers were late");
+    clearTimeout(timer);
+    if (out.writable) out.end(`<script>window.__wbBootOpen=false;window.dispatchEvent(new Event("wb:boot"))</script>${page!.tail}`);
   }
 
+  /** Once the page has ended (`out` takes no more), nothing is told and no further read begins. */
   async function answers(signal: AbortSignal) {
     const headers = headersOf(request);
     const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
@@ -160,12 +166,14 @@ export async function sendWorkboardDocument(
     // Anything but a 200 goes without its body: the tab asks again and hears the refusal itself. `me` signed out is told
     // whole: the way to the sign-in needs no second answer.
     const tell = (url: string, answer: Answer, before = "") => {
+      if (!out.writable) return;
       const whole = answer.statusCode === 200 || (url === WORKBOARD_BOOT_ME && answer.statusCode === 401);
       write(`<script>${before}__wb(${literalOf(url)},${answer.statusCode},${whole ? scriptLiteral(answer.payload) : "null"})</script>\n`);
     };
 
     // The cursor before any data: what changes while the rest is read is a change after it.
-    tell(WORKBOARD_BOOT_LIVE, await ask(WORKBOARD_BOOT_LIVE));
+    if (first.includes(WORKBOARD_BOOT_LIVE)) tell(WORKBOARD_BOOT_LIVE, await ask(WORKBOARD_BOOT_LIVE));
+    if (!out.writable) return;
     const me = await ask(WORKBOARD_BOOT_ME);
     if (me.statusCode !== 200) return tell(WORKBOARD_BOOT_ME, me);
     const { reads, chunks } = workboardBootPlan(address!, workboardBootViewer(me.json()), Date.now());
@@ -175,7 +183,7 @@ export async function sendWorkboardDocument(
 
     const queue = [...reads];
     await Promise.all(Array.from({ length: PARALLEL_READS }, async () => {
-      for (let url = queue.shift(); url !== undefined; url = queue.shift()) tell(url, await ask(url));
+      for (let url = queue.shift(); url !== undefined && out.writable; url = queue.shift()) tell(url, await ask(url));
     }));
   }
 }

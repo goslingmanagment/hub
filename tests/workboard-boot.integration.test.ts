@@ -32,7 +32,7 @@ const SANDBOX = {
 const HTML = "<!doctype html><html><head><title>Workboard</title></head><body><div id=\"root\"></div><!--wb-boot--></body></html>";
 const LIVE_PAGE = "page-of-the-live-agency";
 const SCREENS = [
-  "", "today", "shifts", "shifts/team", "shifts/1/2026-12-22T10:05", "sales", "waiting", "customs", "reactivation", "report", "people",
+  "", "today", "shifts", "shifts/team", "shifts/reports", "shifts/1/2026-12-22T10:05", "sales", "waiting", "customs", "reactivation", `reactivation?pulsePage=${LIVE_PAGE}`, "report", "people",
 ];
 
 let testDb: StartedTestDatabase | null = null;

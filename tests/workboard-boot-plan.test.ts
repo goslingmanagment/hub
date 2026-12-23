@@ -2,10 +2,11 @@ import { existsSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { FAN_PULSE_QUEUES } from "../packages/contracts/src/fan-pulse.ts";
 import { createKernelClient } from "../packages/contracts/src/sdk-runtime.ts";
 import { kernelOperations } from "../packages/sdk/src/index.ts";
 import {
-  workboardBootAddress, workboardBootChunks, workboardBootPlan, workboardBootViewer, type WorkboardBootViewer,
+  workboardBootAddress, workboardBootChunks, workboardBootFirst, workboardBootPlan, workboardBootViewer, type WorkboardBootViewer,
 } from "../packages/shared/src/workboard-boot.ts";
 import { moscowToday } from "../packages/ui/src/moscow.ts";
 import { parsePeriod, resolvePeriod } from "../packages/ui/src/period.ts";
@@ -60,6 +61,15 @@ describe("the addresses of the first reads", () => {
     expect(readsOf(`/shifts/mine${search}`, LEAD)).toEqual([NAV, ...team]);
     for (const path of ["/shifts", "/shifts/mine"]) expect(readsOf(path + search, CHATTER)).toEqual([NAV, ...own]);
 
+    // «Отчёты» (`useTeamShiftReports`): the same window and page, whoever opens them, and one person when the address names one.
+    const reports = await asked((kernel) => [
+      kernel.teamShiftReports({ query: shiftParams(window, page) }), kernel.teamShiftReports({ query: { ...shiftParams(window, page), userId: 7 } }),
+    ]);
+    for (const viewer of [OWNER, LEAD, CHATTER, NARROW_OWNER]) expect(readsOf(`/shifts/reports${search}`, viewer)).toEqual([NAV, reports[0]]);
+    const and = search === "" ? "?" : "&";
+    expect(readsOf(`/shifts/reports${search}${and}person=7`, OWNER)).toEqual([NAV, reports[1]]);
+    expect(readsOf(`/shifts/reports${search}${and}person=kate`, OWNER)).toEqual([NAV, reports[0]]);
+
     const { from, to, beyond } = readWindow(period, today, MAX_DAYS.sales);
     const ppv = await asked((kernel) => (beyond ? [] : [kernel.teamSalesPpv({ query: { from, to } })]));
     expect(readsOf(`/sales/price${search}`, CHATTER)).toEqual([NAV, ...ppv]);
@@ -73,7 +83,9 @@ describe("the addresses of the first reads", () => {
   });
 
   it("are the home's of who opened it", async () => {
-    const own = [NAV, ...await asked((kernel) => [kernel.workboardToday(), kernel.accountShiftJournal({ query: { days: 7 } }), kernel.accountShiftLive()])];
+    const own = [NAV, ...await asked((kernel) => [
+      kernel.workboardToday(), kernel.accountShiftJournal({ query: { days: 7 } }), kernel.accountHomePreferences(), kernel.accountShiftLive(),
+    ])];
     const team = [NAV, ...await asked((kernel) => [
       kernel.workboardToday(), kernel.teamShiftSales({ query: { days: 7, until: "2026-12-23", with: "numbers" } }),
       kernel.mattersList({ query: { state: "open", limit: 500 } }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
@@ -114,8 +126,30 @@ describe("the addresses of the first reads", () => {
     expect(readsOf("/shifts", viewerOf("content_manager", { teams: { lead: [] } }))).toEqual([]);
   });
 
+  it("are the first part of the queue the address of «Реактивация» names", async () => {
+    const reads = async (pageLabel: string, queue: (typeof FAN_PULSE_QUEUES)[number]) =>
+      [NAV, ...await asked((kernel) => [kernel.fanPulsePages(), kernel.fanPulseList({ params: { pageLabel }, query: { queue, limit: 50 } })])];
+    expect(readsOf("/reactivation?pulsePage=mia-1", CHATTER)).toEqual(await reads("mia-1", "shift"));
+    expect(readsOf("/reactivation?pulsePage=mia%201%2F%26", OWNER)).toEqual(await reads("mia 1/&", "shift"));
+    for (const queue of FAN_PULSE_QUEUES) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", queue));
+    // The browser's own lists are looked for among the shift's people first; an unknown queue is none.
+    for (const queue of ["later", "seen", "nonsense", ""]) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", "shift"));
+    // No page picked, or «Источники».
+    const directory = [NAV, ...await asked((kernel) => [kernel.fanPulsePages()])];
+    for (const search of ["?pulsePage=", "?queue=risk", "?pulsePage=mia-1&mode=sources", "?pulsePage=mia-1&source=4"]) {
+      expect(readsOf(`/reactivation${search}`, CHATTER), search).toEqual(directory);
+    }
+    expect(readsOf("/reactivation?pulsePage=mia-1", NARROW_OWNER)).toEqual([NAV]);
+  });
+
+  it("begin with the live cursor only where Workboard's frame takes it", () => {
+    const first = (path: string) => workboardBootFirst(workboardBootAddress(`/workboard${path}`)!);
+    for (const path of ["/", "/shifts", "/shifts/reports", "/reports"]) expect(first(path), path).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
+    for (const path of ["/report", "/report/", "/report/812?sale=9", "/beta/report"]) expect(first(path), path).toEqual(["/api/v1/auth/me"]);
+  });
+
   it("never reach the ledger's pay", () => {
-    const paths = ["/", "/?home=team", "/shifts", "/shifts/mine", "/shifts/team", "/shifts/7/2026-12-22T10:05", "/sales", "/waiting", "/report", "/report/5", "/customs",
+    const paths = ["/", "/?home=team", "/shifts", "/shifts/mine", "/shifts/team", "/shifts/reports", "/shifts/7/2026-12-22T10:05", "/sales", "/waiting", "/report", "/report/5", "/customs",
       "/reactivation", "/money", "/money/debts", "/money/mine", "/money/pots", "/payouts", "/account", "/team/kate"];
     for (const viewer of [OWNER, LEAD, CHATTER, LEADING_CHATTER, NARROW_OWNER]) {
       for (const url of paths.flatMap((path) => readsOf(path, viewer))) {
