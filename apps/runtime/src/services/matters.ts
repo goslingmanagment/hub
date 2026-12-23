@@ -4,24 +4,11 @@ import {
   isMatterCheckKind,
   isMatterInfoKind,
   CUSTOM_FINDING_KIND,
-  HUB_WAITING_PATH,
-  WAITING_GROUPS,
-  WAITING_PRODUCTS,
-  WORKBOARD_WAITING_PATH,
-  waitingGroupLink,
-  waitingGroupOf,
-  waitingSinceOf,
-  waitingToneOf,
-  worstWaitingTone,
   isCustomOrderCheckKind,
   isMatterMirrorKind,
   isMatterPersonStartKind,
   isMatterServerKind,
-  MATTER_CHECK_KIND_PERIODS,
-  MATTER_CHECK_KINDS,
   MATTER_INFO_KINDS,
-  MATTER_MIRROR_KIND_ROLES,
-  MATTER_MIRROR_KINDS,
   isShiftReportMatterKind,
   isReportPostMatterKind,
   isSaleClaimMatterKind,
@@ -36,7 +23,6 @@ import {
   type AgentMatterResponse,
   type ClientMattersResponse,
   type Matter,
-  type MatterMirrorKind,
   type MattersListQuery,
   type MattersListResponse,
   type MattersWaitingQuery,
@@ -58,7 +44,6 @@ import {
   openMatter,
   touchMatters,
   type MatterActor,
-  type MatterCheckRow,
   type MatterOpenInput,
   type MatterOwner,
   type MatterOwnerRole,
@@ -66,11 +51,13 @@ import {
   type MatterSource,
   type MatterViewer,
 } from "@agency_hub_core/db";
+import { matterWaitsFor, waitingAnswer } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { awaitingGivingOf, customsLeadOwner } from "./custom-orders/readers.ts";
 import { AppError, ConflictError, NotFoundError } from "./errors.ts";
+import { KEPT_MATTER_KINDS, matterKindChecked, matterKindRole, matterKindState } from "./matter-kinds.ts";
 import { ledPagesFor, teamFactsFor } from "./teams.ts";
 
 /**
@@ -88,126 +75,16 @@ import { ledPagesFor, teamFactsFor } from "./teams.ts";
  * nowhere.
  */
 
-// ── When a mirrored kind is known ───────────────────────────────────────────
-
-const MINUTE = 60_000;
-/** The ledger's reads are heavier and change with the posts' collection: every five minutes, as the screens read them. */
-const LEDGER_KINDS: ReadonlySet<MatterMirrorKind> = new Set(["ledger.sale_question", "ledger.report_post", "ledger.paid_day_changed"]);
-
-/** How often the mirror asks a kind's source. */
-export function matterMirrorPeriodMs(kind: MatterMirrorKind): number {
-  return LEDGER_KINDS.has(kind) ? 5 * MINUTE : MINUTE;
-}
-
-/** How often Hub's server asks the source of a kind it keeps (the mirrors' and the checks' of package K); null — another writer's kind. */
-export function matterKindPeriodMs(kind: string): number | null {
-  if (isMatterMirrorKind(kind)) return matterMirrorPeriodMs(kind);
-  if (isMatterCheckKind(kind)) return MATTER_CHECK_KIND_PERIODS[kind] * MINUTE;
-  // A chatter's post to fix: the mirror's ledger read of the reports, every five minutes.
-  if (isReportPostMatterKind(kind)) return 5 * MINUTE;
-  return null;
-}
-
-/**
- * Whether a kind the server keeps is known now: its source answered on the
- * last try, within three of its periods and a minute. Otherwise it is «не
- * проверено». Another writer's kind with a check row is known while its last
- * try answered.
- */
-export function matterKindChecked(check: MatterCheckRow | undefined, kind: string, now: Date): boolean {
-  if (check === undefined || check.answeredAt === null) return false;
-  if (check.attemptedAt.getTime() > check.answeredAt.getTime()) return false;
-  const period = matterKindPeriodMs(kind);
-  return period === null || now.getTime() - check.answeredAt.getTime() <= 3 * period + MINUTE;
-}
-
 // ── «Ждут вас», from matters ────────────────────────────────────────────────
 
-/** The mirrored kinds whose matters wait for one of these roles (MATTER_MIRROR_KIND_ROLES). */
-function mirroredKindsOf(roles: readonly MatterOwnerRole[]): MatterMirrorKind[] {
-  return MATTER_MIRROR_KINDS.filter((kind) => roles.includes(MATTER_MIRROR_KIND_ROLES[kind]));
-}
-
-/** What the groups need of each kind. */
-export interface MatterKindState {
-  checked: boolean;
-  /** Shown at all (the OnlyFans history requests only while the OnlyFans API is on). */
-  applicable: boolean;
-}
-
-type WaitingMatter = Pick<MatterRow, "id" | "kind" | "pageIds" | "evidence"> & Partial<Pick<MatterRow, "title" | "openedAt" | "link">>;
+/** The kinds Hub's server keeps for these roles: the mirrored ones, the owner's checks. */
+const keptKindsOf = (roles: readonly MatterOwnerRole[]): string[] => KEPT_MATTER_KINDS.filter((kind) => roles.some((role) => role === matterKindRole(kind)));
 
 /** The events a counter matter stands for (`extension.critical`: its 7 days' total), else 1: the mirror's tally. */
 export function matterWeight(matter: Pick<MatterRow, "kind" | "evidence">): number {
   if (matter.kind !== "extension.critical") return 1;
   const total = matter.evidence.total;
   return typeof total === "number" && Number.isSafeInteger(total) && total > 0 ? total : 0;
-}
-
-/**
- * «Ждут вас» by the list's groups (contracts waiting-groups.ts, the one table): a group per kind of the viewer's own
- * open matters, in the list's order, never «Для сведения»; counted as the list counts — one per matter, and the
- * custom orders' number in «Кастомы». A group is `checked: false` when a source of it
- * (a kind the viewer's checks keep, `trackedKinds`, or a kind of its open matters) did not answer lately; such a group
- * is shown with what it has, and a group with nothing and everything answered is left out.
- */
-export function buildWaitingGroups(input: {
-  matters: readonly WaitingMatter[];
-  kindState: (kind: string) => MatterKindState;
-  trackedKinds: readonly string[];
-  customOrders?: number | null;
-  /** The list the groups lead to: Workboard's (default), or the owner's combined one in Hub. */
-  list?: string;
-}): MattersWaitingResponse["groups"] {
-  const groups: MattersWaitingResponse["groups"] = [];
-  for (const group of WAITING_GROUPS) {
-    if (group.id === "info") continue;
-    const kinds = new Set([
-      ...input.trackedKinds.filter((kind) => waitingGroupOf(kind) === group.id && input.kindState(kind).applicable),
-      ...input.matters.filter((matter) => waitingGroupOf(matter.kind) === group.id).map((matter) => matter.kind),
-    ]);
-    let count = input.matters.filter((matter) => waitingGroupOf(matter.kind) === group.id).length;
-    let checked = [...kinds].every((kind) => input.kindState(kind).checked);
-    if (group.id === "customs" && input.customOrders !== undefined) {
-      if (input.customOrders === null) checked = false;
-      else count += input.customOrders;
-    }
-    if (count === 0 && checked) continue;
-    // The worst of its matters' tones; a group not checked is at least «outcome unknown».
-    const tone = worstWaitingTone([
-      ...input.matters.filter((matter) => waitingGroupOf(matter.kind) === group.id).map((matter) => waitingToneOf(matter.kind)),
-      checked ? null : "warn",
-    ]);
-    groups.push({ id: group.id, title: group.title, count, checked, tone, to: waitingGroupLink(group.id, input.list), product: group.product });
-  }
-  return groups;
-}
-
-/**
- * The groups by product (Hub · Workboard · ContentOps): the Home's tiles and Workboard's number. A product's count is
- * its groups' sum, so the products sum to `total`; its oldest is the matter waiting longest since its reason began.
- */
-export function buildWaitingProducts(groups: MattersWaitingResponse["groups"], matters: readonly WaitingMatter[], now: Date): MattersWaitingResponse["products"] {
-  const products: MattersWaitingResponse["products"] = [];
-  for (const product of WAITING_PRODUCTS) {
-    const own = groups.filter((group) => group.product === product.id);
-    if (own.length === 0) continue;
-    const ids = new Set(own.map((group) => group.id));
-    let oldest: { title: string; since: string; link: string | null } | null = null;
-    for (const matter of matters) {
-      if (!ids.has(waitingGroupOf(matter.kind)) || matter.title === undefined || matter.openedAt === undefined) continue;
-      const since = waitingSinceOf({ kind: matter.kind, openedAt: matter.openedAt.toISOString(), evidence: matter.evidence }, now.getTime());
-      if (oldest === null || since < oldest.since) oldest = { title: matter.title, since, link: matter.link ?? null };
-    }
-    products.push({
-      id: product.id, title: product.title,
-      count: own.reduce((sum, group) => sum + group.count, 0),
-      checked: own.every((group) => group.checked),
-      tone: worstWaitingTone(own.map((group) => group.tone)),
-      oldest,
-    });
-  }
-  return products;
 }
 
 // ── A server writer's kinds, made what its findings say ─────────────────────
@@ -288,22 +165,14 @@ export async function heldRolesOf(_app: Pick<AppContext, "db">, viewer: MatterVi
   return (viewer.leadPageIds ?? []).length > 0 ? ["team_lead"] : [];
 }
 
-/** Whether a matter waits for the viewer themself. */
-export function matterIsMine(
-  matter: Pick<MatterRow, "owner" | "pageIds">,
-  viewer: MatterViewer,
-  heldRoles: readonly MatterOwnerRole[],
-  /** The pages whose model has a lead (0415): a team lead's role matter there is the lead's, not the owner's. */
-  ledPages: ReadonlySet<number> = new Set(),
-): boolean {
-  if ("userId" in matter.owner) return matter.owner.userId === viewer.userId;
-  if (!heldRoles.includes(matter.owner.role)) return false;
-  if (matter.owner.role !== "team_lead") return true;
-  // As `matterHeldBy`: the owner holds it while no model of its pages has a lead; a lead, on the pages they lead.
-  if (viewer.role === "owner") return !matter.pageIds.some((pageId) => ledPages.has(pageId));
-  const mine = new Set(viewer.leadPageIds ?? []);
-  return matter.pageIds.some((pageId) => mine.has(pageId));
-}
+/** Whether a matter waits for the viewer themself; `ledPages` — the pages whose model has a lead (0415). */
+const isMine = (matter: MatterRow, viewer: MatterViewer, ledPages: ReadonlySet<number>) => matterWaitsFor(
+  {
+    owner: "userId" in matter.owner ? { kind: "user", userId: matter.owner.userId } : { kind: "role", role: matter.owner.role },
+    pageIds: matter.pageIds, unled: !matter.pageIds.some((pageId) => ledPages.has(pageId)),
+  },
+  { userId: viewer.userId, owner: viewer.role === "owner", ledPages: new Set(viewer.leadPageIds ?? []) },
+);
 
 /** The pages whose model's team has a lead. */
 async function ledPagesOfAll(app: Pick<AppContext, "db">): Promise<Set<number>> {
@@ -328,16 +197,6 @@ async function customOrdersCount(app: MattersApp, viewer: MatterViewer): Promise
   }
 }
 
-function kindStates(checks: readonly MatterCheckRow[], now: Date): (kind: string) => MatterKindState {
-  const byKind = new Map(checks.map((check) => [check.kind, check]));
-  return (kind) => {
-    const check = byKind.get(kind);
-    // A kind nobody checks (an agent's) is known as it is: its matters are what its writer said.
-    if (check === undefined && matterKindPeriodMs(kind) === null) return { checked: true, applicable: true };
-    return { checked: matterKindChecked(check, kind, now), applicable: check?.applicable ?? true };
-  };
-}
-
 async function pageIdOf(app: MattersApp, pageLabel: string | undefined, idOf: Map<string, number>): Promise<number | null> {
   if (pageLabel === undefined) return null;
   const id = idOf.get(pageLabel);
@@ -355,39 +214,21 @@ const excludedKind = (query: MattersWaitingQuery) => query.view === "inbox" ? CU
 export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPrincipal, query: MattersWaitingQuery = {}, now: Date = new Date()): Promise<MattersWaitingResponse> {
   const viewer = await matterViewerOf(app, principal);
   const heldRoles = await heldRolesOf(app, viewer);
-  // A chatter who leads no team waits for their own matters alone (Workboard «Ждут вас», products package W): no
-  // tracked kind, no customs line.
-  const plain = viewer.role === "chatter" && heldRoles.length === 0;
   const [matters, checks] = await Promise.all([
     // What waits for the viewer themself (a plain chatter holds no role: their own user's alone).
     listVisibleMatters(app.db, { viewer, state: "open", heldRoles, excludeKind: excludedKind(query), limit: 5000 }),
     listMatterChecks(app.db),
   ]);
-  const kindState = kindStates(checks, now);
+  const checkOf = new Map(checks.map((check) => [check.kind, check]));
   const orders = heldRoles.includes("team_lead") ? await customOrdersCount(app, viewer) : undefined;
   // The kinds the viewer's own sources keep — the mirrored ones of the roles they hold, the owner's checks — so a
-  // group whose source failed shows even with nothing open in it.
-  const trackedKinds = plain ? [] : [
-    ...mirroredKindsOf(heldRoles),
-    ...(viewer.role === "owner" ? MATTER_CHECK_KINDS.filter((kind) => !isMatterInfoKind(kind)) : []),
-  ];
-  const waiting = matters.filter((matter) => !isMatterInfoKind(matter.kind));
-  const groups = buildWaitingGroups({
-    matters: waiting, kindState, trackedKinds,
-    ...(orders === undefined ? {} : { customOrders: orders }),
-    // The owner's groups lead to the owner's combined list in Hub; everyone else's to Workboard's.
-    list: viewer.role === "owner" ? HUB_WAITING_PATH : WORKBOARD_WAITING_PATH,
+  // group whose source failed shows even with nothing open in it. A chatter who leads no team has none, and no customs line.
+  const trackedKinds = keptKindsOf(heldRoles).filter((kind) => !isMatterInfoKind(kind));
+  return waitingAnswer({
+    matters: matters.map((matter) => ({ ...matter, openedAt: matter.openedAt.toISOString() })),
+    kindState: (kind) => matterKindState(kind, checkOf.get(kind), now),
+    trackedKinds, customOrders: orders, owner: viewer.role === "owner", now,
   });
-  return {
-    // A constant for the tabs opened before the switch was removed (contracts matters.ts): nothing of ours reads it.
-    active: true,
-    groups,
-    products: buildWaitingProducts(groups, waiting, now),
-    total: groups.reduce((sum, group) => sum + group.count, 0),
-    failed: groups.filter((group) => !group.checked).map((group) => group.id),
-    customOrders: orders ?? 0,
-    serverNow: now.toISOString(),
-  };
 }
 
 function matterWire(row: MatterRow, labelOf: Map<number, string>, usernameOf: Map<number, { username: string; displayName: string | null }>, mine: boolean): Matter {
@@ -435,7 +276,7 @@ export async function readMattersList(app: MattersApp, principal: HumanAuthPrinc
   // The kinds the server keeps for this viewer: the mirrored ones they read (the owner every one, a team lead their
   // role's), and the owner's checks (package K).
   const readRoles: MatterOwnerRole[] = viewer.role === "owner" ? ["owner", "team_lead"] : heldRoles;
-  const mirrored = new Set<string>([...mirroredKindsOf(readRoles), ...(viewer.role === "owner" ? MATTER_CHECK_KINDS : [])]);
+  const mirrored = new Set(keptKindsOf(readRoles));
   const kinds = [...new Set([...mirrored, ...counts.keys()])].sort().map((kind) => {
     const isMirrored = mirrored.has(kind);
     const check = checkOf.get(kind);
@@ -447,7 +288,7 @@ export async function readMattersList(app: MattersApp, principal: HumanAuthPrinc
     };
   });
   return {
-    matters: rows.map((row) => matterWire(row, pages.labelOf, usernameOf, matterIsMine(row, viewer, heldRoles, ledPages))),
+    matters: rows.map((row) => matterWire(row, pages.labelOf, usernameOf, isMine(row, viewer, ledPages))),
     kinds,
     serverNow: now.toISOString(),
   };

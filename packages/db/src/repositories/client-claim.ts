@@ -67,22 +67,40 @@ export async function readDesktopFollowerOutreach(
   fanRefs: readonly string[],
 ): Promise<Map<string, DesktopFollowerOutreach>> {
   if (fanRefs.length === 0) return new Map();
+  const rows = await desktopOutreach(db, sql`c.page_id = ${pageId} and c.conversation_id = any(${sql.param([...fanRefs])}::text[])`);
+  return new Map(rows.map((row) => [row.fanRef, row.outreach]));
+}
+
+/** The same of fans of several pages. */
+export async function listDesktopFollowerOutreach(
+  db: Database, fans: readonly { pageId: number; fanRef: string }[],
+): Promise<{ pageId: number; fanRef: string; outreach: DesktopFollowerOutreach }[]> {
+  if (fans.length === 0) return [];
+  return desktopOutreach(db, sql`(c.page_id, c.conversation_id) in (select * from unnest(
+    ${sql.param(fans.map((fan) => String(fan.pageId)))}::bigint[], ${sql.param(fans.map((fan) => fan.fanRef))}::text[]))`);
+}
+
+async function desktopOutreach(db: Database, ofFans: SQL): Promise<{ pageId: number; fanRef: string; outreach: DesktopFollowerOutreach }[]> {
   const result = await db.execute<{
-    conversation_id: string; id: string; state: string; platform_message_id: string | null; at: Date; sent_at: Date;
+    page_id: string | number | bigint; conversation_id: string; id: string; state: string; platform_message_id: string | null; at: Date; sent_at: Date;
   }>(sql`
-    select distinct on (c.conversation_id) c.conversation_id, c.id, c.state, c.platform_message_id,
+    select distinct on (c.page_id, c.conversation_id) c.page_id, c.conversation_id, c.id, c.state, c.platform_message_id,
       coalesce(c.attempt_finished_at, c.updated_at) as at, coalesce(c.attempt_started_at, c.created_at) as sent_at
     from ofapi_commands c
-    where c.page_id = ${pageId} and c.conversation_id = any(${sql.param([...fanRefs])}::text[])
+    where ${ofFans}
       and ${ofapiFollowerOutreachHoldSql("c")}
-    order by c.conversation_id, (c.state = 'confirmed') desc, c.created_at`);
-  return new Map(result.rows.map((row) => [row.conversation_id, {
-    commandId: row.id,
-    state: row.state === "confirmed" ? "confirmed" : "held",
-    at: new Date(row.at),
-    messageRef: row.platform_message_id,
-    sentAt: new Date(row.sent_at),
-  }]));
+    order by c.page_id, c.conversation_id, (c.state = 'confirmed') desc, c.created_at`);
+  return result.rows.map((row) => ({
+    pageId: Number(row.page_id),
+    fanRef: row.conversation_id,
+    outreach: {
+      commandId: row.id,
+      state: row.state === "confirmed" ? "confirmed" : "held",
+      at: new Date(row.at),
+      messageRef: row.platform_message_id,
+      sentAt: new Date(row.sent_at),
+    },
+  }));
 }
 
 type WithoutHash<T> = T extends { requestHash: string } ? Omit<T, "requestHash"> : T;

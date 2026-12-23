@@ -95,17 +95,17 @@ mkdirSync(join(staging, "src/shared"), { recursive: true });
 // is dependency-free (or types-only on each other). ai-stop-reason carries the
 // coach-chat isOutputExhausted predicate (spec §8) the contracts barrel
 // re-exports so out-of-workspace consumers (the extension) can apply it.
-for (const file of ["types.ts", "time.ts", "spender-retention.ts", "ai-stop-reason.ts", "ofapi-vendor-usage.ts", "ofapi-collection-registry.ts", "ofapi-read-catalog.ts", "ofapi-export-profiles.ts", "publications.ts", "money.ts", "people-messages.ts", "forbidden-words.ts", "page-manage.ts"]) {
+for (const file of ["types.ts", "time.ts", "spender-retention.ts", "ai-stop-reason.ts", "ofapi-vendor-usage.ts", "ofapi-collection-registry.ts", "ofapi-read-catalog.ts", "ofapi-export-profiles.ts", "publications.ts", "money.ts", "people-messages.ts", "forbidden-words.ts", "page-manage.ts", "waiting-groups.ts"]) {
   stageFile(`packages/shared/src/${file}`, join(staging, `src/shared/${file}`), []);
 }
 writeFileSync(
   join(staging, "src/shared/index.ts"),
-  'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\n',
+  'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\nexport * from "./waiting-groups";\n',
 );
 
-// Workboard's rows on the wire: the answers' shapes and every file they reach.
+// Workboard's rows on the wire: the answers' shapes and every file they reach. The kinds of questions are a contract's too.
 const wbFiles = new Set();
-for (const queue = ["wb/answers.ts", "wb/types.ts"]; queue.length > 0;) {
+for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/types.ts"]; queue.length > 0;) {
   const file = queue.pop();
   if (wbFiles.has(file) || existsSync(join(staging, "src/shared", file))) continue;
   wbFiles.add(file);
@@ -115,7 +115,7 @@ for (const queue = ["wb/answers.ts", "wb/types.ts"]; queue.length > 0;) {
     queue.push(join(dirname(file), next));
   }
 }
-appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/types";\n');
+appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/types";\n');
 
 const toShared = [["@agency_hub_core/shared", "../shared/index"]];
 // The contracts the SDK needs: everything the barrel reaches by relative imports, followed to the end. This used to

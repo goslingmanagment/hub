@@ -1,5 +1,5 @@
 import type { TeamRolesResponse } from "@agency_hub_core/contracts";
-import type { TeamFacts, TeamRoleKind } from "@agency_hub_core/db";
+import type { DeciderFacts, TeamFacts, TeamRoleKind } from "@agency_hub_core/db";
 
 /**
  * The rules of teams.ts (what a team is, who leads it, who decides), pure: from the facts (`loadTeamFacts`) alone. The old
@@ -38,7 +38,7 @@ export function teamsOfPerson(facts: TeamFacts, personId: number | null): Viewer
   return { personId, mine, view: of("view"), lead: of("lead"), customs: of("customs") };
 }
 
-export function personOfLogin(facts: TeamFacts, userId: number): number | null {
+export function personOfLogin(facts: DeciderFacts, userId: number): number | null {
   return facts.logins.find((login) => login.userId === userId)?.personId ?? null;
 }
 
@@ -109,12 +109,12 @@ export type Decider =
  * The login a person is addressed by as one who leads, decides or takes a step: their newest login that has signed in
  * (`signedInLoginSql`, team-roles.ts); null — none: an invited person not signed in yet leads nothing.
  */
-export function loginOfPerson(facts: TeamFacts, personId: number): number | null {
+export function loginOfPerson(facts: DeciderFacts, personId: number): number | null {
   const ids = facts.logins.filter((login) => login.personId === personId && login.signedIn !== false).map((login) => login.userId);
   return ids.length === 0 ? null : Math.max(...ids);
 }
 
-function holderOf(facts: TeamFacts, modelId: number, kind: TeamRoleKind, sides: ReadonlySet<number>): Decider | null {
+function holderOf(facts: DeciderFacts, modelId: number, kind: TeamRoleKind, sides: ReadonlySet<number>): Decider | null {
   for (const role of facts.roles) {
     if (role.modelId !== modelId || role.kind !== kind) continue;
     const userId = loginOfPerson(facts, role.personId);
@@ -133,7 +133,7 @@ function holderOf(facts: TeamFacts, modelId: number, kind: TeamRoleKind, sides: 
  * the model's customs lead first, then its team lead.
  */
 export function deciderOf(
-  facts: TeamFacts,
+  facts: DeciderFacts,
   modelId: number | null,
   kind: DecisionKind,
   sidePersonIds: readonly number[] = [],
@@ -156,7 +156,7 @@ export function modelOfPageId(facts: TeamFacts, pageId: number | null | undefine
 }
 
 /** The persons behind some logins (the sides of a matter). */
-export function personsOfLogins(facts: TeamFacts, userIds: readonly (number | null)[]): number[] {
+export function personsOfLogins(facts: DeciderFacts, userIds: readonly (number | null)[]): number[] {
   const wanted = new Set(userIds.filter((id): id is number => id !== null));
   return uniqueIds(facts.logins.filter((login) => wanted.has(login.userId)).map((login) => login.personId));
 }

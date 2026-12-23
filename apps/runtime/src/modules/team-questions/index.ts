@@ -1,7 +1,12 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
+import { teamQuestionsBuilder, teamSwapsBuilder } from "@agency_hub_core/shared";
 
 import { requireHumanPrincipal } from "../../services/auth.ts";
-import { answerQuestion, askTeamQuestion, closeQuestion, readTeamQuestions, readTeamSwaps, revokeSwap } from "../../services/team-questions.ts";
+import {
+  answerQuestion, askTeamQuestion, closeQuestion, questionNotFound, readTeamQuestions, readTeamSwaps, revokeSwap,
+} from "../../services/team-questions.ts";
+import { requireTeamReader } from "../../services/teams.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
@@ -14,8 +19,10 @@ export function registerTeamQuestionRoutes(server: ApiServer, ctx: ApiModuleCont
 
   server.get("/api/v1/team/questions", { schema: routeSchemas.teamQuestions }, async (request) => {
     const principal = await requirePrincipal(request);
-    requireHumanPrincipal(principal);
-    return readTeamQuestions(appContext, principal, request.query);
+    requireTeamReader(principal);
+    const answer = await fromRows(appContext, principal, teamQuestionsBuilder, request.query, () => readTeamQuestions(appContext, principal, request.query));
+    if (answer === null) throw questionNotFound();
+    return answer;
   });
 
   server.post("/api/v1/team/questions", { schema: routeSchemas.teamQuestionAsk }, async (request) => {
@@ -39,8 +46,8 @@ export function registerTeamQuestionRoutes(server: ApiServer, ctx: ApiModuleCont
   // «Подмена» (products package W): the approved swaps on «График», and the decider's take-back before the day.
   server.get("/api/v1/team/swaps", { schema: routeSchemas.teamSwaps }, async (request) => {
     const principal = await requirePrincipal(request);
-    requireHumanPrincipal(principal);
-    return readTeamSwaps(appContext, principal);
+    requireTeamReader(principal);
+    return fromRows(appContext, principal, teamSwapsBuilder, {}, () => readTeamSwaps(appContext, principal));
   });
 
   server.post("/api/v1/team/questions/:id/swap/revoke", { schema: routeSchemas.teamSwapRevoke }, async (request) => {

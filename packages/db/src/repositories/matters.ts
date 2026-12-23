@@ -358,11 +358,13 @@ function ledRoleMatter(viewer: MatterViewer): SQL {
   return sql`(m.owner_role = 'team_lead' and m.page_ids && ${ids(led)})`;
 }
 
+/** The live records of who leads the models of the matter's pages, as `tr`. */
+const leadsOfMatter = sql`team_roles tr join pages pg on pg.model_id = tr.model_id join people pp on pp.id = tr.person_id
+   where tr.kind = 'lead' and tr.revoked_at is null and pp.state <> 'left' and pg.id = any(m.page_ids)`;
+
 /** A team lead's role matter whose pages' models have no lead: the owner's, as the acting lead. */
 const unledRoleMatter = sql`(m.owner_role = 'team_lead' and not exists (
-  select 1 from team_roles tr join pages pg on pg.model_id = tr.model_id join people pp on pp.id = tr.person_id
-   where tr.kind = 'lead' and tr.revoked_at is null and pp.state <> 'left' and pg.id = any(m.page_ids)
-     and ${personLeadsSql(sql`tr.person_id`)}))`;
+  select 1 from ${leadsOfMatter} and ${personLeadsSql(sql`tr.person_id`)}))`;
 
 /**
  * The matters that wait for the viewer THEMSELF, within what they may read: their
@@ -378,6 +380,30 @@ export function matterHeldBy(viewer: MatterViewer, heldRoles: readonly MatterOwn
   return sql`(${sql.join(parts, sql` or `)})`;
 }
 
+/** An open matter as Workboard's row keeps it: without the moment it was last confirmed, which moves every minute and is marked nowhere. */
+export interface WbMatterRow extends Pick<MatterRow, "id" | "kind" | "title" | "object" | "pageIds" | "owner" | "money" | "evidence" | "link" | "openedAt"> {
+  /** `unledRoleMatter`. */
+  unled: boolean;
+  /** The people who read a team lead's role matter: whoever leads the models of its pages, signed in or not. */
+  leadPersonIds: number[];
+}
+
+/** Of these matters, the open ones. */
+export async function listWbMatters(db: Database, matterIds: readonly string[]): Promise<WbMatterRow[]> {
+  const found = await db.execute<Omit<MatterDbRow, "last_seen_at" | "updated_at"> & { unled: boolean; lead_person_ids: Array<string | number | bigint> | null }>(sql`
+    select m.id, m.kind, m.title, m.object_type, m.object_id, m.page_ids, m.owner_user_id, m.owner_role, m.money, m.evidence, m.link, m.opened_at,
+      coalesce(${unledRoleMatter}, false) as unled,
+      case when m.owner_role = 'team_lead' then array(select tr.person_id from ${leadsOfMatter}) end as lead_person_ids
+    from matters m where m.state = 'open' and m.id = any(${sql.param([...matterIds])}::bigint[])`);
+  return found.rows.map((row) => ({
+    id: Number(row.id), kind: row.kind, title: row.title,
+    object: row.object_type === null || row.object_id === null ? null : { type: row.object_type, id: row.object_id },
+    pageIds: numbers(row.page_ids),
+    owner: row.owner_user_id !== null ? { userId: Number(row.owner_user_id) } : { role: row.owner_role ?? "owner" },
+    money: row.money, evidence: row.evidence ?? {}, link: row.link, openedAt: new Date(row.opened_at),
+    unled: row.unled, leadPersonIds: numbers(row.lead_person_ids),
+  }));
+}
 
 export async function listVisibleMatters(
   db: Database,

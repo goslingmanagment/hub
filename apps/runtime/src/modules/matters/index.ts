@@ -1,4 +1,5 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
+import { mattersWaitingBuilder } from "@agency_hub_core/shared";
 
 import {
   agentCloseMatter,
@@ -18,6 +19,7 @@ import {
   readAgentReversalDeductionsSnapshot,
   readReversalDeductionsQueue,
 } from "../../services/reversal-deductions.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -38,6 +40,8 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   // The two reads write nothing: a dispute whose time on Gengar's line is over is surfaced by the worker's minutely
   // matters' pass (`surfaceDueSaleDisputes`).
+  // The console's list too, with what its rows do not keep (closed matters, when each was last confirmed): Workboard makes
+  // its own of the rows (`mattersListBuilder`), and this address stays the old read.
   server.get("/api/v1/matters", { schema: routeSchemas.mattersList }, async (request) => {
     const principal = await requirePrincipal(request);
     return readMattersList(appContext, principal, request.query);
@@ -45,7 +49,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/matters/waiting", { schema: routeSchemas.mattersWaiting }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readMattersWaiting(appContext, principal, request.query);
+    return fromRows(appContext, principal, mattersWaitingBuilder, request.query, () => readMattersWaiting(appContext, principal, request.query));
   });
 
   server.get("/api/v1/client/matters", { schema: routeSchemas.clientMatters }, async (request) => {

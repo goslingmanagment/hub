@@ -21,10 +21,9 @@ import {
   waitingSinceOf,
   waitingToneOf,
 } from "@agency_hub_core/contracts";
+import { buildWaitingGroups, type MatterKindState } from "@agency_hub_core/shared";
 
-import { buildWaitingGroups, type MatterKindState } from "../apps/runtime/src/services/matters.ts";
-
-// «Ждут вас» is grouped in one place (contracts waiting-groups.ts): the list's groups and the console Home's chips.
+// «Ждут вас» is grouped in one place (shared waiting-groups.ts): the list's groups and the console Home's chips.
 // Every kind a package's list declares has a group of its own — never «Другие дела», which would hide it on one side —
 // and the Home's chips count exactly what the list shows.
 
@@ -47,7 +46,7 @@ const PACKAGE_KINDS: Readonly<Record<string, readonly string[]>> = {
 describe("«Ждут вас»: one table of groups", () => {
   it("gives every kind of every package's list a group, «Для сведения» only to what informs", () => {
     const ungrouped = Object.entries(PACKAGE_KINDS).flatMap(([pkg, kinds]) => kinds.filter((kind) => waitingGroupOf(kind) === "other").map((kind) => `${pkg}: ${kind}`));
-    expect(ungrouped, "a kind of a package's list falls in «Другие дела»: give it a group in contracts/src/waiting-groups.ts").toEqual([]);
+    expect(ungrouped, "a kind of a package's list falls in «Другие дела»: give it a group in shared/src/waiting-groups.ts").toEqual([]);
     const info = Object.values(PACKAGE_KINDS).flat().filter((kind) => waitingGroupOf(kind) === "info");
     expect(info.sort()).toEqual([...MATTER_INFO_KINDS].sort());
     // ContentOps' findings are an agent's kinds by prefix.

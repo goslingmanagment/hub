@@ -51,16 +51,6 @@ export function isMatterCheckKind(kind: string): kind is MatterCheckKind {
   return CHECK_KIND_SET.has(kind);
 }
 
-/**
- * Kinds that only inform: they wait for nobody, are not counted in «Ждут вас»
- * or on the extension's icon, and the list shows them apart («Для сведения»).
- */
-export const MATTER_INFO_KINDS: readonly string[] = ["people.access_idle"];
-const INFO_KIND_SET: ReadonlySet<string> = new Set(MATTER_INFO_KINDS);
-export function isMatterInfoKind(kind: string): boolean {
-  return INFO_KIND_SET.has(kind);
-}
-
 /** How long a ledger check stays red (its `failingSince`) before it becomes a matter: an urgent one two of its hourly runs, any other a day. */
 export const LEDGER_CHECK_RED_HOURS = { urgent: 2, other: 24 } as const;
 /** How many days an off-platform sale may wait for its report before it is the owner's matter. */

@@ -6,7 +6,6 @@ import {
   type TeamQuestionCloseBody,
   type TeamQuestionKind,
   type TeamQuestionsResponse,
-  type TeamQuestionSwap,
   type TeamQuestionSwapBody,
   type TeamQuestionWriteResponse,
   type TeamSwapsResponse,
@@ -22,12 +21,10 @@ import {
   listApprovedSwaps,
   listPersonDaySwaps,
   lockPersonSwaps,
-  listStandingSwapQuestionIds,
   listMatterPageLabels,
   listOpenMattersOfKinds,
   listOpenSwapQuestions,
   lapseTeamQuestion,
-  listPersonRows,
   listPersonScheduleSlotRows,
   listScheduleLeaves,
   revokePersonDayLines,
@@ -44,6 +41,9 @@ import {
   type TeamQuestionRow,
   type TeamQuestionSwap as TeamQuestionSwapRow,
 } from "@agency_hub_core/db";
+import {
+  decidesQuestion, QUESTION_RECENT_MS, readsQuestion, readsSwapPages, swapDaysShown, teamQuestionAnswer, teamSwapAnswer, type QuestionReader,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, requireHumanPrincipal, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
@@ -51,6 +51,7 @@ import { moscowDayOf } from "./chatter-shifts.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { slotMinute, slotTime } from "./people/index.ts";
 import { standingLinesOn, weekdayOfDay } from "./sale-rule.ts";
+import { deciderNow, questionParties, teamQuestionDocs } from "./team-question-docs.ts";
 import {
   deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamReader, teamFactsFor, teamPagesFor,
   teamsOfPerson, type Decider,
@@ -76,9 +77,9 @@ const ASKED = "question.asked";
 const ANSWERED = "question.answered";
 /** «Вы выходите вместо …»: the covering person of an approved swap is told, until its day has passed or it is taken back. */
 const COVER = "question.cover";
-const RECENT_MS = 30 * 86_400_000;
 
-const notFound = () => new NotFoundError("No such question");
+/** Another person's question and no question at all are answered alike. */
+export const questionNotFound = () => new NotFoundError("No such question");
 
 /** Every living login of a login's person (itself when it is nobody's). Pure. */
 function loginsOf(facts: TeamFacts, userId: number): number[] {
@@ -89,104 +90,24 @@ function loginsOf(facts: TeamFacts, userId: number): number[] {
 
 const kindWord = (kind: string) => TEAM_QUESTION_KIND_WORDS[kind as TeamQuestionKind] ?? kind;
 
+/** The reader as the questions' rule takes them. */
+const readerOf = (facts: TeamFacts, principal: HumanAuthPrincipal): QuestionReader => ({
+  userId: principal.user.id, owner: principal.user.role === "owner",
+  personId: personOfLogin(facts, principal.user.id), ownLogins: new Set(loginsOf(facts, principal.user.id)),
+});
+
 /** Whether the viewer decides the question NOW (`deciderNow`), or is the owner. */
-function decidesIt(facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean {
-  if (principal.user.role === "owner") return true;
-  const now = deciderNow(facts, row);
-  if (now.kind !== "team_lead") return false;
-  const me = personOfLogin(facts, principal.user.id);
-  return me === null ? loginsOf(facts, principal.user.id).includes(now.userId) : now.personId === me;
-}
+const decidesIt = (facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean =>
+  decidesQuestion(questionParties(facts, row), readerOf(facts, principal));
 
-/** A swap's details as a reader sees them: the people by code and name, the pages by label; whether it stands. */
-async function swapsOf(app: QuestionsApp, facts: TeamFacts, principal: HumanAuthPrincipal, rows: readonly TeamQuestionRow[], now: Date): Promise<Map<number, TeamQuestionSwap>> {
-  const out = new Map<number, TeamQuestionSwap>();
-  const withSwap = rows.filter((row) => row.swap !== null);
-  if (withSwap.length === 0) return out;
-  const people = new Map((await listPersonRows(app.db)).map((one) => [one.id, one]));
-  const labels = (await listMatterPageLabels(app.db)).labelOf;
-  const standing = await listStandingSwapQuestionIds(app.db, withSwap.map((row) => row.id));
-  const today = moscowDayOf(now.getTime());
-  for (const row of withSwap) {
-    const swap = row.swap!;
-    const person = (id: number) => ({ code: people.get(id)?.code ?? "", name: people.get(id)?.displayName ?? `#${id}` });
-    const approved = row.answer === "yes" && standing.has(row.id);
-    out.set(row.id, {
-      date: swap.date,
-      pages: swap.pageIds.map((id) => labels.get(id) ?? `#${id}`),
-      start: slotTime(swap.startMinute),
-      end: slotTime(swap.endMinute),
-      absent: person(swap.absentPersonId),
-      cover: person(swap.coverPersonId),
-      approved,
-      revoked: row.answer === "yes" && !approved,
-      canRevoke: approved && swap.date > today && decidesIt(facts, principal, row),
-    });
-  }
-  return out;
-}
+/** Whether the viewer may see it. */
+const reads = (facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean =>
+  readsQuestion(questionParties(facts, row), readerOf(facts, principal));
 
-/**
- * Who decides a question NOW: the rule (`deciderOf` of the page's model, kind `work`, the asker and a swap's absent
- * person as sides) at the moment of reading and answering — the decider stored at asking is history. «График» (a lead's
- * proposal of the standing schedule) is always the owner's.
- */
-function deciderNow(facts: TeamFacts, row: TeamQuestionRow): Decider {
-  if (row.kind === "schedule") return { kind: "owner" };
-  const sides = personsOfLogins(facts, [row.askerUserId]);
-  if (row.swap !== null && !sides.includes(row.swap.absentPersonId)) sides.push(row.swap.absentPersonId);
-  return deciderOf(facts, row.modelId, "work", sides);
-}
-
-/** A question as its reader sees it. */
+/** Questions as their reader sees them. */
 async function wireOf(app: QuestionsApp, facts: TeamFacts, principal: HumanAuthPrincipal, rows: readonly TeamQuestionRow[], now: Date = new Date()): Promise<TeamQuestion[]> {
-  const names = await listHandinNames(app.db, rows.flatMap((row) => [row.askerUserId, row.deciderUserId, row.answeredByUserId].filter((id): id is number => id !== null)));
-  const own = loginsOf(facts, principal.user.id);
-  const owner = principal.user.role === "owner";
-  const swaps = await swapsOf(app, facts, principal, rows, now);
-  const me = personOfLogin(facts, principal.user.id);
-  return rows.map((row) => {
-    // An open question's decider is the rule's now; an answered one keeps whom it was asked of (history).
-    const now = row.state === "open" ? deciderNow(facts, row) : null;
-    const decides = now !== null && now.kind === "team_lead" && (me === null ? own.includes(now.userId) : now.personId === me);
-    const decider = now === null
-      ? (row.deciderUserId === null ? { kind: "owner" as const, name: "Владелец" } : { kind: "team_lead" as const, name: names.get(row.deciderUserId) ?? `#${row.deciderUserId}` })
-      : now.kind === "owner" ? { kind: "owner" as const, name: "Владелец" } : { kind: "team_lead" as const, name: now.name };
-    return {
-      id: row.id,
-      kind: row.kind as TeamQuestionKind,
-      text: row.text,
-      pageLabel: row.pageLabel,
-      fan: row.fanRef === null && row.fanName === null ? null : { fanRef: row.fanRef, name: row.fanName },
-      asker: { userId: row.askerUserId, name: names.get(row.askerUserId) ?? `#${row.askerUserId}` },
-      decider,
-      door: row.door,
-      askedAt: row.askedAt.toISOString(),
-      state: row.state,
-      answer: row.answer,
-      answerText: row.answerText,
-      answeredBy: row.answeredByUserId === null ? null : names.get(row.answeredByUserId) ?? `#${row.answeredByUserId}`,
-      answeredAt: row.answeredAt?.toISOString() ?? null,
-      seen: row.seenAt !== null,
-      canAnswer: row.state === "open" && (owner || decides),
-      mine: own.includes(row.askerUserId),
-      swap: swaps.get(row.id) ?? null,
-    };
-  });
-}
-
-/**
- * Whether the reader may see the question: its asker, its decider now (`deciderNow`), whom it was asked of (history),
- * the person who covers a swap (they are named in it), the owner.
- */
-function reads(facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestionRow): boolean {
-  if (principal.user.role === "owner") return true;
-  const own = loginsOf(facts, principal.user.id);
-  const me = personOfLogin(facts, principal.user.id);
-  const now = deciderNow(facts, row);
-  return own.includes(row.askerUserId) || (row.deciderUserId !== null && own.includes(row.deciderUserId))
-    || (now.kind === "team_lead" && (me === null ? own.includes(now.userId) : now.personId === me))
-    || (row.swap !== null && me !== null && row.swap.coverPersonId === me);
+  const reader = readerOf(facts, principal);
+  return (await teamQuestionDocs(app.db, facts, rows)).map(({ row, ask, swap }) => teamQuestionAnswer(row.id, ask, swap, reader, now));
 }
 
 /** The link of both matters: Workboard's «Ждут вас» with the question open. */
@@ -216,7 +137,7 @@ export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrinci
   const facts = await teamFactsFor(app, principal);
   if (query.id !== undefined) {
     const row = await findTeamQuestion(app.db, query.id);
-    if (row === null || !reads(facts, principal, row)) throw notFound();
+    if (row === null || !reads(facts, principal, row)) throw questionNotFound();
     return { questions: await wireOf(app, facts, principal, [row]), serverNow: now.toISOString() };
   }
   const own = loginsOf(facts, principal.user.id);
@@ -226,7 +147,7 @@ export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrinci
   // `reads`), the swaps they cover.
   const led = me === null ? [] : teamsOfPerson(facts, me).lead;
   const rows = await listTeamQuestions(app.db, {
-    askerUserIds: own, deciderUserIds: own, ownerDecides: owner, since: new Date(now.getTime() - RECENT_MS),
+    askerUserIds: own, deciderUserIds: own, ownerDecides: owner, since: new Date(now.getTime() - QUESTION_RECENT_MS),
     modelIds: led, coverPersonId: me,
   });
   const seen = rows.filter((row) => reads(facts, principal, row));
@@ -266,7 +187,7 @@ export async function answerQuestion(
   requireTeamReader(principal);
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
-  if (row === null || !reads(facts, principal, row)) throw notFound();
+  if (row === null || !reads(facts, principal, row)) throw questionNotFound();
   if (!decidesIt(facts, principal, row)) throw new ForbiddenError("Only whoever decides answers it");
   const text = body.text === undefined || body.text === "" ? null : body.text;
   const swap = row.kind === "swap" && body.answer === "yes" ? row.swap : null;
@@ -315,7 +236,7 @@ export async function closeQuestion(
   requireTeamReader(principal);
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
-  if (row === null || !reads(facts, principal, row)) throw notFound();
+  if (row === null || !reads(facts, principal, row)) throw questionNotFound();
   if (!loginsOf(facts, principal.user.id).includes(row.askerUserId)) throw new ForbiddenError("Only the asker closes it");
   if (body.how === "withdraw") {
     if (!(await withdrawTeamQuestion(app.db, { id, at: now }))) throw new ConflictError("The question is not open any more");
@@ -511,7 +432,7 @@ export async function revokeSwap(
   requireTeamReader(principal);
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
-  if (row === null || !reads(facts, principal, row) || row.swap === null) throw notFound();
+  if (row === null || !reads(facts, principal, row) || row.swap === null) throw questionNotFound();
   if (!decidesIt(facts, principal, row)) throw new ForbiddenError("Only whoever decided it takes it back");
   if (row.swap.date <= moscowDayOf(now.getTime())) throw new ConflictError("The swap's day has come: it stays");
   const taken = await app.db.transaction(async (tx) => {
@@ -545,17 +466,13 @@ export async function revokeSwap(
 export async function readTeamSwaps(app: QuestionsApp, principal: AuthPrincipal, now: Date = new Date()): Promise<TeamSwapsResponse> {
   requireTeamReader(principal);
   const facts = await teamFactsFor(app, principal);
-  const today = moscowDayOf(now.getTime());
-  const to = moscowDayOf(now.getTime() + 14 * 86_400_000);
   const scope = await teamPagesFor(app, principal);
-  const rows = (await listApprovedSwaps(app.db, { from: today, to }))
-    .filter((row) => scope === undefined || row.swap!.pageIds.every((id) => scope.includes(id)));
-  const swaps = await swapsOf(app, facts, principal, rows, now);
+  const pages = scope === undefined ? null : new Set(scope);
+  const rows = (await listApprovedSwaps(app.db, swapDaysShown(now))).filter((row) => readsSwapPages(row.swap!, pages));
+  const reader = readerOf(facts, principal);
   return {
-    swaps: rows.flatMap((row) => {
-      const swap = swaps.get(row.id);
-      return swap === undefined ? [] : [{ ...swap, questionId: row.id }];
-    }),
+    swaps: (await teamQuestionDocs(app.db, facts, rows)).flatMap(({ row, ask, swap }) =>
+      (swap === null ? [] : [{ ...teamSwapAnswer(swap, ask, reader, now), questionId: row.id }])),
     serverNow: now.toISOString(),
   };
 }

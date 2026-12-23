@@ -12,7 +12,8 @@ export type WbLane = "chat" | "work";
 /** Every kind of row and the lane that writes it. */
 export const WB_KIND_LANES = {
   page: "work", person: "work", work: "work", sale: "work", shift: "work", shiftQuality: "work", dayPage: "work", report: "work",
-  reportNote: "work", custom: "work", finding: "work", pot: "work", matter: "work", question: "work", heldSend: "work",
+  reportNote: "work", custom: "work", finding: "work", pot: "work", matter: "work", matterCheck: "work",
+  waitingOrders: "work", question: "work", heldSend: "work",
   moneyTask: "work", ledgerPay: "work", ledgerReport: "work", ledgerQuestion: "work", guide: "work",
   sourceHealth: "chat", presence: "chat", pulse: "chat", pulsePage: "chat", sourceFan: "chat", source: "chat",
 } as const satisfies Record<string, WbLane>;
@@ -35,6 +36,8 @@ export interface WbAudience {
   chatPages?: readonly number[];
   customsPages?: readonly number[];
   bindings?: readonly number[];
+  /** Pages given to a login of the role «team_lead»: the console's reads, never a chatter's. */
+  managedPages?: readonly number[];
   /** The people themselves, by login and by person. */
   logins?: readonly number[];
   persons?: readonly number[];

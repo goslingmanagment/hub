@@ -37,6 +37,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     `teamPeople`, `teamRoles`, `accountStart` are made of it. Not in it, so read the old way: what only Hub «Люди» shows (contacts,
     keys, notes, the owner's list) and where a person is paid: the row knows only since when it is written.
     The role reads `users.has_password`, `person_payout_details.written_at` and, every quarter of an hour, `wb_v_login_seen`.
+  - «Ждут вас» is five kinds: `matter` (the open ones; what a matter with money saw is the owner's alone, in `owner_doc`),
+    `matterCheck` (whether a kind's source answered, by timer), `waitingOrders` (paid and not given, while nobody leads
+    customs), `question` (every one ever asked, and its swap for the pages' team) and `heldSend`. `GET /api/v1/matters` stays on
+    the old read: the console and the agents' door show the closed ones and when each was last confirmed. Whoever has not
+    signed in yet leads nobody: that is `users.has_password`, for the projector may not read the hash.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
@@ -93,7 +98,8 @@ page's money lock.
 
 | Thing | Written by | Know before you change it |
 |---|---|---|
-| What waits for a person | `matters.ts` → `matters` | One writer per kind; closes when the cause is gone. A new kind gets its group in `packages/contracts/src/waiting-groups.ts`. History goes to `object_events` |
+| What waits for a person | `matters.ts` → `matters` | One writer per kind; closes when the cause is gone. A new kind gets its group in `packages/shared/src/waiting-groups.ts`; whom one waits for and the number are `packages/shared/src/wb/rules/waiting.ts`. History goes to `object_events` |
+| Questions, swaps | `team-questions.ts` → `team_questions` | Who decides is `deciderOf` (`team-rules.ts`) at the moment of reading, not whom it was asked of; who reads one is `packages/shared/src/wb/rules/question.ts` |
 | Custom orders | `custom-orders/` → `custom_orders` | `custom-orders/checks.ts` opens what waits; `custom-orders/leaders.ts` says whose step it is. ContentOps reports files, Hub closes the order |
 | Screens and menus | `packages/ui/src/screens.ts` | A screen is a row: product, address, who sees it |
 | Traffic sources | `packages/db/src/repositories/traffic-bindings.ts` (`cli.js traffic:*`) | What was paid is read from the ledger by `ledger_names` (`traffic-payments.ts`) |

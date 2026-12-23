@@ -119,6 +119,13 @@ export async function listPersonRows(db: Database, personIds?: readonly number[]
   return result.rows.map(personOf);
 }
 
+/** The code and the name of these people, whoever left too. */
+export async function listPersonNames(db: Database, personIds: readonly number[]): Promise<Map<number, { code: string; name: string }>> {
+  if (personIds.length === 0) return new Map();
+  const result = await db.execute<Row>(sql`select id, code, display_name from people where id = any(${sql.param(personIds.map(String))}::bigint[])`);
+  return new Map(result.rows.map((row) => [Number(row.id), { code: String(row.code), name: String(row.display_name) }]));
+}
+
 /** One person by code; `lock` takes the row for an edit (the order: people → its children). */
 export async function findPersonRowByCode(db: Database, code: string, options: { lock?: boolean } = {}): Promise<PersonRow | null> {
   const result = await db.execute<Row>(sql`
