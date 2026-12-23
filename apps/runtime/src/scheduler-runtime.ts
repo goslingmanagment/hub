@@ -8,12 +8,14 @@ import {
   acquireSchedulerLeadership,
 } from "./services/scheduler-leader.ts";
 import { startReportDeadlines } from "./workboard/deadlines.ts";
+import { startWorkboard } from "./workboard/start.ts";
 
 // The scheduler role. Exactly one active scheduler (session
 // advisory lock) registers every cron schedule and runs pg-boss's timekeeper
-// (cron firing), and the clock of the shift reports (workboard/deadlines.ts).
+// (cron firing), the clock of the shift reports (workboard/deadlines.ts) and
+// the projector of Workboard's rows (workboard/start.ts).
 // Workers and the api run with `schedule: false`, so losing the scheduler
-// stalls CRON and that clock only — queued/live work keeps flowing — until the
+// stalls CRON and those two only — queued/live work keeps flowing — until the
 // standby (or Docker's restart) takes the lock.
 
 export async function runSchedulerRuntime() {
@@ -56,6 +58,14 @@ export async function runSchedulerRuntime() {
   const deadlines = startReportDeadlines(app);
   app.logger.info("Scheduler online: schedules registered, timekeeper running");
 
+  // The leader alone writes Workboard's rows: its lock is what makes each lane's writer the only one.
+  const workboard = await startWorkboard(app, {
+    onFatal: (error) => {
+      app.logger.error({ err: error }, "Workboard's projector does not get through; exiting for restart");
+      process.exit(1);
+    },
+  });
+
   const heartbeat = startRuntimeHeartbeat(app, "scheduler", {
     startedAt: processStartedAt,
     // Docker healthcheck watches this file's mtime (compose: SCHEDULER_HEALTH_FILE).
@@ -79,6 +89,7 @@ export async function runSchedulerRuntime() {
     stopped = true;
     await heartbeat.stop().catch(() => undefined);
     await deadlines.stop().catch(() => undefined);
+    await workboard.stop().catch(() => undefined);
     await boss.stop({ close: true, timeout: 15_000 }).catch(() => undefined);
     await leadership.release().catch(() => undefined);
     process.exit(0);

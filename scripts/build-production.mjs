@@ -4,6 +4,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { wbRuleHashes } from "./wb-rule-hashes.mjs";
+
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(rootDir, "..");
 const execFileAsync = promisify(execFile);
@@ -76,6 +78,9 @@ async function buildPackage(packageDir, entryPoints, options = {}) {
   }
   if (options.banner) {
     args.push(`--banner:js=${options.banner}`);
+  }
+  for (const [name, value] of Object.entries(options.define ?? {})) {
+    args.push(`--define:${name}=${JSON.stringify(value)}`);
   }
   if (options.splitting) {
     args.push("--splitting", "--chunk-names=chunks/[name]-[hash]");
@@ -157,4 +162,10 @@ await buildPackage("packages/db/dist", {
 await buildPackage("apps/runtime/dist", {
   cli: "apps/runtime/src/cli.ts",
   startup: "apps/runtime/src/startup.ts",
-}, { splitting: true });
+}, {
+  splitting: true,
+  define: {
+    // Which formula each kind of Workboard row is computed by (apps/runtime/src/workboard/rule-hashes.ts).
+    WB_RULE_HASHES: Object.fromEntries(Object.entries(await wbRuleHashes()).map(([kind, { hash }]) => [kind, hash])),
+  },
+});

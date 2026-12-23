@@ -17,6 +17,8 @@ export type WbStage = 1 | 2 | 3 | 4 | 5;
 /** A tracked table (0487 `wb_track`): its marks → the keys to compute. A mark `T` (the table was emptied) names no row. */
 export interface WbTableInput {
   table: string;
+  rows?: undefined;
+  view?: undefined;
   /** How long marks may gather before they are taken: the minutes of activity, not a message. */
   coalesceMs?: number;
   keysOf(marks: readonly WbMark[], db: WbRead, now: Date): Promise<readonly string[]>;
@@ -25,12 +27,16 @@ export interface WbTableInput {
 /** Rows of a lower stage: what changed among them in this very step → the keys to compute. */
 export interface WbRowsInput {
   rows: WbKindName;
+  table?: undefined;
+  view?: undefined;
   keysOf(changes: readonly WbRowChange[], db: WbRead, now: Date): Promise<readonly string[]>;
 }
 
 /** A view of columns too noisy to mark. Nobody says they changed, so every row of the kind has to have its `dueAt`. */
 export interface WbTimerInput {
   view: `wb_v_${string}`;
+  table?: undefined;
+  rows?: undefined;
 }
 
 export type WbInput = WbTableInput | WbRowsInput | WbTimerInput;
@@ -62,8 +68,8 @@ export interface WbKind<Doc = unknown, OwnerDoc = unknown> {
   inputs: readonly WbInput[];
   /** The rows of these keys. One it does not answer for is deleted. */
   compute(db: WbRead, keys: readonly string[], now: Date): Promise<readonly WbComputed<Doc, OwnerDoc>[]>;
-  /** Every key there should be, in the order of the keys, after `after`: the fill, the rebuild and the auditor walk them. */
-  allKeys(db: WbRead, after: string | null, limit: number): Promise<readonly string[]>;
+  /** Every key there should be: the first fill, a rebuild and the auditor go through them. Short texts, thousands at most. */
+  allKeys(db: WbRead, now: Date): Promise<readonly string[]>;
   /** Which fields this reader gets, on the server. Whether they get the row at all is its audience's to say. */
   forViewer(row: WbRow<Doc, OwnerDoc>, viewer: WbViewer): object;
 }

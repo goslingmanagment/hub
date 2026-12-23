@@ -33,6 +33,8 @@ import {
   getPagePublishingSettings,
   listAgentKeys,
   listPublicationPages,
+  listWbTrackedTables,
+  switchWbTracking,
 } from "@agency_hub_core/db";
 import {
   createProxyRequestDispatcher,
@@ -191,6 +193,8 @@ import {
   renderWatchEventLine,
   renderWatchTty,
 } from "./services/sync/view.ts";
+import { WB_KINDS } from "./workboard/registry.ts";
+import { rebuildWorkboard } from "./workboard/start.ts";
 
 function requireCustomPeriod(from?: string, to?: string) {
   if (!from || !to) {
@@ -2881,6 +2885,40 @@ export function buildProgram() {
               + "(docs/runbooks/message-archive-rebuild.md).",
           );
         }
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
+    .command("workboard:rebuild")
+    .description("Compute Workboard's rows (`wb_rows`) anew. The scheduler does the work; the rows stay readable meanwhile.")
+    .argument("[kinds...]", `kinds of rows (${WB_KINDS.map((kind) => kind.kind).join(" | ")}); none: all`)
+    .action(async (kinds: string[]) => {
+      const app = await createAppContext();
+      try {
+        for (const { kind, keys } of await rebuildWorkboard(app, kinds)) {
+          if (keys === null) process.exitCode = 1;
+          console.log(keys === null ? `${kind}: no such kind` : `${kind}: ${keys} rows asked for`);
+        }
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
+    .command("workboard:track")
+    .description("Switch the marks that tracked tables leave for Workboard's rows: `off` when they slow the writers or an old "
+      + "image runs without a reader (the setting `workboardRows` goes to off first), `on` computes every row anew.")
+    .argument("<on|off>")
+    .action(async (state: string) => {
+      if (state !== "on" && state !== "off") throw new Error("Say `on` or `off`");
+      const app = await createAppContext();
+      try {
+        const tables = await listWbTrackedTables(app.db);
+        for (const table of tables) await switchWbTracking(app.db, table, state === "on");
+        console.log(`${tables.length} tables: ${state}`);
+        if (state === "on") for (const { kind, keys } of await rebuildWorkboard(app, [])) console.log(`${kind}: ${keys} rows asked for`);
       } finally {
         await app.close();
       }
