@@ -1,6 +1,6 @@
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 import type { PulseEvent } from "@agency_hub_core/db";
-import { DAY } from "./fan-pulse-metrics.ts";
+import { DAY, HOUR } from "./fan-pulse-metrics.ts";
 
 type Cue = NonNullable<FanPulseRow["cue"]>;
 type Topic = NonNullable<FanPulseRow["topic"]>;
@@ -18,10 +18,20 @@ type Angle = {
 const dog = /\b(?:my|our|new|adopted (?:a|the)|got (?:a|the)) (?:new )?(?:dog|puppy|pup)\b|(?:моя собака|мой (?:пёс|щенок)|зав[её]л[аи]? (?:собаку|щенка))/iu;
 const walking = /\b(?:walks?|outside|outdoors?)\b|(?:на улиц|гуля|прогул)/iu;
 const travel = /\b(?:holiday|trip|travels?|vacation|time off|journey|rest|relax|break|days? away|how (?:did it go|was it))\b|(?:поездк|отдохн|отпуск|путешеств|как прошло)/iu;
-const workload = /\b(?:busy|workload|work|deadline|office|job)\b|(?:дел на работе|завал|нагрузк|много работ)/iu;
+const workload = /\b(?:busy|workload|deadline|office|job|at work|work (?:going|been)|how(?:'s| is| was) work)\b|(?:дел на работе|завал|нагрузк|много работ)/iu;
 const eventOver = /\b(?:how (?:did|was|were)|went|go|enjoy|fun at|had (?:a )?(?:great|good|nice) time|awesome|amazing|awful|cancel\w*|missed|couldn.t make)\b|(?:как прош|понравил|отмен|не попал|удалось)/iu;
 
 const angles: Angle[] = [
+  {
+    cue: "language", topic: "hobby",
+    mentions: /\b(?:teach|show) me (?:just )?(?:one|a|another|some) (?:\p{L}+ )?(?:phrases?|words?)\b|(?:научи меня|научишь меня) (?:слову|фразе|паре слов)/iu,
+    covered: /\b(?:another|next|more|second) (?:\p{L}+ )?(?:phrases?|words?|lessons?)\b|(?:ещё одно слово|ещё одной фразе|следующ\p{L}+ урок)/iu,
+  },
+  {
+    cue: "holidayMeal", topic: "food",
+    mentions: /\b(?:any special|what(?:'s| is) (?:your|for)|what are you (?:having|cooking) for) (?:christmas |holiday |new year'?s? )?(?:dinner|lunch|meal)\b|(?:что (?:ты )?готовишь на праздник)/iu,
+    covered: /\b(?:how about you|what about you|your (?:family|dinner|lunch)|you (?:making|cooking|having)|we (?:make|have)|our (?:dinner|meal))\b|(?:а у тебя|сам готовишь|как у вас)/iu,
+  },
   {
     cue: "dogOutside", topic: "pet", needs: dog,
     mentions: /(?:\b(?:scared|nervous|afraid|anxious|doesn.t feel safe|not comfortable|won.t go)\b.{0,45}\b(?:outside|outdoors?|walks?)\b|(?:боится|страшно|не хочет|тревожно).{0,30}(?:улиц|гуля|прогул))/iu,
@@ -49,8 +59,13 @@ const angles: Angle[] = [
   },
   {
     cue: "workload", topic: "work",
-    mentions: /\b(?:work (?:has been|is|was) (?:so |really )?(?:crazy|hectic|busy)|busy (?:at|with) work|swamped at work)\b|(?:много работы|завал на работе|завален работой)/iu,
+    mentions: /\b(?:work(?:'s| has| is| was)\b.{0,30}\b(?:crazy|hectic|busy)|busy (?:at|with) work|swamped at work)\b|(?:много работы|завал на работе|завален работой)/iu,
     covered: workload,
+  },
+  {
+    cue: "holidayPlans", topic: "plans",
+    mentions: /\b(?:preparing|getting ready|packing) for (?:my |our |the )?(?:holidays|vacation|trip)\b|(?:собираюсь|готовлюсь) (?:в отпуск|к праздникам)/iu,
+    covered: /\b(?:packing|all set|got everything|ready (?:for|to)|how (?:did|was|were)|got back|home again)\b|(?:собрался|готов к|как прош|вернулся)/iu,
   },
   {
     cue: "movieTitle", topic: "hobby",
@@ -76,6 +91,9 @@ const angles: Angle[] = [
 
 const stop = /\b(?:cancel\w*|called off|change of plans|changed my mind|passed away|died|hospital|funeral|don't ask|didn't go|couldn't go)\b|(?:больниц|умер|отмен|не спрашивай|не хочу|передумал|не состоял)/iu;
 const skip = /\b(?:price|tip|spend|buy|sell|nudes?|porn|onlyfans|fansly)\b|купить/iu;
+const gameQuestion = /\b(?:what|which) (?:video )?game (?:are|were|did|do|is)\b|(?:в какую игру|во что играешь)/iu;
+const gameReply = /^[\p{L}\d][\p{L}\d ':-]{1,39}$/u;
+const coveredGame = /\b(?:game|played|gaming|playing|how (?:did|was) it)\b|(?:игр[ауые]|поиграл)/iu;
 const uncertain = /\b(?:if i|if we|wish i|might|maybe|won't|can't|not going|next week|next month|next year)\b|(?:если бы|возможно|не смогу|не пойду|послезавтра)/iu;
 
 /** Enrich an already eligible contact. Never promote a chat based on a keyword.
@@ -90,6 +108,12 @@ export function findPulseCue(events: PulseEvent[], now: number) {
     const { event, text } = lines[i]!;
     if (event[1] === "in" && stop.test(text)) break;
     if (event[1] !== "in" || !text || event[5] || event[7] || skip.test(text)) continue;
+    const prior = lines[i - 1];
+    if (prior?.event[1] === "out" && event[0] - prior.event[0] < 2 * HOUR && gameQuestion.test(prior.text)
+      && gameReply.test(text) && !/^(?:not|no|i |nothing|idk|maybe|yes|ok|lol|none|не |нет|да )/iu.test(text)
+      && !lines.slice(i + 1).some((line) => !line.text || coveredGame.test(line.text) || line.text.toLowerCase().includes(text.toLowerCase()))) {
+      return { cue: "game" as const, topic: "hobby" as const, topicAt: event[0] };
+    }
     const statements = text.split(/[.!?…]/u).filter((part) => !uncertain.test(part));
     for (const { cue, topic, mentions, covered, needs, tomorrow } of angles) {
       if (discussed.has(topic) || !statements.some((s) => mentions.test(s)

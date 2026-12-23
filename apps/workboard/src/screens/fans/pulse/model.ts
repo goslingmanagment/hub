@@ -52,7 +52,7 @@ export const reasons: Record<Row["reason"], string> = {
   order: "Есть незакрытый кастом или вопрос по нему. Сверить статус заказа.",
   chargeback: "Есть возврат или оспоренный платёж. Сначала проверить его статус.",
   elsewhere: "На другой доступной странице есть недавняя активность или задание. Сверить действия команды.",
-  repeat: "Команда уже писала лично. Дождитесь новой реплики фана.",
+  repeat: "Мы уже пытались продолжить разговор. Не повторяйте обращение.",
   question: "В чате остался вопрос от команды. Не повторять его до ответа.",
   paid: "Был недавний платёж. Не добавлять ещё одно предложение.",
   tip: "Есть свежие чаевые. Явной благодарности в последних репликах не нашли. Проверьте историю, прежде чем благодарить. Без нового предложения.",
@@ -74,7 +74,7 @@ export const reasons: Record<Row["reason"], string> = {
   reaction: "Похоже на короткую реакцию или согласие. Проверьте предыдущую реплику. Не дублируйте закрытый вопрос.",
   confirmedTip: "После чаевых уже поблагодарили. Сверьте, осталась ли личная тема, без повторного сбора.",
   oldTurn: "Реплика осталась в истории. Проверьте, актуальна ли просьба и не закрыли ли её в другом разговоре.",
-  ourOffer: "В последнем ходе уже было предложение. Подождите ответа, не повторяйте продажу.",
+  ourOffer: "Мы уже сделали предложение. Сверьте результат в чате. Не повторяйте продажу.",
   support: "Подтверждён взнос в сбор на этой странице. Не приглашайте повторно.",
   confirmed: "Сообщение из задания найдено в этом чате. Проверьте новые входящие отдельно. Не повторяйте отправку.",
   post: "В чате нашли отправленную по заданию ссылку на сбор. Не повторяйте приглашение. Проверьте, что было дальше.",
@@ -88,7 +88,7 @@ export const reasons: Record<Row["reason"], string> = {
   withdrawn: "В переписке уже обозначили границу или оставили инициативу фану. Без новой просьбы тему не поднимать.",
   social: "Реплика продолжает лёгкую беседу. Проверьте, осталась ли живая тема. Быстрого ответа на вопрос здесь не требуется.",
   newTurn: "После последнего сообщения команды фан продолжил диалог. Прочитайте весь его ход и ответьте в контексте.",
-  fundraiser: "Ссылку отправили меньше шести часов назад. Дайте фану время, затем вернитесь к личной теме. На входящие можно отвечать сразу.",
+  fundraiser: "После беседы отправили ссылку на сбор. Через неделю можно сверить личную тему. Не повторяйте приглашение. На входящие можно отвечать сразу.",
   budgetTopic: "Сначала проверьте границы. Если фан по-прежнему хочет общаться, уместна только обычная беседа о его делах.",
   followUp: "На прошлый вопрос фан не ответил. Выберите новый повод из его рассказа. Не повторяйте вопрос и ничего не предлагайте.",
   checkIn: "Последний обмен завершился короткой реакцией. Обычная пауза прошла. Можно вернуться к личной теме, если она ещё актуальна.",
@@ -97,12 +97,19 @@ export const reasons: Record<Row["reason"], string> = {
   complete: "После прошлого разбора общение уже продолжилось. Напоминать про старую тему не нужно.",
   stale: "В прошлый раз решили подождать. Проверьте контекст заново, прежде чем менять решение.",
   noTopic: "Пауза дольше трёх недель. Убедитесь, что есть актуальная тема и полная история. Без повода не писать.",
+  reminder: "Фан назвал дату. Сверьте, о чём договорились, и что произошло с тех пор.",
+  afterSupport: "За взнос уже поблагодарили, затем фан продолжил разговор. Вернитесь только к личной теме, без нового предложения.",
+  missedReply: "Фан оставил сообщение больше недели назад. В личном чате нет нашего ответа. Перед ответом проверьте, осталась ли тема актуальной.",
+  revisit: "Обычная пауза прошла. Проверьте, осталась ли в переписке тема, которую фан хотел продолжить.",
+  teamDate: "Команда назначила проверку. Сверьте договорённость с последними сообщениями перед любым действием.",
 };
 export const subject: Record<NonNullable<Row["topic"]>, string> = {
   travel: "Поездка или прогулка", work: "Работа или учёба", hobby: "Досуг и увлечения", pet: "Питомцы",
   food: "Еда и готовка", plans: "Планы", project: "Личный проект",
 };
 export const cues: Record<NonNullable<Row["cue"]>, { title: string; next: string }> = {
+  language: { title: "Урок языка", next: "Вспомнить, какое слово или фразу он учил, и узнать, хочет ли он выбрать следующую." },
+  holidayMeal: { title: "За столом", next: "Он спрашивал про еду. Узнать, какое блюдо он любит готовить сам." },
   dogOutside: { title: "Прогулки с собакой", next: "Спросить, стало ли собаке спокойнее на улице." },
   newPet: { title: "Новый питомец", next: "Спросить, как питомец осваивается дома." },
   shortTrip: { title: "Отдых в поездке", next: "Спросить, удалось ли выкроить немного времени для себя в поездке." },
@@ -113,10 +120,24 @@ export const cues: Record<NonNullable<Row["cue"]>, { title: string; next: string
   exam: { title: "Экзамен", next: "Спросить, как прошёл экзамен. Дать ему самому рассказать о результате." },
   concert: { title: "Концерт", next: "Узнать, удалось ли попасть на концерт и что запомнилось." },
   newHome: { title: "Переезд", next: "Спросить, как обживается на новом месте." },
+  game: { title: "Игра фана", next: "Узнать, как ему игра, которую он выбрал в тот вечер." },
+  holidayPlans: { title: "Планы на отдых", next: "Узнать, как идут сборы и чего он больше всего ждёт от отдыха." },
 };
 
-export const readyToWrite = (r: Row) => r.lane === "answer" ||
-  (r.lane === "personal" || r.lane === "return") && (!!r.cue || r.verifiedTopic);
+export const readyToWrite = (r: Row) => r.lane === "answer" || r.reconnect;
+export const onPause = (r: Row) => r.lane === "hold" || r.lane === "wait";
+export function resumeOn(r: Row) {
+  if (!onPause(r) || r.nextCheck) return null;
+  switch (r.reason) {
+    case "queued": return "После задания";
+    case "hold": return "Когда чат освободится";
+    case "dispatch": return "После сверки отправки";
+    case "confirmed": case "post": return "После проверки отправки";
+    case "paused": case "boundary": return "До снятия ограничения";
+    case "budget": case "space": case "withdrawn": return "Ждём инициативы фана";
+    default: return "Ждём ответа фана";
+  }
+}
 
 export const titles: Record<Row["reason"], string> = {
   access: "Нет доступа", history: "Сверить архив", boundary: "Не писать", unknown: "Сверить отправку",
@@ -133,10 +154,15 @@ export const titles: Record<Row["reason"], string> = {
   newTurn: "Ответить", fundraiser: "Ссылка на сбор", reader: "Наблюдать", complete: "Уже общаются",
   stale: "Обновить разбор", noTopic: "Сверить тему",
   budgetTopic: "Только общение", followUp: "Новый повод", checkIn: "Личная тема", fanPromise: "Обещал вернуться",
+  reminder: "Сверить дату", afterSupport: "Личная тема", missedReply: "Без ответа", revisit: "Сверить тему",
+  teamDate: "По плану команды",
 };
 export function action(r: Row) {
   if (r.lane === "check" && r.fundraiser?.similarTask) return "Сверить отправку";
-  if (r.cue && readyToWrite(r)) return "Пора писать";
+  if (r.reconnect) return "Пора написать";
+  if (r.reason === "teamDate") return onPause(r) ? "Назначено" : "Пора проверить";
+  if (r.reminder) return onPause(r) ? "Ждём дату" : "Сверить дату";
+  if (r.lane === "check" && r.reason === "repeat") return "Сверить отклик";
   if (r.lane === "return") return r.verifiedTopic ? "Вернуть" : "Сверить тему";
   if (r.lane === "personal") return r.verifiedTopic ? "Личное" : "Проверить тему";
   if (r.lane === "answer") return "Ответить";
@@ -193,6 +219,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
   const group = (label: string) => ({ label, rows: [] as Row[] });
   const g = {
     shift: group("На смену"),
+    reconnect: group("Пора написать"),
     risk: group("Риск потери"),
     answer: group("Ответить"),
     return: group("Вернуть"),
@@ -207,6 +234,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     reviewed: group("Ручной разбор"),
     important: group("От $250"),
     written: group("Я писал лично за 30 дней"),
+    planned: group("Даты команды"),
     upcoming: group("Проверка за 48 ч"),
     returns: group("Вернулись за 48 ч"),
     guard: group("Ограничения"),
@@ -234,9 +262,11 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     const mark = marks.get(markKey(r));
     const radar = inRadar(r);
     if (r.shift && !mark) g.shift.rows.push(r);
+    if (r.reconnect) g.reconnect.rows.push(r);
     if (radar) g.risk.rows.push(r);
     if (r.lane === "answer" || r.lane === "return" || r.lane === "personal" || r.lane === "check") g[r.lane].rows.push(r);
-    else if (r.lane === "hold") g.pause.rows.push(r);
+    else if (onPause(r)) g.pause.rows.push(r);
+    if (!r.reconnect && (r.lane === "return" || r.lane === "personal")) g.check.rows.push(r);
     if (r.signal === "soon") g.soon.rows.push(r);
     if (whale(r)) {
       g.whales.rows.push(r);
@@ -245,6 +275,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     }
     if (r.important) g.important.rows.push(r);
     if (r.lastByMe) g.written.rows.push(r);
+    if (r.teamDate?.schedule) g.planned.rows.push(r);
     const { nextCheck, lastTip } = timesOf(r);
     if (nextCheck > now && nextCheck <= due) g.upcoming.rows.push(r);
     if (r.recentReturn) g.returns.rows.push(r);

@@ -191,6 +191,7 @@ export const NARROW_WEB_SESSION_PASSWORD_ONLY = [
   "fanPulseList",
   "fanPulsePreviews",
   "fanPulseHistory",
+  "fanPulseDate",
   "fanSources",
   "fanSourceList",
   "fanSourceHistory",

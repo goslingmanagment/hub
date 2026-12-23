@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 99 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (661)
+## Routes (662)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -462,6 +462,7 @@ A full device token is not affected.
 | GET | `/api/v1/fan-pulse` | `fanPulsePages` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-pulse/:pageLabel` | `fanPulseList` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-pulse/:pageLabel/members/:member` | `fanPulseHistory` | `any-session` | — | page | no |
+| PUT | `/api/v1/fan-pulse/:pageLabel/members/:member/date` | `fanPulseDate` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-pulse/:pageLabel/previews` | `fanPulsePreviews` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-sources` | `fanSources` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-sources/:binding` | `fanSourceList` | `any-session` | — | — | no |

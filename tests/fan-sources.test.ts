@@ -256,8 +256,9 @@ describe("spender review windows", () => {
     expect(pulseRow({ ...account, gross: "250000" }, recent, now)).toMatchObject({ important: true, lane: "return", reviewAt: new Date(now).toISOString() });
     expect(pulseRow({ ...account, gross: "599999" }, recent, now).lane).toBe("return");
     expect(pulseRow(account, recent, now).lane).toBe("personal");
-    expect(pulseRow(account, recent, now - 1).lane).toBe("wait");
-    expect(pulseRow({ ...account, lastPaid: new Date(now - day) }, recent, now).reason).toBe("paid");
+    expect(pulseRow(account, recent, now - 1)).toMatchObject({ lane: "wait", nextCheck: new Date(now).toISOString() });
+    expect(pulseRow({ ...account, lastPaid: new Date(now - day) }, recent, now))
+      .toMatchObject({ reason: "paid", nextCheck: new Date(now + day).toISOString() });
   });
 
   it("invalidates earlier advice when there is a hold, fresh dispatch, payment concern, peer contact or a pending question", () => {

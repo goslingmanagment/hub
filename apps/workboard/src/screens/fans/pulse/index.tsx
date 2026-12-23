@@ -9,7 +9,7 @@ import {
   MessagesSquare,
   Radar,
   RotateCw,
-  Undo2,
+  Clock3,
   ChevronDown,
   Eye,
   EyeOff,
@@ -242,8 +242,8 @@ const tileIcon = {
   shift: ListChecks,
   risk: Radar,
   answer: MessageCircleReply,
-  return: Undo2,
-  personal: MessagesSquare,
+  reconnect: MessagesSquare,
+  pause: Clock3,
   check: FileSearch,
   all: Layers,
 };
@@ -251,18 +251,18 @@ const tileName = {
   shift: "На смену",
   risk: "Риск потери",
   answer: "Ответить",
-  return: "Вернуть",
-  personal: "Личное",
+  reconnect: "Пора написать",
+  pause: "Пауза",
   check: "Проверить",
   all: "Все",
 };
-const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
-const extra = ["whaleRisk", "afterGoal", "whales", "important", "written", "upcoming", "returns", "soon", "tips", "tasks", "mine",
-  "guard", "sent", "cohort", "reviewed", "pause", "later", "seen", "other", "archive"] as const;
+const main = ["shift", "reconnect", "answer", "check", "pause", "risk", "all"] as const;
+const extra = ["return", "personal", "whaleRisk", "afterGoal", "whales", "important", "written", "planned", "upcoming", "returns", "soon", "tips", "tasks", "mine",
+  "guard", "sent", "cohort", "reviewed", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 const requestedQueue = (params: URLSearchParams) => options.find((opt) => params.get("queue") === opt);
 const defaultSort = (view: Collection): Sort =>
-  view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" ? "due" : "priority";
+  view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" || view === "pause" ? "due" : "priority";
 
 function Board({ params, desk, board, figures, mask, user }: {
   params: URLSearchParams; desk: PulseDesk; board: FanPulseList; figures: Figures; mask: boolean; user: number;
@@ -435,7 +435,7 @@ function Board({ params, desk, board, figures, mask, user }: {
           return (
             <button
               key={v}
-              title={v === "personal" ? "Личное без продажи" : groups[v].label}
+              title={groups[v].label}
               aria-pressed={v === view}
               onClick={() => select(v)}
             >
@@ -464,7 +464,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         </label>
       </nav>
       <div className="fp-shortcuts" role="group" aria-label="Быстрые списки">
-        {(["whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "upcoming", "later", "seen"] as const)
+        {(["planned", "upcoming", "later", "whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "seen"] as const)
           .filter((name) => size(name) || name === view || name === "whaleRisk")
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
             {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{size(name)}</b>
@@ -535,8 +535,17 @@ function Board({ params, desk, board, figures, mask, user }: {
               onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
               Сверить отправку · {uncertain}</button>
           </div>}
+        {view === "reconnect" && <div className="fp-frozen">
+          Пауза прошла, есть личная тема. Откройте чат и сверьте последнюю реплику перед сообщением.
+        </div>}
+        {view === "planned" && <div className="fp-frozen">
+          Назначенные проверки видны всем, кто работает со страницей. После проверки снимите дату или выберите новую.
+        </div>}
+        {view === "pause" && <div className="fp-frozen">
+          В срок проверки чат вернётся в смену, если ничего не изменится. Без даты ждём указанного события. Время по Москве.
+        </div>}
         {view === "afterGoal" && <div className="fp-frozen">
-          После личного разговора отправили ссылку на сбор. Она не сбрасывает паузу в общении.
+          После личного разговора отправили ссылку на сбор. Новое обращение можно проверить через неделю. На входящие отвечайте сразу.
         </div>}
         {frozen && <div className="fp-frozen">
           {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.

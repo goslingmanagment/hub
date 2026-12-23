@@ -1,3 +1,4 @@
+import { FAN_PULSE_QUEUES } from "./spender-retention.ts";
 import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, moscowDayOfMs, parseBusinessDate } from "./time.ts";
 
 /**
@@ -129,12 +130,6 @@ const personOf = (search: URLSearchParams): Record<string, number> => {
   return Number.isInteger(person) && person > 0 ? { userId: person } : {};
 };
 
-/** The queues of a page's «Реактивация» Hub reads (contracts, FAN_PULSE_QUEUES): any other one opens as «На смену». */
-const PULSE_QUEUES = [
-  "shift", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
-  "important", "written", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
-];
-
 /** Whether «Реактивация» opens one page or «Источники» (shared/reactivation.ts): ask for the pages alone, no counts. */
 const pulseOpened = (search: URLSearchParams): boolean =>
   search.has("pulsePage") || search.has("source") || search.get("mode") === "sources";
@@ -146,8 +141,9 @@ const pulseOpened = (search: URLSearchParams): boolean =>
 function pulseReads(search: URLSearchParams): string[] {
   const page = search.get("pulsePage");
   if (!page || search.has("source") || search.get("mode") === "sources") return [];
-  const queue = search.get("queue") ?? "";
-  return [read(`/api/v1/fan-pulse/${encodeURIComponent(page)}`, { queue: PULSE_QUEUES.includes(queue) ? queue : "shift", limit: 50 })];
+  const requested = search.get("queue");
+  const queue = FAN_PULSE_QUEUES.find((name) => name === requested) ?? "shift";
+  return [read(`/api/v1/fan-pulse/${encodeURIComponent(page)}`, { queue, limit: 50 })];
 }
 
 /** «Что продаёт»: the period's days as far back as Hub reads (`readWindow`, screens/sales/window.ts). */

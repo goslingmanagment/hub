@@ -38,7 +38,7 @@ export const LIVE_MAX_FAILURES = 3;
 /** The tab's topic each part of the fingerprint belongs to; `due` and `erasure` are the memory's alone. */
 const TOPIC_OF: Partial<Record<LiveSource, WorkboardLiveTopic>> = {
   sales: "sales", claims: "sales", decisions: "sales", reversals: "sales", homes: "sales",
-  online: "shifts", sent: "sent", queue: "pulse", leases: "pulse", holds: "pulse",
+  online: "shifts", sent: "sent", queue: "pulse", leases: "pulse", holds: "pulse", pulseDates: "pulse",
   customs: "customs", findings: "customs", report: "report", matters: "matters", people: "people",
 };
 
@@ -123,7 +123,7 @@ function snapshotOf(at: number, rows: readonly LiveRow[]): Snapshot {
 const DROPS_OF: Record<LiveSource, readonly MemoDrop[]> = {
   page: ["sales", "shifts", "sent", "pulse", "customs", "report", "matters", "people"],
   sales: ["sales"], claims: ["sales"], decisions: ["sales"], reversals: ["sales"], homes: ["sales"], due: ["sales"],
-  online: ["shifts"], sent: ["sent"], queue: ["pulse"], leases: ["pulse"], holds: ["pulse"],
+  online: ["shifts"], sent: ["sent"], queue: ["pulse"], leases: ["pulse"], holds: ["pulse"], pulseDates: ["pulse"],
   customs: ["customs"], findings: ["customs"], report: ["report"], matters: ["matters"], people: ["people"], erasure: [],
 };
 

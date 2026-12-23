@@ -144,7 +144,9 @@
   .fp-table[data-previews] :is(th,td) { width: auto; height: auto; border: 0; }
   .fp-table[data-previews] th:first-child, .fp-table[data-previews] .fp-action { width: auto; }
   .fp-table[data-previews] th { position: static; padding-block: 8px; }
-  .fp-table[data-previews] th.fp-latest-line, .fp-table[data-previews] .fp-action small { display: none; }
+  .fp-table[data-previews] th.fp-latest-line, .fp-table[data-previews] .fp-action .fp-compact { display: none; }
+  .fp-table[data-previews] .fp-action .fp-why-line { display: block; white-space: normal; text-align: right; }
+  .fp-table[data-previews] .fp-action .fp-lane { margin-left: auto; }
   .fp-table[data-previews] td:first-child { grid-column: 1; grid-row: 1; }
   .fp-table[data-previews] td.fp-action { grid-column: 2; grid-row: 1; justify-self: end; max-width: 100%; }
   .fp-table[data-previews] .fp-lane { white-space: normal; text-align: center; }

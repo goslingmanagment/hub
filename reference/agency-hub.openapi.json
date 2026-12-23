@@ -289508,6 +289508,7 @@
                               "type": "string",
                               "enum": [
                                 "shift",
+                                "reconnect",
                                 "risk",
                                 "answer",
                                 "return",
@@ -289522,6 +289523,7 @@
                                 "reviewed",
                                 "important",
                                 "written",
+                                "planned",
                                 "upcoming",
                                 "returns",
                                 "guard",
@@ -289810,6 +289812,7 @@
               "type": "string",
               "enum": [
                 "shift",
+                "reconnect",
                 "risk",
                 "answer",
                 "return",
@@ -289824,6 +289827,7 @@
                 "reviewed",
                 "important",
                 "written",
+                "planned",
                 "upcoming",
                 "returns",
                 "guard",
@@ -290608,6 +290612,93 @@
                           "needsAttention": {
                             "type": "boolean"
                           },
+                          "reconnect": {
+                            "type": "boolean"
+                          },
+                          "reminder": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "request",
+                                      "payday",
+                                      "weekend"
+                                    ]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "due": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "at",
+                                  "due"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "teamDate": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "revision": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 2147483646
+                                  },
+                                  "schedule": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "day": {
+                                            "type": "string",
+                                            "format": "date",
+                                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                          },
+                                          "purpose": {
+                                            "type": "string",
+                                            "enum": [
+                                              "request",
+                                              "promise",
+                                              "topic"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "day",
+                                          "purpose"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "revision",
+                                  "schedule"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "dispatch": {
                             "type": "string",
                             "enum": [
@@ -290767,7 +290858,11 @@
                                   "movieTitle",
                                   "exam",
                                   "concert",
-                                  "newHome"
+                                  "newHome",
+                                  "game",
+                                  "holidayPlans",
+                                  "language",
+                                  "holidayMeal"
                                 ]
                               },
                               {
@@ -290832,7 +290927,12 @@
                               "budgetTopic",
                               "followUp",
                               "checkIn",
-                              "fanPromise"
+                              "fanPromise",
+                              "reminder",
+                              "afterSupport",
+                              "missedReply",
+                              "revisit",
+                              "teamDate"
                             ]
                           }
                         },
@@ -290880,6 +290980,8 @@
                           "priority",
                           "shift",
                           "needsAttention",
+                          "reconnect",
+                          "reminder",
                           "dispatch",
                           "dispatchedAt",
                           "dispatchedBy",
@@ -290917,6 +291019,95 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "restarts": {
+                              "type": "object",
+                              "properties": {
+                                "sparse": {
+                                  "type": "object",
+                                  "properties": {
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "replies": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "members": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "attempts",
+                                    "replies",
+                                    "members"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "occasional": {
+                                  "type": "object",
+                                  "properties": {
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "replies": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "members": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "attempts",
+                                    "replies",
+                                    "members"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "frequent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "replies": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "members": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "attempts",
+                                    "replies",
+                                    "members"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "sparse",
+                                "occasional",
+                                "frequent"
+                              ],
+                              "additionalProperties": false
                             },
                             "windows": {
                               "type": "array",
@@ -291218,6 +291409,7 @@
                         "type": "string",
                         "enum": [
                           "shift",
+                          "reconnect",
                           "risk",
                           "answer",
                           "return",
@@ -291232,6 +291424,7 @@
                           "reviewed",
                           "important",
                           "written",
+                          "planned",
                           "upcoming",
                           "returns",
                           "guard",
@@ -291254,6 +291447,7 @@
                       "type": "string",
                       "enum": [
                         "shift",
+                        "reconnect",
                         "risk",
                         "answer",
                         "return",
@@ -291268,6 +291462,7 @@
                         "reviewed",
                         "important",
                         "written",
+                        "planned",
                         "upcoming",
                         "returns",
                         "guard",
@@ -291781,6 +291976,295 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fan-pulse/{pageLabel}/members/{member}/date": {
+      "put": {
+        "summary": "Schedule or close a shared review of a spender chat. Never sends a message.",
+        "tags": [
+          "fans"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  },
+                  "schedule": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "purpose": {
+                            "type": "string",
+                            "enum": [
+                              "request",
+                              "promise",
+                              "topic"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "day",
+                          "purpose"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "conversation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "revision",
+                  "schedule",
+                  "conversation"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "pageLabel",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,14}$"
+            },
+            "in": "path",
+            "name": "member",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

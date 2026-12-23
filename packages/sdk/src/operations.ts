@@ -384,6 +384,7 @@ export const kernelOperations = {
   diagSession: { method: "POST", path: "/api/v1/diag/session" },
   diagVpnProbe: { method: "POST", path: "/api/v1/diag/vpn-probe" },
   fanPages: { method: "GET", path: "/api/v1/fans/pages" },
+  fanPulseDate: { method: "PUT", path: "/api/v1/fan-pulse/:pageLabel/members/:member/date" },
   fanPulseHistory: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel/members/:member" },
   fanPulseList: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel" },
   fanPulsePages: { method: "GET", path: "/api/v1/fan-pulse" },
