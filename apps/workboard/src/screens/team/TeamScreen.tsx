@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, isChatTeamRole } from "@agency_hub_core/contracts";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark, Money, Notice, PageLabels, Person, Skeleton, Table, Tooltip, readDelta, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
-import { formatDay, formatDuration } from "@agency_hub_core/ui/format";
+import { formatDay, formatDayRange, formatDuration } from "@agency_hub_core/ui/format";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
 import { studio } from "@/app/edition";
@@ -12,6 +12,8 @@ import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
+import { shiftsWindow } from "@/shared/shiftsWindow";
+import { StaleArea } from "@/shared/StaleArea";
 import { TeamTabs } from "./TeamTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
@@ -79,9 +81,12 @@ export function TeamScreen() {
   }, [registry.data, numbers.of, isOwner, visible.data, page]);
 
   const columns = useColumns(numbers, isOwner, page);
-  const sorted = useMemo(() => sortedRows(rows, columns, sort), [rows, columns, sort]);
-  const firstOff = sorted.find(isQuiet);
-  const noShifts = numbers.main === "ready" && rows.length > 0 && rows.every(isQuiet);
+  // Nobody is quiet while there are no numbers: who worked is not known yet.
+  const known = numbers.main === "ready";
+  const sorted = useMemo(() => sortedRows(rows, columns, sort, known), [rows, columns, sort, known]);
+  const firstOff = known ? sorted.find(isQuiet) : undefined;
+  const noShifts = known && numbers.kept === null && rows.length > 0 && rows.every(isQuiet);
+  const asked = shiftsWindow(period);
 
   return (
     <>
@@ -123,32 +128,34 @@ export function TeamScreen() {
                 </a>
               )}
             </div>
-            <Table
-              label="Команда за период"
-              className="people-table registry-table"
-              columns={columns}
-              rows={sorted}
-              rowKey={(row) => row.person.code}
-              rowHref={(row) => personCodePath(row.person.code, location.search)}
-              rowState={rowState}
-              rowQuiet={isQuiet}
-              // The spare width goes to «Человек» (its second line uses it), not shared out between the numbers.
-              fit={false}
-              rowClassName={(row) => (row === firstOff && row !== sorted[0] ? "people-row--off" : undefined)}
-              sort={sort}
-              onSortChange={setSort}
-              align="first-line"
-              loading={registry.data === undefined}
-              refreshing={numbers.refreshing}
-              skeletonRows={8}
-              skeletonLines={2}
-              empty={(
-                <EmptyState title={page ? `На ${page} никто не работает` : "В команде пока никого"}>
-                  {page ? "Ни у кого это не рабочая страница, и смен на ней за период не было."
-                    : isOwner ? "Людей приглашают в Hub, в «Людях»: человек получит ссылку и сам придумает пароль." : "Здесь будут люди ваших команд."}
-                </EmptyState>
-              )}
-            />
+            <StaleArea stale={numbers.kept} next={formatDayRange(asked.from, asked.to)}>
+              <Table
+                label="Команда за период"
+                className="people-table registry-table"
+                columns={columns}
+                rows={sorted}
+                rowKey={(row) => row.person.code}
+                rowHref={(row) => personCodePath(row.person.code, location.search)}
+                rowState={rowState}
+                {...(known ? { rowQuiet: isQuiet } : {})}
+                // The spare width goes to «Человек» (its second line uses it), not shared out between the numbers.
+                fit={false}
+                rowClassName={(row) => (row === firstOff && row !== sorted[0] ? "people-row--off" : undefined)}
+                sort={sort}
+                onSortChange={setSort}
+                align="first-line"
+                loading={registry.data === undefined}
+                refreshing={numbers.refreshing && numbers.kept === null}
+                skeletonRows={8}
+                skeletonLines={2}
+                empty={(
+                  <EmptyState title={page ? `На ${page} никто не работает` : "В команде пока никого"}>
+                    {page ? "Ни у кого это не рабочая страница, и смен на ней за период не было."
+                      : isOwner ? "Людей приглашают в Hub, в «Людях»: человек получит ссылку и сам придумает пароль." : "Здесь будут люди ваших команд."}
+                  </EmptyState>
+                )}
+              />
+            </StaleArea>
             {noShifts && <p className="people-note">{capitalized(periodWords(period))} смен не было.</p>}
             {others.length > 0 && (
               <Disclosure summary="Остальные" hint={String(others.length)} size="md">
@@ -248,7 +255,7 @@ function isQuiet(row: Row): boolean {
 }
 
 /** The rows in the chosen order; the quiet ones always last, under a line (spec §4.3): they are not compared with the working ones. */
-function sortedRows(rows: readonly Row[], columns: readonly Column<Row>[], sort: SortState): Row[] {
+function sortedRows(rows: readonly Row[], columns: readonly Column<Row>[], sort: SortState, known: boolean): Row[] {
   const value = columns.find((column) => column.key === sort.key)?.sortValue;
   const factor = sort.direction === "asc" ? 1 : -1;
   const byValue = (left: Row, right: Row) => {
@@ -262,7 +269,7 @@ function sortedRows(rows: readonly Row[], columns: readonly Column<Row>[], sort:
     if (typeof a === "string" && typeof b === "string") return a.localeCompare(b, "ru") * factor;
     return (Number(a) - Number(b)) * factor;
   };
-  const off = (row: Row) => (isQuiet(row) ? 1 : 0);
+  const off = (row: Row) => (known && isQuiet(row) ? 1 : 0);
   return [...rows].sort((left, right) => off(left) - off(right) || byValue(left, right) || left.person.displayName.localeCompare(right.person.displayName, "ru"));
 }
 

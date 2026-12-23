@@ -1,4 +1,5 @@
 import { hashKey, keepPreviousData, type QueryKey } from "@tanstack/react-query";
+import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 
 /**
  * A period switched on a screen: the answer already on it stays, dimmed and untouchable, until the new one comes —
@@ -36,6 +37,11 @@ export function shownPeriod<Data>(read: { data: Data | undefined; isPlaceholderD
   if (read.data === undefined || !read.isPlaceholderData) return { shown: read.data, stale: null };
   const days = daysOf(read.data);
   return days === null ? { shown: undefined, stale: null } : { shown: read.data, stale: days };
+}
+
+/** The Moscow days of an answer that says its instants, `[from, to)`. */
+export function daysOfSpan(span: { from: string; to: string }): PeriodDays {
+  return { from: moscowDayOf(span.from), to: moscowDayOf(new Date(Date.parse(span.to) - 1).toISOString()) };
 }
 
 /** The first and the last day of a daily series: the answer's own dates. */

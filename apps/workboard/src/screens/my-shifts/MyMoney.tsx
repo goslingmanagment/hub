@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from "react";
 import { Button, Facts, Money, Tooltip, type FactItem } from "@agency_hub_core/ui";
 import { formatDay, formatMills } from "@agency_hub_core/ui/format";
 import type { AccountPay } from "@agency_hub_core/contracts";
+import type { PeriodDays } from "@/shared/stalePeriod";
 import { useMe } from "@/shared/useMe";
 import type { MyShiftRow, MyShiftsWindow } from "./model.js";
 import { accrualOfRows, useMyMoney, type MoneyDay, type MyMoneyRead } from "./money.js";
@@ -119,16 +120,17 @@ function MoneySkeleton() {
 /**
  * The block, and each card's accrual of its day (`accrualOfRows`): the screen's one line of wiring. Its place is held
  * while the sums come only for whoever has the switch on (`me`); for anyone else the block is nothing until the answer
- * says otherwise. No card has an accrual before it.
+ * says otherwise. No card has an accrual before it. `shown` — the days on screen: while another period loads the sums
+ * stay only beside the shifts of the very days they are of.
  */
-export function useMyMoneyParts(window: MyShiftsWindow, rows: readonly MyShiftRow[] | undefined): {
+export function useMyMoneyParts(window: MyShiftsWindow, shown: PeriodDays, rows: readonly MyShiftRow[] | undefined): {
   block: ReactNode;
   accrual: ReadonlyMap<string, MoneyDay>;
 } {
   const { ownMoney } = useMe();
-  const read = useMyMoney(window);
-  const pay = read.pay;
-  const accrual = useMemo(() => (pay && rows ? accrualOfRows(rows, pay.days) : new Map<string, MoneyDay>()), [pay, rows]);
+  const read = useMyMoney(window, false, shown);
+  const { days } = read;
+  const accrual = useMemo(() => accrualOfRows(rows ?? [], days), [days, rows]);
   return { block: read.loading && ownMoney ? <MoneySkeleton /> : <MoneyBlock read={read} />, accrual };
 }
 

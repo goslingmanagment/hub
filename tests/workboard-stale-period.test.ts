@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 import { keepPreviousPeriod, shownPeriod } from "../apps/workboard/src/shared/stalePeriod.ts";
 import { periodAnswers } from "../apps/workboard/src/screens/shifts/periodAnswers.ts";
+import { numbersOfDays } from "../apps/workboard/src/screens/my-shifts/model.ts";
 
 // The numbers of the period before may stay while another one loads — under their own dates, on the same page only.
 
@@ -78,5 +79,19 @@ describe("the two reads of «Смены»", () => {
     // Both came; the numbers of a day still going on hold it.
     expect(periodAnswers(window, { data: sales(14, 7), isPlaceholderData: false }, { data: thisWeek, isPlaceholderData: false }).numbers).toBe(thisWeek);
     expect(periodAnswers({ ...window, from: "2026-12-18", days: 3 }, { data: sales(18, 3), isPlaceholderData: false }, { data: thisWeek, isPlaceholderData: true }).numbers).toBe(thisWeek);
+  });
+});
+
+describe("the numbers of «Мои смены»", () => {
+  it("stand only beside the shifts of the very days they are of, a period going on cut at now", () => {
+    const today = "2026-12-23";
+    const thisWeek = { from: "2026-12-20T21:00:00.000Z", to: "2026-12-23T04:10:00.000Z" };
+    const lastWeek = { from: "2026-12-13T21:00:00.000Z", to: "2026-12-20T21:00:00.000Z" };
+    const twoWeeks = { from: "2026-12-09T21:00:00.000Z", to: "2026-12-23T04:10:00.000Z" };
+    expect(numbersOfDays(thisWeek, { from: "2026-12-21", to: "2026-12-27" }, today)).toBe(thisWeek);
+    expect(numbersOfDays(lastWeek, { from: "2026-12-14", to: "2026-12-20" }, today)).toBe(lastWeek);
+    // The week's days are inside the two weeks: their numbers together are still not the week's.
+    expect(numbersOfDays(twoWeeks, { from: "2026-12-21", to: "2026-12-27" }, today)).toBeUndefined();
+    expect(numbersOfDays(lastWeek, { from: "2026-12-21", to: "2026-12-27" }, today)).toBeUndefined();
   });
 });
