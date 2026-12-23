@@ -903,7 +903,7 @@ const candidateSales = (input: { pages: SQL; fans: SQL; kinds: readonly string[]
       and t.occurred_at > ${input.now.toISOString()}::timestamptz - make_interval(days => ${input.days})
       and not exists (select 1 from custom_order_payments cp where cp.transaction_id = t.id)
       ${input.and ?? sql``}
-    order by t.occurred_at desc
+    order by t.occurred_at desc, t.id desc
     limit ${input.limit}`;
 
 /**
@@ -938,7 +938,7 @@ export async function listCustomPaymentCandidatesOf(
     select w.order_id, s.* from jsonb_to_recordset(${JSON.stringify(input.orders.map((one) => ({ order_id: one.orderId, page_ids: one.pageIds, fan_ids: one.fanIds })))}::jsonb)
       as w(order_id bigint, page_ids bigint[], fan_ids bigint[])
     cross join lateral (${candidateSales({ ...input, pages: sql`w.page_ids`, fans: sql`w.fan_ids` })}) s
-    order by w.order_id, s.occurred_at desc`);
+    order by w.order_id, s.occurred_at desc, s.id desc`);
   return byOrder(result.rows, saleOf);
 }
 
