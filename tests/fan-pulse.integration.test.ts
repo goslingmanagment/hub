@@ -4,7 +4,7 @@ import { createFanslyPage, createModel, pulseOperations } from "@agency_hub_core
 import { millsFromDollars } from "@agency_hub_core/shared";
 import { peerWeekBounds } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { importPulseReviews } from "../apps/runtime/src/services/fan-pulse-review.ts";
-import { pulseHistory, pulseList, readFanPulseCounts, readFanPulsePaged } from "../apps/runtime/src/services/fan-pulse.ts";
+import { pulseHistory, pulseList, pulsePreviews, readFanPulseCounts, readFanPulsePaged } from "../apps/runtime/src/services/fan-pulse.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -64,8 +64,11 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   const iso = (offset: number) => new Date((now - offset) * 1000).toISOString();
   expect((await list()).rows[0]).toMatchObject({ lane: "answer", lastOut: iso(60), lastIn: iso(30), attempts: 0,
     fundraiser: { at: iso(10), afterDialogue: true, similarTask: false }, metrics: { pendingSince: iso(30) } });
-  const history = await pulseHistory(app, { id, model: "Pulse", account: "pulse", pageLabel: record.label, platform: record.platform }, member);
+  const scope = { id, model: "Pulse", account: "pulse", pageLabel: record.label, platform: record.platform };
+  const history = await pulseHistory(app, scope, member);
   expect(history.messages.map((m) => m.kind)).toEqual(["fan", "us", "us", "fan", "fundraiser"]);
+  const latest = async () => (await pulsePreviews(app, scope, [member])).messages;
+  expect(await latest()).toMatchObject([{ member, conversation: "37000", at: iso(10), kind: "fundraiser", text: history.messages.at(-1)!.text }]);
 
   // The queue and the extension journal the same send independently. A greeting
   // before the intact campaign caption is safe to reconcile only for one candidate.
@@ -91,6 +94,9 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   await caption("hey Alex, ");
   await attribute("47003");
   expect((await list()).rows[0]).toMatchObject({ dispatch: "record", dispatchedAt: null, lane: "check" });
+  // A deleted last line can expose neither its caption nor an earlier line as the latest one.
+  await pool.query("update message_archive set deleted_at=now() where account_id=$1 and message_ref='47004'", [id]);
+  expect(await latest()).toMatchObject([{ member, kind: "deleted", sender: null, text: "", media: 0 }]);
 }, INTEGRATION_TEST_TIMEOUT_MS);
 
 it("marks the weeks a fan was active on the model's other page, each from its Sunday to the next one", async (ctx) => {
@@ -180,6 +186,13 @@ it("gives a page in parts and counts as its list has it, an old task on the rows
   }
   // The colleague on the other page is talking to every fan now: the one who works both pages is told, the other is not.
   const reasons = told.map((list) => [...new Set(list.rows.map((row) => row.reason))]);
+  const previews = await pulsePreviews(app, page, told[0]!.rows.map((row) => row.member));
+  expect(previews.messages).toHaveLength(7);
+  for (const row of told[0]!.rows) {
+    expect(previews.messages.find((m) => m.member === row.member)).toMatchObject({
+      conversation: row.conversation, kind: "us", at: row.lastOut, text: "How was your day, fan " + row.ref.slice(-1) + "?",
+    });
+  }
   expect(reasons[0]).toEqual(["elsewhere"]);
   expect(reasons[1]).not.toContain("elsewhere");
   await expect(readFanPulsePaged(app, page, viewers[1]!, { limit: 3, cursor: (await readFanPulsePaged(app, page, viewers[0]!, { limit: 3 })).next! }))

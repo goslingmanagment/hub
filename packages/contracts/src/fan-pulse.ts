@@ -121,13 +121,22 @@ export const fanPulseListSchema = z.object({
   counts: queueCounts.optional(), queue: queueName.optional(), matched: count.optional(), next: z.string().nullable().optional(),
   ...z.object(everyone).partial().shape,
 });
+const message = z.object({
+  id: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "tip", "mass", "fundraiser", "deleted", "pending"]),
+  sender: z.string().nullable(), text: z.string(), media: count, priceMills: mills.nullable(),
+});
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
-  messages: z.array(z.object({
-    id: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "tip", "mass", "fundraiser", "deleted", "pending"]),
-    sender: z.string().nullable(), text: z.string(), media: count, priceMills: mills.nullable(),
-  })),
+  messages: z.array(message),
 });
+/** One displayed group, separate from the text-free list and counters. */
+export const FAN_PULSE_PREVIEW_BATCH = 60;
+export const fanPulsePreviewsQuerySchema = z.object({
+  members: z.string().regex(new RegExp("^[1-9]\\d{0,14}(?:,[1-9]\\d{0,14}){0," + (FAN_PULSE_PREVIEW_BATCH - 1) + "}$")),
+});
+const preview = message.omit({ id: true, priceMills: true }).extend({ member: intId, conversation: z.string() });
+export const fanPulsePreviewsSchema = z.object({ messages: z.array(preview).max(FAN_PULSE_PREVIEW_BATCH) });
+export type FanPulsePreview = z.infer<typeof preview>;
 export type FanPulseMetrics = z.infer<typeof metrics>;
 export type FanPulseReview = z.infer<typeof review>;
 export type FanPulseCalibration = z.infer<typeof calibration>;

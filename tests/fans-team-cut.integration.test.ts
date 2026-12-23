@@ -101,6 +101,7 @@ function reads(page: string, ref: string): Record<string, string> {
     pageFanTransactions: `/api/v1/pages/${page}/fans/${ref}/transactions`,
     pageFanWorkedWith: `/api/v1/pages/${page}/fans/${ref}/worked-with`,
     fanPulseList: `/api/v1/fan-pulse/${page}`,
+    fanPulsePreviews: `/api/v1/fan-pulse/${page}/previews?members=1,2`,
     fanPulseHistory: `/api/v1/fan-pulse/${page}/members/1`,
     pageConversationPreview: `/api/v1/pages/${page}/conversations/${ref}/preview`,
     spenderDetail: `/api/v2/spenders/fansly/${ref}?scope=page&pageLabel=${page}&period=lifetime`,
@@ -129,6 +130,7 @@ describe("fans: a chatter reads the fans of their teams' pages only (package M)"
     expect(own.statusCode, own.body).toBe(200);
     expect(own.json()).toMatchObject({ page: { pageLabel: "alfa-1" }, rows: [] });
     expect((await get("/api/v1/fan-pulse/alfa-2")).statusCode).toBe(404);
+    expect((await get("/api/v1/fan-pulse/alfa-2/previews?members=1,2")).statusCode).toBe(404);
     expect((await get("/api/v1/fan-pulse/alfa-2/members/1")).statusCode).toBe(404);
     const workedWith = JSON.parse((await get(reads("alfa-2", FAN_A).pageFanWorkedWith!)).body) as { authors: Array<{ username: string }> };
     expect(workedWith.authors.map((author) => author.username)).toEqual(["anna"]);
