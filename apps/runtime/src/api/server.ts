@@ -63,8 +63,8 @@ import {
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
 import { isInternalRequest } from "./internal-request.ts";
 import { sendWorkboardDocument, sendWorkboardFrame } from "./workboard-document.ts";
-import { isOwnWrite } from "./own-writes.ts";
-import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
+import { ownWriteDrops } from "./own-writes.ts";
+import { isReadOnlyRequest, newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
 import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
@@ -299,9 +299,14 @@ export async function buildApiServer(appContext: AppContext) {
   const live = createWorkboardLive(appContext, workboardBuildOf(workboardDist));
   server.decorate("workboardLive", live);
   server.addHook("preClose", async () => live.drain());
+  if (appContext.memo !== undefined) appContext.memo.onSummary = (summary) => server.log.info(summary, "the api's memory of reads");
   server.addHook("onSend", async (request, reply, payload) => {
-    if (isOwnWrite({ method: request.method, statusCode: reply.statusCode, url: request.url })) {
-      appContext.memo?.bumpAll();
+    const drops = ownWriteDrops({
+      method: request.method, statusCode: reply.statusCode, url: request.url, routeUrl: request.routeOptions.url, readOnly: isReadOnlyRequest(),
+    });
+    if (drops !== "none") {
+      if (drops === "all") appContext.memo?.bumpAll();
+      else appContext.memo?.bump(drops);
       live.nudge();
     }
     const timing = timings.get(request);
@@ -688,6 +693,8 @@ export async function buildApiServer(appContext: AppContext) {
   if (appContext.config.databaseUrl) {
     boss = new PgBoss({
       connectionString: appContext.config.databaseUrl,
+      // It sends jobs now and then: two connections, not pg's ten, which `poolLifetime` below would keep open idle.
+      max: 2,
       // The api enqueues only; cron belongs to the scheduler role.
       schedule: false,
       // S7: job deletion only happens on a maintenance pass, so the effective

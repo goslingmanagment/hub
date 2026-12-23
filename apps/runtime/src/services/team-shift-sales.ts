@@ -45,6 +45,7 @@ import {
 import { isTeamHiddenSaleHome } from "./sale-rule.ts";
 import { isTestPrincipal, realmOf } from "./sandbox/realm.ts";
 import { readPeopleWorkBook, readPeopleWorkBookScopes, shiftsFromBook } from "./shift-book.ts";
+import { timedPhase } from "./server-timing.ts";
 import { storedRowsFor } from "./shift-numbers.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
 import { together } from "./together.ts";
@@ -622,7 +623,7 @@ export async function readTeamShiftSales(
     || principal.previewOwnerId !== undefined || days !== 7 || input.query.pageLabel !== undefined
     || (until !== undefined && until !== moscowDayOf(+now))) return response;
   // Keep the sales screen usable even if the weekly snapshot cannot be read.
-  const weeklyPace = await ownerWeeklyPace(app.db, response, now).catch((error: unknown) => {
+  const weeklyPace = await timedPhase("weeklyPace", () => ownerWeeklyPace(app.db, response, now)).catch((error: unknown) => {
     app.logger.warn({ err: error }, "weekly pace unavailable");
     return undefined;
   });
@@ -651,8 +652,8 @@ async function salesWithNumbers(app: AppContext, input: Omit<TeamWindowInput, "u
   const { read, numbers, jobs } = await readTeamNumbers(app.db, input);
   const missing = [...numbers].filter(([, one]) => one.row === null).sort(([, a], [, b]) => b.job.shift.startedAt - a.job.shift.startedAt);
   const counted = [...missing.filter(([, one]) => one.job.shift.ongoing), ...missing.filter(([, one]) => !one.job.shift.ongoing).slice(0, CLOSED_NUMBERS_AT_MOST)];
-  const live = new Map(await eachAtMost(counted, NUMBERS_AT_ONCE, async ([key, { job }]) =>
-    [key, await readLiveJobNumbers(app, input.realm, job, jobs.openings)] as const));
+  const live = new Map(await timedPhase("liveNumbers", () => eachAtMost(counted, NUMBERS_AT_ONCE, async ([key, { job }]) =>
+    [key, await readLiveJobNumbers(app, input.realm, job, jobs.openings)] as const)));
   const qualityOf = (shift: TeamShiftSalesResponse["shifts"][number]): ShiftQuality => {
     const key = numbersKey(shift.userId, Date.parse(shift.startedAt));
     const stored = numbers.get(key)?.row ?? null;
@@ -717,7 +718,7 @@ export async function teamShiftSalesRead(
   const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
 
   const [people, firstActivity, logins] = await Promise.all([
-    input.people ?? readPeopleWorkBook(db, { from: readFrom, to: readTo, now, pages }, { book: input.book === true }),
+    input.people ?? timedPhase("book", () => readPeopleWorkBook(db, { from: readFrom, to: readTo, now, pages }, { book: input.book === true })),
     input.firstActivity ?? listFirstChatterActivities(db),
     // Whose each login is, of both realms (the pages read are of one realm already): a person's two logins settle a
     // sale once (`teamShiftMoneyOf`), and the rule's shares are a person's.
@@ -729,9 +730,10 @@ export async function teamShiftSalesRead(
   const shifts = pieces("shift");
   const visits = pieces("visit");
   // Every page's sales, a page nobody had open in the window too: its money is outside the shifts, never out of sight.
-  const rows = await listShiftSales(db, { pageIds: pages, from: readFrom, to: readTo });
+  const salesOf = (from: Date, to: Date) => timedPhase("sales", () => listShiftSales(db, { pageIds: pages, from, to }));
+  const rows = await salesOf(readFrom, readTo);
   const ruledFrom = rule === null ? readFrom.getTime() : Math.max(ruledSalesFrom(rule), readFrom.getTime() - RULED_SALES_LEAD_MS);
-  const earlier = ruledFrom < readFrom.getTime() ? await listShiftSales(db, { pageIds: pages, from: new Date(ruledFrom), to: readFrom }) : [];
+  const earlier = ruledFrom < readFrom.getTime() ? await salesOf(new Date(ruledFrom), readFrom) : [];
   const hidden = input.hideNobody ? await hiddenTeamSales(db, [...earlier, ...rows], now) : new Set<number>();
   const visible = (sale: ShiftSale) => !hidden.has(sale.transactionId);
   const sales = rows.filter(visible);
@@ -762,12 +764,12 @@ export async function teamShiftSalesRead(
 
   // By the rule: the homes of every sale that can land on a ruled shift of the read — back by the PPV's wait.
   const allSales = [...earlier.filter(visible), ...sales];
-  const homes = await readScreenHomes(db, {
+  const homes = await timedPhase("homes", () => readScreenHomes(db, {
     sales: allSales.filter((sale) => sale.occurredAt.getTime() >= ruledFrom),
     openFrom: openWindowFrom(now, [...people.values()].flatMap((person) => person.work)),
     now,
     live: rule.live,
-  });
+  }));
   const ruleInput: RuledShiftsInput = {
     // Whose each login is, of both realms: the pages read are of one realm already.
     rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins,
@@ -896,7 +898,7 @@ async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until
   const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
   const book = input.fromBook === true && input.realm === "live";
   const [views, firstActivity, logins] = await together(db, [
-    () => readPeopleWorkBookScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope], realm: input.realm }, { book }),
+    () => timedPhase("book", () => readPeopleWorkBookScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope], realm: input.realm }, { book })),
     () => listFirstChatterActivities(db),
     () => readPeopleLogins(db, "both"),
   ]);
@@ -914,7 +916,7 @@ async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until
     shift: wholeShiftOf(scoped.get(one.userId)?.work ?? [], one.work.startedAt) ?? one.work,
   }));
   const jobs = await shiftJobsOf({ db }, { found, everyone: views.everyone, realm: input.realm, around: { from: readFrom, to: readTo }, now });
-  const stored = await storedRowsFor({ db }, jobs);
+  const stored = await timedPhase("stored", () => storedRowsFor({ db }, jobs));
   // By the money's shift (`numbersKey`): with a page asked it may begin later than the whole one its numbers are of.
   const numbers = new Map(jobs.jobs.map((job, at) => [
     numbersKey(current[at]!.userId, current[at]!.work.startedAt), { job, row: stored.get(job) ?? null },

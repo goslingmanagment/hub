@@ -16,6 +16,7 @@ import { countClientMatters } from "../../services/matters.ts";
 import { pulseReport } from "../../services/shift-report-board.ts";
 import { readTeamChatterNumbers } from "../../services/chatter-numbers.ts";
 import { readAccountShiftNumbers } from "../../services/account-shift-numbers.ts";
+import { watchedKeep } from "../../services/read-memo.ts";
 import { readTeamAuthorship } from "../../services/team-authorship.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
@@ -99,8 +100,10 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
     const { from, to, userId } = request.query;
-    return analyticsRead(appContext, reply, { op: "teamChatterNumbers", lane: "fast", principal, pageScope: pageScope ?? "all", query: { from, to, userId } },
-      (app) => readTeamChatterNumbers(app, principal, { from, to, userId, pageScope }));
+    return analyticsRead(appContext, reply, {
+      op: "teamChatterNumbers", lane: "fast", principal, pageScope: pageScope ?? "all", query: { from, to, userId },
+      keep: watchedKeep(3 * 60_000, "sent", "shifts", "people"),
+    }, (app) => readTeamChatterNumbers(app, principal, { from, to, userId, pageScope }));
   });
 
   // «Мои смены»: the person's own shift numbers, the team's average beside them (package N); a narrow session too.

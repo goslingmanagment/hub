@@ -224,22 +224,28 @@ describe("what the memory drops", () => {
 
   it("follows the fingerprint: the changed topic's, whoever came online, everything after an erasure", async () => {
     const memo = memoOf();
-    const online = (who: string, stamp: string) => row("online", stamp, { pageId: LIVE_A, tag: who });
-    const { live, set } = liveOf([row("due", "1"), online("10", "1")], memo);
+    const online = (who: string) => row("online", "", { pageId: LIVE_A, tag: who });
+    const { live, set } = liveOf([row("due", "1"), online("10")], memo);
     const generation = (drop: "sales" | "shifts" | "arrivals" | "customs") => memo.generationOf([drop]);
     memo.set("k", "t", Date.now(), 1, keep);
     await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
     const start = { sales: generation("sales"), shifts: generation("shifts"), arrivals: generation("arrivals"), customs: generation("customs") };
-    set([row("due", "2"), online("10", "2")]);
+    set([row("due", "2"), online("10")]);
     await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
     expect(generation("sales")).not.toBe(start.sales);
-    expect(generation("shifts")).not.toBe(start.shifts);
-    expect([generation("arrivals"), generation("customs")]).toEqual([start.arrivals, start.customs]);
-    set([row("due", "2"), online("10,11", "2")]);
+    // The same people at work: nobody's shift is read again because time passed.
+    expect([generation("shifts"), generation("arrivals"), generation("customs")]).toEqual([start.shifts, start.arrivals, start.customs]);
+    set([row("due", "2"), online("10,11")]);
     await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
-    expect(generation("arrivals")).not.toBe(start.arrivals);
+    const came = { shifts: generation("shifts"), arrivals: generation("arrivals") };
+    expect(came.shifts).not.toBe(start.shifts);
+    expect(came.arrivals).not.toBe(start.arrivals);
+    set([row("due", "2"), online("11")]);
+    await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
+    expect(generation("shifts")).not.toBe(came.shifts);
+    expect(generation("arrivals")).toBe(came.arrivals);
     expect(memo.size).toBe(1);
-    set([row("due", "2"), online("10,11", "2"), row("erasure", "5")]);
+    set([row("due", "2"), online("11"), row("erasure", "5")]);
     await vi.advanceTimersByTimeAsync(LIVE_TICK_MS);
     expect(memo.size).toBe(0);
     live.drain();

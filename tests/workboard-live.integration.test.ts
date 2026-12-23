@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import type { WorkboardLiveResponse } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride, type Database } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, readLiveFingerprint, setConfigOverride, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import { assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
@@ -107,6 +107,26 @@ describe("Workboard's live door", () => {
     const db = testDb.db;
     expect(await toldOf(() => sell(db, pages.one!))).toEqual({ "live-owner": ["sales"], "chatter-one": ["sales"], "chatter-two": [], "t-owner": [], "t-chat-1": [] });
     expect(await toldOf(() => sell(db, pages.test!))).toEqual({ "live-owner": [], "chatter-one": [], "chatter-two": [], "t-owner": ["sales"], "t-chat-1": ["sales"] });
+  });
+
+  it("tells who is online by who they are: in one order, and nothing when a minute passes", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const db = testDb.db;
+    const seen = (username: string, minutesAgo: number) => db.execute(sql`insert into chatter_activity_minutes (user_id, page_id, minute, input)
+      select u.id, ${pages.two!}, date_trunc('minute', now()) - ${minutesAgo}::int * interval '1 minute', true from users u where u.username = ${username}
+      on conflict do nothing`);
+    const online = async () => (await readLiveFingerprint(db)).filter((row) => row.source === "online" && row.pageId === pages.two)
+      .map((row) => ({ tag: row.tag, stamp: row.stamp }));
+    const ids = (await db.execute<{ id: string }>(sql`select id::text as id from users where username in ('chatter-one', 'chatter-two')`)).rows.map((row) => row.id).sort();
+    expect(await online()).toEqual([{ tag: null, stamp: "" }]);
+    const nobodyElse = { "chatter-one": [], "t-owner": [], "t-chat-1": [] };
+    expect(await toldOf(async () => { await seen("chatter-two", 2); await seen("chatter-one", 2); }))
+      .toEqual({ ...nobodyElse, "live-owner": ["shifts"], "chatter-two": ["shifts"] });
+    expect(await online()).toEqual([{ tag: ids.join(","), stamp: "" }]);
+    // Their next minutes are nobody's news; a third person's would be.
+    expect(await toldOf(async () => { await seen("chatter-one", 1); await seen("chatter-two", 0); }))
+      .toEqual({ ...nobodyElse, "live-owner": [], "chatter-two": [] });
+    expect((await toldOf(() => seen("live-owner", 0)))["chatter-two"]).toEqual(["shifts"]);
   });
 
   it("tells of a matter about money the owner alone", async (context) => {

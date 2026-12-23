@@ -13,7 +13,8 @@ import { testUserSql } from "./realm.ts";
  * and for a matter its role, whether it is about money and its pages. Large tables are read by an index only; the days a
  * window looks back start at midnight, so a row ageing out of it is no change in the middle of a day.
  *
- * Not in it, on purpose: a lease's extension and a queue's portion (they move `updated_at` alone, every few seconds).
+ * Not in it, on purpose: a lease's extension and a queue's portion (they move `updated_at` alone, every few seconds), and
+ * the minute somebody online was last seen: `online` changes when somebody comes or goes, never because a minute passed.
  */
 export const LIVE_SOURCES = [
   "page", "sales", "online", "sent", "claims", "decisions", "reversals", "queue", "leases", "holds", "customs", "findings", "homes",
@@ -27,7 +28,7 @@ export interface LiveRow {
   userId: number | null;
   /** The realm, for a row that is no page's: a login's, or the whole realm's. */
   test: boolean | null;
-  /** `online`: who, by login; `matters`: the owner's role, with `|money` for one about money. */
+  /** `online`: who, by login, in one order; `matters`: the owner's role, with `|money` for one about money. */
   tag: string | null;
   /** A team lead's role matters: their pages, by comma. */
   pages: string | null;
@@ -53,9 +54,9 @@ export async function readLiveFingerprint(db: Database): Promise<LiveRow[]> {
         from pages p cross join lateral (
           select concat_ws(':', count(*), max(t.id), count(*) filter (where t.is_active), sum(t.gross_amount_mills) filter (where t.is_active)) as stamp
           from transactions t where t.platform_account_id = p.id and t.occurred_at >= date_trunc('day', now()) - interval '8 days') x
-      union all select 'online', p.id::int, null, null, x.who, null, coalesce(x.last::text, '')
+      union all select 'online', p.id::int, null, null, x.who, null, ''
         from pages p cross join lateral (
-          select string_agg(distinct a.user_id::text, ',') as who, max(a.minute) as last
+          select string_agg(distinct a.user_id::text, ',' order by a.user_id::text) as who
           from chatter_activity_minutes a where a.page_id = p.id and a.minute >= now() - interval '4 minutes') x
       union all select 'sent', p.id::int, null, null, null, null,
         coalesce((select max(s.observed_at)::text from client_send_attributions s where s.page_id = p.id), '') from pages p

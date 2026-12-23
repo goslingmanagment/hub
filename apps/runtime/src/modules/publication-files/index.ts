@@ -17,6 +17,7 @@ import {
   uploadPublicationFile,
   type PublicationFileModelSelector,
 } from "../../services/publication-files.ts";
+import { markReadOnlyRequest } from "../../services/server-timing.ts";
 import { AGENT_TIMEOUT_MS, beginAgentRequest, staticNotFound, withAgentTimeout, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -127,6 +128,8 @@ export async function registerPublicationFileRoutes(server: ApiServer, ctx: ApiM
   // else, without their uses; `keep` holds them as a new upload of the same
   // bytes would, so they outlive the rest of the pack's upload.
   server.post("/api/v1/agent/pages/:pageLabel/publication-files/lookup", { schema: routeSchemas.agentPublicationFileLookup }, async (request) => {
+    // At most it holds the files longer (`keep`): nothing Workboard shows (api/own-writes.ts).
+    markReadOnlyRequest();
     const principal = await requireAgentKeyPrincipal(request);
     const scope = await beginAgentRequest(appContext, principal, {
       operation: "agentPublicationFileLookup", requiredCapabilities: ["write:publication_drafts"],

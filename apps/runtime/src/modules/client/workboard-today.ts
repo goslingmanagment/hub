@@ -13,10 +13,11 @@ import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../
 import { previewChatters } from "../../services/workboard-preview.ts";
 import { homeView, saveHomeView } from "../../services/workboard-home.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
-import { screenKeep } from "../../services/read-memo.ts";
+import { screenKeep, watchedKeep } from "../../services/read-memo.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
 import { readsOwnDrafts } from "../../services/team-shift-reports.ts";
+import { ledPagesFor, teamPagesFor } from "../../services/teams.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
@@ -62,7 +63,8 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    // The rows carry the person's drafts («черновик $…»), which change under their hands: such a journal is never kept.
+    // The rows carry the person's drafts («черновик $…»), which change under their hands: such a journal is never kept,
+    // only the statistics in it (chatter-stats.ts). Any other is kept for seconds: the ledger's reports are in it.
     const drafts = await readsOwnDrafts(appContext.db, principal);
     return analyticsRead(appContext, reply, {
       op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query,
@@ -102,7 +104,11 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "teamNewcomers", principal },
-      (app) => readTeamNewcomers(app, principal));
+    // Whose newcomers they are and what is seen of them, read anew every time: a team taken away is another answer.
+    const [pageScope, led] = await Promise.all([teamPagesFor(appContext, principal), ledPagesFor(appContext, principal)]);
+    return analyticsRead(appContext, reply, {
+      op: "teamNewcomers", principal, pageScope: pageScope ?? "all", query: { led },
+      keep: watchedKeep(5 * 60_000, "people", "shifts"),
+    }, (app) => readTeamNewcomers(app, principal));
   });
 }

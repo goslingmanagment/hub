@@ -11,7 +11,7 @@ import {
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
-import { screenKeep } from "../../services/read-memo.ts";
+import { screenKeep, watchedKeep } from "../../services/read-memo.ts";
 import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
 import { readTeamShiftReports, readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales } from "../../services/team-shift-sales.ts";
@@ -92,7 +92,7 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const drafts = request.query.only !== "totals" && await readsOwnDrafts(appContext.db, principal);
     return analyticsRead(appContext, reply, {
       op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
-      ...(drafts ? {} : { keep: screenKeep("sales", "shifts", "report", "people") }),
+      ...(drafts ? {} : { keep: watchedKeep(5 * 60_000, "sales", "shifts", "report", "people") }),
     }, (app) => readTeamShiftReports(app, principal, { query: request.query, pageScope }));
   });
 }

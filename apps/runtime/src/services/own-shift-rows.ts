@@ -7,7 +7,7 @@ import { mondayOf, moscowToday } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
-import { readAccountChatterStats, readAccountChatterStatsCore, type ChatterStatsCore } from "./chatter-stats.ts";
+import { readAccountChatterStats, readAccountChatterStatsCore, readKeptAccountChatterStatsCore, type ChatterStatsCore } from "./chatter-stats.ts";
 import { readAccountReports } from "./ledger-reports.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { handinActorOf, listShiftReports } from "./shift-handins.ts";
@@ -72,10 +72,11 @@ export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthP
 
 /**
  * `accountShiftJournal`: `accountShifts` as the journal reads it — the same rows, paired here, the statistics without
- * the PPV and reply comparisons («Мои смены», «Сегодня» and the review's own report show none of them).
+ * the PPV and reply comparisons («Мои смены», «Сегодня» and the review's own report show none of them). The statistics
+ * come through the api's memory; the reports beside them — the person's drafts, the ledger's — are read every time.
  */
 export async function readAccountShiftJournal(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftJournalResponse> {
-  const journal = await readOwnShifts(app, principal, query, now, readAccountChatterStatsCore);
+  const journal = await readOwnShifts(app, principal, query, now, readKeptAccountChatterStatsCore);
   if (query.days !== 7 || query.until || isTestPrincipal(principal)) return journal;
   const monday = mondayOf(moscowToday(now));
   const stored = await readWeeklyGuide(app.db, principal.user.id, monday);
