@@ -635,6 +635,9 @@
   min-height: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+/* Where the desk ends the page the wheel stays inside it; with cards below, a list at its end lets the page go on. */
+.wb-studio .dStudio:last-child :is(.cThreadList, .cMessages) {
   overscroll-behavior: contain;
 }
 .wb-studio .cRosterTools,
