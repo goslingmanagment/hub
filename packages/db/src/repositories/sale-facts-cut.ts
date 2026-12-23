@@ -4,6 +4,10 @@ import { sql, type SQL } from "drizzle-orm";
 // `saleHomeRowOf`), the last writer before a sale (`chatter-activity.ts`, `shift-handins.ts`) and a shift's sale facts
 // (`shift-reports.ts`) alike. It imports nothing of the repositories, so none of them import each other through it.
 
+/** A row `t` of `transactions` that is a sale and stands: what the reports and the claims speak of. */
+export const STANDING_SALE = sql`t.is_active and t.gross_amount_mills > 0
+      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')`;
+
 /**
  * First Moscow day whose sales take the fixed facts: a share's report day is the report whose line counts the sale
  * (runtime `saleHomeRowOf`), and the last writer before a sale is read by the message's own time (`sendBeforeSale`).

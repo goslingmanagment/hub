@@ -4,9 +4,11 @@ import type { WbComputed, WbKind } from "./kind.ts";
 import { heldSendKind } from "./kinds/heldSend.ts";
 import { matterKind } from "./kinds/matter.ts";
 import { matterCheckKind } from "./kinds/matterCheck.ts";
+import { moneyTaskKind } from "./kinds/moneyTask.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
 import { questionKind } from "./kinds/question.ts";
+import { saleKind } from "./kinds/sale.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
 
 /** The kinds as they are, or an error that names every one that cannot be: checked once, when the process loads them. */
@@ -45,6 +47,7 @@ export function assertComputed(kind: WbKind, keys: readonly string[], rows: read
 
 /** The kinds the projector computes. */
 export const WB_KINDS = wbRegistry([
+  moneyTaskKind,
   pageKind,
   personKind,
   matterCheckKind,
@@ -52,4 +55,5 @@ export const WB_KINDS = wbRegistry([
   questionKind,
   heldSendKind,
   matterKind,
+  saleKind,
 ]);

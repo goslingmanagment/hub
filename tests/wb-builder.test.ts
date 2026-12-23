@@ -93,7 +93,7 @@ describe("wbBuild", () => {
       const sales = [...rows.of("sale", { days: { from: query.day, to: query.day } })].sort((a, b) => (a.i < b.i ? -1 : 1));
       const first = sales[0];
       return {
-        sum: sales.reduce((sum, one) => sum + (one.x as number), 0),
+        sum: sales.reduce((sum, one) => sum + (one.x as unknown as number), 0),
         page: first === undefined ? null : rows.one("page", String(first.p))!.x.label,
       };
     },

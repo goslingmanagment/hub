@@ -2,7 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
-import { sendBeforeSale } from "./sale-facts-cut.ts";
+import { STANDING_SALE, sendBeforeSale } from "./sale-facts-cut.ts";
 import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
 import { markShiftBookDirtyDaysOfShifts } from "./shift-book.ts";
 import type { Database } from "../client.ts";
@@ -1155,8 +1155,7 @@ export async function areHandinSalesOnPages(db: Database, transactionIds: readon
 export async function listHandinSalesByIds(db: Database, transactionIds: readonly number[]): Promise<HandinSaleRow[]> {
   if (transactionIds.length === 0) return [];
   const result = await db.execute<Row>(sql`${SALE_SELECT}
-    where t.id = any(${ids([...new Set(transactionIds)])}) and t.is_active and t.gross_amount_mills > 0
-      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
+    where t.id = any(${ids([...new Set(transactionIds)])}) and ${STANDING_SALE}
     order by t.occurred_at, t.id`);
   return result.rows.map(saleOf);
 }

@@ -1,5 +1,5 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
-import { mattersWaitingBuilder } from "@agency_hub_core/shared";
+import { mattersWaitingBuilder, reversalDeductionsQueueBuilder } from "@agency_hub_core/shared";
 
 import {
   agentCloseMatter,
@@ -18,6 +18,7 @@ import {
   quoteReversalDeductions,
   readAgentReversalDeductionsSnapshot,
   readReversalDeductionsQueue,
+  readReversalEvents,
 } from "../../services/reversal-deductions.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
@@ -72,7 +73,9 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.get("/api/v1/reversal-deductions", { schema: routeSchemas.reversalDeductionsQueue }, async (request) => {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
-    return readReversalDeductionsQueue(appContext, request.query);
+    return readReversalDeductionsQueue(appContext, request.query, {
+      read: () => fromRows(appContext, principal, reversalDeductionsQueueBuilder, request.query, () => readReversalEvents(db, request.query, new Date())),
+    });
   });
 
   server.post("/api/v1/reversal-deductions/quote", { schema: routeSchemas.reversalDeductionsQuote }, async (request) => {

@@ -1,4 +1,5 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
+import { offPlatformPendingBuilder, saleDecisionsUnlinkedBuilder, saleNobodyBuilder } from "@agency_hub_core/shared";
 
 import { requireHumanPrincipal, requireOwner } from "../../services/auth.ts";
 import {
@@ -38,6 +39,7 @@ import {
 import { readSaleDecisionsFeed } from "../../services/sale-decisions-feed.ts";
 import { readSaleHomesFeed } from "../../services/sale-homes-feed.ts";
 import { handinActorOf, handinAgentActorOf } from "../../services/shift-handins.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -100,7 +102,8 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
   });
 
   server.get("/api/v1/off-platform", { schema: routeSchemas.offPlatformPending }, async (request) => {
-    return readOffPlatformPending(appContext, await owner(request), request.query);
+    const principal = await owner(request);
+    return fromRows(appContext, principal, offPlatformPendingBuilder, request.query, () => readOffPlatformPending(appContext, principal, request.query));
   });
 
   server.post("/api/v1/off-platform/:offPlatformId/decide", { schema: routeSchemas.offPlatformDecide }, async (request) => {
@@ -110,7 +113,8 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
   });
 
   server.get("/api/v1/sale-nobody", { schema: routeSchemas.saleNobody }, async (request) => {
-    return readSaleNobody(appContext, await owner(request), request.query);
+    const principal = await owner(request);
+    return fromRows(appContext, principal, saleNobodyBuilder, request.query, () => readSaleNobody(appContext, principal, request.query));
   });
 
   server.post("/api/v1/sale-nobody/keep", { schema: routeSchemas.saleNobodyKeep }, async (request) => {
@@ -122,7 +126,8 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
   });
 
   server.get("/api/v1/sale-decisions/unlinked", { schema: routeSchemas.saleDecisionsUnlinked }, async (request) => {
-    return readUnlinkedDecisions(appContext, await owner(request));
+    const principal = await owner(request);
+    return fromRows(appContext, principal, saleDecisionsUnlinkedBuilder, {}, () => readUnlinkedDecisions(appContext, principal));
   });
 
   server.post("/api/v1/sale-decisions/:decisionId/link", { schema: routeSchemas.saleDecisionLink }, async (request) => {

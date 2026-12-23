@@ -6,6 +6,7 @@ import {
   listMatterPageLabels,
   listSaleBlockerPeople,
   listSaleClaims,
+  type Database,
   type HandinSaleRow,
   type SaleBlockerPersonRow,
   type SaleClaimKind,
@@ -16,6 +17,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { NotFoundError } from "./errors.ts";
+import { evaluateReversalEvents, type EvaluatedReversalEvent } from "./reversal-deductions-read.ts";
 import { arbiterHolds, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter-line.ts";
 
 /**
@@ -627,4 +629,26 @@ export async function payoutSaleBlockers(
     coverage,
     serverNow: now.toISOString(),
   };
+}
+
+/**
+ * Live pending chargebacks targeting one person (resolved across all logins via the people roster),
+ * used by Workboard's PayoutBrief (even at zero balance) and `payoutSaleBlockers`.
+ */
+export async function listPendingChargebacksForPerson(
+  db: Database,
+  input: { personRef: string; pageScope?: "owner" | readonly number[] },
+): Promise<EvaluatedReversalEvent[]> {
+  const roster = await listSaleBlockerPeople(db);
+  const resolved = resolveBlockerPersonFromRoster(input.personRef, roster);
+  if (resolved === null || resolved.person.personId === null) return [];
+  const personId = resolved.person.personId;
+  const pageSet = input.pageScope === undefined || input.pageScope === "owner" ? null : new Set(input.pageScope);
+
+  const evaluated = await evaluateReversalEvents(db, { includeComments: true });
+  return evaluated.filter((item) => {
+    if (!item.pending) return false;
+    if (pageSet !== null && !pageSet.has(item.event.pageId)) return false;
+    return item.pendingTargets.some((target) => target.target === "person" && target.personId === personId);
+  });
 }

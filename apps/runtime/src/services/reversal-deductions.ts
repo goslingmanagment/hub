@@ -35,6 +35,7 @@ import {
   type PotRow,
   type ReversalDeductionRow,
 } from "@agency_hub_core/db";
+import { reversalAsked, type WbReversalEvent, type WbReversalsQuery } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
@@ -44,6 +45,7 @@ import {
   readLedgerClawbackQuote,
   type ClawbackQuoteQueryItem,
 } from "./ledger-payouts.ts";
+import { reversalTasks } from "./owner-money-tasks.ts";
 import { reconcilePaymentReversalMatters } from "./payment-reversal-matters.ts";
 import { routePotOfSale, type PotRoutingSpec } from "./pots-rules.ts";
 import {
@@ -55,7 +57,6 @@ import {
 import {
   evaluateReversalEvents,
   listPendingPotChargebackTransactionIds,
-  toReversalDeductionEventWire,
 } from "./reversal-deductions-read.ts";
 
 /**
@@ -87,65 +88,45 @@ function toSavedRowWire(row: ReversalDeductionRow): ReversalDeductionSavedRow {
   };
 }
 
+/** What Hub itself knows of the queue; what each part comes to in pay is Ledger's to say (`readReversalDeductionsQueue`). */
+export async function readReversalEvents(db: Database, query: WbReversalsQuery, now: Date): Promise<{ events: WbReversalEvent[]; serverNow: string }> {
+  const tasks = await reversalTasks(db, query.eventId === undefined ? undefined : [query.eventId]);
+  return { events: tasks.filter((task) => reversalAsked(task, query)).map((task) => task.event), serverNow: now.toISOString() };
+}
+
 /**
  * Workboard owner queue of in-scope chargebacks and refunds with current targets and best-effort Ledger pay quotes.
+ * `read` — where the events come from: the tables, or Workboard's rows.
  */
 export async function readReversalDeductionsQueue(
   app: ReversalDeductionsApp,
-  query: { state: "pending" | "decided" | "all"; person?: string | undefined; eventId?: number | undefined },
-  options: { fetchImpl?: typeof fetch; now?: Date } = {},
+  query: WbReversalsQuery,
+  options: { fetchImpl?: typeof fetch; now?: Date; read?: () => ReturnType<typeof readReversalEvents> } = {},
 ): Promise<ReversalDeductionsQueueResponse> {
-  const now = options.now ?? new Date();
-  const [evaluatedAll, rev] = await Promise.all([
-    evaluateReversalEvents(app.db, {
-      ...(query.eventId === undefined ? {} : { eventIds: [query.eventId] }),
-      includeComments: true,
-    }),
+  const [{ events, serverNow }, rev] = await Promise.all([
+    options.read?.() ?? readReversalEvents(app.db, query, options.now ?? new Date()),
     readLiveReversalDeductionsRev(app.db),
   ]);
-
-  const filtered = evaluatedAll.filter((item) => {
-    if (!item.inScope) return false;
-    if (query.state === "pending" && !item.pending) return false;
-    if (query.state === "decided" && item.pending) return false;
-    if (query.person !== undefined) {
-      const needle = query.person.trim().toLowerCase();
-      const hasPerson = item.targets.some((t) => t.target === "person" && t.personCode.toLowerCase() === needle)
-        || item.activeDeductions.some((d) => d.target === "person" && d.personCode?.toLowerCase() === needle);
-      if (!hasPerson) return false;
-    }
-    return true;
-  });
-
-  const quoteRequests: ClawbackQuoteQueryItem[] = [];
-  for (const item of filtered) {
-    for (const target of item.targets) {
-      if (target.target !== "person") continue;
-      const active = item.activeDeductions.find((d) => d.target === "person" && d.personId === target.personId);
-      const baseMills = !item.pending && active !== undefined ? active.baseMills : target.maxBaseMills;
-      quoteRequests.push({
-        transactionId: item.event.transactionId,
-        person: target.personCode,
-        reportDate: target.reportDate,
-        modelSlug: item.event.modelSlug,
-        baseMills,
-      });
-    }
-  }
-
+  const quoteRequests: ClawbackQuoteQueryItem[] = events.flatMap((event) => event.targets.flatMap((target) => (target.target !== "person" ? [] : [{
+    transactionId: event.transactionId,
+    person: target.personCode!,
+    reportDate: target.reportDate!,
+    modelSlug: event.modelSlug,
+    baseMills: (event.pending ? null : target.activeBaseMills) ?? target.maxBaseMills,
+  }])));
   const quoted = quoteRequests.length > 0
     ? await readLedgerClawbackQuote(app, quoteRequests, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl })
     : { available: true, items: [] };
-  const quoteByKey = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
+  const quotes = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
 
   return {
     rev,
     quoteAvailable: quoted.available,
-    events: filtered.map((item) => toReversalDeductionEventWire(
-      item,
-      (key) => quoteByKey.get(`${key.transactionId}|${key.personCode}|${key.reportDate}`) ?? null,
-    )),
-    serverNow: now.toISOString(),
+    events: events.map((event) => ({
+      ...event,
+      targets: event.targets.map((target) => ({ ...target, quote: quotes.get(`${event.transactionId}|${target.personCode}|${target.reportDate}`) ?? null })),
+    })),
+    serverNow,
   };
 }
 

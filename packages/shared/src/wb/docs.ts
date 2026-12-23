@@ -1,14 +1,17 @@
 import type { WbHeldSendDoc } from "./kinds/heldSend.ts";
 import type { WbMatterDoc } from "./kinds/matter.ts";
 import type { WbMatterCheckDoc } from "./kinds/matterCheck.ts";
+import type { WbMoneyTaskDoc } from "./kinds/moneyTask.ts";
 import type { WbPageDoc } from "./kinds/page.ts";
 import type { WbPersonDoc } from "./kinds/person.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
+import type { WbSaleDoc } from "./kinds/sale.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
 import type { WbKindName } from "./types.ts";
 
 /** What each kind puts on the wire: the type `forViewer` returns, the only one a builder or a screen reads. A new kind adds its line. */
 export interface WbWireDocs {
+  moneyTask: WbMoneyTaskDoc;
   page: WbPageDoc;
   person: WbPersonDoc;
   matter: WbMatterDoc;
@@ -16,6 +19,7 @@ export interface WbWireDocs {
   waitingOrders: WbWaitingOrdersDoc;
   question: WbQuestionDoc;
   heldSend: WbHeldSendDoc;
+  sale: WbSaleDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

@@ -2,12 +2,11 @@ import { customOrderCode, type ReversalDeductionEvent, type ReversalDeductionQuo
 import {
   listActivePotDistPartsWithLines,
   listCurrentReportsOfSales,
-  listHandinPeopleOfUsers,
   listLinkedReversalEvents,
+  listLoginPeople,
   listPersonRows,
   listPots,
   listReversalDeductions,
-  listSaleBlockerPeople,
   listSaleHomesForPotCheck,
   listShiftHandinComments,
   readPotsSwitch,
@@ -17,7 +16,6 @@ import {
   type ReversalDeductionRow,
 } from "@agency_hub_core/db";
 
-import { resolveBlockerPersonFromRoster } from "./payout-sale-blockers.ts";
 import {
   deductionTargetsOf,
   findActiveDeductionForTarget,
@@ -64,7 +62,7 @@ export async function evaluateReversalEvents(
   const txIds = [...new Set(events.map((event) => event.transactionId))];
   const reversalIds = events.map((event) => event.id);
 
-  const [reports, potSwitch, pots, saleHomes, activePotParts, deductions, peopleRows] = await Promise.all([
+  const [reports, potSwitch, pots, saleHomes, activePotParts, deductions, peopleRows, logins] = await Promise.all([
     listCurrentReportsOfSales(db, txIds),
     readPotsSwitch(db),
     listPots(db),
@@ -72,27 +70,22 @@ export async function evaluateReversalEvents(
     listActivePotDistPartsWithLines(db, txIds),
     listReversalDeductions(db, { reversalIds }),
     listPersonRows(db),
+    listLoginPeople(db),
   ]);
 
-  const reportUserIds = [...new Set(reports.map((report) => report.userId))];
   const handinIds = [...new Set(reports.map((report) => report.handinId))];
   const potDeductionIds = deductions.filter((row) => row.target === "pot" && row.state === "active").map((row) => row.id);
 
-  const [peopleOfUsers, shiftComments, absorbedByDeduction] = await Promise.all([
-    listHandinPeopleOfUsers(db, reportUserIds),
+  const [shiftComments, absorbedByDeduction] = await Promise.all([
     input.includeComments === false ? Promise.resolve(new Map()) : listShiftHandinComments(db, handinIds),
     sumActiveAbsorbedByDeductions(db, potDeductionIds),
   ]);
 
-  const personOfUser = new Map<number, DeductionPersonInfo>();
-  for (const [userId, handinPerson] of peopleOfUsers) {
-    personOfUser.set(userId, {
-      personId: handinPerson.personId,
-      code: handinPerson.code,
-      displayName: handinPerson.displayName,
-      state: handinPerson.state,
-    });
-  }
+  const people = new Map(peopleRows.map((person) => [person.id, person]));
+  const personOfUser = new Map<number, DeductionPersonInfo>(logins.flatMap(({ userId, personId }) => {
+    const person = personId === null ? undefined : people.get(personId);
+    return person === undefined ? [] : [[userId, { personId: person.id, code: person.code, displayName: person.displayName, state: person.state }]];
+  }));
   const departedPersonCodes = new Set(peopleRows.filter((person) => person.state === "left").map((person) => person.code));
 
   const deductionsByReversal = new Map<number, ReversalDeductionRow[]>();
@@ -282,27 +275,26 @@ export async function loadSaleReversalStatuses(
   return out;
 }
 
-/**
- * Live pending chargebacks targeting one person (resolved across all logins via the people roster),
- * used by Workboard's PayoutBrief (even at zero balance) and `payoutSaleBlockers`.
- */
-export async function listPendingChargebacksForPerson(
-  db: Database,
-  input: { personRef: string; pageScope?: "owner" | readonly number[] },
-): Promise<EvaluatedReversalEvent[]> {
-  const roster = await listSaleBlockerPeople(db);
-  const resolved = resolveBlockerPersonFromRoster(input.personRef, roster);
-  if (resolved === null || resolved.person.personId === null) return [];
-  const personId = resolved.person.personId;
-  const pageSet = input.pageScope === undefined || input.pageScope === "owner" ? null : new Set(input.pageScope);
-
-  const evaluated = await evaluateReversalEvents(db, { includeComments: true });
-  return evaluated.filter((item) => {
-    if (!item.pending) return false;
-    if (pageSet !== null && !pageSet.has(item.event.pageId)) return false;
-    return item.pendingTargets.some((target) => target.target === "person" && target.personId === personId);
-  });
+/** A sale's badge for every reader at once: the whole of it, what each person it is taken back of reads, what anybody else does. */
+export interface SaleReversalBadges {
+  whole: SaleReversalStatus;
+  own: Array<{ personId: number; status: SaleReversalStatus }>;
+  others: SaleReversalStatus;
 }
+
+export async function loadSaleReversalBadges(db: Database, transactionIds: readonly number[]): Promise<Map<number, SaleReversalBadges>> {
+  const out = new Map<number, SaleReversalBadges>();
+  for (const { event, targets, activeDeductions } of await evaluateReversalEvents(db, { transactionIds, includeComments: false })) {
+    const badgeOf = (viewerPersonId: number | null) => saleReversalStatusOf({ event, targets, activeDeductions, viewerPersonId })!;
+    const people = [...new Set(activeDeductions.flatMap((row) => (row.target === "person" && row.personId !== null ? [row.personId] : [])))];
+    out.set(event.transactionId, {
+      whole: badgeOf(null), own: people.map((personId) => ({ personId, status: badgeOf(personId) })), others: badgeOf(NOBODY),
+    });
+  }
+  return out;
+}
+/** No person's id. */
+const NOBODY = -1;
 
 /** Returns `pendingOf` for one specific reversal event id (used by ack 409 guard). */
 export async function isReversalInScopeForDeduction(

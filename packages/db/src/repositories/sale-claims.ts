@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { STANDING_SALE } from "./sale-facts-cut.ts";
 import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 import type { HandinVersionLine, HandinVersionOffPlatform, HandinVersionPage } from "./shift-handins.ts";
@@ -1156,9 +1157,11 @@ export async function findOffPlatformWithReport(
 export async function listOpenUnownedSales(
   db: Database,
   input: { since: Date; transactionIds?: readonly number[] | undefined },
-): Promise<Array<{ transactionId: number; pageId: number; occurredAt: Date; netMills: number; home: string; reason: string; day: string }>> {
+): Promise<Array<{
+  transactionId: number; pageId: number; occurredAt: Date; netMills: number; home: string; reason: string; day: string; suggestedPersonId: number | null;
+}>> {
   const result = await db.execute<Row>(sql`
-    select h.transaction_id, h.page_id, h.occurred_at, h.net_mills, h.home, h.reason,
+    select h.transaction_id, h.page_id, h.occurred_at, h.net_mills, h.home, h.reason, h.suggested_person_id,
       to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day
     from sale_homes h
     where h.home in ('nobody', 'decide')
@@ -1173,6 +1176,7 @@ export async function listOpenUnownedSales(
     home: String(row.home),
     reason: String(row.reason),
     day: String(row.day),
+    suggestedPersonId: nullableNum(row.suggested_person_id),
   }));
 }
 
@@ -1191,41 +1195,64 @@ export interface SaleCandidate {
   fanUsername: string | null;
 }
 
-/**
- * The sales of a page in [from, to] (at most `limit`, the nearest to `around` first), of the fan when named — the fan as
- * the ledger writes it: a login, the platform's id, or the OnlyFans `u<id>`.
- */
-export async function listSaleCandidates(
-  db: Database,
-  input: { pageLabel: string; fan: string | null; from: Date; to: Date; around: Date; netMills?: number | null; limit: number },
-): Promise<SaleCandidate[]> {
-  const fan = input.fan === null || input.fan.trim() === "" ? null : input.fan.trim();
-  const byFan = fan === null ? sql`` : sql`and (lower(f.username) = lower(${fan}) or f.platform_user_id = ${fan} or 'u' || f.platform_user_id = ${fan})`;
-  const byNet = input.netMills == null ? sql`` : sql`and t.creator_net_amount_mills = ${input.netMills}`;
+/** What a decision that names no sale says of it. */
+export interface SaleCandidatesAsk {
+  /** The decision's id, the answer's key. */
+  id: number;
+  pageLabel: string;
+  /** As the ledger writes them: a login, the platform's id, or the OnlyFans `u<id>`; null — any fan. */
+  fan: string | null;
+  netMills: number | null;
+  around: Date;
+  from: Date;
+  /** Null — however late. */
+  to: Date | null;
+}
+
+/** The sales each decision may be about, by its id: of its page in [from, to], the nearest to `around` first, `limit` at most. */
+export async function listSaleCandidates(db: Database, asked: readonly SaleCandidatesAsk[], limit: number): Promise<Map<number, SaleCandidate[]>> {
+  const out = new Map<number, SaleCandidate[]>();
+  if (asked.length === 0) return out;
+  const asks = JSON.stringify(asked.map((one) => ({
+    id: one.id, page_label: one.pageLabel, fan: one.fan?.trim() || null, net: one.netMills,
+    around: one.around.toISOString(), since: one.from.toISOString(), until: one.to?.toISOString() ?? null,
+  })));
   const result = await db.execute<Row>(sql`
-    select t.id, t.platform_account_id as page_id, p.label, p.platform, t.occurred_at, t.creator_net_amount_mills as net, t.canonical_type::text as kind,
-      f.platform_user_id as fan_ref, coalesce(f.display_name, f.username) as fan_name, f.username as fan_username
-    from transactions t
-    join pages p on p.id = t.platform_account_id
-    left join fans f on f.id = t.fan_id
-    where p.label = ${input.pageLabel} and t.is_active and t.gross_amount_mills > 0
-      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
-      and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at <= ${input.to.toISOString()}::timestamptz
-      ${byFan} ${byNet}
-    order by abs(extract(epoch from (t.occurred_at - ${input.around.toISOString()}::timestamptz))), t.id
-    limit ${input.limit}`);
-  return result.rows.map((row) => ({
-    transactionId: num(row.id),
-    pageId: num(row.page_id),
-    pageLabel: String(row.label),
-    platform: String(row.platform),
-    occurredAt: date(row.occurred_at),
-    netMills: num(row.net),
-    kind: String(row.kind),
-    fanRef: text(row.fan_ref),
-    fanName: text(row.fan_name),
-    fanUsername: text(row.fan_username),
-  }));
+    select a.id as asked_id, c.*
+    from jsonb_to_recordset(${asks}::jsonb) as a(id bigint, page_label text, fan text, net bigint, around timestamptz, since timestamptz, until timestamptz)
+    cross join lateral (
+      select t.id, t.platform_account_id as page_id, p.label, p.platform, t.occurred_at, t.creator_net_amount_mills as net, t.canonical_type::text as kind,
+        f.platform_user_id as fan_ref, coalesce(f.display_name, f.username) as fan_name, f.username as fan_username,
+        abs(extract(epoch from (t.occurred_at - a.around))) as apart
+      from transactions t
+      join pages p on p.id = t.platform_account_id
+      left join fans f on f.id = t.fan_id
+      where p.label = a.page_label and ${STANDING_SALE}
+        and t.occurred_at >= a.since and (a.until is null or t.occurred_at <= a.until)
+        and (a.fan is null or lower(f.username) = lower(a.fan) or f.platform_user_id = a.fan or 'u' || f.platform_user_id = a.fan)
+        and (a.net is null or t.creator_net_amount_mills = a.net)
+      order by apart, t.id
+      limit ${limit}
+    ) as c
+    order by a.id, c.apart, c.id`);
+  for (const row of result.rows) {
+    const id = num(row.asked_id);
+    const list = out.get(id) ?? [];
+    list.push({
+      transactionId: num(row.id),
+      pageId: num(row.page_id),
+      pageLabel: String(row.label),
+      platform: String(row.platform),
+      occurredAt: date(row.occurred_at),
+      netMills: num(row.net),
+      kind: String(row.kind),
+      fanRef: text(row.fan_ref),
+      fanName: text(row.fan_name),
+      fanUsername: text(row.fan_username),
+    });
+    out.set(id, list);
+  }
+  return out;
 }
 
 /**
