@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 import {
   appendDomainEventsInTransaction,
   applyMessageEventsToArchive,
-  isDmArchiveScopeFenced,
   listDomainEventsByDedupKeys,
   markFanslyWsHotDeletion,
   writeThreadSummaryAfterDeletion,
@@ -22,13 +21,12 @@ import type { ApplyResult, LocalApplyInput, ResourceModule } from "../../engine/
 // so the lock order holds (hot tables before `domain_event_seq`).
 //
 // A `local` step (`applyLocal`, in the commit's generation-fenced
-// transaction under the erasure fence the entry declares). Per deleted
-// overlay row of the work's ids: an executed erasure covering the chat (or its
-// fan, or the message's sender) at the deletion's instant skips it; the page's hot rows of the message are marked
-// (`markFanslyWsHotDeletion`, sticky — also when a row was marked before, as
-// the retired receipt reconcile did until step 4 S4-11; the engine inserts no
-// hot row since step 4 S4-13, so the rows are the ones legacy stored, and their
-// frozen copy never shows a deleted message as live); one deliverable
+// transaction). Per deleted overlay row of the work's ids: the page's hot rows
+// of the message are marked (`markFanslyWsHotDeletion`, sticky — also when a
+// row was marked before, as the retired receipt reconcile did until step 4
+// S4-11; the engine inserts no hot row since step 4 S4-13, so the rows are the
+// ones legacy stored, and their frozen copy never shows a deleted message as
+// live); one deliverable
 // `message.deleted` per message (dedup `msg-deleted:fansly:<id>`) carrying
 // what the socket showed of the message — its chat, and from the create frame
 // its sender, side and send time — and the archive tombstone from the stored
@@ -41,9 +39,9 @@ import type { ApplyResult, LocalApplyInput, ResourceModule } from "../../engine/
 // readers read the archive); its head stays the conversation list's, its
 // chain is not touched.
 //
-// Lock order: sync_pages → erasure fence → page_dm_threads (FOR UPDATE, id
-// order) → page_dm_messages → domain_event_seq → message_archive → sync_work
-// (the recount updates thread rows locked at the start).
+// Lock order: sync_pages → page_dm_threads (FOR UPDATE, id order) →
+// page_dm_messages → domain_event_seq → message_archive → sync_work (the
+// recount updates thread rows locked at the start).
 
 /** Overlay rows one overflowed step carries at most; a full batch that
  *  carried something keeps the work open for the rest. */
@@ -134,26 +132,6 @@ async function overflowMessageIds(tx: Database, pageId: number, subject: string)
   return result.rows.map((row) => row.id);
 }
 
-/** The chats' fan refs (the thread's partner and its bound fan): a
- *  fan-scope erasure is keyed by them as well as by the chat. */
-async function chatFanRefs(tx: Database, pageId: number, groupIds: readonly string[]): Promise<Map<string, string[]>> {
-  const refs = new Map<string, string[]>();
-  if (groupIds.length === 0) return refs;
-  const result = await tx.execute<{ group_id: string; partner: string | null; fan: string | null }>(sql`
-    select t.platform_conversation_id as group_id, t.partner_platform_user_id as partner, f.platform_user_id as fan
-      from page_dm_threads t
-      left join fans f on f.id = t.fan_id
-     where t.platform_account_id = ${pageId}
-       and t.platform_conversation_id = any(${sql.param([...new Set(groupIds)])}::text[])
-  `);
-  for (const row of result.rows) {
-    const list = refs.get(row.group_id) ?? [];
-    for (const ref of [row.partner, row.fan]) if (ref !== null && !list.includes(ref)) list.push(ref);
-    refs.set(row.group_id, list);
-  }
-  return refs;
-}
-
 /** The page's hot rows of the messages, to mark: the rows legacy stored before
  *  the page went live (frozen since step 4 S4-13), so their snapshot never
  *  shows a deleted message as live. */
@@ -205,23 +183,9 @@ export async function applyDmLiveDeletions(tx: Database, input: LocalApplyInput)
   };
   if (deleted.length < new Set(ids).size) bump("not_deleted_in_overlay", new Set(ids).size - deleted.length);
 
-  const fanRefs = await chatFanRefs(tx, pageId, deleted.flatMap((row) => (row.groupId === null ? [] : [row.groupId])));
-  const carried: DeletedOverlayRow[] = [];
-  for (const row of deleted) {
-    const refs = [
-      ...(row.groupId === null ? [] : [row.groupId, ...(fanRefs.get(row.groupId) ?? [])]),
-      ...(row.senderRef === null ? [] : [row.senderRef]),
-    ];
-    if (await isDmArchiveScopeFenced(tx, { pageId, platform: "fansly", refs, materialAt: row.deletedAt })) {
-      bump("fenced");
-      continue;
-    }
-    carried.push(row);
-  }
-
-  const carriedIds = carried.map((row) => row.messageId);
-  const hot = await hotRowsOf(tx, pageId, carriedIds);
-  const summaryThreadIds = await archiveThreadIdsOf(tx, pageId, carriedIds);
+  const deletedIds = deleted.map((row) => row.messageId);
+  const hot = await hotRowsOf(tx, pageId, deletedIds);
+  const summaryThreadIds = await archiveThreadIdsOf(tx, pageId, deletedIds);
   const threadIds = [...new Set([...[...hot.values()].flat().map((row) => row.conversationId), ...summaryThreadIds])]
     .sort((a, b) => a - b);
   if (threadIds.length > 0) {
@@ -230,7 +194,7 @@ export async function applyDmLiveDeletions(tx: Database, input: LocalApplyInput)
       select id from page_dm_threads where id = any(${sql.param(threadIds)}::bigint[]) order by id for update
     `);
   }
-  for (const row of carried) {
+  for (const row of deleted) {
     for (const target of hot.get(row.messageId) ?? []) {
       if (target.marked) {
         bump("hot_already_marked");
@@ -240,12 +204,12 @@ export async function applyDmLiveDeletions(tx: Database, input: LocalApplyInput)
     }
   }
 
-  if (carried.length > 0) {
+  if (deleted.length > 0) {
     // The event is dated by the deletion; what the socket showed of the
     // message is its data (the names of `message.live_observed`). The sender
     // is the fan only on a fan's message: with the side unknown it may be the
     // page itself.
-    const events: DomainEventInput[] = carried.map((row) => ({
+    const events: DomainEventInput[] = deleted.map((row) => ({
       type: "message.deleted",
       occurredAt: row.deletedAt,
       fanIdentityRef: row.sentByPage === false ? row.senderRef : null,
@@ -273,7 +237,7 @@ export async function applyDmLiveDeletions(tx: Database, input: LocalApplyInput)
   for (const threadId of summaryThreadIds) await writeThreadSummaryAfterDeletion(tx, threadId);
   bump("windows_recomputed", summaryThreadIds.length);
 
-  const more = overflow && ids.length >= DM_LIVE_DELETIONS_OVERFLOW_BATCH && carried.length > 0;
+  const more = overflow && ids.length >= DM_LIVE_DELETIONS_OVERFLOW_BATCH && deleted.length > 0;
   return {
     work: more
       ? { satisfiesRevision: false, nextDueAt: input.now }

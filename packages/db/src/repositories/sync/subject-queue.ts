@@ -35,7 +35,7 @@ export interface SubjectQueueFailure {
  * One more failure for each subject: the counter, the next due time on the
  * ladder (from `now`), and the vendor-block marker once the counter reaches
  * `blockAfter`. A subject with no queue row is left alone (the walk took it
- * from the queue, so the row exists unless an erasure took it meanwhile).
+ * from the queue, so the row exists unless it was deleted meanwhile).
  */
 export async function recordSubjectQueueFailures(
   db: Database,

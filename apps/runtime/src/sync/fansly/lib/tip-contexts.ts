@@ -84,8 +84,7 @@ function optionalFanslyTimestamp(value: unknown) {
 /**
  * Pure, item-isolating parser for the optional `/message` `tips[]` sidecar.
  * Only tip.id and the captured request group are identity facts. A valid
- * sender and event time are mandatory because they are the immutable
- * fan/material-time evidence used by the non-resurrection fence.
+ * sender and event time are mandatory: the stored row requires both.
  * Optional amount/receiver drift drops only that member. A present malformed
  * note rejects its item rather than fabricating source_did_not_provide.
  */
@@ -216,8 +215,6 @@ export interface MaterializeFanslyDmTipContextsResult extends FanslyDmTipSidecar
   upserted: number;
   unchanged: number;
   conversationConflicts: number;
-  deferredWrites: number;
-  erasureFenced: number;
 }
 
 /**
@@ -236,7 +233,7 @@ export type MaterializeFanslyDmTipContextsInput = {
 } & TransactionTipContextLineageInput;
 
 /** Throws on DB failure so the historical backfill can stop loudly. Composes
- * into a caller's transaction (each upsert is then a savepoint). */
+ * into a caller's transaction. */
 export async function materializeFanslyDmTipContexts(
   db: Database,
   input: MaterializeFanslyDmTipContextsInput,
@@ -247,8 +244,6 @@ export async function materializeFanslyDmTipContexts(
   let upserted = 0;
   let unchanged = 0;
   let conversationConflicts = 0;
-  let deferredWrites = 0;
-  let erasureFenced = 0;
   for (const context of parsed.contexts) {
     const result = await upsertTransactionTipContext(db, {
       accountId: input.accountId,
@@ -263,10 +258,6 @@ export async function materializeFanslyDmTipContexts(
       if (context.targets.some((target) => target.targetType === 1000)) postContexts.push(result.id);
     } else if (result.status === "conversation_conflict") {
       conversationConflicts += 1;
-    } else if (result.status === "deferred") {
-      deferredWrites += 1;
-    } else if (result.status === "erasure_fenced") {
-      erasureFenced += 1;
     } else {
       unchanged += 1;
     }
@@ -277,7 +268,5 @@ export async function materializeFanslyDmTipContexts(
     upserted,
     unchanged,
     conversationConflicts,
-    deferredWrites,
-    erasureFenced,
   };
 }

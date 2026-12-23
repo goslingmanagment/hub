@@ -190,7 +190,6 @@ async function engineReads(lookId: number, answer: unknown) {
     parsed: null,
     response: answer,
     observation: { id: journaled.observationId, receivedAt: journaled.receivedAt },
-    fenced: false,
     page: (await getSyncPage(app.db, pageId))!,
     secrets: createSyncWorkSecretBox(app.config),
   };

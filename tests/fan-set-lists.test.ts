@@ -119,7 +119,7 @@ async function answer(w: World, request: RequestPlan, response: unknown, now: Da
   const id = admit(w, request, { outcome: "response", applyState: "applied", httpStatus: 200 });
   const input = {
     pageId: 1, now, ownRef: null, work: workOf(w), attempt: { id } as SyncAttemptRow, request, parsed: response, response,
-    observation: { id: 1, receivedAt: now }, fenced: false, page: { pageId: 1, pageLabel: "lora-1" } as SyncPageRow,
+    observation: { id: 1, receivedAt: now }, page: { pageId: 1, pageLabel: "lora-1" } as SyncPageRow,
   } satisfies ApplyInput;
   const result = await fanSetListsModule(storeOf(w)).apply(db, input);
   if (result.work.cursor !== undefined) w.work.cursor = result.work.cursor;

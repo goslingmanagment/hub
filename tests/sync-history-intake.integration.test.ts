@@ -337,21 +337,6 @@ describe("intake", () => {
     }));
     expect(more.items[0]).toMatchObject({ state: "queued", anchorMessageRef: msg(10), estimate: { readsMin: 1 } });
   });
-
-  it("refuses every fan of an erased page", async (context) => {
-    if (!testDb) return context.skip();
-    const { pageId } = await seedPage();
-    await seedThread(pageId, { n: 1, chain: { from: 1, to: 10 } });
-    const [operator] = await rows<{ id: string }>("insert into users (username, role) values ('history-eraser', 'owner') returning id::text");
-    await testDb.pool.query(
-      `insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan)
-       values ('page', 'page:x', $1, false, jsonb_build_object('resolvedPageIds', jsonb_build_array($2::bigint)))`,
-      [operator!.id, pageId],
-    );
-    const result = await submitHistoryRequest(ctx(), intake(pageId, [{ kind: "conversation", conversationRef: group(1) }]));
-    expect(result.items.map((item) => item.refusal)).toEqual(["page_erased"]);
-    expect(result.request.state).toBe("done");
-  });
 });
 
 describe("serving and settling", () => {

@@ -1167,9 +1167,9 @@ describe("sync_attempts", () => {
     expect((await listUnfinishedAttempts(db(), { pageId, phase: "apply", dueOnly: true })).map((row) => row.id).sort())
       .toEqual([...attempts].sort((x, y) => x - y));
 
-    expect(await markDeferred(db(), { attemptId: ok, error: "erasure_busy", retryInMs: 60_000 })).toBe(true);
+    expect(await markDeferred(db(), { attemptId: ok, error: "dependency_busy", retryInMs: 60_000 })).toBe(true);
     expect((await listUnfinishedAttempts(db(), { pageId, phase: "apply", dueOnly: true })).map((row) => row.id)).not.toContain(ok);
-    expect(await getSyncAttempt(db(), ok)).toMatchObject({ applyState: "deferred", applyError: "erasure_busy", applyFailures: 0 });
+    expect(await getSyncAttempt(db(), ok)).toMatchObject({ applyState: "deferred", applyError: "dependency_busy", applyFailures: 0 });
     expect(await markApplied(db(), { attemptId: ok })).toBe(true);
     expect(await markApplied(db(), { attemptId: ok })).toBe(false);
     expect(await getSyncAttempt(db(), ok)).toMatchObject({ applyState: "applied", applyError: null, applyRetryAt: null });
@@ -1206,7 +1206,7 @@ describe("sync_attempts", () => {
       attemptId: captured.attemptId, pageId, outcome: "response", sent: true, sentAt: new Date(), sendMark: "transport_reported",
       httpStatus: 200, observation: { id: 7, receivedAt: new Date() }, applyState: "captured",
     });
-    await markDeferred(db(), { attemptId: captured.attemptId, error: "erasure_busy", retryInMs: 3_600_000 });
+    await markDeferred(db(), { attemptId: captured.attemptId, error: "dependency_busy", retryInMs: 3_600_000 });
     expect((await listUnfinishedAttempts(db(), { pageId, phase: "send" })).map((row) => row.id).sort((x, y) => x - y))
       .toEqual([admitted.attemptId, sent.attemptId]);
 

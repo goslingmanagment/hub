@@ -41,10 +41,9 @@ import { CATALOG_BATCH_ITEM_TYPES } from "../../services/canonicalize/catalog-ba
 import { MESSAGE_EVENT_TYPES } from "../../services/projections/message-archive.ts";
 
 /** Two shapes only the driver appends: team-level export webhooks (one fact,
- * several accounts, each under its own fence) and the OFAPI post-like /
- * chat-queue material (fenced by its own material time). Neither is a Fansly
- * capture; refusing them keeps this helper one-account, one-append. Catalog
- * rows join them when the caller names no `catalogBatchEpochs`. */
+ * several accounts) and the OFAPI post-like / chat-queue material. Neither is
+ * a Fansly capture; refusing them keeps this helper one-account, one-append.
+ * Catalog rows join them when the caller names no `catalogBatchEpochs`. */
 const DRIVER_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set([
   "ofapi.post_like_observed",
   "ofapi.chat_queue_observed",
@@ -76,10 +75,9 @@ export interface InTransactionCanonicalizeContext {
    */
   catalogBatchEpochs?: readonly CatalogBatchEpoch[];
   /**
-   * Drops a draft before the append — the apply's erasure fence (design §5.4
-   * step 1: material of a fenced fan or chat never reaches the ledger). The
-   * observation is still stamped: its remaining drafts are its whole outcome,
-   * and a sweep must not append the dropped ones later.
+   * Drops a draft before the append (message material the archive already
+   * holds). The observation is still stamped: its remaining drafts are its
+   * whole outcome, and a sweep must not append the dropped ones later.
    */
   excludeDraft?: (draft: CanonicalEventDraft) => boolean | Promise<boolean>;
 }

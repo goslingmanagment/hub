@@ -4,7 +4,6 @@ import {
   appendDomainEventsInTransaction,
   applyMessageEventsToArchive,
   confirmDmLiveMessages,
-  DM_ARCHIVE_ERASURE_FENCE_LOCK_NS,
   getPageConversationMessages,
   getSyncPage,
   listAgentTranscript,
@@ -23,7 +22,7 @@ import { fanslyResourceSpec } from "../apps/runtime/src/sync/fansly/registry.ts"
 import { DM_LIVE_DELETIONS_OVERFLOW_BATCH } from "../apps/runtime/src/sync/fansly/resources/dm-live.ts";
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { seedWsCapturePage, seedWsThread, wsCreated, wsDeleted, wsMessage, type WsCapturePage } from "./helpers/fansly-ws-capture.ts";
-import { runActorUntil, until } from "./helpers/sync-engine.ts";
+import { runActorUntil } from "./helpers/sync-engine.ts";
 import { pageHoldKindOf } from "./helpers/sync-holds.ts";
 import {
   makeTestActor,
@@ -38,11 +37,10 @@ import {
 // a socket deletion acked by the step-1 apply (overlay mark + the post-ack
 // hook's demand) reaches the hot table, the event ledger and the archive in
 // one `local` step of the actor — no request, before the HTTP gate, so no page
-// hold or pacer slot delays it (step 3b ruling 9) — under the erasure fence, and
-// the stored window of the thread is recounted from the archive by the
-// engine's own writer (step 4, S4-08; head and chain untouched). Sticky against a late create frame and a later
-// REST copy; an erasure-fenced fan gets nothing written; on a page the engine
-// does not own the hook routes nothing.
+// hold or pacer slot delays it (step 3b ruling 9) — and the stored window of
+// the thread is recounted from the archive by the engine's own writer (step 4,
+// S4-08; head and chain untouched). Sticky against a late create frame and a
+// later REST copy; on a page the engine does not own the hook routes nothing.
 
 const OWN = "300000000000000071";
 const FAN = "510000000000000071";
@@ -443,26 +441,6 @@ describe("dm-live.deletions on a live page", () => {
     }]);
   }, 60_000);
 
-  it("an erasure-fenced fan: nothing is written, the work closes", async (context) => {
-    if (!testDb) return context.skip();
-    const { page, threadId, ids } = await seedLivePage();
-    await deleteFrame(page, ids[0]);
-    const user = await testDb.pool.query<{ id: string }>(
-      "insert into users (username, password_hash, role) values ('owner-dm-live', 'x', 'owner') returning id::text as id",
-    );
-    await testDb.pool.query(
-      "insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan) values ('fan', $1, $2, false, '{}'::jsonb)",
-      [`fan:fansly:${FAN}`, Number(user.rows[0]!.id)],
-    );
-    const before = await threadWindow(threadId);
-    await runDeletions(page.pageId);
-    expect(await work(page.pageId)).toMatchObject({ state: "done" });
-    expect((await hotRow(page.pageId, ids[0]))!.deleted_at).toBeNull();
-    expect(await deletedEvents(page.pageId)).toEqual([]);
-    expect((await archiveRow(page.pageId, ids[0]))!.deleted_at).toBeNull();
-    expect(await threadWindow(threadId)).toEqual(before);
-  }, 60_000);
-
   it("an overflowed demand carries the chat's deletions not carried yet; a frame naming no chat is carried by message id", async (context) => {
     if (!testDb) return context.skip();
     const { page, threadId, ids } = await seedLivePage();
@@ -526,32 +504,6 @@ describe("dm-live.deletions on a live page", () => {
     expect(await scalar("select count(*)::int as n from sync_work where page_id = $1 and not shadow", [page.pageId])).toBe(0);
     expect((await hotRow(page.pageId, ids[0]))!.deleted_at).toBeNull();
     expect(await deletedEvents(page.pageId)).toEqual([]);
-  }, 30_000);
-
-  it("a busy erasure fence: the step waits on its dependency and writes nothing; it is carried once the erasure is done", async (context) => {
-    if (!testDb) return context.skip();
-    const { page, ids } = await seedLivePage();
-    await deleteFrame(page, ids[0]);
-    // An erasure in flight holds the fence exclusively.
-    const erasure = await testDb.pool.connect();
-    await erasure.query("begin");
-    await erasure.query("select pg_advisory_xact_lock($1, $2)", [DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, page.pageId]);
-    let waited: { waiting_reason: string | null; last_error_class: string | null } | null = null;
-    const release = (async () => {
-      try {
-        await until(async () => (await work(page.pageId))?.last_error_class === "local:erasure_busy", 10_000, "the busy fence");
-        waited = await work(page.pageId);
-        expect((await hotRow(page.pageId, ids[0]))!.deleted_at).toBeNull();
-      } finally {
-        await erasure.query("rollback");
-        erasure.release();
-      }
-    })();
-    await runDeletions(page.pageId);
-    await release;
-    expect(waited).toMatchObject({ state: "open", waiting_reason: "dependency", last_error_class: "local:erasure_busy" });
-    expect((await hotRow(page.pageId, ids[0]))!.deleted_at).not.toBeNull();
-    expect(await work(page.pageId)).toMatchObject({ state: "done" });
   }, 30_000);
 
   it("a local step whose write is refused for good is quarantined, and the quarantine records why, as an apply's does", async (context) => {

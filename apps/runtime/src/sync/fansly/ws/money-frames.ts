@@ -150,14 +150,14 @@ export async function readMoneyFrames(db: Database, input: MoneyFrameWindowInput
  * it; the window only leaves out of the answer the receipts it already
  * decoded to a socket frame without a money item ("quiet"), and such a
  * receipt adds no frame to a full read either: its body is the journal's
- * (never rewritten — an erasure deletes it, the store moves it unchanged), the
- * decoder is a pure function of the body and the receipt's own ref, so read
- * again it is the same quiet frame, or gone, or unreadable — none of which is
- * money. A receipt with money, or whose body could not be read or decoded,
- * is never quiet: it is read and decoded again on every pass, exactly as the
- * full read does (a body erased meanwhile drops out the same way), and its
- * ledger match is looked up fresh. Late or back-dated receipts, the floor,
- * a page added or removed: all the statement's, untouched.
+ * (never rewritten — the store moves it unchanged), the decoder is a pure
+ * function of the body and the receipt's own ref, so read again it is the
+ * same quiet frame, or gone, or unreadable — none of which is money. A receipt
+ * with money, or whose body could not be read or decoded, is never quiet: it is
+ * read and decoded again on every pass, exactly as the full read does (a body
+ * gone meanwhile drops out the same way), and its ledger match is looked up
+ * fresh. Late or back-dated receipts, the floor, a page added or removed: all
+ * the statement's, untouched.
  *
  * Memory: the quiet receipts still in the window — those received in
  * [from, to) of the last read (an hour of the pages' frames at most, ~1–2.5k

@@ -52,10 +52,9 @@ import {
 // 60 s, then settled not found; more than 25 new messages are read down until
 // the staged walk meets the chain, which moves only then; the archive is fed
 // even when the minutely driver appended the events first; history is read
-// to the empty page that proves its start; nothing fenced, excluded or
-// refused by the contract is written; a chat erased or excluded between the
-// capture and the apply still has its observation canonicalized under the
-// fence and stamped (never left to the unfenced sweep).
+// to the empty page that proves its start; nothing excluded or refused by the
+// contract is written; a chat excluded between the capture and the apply still
+// has its observation canonicalized and stamped (never left to the sweep).
 
 let testDb: StartedTestDatabase | null = null;
 
@@ -609,73 +608,6 @@ describe("dm-messages.head", () => {
     // Message 6's received/sent event, its material and one checkpoint: nothing for the five.
     expect(await scalar("select count(*)::int as n from domain_events where account_id = $1", [pageId]))
       .toBe(eventsBefore + 3);
-  });
-
-  it("drops a fenced fan's rows from every write and keeps the page's own", async (context) => {
-    if (!testDb) return context.skip();
-    const pageId = await seedPage();
-    const threadId = await seedThread(pageId, { n: 8 });
-    const registry = await registryFor(pageId);
-    const user = await testDb.pool.query<{ id: string }>(
-      "insert into users (username, password_hash, role) values ('owner-fence', 'x', 'owner') returning id::text as id",
-    );
-    await testDb.pool.query(
-      "insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan) values ('fan', $1, $2, false, '{}'::jsonb)",
-      [`fan:fansly:${FAN}`, Number(user.rows[0]!.id)],
-    );
-    await demand(pageId, "dm-messages.head", 8, [msg(4)]);
-    const metrics = new RecordingMetrics();
-    await runLive(pageId, registry, serve(groupOf(8), range(1, 4)),
-      async () => (await workRow(pageId, "dm-messages.head", 8))?.state === "done", { metrics });
-    // Even k are the page's own messages.
-    expect(await storedIds(threadId)).toEqual([msg(2), msg(4)]);
-    expect(await hotIds(threadId)).toEqual([]);
-    expect(await scalar("select count(*)::int as n from domain_events where account_id = $1 and type = 'message.received'", [pageId])).toBe(0);
-    expect(await scalar("select count(*)::int as n from domain_events where account_id = $1 and type = 'message.sent'", [pageId])).toBe(2);
-    expect(await scalar("select count(*)::int as n from message_archive where account_id = $1", [pageId])).toBe(2);
-    // The read itself is a chain fact: the chat's head is confirmed.
-    expect((await thread(threadId)).head_confirmed_id).toBe(msg(4));
-  });
-
-  it("settles the observation under the fence when an erasure deletes the chat between the capture and the apply", async (context) => {
-    if (!testDb) return context.skip();
-    const pageId = await seedPage();
-    const threadId = await seedThread(pageId, { n: 18, stored: range(1, 3), chain: true });
-    const registry = await registryFor(pageId);
-    const user = await testDb.pool.query<{ id: string }>(
-      "insert into users (username, password_hash, role) values ('owner-erasure', 'x', 'owner') returning id::text as id",
-    );
-    await demand(pageId, "dm-messages.head", 18, [msg(5)]);
-    await runLive(pageId, registry, serve(groupOf(18), range(1, 5)),
-      async () => (await workRow(pageId, "dm-messages.head", 18))?.state === "done",
-      {
-        // The capture (tx 2) takes no fence: the erasure's tombstone and its
-        // thread delete land after it, before the apply. (A real fan erasure
-        // also deletes the chat's work and attempts, by subject; this is the
-        // apply that still runs when the attempt outlives the thread.)
-        faults: async (point) => {
-          if (point !== "after_capture") return;
-          await testDb!.pool.query(
-            "insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan) values ('fan', $1, $2, false, $3::jsonb)",
-            [`fan:fansly:${FAN}`, Number(user.rows[0]!.id), JSON.stringify({ resolvedFanGroupIds: [groupOf(18)] })],
-          );
-          await testDb!.pool.query("delete from page_dm_threads where id = $1", [threadId]);
-          await testDb!.pool.query("delete from message_archive where account_id = $1 and conversation_ref = $2", [pageId, groupOf(18)]);
-        },
-      });
-    expect(await workRow(pageId, "dm-messages.head", 18)).toMatchObject({ state: "done", close_reason: "thread_missing" });
-    const attempt = await testDb.pool.query<{ apply_state: string; observation_id: string }>(
-      "select apply_state, observation_id::text from sync_attempts where page_id = $1 and resource = 'dm-messages.head'",
-      [pageId],
-    );
-    expect(attempt.rows).toEqual([{ apply_state: "applied", observation_id: expect.any(String) }]);
-    // Stamped by the apply, every message fenced: the sweep has nothing left
-    // to append, and nothing of the erased chat reaches the ledger or the archive.
-    expect(await scalar("select parse_version as n from observations where id = $1", [attempt.rows[0]!.observation_id]))
-      .toBe(familyForObservation({ source: "pull", kind: "dm_messages" })!.version);
-    expect(await scalar("select count(*)::int as n from domain_events where account_id = $1", [pageId])).toBe(0);
-    expect(await scalar("select count(*)::int as n from message_archive where account_id = $1", [pageId])).toBe(0);
-    expect(await scalar("select count(*)::int as n from page_dm_messages where platform_account_id = $1", [pageId])).toBe(0);
   });
 
   it("a chat excluded between the capture and the apply moves neither its chain nor its summary, yet its events are appended and the observation stamped", async (context) => {

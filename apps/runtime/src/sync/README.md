@@ -166,11 +166,11 @@ neither, the find reads the list head itself.
 
 A message read (`dm-messages.head`, `.catchup`, `.history`) is one `/message` page per step. Its apply folds the page
 into the chain before it writes anything (an anomaly the design sends to review quarantines the step whole), then
-writes the page's rows minus any an executed erasure fences, the chain, the legacy coverage columns (engine-owned
-pages only), the overlay confirmation, and — last — the inline canonicalization and the `message_archive` rows of
-the page's message events. When the chat was deleted, unbound or excluded between the plan and the apply, only that
-last part runs, under the same fence, so the minutely sweep never appends the page unfenced. A `.head` walk reads down (`before`) while its staged head page has not met the confirmed
-head; a demanded id the vendor's head does not show yet is read again after 15 s and 60 s, then settled `not_found`.
+writes the page's rows, the chain, the legacy coverage columns (engine-owned pages only), the overlay confirmation,
+and — last — the inline canonicalization and the `message_archive` rows of the page's message events. When the chat
+was deleted, unbound or excluded between the plan and the apply, only that last part runs. A `.head` walk reads down
+(`before`) while its staged head page has not met the confirmed head; a demanded id the vendor's head does not show
+yet is read again after 15 s and 60 s, then settled `not_found`.
 
 A plan is read-only, so a decision it takes that the apply must fold into — a media visit's windows, an album walk's
 proof header, the floors a history walk crossed without a request — travels with the request (`RequestPlan.step`,
@@ -181,7 +181,7 @@ item it served backs off on its queue-row ladder), never a failed plan or a quar
 
 One step of a page is four short transactions: **admit** (the attempt is journaled and counted before the send) →
 **HTTP** (no transaction open) → **capture** (the raw answer is committed to `observations` before anything parses
-it) → **apply** (erasure fence, parse through the wire contract, domain writes, events, cursor and proof, `applied`).
+it) → **apply** (parse through the wire contract, domain writes, events, cursor and proof, `applied`).
 A crash between capture and apply re-applies from the journal without a request; a crash before capture leaves the
 attempt `unknown` and the read is repeated as a new, counted attempt — once: when the two newest attempts of a work
 are `unknown` and the older was admitted within 10 min, recovery quarantines the work instead (`unknown_repeated`,
@@ -193,8 +193,8 @@ Steps that need no request do not wait for the HTTP gate (step 3b, ruling 9; `st
 On every lap, after the due applies and before the page hold and the pacer, the actor plans the due work of the keys
 without HTTP (`dm-live.deletions`) and of the keys that plan before the gate by choice (`planBeforeGate`:
 `dm-conversations.find`, which a list read may already have answered) — at most 10 rows a lap, the keys without HTTP
-first, under the same fences: the owner generation and mode, the erasure fence the entry takes; the owner's pause of
-the page and of a key still stops them. A `local` plan, a closure, a wait or a quarantine commits there; a plan that
+first, under the same fence of the owner generation and mode; the owner's pause of the page and of a key still stops
+them. A `local` plan, a closure, a wait or a quarantine commits there; a plan that
 asks for a request is left for its slot. Nothing is admitted or paced and the cycle does not move; "why waiting"
 never shows a key without HTTP as held by the page or the pacer.
 
@@ -203,7 +203,7 @@ never shows a key without HTTP as held by the page or the pacer.
 An agent or the owner asks for the history of up to 1 000 fans' chats on one page, to a depth (`all`: proven to the
 first message by an empty page, owner decision №3; `latest N`; the legacy wrapper's boundary). The intake
 (`requests/history.ts`, database only) resolves every fan to a visible chat or refuses it (`not_found`, `excluded`,
-`page_erased`, `duplicate`) without failing the request; a fan already satisfied is `ready` without a read. The fans of
+`duplicate`) without failing the request; a fan already satisfied is `ready` without a read. The fans of
 one chat ride on the chat's ONE `dm-messages.history` work row (class `requests`), so a read serves every request on
 the chat and is counted once, on the fan whose turn it was. The requests class serves round robin between a page's
 open requests, then between a request's fans. The first read of a fan without an anchor is the chat's head (its
@@ -216,8 +216,8 @@ fan (I12): the plan closes such a work, and the actor's idle wait does not count
 `history_requests_unavailable_on_page`, so in step 2 the class is empty. Intake, cancel, the admission and the apply
 take `sync_work` rows before `history_requests` before `history_request_items`; intake takes the chats its fans
 reference (`page_dm_threads`) before any work row, as the DM apply holds the chat it writes before its works, and the
-hook takes the chat's history work itself before any request (a `.head` or `.catchup` read does not hold it). A fan erasure settles the requests whose fans it removed. The ETA (`requests/eta.ts`) reads thread columns only and
-always gives a lower bound and an estimate; `pnpm cli sync history eta-backtest` measures it on the journal. Its time
+hook takes the chat's history work itself before any request (a `.head` or `.catchup` read does not hold it). The ETA
+(`requests/eta.ts`) reads thread columns only and always gives a lower bound and an estimate; `pnpm cli sync history eta-backtest` measures it on the journal. Its time
 (step 3b ruling 11) is the reads at the tightest budget a history read draws on — the page's slots, the `/message`
 route (lower after a 429's slowdown) and the messaging family — each shared by the cycle's turns (U 5, R 4, P 1), the
 urgent and planned classes wanting what they sent on it over the last 15 minutes and a class that wants less leaving
@@ -342,9 +342,9 @@ broadcast. Any other own message waits in one 5-minute window from the first own
 09.10): later own messages never extend it, and a fan's message in the chat is read on its own window (5 s, fast 2 s)
 — before the row's first read it opens that window, after it the head's retries stand. A deletion becomes
 `dm-live.deletions` (no request): a
-`local` step (a write without a request, in one generation-fenced transaction under the erasure fence, taken before
-the HTTP gate on the actor's next lap — no page hold or pacer slot delays it — and admitting nothing): the page's hot
-rows of the message are marked (sticky), one deliverable `message.deleted` is appended and the archive tombstoned
+`local` step (a write without a request, in one generation-fenced transaction, taken before the HTTP gate on the
+actor's next lap — no page hold or pacer slot delays it — and admitting nothing): the page's hot rows of the message
+are marked (sticky), one deliverable `message.deleted` is appended and the archive tombstoned
 from it (tombstone-first, sticky against a later REST copy: a message the archive does not hold yet gets a stub with
 the chat, the side and the send time the socket showed and no text, which the later REST copy fills), and then the
 stored window of every thread whose archive holds one of the messages is recounted from the archive by
@@ -388,9 +388,9 @@ engine owns — which every page an actor runs is. (The socket's own Upgrade, `w
 
 The Upgrade and a CDN hop journal nothing (`capture` on their wire spec): no observation, no request line in
 `sync_attempts.request` (a hop keeps its number and the sha256 of its path). Their answer is applied once, from
-memory, right after the capture (`applyAnswer`); a crash before that, a busy erasure fence or a failed apply
-skips the attempt and reads the hop again as a new admission. A `local` plan (`applyLocal`) is a write without
-a request in one generation-fenced transaction (with the erasure fence when the entry takes it).
+memory, right after the capture (`applyAnswer`); a crash before that or a failed apply skips the attempt and
+reads the hop again as a new admission. A `local` plan (`applyLocal`) is a write without a request in one
+generation-fenced transaction.
 
 ## Excluded chats (step 3, owner decision №8)
 
@@ -451,9 +451,8 @@ The page's actor is its one writer:
   `envelope_unsuccessful`, **with Fansly's own error envelope** (`OutcomeStep.fanslyErrorEnvelope`). A proxy's HTML
   page, an empty 5xx, a 429, a 401/403 or a wire failure is the wire's, not the chat's: it neither opens an episode
   nor counts. `refusals` counts one per attempt since the last applied head read. The insert is a `… select … from
-  page_dm_threads` fenced by the owner generation; a chat without a thread row gets none. The erasure fence is not
-  taken (the episode has no fan identity; nothing here writes archive material): a thread an erasure deletes under
-  the refusal makes the savepoint fail and the capture is kept without its episode.
+  page_dm_threads` fenced by the owner generation; a chat without a thread row gets none. A thread deleted under the
+  refusal makes the savepoint fail and the capture is kept without its episode.
 - **Established** at the episode's own 5th refusal — never the work row's `blocked_by_vendor`, which counts the
   wire's answers too. It takes `retry_not_before` — the later of the refused attempt's breaker and the daily step
   (24 h), only ever later — and `handled_list_head_id`, the answered head: the newest of the chat's list head and the
@@ -487,9 +486,8 @@ The page's actor is its one writer:
   settles its own work as above. A request that never left (a proxy tunnel that never came up: `sent: false`) is no
   read and touches nothing. Nothing reads the chat again without a new message or a new list head (a list head the
   episode answered opens no work). A silent established chat costs no request.
-- **Ended** by an applied head read of the chat by any of the three keys (`read_served`, in the DM apply, which
-  holds the erasure fence; the read confirms what it shows), or when the chat is excluded or unbound since
-  (`thread_excluded` / `thread_unbound`: the plan asks for a `local` step that ends the episode and closes the work;
+- **Ended** by an applied head read of the chat by any of the three keys (`read_served`, in the DM apply; the read
+  confirms what it shows), or when the chat is excluded or unbound since (`thread_excluded` / `thread_unbound`: the plan asks for a `local` step that ends the episode and closes the work;
   the apply of a read that finds it so ends it too). A deeper page's read (`before`) neither counts nor ends it.
 
 The history intake decides by the episode, never by the latest work of a DM read (a deeper page's refusal says
@@ -498,8 +496,7 @@ nothing of the head a new fan needs first): a chat with an established episode i
 after the threads and before any work row (`lockOpenChatUnavailability`): an establishment in flight is waited for
 and its fans are refused with no work; one that comes after the intake finds the fans it filed. The passive parity pass defers a message the 24-hour window passed
 `chat_unavailable` while its chat has an open episode (`openChatUnavailabilitySql`), else `age_without_rest`.
-The episodes are erased with their threads (the foreign key cascades): a fan or page erasure needs no target of its
-own.
+The episodes go with their threads (the foreign key cascades).
 
 What reads the episode beside the actor (R2 PR5; plan §4) — one module of predicates in
 `repositories/sync/observability.ts` and `chat-unavailability.ts`, shared by the online alert and `sync check
@@ -852,7 +849,6 @@ Each is enforced in exactly one place and pinned by a test (design §1). The fir
 | I12 | No history walk without a request. | `fansly/registry.ts` (`dm-messages.history` triggers only on a request) |
 | I13 | A Fansly HTTP request leaves the process only through the wire layer's single-request send, under the caller's send check; its one caller is the session-less public account reader (arena "vanished chat" R5, `fansly/public-lookup.ts`): a `credentials: none` spec built by `buildFanslyPublicWireRequest` alone (no session, no cookie; a session-bearing spec is refused before anything is built), sent only through the `fansly_public` egress — its own proxy, never a page's, Fansly's API host only — journaled in `fansly_send_log` with `page_id` null, source `public_lookup`. The legacy adapter, every legacy sender and the Node page sender are deleted (step 4 S4-20; 2026-10-25); nothing in the runtime captures a page's legacy guard. A page's request leaves from its browser, not the process: the browser transport's RPC `send` (`fansly/browser-transport.ts` over `services/egress/page-browser-rpc.ts`), released by the operator only on the engine's grant answered at its `check` from the page's lease and pacer — the RPC client refuses every check no waiting attempt claims. | `packages/fansly/src/wire/send.ts` + `fansly/public-lookup.ts` + `packages/fansly/src/wire/public.ts` + `services/egress/fansly-public.ts` + `fansly/browser-transport.ts` + `services/egress/page-browser-rpc.ts`; lint rule (no undici HTTP import in `packages/fansly`) + tests/fansly-send-guard-boundary.test.ts, tests/fansly-public-wire.test.ts |
 | I14 | Shadow mode is gone (step 4 S4-23): an actor runs a `live` page only, nothing writes a row with `shadow = true` or the outcome `shadow`, and no reader of a page's queue or journal sees the rows it left. (Until S4-23: shadow never sent and never wrote observations, domain tables, receipts or the overlay.) | `engine/host.ts` (`#runs`) + `engine/actor.ts` (`#ownershipExit`) + `repositories/sync/work.ts`, `attempts.ts` (`not shadow`); tests/sync-registry-coverage.test.ts, tests/sync-engine-core.integration.test.ts |
-| I15 | The erasure fence is taken in every apply that writes fan material. | `engine/commit.ts` |
 | I16 | The command outbox semantics are untouched (Fansly has no sends). | — |
 | I17 | No live sender by accident: `LIVE_LOOP_ENABLED`, mode `live` (a page is born live by onboarding's `createLiveSyncPage`, refused for any page with a legacy footprint; no lever moves an existing page to `shadow`, `handover` or `live`, or out of `handover`/`live` — `setSyncPageMode` knows `shadow → off` alone since step 4 S4-23), the guard row owned by the engine, and the import mark (stamped at birth) — independent gates. | `engine/host.ts` + `lockOwnedPage` + `repositories/sync/pages.ts` (`setSyncPageMode`, `createLiveSyncPage`) |
 | I18 | Every WS receipt of a `handover`/`live` page routes its demand exactly once, in the transaction that acks it. | `fansly/ws/route-receipt.ts` |
@@ -1138,8 +1134,8 @@ A retry after an error is always a new attempt through the same admission.
 | an answer the server did not confirm (a page's browser: its unrevalidated cache, the site's service worker) | `unconfirmed` | journaled as `<kind>:unconfirmed` with its disposition, never applied; as `network` otherwise |
 | refused before sending | `not_sent` | nothing learned: the work is admitted again |
 
-An apply that fails (`engine/commit.ts`, `classifyApplyError`) never stops the actor. A deferral (erasure fence busy,
-journal body unreadable) and a transient database error retry without counting; an unexpected error is counted and
+An apply that fails (`engine/commit.ts`, `classifyApplyError`) never stops the actor. A deferral (journal
+body unreadable) and a transient database error retry without counting; an unexpected error is counted and
 quarantined at the third try; a deterministic one (SQLSTATE class 22/23, contract) is quarantined at once, alert 2.
 Two deterministic errors stop more than their work: an identity error (`PlatformAccountIdentity*Error`) goes through
 `onOutcome` as `identity_mismatch` (page hold until an identity proof after it, alerts 1 and 2), and a wrong transactions writer

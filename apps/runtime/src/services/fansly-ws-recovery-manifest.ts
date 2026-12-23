@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { capturePayloadRefFromColumns, fanslyDmReaderHeadKey, findPageByLabel,
-  isDmArchiveScopeFenced, queryFanslyDmReaderHeads, tryAcquireDmArchiveWriterFenceLock,
-  type Database } from "@agency_hub_core/db";
+  queryFanslyDmReaderHeads, type Database } from "@agency_hub_core/db";
 import { extractFanslyWsHints, FANSLY_WS_CAPTURE_KIND, fanslyWsCreatedAtMs, wsJson, wsObject } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { resolveCapturePayloadRow } from "./payload-reader.ts";
@@ -27,7 +26,6 @@ export async function buildFanslyWsRecoveryManifest(app: Pick<AppContext, "db" |
   return app.db.transaction(async tx => {
     const db = tx as unknown as Database;
     await db.execute(sql`set local statement_timeout = '5s'`);
-    if (!await tryAcquireDmArchiveWriterFenceLock(db, pageId)) throw new Error("fansly_ws_manifest_erasure_busy");
     const readers = await queryFanslyDmReaderHeads(db, pageId, input.targets.map(target => ({
       conversationRef: target.groupRef, messageId: target.messageRef,
     })));
@@ -56,10 +54,6 @@ export async function buildFanslyWsRecoveryManifest(app: Pick<AppContext, "db" |
       const membership = await db.execute(sql`select is_visible, fan_id is not null as identity_resolved,
         partner_platform_user_id as partner_ref, metadata->>'messageSyncExcludedReason' as excluded_reason
         from page_dm_threads where platform_account_id=${pageId} and platform_conversation_id=${target.groupRef}`);
-      const refs = [target.groupRef, String(membership.rows[0]?.partner_ref ?? "")].filter(Boolean);
-      if (await isDmArchiveScopeFenced(db, { pageId, platform: "fansly", refs, materialAt: receivedAt })) {
-        items.push({ ...target, reader, blockers: ["owner_erased"] }); continue;
-      }
       let payload: unknown;
       try {
         payload = (await resolveCapturePayloadRow({ ...app, db }, "observation", target.observationId, {
@@ -82,10 +76,6 @@ export async function buildFanslyWsRecoveryManifest(app: Pick<AppContext, "db" |
       const message = wsObject(wsObject(wsObject(wsObject(encoded)?.d)?.event)?.message);
       const senderRef = typeof message?.senderId === "string" && /^[0-9]{1,32}$/.test(message.senderId) ? message.senderId : null;
       const createdAtMs = fanslyWsCreatedAtMs(message?.createdAt);
-      if (await isDmArchiveScopeFenced(db, { pageId, platform: "fansly", refs: [...refs, senderRef],
-        materialAt: new Date(Math.min(receivedAt.getTime(), createdAtMs ?? Infinity)) })) {
-        items.push({ ...target, reader, blockers: ["owner_erased"] }); continue;
-      }
       const mutations = await db.execute(sql`select event_id::text, observation_id::text, received_at,
         group_ref=${target.groupRef} as same_group, generation=${row.generation} as same_generation
         from fansly_ws_hint_receipts where page_id=${pageId} and message_ref=${target.messageRef}

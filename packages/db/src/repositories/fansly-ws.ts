@@ -3,7 +3,6 @@ import { sql, type SQL } from "drizzle-orm";
 import { FANSLY_WS_CAPTURE_KIND } from "@agency_hub_core/shared";
 import type { Database } from "../client.ts";
 import { insertObservation } from "./observations.ts";
-import { tryAcquireDmArchiveWriterFenceLock } from "./erasure-fence.ts";
 
 /** The page's transport is its browser (`sync_pages.transport`, 0277). */
 function pageOnBrowserSql(pageId: number): SQL {
@@ -77,9 +76,7 @@ export type BrowserWsFrameCapture =
   | { kind: "captured"; observationId: number; receivedAt: Date; inserted: boolean }
   /** Kept as a fact that nothing applies: its connection is unknown to the
    *  page (its `ws.open` was lost) or of a session the page did not verify. */
-  | { kind: "kept"; why: "unattributed" | "unverified_session" }
-  /** An erasure that started after the frame arrived covers it. */
-  | { kind: "erased" };
+  | { kind: "kept"; why: "unattributed" | "unverified_session" };
 
 /** The observation key of a frame from a page's operator buffer: its event
  * id (plan §3.2 «Кадры сокета»). */
@@ -101,8 +98,7 @@ export function browserWsFrameKey(bufferId: string, seq: number): string {
  * lost), or whose session is not the one the engine trusts
  * (`trustedGeneration`: `sync_pages.credentials_generation`), is kept as a
  * fact under `fansly.ws.frame.v1:<why>` with no receipt: nothing applies it
- * and no family parses it (the erasure finds it by its codec). Throws
- * `fansly_ws_erasure_busy` while an erasure holds the page.
+ * and no family parses it.
  */
 export async function captureBrowserWsFrame(tx: Database, input: {
   pageId: number; browserConnectionId: string; bufferId: string; seq: number;
@@ -111,12 +107,10 @@ export async function captureBrowserWsFrame(tx: Database, input: {
    * `stampOnlyParseVersion`); the kept `:<why>` facts never take it. */
   parseVersion?: number | undefined;
 }): Promise<BrowserWsFrameCapture> {
-  if (!await tryAcquireDmArchiveWriterFenceLock(tx, input.pageId)) throw new Error("fansly_ws_erasure_busy");
   const connection = await tx.execute<{ id: string; generation: string }>(sql`select c.id::text as id, c.generation
     from fansly_ws_connections c
     where c.page_id=${input.pageId} and c.browser_connection_id=${input.browserConnectionId}::uuid`);
   const row = connection.rows[0];
-  if (await fanslyWsFrameErased(tx, input)) return { kind: "erased" };
   const doubtful = row === undefined ? "unattributed" as const
     : row.generation !== input.trustedGeneration ? "unverified_session" as const : null;
   if (doubtful !== null) {
@@ -219,18 +213,3 @@ export async function finishBrowserWsConnection(db: Database, input: {
     returning id`);
   return result.rows.length === 1;
 }
-
-/** An erasure that started after the frame arrived and covers it (its page,
- * or a fan it names): the frame must not be written back. */
-async function fanslyWsFrameErased(db: Database, input: { pageId: number; frame: string; receivedAt: Date }) {
-  const erased = await db.execute(sql`select e.id from erasure_log e where e.dry_run=false
-    and e.started_at >= ${input.receivedAt} and (
-      (e.scope_type in ('page','model') and e.plan->'resolvedPageIds' @> to_jsonb(${input.pageId}::bigint))
-      or (e.scope_type='fan' and e.scope_ref like 'fan:fansly:%'
-        and (fansly_ws_json_contains(to_jsonb(${input.frame}::text),substring(e.scope_ref from 12))
-          or exists(select 1 from jsonb_array_elements_text(coalesce(e.plan->'resolvedFanGroupIds','[]'::jsonb)) as g(ref)
-            where fansly_ws_json_contains(to_jsonb(${input.frame}::text),g.ref))))
-    ) limit 1`);
-  return erased.rows.length > 0;
-}
-

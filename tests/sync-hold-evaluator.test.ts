@@ -138,7 +138,7 @@ describe("the gate: what holds the page itself", () => {
 describe("the pick: what a slot leaves out", () => {
   const noop = (async () => ({})) as unknown as () => Promise<ResourceModule>;
   const spec = (key: string): EngineResourceSpec =>
-    ({ key, kind: "trigger", class: "urgent", http: true, evidence: false, fence: "none", module: noop });
+    ({ key, kind: "trigger", class: "urgent", http: true, evidence: false, module: noop });
   const registry = createEngineRegistry([spec("dm-messages.head"), spec("dm-messages.catchup"), spec("transactions.head"), spec("posts.refresh")]);
   const page = (holds: SyncHoldRow[]) => ({ pausedResources: [], registryOverrides: {}, holds });
 

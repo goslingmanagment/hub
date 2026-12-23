@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyFanslyWsLiveReceipt, beginBrowserWsConnection, captureBrowserWsFrame,
-  confirmDmLiveMessages, DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, DOMAIN_EVENTS_APPENDED_CHANNEL,
+  confirmDmLiveMessages, DOMAIN_EVENTS_APPENDED_CHANNEL,
   finishBrowserWsConnection, FANSLY_WS_LIVE_OBSERVED_EVENT, isProjectionOnlyDomainEventType,
   listPendingFanslyWsLiveReceipts, readFanslyWsLiveGauges, upsertFans, type Database,
 } from "@agency_hub_core/db";
@@ -105,7 +105,7 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
         listener.once("notification", (notice) => resolve(notice.payload));
       });
       expect(await f.apply(observationId))
-        .toEqual({ status: "applied", created: 2, deleted: 0, fenced: 0, invalid: 0, events: 2 });
+        .toEqual({ status: "applied", created: 2, deleted: 0, invalid: 0, events: 2 });
       expect(await notified).toBe(`${f.page.id}:2`);
     } finally { await listener.end(); }
 
@@ -220,14 +220,14 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
     const f = await fixture();
     const early = message();
     const deletion = await f.capture(deleted(early.id));
-    expect(await f.apply(deletion)).toEqual({ status: "applied", created: 0, deleted: 1, fenced: 0, invalid: 0, events: 0 });
+    expect(await f.apply(deletion)).toEqual({ status: "applied", created: 0, deleted: 1, invalid: 0, events: 0 });
     const [stub] = await query<{ sender_platform_user_id: string | null; deleted_at: Date; first_visible_at: Date | null;
       confirm_due_at: Date | null }>(`select sender_platform_user_id, deleted_at, first_visible_at, confirm_due_at
       from dm_live_messages`);
     expect(stub).toMatchObject({ sender_platform_user_id: null, first_visible_at: null, confirm_due_at: null });
     const create = await f.capture(created(early));
     // The stub is filled (content arrives) under the mark; nothing is news.
-    expect(await f.apply(create)).toEqual({ status: "applied", created: 0, deleted: 0, fenced: 0, invalid: 0, events: 0 });
+    expect(await f.apply(create)).toEqual({ status: "applied", created: 0, deleted: 0, invalid: 0, events: 0 });
     expect(await query("select sender_platform_user_id, content, deleted_at from dm_live_messages"))
       .toEqual([{ sender_platform_user_id: FAN, content: "hello", deleted_at: stub!.deleted_at }]);
 
@@ -244,44 +244,19 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
     // nothing was ever visible, so there is no event.
     const both = message({ content: "gone" });
     expect(await f.apply(await f.capture(wrapped(10001, [created(both), deleted(both.id)]))))
-      .toEqual({ status: "applied", created: 0, deleted: 1, fenced: 0, invalid: 0, events: 0 });
+      .toEqual({ status: "applied", created: 0, deleted: 1, invalid: 0, events: 0 });
     expect(await query<{ content: string; deleted: boolean }>(`select content, deleted_at is not null as deleted
       from dm_live_messages where platform_message_id=$1`, [both.id])).toEqual([{ content: "gone", deleted: true }]);
     expect(await count("domain_events")).toBe(1);
-  });
-
-  it("an erasure in flight defers the apply; an executed erasure fences the erased fan's material", async () => {
-    const f = await fixture();
-    const observationId = await f.capture(created(message()));
-    const holder = await testDb.pool.connect();
-    try {
-      await holder.query("begin");
-      await holder.query("select pg_advisory_xact_lock($1, $2)", [DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, f.page.id]);
-      expect(await f.apply(observationId)).toEqual({ status: "erasure_busy" });
-      expect(await liveState(observationId)).toBe("pending");
-    } finally {
-      await holder.query("rollback");
-      holder.release();
-    }
-    expect(await f.apply(observationId)).toMatchObject({ status: "applied", created: 1 });
-
-    const fenced = message({ senderId: OTHER_FAN, groupId: OTHER_GROUP });
-    const later = await f.capture(created(fenced, message()));
-    const ownerId = (await query<{ id: string }>("insert into users(username,role) values ('live-owner','owner') returning id"))[0]!.id;
-    await testDb.pool.query(`insert into erasure_log(scope_type, scope_ref, initiated_by, dry_run, plan, started_at)
-      values ('fan', $1, $2, false, '{}'::jsonb, now())`, [`fan:fansly:${OTHER_FAN}`, ownerId]);
-    expect(await f.apply(later)).toEqual({ status: "applied", created: 1, deleted: 0, fenced: 1, invalid: 0, events: 1 });
-    expect(await count("dm_live_messages", `sender_platform_user_id='${OTHER_FAN}'`)).toBe(0);
-    expect(await count("domain_events", `fan_identity_ref='${OTHER_FAN}'`)).toBe(0);
   });
 
   it("a frame without a required field is debt; a frame without messages is skipped", async () => {
     const f = await fixture();
     const { senderId: _drop, ...noSender } = message();
     const debt = await f.capture(wrapped(10001, [serviceFrame({ type: 1, message: noSender }), created(message())]));
-    expect(await f.apply(debt)).toEqual({ status: "debt", created: 1, deleted: 0, fenced: 0, invalid: 1, events: 1 });
+    expect(await f.apply(debt)).toEqual({ status: "debt", created: 1, deleted: 0, invalid: 1, events: 1 });
     const other = await f.capture(serviceFrame({ type: 8, id: OTHER_GROUP }, 4));
-    expect(await f.apply(other)).toEqual({ status: "skipped", created: 0, deleted: 0, fenced: 0, invalid: 0, events: 0 });
+    expect(await f.apply(other)).toEqual({ status: "skipped", created: 0, deleted: 0, invalid: 0, events: 0 });
     expect(await query("select live_state from fansly_ws_decode_receipts order by observation_id"))
       .toEqual([{ live_state: "debt" }, { live_state: "skipped" }]);
   });
@@ -296,7 +271,7 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
     const wide = message({ type: 2 ** 31 });
     const observationId = await f.capture(created(high, low, nul, wide));
     expect(await f.apply(observationId))
-      .toEqual({ status: "applied", created: 4, deleted: 0, fenced: 0, invalid: 0, events: 4 });
+      .toEqual({ status: "applied", created: 4, deleted: 0, invalid: 0, events: 4 });
     const rows = await query<{ id: string; content: string; message_type: number | null }>(`select
       platform_message_id as id, content, message_type from dm_live_messages order by platform_message_id`);
     expect(rows).toEqual([
@@ -329,7 +304,7 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
       // The frame's writes roll back to the savepoint (its neighbour too);
       // the ack and the legacy metadata settle commit.
       expect(await f.apply(observationId)).toEqual({ status: "debt", dataError: "22P02",
-        created: 0, deleted: 0, fenced: 0, invalid: 2, events: 0 });
+        created: 0, deleted: 0, invalid: 2, events: 0 });
       const warn = vi.spyOn(f.app.logger, "warn");
       expect(await applyFanslyWsLive(f.app, later)).toMatchObject({ status: "debt", dataError: "22P02" });
       expect(warn).toHaveBeenCalledWith({ observationId: later, errorClass: "22P02" }, expect.stringContaining("acked as debt"));

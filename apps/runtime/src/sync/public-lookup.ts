@@ -215,9 +215,8 @@ export async function resumeSyncPublicLookup(
 /**
  * `sync public-lookup recheck-marks` (owner decision Р2 (а)): every Fansly fan
  * carrying the legacy deleted mark joins the reader's queue — it only
- * enqueues (audited, counts only: no fan id outlives an erasure in the audit
- * log). The reader asks in its own pace; a found account loses the mark, a
- * missing one keeps it.
+ * enqueues (audited, counts only: no fan id goes to the audit log). The reader
+ * asks in its own pace; a found account loses the mark, a missing one keeps it.
  */
 export async function recheckSyncPublicLookupMarks(
   ctx: OwnerContext,

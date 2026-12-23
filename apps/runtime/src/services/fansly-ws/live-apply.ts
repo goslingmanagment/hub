@@ -119,9 +119,8 @@ export const FANSLY_WS_LIVE_TIMER: Readonly<FanslyWsLiveTimerTiming> = Object.fr
  * (bounded batch, oldest first; the receipt lock is `skip locked`) and runs
  * one bounded passive parity pass. Each pass continues after the previous
  * pass's last receipt and wraps to the oldest after a short batch, so
- * receipts that keep failing for a while (an erasure in flight, a held lock)
- * never starve the ones behind them. The first tick runs at start: that is
- * the start-up replay. */
+ * receipts that keep failing for a while (a held lock) never starve the ones
+ * behind them. The first tick runs at start: that is the start-up replay. */
 export function startFanslyWsLiveTimer(
   app: LiveApp,
   options: { timing?: FanslyWsLiveTimerTiming; afterAck?: FanslyWsLiveAfterAck } = {},

@@ -11,7 +11,6 @@ import {
   getOpenWorkForKey,
   hasUnconfirmedDmLiveChatMessage,
   hasUnparsedPageObservationBefore,
-  isDmArchiveScopeFenced,
   latestClosedWorkForKey,
   listArchiveMaterialHeads,
   listDomainEventsByDedupKeys,
@@ -26,7 +25,6 @@ import {
   readThreadStoredFacts,
   recordChatHeadRefusal,
   resolveWorkDemandMessageIds,
-  tryAcquireDmArchiveWriterFenceLock,
   writeThreadChain,
   writeThreadSummary,
   type ChatUnavailabilityEndReason,
@@ -47,7 +45,7 @@ import { familyForObservation } from "../../../services/canonicalize/index.ts";
 import { fanslyMaterialContentHash } from "../../../services/canonicalize/sync-pull.ts";
 import type { CanonicalEventDraft } from "../../../services/canonicalize/types.ts";
 import { canonicalizeObservationInTransaction } from "../../engine/canonicalize.ts";
-import { ApplyDeferred, ApplyQuarantine, FanslyContractViolationError } from "../../engine/commit.ts";
+import { ApplyQuarantine, FanslyContractViolationError } from "../../engine/commit.ts";
 import { BLOCKED_PROBE_EVERY_MS, type OutcomeDecision } from "../../engine/errors.ts";
 import {
   WAIT_RECHECK_MS,
@@ -111,12 +109,11 @@ import { count, recordOf } from "../lib/values.ts";
 //   closes `older_refused` with its demand unserved and its fans are refused
 //   (`excluded`, what was loaded stays loaded); the chain stays partial.
 //
-// The apply (one transaction, the commit holds the erasure fence): the page
-// contract → the chain fold (pure, before any write; an anomaly the design
-// sends to review quarantines the step with nothing written) → per-message
-// erasure fence → tip contexts → the chain (`writeThreadChain`, the only chain
-// writer, I9) and the thread summary opened (the thread row locked, the
-// archive's copies of the page noted) → sync health → the overlay rows
+// The apply (one transaction): the page contract → the chain fold (pure,
+// before any write; an anomaly the design sends to review quarantines the step
+// with nothing written) → tip contexts → the chain (`writeThreadChain`, the
+// only chain writer, I9) and the thread summary opened (the thread row locked,
+// the archive's copies of the page noted) → sync health → the overlay rows
 // claimed → the inline canonicalization and the archive feed by dedup keys →
 // the summary columns from the archive messages the feed stored
 // (`writeThreadSummary`, engine-owned pages only) and the overlay confirmed
@@ -125,8 +122,8 @@ import { count, recordOf } from "../lib/values.ts";
 // writes no `page_dm_messages` row (step 4 S4-13, I23). Excluded and unbound
 // threads are never read (decision №8 has its own probe); a page whose thread
 // was deleted, unbound or excluded since the plan only canonicalizes its
-// observation under the same fence (stamped, so the unfenced minutely sweep
-// never appends it) and closes the work.
+// observation (stamped, so the minutely sweep never appends it) and closes the
+// work.
 //
 // A live head for a chat with no thread row at all (a fan's first chat the
 // legacy engine deferred until its list showed it — the takeover's carried
@@ -603,57 +600,6 @@ export function resolveDemand(input: DemandResolutionInput): DemandResolution {
   return resolution;
 }
 
-// ── erasure fence (design §5.4 step 1) ──────────────────────────────────────
-
-interface FenceCheck {
-  /** Messages an executed erasure covers: dropped from every write. */
-  fencedIds: Set<string>;
-  /** The page-wide check found nothing: no ref of `checkedRefs` is fenced for
-   *  material at or after `checkedFrom`. */
-  clear: boolean;
-  checkedRefs: ReadonlySet<string>;
-  checkedFrom: Date;
-}
-
-function messageMaterialAt(message: FanslyMessage, receivedAt: Date): Date {
-  const raw = message.createdAt as unknown;
-  if (typeof raw !== "number" || !Number.isFinite(raw)) return receivedAt;
-  const at = normalizeFanslyTimestamp(raw);
-  return at.getTime() < receivedAt.getTime() ? at : receivedAt;
-}
-
-async function checkFence(
-  tx: Database,
-  input: { pageId: number; groupId: string; partnerId: string | null; messages: readonly FanslyMessage[]; receivedAt: Date },
-): Promise<FenceCheck> {
-  const refsOf = (message: FanslyMessage) => [input.groupId, message.senderId];
-  const allRefs = [input.groupId, input.partnerId, ...input.messages.map((message) => message.senderId)];
-  const earliest = input.messages.reduce(
-    (min, message) => {
-      const at = messageMaterialAt(message, input.receivedAt);
-      return at.getTime() < min.getTime() ? at : min;
-    },
-    input.receivedAt,
-  );
-  // One query in the common case: nothing covers the page at its earliest
-  // material instant, so nothing covers any later one either.
-  const checkedRefs = new Set(allRefs.filter((ref): ref is string => typeof ref === "string" && ref.length > 0));
-  if (!(await isDmArchiveScopeFenced(tx, { pageId: input.pageId, platform: "fansly", refs: allRefs, materialAt: earliest }))) {
-    return { fencedIds: new Set(), clear: true, checkedRefs, checkedFrom: earliest };
-  }
-  const fencedIds = new Set<string>();
-  for (const message of input.messages) {
-    const fenced = await isDmArchiveScopeFenced(tx, {
-      pageId: input.pageId,
-      platform: "fansly",
-      refs: refsOf(message),
-      materialAt: messageMaterialAt(message, input.receivedAt),
-    });
-    if (fenced) fencedIds.add(message.id);
-  }
-  return { fencedIds, clear: false, checkedRefs, checkedFrom: earliest };
-}
-
 // ── purchases (design §5.4 step 5) ──────────────────────────────────────────
 
 /** The order sidecars of a page (`accountMediaOrders`) as media-plane keys
@@ -738,9 +684,6 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     throw new ApplyQuarantine("dm_messages_subject_mismatch", { subject: groupId, requested: requested.groupId });
   }
   const before = requested.before;
-  // The registry's fence is `dm_archive`: the commit took it. A direct caller
-  // takes it here (a busy fence defers the apply).
-  if (!input.fenced && !(await tryAcquireDmArchiveWriterFenceLock(tx, input.pageId))) throw new ApplyDeferred("erasure_busy");
 
   const facts = await readFanslyPageFacts(tx, input.pageId);
   if (facts === null) throw new ApplyQuarantine("page_missing");
@@ -760,9 +703,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
       key,
       groupId,
       skip: skip ?? "thread_missing",
-      partnerId: thread?.state.partnerPlatformUserId ?? null,
       ownRef: facts.externalId,
-      messages,
       threadId: thread?.state.id ?? null,
     });
   }
@@ -790,23 +731,12 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     bump(counters, reported.kind === "anomaly" ? `chain_anomaly_${reported.reason}` : `chain_${reported.kind}`);
   }
 
-  // 2. Erasure fence per message: a fenced row reaches no write below.
-  const fence = await checkFence(tx, {
-    pageId: input.pageId,
-    groupId,
-    partnerId: thread.state.partnerPlatformUserId,
-    messages,
-    receivedAt: input.observation.receivedAt,
-  });
-  bump(counters, "messages_fenced", fence.fencedIds.size);
-  const kept = fence.fencedIds.size === 0 ? messages : messages.filter((message) => !fence.fencedIds.has(message.id));
-
-  // 3. The tip contexts. The page's messages go to `message_archive` (step 7);
+  // 2. The tip contexts. The page's messages go to `message_archive` (step 6);
   //    `page_dm_messages` is not written (step 4 S4-13, I23): a live page's
   //    readers read the archive, and the hot rows legacy stored stay as they
   //    were (deletion marks only, `dm-live.deletions`). The normalized rows
   //    are the page's storable messages, whose overlay rows are judged below.
-  const normalized = normalizeFanslyDmMessages(kept, {
+  const normalized = normalizeFanslyDmMessages(messages, {
     conversationId: thread.state.id,
     platformAccountId: input.pageId,
     platform: "fansly",
@@ -829,7 +759,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
   });
   bump(counters, "tip_contexts_upserted", tips.upserted);
 
-  // 4. The chain (its one writer); the summary opened before the archive
+  // 3. The chain (its one writer); the summary opened before the archive
   //    feed (lock order: the thread before domain_event_seq).
   const chainMoved = CHAIN_WRITING_VERDICTS.has(fold.verdict.kind);
   if (chainMoved) await writeThreadChain(tx, thread.state.id, { chain: fold.chain, source: "engine" });
@@ -842,7 +772,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     bump(counters, "chat_unavailability_ended");
   }
 
-  // 5. The demanded ids and the overlay (before the event appends, §3.7).
+  // 4. The demanded ids and the overlay (before the event appends, §3.7).
   const done = !walkContinues(variant, fold.verdict, fold.segment, fold.chain);
   const restHeadId = before === null
     ? chainPage.ids[0] ?? null
@@ -852,7 +782,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     variant,
     demandIds: input.work.demand.messageIds,
     // Shown is confirmed visible, also when the message stays unstored
-    // (fenced, no date): only the overlay verdict below needs the stored copy.
+    // (no date): only the overlay verdict below needs the stored copy.
     pageIds: chainPage.ids,
     walkDone: done,
     restHeadId,
@@ -864,7 +794,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
   // judged against the archive once the feed below wrote it.
   const claim = await claimDmLiveMessagesForConfirm(tx, {
     pageId: input.pageId,
-    // Every message of the page that can be stored (unfenced, dated): a read
+    // Every message of the page that can be stored (dated): a read
     // confirms what it shows, demanded or not (an own broadcast's row is
     // confirmed by any read of its chat, D22).
     messageIds: [...storable],
@@ -872,7 +802,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
   });
   bump(counters, "demand_dropped", resolution.dropped.length);
 
-  // 6. Purchase walks of new order sidecars.
+  // 5. Purchase walks of new order sidecars.
   const followups = await purchaseFollowups(tx, {
     pageId: input.pageId,
     page,
@@ -884,7 +814,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     followups.push({ resource: "posts.tip-targets", ids: tips.postReads, demand: { reason: `apply:${key}` } });
   }
 
-  // 7. The inline canonicalization (family pull/sync) and the archive feed:
+  // 6. The inline canonicalization (family pull/sync) and the archive feed:
   //    REST confirmation reaches message_archive in this commit even when the
   //    minutely driver appended the events first (dedup keys, §3.7.3).
   await canonicalizeAndFeedArchive(tx, {
@@ -893,12 +823,11 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     key,
     observation: input.observation,
     response: input.response,
-    fence,
     now: input.now,
     counters,
   });
 
-  // 8. What the archive now holds: the summary columns (engine-owned pages
+  // 7. What the archive now holds: the summary columns (engine-owned pages
   //    only, I9) and the overlay verdicts.
   const summarized = await writeThreadSummary(tx, summary, {
     headReadAt: before === null ? input.attempt.sentAt ?? input.observation.receivedAt : null,
@@ -910,7 +839,7 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
   bump(counters, "live_not_found", overlay.notFound);
   for (const [field, n] of Object.entries(overlay.mismatchFields)) bump(counters, `live_mismatch_${field}`, n);
 
-  // 9. The work rows, after every append (lock order): resolved ids leave
+  // 8. The work rows, after every append (lock order): resolved ids leave
   //    the demand; a `.catchup` the walk reached is closed.
   const resolvedIds = [...resolution.found, ...resolution.covered, ...resolution.expired, ...resolution.dropped];
   const catchup = variant === "head" && done && fold.chain.headId !== null
@@ -956,19 +885,14 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
 /**
  * The thread was deleted, unbound or excluded between the plan and this
  * apply: nothing of the page reaches the chain, the summary or the overlay,
- * and the work is over. The observation is still settled here, under
- * the same per-message erasure fence (§5.4 step 1): its unfenced events are
- * appended and archived and the row is stamped. Left unstamped, the minutely
- * sweep would append every event of it with no fence, and an erasure (which
- * deletes the fan's threads) is one reason the thread is gone.
+ * and the work is over. The observation is still settled here: its events are
+ * appended and archived and the row is stamped.
  */
 async function applySkippedThread(tx: Database, input: ApplyInput, skipped: {
   key: string;
   groupId: string;
   skip: ThreadSkip;
-  partnerId: string | null;
   ownRef: string;
-  messages: readonly FanslyMessage[];
   threadId: number | null;
 }): Promise<ApplyResult> {
   const counters: Record<string, number> = { [`skipped_${skipped.skip}`]: 1 };
@@ -978,21 +902,12 @@ async function applySkippedThread(tx: Database, input: ApplyInput, skipped: {
     && await endChatUnavailability(tx, { threadId: skipped.threadId, reason: endReason, at: input.now }) !== null) {
     bump(counters, "chat_unavailability_ended");
   }
-  const fence = await checkFence(tx, {
-    pageId: input.pageId,
-    groupId: skipped.groupId,
-    partnerId: skipped.partnerId,
-    messages: skipped.messages,
-    receivedAt: input.observation.receivedAt,
-  });
-  bump(counters, "messages_fenced", fence.fencedIds.size);
   await canonicalizeAndFeedArchive(tx, {
     pageId: input.pageId,
     ownRef: skipped.ownRef,
     key: skipped.key,
     observation: input.observation,
     response: input.response,
-    fence,
     now: input.now,
     counters,
   });
@@ -1053,7 +968,6 @@ async function canonicalizeAndFeedArchive(tx: Database, input: {
   key: string;
   observation: { id: number; receivedAt: Date };
   response: unknown;
-  fence: FenceCheck;
   now: Date;
   counters: Record<string, number>;
 }): Promise<void> {
@@ -1082,34 +996,13 @@ async function canonicalizeAndFeedArchive(tx: Database, input: {
     platform: "fansly",
     messageRefs: pageMessageRefs(payload),
   });
-  let unchangedMaterial = 0;
-  const draftFenced = new Map<string, boolean>();
-  const excludeDraft = async (draft: CanonicalEventDraft): Promise<boolean> => {
+  const excludeDraft = (draft: CanonicalEventDraft): boolean => {
     const messageRef = draft.messageRef ?? null;
-    // Material of a message: decided by that message's own fence check.
-    if (messageRef !== null && input.fence.fencedIds.has(messageRef)) return true;
-    if (messageRef !== null && draft.type === "message.material_observed") {
-      const stored = storedHeads.get(messageRef);
-      const head = draft.data.head;
-      if (stored !== undefined && head !== null && typeof head === "object" && !Array.isArray(head)
-        && fanslyMaterialContentHash(head as Record<string, unknown>) === fanslyMaterialContentHash(stored)) {
-        unchangedMaterial += 1;
-        return true;
-      }
-    }
-    if (messageRef !== null) return false;
-    const refs = [draft.fanIdentityRef, draft.conversationRef].filter((ref): ref is string => typeof ref === "string" && ref.length > 0);
-    if (refs.length === 0) return false;
-    const materialAt = draft.occurredAt.getTime() < input.observation.receivedAt.getTime() ? draft.occurredAt : input.observation.receivedAt;
-    if (input.fence.clear && materialAt.getTime() >= input.fence.checkedFrom.getTime()
-      && refs.every((ref) => input.fence.checkedRefs.has(ref))) return false;
-    const cacheKey = `${refs.join(",")}@${materialAt.toISOString()}`;
-    let fenced = draftFenced.get(cacheKey);
-    if (fenced === undefined) {
-      fenced = await isDmArchiveScopeFenced(tx, { pageId: input.pageId, platform: "fansly", refs, materialAt });
-      draftFenced.set(cacheKey, fenced);
-    }
-    return fenced;
+    if (messageRef === null || draft.type !== "message.material_observed") return false;
+    const stored = storedHeads.get(messageRef);
+    const head = draft.data.head;
+    if (stored === undefined || head === null || typeof head !== "object" || Array.isArray(head)) return false;
+    return fanslyMaterialContentHash(head as Record<string, unknown>) === fanslyMaterialContentHash(stored);
   };
   const canon = await canonicalizeObservationInTransaction(tx, DM_SYNC_FAMILY, {
     id: input.observation.id,
@@ -1129,8 +1022,7 @@ async function canonicalizeAndFeedArchive(tx: Database, input: {
   });
   bump(input.counters, `canonicalize_${canon.outcome}`);
   if (canon.outcome === "rejected") return;
-  bump(input.counters, "drafts_fenced", canon.excluded - unchangedMaterial);
-  bump(input.counters, "material_unchanged", unchangedMaterial);
+  bump(input.counters, "material_unchanged", canon.excluded);
   if (canon.outcome === "stamped") bump(input.counters, "events_appended", canon.appended);
   if (canon.messageDedupKeys.length === 0) return;
   const events = await listDomainEventsByDedupKeys(tx, input.pageId, canon.messageDedupKeys);
@@ -1174,8 +1066,8 @@ function episodeEndOf(skip: ThreadSkip): ChatUnavailabilityEndReason | null {
 
 /**
  * The `local` steps of the three keys, re-judged in the commit's transaction
- * (the erasure fence held; the work row is settled at the revision the plan
- * read, so a demand that came since keeps it open and it plans anew):
+ * (the work row is settled at the revision the plan read, so a demand that
+ * came since keeps it open and it plans anew):
  * - a chat with an open unavailability episode that is no longer read
  *   (excluded or unbound since): the episode ends and the work closes as the
  *   plan's `done` would have closed it;
@@ -1389,8 +1281,7 @@ async function chatRefusalInCapture(tx: Database, decision: OutcomeDecision, inp
  * an anchored fan keeps reading below the chain under the key's own breaker,
  * the walk closes when no fan is left). A decision that does not reopen the
  * work (a quarantine) is left as it is. Lock order: the episode → the overlay
- * rows → the work row; the history rows follow the commit's settle. The
- * erasure fence is not taken: nothing here writes archive material.
+ * rows → the work row; the history rows follow the commit's settle.
  */
 async function settleOwnRead(
   tx: Database,

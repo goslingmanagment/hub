@@ -57,11 +57,9 @@ describe("Fansly DM tip sidecar parser", () => {
 
   it("throws on a failed projection write, so its caller's transaction decides", async () => {
     await expect(materializeFanslyDmTipContexts({
-      transaction: vi.fn(async (run) => run({
-        execute: vi.fn(async () => {
-          throw new Error("db unavailable");
-        }),
-      })),
+      execute: vi.fn(async () => {
+        throw new Error("db unavailable");
+      }),
     } as never, {
       accountId: 7,
       requestParams: { groupId: "group-secret" },

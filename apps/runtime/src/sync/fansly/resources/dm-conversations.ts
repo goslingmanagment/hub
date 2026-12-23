@@ -345,8 +345,8 @@ export interface ListPageOutcome {
 
 /**
  * One accepted `/messaging/groups` page into the page's threads, in the apply
- * transaction (the erasure fence is held, `fence: dm_archive`): the partner
- * fans, then each chat through the list's writer, then the follow-ups.
+ * transaction: the partner fans, then each chat through the list's writer,
+ * then the follow-ups.
  */
 export async function applyListPage(
   tx: Database,
@@ -904,8 +904,7 @@ const findModule: ResourceModule = {
   async applyLocal(tx, input: LocalApplyInput): Promise<ApplyResult> {
     const groupId = input.work.subject;
     const shared = await findSharedRead(tx, { workId: input.work.id, pageId: input.pageId, groupId });
-    // The thread is gone since the plan (an erasure ran before this step took
-    // the fence): the find plans again.
+    // The thread is gone since the plan: the find plans again.
     if (!shared.found) return { work: { satisfiesRevision: false, nextDueAt: input.now }, followups: [] };
     const [state] = await listPageDmThreadListStates(tx, { platformAccountId: input.pageId, platformConversationIds: [groupId] });
     const openHead = await listOpenWorkSubjects(tx, { pageId: input.pageId, resource: MESSAGES_HEAD_KEY, subjects: [groupId] });
