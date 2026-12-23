@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { liveUserSql, testUserSql } from "./realm.ts";
 import { modelCommentsOf } from "./shift-handins.ts";
 
 // Workboard «Сегодня» (products package W): reads only, over the shift rows (`shifts`, 0379), the reports handed in
@@ -77,19 +76,18 @@ export interface HandoverRow {
 
 /**
  * The comments left for the next shift on reports of shifts ended since `since` on any of `pageLabels`, of logins other
- * than `exceptUserIds`, of one realm (0414): cut in the query, then limited — never the agency's latest cut afterwards.
+ * than `exceptUserIds`: cut in the query, then limited — never the agency's latest cut afterwards.
  * A report counts when its general comment or a model's own is not empty.
  */
 export async function listHandoverComments(db: Database, input: {
-  since: Date; exceptUserIds: readonly number[]; pageLabels: readonly string[]; realm: "live" | "test"; limit: number;
+  since: Date; exceptUserIds: readonly number[]; pageLabels: readonly string[]; limit: number;
 }): Promise<HandoverRow[]> {
   if (input.pageLabels.length === 0) return [];
-  const realm = input.realm === "test" ? testUserSql(sql`s.user_id`) : liveUserSql(sql`s.user_id`);
   const result = await db.execute<Row>(sql`select s.id, s.user_id, u.username, s.state, s.started_at, s.ended_at, s.worked_minutes,
       to_char(s.report_date, 'YYYY-MM-DD') as report_date, s.pages, s.pauses, h.comment, h.model_comments
     from shift_handins h join shifts s on s.id = h.shift_id join users u on u.id = s.user_id
     where s.state in ('going', 'closed') and s.ended_at >= ${input.since.toISOString()}::timestamptz
-      and (btrim(h.comment) <> '' or exists (select 1 from jsonb_each_text(h.model_comments) as own where btrim(own.value) <> '')) and not (s.user_id = any(${ids(input.exceptUserIds)})) and ${realm}
+      and (btrim(h.comment) <> '' or exists (select 1 from jsonb_each_text(h.model_comments) as own where btrim(own.value) <> '')) and not (s.user_id = any(${ids(input.exceptUserIds)}))
       and exists (select 1 from jsonb_array_elements(s.pages) as shift_page
                    where shift_page->>'pageLabel' = any(${sql.param([...input.pageLabels])}::text[]))
     order by s.ended_at desc, s.id desc

@@ -504,7 +504,7 @@ export const potsRouteSchemas = {
     auth: { kind: "agentKey" },
     tags: ["agent"],
     summary: "Feed of posted and reversed Workboard pot distributions after a cursor (Contract K2, needs read:money)",
-    description: "Database only. Every posted or reversed pot distribution is placed once committed under an advisory lock so late commits land after the cursor. Test-realm distributions are filtered before `held` and never enter a live key's feed, held list, or cursor. A distribution is held while any page of its pot or inflows is outside the key's granted pages.",
+    description: "Database only. Every posted or reversed pot distribution is placed once committed under an advisory lock so late commits land after the cursor. A distribution is held while any page of its pot or inflows is outside the key's granted pages.",
     querystring: agentPotDistributionsFeedQuerySchema,
     response: { 200: agentPotDistributionsFeedResponseSchema, ...agentErrors },
   },

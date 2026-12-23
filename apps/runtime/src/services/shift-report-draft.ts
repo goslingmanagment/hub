@@ -4,8 +4,6 @@ import {
   findHandinByShift,
   findHandinPersonOfUser,
   findHandinShift,
-  findPersonRowByCode,
-  isTestUser,
   listActiveSaleDecisions,
   listCountedSalesOfUsers,
   listHandinLastWrites,
@@ -51,7 +49,6 @@ import { holdsPayout, settledShareOf } from "./sale-claim-rules.ts";
 import { SALE_RULE, slotRuns, type RuleSlot, type SaleHomeKind, type SaleHomeReason } from "./sale-rule.ts";
 import { computeSaleHomes, registrySlots, ruleWorksOf } from "./sale-homes.ts";
 import { landingShiftOf, modelOfCatalog } from "./sale-landing.ts";
-import { testPageIds } from "./sandbox/realm.ts";
 import {
   HANDIN_LOOKBACK_DAYS,
   claimedSale,
@@ -172,10 +169,8 @@ export interface PageCatalog {
 
 export async function pageCatalog(db: Database): Promise<PageCatalog> {
   const labels = await listMatterPageLabels(db);
-  // Both realms: the catalog only names pages (who may read which is `accessOf`'s and the realm wall's). Without the
-  // test pages a test shift's OnlyFans column read as Fansly and its model as unknown.
-  const test = [...await testPageIds({ db })];
-  const visible = [...await listVisiblePages(db), ...(test.length > 0 ? await listVisiblePages(db, test) : [])];
+  // The catalog only names pages: who may read which is `accessOf`'s.
+  const visible = await listVisiblePages(db);
   return {
     idOf: labels.idOf,
     labelOf: labels.labelOf,
@@ -353,8 +348,7 @@ export async function draftFacts(
       .map((label) => catalog.idOf.get(label))
       .filter((id): id is number => id !== undefined && (allowedPageIds === undefined || allowedPageIds.has(id)));
     if (candidatePageIds.length > 0) {
-      const realm = (await isTestUser(db, shift.userId)) ? "test" : "live";
-      const soloIds = await soloPagesForPerson(db, realm, subject.person.personId, shift.reportDate, candidatePageIds);
+      const soloIds = await soloPagesForPerson(db, subject.person.personId, shift.reportDate, candidatePageIds);
       for (const pageId of soloIds) {
         const label = catalog.labelOf.get(pageId);
         if (label !== undefined && (allowedLabels === null || allowedLabels.has(label))) soloPageLabels.add(label);
@@ -953,15 +947,13 @@ export async function handinFor(db: Database, subject: Subject): Promise<HandinR
 }
 
 /**
- * Whether the ledger paid the person's day: true, false, or null — not known (no person, no ledger here, the test team,
+ * Whether the ledger paid the person's day: true, false, or null — not known (no person, no ledger here,
  * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a write of whose a sale is,
  * which never goes into a day that may be paid): then it refuses, 503 `ledger_unavailable` — and so does a production
  * hub with no ledger key, which cannot say any day is unpaid (fail-closed; a stand with no ledger stays «не известно»).
  */
 export async function ledgerDayPaid(app: HandinApp, input: { personCode: string | null; reportDate: string }, options: { strict?: boolean } = {}): Promise<boolean | null> {
   if (input.personCode === null) return null;
-  // The test team is never asked of the ledger (sandbox/realm.ts): «не известно».
-  if ((await findPersonRowByCode(app.db, input.personCode))?.isTest === true) return null;
   if (app.config.ledgerPayoutsKey == null) {
     if (options.strict === true && app.config.isProduction) {
       throw new ServiceUnavailableError("Не удалось проверить, выплачен ли день: попробуйте чуть позже", { reason: "ledger_unavailable" });

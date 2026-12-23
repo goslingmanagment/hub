@@ -17,8 +17,7 @@ export const paymentReversalRouteSchemas = {
     tags: ["admin"],
     summary: "«Проверено»: the owner looked at a chargeback or a refund; its «Ждут вас» matter is resolved in the same step",
     description: "Database only. Writes who acknowledged the event and when (the first acknowledgement stays) and closes "
-      + "`chargeback.review:<id>` as resolved, in one transaction; the review's pass never opens it again. An event of a "
-      + "test page answers as one that does not exist.",
+      + "`chargeback.review:<id>` as resolved, in one transaction; the review's pass never opens it again.",
     params: paymentReversalIdParamsSchema,
     response: { 200: paymentReversalAckResponseSchema, ...ownerErrors },
   },

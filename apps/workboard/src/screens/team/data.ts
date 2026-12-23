@@ -276,7 +276,7 @@ export interface PersonNumbers {
 }
 
 export function usePeopleList(period: ResolvedPeriod, page: string | null): PeopleList {
-  const { fullOwner } = useMe();
+  const { isOwner } = useMe();
   const summary = usePeopleSummary(period, page);
   const { shown: data, stale: kept } = shownPeriod(summary, (answer) => daysOfSpan(answer.meta.window));
   const tooLong = periodWindow(period) === null;
@@ -300,7 +300,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
       const found = people[index];
       if (data === undefined) return { now: NOBODY_NOW, work: null, quality: undefined, qualityPending: false, aiSpendMicroUsd: undefined };
       // Not in Hub's list: no shift in the period nor the window before, not on shift now, no AI spend of the period.
-      if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd: fullOwner && !spendFailed ? null : undefined };
+      if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd: isOwner && !spendFailed ? null : undefined };
       return {
         now: found.now,
         work: found.work === null ? null : workOf(found.work, found.previous),
@@ -310,7 +310,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
       };
     };
     return { of, spendFailed, withQuality };
-  }, [data, fullOwner]);
+  }, [data, isOwner]);
 
   return {
     team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
@@ -319,7 +319,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     main,
     quality: main,
-    spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
+    spend: !isOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
     kept,
     tooLong,
     refreshing: summary.isFetching && data !== undefined,

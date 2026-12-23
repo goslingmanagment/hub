@@ -3,7 +3,6 @@ import { isIP } from "node:net";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql } from "./realm.ts";
 
 // Project Browser (plan §3.1, §3.4, §4.11; 0275): one row per browser
 // profile — its container on pb-control, the page it serves (null until it
@@ -894,7 +893,7 @@ export interface PageBrowserLogin {
   loginClosedAt: Date | null;
 }
 
-/** Every page of the live agency whose browser's alerts go to the owner (sandbox/realm.ts; `pagesOwnerAlerts`). */
+/** Every page whose browser's alerts go to the owner (`pagesOwnerAlerts`). */
 export async function listPageBrowserLogins(db: Database): Promise<PageBrowserLogin[]> {
   const result = await db.execute<Omit<PageBrowserLogin, "pageId" | "haltAt" | "ownerStopAt" | "loginClosedAt"> & {
     pageId: string; haltAt: Date | string | null; ownerStopAt: Date | string | null; loginClosedAt: Date | string | null;
@@ -906,7 +905,6 @@ export async function listPageBrowserLogins(db: Database): Promise<PageBrowserLo
       from page_browsers b
       join sync_pages sp on sp.page_id = b.page_id and sp.mode in ('handover', 'live')
       join pages p on p.id = b.page_id and p.status = 'active'
-     where ${livePageSql(sql`b.page_id`)}
      order by p.label
   `);
   return result.rows.map((row) => ({

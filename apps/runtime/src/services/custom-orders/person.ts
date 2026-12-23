@@ -21,10 +21,10 @@ import { STEP_FROM } from "./rules.ts";
 /**
  * The shooting side of custom orders AS THE SIGNED-IN PERSON (products plan §2.4, §4.5, package C3): ContentOps
  * «Съёмка» reads and moves orders through the person's door (services/person-door.ts) with the person's own principal,
- * never with its live agent key, so the test realm's wall and the person's pages hold.
+ * never with its live agent key, so the person's pages hold.
  *
- * Whose orders a person reads here (`shootingScope`), of their realm only:
- *   the owner                 every page of his realm (the live owner also the orders of no known page);
+ * Whose orders a person reads here (`shootingScope`):
+ *   the owner                 every page, and the orders of no known page;
  *   a content manager         the pages whose shooting she leads by the rule (leaders.ts `shootLeaders`): her working
  *                             pages, and a page of her model no content manager works on — never another content
  *                             manager's page (her plan and publications are her pages' too, plan §11 item 13);
@@ -38,28 +38,25 @@ type PersonApp = Pick<AppContext, "db">;
 
 export interface ShootingScope {
   pageIds: number[];
-  /** The orders of no known page (always the live agency's). */
+  /** The orders of no known page. */
   unknownPage: boolean;
-  test: boolean;
 }
 
 export async function shootingScope(app: PersonApp, person: HumanAuthPrincipal): Promise<ShootingScope> {
   const facts = await teamFactsFor(app, person);
-  const test = person.sandbox?.test === true;
-  const realm = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
   const role = person.user.role;
-  if (role === "owner") return { pageIds: [...realm], unknownPage: !test, test };
+  if (role === "owner") return { pageIds: facts.pages.map((page) => page.pageId), unknownPage: true };
   if (role === "content_manager") {
     const assigned = new Set(person.assignedPageIds);
-    const led = ledPhasesOf(facts, person.user.id, test).shoot.filter((id) => realm.has(id) && assigned.has(id));
-    return { pageIds: led, unknownPage: false, test };
+    const led = ledPhasesOf(facts, person.user.id).shoot.filter((id) => assigned.has(id));
+    return { pageIds: led, unknownPage: false };
   }
   const teams = teamsOfPerson(facts, personOfLogin(facts, person.user.id));
   const right = (await listUsersWithPersonRight(app.db, "customs_lead")).some((lead) => lead.userId === person.user.id);
-  const pageIds = pagesOfModels(facts, teams.customs).filter((id) => realm.has(id));
+  const pageIds = pagesOfModels(facts, teams.customs);
   // A chatter or a team lead who leads no customs has no shooting: «Съёмка» is not theirs at all.
-  if (pageIds.length === 0 && !(right && !test)) throw new ForbiddenError("«Съёмка» открыта тому, кто ведёт кастомы");
-  return { pageIds, unknownPage: right && !test, test };
+  if (pageIds.length === 0 && !right) throw new ForbiddenError("«Съёмка» открыта тому, кто ведёт кастомы");
+  return { pageIds, unknownPage: right };
 }
 
 function inScope(scope: ShootingScope, order: { pageId: number | null }): boolean {
@@ -80,7 +77,7 @@ export async function personCustomOrders(app: PersonApp, person: HumanAuthPrinci
   let unknownPage = scope.unknownPage;
   if (query.modelSlug !== undefined) {
     const facts = await teamFactsFor(app, person);
-    const model = facts.models.find((one) => one.slug.toLowerCase() === query.modelSlug!.toLowerCase() && one.test === scope.test);
+    const model = facts.models.find((one) => one.slug.toLowerCase() === query.modelSlug!.toLowerCase());
     const own = model === undefined ? [] : pagesOfModels(facts, [model.modelId]).filter((id) => scope.pageIds.includes(id));
     if (own.length === 0) throw new NotFoundError(`Model "${query.modelSlug}" was not found`);
     pageIds = own;
@@ -103,8 +100,8 @@ export interface ShootingStepBody {
 
 /**
  * A step of the shooting side by a person: theirs when they lead the shooting of the order's model by the one rule
- * (leaders.ts) — a fan's complaint after «отдан» also by the check's leader — or they are the owner (of the order's
- * realm: the caller checked it). «Передать модели» may set the deadline first. Answers whether anything changed.
+ * (leaders.ts) — a fan's complaint after «отдан» also by the check's leader — or they are the owner. «Передать модели»
+ * may set the deadline first. Answers whether anything changed.
  */
 export async function takeShootingStep(
   app: PersonApp,

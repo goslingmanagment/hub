@@ -144,7 +144,7 @@ resolves an unknown or held change and prepares an undo. The page's own switch (
 `/admin/pages/{label}/manage`, or the audited CLI `page-manage:page <label> --enable|--disable --owner-user-id … --note …` under the active owner who asked, with source `cli`), its stop, the global `pageManageEnabled`, the limits and the dictionary of forbidden
 words are the owner's alone; a key's grant is the owner's (`agent-keys`). A page outside the grant is the plane's static
 404, a key without the capability 403, a page whose management is off `409 page_manage_off` on prepare and approve. The
-owner's agent door has none of it. A test page's change is never sent (the actor stops it `test_page`).
+owner's agent door has none of it.
 
 A key with `look:media` (owner 2026-11-11) sees frames (≤ 512 px) of a file of
 its Fansly pages' posts — scheduled, or published ones Hub has among the page's
@@ -490,7 +490,7 @@ opened from it (`authWebLink`, `narrow` in `/auth/me`). **One rule covers both**
 rights of its person's role, except that
 
 - an owner acts as a chatter there: no owner console, no other people's money
-  and no decision, though every page of its realm stays open to it;
+  and no decision, though every page stays open to it;
 - no dashboard route opens to it, a team lead's neither (`requireDashboardUser`);
 - what asks for the password stays closed, a plain 403 with no `reason`: where
   the person is paid, the password, the list of sign-ins and ending them, the

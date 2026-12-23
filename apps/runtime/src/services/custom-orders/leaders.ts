@@ -245,14 +245,12 @@ export function leaderOwner(leader: CustomLeader): MatterOwner {
 
 /**
  * The pages whose orders' check and shooting a login leads, for the viewer's rights (`CustomViewer.leads`) and the
- * shooting's list: every page of the realm where the login is among the phase's leaders — the check per model, the
- * shooting per page.
+ * shooting's list: every page where the login is among the phase's leaders — the check per model, the shooting per page.
  */
-export function ledPhasesOf(facts: TeamFacts, userId: number, test: boolean): { check: number[]; shoot: number[] } {
+export function ledPhasesOf(facts: TeamFacts, userId: number): { check: number[]; shoot: number[] } {
   const check: number[] = [];
   const shoot: number[] = [];
   for (const page of facts.pages) {
-    if (page.test !== test) continue;
     if (leadsPhaseOf(facts, page.pageId, "check", userId, null)) check.push(page.pageId);
     if (leadsPhaseOf(facts, page.pageId, "shoot", userId, null)) shoot.push(page.pageId);
   }
@@ -260,19 +258,16 @@ export function ledPhasesOf(facts: TeamFacts, userId: number, test: boolean): { 
 }
 
 /**
- * The board's header «Ведёт кастомы» (package C3): per model of the given pages — `"all"`, every model of the realm —
- * who leads its check and its shooting by the rule above. Only models of the viewer's realm: a test account never
- * reads a live person's name here, nor a live one a test person's.
+ * The board's header «Ведёт кастомы» (package C3): per model of the given pages — `"all"`, every model — who leads its
+ * check and its shooting by the rule above.
  */
 export function boardLeads(
   facts: TeamFacts,
   pages: "all" | readonly number[],
-  test: boolean,
 ): Array<{ model: string; check: string | null; shoot: string | null }> {
   const wanted = pages === "all" ? null : new Set(pages);
   const name = (leader: CustomLeader) => (leader.kind === "owner" ? null : leader.name || null);
   return facts.models
-    .filter((model) => model.test === test)
     .flatMap((model) => {
       const own = pagesOfModels(facts, [model.modelId]).filter((pageId) => wanted === null || wanted.has(pageId));
       const first = own[0];

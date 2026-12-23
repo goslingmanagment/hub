@@ -8,7 +8,6 @@ import { analyticsAppOf, replyAbortSignal, runAnalytics } from "../services/anal
 import type { AuthPrincipal } from "../services/auth.ts";
 import { AppError } from "../services/errors.ts";
 import { pulseDirectory, pulseScopeFor, readFanPulseCounts, type FanPulseCounts, type PulseKeep } from "../services/fan-pulse.ts";
-import { realmOf } from "../services/sandbox/realm.ts";
 import { pulseCountsKeep, pulseKeep, type PulseCountsKeep } from "./kept.ts";
 
 type Scope = Awaited<ReturnType<typeof pulseScopeFor>>;
@@ -33,7 +32,7 @@ export async function readPulseDirectory(
   const scope = await pulseScopeFor(app, principal);
   const pages = pulseDirectory(scope);
   if (query.counts === "0" || pages.length === 0) return { pages };
-  const viewer = `${scope.user}:${realmOf(principal)}:${[...scope.related].sort((a, b) => a - b).join(",")}`;
+  const viewer = `${scope.user}:${[...scope.related].sort((a, b) => a - b).join(",")}`;
   const keep = await pulseKeep(app);
   const kept = await pulseCountsKeep(app, viewer);
   const figures = keep && kept ? keptNow(app, scope, viewer, keep, kept) : await countNow(app, reply, scope);

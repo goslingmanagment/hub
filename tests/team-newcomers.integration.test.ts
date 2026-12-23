@@ -118,7 +118,7 @@ describe("«Новички»: a newcomer of two teams", () => {
     const app = createTestAppContext(testDb);
     const now = new Date();
     await refreshShiftNumbers(app, { from: new Date(onA - 24 * HOUR_MS), now });
-    const norm = (from: number) => teamAverage(app, { personId: persons.nina!, test: false, from: new Date(from), to: now, now, models: new Set([models.alfa!]) });
+    const norm = (from: number) => teamAverage(app, { personId: persons.nina!, from: new Date(from), to: now, now, models: new Set([models.alfa!]) });
     // The period holds Nina's shift on B alone: A's norm has nothing.
     expect(await norm(onB - HOUR_MS)).toBeNull();
     // With her shift on A in it: the norm of A, one person.
@@ -134,7 +134,7 @@ describe("«Новички»: a newcomer of two teams", () => {
     const lenaStarts = [96, 90, 84, 78, 72].map((hoursBefore) => onA - hoursBefore * HOUR_MS);
     for (const [index, start] of lenaStarts.entries()) await work(db, logins.lena!, pages.alfa!, start, 900_000 + index * 1_000);
     const from = new Date(lenaStarts[0]! - HOUR_MS);
-    const norm = () => teamAverage(app, { personId: persons.lena!, test: false, from, to: now, now, models: new Set([models.alfa!]) });
+    const norm = () => teamAverage(app, { personId: persons.lena!, from, to: now, now, models: new Set([models.alfa!]) });
     // Five shifts without a fresh row: an average of the rest would not be the team's.
     expect(await norm()).toBeNull();
     await refreshShiftNumbers(app, { from, now });

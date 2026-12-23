@@ -27,8 +27,8 @@ import { internalRequestHeaders } from "./internal-request.ts";
  * workboard-boot.ts), each as it comes: `<script>__wb(url, status, body)</script>`. The client's `fetch` takes them
  * (apps/workboard/src/shared/bootFetch.ts); one that did not come it asks for itself, so nothing here can break the page.
  *
- * Every answer is the route's own: `server.inject` with the person's cookie goes through the same sign-in, policy, realm
- * wall, narrow session and hidden fields as the tab's request would. No service is called from here.
+ * Every answer is the route's own: `server.inject` with the person's cookie goes through the same sign-in, policy, narrow
+ * session and hidden fields as the tab's request would. No service is called from here.
  */
 
 /** All the reads together; what is not ready by then the tab asks for itself, and joins the read still going. */

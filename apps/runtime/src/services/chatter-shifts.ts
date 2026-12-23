@@ -28,7 +28,6 @@ import {
   listReportedShiftWindows,
   listSaleLastWriters,
   listShiftSales,
-  listTestUserIds,
   readActivityNames,
   recordChatterActivityBeat,
   type ActivityNames,
@@ -571,11 +570,6 @@ export function workOnPages(work: ComputedWork, labels: ReadonlySet<string>): Co
 
 export interface PeopleWorkQuery {
   from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
-  /**
-   * Whose work "all" pages hold (0414, sandbox/realm.ts): the live agency's (the default), the test team's, or both
-   * (the jobs that write shift rows for every page). Named pages decide by themselves: a person works pages of one realm.
-   */
-  realm?: "live" | "test" | "both";
 }
 
 /**
@@ -603,11 +597,8 @@ export async function preparePeopleWork(
   options?: { inTurn?: boolean },
 ): Promise<(reader: Database) => Promise<Map<number, PersonWork>>> {
   const loaded = await loadPeopleActivity(db, input, options?.inTurn === true || isTransactionHandle(db));
-  // One person's work, or named pages, decide by themselves: a person works pages of one realm.
-  const realm = input.pages === "all" && input.userId === undefined ? input.realm ?? "live" : "both";
-  const minutes = realm === "both" ? loaded.minutes : loaded.minutes.filter((minute) => loaded.test.has(minute.userId) === (realm === "test"));
   const scope = input.pages === "all" ? null : new Set(input.pages);
-  const { people, labels } = peopleOfMinutes(minutes, loaded.sends, scope);
+  const { people, labels } = peopleOfMinutes(loaded.minutes, loaded.sends, scope);
 
   return async (reader) => {
     const reports = await listReportedShiftWindows(reader, { userIds: [...people.keys()], from: input.from, to: input.to });
@@ -622,8 +613,8 @@ export async function preparePeopleWork(
 }
 
 /**
- * Everyone's whole work of a read — every page, both realms, not cut to any pages, the owner's sales not taken out — and
- * what its views are cut with. Read live from the minutes (`readWholeWork`) or, for the team's long reads, from the shift
+ * Everyone's whole work of a read — every page, not cut to any pages, the owner's sales not taken out — and what its
+ * views are cut with. Read live from the minutes (`readWholeWork`) or, for the team's long reads, from the shift
  * book with the live count where the book is not sure (shift-book.ts): the views (`cutWholeWork`) are the same.
  */
 export interface WholeWork {
@@ -632,7 +623,6 @@ export interface WholeWork {
   /** Each login's pieces, oldest first. */
   whole: Map<number, ComputedWork[]>;
   owners: ReadonlySet<number>;
-  test: ReadonlySet<number>;
   /** The labels of the pages of `scope` the read's minutes name (`peopleOfMinutes`); with `userId`, that login's minutes alone. */
   labelsOf(scope: ReadonlySet<number>, userId?: number): Promise<Set<string>>;
 }
@@ -668,7 +658,6 @@ export async function readWholeWork(
     people: persons,
     whole,
     owners: loaded.owners,
-    test: loaded.test,
     labelsOf: async (scope, userId) => {
       const labels = new Set<string>();
       for (const minute of loaded.minutes) {
@@ -680,13 +669,12 @@ export async function readWholeWork(
 }
 
 /**
- * A view of the whole work: each login of `realm` ("both" — any), its pieces cut to `labels` (`workOnPages`; null —
- * uncut), then the owner's logins' sales taken out (`personWorkOf`, as `preparePeopleWork` does). Pure.
+ * A view of the whole work: each login's pieces cut to `labels` (`workOnPages`; null — uncut), then the owner's logins'
+ * sales taken out (`personWorkOf`, as `preparePeopleWork` does). Pure.
  */
-export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null, realm: "live" | "test" | "both"): Map<number, PersonWork> {
+export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null): Map<number, PersonWork> {
   const out = new Map<number, PersonWork>();
   for (const [userId, person] of whole.people) {
-    if (realm !== "both" && whole.test.has(userId) !== (realm === "test")) continue;
     const all = whole.whole.get(userId) ?? [];
     const entry = entryOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
     if (entry !== null) out.set(userId, entry);
@@ -694,15 +682,14 @@ export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | nul
   return out;
 }
 
-/** `readPeopleWork`'s view of a whole read: its pages ("all" — of `realm`, live by default; named pages — any realm). */
-export async function peopleWorkOfWhole(whole: WholeWork, input: { pages: "all" | readonly number[]; realm?: "live" | "test" | "both" | undefined }): Promise<Map<number, PersonWork>> {
-  if (input.pages === "all") return cutWholeWork(whole, null, input.realm ?? "live");
-  return cutWholeWork(whole, await whole.labelsOf(new Set(input.pages)), "both");
+/** `readPeopleWork`'s view of a whole read: its pages. */
+export async function peopleWorkOfWhole(whole: WholeWork, pages: "all" | readonly number[]): Promise<Map<number, PersonWork>> {
+  return cutWholeWork(whole, pages === "all" ? null : await whole.labelsOf(new Set(pages)));
 }
 
 /**
  * `readPeopleWork`'s view of some logins of a whole read, each asked alone (`userId`), in the order of `userIds`: named
- * pages are the ones that login's own minutes name, and a login decides its realm by itself.
+ * pages are the ones that login's own minutes name.
  */
 export async function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Promise<Map<number, PersonWork>> {
   const out = new Map<number, PersonWork>();
@@ -720,50 +707,43 @@ export async function loginsWorkOfWhole(whole: WholeWork, input: { userIds: read
 /** `readPeopleWorkViews`' views of a whole read. */
 export async function viewsOfWhole(
   whole: WholeWork,
-  input: { scope: "all" | readonly number[]; realm?: "live" | "test" | undefined },
-): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork>; realm: "live" | "test" }> {
-  const scoped = input.scope === "all"
-    ? cutWholeWork(whole, null, input.realm ?? "live")
-    : cutWholeWork(whole, await whole.labelsOf(new Set(input.scope)), "both");
-  const realm = input.realm ?? ([...scoped.keys()].some((userId) => whole.test.has(userId)) ? "test" : "live");
-  return { everyone: cutWholeWork(whole, null, realm), scoped, realm };
+  scope: "all" | readonly number[],
+): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork> }> {
+  return { everyone: cutWholeWork(whole, null), scoped: await peopleWorkOfWhole(whole, scope) };
 }
 
 /** `readPeopleWorkScopes`' views of a whole read. */
 export async function scopesOfWhole(
   whole: WholeWork,
-  input: { scopes: ReadonlyArray<"all" | readonly number[]>; realm: "live" | "test" },
+  scopes: ReadonlyArray<"all" | readonly number[]>,
 ): Promise<{ scoped: Array<Map<number, PersonWork>>; everyone: Map<number, PersonWork> }> {
-  const scoped = await Promise.all(input.scopes.map((pages) => peopleWorkOfWhole(whole, { pages, realm: input.realm })));
-  return { scoped, everyone: cutWholeWork(whole, null, input.realm) };
+  return { scoped: await Promise.all(scopes.map((pages) => peopleWorkOfWhole(whole, pages))), everyone: cutWholeWork(whole, null) };
 }
 
 /**
  * Two views of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
- * `scoped` — cut to `scope` as `readPeopleWork` with those pages cuts it (named pages decide the realm by themselves;
- * "all" — the realm's), and `everyone` — every page, of the realm (their colleagues: `teamShiftJobs`). `realm` absent:
- * the test realm when anyone of `scoped` is a test login, else the live one. A piece is cut to the pages (`workOnPages`)
- * before the owner's logins' sales are taken from it, as `preparePeopleWork` does.
+ * `scoped` — cut to `scope` as `readPeopleWork` with those pages cuts it, and `everyone` — every page (their colleagues:
+ * `teamShiftJobs`). A piece is cut to the pages (`workOnPages`) before the owner's logins' sales are taken from it, as
+ * `preparePeopleWork` does.
  */
 export async function readPeopleWorkViews(
   db: Database,
-  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[]; realm?: "live" | "test" | undefined },
-): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork>; realm: "live" | "test" }> {
-  return viewsOfWhole(await readWholeWork(db, input), input);
+  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[] },
+): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork> }> {
+  return viewsOfWhole(await readWholeWork(db, input), input.scope);
 }
 
 /**
  * Several cuts of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
- * `scoped[i]` — cut to `scopes[i]` exactly as `readPeopleWork` with those pages cuts it (named pages decide the realm by
- * themselves; "all" — `realm`'s), and `everyone` — every page, of `realm` (the colleagues of the shifts' numbers). The
- * team window of Workboard «Команда» (team-shift-sales.ts `loadTeamWindow`): the money's pages, the viewer's pages and
- * the colleagues, read once.
+ * `scoped[i]` — cut to `scopes[i]` exactly as `readPeopleWork` with those pages cuts it, and `everyone` — every page (the
+ * colleagues of the shifts' numbers). The team window of Workboard «Команда» (team-shift-sales.ts `loadTeamWindow`): the
+ * money's pages, the viewer's pages and the colleagues, read once.
  */
 export async function readPeopleWorkScopes(
   db: Database,
-  input: { from: Date; to: Date; now: Date; scopes: ReadonlyArray<"all" | readonly number[]>; realm: "live" | "test" },
+  input: { from: Date; to: Date; now: Date; scopes: ReadonlyArray<"all" | readonly number[]> },
 ): Promise<{ scoped: Array<Map<number, PersonWork>>; everyone: Map<number, PersonWork> }> {
-  return scopesOfWhole(await readWholeWork(db, input), input);
+  return scopesOfWhole(await readWholeWork(db, input), input.scopes);
 }
 
 interface KnownPerson {
@@ -774,24 +754,23 @@ interface KnownPerson {
 }
 
 /**
- * What everyone's work is read with whatever the window: the pages' and logins' names, whose logins are the owner's and
- * the test team's, the registry's part of the schedule. One read of it serves every window of one answer.
+ * What everyone's work is read with whatever the window: the pages' and logins' names, whose logins are the owner's, the
+ * registry's part of the schedule. One read of it serves every window of one answer.
  */
 export interface WorkAround extends ActivityNames {
   owners: ReadonlySet<number>;
-  test: ReadonlySet<number>;
   schedule: ScheduleRegistry;
 }
 
 /** `inTurn`: `db` is the caller's transaction, one connection — no Promise.all on it. */
 export async function readWorkAround(db: Database, inTurn: boolean = isTransactionHandle(db)): Promise<WorkAround> {
-  const [names, owners, test, schedule] = await runReads<[ActivityNames, Set<number>, number[], ScheduleRegistry]>(inTurn, [
-    () => readActivityNames(db), () => listOwnerLoginIds(db), () => listTestUserIds(db), () => readScheduleRegistry(db),
+  const [names, owners, schedule] = await runReads<[ActivityNames, Set<number>, ScheduleRegistry]>(inTurn, [
+    () => readActivityNames(db), () => listOwnerLoginIds(db), () => readScheduleRegistry(db),
   ]);
-  return { ...names, owners, test: new Set(test), schedule };
+  return { ...names, owners, schedule };
 }
 
-/** Everyone's minutes and messages of the window (or one person's, or some logins'), every page, both realms, and what decides on them. */
+/** Everyone's minutes and messages of the window (or one person's, or some logins'), every page, and what decides on them. */
 async function loadPeopleActivity(
   db: Database,
   input: { from: Date; to: Date; userId?: number | undefined; userIds?: readonly number[] | undefined },
@@ -811,7 +790,7 @@ async function loadPeopleActivity(
     // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
     () => registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) }, around.schedule),
   ]);
-  return { minutes, sends, owners: around.owners, test: around.test, schedule };
+  return { minutes, sends, owners: around.owners, schedule };
 }
 
 /** The minutes and messages by person; `labels` — the labels of the pages of `scope` they name. Pure. */

@@ -29,8 +29,7 @@ import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
  * durable outbox — no notification incident, no other switch than Telegram's own. A sweep every minute, and a wake
  * right after a writer commits; each pass leases due rows one at a time (`FOR UPDATE SKIP LOCKED`).
  *
- * - A test page's event is never sent (`suppressed_test_realm`); a backfill's or a pre-cutoff one is not either
- *   (`suppressed_backfill`): the backfill reports its summary itself.
+ * - A backfill's or a pre-cutoff event is never sent (`suppressed_backfill`): the backfill reports its summary itself.
  * - Telegram switched off (`telegram_settings.enabled = false`) or not configured: the alert stays owed (`pending`)
  *   and goes out once it is on again.
  * - A send that fails is tried again after 1, 2, 4, 8, then every 15 minutes, for 48 hours from the event; then it
@@ -219,13 +218,8 @@ export async function runPaymentReversalAlerts(
     result.leased += 1;
     const settle = (outcome: PaymentReversalAlertOutcome) => settlePaymentReversalAlert(app.db, { id: alert.id, leaseToken: token, outcome });
 
-    if (alert.isTestPage) {
-      await settle({ status: "suppressed", as: "suppressed_test_realm" });
-      result.suppressed += 1;
-      continue;
-    }
     if (alert.isHistorical) {
-      await settle({ status: "suppressed", as: "suppressed_backfill" });
+      await settle({ status: "suppressed" });
       result.suppressed += 1;
       continue;
     }

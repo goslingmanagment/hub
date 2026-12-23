@@ -48,7 +48,6 @@ import {
   countVisibleOpenMatters,
   findMatterByKey,
   findMatterPerson,
-  isTestUser,
   listMatterChecks,
   listMatterPageLabels,
   listMatterUsernames,
@@ -57,7 +56,6 @@ import {
   matterChanges,
   MatterWriterConflictError,
   openMatter,
-  listTestPageIds,
   touchMatters,
   type MatterActor,
   type MatterCheckRow,
@@ -277,11 +275,7 @@ export async function matterViewerOf(app: Pick<AppContext, "db">, principal: Hum
   const role = principal.user.role as MatterOwnerRole;
   // The pages of the teams the person leads by the records (services/teams.ts).
   const leadPageIds = role === "owner" ? [] : await ledPagesFor(app, principal);
-  // A test person's login reads the test realm's matters only (sandbox/realm.ts).
-  return {
-    userId: principal.user.id, role, pageIds: principal.assignedPageIds, leadPageIds,
-    ...(principal.sandbox?.test === true ? { realm: "test" as const } : {}),
-  };
+  return { userId: principal.user.id, role, pageIds: principal.assignedPageIds, leadPageIds };
 }
 
 /**
@@ -328,9 +322,7 @@ async function customOrdersCount(app: MattersApp, viewer: MatterViewer): Promise
   if (viewer.role === "chatter") return undefined;
   if ("userId" in (await customsLeadOwner(app))) return 0;
   try {
-    // "all" is the live agency's; the test owner's every page is the test realm's (sandbox/realm.ts).
-    const every = viewer.realm === "test" ? await listTestPageIds(app.db) : "all" as const;
-    return (await awaitingGivingOf(app, { pageIds: viewer.role === "owner" ? every : viewer.pageIds, limit: 5000 })).length;
+    return (await awaitingGivingOf(app, { pageIds: viewer.role === "owner" ? "all" : viewer.pageIds, limit: 5000 })).length;
   } catch {
     return null;
   }
@@ -610,10 +602,10 @@ export function matterClosedWhere(matter: Pick<MatterRow, "kind" | "source">): s
   return "Hub's own pass: it closes when its cause is gone";
 }
 
-/** A matter the owner reads, of the live realm, by its key; one that waits for a test login is not found. */
+/** A matter the owner reads, by its key. */
 async function ownerMatterOf(app: MattersApp, key: string): Promise<MatterRow> {
   const matter = await findMatterByKey(app.db, key);
-  if (matter === null || ("userId" in matter.owner && await isTestUser(app.db, matter.owner.userId))) throw new NotFoundError("No such matter");
+  if (matter === null) throw new NotFoundError("No such matter");
   return matter;
 }
 

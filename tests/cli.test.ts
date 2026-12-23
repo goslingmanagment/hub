@@ -440,7 +440,7 @@ describe("CLI parsing", () => {
         "--clear-autostop",
       ], { from: "user" });
 
-      expect(cliMocks.managedPageByLabel).toHaveBeenCalledWith(expect.anything(), "lilly-1", "live");
+      expect(cliMocks.managedPageByLabel).toHaveBeenCalledWith(expect.anything(), "lilly-1");
       expect(cliMocks.switchPageManage).toHaveBeenCalledWith(
         expect.anything(),
         page,

@@ -1,7 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 import { settledTransactionStateText } from "./transaction-settled-state.ts";
 
 /**
@@ -31,7 +30,6 @@ export type PaymentReversalTelegramState =
   | "leased"
   | "sent"
   | "suppressed_backfill"
-  | "suppressed_test_realm"
   | "failed";
 /** Who reported the event; a row keeps every lane that saw it. */
 export type PaymentReversalSource = "ofapi" | "chatspace" | "fansly" | "ofapi_legacy" | "backfill" | "owner";
@@ -467,15 +465,15 @@ export async function setPaymentReversalVoided(db: Database, input: { id: number
 
 /**
  * A won dispute's sign (the ledger lists a charged-back sale `done` again): kept on the event, and its alert goes out
- * again once (a message of its own, `restored`), unless it was suppressed for good (backfill, test realm).
+ * again once (a message of its own, `restored`), unless it was suppressed for good (backfill).
  */
 export async function markPaymentReversalRestored(db: Database, input: { id: number; at: Date; observationId: number | null }): Promise<boolean> {
   const result = await db.execute(sql`
     update payment_reversals set
       metadata = metadata || ${JSON.stringify({ restoredSeenAt: input.at.toISOString(), restoredObservationId: input.observationId, alert: "restored" })}::jsonb,
-      telegram_state = case when telegram_state in ('suppressed_backfill', 'suppressed_test_realm') then telegram_state else 'pending' end,
-      telegram_attempts = case when telegram_state in ('suppressed_backfill', 'suppressed_test_realm') then telegram_attempts else 0 end,
-      telegram_next_attempt_at = case when telegram_state in ('suppressed_backfill', 'suppressed_test_realm') then telegram_next_attempt_at else ${input.at} end,
+      telegram_state = case when telegram_state = 'suppressed_backfill' then telegram_state else 'pending' end,
+      telegram_attempts = case when telegram_state = 'suppressed_backfill' then telegram_attempts else 0 end,
+      telegram_next_attempt_at = case when telegram_state = 'suppressed_backfill' then telegram_next_attempt_at else ${input.at} end,
       telegram_last_error = null,
       updated_at = now()
     where id = ${input.id} and state in ('linked', 'sale_not_counted', 'unresolved', 'unlinked')
@@ -511,7 +509,6 @@ export async function customOrderIdOfSale(db: Database, saleRowId: number): Prom
 export interface LeasedPaymentReversalAlert extends PaymentReversalRow {
   leaseToken: string;
   pageLabel: string;
-  isTestPage: boolean;
   fanPlatformUserId: string | null;
   fanUsername: string | null;
   saleTransactionId: string | null;
@@ -527,7 +524,7 @@ export async function leasePaymentReversalAlert(
   input: { now: Date; leaseMs: number; token: string },
 ): Promise<LeasedPaymentReversalAlert | null> {
   const result = await db.execute<RawRow & {
-    page_label: string; is_test_page: boolean; fan_platform_user_id: string | null; fan_username: string | null;
+    page_label: string; fan_platform_user_id: string | null; fan_username: string | null;
     sale_transaction_id: string | null; sale_kind: string | null;
   }>(sql`
     with due as (
@@ -545,7 +542,6 @@ export async function leasePaymentReversalAlert(
     )
     select ${columnsOf("l")},
       p.label as page_label,
-      ${testPageSql(sql`p.id`)} as is_test_page,
       f.platform_user_id as fan_platform_user_id, f.username as fan_username,
       s.transaction_id as sale_transaction_id, s.canonical_type::text as sale_kind
     from leased l
@@ -558,7 +554,6 @@ export async function leasePaymentReversalAlert(
     ...mapRow(row),
     leaseToken: input.token,
     pageLabel: row.page_label,
-    isTestPage: row.is_test_page,
     fanPlatformUserId: row.fan_platform_user_id,
     fanUsername: row.fan_username,
     saleTransactionId: row.sale_transaction_id,
@@ -570,7 +565,7 @@ export type PaymentReversalAlertOutcome =
   | { status: "sent"; messageId: string | null; at: Date }
   | { status: "retry"; error: string; nextAttemptAt: Date }
   | { status: "failed"; error: string }
-  | { status: "suppressed"; as: "suppressed_backfill" | "suppressed_test_realm" }
+  | { status: "suppressed" }
   /** Telegram is switched off: the alert stays owed, due again later. */
   | { status: "held"; nextAttemptAt: Date };
 
@@ -590,7 +585,7 @@ export async function settlePaymentReversalAlert(
         ? sql`telegram_state = 'failed', telegram_attempts = telegram_attempts + 1, telegram_last_error = ${outcome.error},
             telegram_next_attempt_at = null`
         : outcome.status === "suppressed"
-          ? sql`telegram_state = ${outcome.as}, telegram_next_attempt_at = null`
+          ? sql`telegram_state = 'suppressed_backfill', telegram_next_attempt_at = null`
           : sql`telegram_state = 'pending', telegram_next_attempt_at = ${outcome.nextAttemptAt}`;
   const result = await db.execute(sql`
     update payment_reversals set ${set}, telegram_lease_token = null, telegram_lease_expires_at = null, updated_at = now()
@@ -628,8 +623,7 @@ export interface ChargebackReviewCandidateRow {
 }
 
 /**
- * Every live event (a live page's, not history, not merged or voided) the owner has not acknowledged yet, oldest
- * first. Test pages never: the owner's review is the live agency's.
+ * Every live event (not history, not merged or voided) the owner has not acknowledged yet, oldest first.
  */
 export async function listChargebackReviewCandidates(db: Database): Promise<ChargebackReviewCandidateRow[]> {
   const result = await db.execute<{
@@ -658,7 +652,6 @@ export async function listChargebackReviewCandidates(db: Database): Promise<Char
       order by o.id limit 1) co on true
     where not r.is_historical and r.acknowledged_at is null
       and r.state in ('linked', 'unresolved', 'unlinked', 'sale_not_counted')
-      and ${livePageSql(sql`r.platform_account_id`)}
     order by r.first_seen_at, r.id`);
   return result.rows.map((row) => ({
     id: Number(row.id),
@@ -710,8 +703,8 @@ export interface PersonChargebackRiskRow {
 /**
  * For each asked fan, the person's chargebacks and refunds that took or would have taken money: the events tied to a
  * sale (`linked`), a sale bounced in the hold (`sale_not_counted`) and the ones the platform did not tie to a sale
- * (`unlinked`), history included; never `merged`, `voided` or `unresolved`. Live pages only, and of `allowedPageIds`
- * when given (null: every live page). A fan with none is absent from the answer.
+ * (`unlinked`), history included; never `merged`, `voided` or `unresolved`. Of `allowedPageIds` when given (null:
+ * every page). A fan with none is absent from the answer.
  */
 export async function listPersonChargebackRisks(
   db: Database,
@@ -739,7 +732,6 @@ export async function listPersonChargebackRisks(
     from members m
     join payment_reversals r on r.fan_id = m.fan_id
     where r.state in ('linked', 'sale_not_counted', 'unlinked')
-      and ${livePageSql(sql`r.platform_account_id`)}
       ${allowed}
     group by m.root`);
   return result.rows.map((row) => ({

@@ -11,8 +11,6 @@ import {
   announceSaleDecision,
   findHandinPersonBy,
   insertSaleClaim,
-  isTestPage,
-  isTestPerson,
   listActiveSaleDecisions,
   listCurrentReportsOfSales,
   listHandinNames,
@@ -121,8 +119,7 @@ export async function arbiterUntilFor(
   // Nobody else holds the sale: Gengar decides between the two alone, never a third holder's share.
   if (await thirdHolds(db, sale, active, new Set([claimant.personId, side.personId]))) return null;
   // A reviewer agent's live key covers the sale's page (as the report check's reviewer is found).
-  const realm = (await isTestPage(db, sale.pageId)) ? "test" as const : "live" as const;
-  if ((await listShiftReportReviewers(db, { pageIds: [sale.pageId], realm, at: now })).length === 0) return null;
+  if ((await listShiftReportReviewers(db, { pageIds: [sale.pageId], at: now })).length === 0) return null;
   return new Date(now.getTime() + minutes * MINUTE_MS);
 }
 
@@ -173,10 +170,9 @@ async function thirdHolds(db: Database, sale: HandinSaleRow, active: SaleDecisio
 
 // ── What the agent reads ─────────────────────────────────────────────────────
 
-/** The agent's scope: the key's pages and its realm. */
+/** The agent's scope: the key's pages. */
 export interface ArbiterScope {
   pageIds: readonly number[];
-  realm: "live" | "test";
 }
 
 /** How the agent names the people of a sale: code, name, Telegram id. */
@@ -218,7 +214,7 @@ export async function readArbiterDisputes(
   const { db } = app;
   const minutes = await saleArbiterMinutesNow(app);
   const dueOnly = input.due !== "false";
-  const routed = (await listSaleClaims(db, { states: ["owner"], pageIds: scope.pageIds, realm: scope.realm, withArbiter: true, limit: null }))
+  const routed = (await listSaleClaims(db, { states: ["owner"], pageIds: scope.pageIds, withArbiter: true, limit: null }))
     .filter((claim) => claim.transactionId !== null && (!dueOnly || inArbiter(claim, minutes, now)));
   const byTx = new Map<number, SaleClaimRow[]>();
   for (const claim of routed) byTx.set(claim.transactionId!, [...(byTx.get(claim.transactionId!) ?? []), claim]);
@@ -283,7 +279,7 @@ async function reportDateOf(db: Database, sale: HandinSaleRow): Promise<string> 
 export async function readUnannouncedVerdicts(app: ArbiterApp, scope: ArbiterScope, now: Date = new Date()): Promise<AgentSaleVerdictsResponse> {
   const { db } = app;
   const listed = (await listSaleDecisions(db, {
-    activeOnly: true, lines: [2], unannounced: true, pageIds: scope.pageIds, realm: scope.realm, since: new Date(now.getTime() - DAY_MS),
+    activeOnly: true, lines: [2], unannounced: true, pageIds: scope.pageIds, since: new Date(now.getTime() - DAY_MS),
   })).filter((decision) => decision.transactionId !== null && decision.kind === "split");
   const appealed = new Set((await listSaleClaims(db, { transactionIds: listed.map((decision) => decision.transactionId!), states: ["owner"], limit: null }))
     .filter((claim) => claim.escalatedWhy === "appeal").map((claim) => claim.transactionId));
@@ -453,15 +449,13 @@ export async function decideSaleAsArbiter(
 
 /**
  * `agentSaleVerdictAnnounce`: the one announcement of Gengar's decision reserved (`announced_at`), atomically. A decision
- * off the key's pages or realm, not Gengar's, or none — 404; replaced or cancelled — 409 `superseded`; appealed (an appeal
+ * off the key's pages, not Gengar's, or none — 404; replaced or cancelled — 409 `superseded`; appealed (an appeal
  * open, read in the same statement) — 409 `appealed`; announced already — 409 `already_announced`.
  */
 export async function announceSaleVerdict(app: ArbiterApp, scope: ArbiterScope, decisionId: number, now: Date = new Date()) {
   const { db } = app;
   const found = (await listSaleDecisions(db, { ids: [decisionId] }))[0];
   if (found === undefined || found.pageId === null || !scope.pageIds.includes(found.pageId) || found.line !== 2) throw new NotFoundError("Not found");
-  // The key's realm too: a test key never announces a live decision, nor a live key a test one.
-  if ((await isTestPage(db, found.pageId)) !== (scope.realm === "test")) throw new NotFoundError("Not found");
   if (await announceSaleDecision(db, { id: decisionId, at: now })) return { decisionId, announcedAt: now.toISOString() };
   const again = (await listSaleDecisions(db, { ids: [decisionId] }))[0] ?? found;
   if (again.state !== "active") throw new ConflictError("Gengar's decision was replaced or cancelled", { reason: "superseded" });
@@ -565,21 +559,18 @@ export async function appealSaleVerdict(
 
 // ── The agent's doors «со слов» ──────────────────────────────────────────────
 
-/** Whose words: the key, its pages and realm, the message's sender and the message. */
+/** Whose words: the key, its pages, the message's sender and the message. */
 export interface ArbiterSaidActor extends ArbiterActor {
-  realm: "live" | "test";
   telegramUserId: number;
   sourceRef: string;
 }
 
 const senderNotPerson = () => new ConflictError("The message's sender is no side of this sale", { reason: "sender_not_person" });
 
-/** The sender of the message: a working person of the board of the key's realm, their logins. */
-async function senderOf(db: Database, telegramUserId: number, realm: "live" | "test"): Promise<{ personId: number; userIds: number[] }> {
+/** The sender of the message: a working person of the board, their logins. */
+async function senderOf(db: Database, telegramUserId: number): Promise<{ personId: number; userIds: number[] }> {
   const sender = await findHandinPersonBy(db, { telegramUserId });
   if (sender === null || sender.userIds.length === 0) throw senderNotPerson();
-  // A person of the other realm is no sender of this key's: the same refusal as nobody.
-  if ((await isTestPerson(db, sender.personId)) !== (realm === "test")) throw senderNotPerson();
   const person = (await listHandinPeopleOfUsers(db, [sender.userIds[0]!])).get(sender.userIds[0]!);
   if (person === undefined || person.submitsShiftSince === null) {
     throw new ConflictError("The sender does not hand shifts in by the board", { reason: "not_on_board" });
@@ -617,7 +608,7 @@ export async function openSaleDisputeSaid(
   const { db } = app;
   const sale = (await listHandinSalesByIds(db, [input.transactionId]))[0];
   if (sale === undefined || !actor.pageIds.includes(sale.pageId)) throw new NotFoundError("Not found");
-  const sender = await senderOf(db, actor.telegramUserId, actor.realm);
+  const sender = await senderOf(db, actor.telegramUserId);
   const claimantUserId = await senderSees(db, sale, sender.userIds);
   if (claimantUserId === null) throw senderNotPerson();
   // The sender's own reports holding the sale (a «Рядом» at $0 too): a paid day of one is the owner's, as on the board.
@@ -646,7 +637,7 @@ export async function appealSaleVerdictSaid(
 ): Promise<AgentSaleDisputeWriteResponse> {
   const sale = (await listHandinSalesByIds(app.db, [input.transactionId]))[0];
   if (sale === undefined || !actor.pageIds.includes(sale.pageId)) throw new NotFoundError("Not found");
-  const sender = await senderOf(app.db, actor.telegramUserId, actor.realm);
+  const sender = await senderOf(app.db, actor.telegramUserId);
   const appealed = await appealSaleVerdict(app, {
     transactionId: input.transactionId, userIds: sender.userIds, expectedDecisionId: input.decisionId, note: input.note,
     seen: async (txDb) => (await senderSees(txDb, sale, sender.userIds)) !== null, notSide: senderNotPerson,

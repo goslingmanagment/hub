@@ -8,7 +8,6 @@ import {
   insertSaleDecision,
   isOwnerTelegramUser,
   saleDecisionOwnerId,
-  isTestPage,
   listActiveSaleDecisions,
   listCurrentReportsOfSales,
   listHandinColleagues,
@@ -21,7 +20,6 @@ import {
   listSaleClaims,
   listSaleDecisions,
   listSaleDeliveries,
-  listTestPageIds,
   lockSaleSettlements,
   scheduleSaleDeliveries,
   supersedeSaleDecision,
@@ -247,8 +245,7 @@ export async function recordSaleDecision(
   if (!fromOwner && input.kind !== "owner" && input.kind !== "split") {
     throw new ConflictError("Общак, «никому» и «мимо площадки» решает только владелец: задайте ему вопрос (hub sale ask)", { reason: "owner_only" });
   }
-  const test = found.pageId !== null && await isTestPage(db, found.pageId);
-  const logins = await listLoginsByPersonCode(db, input.shares.map((share) => share.person), test ? "test" : "live");
+  const logins = await listLoginsByPersonCode(db, input.shares.map((share) => share.person));
   const unknown = input.shares.filter((share) => (logins.get(share.person) ?? []).length === 0).map((share) => share.person);
   if (unknown.length > 0) throw new BadRequestError(`No person with the code: ${unknown.join(", ")}`, { reason: "person_unknown" });
   // A person's login that works the sale's page (a move lands only with a colleague of the page), else the first.
@@ -279,8 +276,7 @@ export async function recordSaleDecision(
       : input.occurredAt !== undefined
         ? moscowDayOfMs(instantOf(input.occurredAt).getTime())
         : moscowDayOfMs(now.getTime());
-    const testPage = await isTestPage(db, found.pageId);
-    const target = { pageId: found.pageId, pageLabel: found.pageLabel, day: decisionDay, isTest: testPage };
+    const target = { pageId: found.pageId, pageLabel: found.pageLabel, day: decisionDay };
     const validated = await validatePotDecisionTarget(app, {
       ...target,
       requestedPot: input.pot ?? null,
@@ -460,14 +456,11 @@ export async function markSaleDecisionTaken(
     await lockSaleSettlements(db);
     const [decision] = await listSaleDecisions(db, { ids: [input.decisionId] });
     if (decision === undefined) throw notFound();
-    const test = decision.pageId !== null && await isTestPage(db, decision.pageId);
-    if ("owner" in actor) {
-      if (test) throw notFound();
-    } else {
+    if (!("owner" in actor)) {
       if (!ofKeysPages(actor, decision.pageId)) throw notFound();
       await refuseOwners(db, actor, decision, { final: false });
     }
-    const logins = (await listLoginsByPersonCode(db, [input.person], test ? "test" : "live")).get(input.person);
+    const logins = (await listLoginsByPersonCode(db, [input.person])).get(input.person);
     if (logins === undefined) throw new BadRequestError("Unknown person", { reason: "person_unknown" });
     const share = decision.shares.find((one) => one.percent > 0 && logins.includes(one.userId));
     if (share === undefined) throw new BadRequestError("This person has no share of the decision", { reason: "not_recipient" });
@@ -484,7 +477,7 @@ export async function markSaleDecisionTaken(
         decisionId: decision.id, recipientUserId: share.userId, person: input.person, reportDate: input.reportDate,
       });
     }
-    return decision.needsLink && !test;
+    return decision.needsLink;
   });
   if (refreshUnlinked) await syncUnlinkedDecisions(app, now).catch((error: unknown) => {
     app.logger.warn({ decisionId: input.decisionId, err: error instanceof Error ? error.message : String(error) }, "The next claims pass will refresh unlinked decisions after the receipt");
@@ -647,8 +640,7 @@ export async function askSaleQuestion(
 ): Promise<{ question: AgentSaleQuestion; savedAt: string }> {
   const { db } = app;
   const found = await saleOf(db, actor.pageIds, input);
-  const test = found.pageId !== null && await isTestPage(db, found.pageId);
-  const logins = await listLoginsByPersonCode(db, input.people, test ? "test" : "live");
+  const logins = await listLoginsByPersonCode(db, input.people);
   const unknown = input.people.filter((code) => (logins.get(code) ?? []).length === 0);
   if (unknown.length > 0) throw new BadRequestError(`No person with the code: ${unknown.join(", ")}`, { reason: "person_unknown" });
   const people = input.people.map((code) => logins.get(code)![0]!);
@@ -739,12 +731,11 @@ export async function closeSaleQuestion(app: DoorApp, actor: DoorActor, input: {
 }
 
 /**
- * The owner's agent door's close (owner-agent-door.ts `sale.close`): an open question of the live agency — a page's,
- * or one of no page the owner reviews — closed with why, once, as `closeSaleQuestion` closes one (the same guard).
+ * The owner's agent door's close (owner-agent-door.ts `sale.close`): an open question — a page's, or one of no page the
+ * owner reviews — closed with why, once, as `closeSaleQuestion` closes one (the same guard).
  */
 export async function closeSaleQuestionAsOwner(app: DoorApp, input: { questionId: number; note: string }, operator: OperatorContext, now: Date = new Date()) {
-  const test = new Set(await listTestPageIds(app.db));
-  const id = await closeQuestionOnce(app, (pageId) => pageId === null || !test.has(pageId), input.questionId, { closeNote: input.note }, now, operator);
+  const id = await closeQuestionOnce(app, () => true, input.questionId, { closeNote: input.note }, now, operator);
   await runSaleClaims(app, now).catch(() => undefined);
   const [wire] = await questionWires(app, [id]);
   return { question: wire! };
@@ -871,7 +862,6 @@ export async function listSaleQuestionsSaid(
   app: DoorApp,
   input: {
     pageIds: readonly number[];
-    realm?: "live" | "test";
     open: boolean;
     format: "json" | "md";
     person?: string | undefined;
@@ -881,7 +871,6 @@ export async function listSaleQuestionsSaid(
   },
   now: Date = new Date(),
 ) {
-  const realm = input.realm ?? "live";
   const limit = input.limit ?? 2000;
   if (input.person !== undefined) {
     const selected = await payoutSaleBlockers(app, {
@@ -889,7 +878,6 @@ export async function listSaleQuestionsSaid(
       from: input.from ?? null,
       to: input.to ?? null,
       pageScope: input.pageIds,
-      realm,
       openOnly: input.open,
       requirePerson: true,
       limit,
@@ -909,12 +897,11 @@ export async function listSaleQuestionsSaid(
     };
   }
   const hasWindow = input.from !== undefined || input.to !== undefined;
-  // Access (`pageIds`) and realm are enforced in SQL BEFORE any row limit.
+  // Access (`pageIds`) is enforced in SQL BEFORE any row limit.
   const rows = (await listSaleClaims(app.db, {
     kinds: ["question", "imported"],
     ...(input.open ? { states: ["owner", "asked"] as const } : {}),
     pageIds: input.pageIds,
-    realm,
     limit: hasWindow ? null : limit,
   })).reverse();
   let filtered = rows;

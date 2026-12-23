@@ -21,7 +21,7 @@ export interface SigninLogin {
 }
 
 /** The person behind the login; null — nobody's login in the registry. */
-export async function personForContentops(app: Pick<AppContext, "db">, user: SigninLogin, test: boolean): Promise<SigninPerson> {
+export async function personForContentops(app: Pick<AppContext, "db">, user: SigninLogin): Promise<SigninPerson> {
   const [person, facts] = await Promise.all([findLoginPersonScope(app.db, user.id), teamFactsFor(app)]);
   if (person === null) return null;
   // «Ведёт кастомы» by model: the team records (`team_roles` kind `customs`, services/teams.ts).
@@ -37,7 +37,7 @@ export async function personForContentops(app: Pick<AppContext, "db">, user: Sig
     state: person.state,
     models: person.modelSlugs,
     customsModels: customs,
-    products: productsOf({ role: user.role, test, personRole: person.role, leadsCustoms: customs.length > 0 }),
+    products: productsOf({ role: user.role, personRole: person.role, leadsCustoms: customs.length > 0 }),
   };
 }
 
@@ -47,9 +47,9 @@ const WAITING_LIMIT = 200;
  * The person's own open matters of the kinds ContentOps shows (`waitsInContentops`): their user's, and the owner's
  * also those of the roles the owner holds — what «Ждут вас» counts for them, never a matter with money for anyone else.
  */
-export async function contentopsWaitingOf(app: Pick<AppContext, "db">, user: SigninLogin, test: boolean, now: Date = new Date()): Promise<AuthSsoWaitingResponse> {
+export async function contentopsWaitingOf(app: Pick<AppContext, "db">, user: SigninLogin, now: Date = new Date()): Promise<AuthSsoWaitingResponse> {
   const owner = user.role === "owner";
-  const viewer: MatterViewer = { userId: user.id, role: owner ? "owner" : "chatter", pageIds: [], ...(test ? { realm: "test" as const } : {}) };
+  const viewer: MatterViewer = { userId: user.id, role: owner ? "owner" : "chatter", pageIds: [] };
   const heldRoles = owner ? await heldRolesOf(app, viewer) : [];
   const [rows, pages, facts] = await Promise.all([
     listVisibleMatters(app.db, { viewer, state: "open", heldRoles, limit: 5000 }),

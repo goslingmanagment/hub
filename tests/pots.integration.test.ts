@@ -923,7 +923,7 @@ describe("Workboard pots (0443, H11)", () => {
         { kind: "weights" as const, params: { weights: { [person]: 1, [f.worker]: 1 } } },
       ]) {
         const body = { day, parts, formula };
-        expect((await previewPotDistribution(app, f.owner, f.pot.id, body, f.now)).error?.reason).toBe("person_unknown");
+        expect((await previewPotDistribution(app, f.pot.id, body, f.now)).error?.reason).toBe("person_unknown");
         await expect(post(body)).rejects.toMatchObject({ reason: "person_unknown" });
       }
     }

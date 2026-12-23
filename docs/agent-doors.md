@@ -44,13 +44,13 @@ capture, delivery) is `agent-read-skill.md`; the CLI is `hub` (`hub <command> --
 | Custom orders: what changed | `GET /api/v1/agent/custom-orders/events?after=` (`hub custom events`) | `write:customs` + `read:messages` | The orders' history and people's answers to findings on the key's pages after a cursor, the oldest first: below |
 | Custom orders (findings) | `POST /api/v1/agent/custom-findings` (`hub custom findings post\|dismiss`) | `write:customs` + `read:money` + `read:messages` | A trace of a custom with no order the reader found, or a candidate it read as no custom: below |
 | Shift reports «со слов» | `GET /api/v1/agent/shift-reports/draft`, `GET …/claimable`, `POST …/line`, `…/comment`, `…/off-platform`, `…/submit` (`hub shift-report show\|claimable\|line\|comment\|off-platform\|submit`) | `write:shift_reports` | Gengar's `/smena` fills and hands in the report of a person whose switch «сдаёт смену в системе» is on, from the person's own words: below |
-| Shift reports (Gengar's check) | `GET /api/v1/agent/shift-reports/checks`, `POST …/checks/:candidateId` | `review:shift_reports` | The candidates handed in and waiting for the check (`checks`), on the key's pages and of its realm; the answer «замечаний нет» or proposals, never a confirmation. `awaitingConfirm`: the reports standing in «Подтвердите» — shift, candidate, person's code and name, pages, `startedAt`, `confirmSince` (when it entered «Подтвердите» for its current candidate): what the reminder «Отчёт не подтверждён сутки» reads |
+| Shift reports (Gengar's check) | `GET /api/v1/agent/shift-reports/checks`, `POST …/checks/:candidateId` | `review:shift_reports` | The candidates handed in and waiting for the check (`checks`), on the key's pages; the answer «замечаний нет» or proposals, never a confirmation. `awaitingConfirm`: the reports standing in «Подтвердите» — shift, candidate, person's code and name, pages, `startedAt`, `confirmSince` (when it entered «Подтвердите» for its current candidate): what the reminder «Отчёт не подтверждён сутки» reads |
 | Shift reports (the ledger's feed) | `GET /api/v1/agent/shift-reports` | `read:team` + `read:money` | Every version handed in, after a cursor (`next`, a place `seq`): what the ledger accrues and pays from. `held` lists the versions held back for the key's pages on every read until the key may read them; then each gets a new place at the end of the feed and comes in `reports` through the cursor. How to read it: below |
 | Erasures (the ledger's feed) | `GET /api/v1/agent/erasures` | `read:team` + `read:money` | Hub erases nothing, so the list is always empty: `{ "erasures": [], "next": <since, or "0">, "serverNow": "…" }`. It answers because the ledger polls it |
 | «Чья продажа» «со слов» | `POST /api/v1/agent/sale-decisions`, `…/cancel`, `…/applied`, `GET …/sale-decisions`; `POST /api/v1/agent/sale-questions`, `…/answer`, `…/close`, `GET …/sale-questions` (`hub sale decide\|cancel\|applied\|decisions\|ask\|answer\|close\|questions`) | `write:shift_reports` (the lists: or `read:team`) | Decisions and questions about whose a sale is, in their one home: below |
 | «Чья продажа» (the ledger's feed) | `GET /api/v1/agent/sale-decisions/feed` | `read:money` | Every change of a decision after a cursor, in the order made: what the ledger follows instead of writing its own. Below |
-| Computed sale homes (the ledger's feed) | `GET /api/v1/agent/sale-homes/feed` | `read:money` | Every change (`upsert` or `retract`) of `sale_homes` after a cursor, with `personCode`, `reportDate`, and `daySource` on every share. Test realm filtered before `held`. Below |
-| Pot distributions (the ledger's feed, K2) | `GET /api/v1/agent/pot-distributions/feed` | `read:money` | Every posted or reversed Workboard pot distribution after a cursor (`changes`, `held`, `next`, `more`, `serverNow`), in base mills. Test realm filtered before `held`. Below |
+| Computed sale homes (the ledger's feed) | `GET /api/v1/agent/sale-homes/feed` | `read:money` | Every change (`upsert` or `retract`) of `sale_homes` after a cursor, with `personCode`, `reportDate`, and `daySource` on every share. Below |
+| Pot distributions (the ledger's feed, K2) | `GET /api/v1/agent/pot-distributions/feed` | `read:money` | Every posted or reversed Workboard pot distribution after a cursor (`changes`, `held`, `next`, `more`, `serverNow`), in base mills. Below |
 | Claims | `GET /api/v1/agent/sale-claims`, `POST …/sale-claims/answer` (`hub sale-claims answer`) | `write:shift_reports` (the list: or `read:team`) | The claims and decisions of a person or a sale; the other side's answer «со слов» |
 | A dispute: Gengar's line | `GET /api/v1/agent/sale-disputes`, `GET …/sale-disputes/unannounced`, `POST …/sale-disputes/:transactionId/verdict`, `POST …/sale-disputes/:decisionId/announce` (`hub sale disputes [--all\|--unannounced]\|verdict\|announce`) | `review:shift_reports` (the decision: `+ write:shift_reports`) | The disputes of two board chatters waiting for Gengar, his decision of one, its one announcement: below |
 | A dispute and an appeal «со слов» | `POST /api/v1/agent/sale-disputes`, `POST /api/v1/agent/sale-appeals` (`hub sale dispute\|appeal`); a move: `hub sale move` (`POST …/sale-decisions`, a chatter's message) | `write:shift_reports` | The board's «Спор», «Не согласен: владельцу» and «Отдать…» on a chatter's behalf, from their own message: below |
@@ -108,7 +108,7 @@ The order's taker answers for giving a shot order to the fan: they watch the vid
 order's check leader names one. `move` says it: `giver: "taker"` — «посмотреть ролик целиком и отдать фану»;
 `giver: "lead"` — «указать, кто принял»; `onShift` — someone else on shift now, who may give it too.
 
-A taker is a living login of a person who works on the order's page (`person_working_pages`, of the page's realm, not a
+A taker is a living login of a person who works on the order's page (`person_working_pages`, not a
 content manager's). It is named by a login or by a numeric Telegram id (`people.telegram_user_id`), never by a name:
 two people may share one. Its history event is `custom_order.accepted_by` `{from, to, name, source, ref}`, `source` one
 of `manual` (a person on the board), `agent`, `card`, `sale`, `backfill`.
@@ -133,8 +133,7 @@ that person: `POST …/custom-orders/:code` `{action: "board", step: <the board'
 requestRef: <the Telegram message where they asked>}` (`hub custom board K-… --step … --on-behalf-of … --request …`).
 `step` is exactly what Workboard «Кастомы» sends (`customOrderAct`'s body): hold and unhold, given by their word, ungive,
 unpay, close, cancel, checked, paid_word, accepted_by (replacing a set taker too), edit over fields a person set, the
-card, the deadline, the price…. Hub reads the person as the board does (their role, pages, teams, realm: the key's
-realm only) and checks their own right to the step by the board's own code (`boardStepAs`): the agent never gets more
+card, the deadline, the price…. Hub reads the person as the board does (their role, pages, teams) and checks their own right to the step by the board's own code (`boardStepAs`): the agent never gets more
 than the person (409 `not_allowed`; an order the person does not see is the same). What it sets is the person's (an
 agent's or the system's evidence never overwrites it). Every event of it records the door `api`, the key, `onBehalfOf`
 and `requestRef`. A finding is answered the same way: `POST /api/v1/agent/custom-findings/:findingId` `{step:
@@ -334,12 +333,12 @@ answered or closed once: a second `hub sale answer` or `hub sale close`, or one 
 `hub sale questions --open --person <code|id> [--from YYYY-MM-DD --to YYYY-MM-DD] [--md]` (`GET /api/v1/agent/sale-questions?open=true&person=…`)
 delegates to Hub's one canonical selector (`services/payout-sale-blockers.ts`, `payoutSaleBlockers`) — the exact same
 selector Workboard's payout panel (`PayoutBrief`, «Открытые вопросы по его продажам») reads:
-- Resolves `<code|id>` (registry code, person id, login id or username) in the key's realm across ALL of the person's
-  logins (active and disabled/deleted) and ALL of their working pages; a person outside the key's realm is 404.
+- Resolves `<code|id>` (registry code, person id, login id or username) across ALL of the person's
+  logins (active and disabled/deleted) and ALL of their working pages; an unknown person is 404.
 - Returns both open sale questions (`question`, `imported`) and open shift-report disputes (`claim`, `double`) where the
   person is a party (`claimant`, `side`, `share_with`, or sale home holder), is named in `who` or the question text, or
   where an unattributed open question sits on one of their working pages; another person's question is excluded.
-- Realm, page-grant and person-relevance filtering run BEFORE any row limit, so unrelated rows never crowd out a
+- Page-grant and person-relevance filtering run BEFORE any row limit, so unrelated rows never crowd out a
   person's open blockers.
 - Unlinked open questions without a page (`page_id IS NULL`) are surfaced to the owner in Workboard's payout panel
   (`match: "unlinked"`), never to an agent key; when the key's grant misses any working page of the person, or relevant
@@ -383,9 +382,9 @@ day goes to the owner at once.
   what the one message says (the sale, every side's person, Telegram id, percent and mills by the largest remainder —
   the side it gave nothing to at 0 — and the why). Before sending, `hub sale announce --decision <№>` reserves it: once
   (again 409 `already_announced`; one replaced or cancelled since 409 `superseded`, one appealed since 409
-  `appealed`: send nothing; one off the key's pages or realm 404).
+  `appealed`: send nothing; one off the key's pages 404).
 - `hub sale appeal --sale <id> [--decision <№>] [--note …] --sender S --message M`: «Не согласен» on Gengar's
-  decision for a side of it (the one it gave nothing too; anyone else, or a sender of the other realm, 409
+  decision for a side of it (the one it gave nothing too; anyone else 409
   `sender_not_person`, whatever stands on the sale). Not Gengar's decision 409 `not_verdict`; another decision than the
   one named 409 `stale`; a paid day 409 `day_paid` (a ledger that cannot say 503). An appeal already open is the same
   one; the message and the key are kept on it. The decider's at once; both sides' payouts are held
@@ -393,7 +392,7 @@ day goes to the owner at once.
   решил Генгар: 70/30» confirms his shares as the decider's own decision). The board has the same press on both sides'
   rows.
 - `hub sale dispute --sale <id> [--note …] --sender S --message M`: the board's «Спор» for its sender (a holder of the
-  sale, the one a move named, or one whose report holds it; anyone else, or a sender of the other realm, 409
+  sale, the one a move named, or one whose report holds it; anyone else 409
   `sender_not_person`): to Gengar (`arbiterUntil`) or to the decider (null); a paid day of the sender's own report
   holding it, the owner's. The message and the key are kept on it.
 - `hub sale move --sale <id> --share <code>:<percent> … --said-by … --sender S --message M`: one `--share` of 100 is
@@ -453,8 +452,7 @@ whose `ruleHome` was `nobody`), a report line's agreement (kind, shares, state, 
 `GET /api/v1/agent/sale-homes/feed?since=<next>&limit=<1..500, 200>` (`read:money`): every computed home change in
 `sale_homes` (`upsert` or `retract`), after a cursor, in the order the feed placed it. Same cursor and placement
 mechanism as the shift reports' and decisions' feeds (`release -> place -> list` under an advisory lock; late commits
-land after the cursor; `limit` counts placed positions including `held`; the end is `more: false`). Test-realm changes
-(including `retract`) are filtered before `held`, so they never enter a live key's feed, held list, or cursor.
+land after the cursor; `limit` counts placed positions including `held`; the end is `more: false`).
 
 ```json
 {
@@ -502,7 +500,7 @@ land after the cursor; `limit` counts placed positions including `held`; the end
 
 `GET /api/v1/agent/pot-distributions/feed?since=<digits>&limit=<1..500, 200>` (`read:money`) delivers every posted or
 reversed Workboard pot distribution (0443) after the cursor, using the same `release -> place -> list` cursor mechanics
-as `sale-homes/feed` (with `is_test` filtered before `held`, `limit`, and `next`):
+as `sale-homes/feed`:
 
 ```json
 {
@@ -546,8 +544,8 @@ route, `POST /api/v1/owner-agent/call` — every other route refuses it (403), a
 session. Issued only on the server: `cli.js owner-agent-keys:issue <name> --owner <login> --days N` (the token is
 printed once). The dashboard lists it and may revoke it; it never issues, changes or replaces one (409
 `owner_agent_key`): to rotate, revoke it and issue another. It is no agent's key for another service
-(`agentKeyIntrospect` answers `active: false`). A key acting as a disabled or deleted owner, or as the test team's
-owner, is no principal (401).
+(`agentKeyIntrospect` answers `active: false`). A key acting as a disabled or deleted owner is no
+principal (401).
 
 The CLI is `hub owner …` with the owner's desk's key: `HUB_OWNER_KEY`, or `HUB_OWNER_KEY=…` in
 `~/.config/hub/owner-desk` (mode 600) — never `HUB_AGENT_KEY` and never a cron's file. `--why` on every command.
@@ -581,7 +579,7 @@ The CLI is `hub owner …` with the owner's desk's key: `HUB_OWNER_KEY`, or `HUB
 | `swap.approve` | `swap approve № [--text W]` | «Можно» to a swap question: the day's lines are written (once its hours began: 409 `swap_started`). Another kind of question: 409 `not_swap` |
 | `swap.revoke` | `swap revoke №` | An approved swap taken back before its day; its lines are marked |
 | `decision.unlinked` | `decision unlinked` | Decisions carried over from the ledger that name no sale yet, with the sales each may be |
-| `decision.link` | `decision link № --sale N` | Ties one to its sale of the live agency: it rules the sale from now, the reports follow as for a decision |
+| `decision.link` | `decision link № --sale N` | Ties one to its sale: it rules the sale from now, the reports follow as for a decision |
 | `pot.list` | `pot list` | Workboard pots with live base balances, unrouted pot sales, and live models/people catalog (pure DB read, no ledger call) |
 | `pot.show` | `pot show C` | One live pot by its code: eligible sales with remaining base, active participants, and distributions |
 | `pot.create` | `pot create C --name W --model M --page … --opens-on D --participants-mode … [--formula …] [--auto-post] [--json '{…}']` | Creates a live Workboard pot (page pot or event pot); writes `pot.created` audit row |
@@ -593,7 +591,7 @@ The CLI is `hub owner …` with the owner's desk's key: `HUB_OWNER_KEY`, or `HUB
 
 `hub owner call <op> --json '{…}' --why …` runs any operation of the table; `hub owner ops` lists them (no call).
 
-Every call, in this order: (1) the key — an `act:owner` key of an active owner of the live realm; (2) the reason,
+Every call, in this order: (1) the key — an `act:owner` key of an active owner; (2) the reason,
 header `x-hub-owner-reason`, 1 to 500 characters after trimming, UTF-8 percent-encoded (`encodeURIComponent`), never a
 fan's name — else 400 `owner_reason` before anything; (3) the operation — on the table, else 403; (4) the audit row
 `owner_agent.call` (the owner as actor, the key, the operation, the reason), written before anything runs — a call

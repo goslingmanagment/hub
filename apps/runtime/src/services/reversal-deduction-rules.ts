@@ -266,7 +266,7 @@ export function findActiveDeductionForTarget(
 }
 
 /**
- * Single canonical selector for whether a linked live-realm reversal event still waits for an owner clawback decision.
+ * Single canonical selector for whether a linked reversal event still waits for an owner clawback decision.
  * Used identically by `chargeback.review` matters, `payoutSaleBlockers`, pot holds, and the Ledger snapshot. Pure.
  */
 export function pendingTargetsOf(input: {

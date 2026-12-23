@@ -32,7 +32,6 @@ import {
   insertHandinVersion,
   insertSaleClaim,
   insertSaleDecision,
-  isTestPage,
   linkSaleDecision,
   listActiveSaleDecisions,
   listCurrentHandinVersions,
@@ -107,7 +106,6 @@ import { draftHoldersOf, keepHoldersInDraft, landPendingDeliveries, modelOfCatal
 import { saleFinalized } from "./sale-moves.ts";
 import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
-import { realmOf, testUserIds } from "./sandbox/realm.ts";
 import { deciderOf, modelOfPageId, personOfLogin, personsOfLogins, teamFactsFor, type Decider } from "./teams.ts";
 import { dayWords } from "./shift-handin-rules.ts";
 import { POT_OFFER_KIND } from "./shift-handin-check.ts";
@@ -604,15 +602,14 @@ async function syncOffPlatformMatters(app: Pick<AppContext, "db">, now: Date): P
 }
 
 /**
- * All open unowned (`nobody` / `decide`) sales in `realm` from `SALE_RULE.since`, regardless of week close (H8):
+ * All open unowned (`nobody` / `decide`) sales from `SALE_RULE.since`, regardless of week close (H8):
  * excludes sales already counted/claimed in a current submitted report or with an active owner decision.
  */
 async function openNobodySales(
   db: Database,
-  realm: "live" | "test" = "live",
   transactionIds?: readonly number[],
 ): Promise<Array<Awaited<ReturnType<typeof listOpenUnownedSales>>[number]>> {
-  const unowned = await listOpenUnownedSales(db, { since: new Date(SALE_RULE.since), realm, transactionIds });
+  const unowned = await listOpenUnownedSales(db, { since: new Date(SALE_RULE.since), transactionIds });
   const ids = unowned.map((sale) => sale.transactionId);
   const counted = new Set((await listCurrentReportsOfSales(db, ids)).flatMap((report) => report.lines
     .filter((line) => line.transactionId !== null && (line.amountMills > 0 || (line.claimedMills ?? 0) > 0)).map((line) => line.transactionId!)));
@@ -651,9 +648,7 @@ async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promi
   const live = stuck.filter((one) => one.transactionId !== null);
   const sales = new Map((await listHandinSalesByIds(db, live.map((one) => one.transactionId!))).map((sale) => [sale.transactionId, sale]));
   const names = await listHandinNames(db, live.map((one) => one.recipientUserId));
-  const test = await testUserIds(app);
   for (const one of live) {
-    if (test.has(one.recipientUserId)) continue;
     if (one.ownerSince === null) await setDeliveryOwnerSince(db, { decisionId: one.decisionId, recipientUserId: one.recipientUserId, at: now });
     const key = `${SALE_DELIVERY_STUCK_KIND}:${one.decisionId}:${one.recipientUserId}`;
     want.add(key);
@@ -691,7 +686,7 @@ async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promi
   const reportNames = await listHandinNames(db, [...shifts.values()].map((one) => one.userId));
   for (const { one, handin } of reports) {
     const shift = handin === null ? undefined : shifts.get(handin.shiftId);
-    if (handin === null || shift === undefined || now.getTime() - shift.endedAt.getTime() <= STUCK_AFTER_MS || test.has(shift.userId)) continue;
+    if (handin === null || shift === undefined || now.getTime() - shift.endedAt.getTime() <= STUCK_AFTER_MS) continue;
     const key = `${SALE_DELIVERY_STUCK_KIND}:late:${handin.id}`;
     want.add(key);
     const opened = await openMatter(db, {
@@ -719,7 +714,7 @@ async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promi
 export async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Promise<number> {
   const { db } = app;
   const key = `${SALE_DECISIONS_UNLINKED_KIND}:ledger`;
-  const unlinked = await decisionsToLink(db, "live", now);
+  const unlinked = await decisionsToLink(db, now);
   if (unlinked.length === 0) {
     const closed = await closeMatter(db, { key, how: "resolved", writer: "server" }, SYSTEM, now);
     return closed.transition === "closed" ? 1 : 0;
@@ -787,8 +782,7 @@ export async function paidDaysOf(
  * The paid-day guard of a write of whose a sale is (a move and its undo, «Спор», an answer, Gengar's decision, an
  * appeal): the ledger's word on each report's day asked strictly, before the turn — a ledger that does not answer, or a
  * production hub without its key, refuses (503 `ledger_unavailable`), never lets the write pass into a day that may be
- * paid. The test team keeps its own branch (never asked: «не известно»). The turn then refuses a report that appeared
- * since (`refuseUnaskedReports`).
+ * paid. The turn then refuses a report that appeared since (`refuseUnaskedReports`).
  */
 export function withPaidGuard(app: ClaimsApp, reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>): Promise<PaidDays> {
   return paidDaysOf(app, reports, { strict: true });
@@ -1274,7 +1268,7 @@ function sideReportOf(holding: readonly CurrentReport[], sideIds: readonly numbe
 /**
  * The ledger's word on the day of every report that holds a sale, asked before the settlements' turn (never under it) —
  * a take's: strictly, as «Спор» asks (`withPaidGuard`), so a ledger that cannot say refuses it with the same 503
- * `ledger_unavailable`, never lets a take write into a day that may be paid. The test team is never asked.
+ * `ledger_unavailable`, never lets a take write into a day that may be paid.
  */
 export async function paidDaysOfSale(app: ClaimsApp, transactionId: number): Promise<ReadonlyMap<number, boolean | null>> {
   return withPaidGuard(app, await listCurrentReportsOfSales(app.db, [transactionId]));
@@ -2029,7 +2023,7 @@ export async function decideSaleDispute(
       if (requestedPot === POT_OBSHAK) throw potMarkerNamed();
       let potCode: string = requestedPot ?? POT_OBSHAK;
       if (now_.sale !== undefined) {
-        const target = { pageId: now_.sale.pageId, pageLabel: now_.sale.pageLabel, day: moscowDay(now_.sale.occurredAt.getTime()), isTest: realmOf(principal) === "test" };
+        const target = { pageId: now_.sale.pageId, pageLabel: now_.sale.pageLabel, day: moscowDay(now_.sale.occurredAt.getTime()) };
         const validated = await validatePotDecisionTarget(app, {
           ...target,
           requestedPot,
@@ -2409,11 +2403,8 @@ export async function cancelSaleDecisionApplied(
 /** `offPlatformPending`: the reports with «мимо площадки» waiting for the owner. */
 export async function readOffPlatformPending(app: ClaimsApp, principal: HumanAuthPrincipal, query: { shiftId?: number | undefined }, now: Date = new Date()): Promise<OffPlatformPendingResponse> {
   requireOwnerSession(principal);
-  // The wall (sandbox/realm.ts): an owner reads the lines of his realm's people only.
-  const test = await testUserIds(app);
-  const realm = realmOf(principal) === "test";
   const pending = (await listPendingOffPlatform(app.db))
-    .filter((line) => (query.shiftId === undefined || line.shiftId === query.shiftId) && test.has(line.userId) === realm);
+    .filter((line) => query.shiftId === undefined || line.shiftId === query.shiftId);
   const names = await listHandinNames(app.db, pending.map((line) => line.userId));
   const versions = await listCurrentHandinVersions(app.db, [...new Set(pending.map((line) => line.handinId))]);
   const byReport = new Map<number, typeof pending>();
@@ -2446,8 +2437,7 @@ export async function decideOffPlatformLine(
   const row = await findOffPlatformWithReport(db, input.offPlatformId);
   if (row === null || row.state === "withdrawn") throw new NotFoundError("No such «мимо площадки» line");
   if (row.state !== "pending") throw new ConflictError("This line is already decided", { reason: "already_decided" });
-  // The page by the report's own catalog (both realms, as a report names its pages): a test team's page is no live one,
-  // and «мимо площадки» confirmed on it keeps it (review round 2, N6).
+  // The page by the report's own catalog, as a report names its pages.
   const catalog = await pageCatalog(db);
   const state = input.decision === "confirm" ? "confirmed" as const : "rejected" as const;
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
@@ -2501,12 +2491,11 @@ export async function decideOffPlatformLine(
 async function liveNobodyContext(
   db: Database,
   sales: ReadonlyArray<{ transactionId: number; pageId: number; occurredAt: Date; home: string; reason: string; day: string }>,
-  realm: "live" | "test",
 ): Promise<{
   suggestions: Map<number, SoloPageSuggestion | null>;
   candidates: SaleNobodyResponse["candidates"];
 }> {
-  const people = await listPersonRows(db, realm);
+  const people = await listPersonRows(db);
   const personIds = people.map((person) => person.id);
   const workingPages = personIds.length === 0 ? [] : await listPersonWorkingPageRows(db, personIds);
   const logins = personIds.length === 0 ? [] : await listPersonLoginRows(db, personIds);
@@ -2531,13 +2520,13 @@ async function liveNobodyContext(
       workingPageLabels: labelsOfPerson.get(person.id) ?? [],
     }));
 
-  const suggestions = await soloPageSuggestions(db, realm, sales);
+  const suggestions = await soloPageSuggestions(db, sales);
   return { suggestions, candidates };
 }
 
 /** Active unapplied `split` decisions still waiting for a recipient's shift report («ждёт отчёта»). */
-async function waitingNobodyDecisions(db: Database, realm: "live" | "test"): Promise<SaleNobodyResponse["waitingDecisions"]> {
-  const pending = await listSaleDeliveries(db, { realm, pendingOnly: true, linkedOnly: true });
+async function waitingNobodyDecisions(db: Database): Promise<SaleNobodyResponse["waitingDecisions"]> {
+  const pending = await listSaleDeliveries(db, { pendingOnly: true, linkedOnly: true });
   const active = new Map(pending.map(({ decision }) => [decision.id, decision]));
   const waitingRecipients = new Map<number, Set<number>>();
   for (const { decision, recipient } of pending) {
@@ -2587,12 +2576,11 @@ export async function readSaleNobody(
   now: Date = new Date(),
 ): Promise<SaleNobodyResponse> {
   requireOwnerSession(principal);
-  const realm = realmOf(principal);
-  const open = await openNobodySales(app.db, realm);
+  const open = await openNobodySales(app.db);
   const [saleRows, context, waitingDecisions] = await Promise.all([
     listHandinSalesByIds(app.db, open.map((sale) => sale.transactionId)),
-    liveNobodyContext(app.db, open, realm),
-    waitingNobodyDecisions(app.db, realm),
+    liveNobodyContext(app.db, open),
+    waitingNobodyDecisions(app.db),
   ]);
   const rows = new Map(saleRows.map((row) => [row.transactionId, row]));
   const sales = open.flatMap((sale) => {
@@ -2627,7 +2615,7 @@ export async function readSaleNobody(
 
 /**
  * `saleNobodyGive`: owner gives an open nobody/decide sale to a recipient («Отдать <имя>», H8).
- * Validates sale & recipient in the owner's realm, checks open state under `lockSaleSettlements` (409 on stale/already
+ * Validates sale & recipient, checks open state under `lockSaleSettlements` (409 on stale/already
  * decided), writes the decision, and delivers via `applySaleDecision` ((a) open draft, (b) system version on submitted
  * report, or (c) waiting for next shift).
  */
@@ -2639,12 +2627,10 @@ export async function giveNobodySale(
 ): Promise<{ decisionId: number; status: "delivered" | "draft" | "waiting_report"; versions: Array<{ shiftId: number; version: number }>; savedAt: string }> {
   requireOwnerSession(principal);
   const { db } = app;
-  const realm = realmOf(principal);
   const sale = (await listHandinSalesByIds(db, [input.transactionId]))[0];
   if (sale === undefined) throw new NotFoundError("No such sale");
   const names = await listHandinNames(db, [input.userId]);
-  const testUsers = await testUserIds(app);
-  if (!names.has(input.userId) || testUsers.has(input.userId) !== (realm === "test")) {
+  if (!names.has(input.userId)) {
     throw new NotFoundError("No such user");
   }
   const note = input.note === undefined || input.note === null || input.note.trim() === "" ? null : input.note.trim();
@@ -2725,9 +2711,8 @@ export async function ownerLandInReport(
 ): Promise<{ landed: boolean; shiftId: number; version: number | null; savedAt: string }> {
   requireOwnerSession(principal);
   const { db } = app;
-  const realm = realmOf(principal);
   const pickTarget = async (txDb: Database) => {
-    const delivery = (await listSaleDeliveries(txDb, { decisionIds: [input.decisionId], pendingOnly: true, realm }))
+    const delivery = (await listSaleDeliveries(txDb, { decisionIds: [input.decisionId], pendingOnly: true }))
       .find((row) => row.recipient === input.userId);
     if (delivery === undefined || delivery.decision.transactionId === null || delivery.decision.kind !== "split") {
       throw new NotFoundError("No such share waiting for a report");
@@ -2755,7 +2740,7 @@ export async function ownerLandInReport(
     return { delivery, sale, target, mills: allocation.mills };
   };
   const planned = await pickTarget(db);
-  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, [planned.target]);
+  const paid = await paidDaysOf(app, [planned.target]);
   const made: MadeVersion[] = [];
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -2800,15 +2785,14 @@ export async function keepSalesNobody(app: ClaimsApp, principal: HumanAuthPrinci
   if (!input.transactionIds?.length) throw new BadRequestError("Select at least one sale");
   const ids = [...new Set(input.transactionIds)];
   if (ids.length > SALE_NOBODY_KEEP_MAX) throw new BadRequestError(`At most ${SALE_NOBODY_KEEP_MAX} sales per request`);
-  const realm = realmOf(principal);
-  const eligible = await listOpenUnownedSales(app.db, { since: new Date(SALE_RULE.since), realm, transactionIds: ids });
+  const eligible = await listOpenUnownedSales(app.db, { since: new Date(SALE_RULE.since), transactionIds: ids });
   if (eligible.length !== ids.length) throw new ConflictError("Обновите список ничьих продаж", { reason: "already_decided" });
-  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, await listCurrentReportsOfSales(app.db, ids));
+  const paid = await paidDaysOf(app, await listCurrentReportsOfSales(app.db, ids));
   const made: MadeVersion[] = [];
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
-    const sales = (await openNobodySales(db, realm, ids))
+    const sales = (await openNobodySales(db, ids))
       .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.transactionId - b.transactionId);
     if (sales.length !== ids.length) {
       throw new ConflictError("Часть продаж уже решена или оспорена: обновите список", { reason: "already_decided" });
@@ -2835,8 +2819,8 @@ export async function keepSalesNobody(app: ClaimsApp, principal: HumanAuthPrinci
 
 /** The owner matter and its picker follow the same open decisions. A receipt ends the task
  * even if the historical link is still missing. The owner can still supply that link by id. */
-async function decisionsToLink(db: Database, realm: "live" | "test", now: Date) {
-  const decisions = await listSaleDecisions(db, { needsLink: true, open: true, realm });
+async function decisionsToLink(db: Database, now: Date) {
+  const decisions = await listSaleDecisions(db, { needsLink: true, open: true });
   if (!decisions.length) return [];
   const { labelOf } = await listMatterPageLabels(db);
   const result = [];
@@ -2867,7 +2851,7 @@ async function decisionsToLink(db: Database, realm: "live" | "test", now: Date) 
 
 export async function readUnlinkedDecisions(app: ClaimsApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<SaleDecisionsUnlinkedResponse> {
   requireOwnerSession(principal);
-  const decisions = await decisionsToLink(app.db, realmOf(principal), now);
+  const decisions = await decisionsToLink(app.db, now);
   const names = await listHandinNames(app.db, decisions.flatMap(({ decision }) => decision.shares.map((share) => share.userId)));
   const out: SaleDecisionsUnlinkedResponse["decisions"] = [];
   for (const { decision, pageLabel, candidates } of decisions) {
@@ -2908,11 +2892,10 @@ export async function linkUnlinkedDecision(
   app: ClaimsApp, principal: HumanAuthPrincipal, input: { decisionId: number; transactionId: number }, now: Date = new Date(), by?: SettleBy,
 ) {
   requireOwnerSession(principal);
-  const realm = realmOf(principal);
   async function readPair(db: Database) {
     const [sale] = await listHandinSalesByIds(db, [input.transactionId]);
-    if (!sale || (await isTestPage(db, sale.pageId)) !== (realm === "test")) throw new NotFoundError("No such sale");
-    const [decision] = await listSaleDecisions(db, { ids: [input.decisionId], needsLink: true, activeOnly: true, realm });
+    if (!sale) throw new NotFoundError("No such sale");
+    const [decision] = await listSaleDecisions(db, { ids: [input.decisionId], needsLink: true, activeOnly: true });
     if (!decision) throw new NotFoundError("No such decision waiting for a sale");
     const pageMismatch = decision.pageId !== null ? decision.pageId !== sale.pageId
       : typeof decision.ledgerRef?.pageLabel === "string" && decision.ledgerRef.pageLabel !== sale.pageLabel;
@@ -2922,7 +2905,7 @@ export async function linkUnlinkedDecision(
   const planned = await readPair(app.db);
   // Paid-day reads may call the ledger and must finish before taking the settlement lock.
   const existingReports = await listCurrentReportsOfSales(app.db, [planned.sale.transactionId]);
-  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, existingReports);
+  const paid = await paidDaysOf(app, existingReports);
   const made: MadeVersion[] = [];
   const linked = await app.db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -3305,7 +3288,7 @@ async function decidePotOffer(
   let potCode: string = POT_OBSHAK;
   let potCheck: { input: Parameters<typeof recheckPotDecisionTarget>[1]; target: Awaited<ReturnType<typeof validatePotDecisionTarget>> } | null = null;
   if (input.outcome === "pot" && sale !== undefined) {
-    const target = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDay(sale.occurredAt.getTime()), isTest: realmOf(principal) === "test" };
+    const target = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDay(sale.occurredAt.getTime()) };
     const validated = await validatePotDecisionTarget(app, {
       ...target,
       requestedPot: input.pot ?? null,

@@ -54,7 +54,7 @@ const UNROUTED_WHY: Readonly<Record<PotUnroutedSale["why"], string>> = {
 };
 
 export function PotsScreen() {
-  const { isOwner, fullOwner } = useMe();
+  const { isOwner } = useMe();
   const location = useLocation();
   const [search, setParam] = useSearchParam();
   const queryClient = useQueryClient();
@@ -64,11 +64,10 @@ export function PotsScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const [pagePotsConfirm, setPagePotsConfirm] = useState(false);
 
-  const testOwner = isOwner && !fullOwner;
   const query = useQuery({
     queryKey: ["pots", "list"] as const,
     queryFn: ({ signal }) => kernel.potsList({ signal }),
-    enabled: fullOwner,
+    enabled: isOwner,
     staleTime: 30_000,
   });
 
@@ -131,19 +130,6 @@ export function PotsScreen() {
       },
     ];
   }, [data]);
-
-  if (testOwner) {
-    return (
-      <>
-        <ScreenHeader title="Деньги" />
-        <div className="wb-content">
-          <EmptyState title="В тестовой команде денег нет" className="pots-empty">
-            Общаки и раздачи принадлежат боевому контуру агентства.
-          </EmptyState>
-        </div>
-      </>
-    );
-  }
 
   if (!isOwner) {
     return (

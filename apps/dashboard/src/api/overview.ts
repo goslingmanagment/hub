@@ -5,11 +5,10 @@ import { businessDayOf } from "@/lib/revenueWindow";
 
 import { kernel } from "./sdk.js";
 
-export function useOverview(enabled = true) {
+export function useOverview() {
   return useQuery({
     queryKey: ["overview"],
     queryFn: () => kernel.overview(),
-    enabled,
     meta: { suppressGlobalError: true },
   });
 }
@@ -18,12 +17,11 @@ export function useOverview(enabled = true) {
  *  and at once when the owner comes back to it: new sales show without a reload. */
 export const REVENUE_REFRESH_MS = 60_000;
 
-export function useOverviewRevenue(period: string, enabled = true) {
+export function useOverviewRevenue(period: string) {
   return useQuery({
     queryKey: ["overviewRevenue", period],
     queryFn: () =>
       kernel.overviewRevenue({ query: { period } as RevenueQuery }),
-    enabled,
     refetchInterval: REVENUE_REFRESH_MS,
     refetchOnWindowFocus: true,
     meta: { suppressGlobalError: true },

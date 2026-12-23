@@ -25,7 +25,7 @@ import { arbiterHolds, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter
  *
  * Rules:
  * - Resolves the person across ALL of their logins (active and disabled/deleted) and ALL of their
- *   working pages, strictly inside the caller's realm (`live` or `test`).
+ *   working pages.
  * - Matches open claims/disputes and open sale questions where the person is:
  *     1. `party`: claimant, side, share target, or sale home holder under any of their logins;
  *     2. `named`: named in `who_text` or `question` (by code, login username, report tag, display
@@ -34,7 +34,7 @@ import { arbiterHolds, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter
  *     4. `unlinked`: an unattributed open question with no page, surfaced to the owner for review.
  * - Another person's claim/dispute or question (attributed to other user ids, or whose `who_text`
  *   names only other known people in the roster) is excluded.
- * - Realm, page access, date window and person-relevance filtering ALWAYS happen BEFORE any row
+ * - Page access, date window and person-relevance filtering ALWAYS happen BEFORE any row
  *   limit, so unrelated claims/questions never crowd out this person's open blockers.
  * - Partial coverage (`person_not_in_hub`, `pages_outside_key`, `unlinked_questions_omitted`,
  *   `truncated`) is reported honestly alongside the results.
@@ -95,19 +95,17 @@ export interface PayoutSaleBlockersInput {
   fallbackName?: string | null | undefined;
   /**
    * Caller's page scope:
-   * - `"owner"` (default): all pages of `realm`, plus `page_id IS NULL` rows in live realm;
+   * - `"owner"` (default): all pages, plus `page_id IS NULL` rows;
    * - `readonly number[]`: agent key's granted pages only (never other pages, never null-page rows).
    */
   pageScope?: "owner" | readonly number[] | undefined;
-  /** Realm wall: `"live"` (default) or `"test"`. */
-  realm?: "live" | "test" | undefined;
   /** Which `sale_claims.kind` rows to include; default all four (`claim`, `double`, `question`, `imported`). */
   kinds?: readonly SaleClaimKind[] | undefined;
   /** Default `true`: open states (`owner`, `asked`) only; `false` includes `decided` as well. */
   openOnly?: boolean | undefined;
-  /** Optional cap applied ONLY AFTER realm, access, window and person-relevance filtering. */
+  /** Optional cap applied ONLY AFTER access, window and person-relevance filtering. */
   limit?: number | undefined;
-  /** When true (agent door), throw 404 if the person does not exist in the caller's realm. */
+  /** When true (agent door), throw 404 if the person does not exist. */
   requirePerson?: boolean | undefined;
 }
 
@@ -325,7 +323,7 @@ export function selectPayoutSaleBlockers(input: {
   to?: string | null | undefined;
   limit?: number | undefined;
   personInHub?: boolean | undefined;
-  /** Optional null-page open questions in the same realm, to detect honest `unlinked_questions_omitted` for agent keys. */
+  /** Optional null-page open questions, to detect honest `unlinked_questions_omitted` for agent keys. */
   nullPageCandidates?: readonly SaleClaimRow[] | undefined;
 }): {
   matched: PayoutSaleBlockerCandidate[];
@@ -390,7 +388,7 @@ export function selectPayoutSaleBlockers(input: {
   };
 }
 
-/** Resolve `person` (code, person id, login id, or username) from the realm's people roster. Pure. */
+/** Resolve `person` (code, person id, login id, or username) from the people roster. Pure. */
 export function resolveBlockerPersonFromRoster(
   ref: string,
   roster: readonly SaleBlockerPersonRow[],
@@ -509,13 +507,12 @@ export async function payoutSaleBlockers(
   now: Date = new Date(),
 ): Promise<PayoutSaleBlockersResult> {
   const { db } = app;
-  const realm = input.realm ?? "live";
   const pageScope = input.pageScope ?? "owner";
   const kinds = input.kinds ?? ALL_BLOCKER_KINDS;
   const openOnly = input.openOnly ?? true;
   const states = openOnly ? OPEN_BLOCKER_STATES : NON_WITHDRAWN_STATES;
 
-  const roster = await listSaleBlockerPeople(db, realm);
+  const roster = await listSaleBlockerPeople(db);
   let resolved = resolveBlockerPersonFromRoster(input.person, roster);
   let personInHub = resolved !== null;
 
@@ -525,7 +522,6 @@ export async function payoutSaleBlockers(
     const unlinked = await findUnlinkedBlockerLogin(
       db,
       /^\d+$/.test(trimmed) ? { userId: Number(trimmed) } : { username: trimmed },
-      realm,
     );
     if (unlinked !== null) {
       resolved = {
@@ -575,8 +571,8 @@ export async function payoutSaleBlockers(
     workingPageIds: row.workingPageIds,
   }));
 
-  // Include the realm's omitted rows in the coverage check. Only granted rows can become items.
-  const claims = await listSaleClaims(db, { kinds, states, realm, limit: null });
+  // Include the omitted rows in the coverage check. Only granted rows can become items.
+  const claims = await listSaleClaims(db, { kinds, states, limit: null });
   const saleIds = [...new Set(claims.flatMap((claim) => claim.transactionId === null ? [] : [claim.transactionId]))];
   const sales = new Map((await listHandinSalesByIds(db, saleIds)).map((sale) => [sale.transactionId, sale]));
 

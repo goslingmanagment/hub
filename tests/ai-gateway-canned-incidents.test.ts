@@ -12,7 +12,6 @@ const db = vi.hoisted(() => ({
     page: { id: 11, label: "lora-of", platform: "onlyfans" },
     proxy: { url: "socks5://proxy.example:1080", encryptedAuth: null, rateLimitScopeKey: null },
   })),
-  isTestPage: vi.fn(async () => false),
   markStaleAiGatewayReservationsFailed: vi.fn(async () => 0),
   getAiGatewayDailyUsageTotals: vi.fn(async () => ({ requestCount: 0, costMicroUsd: 0 })),
   getAiGatewayFeatureDailyTotals: vi.fn(async () => ({ requestCount: 0, costMicroUsd: 0 })),

@@ -1,8 +1,7 @@
 /**
  * The ledger's feed of computed sale homes (0441, Contract K1): every `sale_homes` row change (`upsert` or `retract`)
  * after a cursor, with the person (`personCode`) and report day (`reportDate`, `daySource`) of every share. Needs
- * `read:money` and page grants; test-realm rows are filtered before `held` so they never enter a live key's feed, held
- * list, or cursor.
+ * `read:money` and page grants.
  */
 import { z } from "zod";
 
@@ -59,7 +58,7 @@ export const agentSaleHomesFeedResponseSchema = z.object({
   homes: z.array(agentSaleHomeFeedItemSchema),
   /** Changes on pages outside the key's grant: listed on every read until granted, then re-placed at the end. */
   held: z.array(z.object({ seq: intId, transactionId: intId, reason: z.enum(["page_outside_key"]) })).default([]),
-  /** Ask again with `since` = this (the last place read in the key's realm, served or held); unchanged when idle. */
+  /** Ask again with `since` = this (the last place read, served or held); unchanged when idle. */
   next: z.string(),
   /**
    * Whether places follow `next`. `limit` counts places (including held ones), so a page may carry fewer `homes` than
@@ -82,8 +81,8 @@ export const saleHomesRouteSchemas = {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Feed of computed sale homes (`upsert`/`retract`) after a cursor, with person and report day of every share (needs read:money)",
     description: "Database only. Every change of `sale_homes` is placed once committed under an advisory lock so late commits land after "
-      + "the cursor. Test-realm changes are filtered before `held` and never enter a live key's feed, held list, or cursor. Changes on "
-      + "pages outside the key's grant are listed in `held` and re-placed at the end once granted. `limit` (1..500) counts placed positions.",
+      + "the cursor. Changes on pages outside the key's grant are listed in `held` and re-placed at the end once granted. "
+      + "`limit` (1..500) counts placed positions.",
     querystring: agentSaleHomesFeedQuerySchema,
     response: { 200: agentSaleHomesFeedResponseSchema, ...agentErrors },
   },

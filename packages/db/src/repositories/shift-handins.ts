@@ -1,7 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { isOwnerLogin } from "./chatter-activity.ts";
-import { livePageSql, liveUserSql, testPageSql, testUserSql } from "./realm.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
 import { sendBeforeSale } from "./sale-facts-cut.ts";
 import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
@@ -113,17 +112,16 @@ export interface TeamHandinShift extends HandinShift {
 }
 
 /**
- * The living shift rows (going, closed) of one realm (a row's realm is its login's person's, realm.ts) whose report date
- * — the row's own, or its handed-in report's — is in [from, to] (Moscow days), with their pauses, oldest first: what
- * «Смены → Отчёты» (`teamShiftReports`) cuts to the reader's pages. One query for the window.
+ * The living shift rows (going, closed) whose report date — the row's own, or its handed-in report's — is in [from, to]
+ * (Moscow days), with their pauses, oldest first: what «Смены → Отчёты» (`teamShiftReports`) cuts to the reader's pages.
+ * One query for the window.
  */
-export async function listTeamHandinShifts(db: Database, input: { from: string; to: string; realm: "live" | "test" }): Promise<TeamHandinShift[]> {
-  const realm = input.realm === "test" ? testUserSql(sql`s.user_id`) : liveUserSql(sql`s.user_id`);
+export async function listTeamHandinShifts(db: Database, input: { from: string; to: string }): Promise<TeamHandinShift[]> {
   const result = await db.execute<Row>(sql`
     select s.id, s.user_id, s.state, s.started_at, s.ended_at, s.worked_minutes, to_char(s.report_date, 'YYYY-MM-DD') as report_date,
       s.pages, s.pauses, s.merged_into
     from shifts s
-    where s.state in ('going', 'closed') and ${realm}
+    where s.state in ('going', 'closed')
       and (s.report_date between ${input.from}::date and ${input.to}::date
         or exists (select 1 from shift_handins h where h.shift_id = s.id and h.state = 'submitted'
           and h.report_date between ${input.from}::date and ${input.to}::date))
@@ -728,11 +726,11 @@ export interface HandinFeedHeld {
  * Feed rows by a condition, in the feed's order, at most `limit` places, each with the version's pages outside
  * `pageIds`. `more` — places follow the last one read (one place beyond the limit is asked for, to know).
  */
-async function feedRows(db: Database, where: ReturnType<typeof sql>, pageIds: readonly number[], limit: number, realm: "live" | "test" = "live") {
+async function feedRows(db: Database, where: ReturnType<typeof sql>, pageIds: readonly number[], limit: number) {
   const result = await db.execute<Row>(sql`
     -- The shift the version was made under (0426; null — older: the report's shift): a report moved by a merge keeps
     -- its versions under the shifts they counted for, and the ledger's «a shift's highest version» stays one per sale.
-    select ${VERSION_COLUMNS}, f.seq, coalesce(v.shift_id, h.shift_id) as shift_id, h.user_id, p.code as person_code, ${testUserSql(sql`h.user_id`)} as realm_test,
+    select ${VERSION_COLUMNS}, f.seq, coalesce(v.shift_id, h.shift_id) as shift_id, h.user_id, p.code as person_code,
       to_char(coalesce(v.report_date, h.report_date), 'YYYY-MM-DD') as report_date,
       array(
         select distinct line ->> 'pageLabel' from jsonb_array_elements(v.lines) as line
@@ -751,9 +749,6 @@ async function feedRows(db: Database, where: ReturnType<typeof sql>, pageIds: re
   const served: HandinFeedRow[] = [];
   const held: HandinFeedHeld[] = [];
   for (const row of rows) {
-    // A version of the other realm is no key's (0414): never served, never held (a held version fails the ledger's
-    // check). A live key reads the live agency's; the test team's checker the test team's.
-    if ((row.realm_test === true) !== (realm === "test")) continue;
     const outside = (Array.isArray(row.outside) ? row.outside : []).map(String);
     const base = { seq: num(row.seq), shiftId: num(row.shift_id), userId: num(row.user_id), personCode: text(row.person_code), reportDate: String(row.report_date) };
     if (outside.length > 0) {
@@ -773,9 +768,9 @@ async function feedRows(db: Database, where: ReturnType<typeof sql>, pageIds: re
  */
 export async function listHandinVersionsAfter(
   db: Database,
-  input: { afterSeq: number; limit: number; pageIds: readonly number[]; realm?: "live" | "test" },
+  input: { afterSeq: number; limit: number; pageIds: readonly number[] },
 ): Promise<{ served: HandinFeedRow[]; held: HandinFeedHeld[]; last: number | null; more: boolean }> {
-  return feedRows(db, sql`f.seq > ${input.afterSeq}`, input.pageIds, input.limit, input.realm ?? "live");
+  return feedRows(db, sql`f.seq > ${input.afterSeq}`, input.pageIds, input.limit);
 }
 
 /**
@@ -928,8 +923,8 @@ export async function listHandinColleagues(
     where u.deleted_at is null and u.disabled_at is null and u.role in ('chatter', 'team_lead')
       and not (u.id = any(${ids(input.exceptUserIds)}))
       and p.kind = 'human' and p.state <> 'left' and p.role <> 'owner'
-      and exists (select 1 from pages pg join models m on m.id = pg.model_id
-        where pg.id = any(${ids(input.pageIds)}) and m.is_test = p.is_test and (
+      and exists (select 1 from pages pg
+        where pg.id = any(${ids(input.pageIds)}) and (
           exists (select 1 from person_working_pages w where w.person_id = p.id and w.page_id = pg.id)
           or exists (select 1 from shifts s join person_logins sl on sl.user_id = s.user_id
             where sl.person_id = p.id and s.state in ('going', 'closed')
@@ -1229,19 +1224,18 @@ export async function listHandinSalesOnPages(
 }
 
 /**
- * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages and
- * realm, by the platform's transaction reference OR by (fan + amountMills), since `since` when given (the caller's
- * window). Returns up to `limit` (default 2) rows so the caller distinguishes exact-1 from 0/>1 without ever exposing a
- * candidate list. A sale the newest version of any
- * handed-in report already counts is not matched (H8), however old that report, whoever's — the caller's own, this
- * report included: `findOwnSalesForReportClaim` then says where it is theirs; a colleague's: nobody's sale no more, a
- * take of it is the board's word on its row, never a search. Nor one its holder gave to the pot (the owner decides it).
+ * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages, by the
+ * platform's transaction reference OR by (fan + amountMills), since `since` when given (the caller's window). Returns up
+ * to `limit` (default 2) rows so the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A
+ * sale the newest version of any handed-in report already counts is not matched (H8), however old that report,
+ * whoever's — the caller's own, this report included: `findOwnSalesForReportClaim` then says where it is theirs; a
+ * colleague's: nobody's sale no more, a take of it is the board's word on its row, never a search. Nor one its holder
+ * gave to the pot (the owner decides it).
  */
 export async function findSalesForReportClaim(
   db: Database,
   input: {
     pageIds: readonly number[];
-    realm: "live" | "test";
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
@@ -1251,11 +1245,10 @@ export async function findSalesForReportClaim(
   },
 ): Promise<HandinSaleRow[]> {
   if (input.pageIds.length === 0) return [];
-  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
   const matchSql = reportClaimMatchSql(input);
   if (matchSql === null) return [];
   const result = await db.execute<Row>(sql`${SALE_SELECT}
-    where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
+    where t.platform_account_id = any(${ids(input.pageIds)})
       and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
       and h.home = 'nobody'
@@ -1306,13 +1299,12 @@ export interface OwnSaleForClaimableRow {
  * 1) sales counted (`amountMills > 0`, `alreadyIn IS NULL`) in another submitted report of their logins since `since`;
  * 2) pending deliveries of active decisions (any sale date): the caller keeps those that wait for the person's shift
  *    (runtime `arrivingShares`).
- * Strictly limited to `pageIds`, `realm`, and `userIds`: reveals zero hidden nobody or colleague rows.
+ * Strictly limited to `pageIds` and `userIds`: reveals zero hidden nobody or colleague rows.
  */
 export async function listOwnSalesForClaimable(
   db: Database,
   input: {
     pageIds: readonly number[];
-    realm: "live" | "test";
     userIds: readonly number[];
     exceptHandinId: number | null;
     since: string;
@@ -1320,7 +1312,6 @@ export async function listOwnSalesForClaimable(
   },
 ): Promise<OwnSaleForClaimableRow[]> {
   if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
-  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
   const except = input.exceptHandinId === null ? sql`` : sql`and rh.id <> ${input.exceptHandinId}`;
   const result = await db.execute<Row>(sql`
     with reported as (
@@ -1371,7 +1362,6 @@ export async function listOwnSalesForClaimable(
     left join fans f on f.id = t.fan_id
     left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
     where t.platform_account_id = any(${ids(input.pageIds)})
-      and ${realmSql}
       and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
     order by t.occurred_at desc, t.id desc
@@ -1396,14 +1386,12 @@ export async function listOwnSalesForClaimable(
  * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a
  * share given to them that waits for their next shift (a pending delivery of an active split, not handed to the owner:
  * the board's own rule, runtime `arrivingShares`; review 2026-12, R21). Only the caller's own rows, only within their
- * pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks. The distinct sales found, at
- * most `limit`.
+ * pages: what the answer tells them is theirs anyway, so nothing hidden leaks. The distinct sales found, at most `limit`.
  */
 export async function findOwnSalesForReportClaim(
   db: Database,
   input: {
     pageIds: readonly number[];
-    realm: "live" | "test";
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
@@ -1413,7 +1401,6 @@ export async function findOwnSalesForReportClaim(
   },
 ): Promise<OwnSaleOfReportClaim[]> {
   if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
-  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
   const matchSql = reportClaimMatchSql(input);
   if (matchSql === null) return [];
   const result = await db.execute<Row>(sql`
@@ -1422,7 +1409,7 @@ export async function findOwnSalesForReportClaim(
       select t.id from transactions t
       left join fans f on f.id = t.fan_id
       left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
-      where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
+      where t.platform_account_id = any(${ids(input.pageIds)})
         and t.is_active and t.gross_amount_mills > 0
         and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
         and ${matchSql}
@@ -1564,8 +1551,8 @@ function teamSaleHomeSql(filter: Exclude<TeamSaleHomeFilter, "all">, userIds: re
 }
 
 /**
- * The sales of the pages (every page: "all", the live agency's) in [from, to) with their homes, the newest first, a
- * page of them; and how many each filter holds over the whole window. Money a fan paid only.
+ * The sales of the pages (every page: "all") in [from, to) with their homes, the newest first, a page of them; and how
+ * many each filter holds over the whole window. Money a fan paid only.
  */
 export async function listTeamSalesWithHomes(
   db: Database,
@@ -1573,7 +1560,7 @@ export async function listTeamSalesWithHomes(
 ): Promise<{ sales: HandinSaleRow[]; counts: Record<TeamSaleHomeFilter, number> }> {
   const counts = Object.fromEntries(TEAM_SALE_HOME_FILTERS.map((filter) => [filter, 0])) as Record<TeamSaleHomeFilter, number>;
   if (input.pageIds !== "all" && input.pageIds.length === 0) return { sales: [], counts };
-  const pages = input.pageIds === "all" ? livePageSql(sql`t.platform_account_id`) : sql`t.platform_account_id = any(${ids(input.pageIds)})`;
+  const pages = input.pageIds === "all" ? sql`true` : sql`t.platform_account_id = any(${ids(input.pageIds)})`;
   const visibleHome = input.hideNobody === true ? sql`and ${teamVisibleSaleHomeSql()}` : sql``;
   const where = sql`where ${pages} and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')

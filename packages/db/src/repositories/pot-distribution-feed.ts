@@ -4,8 +4,7 @@ import type { Database } from "../client.ts";
 import type { PotDistributionLineRow, PotFormulaRow } from "./pots.ts";
 
 // The pot distributions feed (0443, Contract K2): every posted or reversed distribution change in `pot_distributions`,
-// placed once committed under an advisory lock so late commits land after the cursor. Test-realm rows are filtered in
-// SQL by `is_test` BEFORE `held`, `limit`, or `next`, so test rows never leak into live reads, held lists, or cursors.
+// placed once committed under an advisory lock so late commits land after the cursor.
 // Mirrors `sale-home-feed.ts` (0441) and `sale-decision-feed.ts` (0409).
 
 type Row = Record<string, unknown>;
@@ -34,7 +33,6 @@ export interface PotDistributionChangeRow {
   id: number;
   seq: number;
   distributionId: number;
-  isTest: boolean;
   change: PotDistributionChangeKind;
   at: Date;
 }
@@ -56,14 +54,13 @@ export interface PotDistributionHydratedRow {
   allPageIds: number[];
 }
 
-const CHANGE_COLUMNS = sql`c.id, c.seq, c.distribution_id, c.is_test, c.change, c.at`;
+const CHANGE_COLUMNS = sql`c.id, c.seq, c.distribution_id, c.change, c.at`;
 
 function changeOf(row: Row): PotDistributionChangeRow {
   return {
     id: num(row.id),
     seq: num(row.seq),
     distributionId: num(row.distribution_id),
-    isTest: Boolean(row.is_test),
     change: String(row.change) as PotDistributionChangeKind,
     at: new Date(String(row.at)),
   };
@@ -87,12 +84,12 @@ export async function placePotDistributionChanges(db: Database): Promise<number>
 
 /**
  * Releases held changes whose distribution's pages (`pots.page_ids` union `pot_distribution_parts.page_id`) are ALL now
- * inside `pageIds` (and match `isTest`): moves them to a NEW place at the end of the feed under the placement advisory
- * lock and removes them from `pot_distribution_feed_held`.
+ * inside `pageIds`: moves them to a NEW place at the end of the feed under the placement advisory lock and removes them
+ * from `pot_distribution_feed_held`.
  */
 export async function releasePotDistributionChangesHeld(
   db: Database,
-  input: { agentKeyId: number; pageIds: readonly number[]; isTest: boolean },
+  input: { agentKeyId: number; pageIds: readonly number[] },
 ): Promise<number> {
   if (input.pageIds.length === 0) return 0;
   return db.transaction(async (raw) => {
@@ -101,7 +98,7 @@ export async function releasePotDistributionChangesHeld(
     // A reversal supersedes its post even when the reversal has not been placed yet.
     await tx.execute(sql`
       delete from pot_distribution_feed_held k using pot_distribution_changes old
-      where k.change_id = old.id and k.agent_key_id = ${input.agentKeyId} and old.is_test = ${input.isTest}
+      where k.change_id = old.id and k.agent_key_id = ${input.agentKeyId}
         and exists (select 1 from pot_distribution_changes newer
           where newer.distribution_id = old.distribution_id and newer.id > old.id)`);
     const moved = await tx.execute<Row>(sql`
@@ -113,7 +110,6 @@ export async function releasePotDistributionChangesHeld(
         join pot_distributions d on d.id = old.distribution_id
         join pots p on p.id = d.pot_id
         where k.agent_key_id = ${input.agentKeyId}
-          and old.is_test = ${input.isTest}
           and not exists (
             select 1
             from (
@@ -136,15 +132,15 @@ export async function releasePotDistributionChangesHeld(
   });
 }
 
-/** Placed changes in the caller's realm (`is_test = isTest`) after `afterSeq`, in feed order, up to `limit` places. */
+/** Placed changes after `afterSeq`, in feed order, up to `limit` places. */
 export async function listPotDistributionChangesAfter(
   db: Database,
-  input: { afterSeq: number; limit: number; isTest: boolean },
+  input: { afterSeq: number; limit: number },
 ): Promise<{ changes: PotDistributionChangeRow[]; more: boolean }> {
   const result = await db.execute<Row>(sql`
     select ${CHANGE_COLUMNS}
     from pot_distribution_changes c
-    where c.seq > ${input.afterSeq} and c.is_test = ${input.isTest}
+    where c.seq > ${input.afterSeq}
     order by c.seq
     limit ${input.limit + 1}`);
   return {
@@ -162,16 +158,16 @@ export async function holdPotDistributionChanges(db: Database, input: { agentKey
     on conflict do nothing`);
 }
 
-/** The changes currently held back for an agent key in its realm, in feed order. */
+/** The changes currently held back for an agent key, in feed order. */
 export async function listPotDistributionChangesHeld(
   db: Database,
-  input: { agentKeyId: number; isTest: boolean },
+  input: { agentKeyId: number },
 ): Promise<PotDistributionChangeRow[]> {
   const result = await db.execute<Row>(sql`
     select ${CHANGE_COLUMNS}
     from pot_distribution_feed_held h
     join pot_distribution_changes c on c.id = h.change_id
-    where h.agent_key_id = ${input.agentKeyId} and c.is_test = ${input.isTest}
+    where h.agent_key_id = ${input.agentKeyId}
     order by c.seq`);
   return result.rows.map(changeOf);
 }

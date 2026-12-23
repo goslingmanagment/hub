@@ -5,7 +5,6 @@ import {
   listWorkingPagesOnDay,
   listWorkingPeopleOnDay,
   type Database,
-  type PeopleRealm,
 } from "@agency_hub_core/db";
 
 import { moscowDayOf } from "./chatter-shifts.ts";
@@ -24,10 +23,9 @@ export interface ParticipantLookupContext {
 
 export async function loadParticipantContext(
   db: Database,
-  realm: "live" | "test",
   day: string,
 ): Promise<ParticipantLookupContext> {
-  const peopleRows = await listWorkingPeopleOnDay(db, realm, day);
+  const peopleRows = await listWorkingPeopleOnDay(db, day);
   const personIds = peopleRows.map((person) => person.id);
   if (personIds.length === 0) return { people: [], workingPages: [], slots: [] };
   const workingPages = await listWorkingPagesOnDay(db, personIds, day);
@@ -63,7 +61,6 @@ export async function loadParticipantContext(
 /** One registry and schedule snapshot per sale day. A suggestion never grants a share. */
 export async function soloPageSuggestions(
   db: Database,
-  realm: PeopleRealm,
   sales: ReadonlyArray<{ transactionId: number; pageId: number; day: string; home: string; reason: string }>,
 ): Promise<Map<number, SoloPageSuggestion | null>> {
   const targets = sales.filter((sale) => sale.home === "nobody" && sale.reason === "no_holder");
@@ -75,7 +72,7 @@ export async function soloPageSuggestions(
     else days.set(sale.day, [sale]);
   }
   for (const [day, entries] of days) {
-    const ctx = await loadParticipantContext(db, realm, day);
+    const ctx = await loadParticipantContext(db, day);
     const logins = await listPersonLoginRows(db, ctx.people.map((p) => p.personId));
     const byPage = new Map<number, SoloPageSuggestion | null>();
     for (const sale of entries) {
@@ -94,14 +91,13 @@ export async function soloPageSuggestions(
  */
 export async function soloPagesForPerson(
   db: Database,
-  realm: PeopleRealm,
   personId: number,
   day: string,
   pageIds: readonly number[],
 ): Promise<Set<number>> {
   const unique = [...new Set(pageIds)];
   if (unique.length === 0) return new Set();
-  const ctx = await loadParticipantContext(db, realm, day);
+  const ctx = await loadParticipantContext(db, day);
   const logins = await listPersonLoginRows(db, ctx.people.map((p) => p.personId));
   const solo = new Set<number>();
   for (const pageId of unique) {

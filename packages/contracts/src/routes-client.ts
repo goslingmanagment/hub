@@ -3149,9 +3149,8 @@ export const clientFanMarksResponseSchema = z.object({
    *  is not linked to it. Absent from a hub before it. */
   accountState: clientFanAccountStateSchema.nullable().optional(),
   /**
-   * The person took money back before (0454), on OnlyFans and Fansly alike: across every live page of the agency, no
-   * other page named and no sum (the chat's warning). Null — nothing to warn of, or a test login; absent from an older
-   * hub.
+   * The person took money back before (0454), on OnlyFans and Fansly alike: across every page of the agency, no other
+   * page named and no sum (the chat's warning). Null — nothing to warn of; absent from an older hub.
    */
   chargebackRisk: chargebackRiskSummarySchema.nullable().optional(),
 });

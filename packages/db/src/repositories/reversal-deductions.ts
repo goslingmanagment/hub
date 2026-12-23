@@ -4,7 +4,6 @@ import type { Database } from "../client.ts";
 import type { MatterActor } from "./matters.ts";
 import type { PaymentReversalDateBasis, PaymentReversalKind, PaymentReversalState } from "./payment-reversals.ts";
 import type { PotDistributionLineRow, PotState } from "./pots.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 
 /**
  * Owner chargeback/refund clawback decisions (`reversal_deductions`, 0456) and Workboard pot debt absorptions
@@ -129,7 +128,6 @@ export interface ActivePotDistPartWithLinesRow {
 
 export interface ActivePotChargeAbsorptionForDayRow extends PotChargeAbsorptionRow {
   potCode: string;
-  isTest: boolean;
 }
 
 function mapDeduction(row: Row): ReversalDeductionRow {
@@ -187,19 +185,12 @@ const DEDUCTION_SELECT = sql`
 export async function listLinkedReversalEvents(
   db: Database,
   input: {
-    realm?: "live" | "test" | "both";
     eventIds?: readonly number[];
     transactionIds?: readonly number[];
   } = {},
 ): Promise<LinkedReversalEventRow[]> {
   if (input.eventIds !== undefined && input.eventIds.length === 0) return [];
   if (input.transactionIds !== undefined && input.transactionIds.length === 0) return [];
-  const realm = input.realm ?? "live";
-  const realmSql = realm === "both"
-    ? sql``
-    : realm === "test"
-      ? sql`and ${testPageSql(sql`r.platform_account_id`)}`
-      : sql`and ${livePageSql(sql`r.platform_account_id`)}`;
   const eventSql = input.eventIds === undefined ? sql`` : sql`and r.id = any(${ids(input.eventIds)})`;
   const txSql = input.transactionIds === undefined ? sql`` : sql`and r.original_transaction_row_id = any(${ids(input.transactionIds)})`;
   const result = await db.execute<Row>(sql`
@@ -231,7 +222,6 @@ export async function listLinkedReversalEvents(
     ) co on true
     where r.state = 'linked'
       and r.original_transaction_row_id is not null
-      ${realmSql}
       ${eventSql}
       ${txSql}
     order by r.first_seen_at asc, r.id asc`);
@@ -296,7 +286,6 @@ export async function listReversalDeductions(
     personIds?: readonly number[];
     targets?: readonly ReversalDeductionTarget[];
     states?: readonly ReversalDeductionState[];
-    realm?: "live" | "test" | "both";
   } = {},
 ): Promise<ReversalDeductionRow[]> {
   if (input.reversalIds !== undefined && input.reversalIds.length === 0) return [];
@@ -313,8 +302,6 @@ export async function listReversalDeductions(
   if (input.personIds !== undefined) conds.push(sql`d.person_id = any(${ids(input.personIds)})`);
   if (input.targets !== undefined) conds.push(sql`d.target = any(${sql.param([...input.targets])}::text[])`);
   if (input.states !== undefined) conds.push(sql`d.state = any(${sql.param([...input.states])}::text[])`);
-  if (input.realm === "live") conds.push(livePageSql(sql`d.page_id`));
-  else if (input.realm === "test") conds.push(testPageSql(sql`d.page_id`));
 
   const result = await db.execute<Row>(sql`
     ${DEDUCTION_SELECT}
@@ -374,7 +361,7 @@ export async function readLiveReversalDeductionsRev(db: Database): Promise<numbe
   const result = await db.execute<{ rev: string | number }>(sql`
     select coalesce(max(d.updated_rev), 0)::bigint as rev
     from reversal_deductions d
-    where d.target in ('person', 'agency') and ${livePageSql(sql`d.page_id`)}`);
+    where d.target in ('person', 'agency')`);
   return num(result.rows[0]?.rev ?? 0);
 }
 
@@ -402,7 +389,6 @@ export async function listLiveSnapshotReversalDeductions(db: Database): Promise<
     left join transactions t on t.id = d.transaction_id
     left join fans f on f.id = coalesce(r.fan_id, t.fan_id)
     where d.target in ('person', 'agency')
-      and not m.is_test
     order by d.id asc`);
   return result.rows.map((row) => ({
     id: num(row.id),
@@ -580,16 +566,14 @@ export async function listActivePotChargeAbsorptionsForDay(
     select a.id, a.deduction_id, a.pot_id, a.donor_transaction_id,
       to_char(a.donor_sale_day, 'YYYY-MM-DD') as donor_sale_day,
       a.base_mills, a.absorbed_at, a.released_at, a.released_reason,
-      p.code as pot_code, m.is_test
+      p.code as pot_code
     from pot_charge_absorptions a
     join pots p on p.id = a.pot_id
-    join models m on m.id = p.model_id
     where a.released_at is null and a.donor_sale_day = ${day}::date
     order by a.id asc`);
   return result.rows.map((row) => ({
     ...mapAbsorption(row),
     potCode: String(row.pot_code),
-    isTest: Boolean(row.is_test),
   }));
 }
 

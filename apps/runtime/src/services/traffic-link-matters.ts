@@ -18,7 +18,7 @@ import { ofLinkState } from "./of-links.ts";
 // wait for someone to remember to file it. One matter per link without a
 // binding at any time that still works and is new or brings fans; it closes
 // itself when the link gets a source, finishes, or falls out of that. Written
-// by the checks' pass (matter-checks.ts) on the live realm's pages only.
+// by the checks' pass (matter-checks.ts).
 
 const DAY_MS = 86_400_000;
 

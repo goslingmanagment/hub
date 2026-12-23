@@ -7,13 +7,12 @@ import { CHATTER_SHIFT_END_IDLE_MINUTES, MASS_SEND_MIN_CHATS } from "@agency_hub
 import {
   createDb,
   createPool,
+  listAllPageIds,
   listDirectSends,
   listEmptyHours,
-  listLivePageIds,
   listPageAuthorshipDays,
   listPulsePages,
   listReplyDelayCounts,
-  listTestPageIds,
   pulseOtherPagesSql,
   pulsePeerMaskSql,
   REPLY_DELAY_LOOKBACK_DAYS,
@@ -98,7 +97,7 @@ const WINDOW_CHECKS: readonly WindowCheck[] = [
   {
     name: "listDirectSends",
     async run(db, window) {
-      const pages = await listLivePageIds(db);
+      const pages = await listAllPageIds(db);
       const input = { ...window, pages, burstMinFans: MASS_SEND_MIN_CHATS, automatedTexts: await readAutomatedSentTexts(db, { ...window, pages }) };
       return both(() => legacyDirectSends(db, input), () => listDirectSends(db, input));
     },
@@ -106,7 +105,7 @@ const WINDOW_CHECKS: readonly WindowCheck[] = [
   {
     name: "listPageAuthorshipDays",
     async run(db, window) {
-      const pages = await listLivePageIds(db);
+      const pages = await listAllPageIds(db);
       const input = { ...window, pages, burstMinFans: MASS_SEND_MIN_CHATS, automatedTexts: await readAutomatedSentTexts(db, { ...window, pages }) };
       return both(() => legacyPageAuthorshipDays(db, input), () => listPageAuthorshipDays(db, input));
     },
@@ -114,14 +113,14 @@ const WINDOW_CHECKS: readonly WindowCheck[] = [
   {
     name: "listEmptyHours",
     async run(db, window) {
-      const input = { ...window, pages: await listLivePageIds(db), burstMinFans: MASS_SEND_MIN_CHATS, idleEndMinutes: CHATTER_SHIFT_END_IDLE_MINUTES };
+      const input = { ...window, pages: await listAllPageIds(db), burstMinFans: MASS_SEND_MIN_CHATS, idleEndMinutes: CHATTER_SHIFT_END_IDLE_MINUTES };
       return both(() => legacyEmptyHours(db, input), () => listEmptyHours(db, input));
     },
   },
   {
     name: "listReplyDelayCounts",
     async run(db, window) {
-      const pages = await listLivePageIds(db);
+      const pages = await listAllPageIds(db);
       const automatedTexts = await readAutomatedSentTexts(db, {
         from: new Date(window.from.getTime() - REPLY_DELAY_LOOKBACK_DAYS * DAY_MS), to: window.to, pages,
       });
@@ -138,9 +137,8 @@ const WINDOW_CHECKS: readonly WindowCheck[] = [
           and t.occurred_at >= ${window.from.toISOString()}::timestamptz and t.occurred_at < ${window.to.toISOString()}::timestamptz
         order by t.occurred_at, t.id`)).rows
         .map((row) => ({ ref: row.ref, pageId: Number(row.page_id), occurredAt: new Date(row.occurred_at).getTime() }));
-      const testIds = new Set(await listTestPageIds(db));
-      const old = await timed(() => legacySaleGaps(db, sales, testIds));
-      const fresh = await timed(() => saleGaps(db, sales, testIds));
+      const old = await timed(() => legacySaleGaps(db, sales));
+      const fresh = await timed(() => saleGaps(db, sales));
       // The answer whole, the order of the sales and of the people at the page included.
       const same = isDeepStrictEqual([...old.value], [...fresh.value]);
       const difference = exceptAll([...old.value], [...fresh.value]);

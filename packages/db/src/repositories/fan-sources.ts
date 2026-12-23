@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { insertAuditEvent } from "./auth.ts";
-import { livePageSql } from "./realm.ts";
 import { AWAITING_MASS_MIN_CHATS, clockHourTextBurstSql } from "./spender-stats.ts";
 
 export type ReviewedLink = {
@@ -9,9 +8,9 @@ export type ReviewedLink = {
 };
 
 // A source-only assignment belongs to one current person/login pair. A replacement login,
-// a relink, leaving the team or moving into the test realm cannot carry it into another session.
+// a relink or leaving the team cannot carry it into another session.
 const workingChatter = sql`staff.kind='human' and staff.role='chatter' and staff.state='working'
-  and not staff.is_test and account.role='chatter' and account.deleted_at is null and account.disabled_at is null`;
+  and account.role='chatter' and account.deleted_at is null and account.disabled_at is null`;
 
 function grantedSource(user: number) {
   return sql`exists (
@@ -37,7 +36,7 @@ export async function reviewedLinks(db: Database, pages: number[] | undefined, m
       select name from page_link_stat_snapshots ss where ss.platform_account_id=p.id
         and ss.link_kind=b.link_kind and ss.platform_link_id=b.platform_link_id order by ss.created_at desc limit 1
     ) s on true
-    where p.platform='onlyfans' and p.status='active' and p.deleted_at is null and ${livePageSql(sql`p.id`)}
+    where p.platform='onlyfans' and p.status='active' and p.deleted_at is null
       and b.link_kind='trial' and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
       and ${pages === undefined ? sql`true` : sql`(p.id = any(${sql.param(pages)}::bigint[]) or ${grant})`}
       and ${importing === undefined
@@ -192,12 +191,11 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
       ) h on true
       where b.id=${binding} and b.platform_account_id=${page} and b.link_kind='trial' and b.platform_link_id=${source.link}
         and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
-        and ${livePageSql(sql`b.platform_account_id`)}
         ${details ? sql`and l.id=${member}` : sql``}
     ), duty as materialized (
       select s.started_at,s.ended_at,pe.display_name as person,s.pauses
       from shifts s join person_logins pl on pl.user_id=s.user_id join people pe on pe.id=pl.person_id
-      where s.state in ('closed','going') and not pe.is_test
+      where s.state in ('closed','going')
         and s.ended_at >= (select min(started) from members)
         and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel',${source.pageLabel}::text))
     )
@@ -254,12 +252,12 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
       ) order by m.occurred_at,m.native_message_id,m.id)
         from message_archive m left join client_send_attributions a on a.page_id=m.account_id and a.platform=m.platform
           and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
-        left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
+        left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
         where m.account_id=${page} and m.platform='onlyfans' and m.conversation_ref=c.ref and m.occurred_at<=now()),'[]') as messages
     from members c
     left join source_fan_holds hold on hold.link_fan_id=c.id
     left join person_logins hl on hl.user_id=hold.user_id
-    left join people holder on holder.id=hl.person_id and not holder.is_test
+    left join people holder on holder.id=hl.person_id
     left join source_fan_reviews r on r.binding_id=${binding} and r.link_fan_id=c.id
     order by c.linked,c.id`);
   return rows.rows.map(memberFromRecord);
@@ -306,7 +304,7 @@ export async function writeSourceHold(db: Database, link: ReviewedLink, member: 
     join page_link_fans l on l.platform_account_id=b.platform_account_id and l.platform_link_id=b.platform_link_id
       and l.link_kind=b.link_kind and l.first_seen_at>=b.valid_from
     where l.id=${member} and b.id=${link.binding} and b.platform_account_id=${link.page}
-      and b.link_kind='trial' and b.platform_link_id=${link.link} and ${livePageSql(sql`b.platform_account_id`)}
+      and b.link_kind='trial' and b.platform_link_id=${link.link}
       and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
       and (${input.revision}::int=0 or exists (select 1 from source_fan_holds old where old.link_fan_id=l.id))
     on conflict (link_fan_id) do update set

@@ -2,9 +2,8 @@ import type { KernelOperationKey } from "@agency_hub_core/contracts";
 import { activeHumanLoginNames, listPeopleCatalogUsers } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { principalOfLogin, requireLiveOwner, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import { principalOfLogin, requireOwner, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { ForbiddenError } from "./errors.ts";
-import { realmOf } from "./sandbox/realm.ts";
 
 /**
  * A preview lives for one read. New routes are closed by default, even GETs: a read of a report or the inbox normally
@@ -42,13 +41,13 @@ export function previewLoginId(method: string, operation: string, header: unknow
 }
 
 export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, userId: number): Promise<HumanAuthPrincipal> {
-  requireLiveOwner(owner);
+  requireOwner(owner);
   requireSessionUser(owner);
   const [target, names] = await Promise.all([
     principalOfLogin(app, userId, { requireActivated: true }),
-    activeHumanLoginNames(app.db, [userId], "live"),
+    activeHumanLoginNames(app.db, [userId]),
   ]);
-  if (!target || target.user.role !== "chatter" || realmOf(target) !== "live" || !names.has(userId)) {
+  if (!target || target.user.role !== "chatter" || !names.has(userId)) {
     throw new ForbiddenError("Workboard preview is unavailable");
   }
   // No session creation, cookie replacement, change to the cached owner or reuse of the owner's grants.
@@ -56,9 +55,9 @@ export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, us
 }
 
 export async function previewChatters(app: Pick<AppContext, "db">) {
-  const users = (await listPeopleCatalogUsers(app.db, "live"))
+  const users = (await listPeopleCatalogUsers(app.db))
     .filter((user) => user.role === "chatter" && user.hasPassword && !user.disabledAt && !user.deletedAt);
-  const names = await activeHumanLoginNames(app.db, users.map((user) => user.id), "live");
+  const names = await activeHumanLoginNames(app.db, users.map((user) => user.id));
   const chatters = users.flatMap(({ id, username, pageLabels }) => {
     const name = names.get(id);
     return name === undefined ? [] : [{ id, username, name, pages: pageLabels }];

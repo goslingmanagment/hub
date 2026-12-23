@@ -370,9 +370,6 @@ export const authStateSchema = z.object({
   /** The person's teams (products package T, services/teams.ts), model ids: in by working pages, given «видит
    *  команду», leading. The owner reads every team whatever these say. Optional: the sign-in's answer leaves it out. */
   teams: z.object({ mine: z.array(intId), view: z.array(intId), lead: z.array(intId) }).optional(),
-  /** Present only for a test person's login (the test team, sandbox/realm.ts): what the agency's owner alone reads
-   *  (accounts, AI spend, agents' proposals) is not its to read, and the screens leave those blocks out. */
-  test: z.literal(true).optional(),
   /** Whether the person sees their own money (the person right «Видит свои деньги»; the same rule as `accountPay`'s
    *  `enabled`). Optional: the sign-in's answer and older servers leave it out; a client then shows no «Мои деньги». */
   ownMoney: z.boolean().optional(),
@@ -5987,10 +5984,10 @@ export const personDoorRouteSchemas = {
     response: { 200: contentCommentsResponseSchema, ...personDoorErrors },
   },
   // «Съёмка» (package C3): the shooting side of custom orders as the person — the agent read's list cut by the person's
-  // scope and realm (services/custom-orders/person.ts), and a step by the step's leader (leaders.ts).
+  // scope (services/custom-orders/person.ts), and a step by the step's leader (leaders.ts).
   personCustomOrderList: {
     auth: personDoor, tags: ["person-door"],
-    summary: "As the signed-in person: the open custom orders of their shooting (all of the owner's realm, a content manager's models, the models whose customs they lead)",
+    summary: "As the signed-in person: the open custom orders of their shooting (all of them for the owner, a content manager's models, the models whose customs they lead)",
     body: personDoorBodySchema.extend({ modelSlug: z.string().trim().min(1).max(80).optional() }),
     response: { 200: agentCustomOrdersResponseSchema, ...personDoorErrors },
   },

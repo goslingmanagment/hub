@@ -44,8 +44,6 @@ import {
   type SaleDecisionRow,
   type SaleClaimRow,
   type SaleSightingRow,
-  findTestOwnerLogin,
-  isTestUser,
   sumSaleHomesOfShifts,
 } from "@agency_hub_core/db";
 import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
@@ -82,7 +80,6 @@ const moscowDayStart = (at: number) => Date.parse(`${new Date(at + 3 * HOUR_MS).
  */
 export function disputeDecider(input: {
   modelSlug: string | null;
-  testOwner?: { userId: number; name: string } | null;
   facts?: TeamFacts;
   /** The people of the shift: a lead who is one of them does not decide its disputes. */
   sidePersonIds?: readonly number[];
@@ -93,10 +90,6 @@ export function disputeDecider(input: {
     if (decider.kind === "team_lead") {
       return { kind: "team_lead", user: { userId: decider.userId, name: decider.name, forms: personNameForms(decider.name) }, words: decider.name };
     }
-  }
-  // A test shift's dispute is decided by the test team's owner BY NAME, never the live owner (sandbox/realm.ts).
-  if (input.testOwner) {
-    return { kind: "owner", user: { userId: input.testOwner.userId, name: input.testOwner.name, forms: personNameForms(input.testOwner.name) }, words: input.testOwner.name };
   }
   return { kind: "owner", user: null, words: "владелец" };
 }
@@ -379,7 +372,6 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       return { userId, name, forms: personNameForms(name) };
     },
   };
-  const testShift = await isTestUser(db, subject.shift.userId);
   const boardSaleIds = [
     ...new Set([
       ...base.map((line) => line.transactionId!),
@@ -389,21 +381,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   ];
   const reversalStatuses = await loadSaleReversalStatuses(db, {
     transactionIds: boardSaleIds,
-    realm: testShift ? "test" : "live",
     // The board's badge is its subject's deduction, whoever reads it (never the sum of every target).
     viewerPersonId: subject.person?.personId ?? null,
   });
   const teamFacts = await teamFactsFor({ db });
-  const testOwner = testShift ? await findTestOwnerLogin(db) : null;
   const sidePersonIds = personsOfLogins(teamFacts, [subject.shift.userId]);
   // Who decides is each sale's own (`deciderOf`): the lead of ITS page's model; the pot's and «стык смен» — the owner's.
-  const deciderOfPage = (label: string | null) => disputeDecider({ modelSlug: catalog.info.get(label ?? "")?.modelSlug ?? null, testOwner, facts: teamFacts, sidePersonIds });
-  const ownerDecider = disputeDecider({ modelSlug: null, testOwner });
+  const deciderOfPage = (label: string | null) => disputeDecider({ modelSlug: catalog.info.get(label ?? "")?.modelSlug ?? null, facts: teamFacts, sidePersonIds });
+  const ownerDecider = disputeDecider({ modelSlug: null });
   const deciderOfLine = (line: Pick<HandinVersionLine, "pageLabel" | "rule">) =>
     (line.rule.home === "pot" || line.rule.home === "decide" || line.rule.home === "nobody" ? ownerDecider : deciderOfPage(line.pageLabel));
   // The board's own (the first page's), for a text that names no sale.
   const decider = deciderOfPage(labels[0] ?? null);
-  // «решил …»: the decision's own author — the owner («владелец», the test team's owner by name), else the lead by name.
+  // «решил …»: the decision's own author — the owner («владелец»), else the lead by name.
   const decisions = await listActiveSaleDecisions(db, ids);
   const authors = [...new Set([...decisions.values()].flatMap((one) => (one.decidedByUserId === null ? [] : [one.decidedByUserId])))];
   const authorRoles = await listUserRoles(db, authors);
@@ -411,7 +401,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const decidedBy = (transactionId: number, line: Pick<HandinVersionLine, "pageLabel" | "rule">): string => {
     const author = decisions.get(transactionId)?.decidedByUserId ?? null;
     if (author === null) return deciderOfLine(line).words;
-    if (authorRoles.get(author) === "owner") return testOwner?.name ?? "владелец";
+    if (authorRoles.get(author) === "owner") return "владелец";
     return authorNames.get(author) ?? deciderOfLine(line).words;
   };
   const decidedOwner = (transactionId: number): ShiftReportOwner | null => {
@@ -640,7 +630,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       // Someone else's decision says nothing of itself either (S-5): whose the sale is now (`rowOf`).
       if (!ours) return null;
       const who = decidedBy(id, line);
-      const head = who === "владелец" || who === (testOwner?.name ?? "") ? `решил ${who}` : `решение ${personNameForms(who).gen}`;
+      const head = who === "владелец" ? `решил ${who}` : `решение ${personNameForms(who).gen}`;
       return mine > 0 && mine < 100 ? `${head}: вам ${mine}%` : head;
     }
     return null;

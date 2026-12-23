@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofapiStatus";
 
 import type { OfapiStatus } from "@/lib/statusWords";
-import { useAuthMe } from "./queries.js";
 import { kernel } from "./sdk.js";
 
 /**
@@ -16,9 +15,7 @@ import { kernel } from "./sdk.js";
  * the console refreshes it): a screen reads it when it opens, not on a timer.
  */
 export function useOfapiStatusQuery(role: string): { status: OfapiStatus; isLoading: boolean; refetch: () => void } {
-  // A test owner may not read the config either: the answer is `unknown`, without a request (as for a team lead).
-  const testRealm = useAuthMe().data?.test === true;
-  const config = useQuery(ofapiConfigQuery(kernel, testRealm ? "team_lead" : role));
+  const config = useQuery(ofapiConfigQuery(kernel, role));
   const { refetch } = config;
   const retry = useCallback(() => {
     void refetch();

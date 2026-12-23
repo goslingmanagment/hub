@@ -4,7 +4,7 @@ import { routeSchemas } from "@agency_hub_core/contracts";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 
-import { requireLiveOwner } from "../../services/auth.ts";
+import { requireOwner } from "../../services/auth.ts";
 import {
   issueConsoleDiagTicket,
   readConnectivityReport,
@@ -168,11 +168,11 @@ async function registerChatgooseDoor(server: ApiServer, { appContext, auth }: Ap
   });
 }
 
-/** «Связь и обрывы»: the live owner's own session. */
+/** «Связь и обрывы»: the owner's own session. */
 async function registerOwnerConsole(server: ApiServer, { appContext, auth }: ApiModuleContext) {
-  const liveOwner = async (request: FastifyRequest) => {
+  const ownerOf = async (request: FastifyRequest) => {
     const principal = await auth.requirePrincipal(request);
-    requireLiveOwner(principal);
+    requireOwner(principal);
     return principal;
   };
 
@@ -184,7 +184,7 @@ async function registerOwnerConsole(server: ApiServer, { appContext, auth }: Api
       schema: routeSchemas.adminConnectivityReports,
       config: { rateLimit: OWNER_READ_RATE_LIMIT },
     }, async (request) => {
-      await liveOwner(request);
+      await ownerOf(request);
       return readConnectivityReports(appContext, request.query);
     });
 
@@ -192,7 +192,7 @@ async function registerOwnerConsole(server: ApiServer, { appContext, auth }: Api
       schema: routeSchemas.adminConnectivityReport,
       config: { rateLimit: OWNER_READ_RATE_LIMIT },
     }, async (request) => {
-      await liveOwner(request);
+      await ownerOf(request);
       return readConnectivityReport(appContext, request.params.receiptId);
     });
 
@@ -200,7 +200,7 @@ async function registerOwnerConsole(server: ApiServer, { appContext, auth }: Api
       schema: routeSchemas.adminDiagTickets,
       config: { rateLimit: OWNER_READ_RATE_LIMIT },
     }, async (request) => {
-      await liveOwner(request);
+      await ownerOf(request);
       return readDiagTickets(appContext, { all: request.query.all === true });
     });
 
@@ -209,7 +209,7 @@ async function registerOwnerConsole(server: ApiServer, { appContext, auth }: Api
       bodyLimit: SMALL_BODY_LIMIT_BYTES,
       config: { rateLimit: OWNER_WRITE_RATE_LIMIT },
     }, async (request, reply) => {
-      const principal = await liveOwner(request);
+      const principal = await ownerOf(request);
       reply.code(201);
       return issueConsoleDiagTicket(appContext, principal, request.body);
     });
@@ -218,7 +218,7 @@ async function registerOwnerConsole(server: ApiServer, { appContext, auth }: Api
       schema: routeSchemas.adminDiagTicketRevoke,
       config: { rateLimit: OWNER_WRITE_RATE_LIMIT },
     }, async (request) => {
-      await revokeConsoleDiagTicket(appContext, await liveOwner(request), request.params.id);
+      await revokeConsoleDiagTicket(appContext, await ownerOf(request), request.params.id);
       return { revoked: true as const };
     });
   });

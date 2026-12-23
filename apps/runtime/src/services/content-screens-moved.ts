@@ -8,9 +8,8 @@ import { CONTENTOPS_ORIGIN } from "@agency_hub_core/contracts";
  *
  * - the person crosses through ContentOps' own sign-in by Hub (`/auth/hub/start?next=…`): signed in to Hub, no second
  *   sign-in; ContentOps opens `/hub/<screen>?model=<Hub's slug>&…` (its `HubEntryRedirect`) on the model there;
- * - the model is Hub's to know: a post's (`publication=`) or a page's (`page=`) model, for the owner of the live team;
- *   without one ContentOps opens the person's last model;
- * - the test team's owner has no ContentOps by design: the words say where the screens are and who works there;
+ * - the model is Hub's to know: a post's (`publication=`) or a page's (`page=`) model; without one
+ *   ContentOps opens the person's last model;
  * - ContentOps runs on a home machine: when it does not answer Hub, the person reads that in words, not a browser's
  *   error.
  *
@@ -177,17 +176,5 @@ export function contentopsDownPage(retry: string): string {
     "ContentOps сейчас недоступен",
     ["Публикации и статистика контента живут в ContentOps, а он сейчас не отвечает. Попробуйте позже."],
     [{ label: "Попробовать снова", href: retry }, { label: "На главную Hub", href: "/" }],
-  );
-}
-
-/** The test team's owner has no ContentOps: where the screens are and who of the test team works there. */
-export function testOwnerPage(): string {
-  return wordsPage(
-    "Контент теперь в ContentOps",
-    [
-      "Публикации и статистика контента переехали из Hub в ContentOps.",
-      "У владельца тестовой команды ContentOps нет: в тестовой команде там работает контент-менеджер t-km. Войдите в ContentOps им.",
-    ],
-    [{ label: "На главную Hub", href: "/" }],
   );
 }

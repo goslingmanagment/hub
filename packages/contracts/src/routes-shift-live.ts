@@ -126,7 +126,7 @@ export const shiftLiveRouteSchemas = {
     summary: "The caller's own shift going on, live: five numbers of who waits for them now",
     description: "Workboard «Моя смена» and the going card of «Мои смены», polled each minute while a shift goes on; "
       + "read-only, database only, never cached for the person (`Cache-Control: private, no-store`). The session's person, "
-      + "every login of theirs, their realm and the pages they reach; a stand-in page reads no chat. No amount and no "
+      + "every login of theirs and the pages they reach. No amount and no "
       + "colleague's name.",
     response: { 200: accountShiftLiveResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },

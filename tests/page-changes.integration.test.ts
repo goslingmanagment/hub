@@ -84,7 +84,7 @@ const call = (token: string, method: "GET" | "POST", path: string, payload?: Rec
   server!.inject({ method, url: `/api/v1/agent/pages/${path}`, headers: { authorization: `Bearer ${token}` }, ...(payload === undefined ? {} : { payload }) });
 const prepare = (token: string, payload: Record<string, unknown>, page = "lilly-1") => call(token, "POST", `${page}/page-changes`, payload);
 const NAME = { changes: [{ kind: "display_name", displayName: "Lily" }], reason: "the brand book's name", idempotencyKey: "k-1" };
-const manageOn = async () => switchPageManage(app, await managedPageByLabel(app.db, "lilly-1", "live"), { enabled: true }, ownerId, { source: "cli", actorUserId: ownerId });
+const manageOn = async () => switchPageManage(app, await managedPageByLabel(app.db, "lilly-1"), { enabled: true }, ownerId, { source: "cli", actorUserId: ownerId });
 const work = () => sql<{ resource: string; subject: string }>("select resource, subject from sync_work where resource = 'manage.background' order by subject");
 
 describe("page changes", () => {

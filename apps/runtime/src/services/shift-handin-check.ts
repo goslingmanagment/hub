@@ -12,12 +12,9 @@ import {
   findHandinShift,
   findPersonRowById,
   findShiftState,
-  findTestOwnerLogin,
   goneHandinSettles,
   insertHandinCandidate,
   insertObservation,
-  isStandInPage,
-  isTestUser,
   listHandinCandidates,
   listHandinMarks,
   listHandinNames,
@@ -59,7 +56,6 @@ import {
   type HandinVersionLine,
   type HandinVersionRow,
   type MatterActor,
-  type MatterOwner,
 } from "@agency_hub_core/db";
 import { SHIFT_REPORT_CHECK_MINUTES } from "@agency_hub_core/contracts";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
@@ -76,7 +72,6 @@ import {
   draftFacts, draftLines, ledgerDayPaid, pageCatalog, subjectOf, type HandinActor, type PageCatalog, type Subject,
 } from "./shift-report-draft.ts";
 import { checkLetsConfirm } from "./shift-report-phases.ts";
-import { requireShiftOfRealm } from "./sandbox/realm.ts";
 
 /**
  * «Hub сверяет суммы» and «Нет в Hub» (products plan 2026-11-13, package R §5, brief R1b): Hub's own check of every page
@@ -293,8 +288,6 @@ export async function recordSaleSightings(app: Pick<AppContext, "db" | "logger">
   const catalog = await pageCatalog(app.db);
   const pageId = catalog.idOf.get(body.pageLabel);
   if (pageId === undefined || !principal.assignedPageIds.includes(pageId)) throw new NotFoundError("No such page of yours");
-  // A stand-in (0435) keeps nothing of its real account: the rows are taken and dropped, as if Hub held them all.
-  if (await isStandInPage(app.db, pageId)) return { kept: 0, known: body.rows.length, serverNow: now.toISOString() };
   const platform = catalog.info.get(body.pageLabel)?.platform ?? "fansly";
   const producer = clientCaptureProducer(principal, null);
   const known = await listKnownPlatformRefs(app.db, { pageId, refs: body.rows.map((row) => row.platformRef) });
@@ -586,17 +579,6 @@ export async function settleGoneShifts(app: CheckApp, now: Date): Promise<number
   return touched;
 }
 
-/**
- * Who waits for a gone shift's report: the realm by the shift's own login, never by its pages alone (a test shift whose
- * page was renamed names no page id) — a test shift's is the test owner's, never the live owner's. Null — a test shift
- * with no test owner to wait for.
- */
-async function goneOwnerOf(db: Database, userId: number): Promise<MatterOwner | null> {
-  if (!(await isTestUser(db, userId))) return { role: "owner" };
-  const testOwner = await findTestOwnerLogin(db);
-  return testOwner === null ? null : { userId: testOwner.userId };
-}
-
 /** The owner's matter of a counted report whose shift is gone (in the caller's transaction). */
 async function openGoneCounted(
   db: Database,
@@ -604,8 +586,6 @@ async function openGoneCounted(
   now: Date,
 ): Promise<string> {
   const { one, latest } = input;
-  const owner = await goneOwnerOf(db, one.userId);
-  if (owner === null) return "unchanged";
   const shift = await findHandinShift(db, one.shiftId, { keepOwnReport: true });
   const pages = await listMatterPageLabels(db);
   const person = await findHandinPersonOfUser(db, one.userId);
@@ -617,7 +597,7 @@ async function openGoneCounted(
     title: `${name}: смена ${dayMonth(day)} ${what}, а её отчёт учтён (${formatUsdFromMills(latest.totalMills)}). Оставить или отменить?`,
     object: { type: "shift", id: String(one.shiftId) },
     pageIds: (shift?.pages ?? []).map((page) => pages.idOf.get(page.pageLabel)).filter((id): id is number => id !== undefined),
-    owner, money: true,
+    owner: { role: "owner" }, money: true,
     evidence: { shiftId: one.shiftId, state: input.state, version: latest.version, totalMills: latest.totalMills, reportDate: day, overlapSales: input.overlapSales },
     link: `/workboard/report/${one.shiftId}`,
   }, SYSTEM, now);
@@ -646,7 +626,7 @@ async function openShiftCancelled(db: Database, input: { shiftId: number; userId
  * The owner's word on a counted report whose shift is gone (`shiftReportGoneDecide`): «Оставить отчёт в силе» (`keep`:
  * the version counts as it is; a merge whose reports count the same sale is refused, 409 `overlap`) or «Отменить отчёт»
  * (`cancel`: the version with nothing, the shares wait again; never on a paid day, 409 `day_paid`). The owner's full
- * cookie session only, a shift of their realm. Bound to the version the board showed (409 `report_changed`); the shift
+ * cookie session only. Bound to the version the board showed (409 `report_changed`); the shift
  * back (409 `shift_restored`); a merge still to move is nobody's word (409 `merge_pending`); a decided version is not
  * decided again (409 `already_decided`). What the stored report already says refuses before the ledger is asked; then
  * the ledger (strict: a ledger that cannot say refuses, 503), for the person stored on the report; then the settlements'
@@ -661,7 +641,6 @@ export async function decideGoneReport(
   now: Date = new Date(),
 ): Promise<void> {
   if (!decidesGone(principal)) throw new ForbiddenError("Only the owner decides");
-  await requireShiftOfRealm(app, principal, input.shiftId);
   const { db } = app;
   const changedError = () => new ConflictError("Отчёт изменился: посмотрите его ещё раз", { reason: "report_changed" });
   const restoredError = () => new ConflictError("Смена вернулась: её отчёт снова обычный", { reason: "shift_restored" });
@@ -683,7 +662,7 @@ export async function decideGoneReport(
   const reportDate = versionReportDate(shown, before);
   if (input.decision === "cancel") {
     if (shown.dayPaid === true) throw paidError();
-    // Asked before any lock, strictly: a ledger that cannot say refuses (503); «не известно» (no person, the test team) lets it.
+    // Asked before any lock, strictly: a ledger that cannot say refuses (503); «не известно» (no person) lets it.
     dayPaid = await ledgerDayPaid(app, { personCode: await reportPersonCode(db, before), reportDate }, { strict: true });
     if (dayPaid === true) throw paidError();
   }

@@ -94,9 +94,8 @@ import { millsFromInteger, millsToNumber, toBusinessDate } from "@agency_hub_cor
 
 import type { AppContext } from "../../bootstrap.ts";
 import { createInvite } from "../account-links.ts";
-import { assignPageToUserTx, recordAudit, requireLiveOwner, requireSessionUser, withAuditTransaction, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
-import { findModelBySlug, findPageSummaryByLabel, grantTeamRole } from "@agency_hub_core/db";
-import { realmOf, requireSameRealm } from "../sandbox/realm.ts";
+import { recordAudit, requireOwner, requireSessionUser, withAuditTransaction, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
+import { findModelBySlug, grantTeamRole } from "@agency_hub_core/db";
 import { pagesOfModels, personOfLogin, readModelsOf, teamFactsFor, teamsOfPerson } from "../teams.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { addDays, moscowDayStart } from "@agency_hub_core/look";
@@ -330,19 +329,17 @@ function teamPersonView(person: Person, viewer: { leads: boolean }): Person {
 
 /** The team's list (owner: everyone; anyone else: their teams, `teamPersonView`): no money anywhere in it. */
 export async function readTeamPeople(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal, now = new Date()): Promise<TeamPeopleResponse> {
-  // The registry of the principal's realm (sandbox/realm.ts): a test owner sees the test team, everyone else the agency.
-  const realm = realmOf(principal);
-  const rows = await listPersonRows(app.db, realm);
+  const rows = await listPersonRows(app.db);
   const parts = await loadParts(app.db);
   const owner = principal.user.role === "owner";
-  const unlinked = owner ? await listUnlinkedLoginRows(app.db, realm) : [];
+  const unlinked = owner ? await listUnlinkedLoginRows(app.db) : [];
   if (!owner) {
     // Anyone else (a team lead by records, a chatter): the people of the viewer's teams (services/teams.ts) — who they
     // are, their role, pages and schedule, their logins' names (the shifts are by login) — never Telegram, keys, when a
     // login was last used, notes or proposals.
     const facts = await teamFactsFor(app, principal);
     const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
-    const pages = new Set(pagesOfModels(facts, readModelsOf(facts, teams, realm === "test")));
+    const pages = new Set(pagesOfModels(facts, readModelsOf(teams)));
     const members = new Set(facts.working.filter((row) => pages.has(row.pageId)).map((row) => row.personId));
     if (teams.personId !== null) members.add(teams.personId);
     return {
@@ -383,15 +380,13 @@ async function requirePerson(db: Db, code: string, options: { lock?: boolean } =
 
 /** The owner's card of one person: everything, pay terms included. */
 export async function readPersonForOwner(app: Pick<AppContext, "db">, code: string, now = new Date(), principal?: AuthPrincipal): Promise<AdminPersonResponse> {
-  const row = await requirePerson(app.db, code);
-  if (principal !== undefined) requireSameRealm(principal, row.isTest, () => new NotFoundError(`No person «${code}»`));
-  return sessionCard(app.db, row, now, principal);
+  return sessionCard(app.db, await requirePerson(app.db, code), now, principal);
 }
 
 async function sessionCard(db: Db, row: PersonRow, now: Date, principal?: AuthPrincipal): Promise<AdminPersonResponse> {
   const card = await personDetail(db, row, now);
   if (row.role === "owner" && principal?.authMethod === "session" && principal.authSessionId !== undefined
-    && principal.user.role === "owner" && realmOf(principal) === "live") {
+    && principal.user.role === "owner") {
     const current = await ownSaleTelegram(db, row.id, principal.user.id);
     if (current && current.primaryId === row.telegramUserId) card.saleTelegramId = current.userId;
   }
@@ -422,8 +417,6 @@ interface ResolvedChange {
 /** The person as it would be: what a change is checked against. */
 interface Subject {
   id: number | null;
-  /** The person's realm (0414): the catalogue a change names pages and models from (sandbox/realm.ts). */
-  test: boolean;
   kind: PersonRow["kind"];
   role: PersonRow["role"];
   state: PersonRow["state"];
@@ -482,7 +475,7 @@ async function resolveChange(db: Db, subject: Subject, fields: ChangeFields): Pr
   if (fields.workingPageLabels !== undefined) {
     const labels = fields.workingPageLabels;
     if (new Set(labels).size !== labels.length) throw new BadRequestError("A working page is listed twice");
-    const pages = await listPeopleCatalogPages(db, subject.test ? "test" : "live");
+    const pages = await listPeopleCatalogPages(db);
     const byLabel = new Map(pages.map((page) => [page.label, page]));
     const missing = labels.filter((label) => !byLabel.has(label));
     if (missing.length > 0) throw new NotFoundError(`No active page ${missing.map((label) => `«${label}»`).join(", ")}`);
@@ -511,7 +504,7 @@ async function resolveChange(db: Db, subject: Subject, fields: ChangeFields): Pr
     let pageId: number | null = null;
     const pageLabel = fields.schedule.pageLabel ?? null;
     if (pageLabel !== null) {
-      const page = (await listPeopleCatalogPages(db, subject.test ? "test" : "live")).find((one) => one.label === pageLabel);
+      const page = (await listPeopleCatalogPages(db)).find((one) => one.label === pageLabel);
       if (!page) throw new NotFoundError(`No active page «${pageLabel}»`);
       pageId = page.id;
     }
@@ -685,7 +678,7 @@ function changeMetadata(code: string, change: ResolvedChange): Record<string, un
 }
 
 function subjectOf(row: PersonRow): Subject {
-  return { id: row.id, test: row.isTest, kind: row.kind, role: row.role, state: row.state, leftOn: row.leftOn };
+  return { id: row.id, kind: row.kind, role: row.role, state: row.state, leftOn: row.leftOn };
 }
 
 // ── the owner's writes ───────────────────────────────────────────────────────
@@ -727,7 +720,6 @@ async function updatePersonTx(db: Db, code: string, fields: ChangeFields, audit:
   await setStaffingDay(db, fromDay);
   const person = await requirePerson(db, code, { lock: true });
   if (audit.source === "owner_agent") {
-    if (person.isTest) throw new NotFoundError(`No person «${code}»`);
     if (person.kind !== "human") throw new ConflictError(`«${code}» is not a person`, { reason: "not_human" });
     const logins = await listPersonLoginRows(db, [person.id]);
     if (person.role === "owner" || logins.some((login) => login.role === "owner")) {
@@ -750,18 +742,14 @@ async function updatePersonTx(db: Db, code: string, fields: ChangeFields, audit:
 }
 
 export async function updatePerson(app: Pick<AppContext, "db">, code: string, body: AdminPersonUpdateBody, audit: AuditContext, now = new Date(), principal?: AuthPrincipal) {
-  refuseForeignLogins(principal, body);
-  if (principal !== undefined) {
-    const row = await requirePerson(app.db, code);
-    requireSameRealm(principal, row.isTest, () => new NotFoundError(`No person «${code}»`));
-  }
+  if (principal !== undefined) await requirePerson(app.db, code);
   const change = body.saleTelegram;
   if (!change) return withAuditTransaction(app, async (db) => sessionCard(db, await updatePersonTx(db, code, body, audit, now), now, principal));
 
   // Never reached through proposal acceptance (updatePersonTx), CLI, a device or an agent acting as an owner.
   if (!principal || audit.source !== "api" || !change.confirmed || Object.keys(body).length !== 1) throw new ForbiddenError("Confirm in Hub");
   requireSessionUser(principal);
-  requireLiveOwner(principal);
+  requireOwner(principal);
   if (audit.actorUserId !== principal.user.id) throw new ForbiddenError("Own card only");
   return withAuditTransaction(app, async (db) => {
     const person = await requirePerson(db, code, { lock: true });
@@ -792,7 +780,6 @@ async function createPersonTx(
   audit: AuditContext,
   origin: PersonRowOrigin,
   importNotes: PersonImportNoteRow[] = [],
-  isTest = false,
   now = new Date(),
 ): Promise<CreatedPerson> {
   const fromDay = toBusinessDate(now);
@@ -807,7 +794,7 @@ async function createPersonTx(
     throw new BadRequestError("A model's pay term from one day is given twice");
   }
   const state = fields.state ?? "invited";
-  const subject: Subject = { id: null, test: isTest, kind, role: fields.role, state, leftOn: null };
+  const subject: Subject = { id: null, kind, role: fields.role, state, leftOn: null };
   const change = await resolveChange(db, subject, fields);
   let row: PersonRow;
   try {
@@ -826,8 +813,6 @@ async function createPersonTx(
       importNotes,
       origin,
       createdByUserId: audit.actorUserId ?? null,
-      // A person the test owner makes is born test (sandbox/realm.ts).
-      isTest,
     });
   } catch (error) {
     return conflictOf(error);
@@ -836,33 +821,23 @@ async function createPersonTx(
   row = await applyChange(db, row, { ...change, patch: {} }, audit, fromDay);
   // Money, in the same transaction: a refused term (a model that does not exist, not a human) leaves nothing behind.
   for (const term of payTerms ?? []) row = await setPayTermTx(db, row, term, audit);
-  // «Ведёт команды»: the `lead` records in the same transaction (team-roles.ts' one record table); a model of the other
-  // realm is not found (and the database refuses it too, 0415).
+  // «Ведёт команды»: the `lead` records in the same transaction (team-roles.ts' one record table).
   for (const slug of new Set(leadModelSlugs ?? [])) {
     const model = await findModelBySlug(db, slug);
-    if (!model || model.isTest !== isTest) throw new NotFoundError(`No model «${slug}»`);
+    if (!model) throw new NotFoundError(`No model «${slug}»`);
     await grantTeamRole(db, { personId: row.id, modelId: model.id, kind: "lead", grantedByUserId: audit.actorUserId ?? null });
   }
   let created: CreatedPerson["invite"] = null;
   if (invite) {
     // createInvite runs in a savepoint of this transaction: a taken login rolls the person back too.
-    // A test person's login is linked BEFORE its pages are given (0414: the database checks a login's pages against
-    // its person's realm), so the test team's invitation takes its pages after the link.
     created = await createInvite({ ...app, db }, {
       username: invite.username,
       role: invite.role,
-      pageLabels: isTest ? [] : invite.pageLabels,
+      pageLabels: invite.pageLabels,
       expiresInHours: invite.expiresInHours,
     }, audit);
     await insertPersonLogin(db, { personId: row.id, userId: created.user.id, linkedByUserId: audit.actorUserId ?? null }).catch(conflictOf);
     await enqueueSaleHomeRefreshForUsers(db, [created.user.id]);
-    if (isTest) {
-      for (const label of invite.pageLabels) {
-        const page = await findPageSummaryByLabel(db, label);
-        if (!page) throw new NotFoundError(`Page "${label}" not found`);
-        await assignPageToUserTx(app, db, { userId: created.user.id, page }, audit);
-      }
-    }
     row = await updatePersonRow(db, row.id, {});
   }
   await recordAudit({ db }, {
@@ -874,17 +849,9 @@ async function createPersonTx(
   return { row, invite: created };
 }
 
-/** A test person's logins come only by its own invitation: never an existing login, never an agent key (0414). */
-function refuseForeignLogins(principal: AuthPrincipal | undefined, body: { logins?: unknown; agentKeys?: unknown }) {
-  if (principal !== undefined && realmOf(principal) === "test" && (body.logins !== undefined || body.agentKeys !== undefined)) {
-    throw new BadRequestError("В тестовой команде вход появляется только по приглашению");
-  }
-}
-
-export async function createPerson(app: AppContext, body: AdminPersonCreateBody, audit: AuditContext, now = new Date(), principal?: AuthPrincipal) {
-  refuseForeignLogins(principal, body);
+export async function createPerson(app: AppContext, body: AdminPersonCreateBody, audit: AuditContext, now = new Date()) {
   return withAuditTransaction(app, async (db) => {
-    const created = await createPersonTx(app, db, body, audit, "owner", [], principal !== undefined && realmOf(principal) === "test", now);
+    const created = await createPersonTx(app, db, body, audit, "owner", [], now);
     const detail = await personDetail(db, created.row, now);
     return {
       ...detail,
@@ -907,7 +874,7 @@ export async function createPerson(app: AppContext, body: AdminPersonCreateBody,
 /** Sets a pay term in the caller's transaction (the person's row locked). Money: the owner's only. */
 async function setPayTermTx(db: Db, person: PersonRow, body: AdminPersonPayTermBody, audit: AuditContext): Promise<PersonRow> {
   if (person.kind !== "human") throw new BadRequestError(`Only a human has pay terms, not a${person.kind === "agent" ? "n" : ""} ${person.kind}`);
-  const models = await listPeopleCatalogModels(db, person.isTest ? "test" : "live");
+  const models = await listPeopleCatalogModels(db);
   const model = models.find((one) => one.slug === body.modelSlug)
     ?? models.find((one) => one.slug.toLowerCase() === body.modelSlug.toLowerCase());
   if (!model) throw new NotFoundError(`No model «${body.modelSlug}»`);
@@ -1002,7 +969,7 @@ export async function createAgentPersonProposal(app: Pick<AppContext, "db">, inp
     } else {
       const { code, kind: givenKind, ...fields } = change.person;
       if (await findPersonRowByCode(db, code)) throw new ConflictError("Another person has this code", { reason: "code_taken" });
-      await resolveChange(db, { id: null, test: false, kind: givenKind ?? "human", role: fields.role, state: fields.state ?? "invited", leftOn: null }, fields);
+      await resolveChange(db, { id: null, kind: givenKind ?? "human", role: fields.role, state: fields.state ?? "invited", leftOn: null }, fields);
       proposedCode = code;
     }
     const row = await insertPersonProposal(db, {
@@ -1062,7 +1029,7 @@ export async function decidePersonProposal(
         if (!person) throw new NotFoundError("The person of the proposal is gone");
         person = await updatePersonTx(db, person.code, change.change, audit, now);
       } else {
-        const created = await createPersonTx(app, db, change.person, audit, "proposal", [], false, now);
+        const created = await createPersonTx(app, db, change.person, audit, "proposal", [], now);
         person = created.row;
         createdId = created.row.id;
       }
@@ -1090,13 +1057,11 @@ export async function decidePersonProposal(
 /** The registry's feed for an agent key: no money unless `includeTerms` (read:pay_terms). */
 export async function readAgentPeople(
   app: Pick<AppContext, "db">,
-  input: { since?: Date; grantedPageIds: readonly number[]; keyGrantExcludedPages: number; includeTerms: boolean; realm?: "live" | "test" },
+  input: { since?: Date; grantedPageIds: readonly number[]; keyGrantExcludedPages: number; includeTerms: boolean },
   now = new Date(),
 ): Promise<AgentPeopleResponse> {
   const db = app.db;
-  // The key's realm (sandbox/realm.ts): every live key gets the agency, the test team's checker the test team.
-  const realm = input.realm ?? "live";
-  const rows = input.since ? await listPersonRowsChangedSince(db, input.since, realm) : await listPersonRows(db, realm);
+  const rows = input.since ? await listPersonRowsChangedSince(db, input.since) : await listPersonRows(db);
   const personIds = rows.map((row) => row.id);
   const parts = await loadParts(db, personIds);
   const terms = input.includeTerms ? termViewsByPerson(await listPersonPayTermRows(db, personIds)) : null;

@@ -12,7 +12,6 @@ import { sql } from "drizzle-orm";
 
 import type { TrafficLinkKind, TrafficValidFromBasis } from "@agency_hub_core/shared";
 
-import { livePageSql } from "./realm.ts";
 import type { Database } from "../client.ts";
 import type { LinkSeries, LinkSeriesPoint } from "./link-stats-deltas.ts";
 import {
@@ -76,7 +75,6 @@ export async function listOfLinkPages(
           ? sql`(p.status = 'active'
                  or exists (select 1 from page_link_stat_snapshots s where s.platform_account_id = p.id))`
           : sql`p.status = 'active'`}
-      and ${input.pageId !== undefined ? sql`true` : livePageSql(sql`p.id`)}
     order by p.id
   `);
   return result.rows.map((row) => ({
@@ -685,8 +683,7 @@ export interface TrafficChannelTermRow {
 }
 
 export interface TrafficBindingsSnapshot {
-  /** `counterPage`: the page whose subscriber counter measures a source without links (0428); null: none, or a
-   * test page (the live realm reads it). */
+  /** `counterPage`: the page whose subscriber counter measures a source without links (0428); null: none. */
   channels: Array<{ key: string; title: string; note: string | null; counterPage: { pageId: number; label: string } | null }>;
   /** `ledgerNames`: the contractor's names in the ledger's journal (0428). */
   contractors: Array<{ key: string; title: string; ledgerNames: string[] }>;
@@ -710,7 +707,7 @@ async function readTrafficBindingsTables(db: Database): Promise<TrafficBindingsS
   const channels = await db.execute<{ key: string; title: string; note: string | null; counterPageId: string | null; counterPageLabel: string | null }>(sql`
     select c.key, c.title, c.note, p.id::text as "counterPageId", p.label as "counterPageLabel"
     from traffic_channels c
-    left join pages p on p.id = c.counter_page_id and ${livePageSql(sql`p.id`)}
+    left join pages p on p.id = c.counter_page_id
     order by c.key`);
   const contractors = await db.execute<{ key: string; title: string; ledgerNames: string[] }>(sql`
     select key, title, ledger_names as "ledgerNames" from traffic_contractors order by key`);

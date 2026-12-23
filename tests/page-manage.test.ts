@@ -177,11 +177,10 @@ describe("a step's write, of the read a moment before it", () => {
 
 describe("what stops a change before its write", () => {
   const on = { manageEnabled: true, manageAutostopReason: null, publishingAutostopReason: null };
-  const go = { globalEnabled: true, page: on, testPage: false, routeVerified: true, transportManage: true };
+  const go = { globalEnabled: true, page: on, routeVerified: true, transportManage: true };
 
-  it("fails closed: a test page, a stop, either switch off, an unverified route; a browser that takes none waits", () => {
+  it("fails closed: a stop, either switch off, an unverified route; a browser that takes none waits", () => {
     expect(manageGuard(go)).toEqual({ kind: "go" });
-    expect(manageGuard({ ...go, testPage: true })).toEqual({ kind: "stop", reason: "test_page" });
     expect(manageGuard({ ...go, page: { ...on, publishingAutostopReason: "fansly_http_403" } })).toEqual({ kind: "stop", reason: "page_stopped:fansly_http_403" });
     expect(manageGuard({ ...go, globalEnabled: false })).toEqual({ kind: "stop", reason: "manage_off" });
     expect(manageGuard({ ...go, page: { ...on, manageEnabled: false } })).toEqual({ kind: "stop", reason: "page_manage_off" });

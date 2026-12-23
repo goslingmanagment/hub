@@ -69,7 +69,6 @@ export function workboardBootFirst({ path }: WorkboardBootAddress): string[] {
 /** The viewer from the answer of `me`. */
 export function workboardBootViewer(me: {
   user: { role: string };
-  test?: boolean | undefined;
   teams?: { lead: readonly unknown[] } | undefined;
 }): WorkboardBootViewer {
   const own = me.user.role;
@@ -78,7 +77,7 @@ export function workboardBootViewer(me: {
   return {
     role,
     leads: role === "owner" || role === "team_lead" || leadsByRecords,
-    canReactivate: me.test !== true && (role === "owner" || role === "chatter" || leadsByRecords),
+    canReactivate: role === "owner" || role === "chatter" || leadsByRecords,
   };
 }
 

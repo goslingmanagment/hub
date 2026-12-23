@@ -5,20 +5,19 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, type AuditContext, type AuthPrincipal } from "./auth.ts";
 import { agentReportWire } from "./agent-reports.ts";
 import { ForbiddenError, NotFoundError } from "./errors.ts";
-import { isTestPrincipal } from "./sandbox/realm.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
  * «Обучение» (products plan 2026-11-13 §2.3): the agent's pages of the section `learn` (agent-reports.ts publishes them,
  * nothing here writes a page), read in Workboard. The owner sees every page of the section and approves each for the
  * team (0421); anyone else — a team lead, a chatter — reads only the approved ones, and another page is the same 404 as
- * one that does not exist. The test realm reads none: the pages are the live agency's. Database only.
+ * one that does not exist. Database only.
  */
 
 type LearnApp = Pick<AppContext, "db">;
 
 function ownerOf(principal: AuthPrincipal): boolean {
-  return principal.kind === undefined && principal.user.role === "owner" && !isTestPrincipal(principal);
+  return principal.kind === undefined && principal.user.role === "owner";
 }
 
 function wire(row: LearnPageRow, now: Date): LearnPageMeta {
@@ -28,14 +27,14 @@ function wire(row: LearnPageRow, now: Date): LearnPageMeta {
 export async function readLearnPages(app: LearnApp, principal: AuthPrincipal, now: Date = new Date()): Promise<LearnPagesResponse> {
   requireTeamReader(principal);
   const owner = ownerOf(principal);
-  const rows = isTestPrincipal(principal) ? [] : await listLearnPages(app.db, { approvedOnly: !owner });
+  const rows = await listLearnPages(app.db, { approvedOnly: !owner });
   return { pages: rows.map((row) => wire(row, now)), canApprove: owner, serverNow: now.toISOString() };
 }
 
 export async function readLearnPage(app: LearnApp, principal: AuthPrincipal, slug: string, now: Date = new Date()): Promise<LearnPageResponse> {
   requireTeamReader(principal);
   const owner = ownerOf(principal);
-  const row = isTestPrincipal(principal) ? null : await findLearnPage(app.db, slug);
+  const row = await findLearnPage(app.db, slug);
   if (row === null || (!owner && row.approvedAt === null)) throw new NotFoundError("No such page");
   return { page: { ...wire(row, now), body: row.body }, canApprove: owner, serverNow: now.toISOString() };
 }

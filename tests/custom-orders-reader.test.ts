@@ -204,7 +204,7 @@ describe("The reader's evidence", () => {
     const app = { db } as Parameters<typeof agentCustomCandidates>[0];
     repo.listCustomCandidateTips.mockResolvedValue([]);
     repo.listCustomCandidateTiers.mockResolvedValue([]);
-    const due = () => agentCustomCandidates(app, { pages: scope.pages, test: false }, now);
+    const due = () => agentCustomCandidates(app, { pages: scope.pages }, now);
     const current = [{ ...row, review: { verdict: "order" } }, { ...row, id: 33, lastReviewedAt: now }, { ...row, id: 30, manualOnly: true }];
     repo.listBoardCustomFindings.mockResolvedValue(current);
     expect((await due()).nextReview).toBeNull();
@@ -219,15 +219,15 @@ describe("The reader's evidence", () => {
     repo.listCustomCandidateTips.mockResolvedValue([]);
     repo.listCustomCandidateTiers.mockResolvedValue([]);
     repo.listBoardCustomFindings.mockResolvedValue([row]);
-    expect((await agentCustomCandidates(app, { pages, test: false, context: "finding:99" }, now)).context).toBeNull();
+    expect((await agentCustomCandidates(app, { pages, context: "finding:99" }, now)).context).toBeNull();
     repo.findCustomOrder.mockResolvedValue({ pageId: 99, fanRef: "77", fanId: 7 });
-    expect((await agentCustomCandidates(app, { pages, test: false, context: "K-88" }, now)).context).toBeNull();
+    expect((await agentCustomCandidates(app, { pages, context: "K-88" }, now)).context).toBeNull();
     expect(repo.customReaderChat).not.toHaveBeenCalled();
-    expect(repo.listBoardCustomFindings).toHaveBeenCalledWith(db, expect.objectContaining({ pageIds: [1, 2, 3], realm: "live" }));
+    expect(repo.listBoardCustomFindings).toHaveBeenCalledWith(db, expect.objectContaining({ pageIds: [1, 2, 3] }));
     repo.listPersonFans.mockResolvedValue([{ id: 7 }, { id: 18 }]);
     repo.customReaderChat.mockResolvedValue({ chat: [], messageCount: 1 });
     repo.customReaderHistory.mockResolvedValue({ truncated: false });
-    const data = await agentCustomCandidates(app, { pages, test: false, context: "finding:17" }, now);
+    const data = await agentCustomCandidates(app, { pages, context: "finding:17" }, now);
     expect(data.context?.truncated).toBe(true);
     expect(repo.customReaderHistory).toHaveBeenCalledWith(db, expect.objectContaining({ pageIds: [1, 2], fanIds: [7, 18] }));
   });

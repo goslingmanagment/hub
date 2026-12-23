@@ -18,9 +18,7 @@ import { saleKindOf } from "./sale-kinds.ts";
 
 /**
  * The sale homes feed (0441, Contract K1): every computed home change (`upsert` or `retract`) in `sale_homes`, after a
- * cursor, in the order the feed placed it. Follows `sale-decisions-feed.ts` (`release -> place -> list`) and filters
- * the caller's realm (`is_test`) in SQL BEFORE `held`, `limit`, or `next`, so test rows (including `retract`) never
- * enter a live key's feed, held list, or cursor.
+ * cursor, in the order the feed placed it. Follows `sale-decisions-feed.ts` (`release -> place -> list`).
  */
 
 type FeedApp = Pick<AppContext, "db">;
@@ -31,28 +29,27 @@ function isEnrichedShare(share: SaleHomeShareRow): share is SaleHomeShareRow & {
 
 export async function readSaleHomesFeed(
   app: FeedApp,
-  input: { pageIds: readonly number[]; since?: string | undefined; limit: number; agentKeyId?: number | undefined; realm?: "live" | "test" },
+  input: { pageIds: readonly number[]; since?: string | undefined; limit: number; agentKeyId?: number | undefined },
   now: Date = new Date(),
 ): Promise<AgentSaleHomesFeedResponse> {
   const { db } = app;
-  const isTest = input.realm === "test";
   const afterSeq = input.since === undefined ? 0 : Number(input.since);
 
   // 1. Release held items whose page is now granted (re-placed at the end under the feed's advisory lock).
   if (input.agentKeyId !== undefined) {
-    await releaseSaleHomeChangesHeld(db, { agentKeyId: input.agentKeyId, pageIds: input.pageIds, isTest });
+    await releaseSaleHomeChangesHeld(db, { agentKeyId: input.agentKeyId, pageIds: input.pageIds });
   }
   // 2. Place any newly committed changes after every place given before.
   await placeSaleHomeChanges(db);
-  // 3. List placed changes strictly within the caller's realm (filtering test rows BEFORE `held` and `limit`).
-  const placed = await listSaleHomeChangesAfter(db, { afterSeq, limit: input.limit, isTest });
+  // 3. List placed changes after the cursor.
+  const placed = await listSaleHomeChangesAfter(db, { afterSeq, limit: input.limit });
 
   const granted = new Set(input.pageIds);
   const readable = (change: SaleHomeChangeRow) => granted.has(change.pageId);
   let held = placed.changes.filter((change) => !readable(change));
   if (input.agentKeyId !== undefined) {
     await holdSaleHomeChanges(db, { agentKeyId: input.agentKeyId, changeIds: held.map((change) => change.id) });
-    held = (await listSaleHomeChangesHeld(db, { agentKeyId: input.agentKeyId, isTest })).filter((change) => !readable(change));
+    held = (await listSaleHomeChangesHeld(db, { agentKeyId: input.agentKeyId })).filter((change) => !readable(change));
   }
   const served = placed.changes.filter(readable);
 

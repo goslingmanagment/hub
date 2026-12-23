@@ -32,12 +32,12 @@ import {
   storedClientSwitchProblems,
 } from "../apps/runtime/src/services/client-switches.ts";
 
-const OF_PAGE: ClientFeaturePage = { label: "lora-of", platform: "onlyfans", platformAccountId: "100000001", standsInForLabel: null };
-const FANSLY_PAGE: ClientFeaturePage = { label: "lora-fansly", platform: "fansly", platformAccountId: null, standsInForLabel: null };
+const OF_PAGE: ClientFeaturePage = { label: "lora-of", platform: "onlyfans", platformAccountId: "100000001" };
+const FANSLY_PAGE: ClientFeaturePage = { label: "lora-fansly", platform: "fansly", platformAccountId: null };
 /** An OnlyFans page whose platform account id is not known. */
-const UNBOUND_OF_PAGE: ClientFeaturePage = { label: "nova-of", platform: "onlyfans", platformAccountId: null, standsInForLabel: null };
+const UNBOUND_OF_PAGE: ClientFeaturePage = { label: "nova-of", platform: "onlyfans", platformAccountId: null };
 /** A Fansly page whose platform account id is known (every Fansly page on prod has one). */
-const BOUND_FANSLY_PAGE: ClientFeaturePage = { label: "lora-1", platform: "fansly", platformAccountId: "123456789012345678", standsInForLabel: null };
+const BOUND_FANSLY_PAGE: ClientFeaturePage = { label: "lora-1", platform: "fansly", platformAccountId: "123456789012345678" };
 /**
  * Fansly's own flags (R20 HF-12, HF-2): its AI generations' and the extension's own vault there. `voice`, `notes`,
  * `notesFill` and `registration` (the hub's answer on OnlyFans, `onlyfans-registration-v1`) are on both.
@@ -126,7 +126,7 @@ describe("chat-extension feature evaluation", () => {
     });
     const coach = (page: ClientFeaturePage) => evaluateClientFeature({ settings: input, page, flag: "coach", served: [] });
     const review = (page: ClientFeaturePage) => evaluateClientFeature({ settings: input, page, flag: "review", served: [] });
-    const otherPage: ClientFeaturePage = { label: "lora-vip-of", platform: "onlyfans", platformAccountId: "100000002", standsInForLabel: null };
+    const otherPage: ClientFeaturePage = { label: "lora-vip-of", platform: "onlyfans", platformAccountId: "100000002" };
 
     expect(coach(OF_PAGE)).toEqual({ available: false, reason: "flag_off" });
     expect(coach(otherPage)).toEqual({ available: true });

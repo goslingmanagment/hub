@@ -44,7 +44,7 @@ import { LIVE_NUMBERS_KEEP, liveShiftKeyOf, shiftJobsOf, type ShiftJob } from ".
 import { collectionStopsOf } from "./collection-stops.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
 import { remembered } from "./read-memo.ts";
-import { RECENT_WORK_HOURS, readRecentPeopleWork, type WorkRealm } from "./recent-work.ts";
+import { RECENT_WORK_HOURS, readRecentPeopleWork } from "./recent-work.ts";
 import { pendingSendsByChat, shiftChatsOf, shiftPageLabels, shiftRuleDataOf, workedWindowsOf, type PageWatch } from "./shift-review.ts";
 import { ledPagesFor, teamFactsFor, teamPagesFor } from "./teams.ts";
 
@@ -52,14 +52,13 @@ import { ledPagesFor, teamFactsFor, teamPagesFor } from "./teams.ts";
  * Workboard's five live numbers of the person's own shift going on (`accountShiftLive`, contracts routes-shift-live.ts):
  * who waits for them now, polled each minute while a shift goes on.
  *
- * - The shift is the shared recent read's (`readRecentPeopleWork`: one read per realm each RECENT_WORK_TTL_MS, never a
+ * - The shift is the shared recent read's (`readRecentPeopleWork`: one read each RECENT_WORK_TTL_MS, never a
  *   read of the person's own): a shift going on of any login of the session's person (person-logins.ts; a login of
- *   nobody alone), in the session's realm. The answer goes out `private, no-store`; the api remembers
+ *   nobody alone). The answer goes out `private, no-store`; the api remembers
  *   its blocks for a few seconds, under the viewer's own name (`liveShiftOf`).
  * - Its pages are the review's (`shiftJobsOf`: the pages whose every fan it answers for, the handovers, the colleagues),
  *   cut to the pages whose fans the person may see now (`livePagesOf`: as `readAccountChatterStats`, a page taken from
- *   their login names no fan, whatever else of its model they hold). A stand-in page (0435) reads no chat at all: no fan
- *   of a real account reaches the test realm through it, and no link to one.
+ *   their login names no fan, whatever else of its model they hold).
  * - A page the shift already handed over (`PageWatch.handedOver`) is the colleague's now: no PPV, payment or late data of
  *   it waits for this person, as no wait of it does.
  * - The reads are the review's of a shift (`listShiftReviewMessages` with the socket's fan messages not archived yet,
@@ -82,8 +81,7 @@ interface LiveChat {
 export async function readAccountShiftLive(app: AppContext, principal: AuthPrincipal, now: Date = new Date()): Promise<AccountShiftLiveResponse> {
   requireSessionUser(principal);
   const serverNow = now.toISOString();
-  const realm: WorkRealm = principal.sandbox?.test === true ? "test" : "live";
-  const [me, people] = await Promise.all([loginsOfPersonOf(app.db, principal.user.id), readRecentPeopleWork(app, realm, now)]);
+  const [me, people] = await Promise.all([loginsOfPersonOf(app.db, principal.user.id), readRecentPeopleWork(app, now)]);
   // The person's shifts going on: any login of theirs, of the shared read (never changed here).
   const found = me.userIds.flatMap((userId) => {
     const person = people.get(userId);
@@ -94,14 +92,13 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
 
   const around = { from: new Date(now.getTime() - RECENT_WORK_HOURS * HOUR_MS), to: now };
   const [{ jobs, openings }, reach] = await Promise.all([
-    shiftJobsOf(app, { found, everyone: people, realm, around, now }),
+    shiftJobsOf(app, { found, everyone: people, around, now }),
     livePagesOf(app, principal, me.userIds),
   ]);
   const pageFacts = new Map((await listShiftLivePages(app.db, [...new Set(jobs.flatMap((job) => job.pages.map((page) => page.id)))]))
     .map((page) => [page.id, page]));
   const context: LiveContext = {
     viewer: principal.user.id,
-    realm,
     reach,
     pageFacts,
     now,
@@ -115,9 +112,9 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
 }
 
 /**
- * The pages whose chats the person's live block reads: the owner every page of the realm (the team reads' cut,
+ * The pages whose chats the person's live block reads: the owner every page (the team reads' cut,
  * `teamPagesFor`; null — every page); anyone else only the pages a login of theirs holds now and the pages of the teams
- * they lead, of their realm. Never a model's other pages by the team alone: a page taken from a login names no fan of it
+ * they lead. Never a model's other pages by the team alone: a page taken from a login names no fan of it
  * (`readAccountChatterStats`), though its model's other page is still theirs.
  */
 async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal, userIds: readonly number[]): Promise<ReadonlySet<number> | null> {
@@ -133,15 +130,12 @@ async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrin
   const active = new Set(facts.logins.map((login) => login.userId));
   const others = userIds.filter((userId) => userId !== principal.user.id && active.has(userId));
   const held = others.length === 0 ? [] : await listUserPageAssignmentsForUsers(app.db, others);
-  const test = principal.sandbox?.test === true;
-  const realm = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
-  return new Set([...principal.assignedPageIds, ...held.map((row) => row.pageId), ...led].filter((pageId) => realm.has(pageId)));
+  return new Set([...principal.assignedPageIds, ...held.map((row) => row.pageId), ...led]);
 }
 
 interface LiveContext {
   viewer: number;
-  realm: WorkRealm;
-  /** The pages whose chats the person's block reads (`livePagesOf`); null — every page (a live owner). */
+  /** The pages whose chats the person's block reads (`livePagesOf`); null — every page (the owner). */
   reach: ReadonlySet<number> | null;
   pageFacts: ReadonlyMap<number, ShiftLivePageRow>;
   now: Date;
@@ -174,14 +168,14 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
     pages: shiftPageLabels(job.shift),
     threshold: shiftThresholdLeft(job.shift.ifClosedNow),
   };
-  // The pages read: the session reaches them, and none is a stand-in (it reads no chat of a real account).
+  // The pages read: the session reaches them.
   const readable = job.pages.flatMap((page) => {
     const fact = context.pageFacts.get(page.id);
-    return fact === undefined || fact.standIn || (context.reach !== null && !context.reach.has(page.id)) ? [] : [fact];
+    return fact === undefined || (context.reach !== null && !context.reach.has(page.id)) ? [] : [fact];
   });
   if (readable.length === 0) return { ...head, ...emptyBlocks() };
   const pagesKey = readable.map((page) => page.id).sort((a, b) => a - b).join(",");
-  const key = `shiftLive|${context.viewer}|pages=${pagesKey}|${liveShiftKeyOf(context.realm, job, openings)}`;
+  const key = `shiftLive|${context.viewer}|pages=${pagesKey}|${liveShiftKeyOf(job, openings)}`;
   return { ...head, ...await remembered(app, key, LIVE_NUMBERS_KEEP, () => liveBlocksOf(app, job, openings, { now: context.now, readable })) };
 }
 

@@ -7,7 +7,6 @@ import {
   type AuditContext, changeOwnPassword, createWebSessionTx, normalizeUsername, recordAudit, verifyPasswordAndLockUser,
 } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError, TooManyRequestsError, UnauthorizedError } from "./errors.ts";
-import { userIsTest } from "./sandbox/realm.ts";
 import { PERSON_CLIENT, personForContentops } from "./signin-person.ts";
 import { mintServerCode, redeemServerCode, revokeOpenedSession } from "./signin-handoff.ts";
 
@@ -32,13 +31,13 @@ const refused = (reason: SigninRefusal, message?: string): AuthSsoSignedInRespon
 async function grantFor(app: AppContext, session: { sessionId: number; userId: number }, audit: AuditContext): Promise<AuthSsoSignedInResponse> {
   const code = await mintServerCode(app, { sessionId: session.sessionId, userId: session.userId, client: PERSON_CLIENT, next: "/" });
   const redeemed = await redeemServerCode(app, { client: PERSON_CLIENT, code }, audit);
-  const person = await personForContentops(app, redeemed.user, await userIsTest(app, redeemed.user.id));
+  const person = await personForContentops(app, redeemed.user);
   return { result: "signed_in", ...redeemed, person };
 }
 
 /** Whether ContentOps is the person's: the products Hub gives them (`auth/me`) carry it. */
 async function opensContentops(app: AppContext, user: { id: number; role: string }): Promise<boolean> {
-  const person = await personForContentops(app, user, await userIsTest(app, user.id));
+  const person = await personForContentops(app, user);
   return person !== null && person.products.includes("contentops");
 }
 
@@ -48,7 +47,7 @@ export async function contentopsPasswordSignin(
   input: { username: string; password: string } & ClientOrigin,
   audit: AuditContext,
 ): Promise<AuthSsoSignedInResponse> {
-  // The owner role (the agency's owner and the test team's) is refused before its password is looked at.
+  // The owner role is refused before its password is looked at.
   const known = await findUserByUsername(app.db, normalizeUsername(input.username));
   // Every refusal that is not «не подходят» leaves its trace in the journal (the plain wrong password writes
   // `auth.login_failed` in the sign-in service itself).

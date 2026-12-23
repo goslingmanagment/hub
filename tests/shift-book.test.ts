@@ -34,7 +34,7 @@ import type { ScheduleSpan } from "../apps/runtime/src/services/schedule-slots.t
 
 // The shift book's read is the live read to the byte (shift-book.ts): a month of five logins' minutes and sends, the
 // book as the shift-rows job leaves it, and the read assembled from the book and the live reads it asks for — marked
-// days, stale rows, the owner's and the test team's logins, a read that ends before now, a coverage that begins late.
+// days, stale rows, the owner's login, a read that ends before now, a coverage that begins late.
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -44,7 +44,6 @@ const msk = (day: string, time: string) => Date.parse(`${day}T${time}:00+03:00`)
 
 const PAGES = new Map([["p-1", 1], ["p-2", 2], ["p-3", 3]]);
 const OWNER = 14;
-const TEST = 15;
 
 interface Minute extends ActivityMinute {
   pageId: number;
@@ -66,7 +65,7 @@ function random(seed: number) {
   };
 }
 
-/** A month of work: a day chatter with a lunch break, a night chatter, look-ins, the owner, a test login. */
+/** A month of work: a day chatter with a lunch break, a night chatter, look-ins, the owner, a morning chatter. */
 function worldOf(): World {
   const minutes = new Map<number, Minute[]>();
   const sent = new Map<number, SentMinute[]>();
@@ -100,10 +99,10 @@ function worldOf(): World {
       if (at < NOW) work(13, at, at + 8 * MINUTE + jitter() / 4, "p-2", 2);
     }
     if (msk(day, "12:00") < NOW && next() < 0.6) work(OWNER, msk(day, "12:00"), msk(day, "15:00"), "p-1", 5);
-    if (msk(day, "09:00") < NOW && next() < 0.5) work(TEST, msk(day, "09:00"), msk(day, "12:00"), "p-2", 3);
+    if (msk(day, "09:00") < NOW && next() < 0.5) work(15, msk(day, "09:00"), msk(day, "12:00"), "p-2", 3);
   }
   for (const list of minutes.values()) list.sort((a, b) => a.at - b.at || a.pageId - b.pageId);
-  const names = new Map([[11, "day"], [12, "night"], [13, "looks"], [OWNER, "owner"], [TEST, "t-test"]]);
+  const names = new Map([[11, "day"], [12, "night"], [13, "looks"], [OWNER, "owner"], [15, "morning"]]);
   return {
     // Within the clock of the read: nothing after now.
     minutes: new Map([...minutes].map(([id, list]) => [id, list.filter((one) => one.at < NOW)])),
@@ -114,7 +113,6 @@ function worldOf(): World {
 
 const WORLD = worldOf();
 const OWNERS = new Set([OWNER]);
-const TESTS = new Set([TEST]);
 
 /** `readWholeWork` over the synthetic world: every login's `workOfMinutes` of [from, to). */
 function wholeOf(world: World, input: { from: Date; to: Date; now: Date; userIds?: readonly number[] }): WholeWork {
@@ -134,7 +132,7 @@ function wholeOf(world: World, input: { from: Date; to: Date; now: Date; userIds
     });
   }
   return {
-    people, whole, owners: OWNERS, test: TESTS,
+    people, whole, owners: OWNERS,
     labelsOf: async (scope, userId) => new Set([...world.minutes]
       .flatMap(([id, list]) => ((userId === undefined ? input.userIds?.includes(id) ?? true : id === userId) ? list : []))
       .filter((one) => one.at >= from && one.at < to && scope.has(one.pageId)).map((one) => one.pageLabel)),
@@ -189,7 +187,7 @@ async function readBoth(input: Case) {
   const live = wholeOf(world, { from: new Date(input.from), to: new Date(input.to), now: new Date(NOW), ...only });
   const asked: Array<{ from: number; to: number; userIds?: readonly number[] }> = [];
   const assembled = await assembleWholeWorkBook({
-    read, now: new Date(NOW), ...window, owners: OWNERS, test: TESTS,
+    read, now: new Date(NOW), ...window, owners: OWNERS,
     shifts: book.shifts.filter(inWindow), visits: book.visits.filter(inWindow), marks: input.marks ?? [], schedule: world.schedule ?? new Map(), ...only,
     liveRead: async (one) => {
       asked.push({ from: one.from.getTime(), to: one.to.getTime(), ...(one.userIds === undefined ? {} : { userIds: one.userIds }) });
@@ -203,17 +201,14 @@ async function readBoth(input: Case) {
 
 /** Every view the team's reads cut, live and from the book, compared piece by piece. */
 async function expectSameViews(live: WholeWork, book: WholeWork) {
-  expect(firstWorkDifference(cutWholeWork(live, null, "both"), cutWholeWork(book, null, "both"))).toBeNull();
-  for (const realm of ["live", "test"] as const) {
-    expect(firstWorkDifference(cutWholeWork(live, null, realm), cutWholeWork(book, null, realm))).toBeNull();
-  }
+  expect(firstWorkDifference(cutWholeWork(live, null), cutWholeWork(book, null))).toBeNull();
   for (const pages of [[1], [2], [3], [1, 2], [2, 3]]) {
-    expect(firstWorkDifference(await peopleWorkOfWhole(live, { pages }), await peopleWorkOfWhole(book, { pages }))).toBeNull();
-    const [a, b] = [await viewsOfWhole(live, { scope: pages, realm: "live" }), await viewsOfWhole(book, { scope: pages, realm: "live" })];
+    expect(firstWorkDifference(await peopleWorkOfWhole(live, pages), await peopleWorkOfWhole(book, pages))).toBeNull();
+    const [a, b] = [await viewsOfWhole(live, pages), await viewsOfWhole(book, pages)];
     expect(firstWorkDifference(a.scoped, b.scoped)).toBeNull();
     expect(firstWorkDifference(a.everyone, b.everyone)).toBeNull();
   }
-  const [a, b] = [await scopesOfWhole(live, { scopes: ["all", [1]], realm: "live" }), await scopesOfWhole(book, { scopes: ["all", [1]], realm: "live" })];
+  const [a, b] = [await scopesOfWhole(live, ["all", [1]]), await scopesOfWhole(book, ["all", [1]])];
   a.scoped.forEach((view, at) => expect(firstWorkDifference(view, b.scoped[at]!)).toBeNull());
   // Names and the order of the logins too.
   expect([...book.people].map(([id, person]) => [id, person.username])).toEqual([...live.people].filter(([id]) => (live.whole.get(id) ?? []).length > 0)
@@ -227,13 +222,13 @@ describe("the shift book's read", () => {
     const { live, book, plan, asked } = await readBoth({ ...FOURTEEN, coveredFrom: msk("2026-11-14", "00:00") });
     await expectSameViews(live, book);
     expect(plan.fromBook).toBeGreaterThan(40);
-    // Everyone's tail alone (the last three days); the first days of the login at work across the start, at noon; the
-    // owner's and the test login whole.
-    expect([...plan.crossing]).toEqual([11]);
+    // Everyone's tail alone (the last three days); the first days of the two logins at work across the start, at
+    // noon; the owner's login whole.
+    expect([...plan.crossing]).toEqual([11, 15]);
     expect(asked).toEqual([
       { from: NOW - 3 * DAY, to: NOW },
-      { from: FOURTEEN.from, to: FOURTEEN.from + 3 * DAY, userIds: [11] },
-      { ...FOURTEEN, userIds: [OWNER, TEST] },
+      { from: FOURTEEN.from, to: FOURTEEN.from + 3 * DAY, userIds: [11, 15] },
+      { ...FOURTEEN, userIds: [OWNER] },
     ]);
   });
 
@@ -275,7 +270,7 @@ describe("the shift book's read", () => {
     };
     const { live, book } = await readBoth({ ...FOURTEEN, coveredFrom: msk("2026-11-14", "00:00"), edit });
     expect(changed).not.toBeNull();
-    expect(firstWorkDifference(cutWholeWork(live, null, "both"), cutWholeWork(book, null, "both"))).toMatch(/^login 11, /);
+    expect(firstWorkDifference(cutWholeWork(live, null), cutWholeWork(book, null))).toMatch(/^login 11, /);
   });
 
   it("computes a stale row's days live: going, not written, another revision, written for an owner", async () => {

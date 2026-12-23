@@ -50,15 +50,12 @@ export interface EvaluatedReversalEvent {
 export async function evaluateReversalEvents(
   db: Database,
   input: {
-    realm?: "live" | "test";
     eventIds?: readonly number[];
     transactionIds?: readonly number[];
     includeComments?: boolean;
   } = {},
 ): Promise<EvaluatedReversalEvent[]> {
-  const realm = input.realm ?? "live";
   const events = await listLinkedReversalEvents(db, {
-    realm,
     ...(input.eventIds === undefined ? {} : { eventIds: input.eventIds }),
     ...(input.transactionIds === undefined ? {} : { transactionIds: input.transactionIds }),
   });
@@ -70,11 +67,11 @@ export async function evaluateReversalEvents(
   const [reports, potSwitch, pots, saleHomes, activePotParts, deductions, peopleRows] = await Promise.all([
     listCurrentReportsOfSales(db, txIds),
     readPotsSwitch(db),
-    listPots(db, realm),
+    listPots(db),
     listSaleHomesForPotCheck(db, txIds),
     listActivePotDistPartsWithLines(db, txIds),
     listReversalDeductions(db, { reversalIds }),
-    listPersonRows(db, realm),
+    listPersonRows(db),
   ]);
 
   const reportUserIds = [...new Set(reports.map((report) => report.userId))];
@@ -247,11 +244,9 @@ export function toReversalDeductionEventWire(
 /** Transaction ids of pot sales held from auto-post and manual post because a chargeback decision is pending. */
 export async function listPendingPotChargebackTransactionIds(
   db: Database,
-  realm: "live" | "test",
   transactionIds?: readonly number[],
 ): Promise<Set<number>> {
   const evaluated = await evaluateReversalEvents(db, {
-    realm,
     ...(transactionIds === undefined ? {} : { transactionIds }),
     includeComments: false,
   });
@@ -267,11 +262,10 @@ export async function listPendingPotChargebackTransactionIds(
 /** Compact chargeback badge per sale for `SaleChain` and `ShiftReportRow`. */
 export async function loadSaleReversalStatuses(
   db: Database,
-  input: { transactionIds: readonly number[]; realm: "live" | "test"; viewerPersonId?: number | null },
+  input: { transactionIds: readonly number[]; viewerPersonId?: number | null },
 ): Promise<Map<number, SaleReversalStatus>> {
   if (input.transactionIds.length === 0) return new Map();
   const evaluated = await evaluateReversalEvents(db, {
-    realm: input.realm,
     transactionIds: input.transactionIds,
     includeComments: false,
   });
@@ -294,16 +288,15 @@ export async function loadSaleReversalStatuses(
  */
 export async function listPendingChargebacksForPerson(
   db: Database,
-  input: { personRef: string; realm?: "live" | "test"; pageScope?: "owner" | readonly number[] },
+  input: { personRef: string; pageScope?: "owner" | readonly number[] },
 ): Promise<EvaluatedReversalEvent[]> {
-  const realm = input.realm ?? "live";
-  const roster = await listSaleBlockerPeople(db, realm);
+  const roster = await listSaleBlockerPeople(db);
   const resolved = resolveBlockerPersonFromRoster(input.personRef, roster);
   if (resolved === null || resolved.person.personId === null) return [];
   const personId = resolved.person.personId;
   const pageSet = input.pageScope === undefined || input.pageScope === "owner" ? null : new Set(input.pageScope);
 
-  const evaluated = await evaluateReversalEvents(db, { realm, includeComments: true });
+  const evaluated = await evaluateReversalEvents(db, { includeComments: true });
   return evaluated.filter((item) => {
     if (!item.pending) return false;
     if (pageSet !== null && !pageSet.has(item.event.pageId)) return false;
@@ -315,9 +308,8 @@ export async function listPendingChargebacksForPerson(
 export async function isReversalInScopeForDeduction(
   db: Database,
   eventId: number,
-  realm: "live" | "test" = "live",
 ): Promise<{ evaluated: EvaluatedReversalEvent | null; inScope: boolean; pending: boolean }> {
-  const [evaluated] = await evaluateReversalEvents(db, { realm, eventIds: [eventId], includeComments: false });
+  const [evaluated] = await evaluateReversalEvents(db, { eventIds: [eventId], includeComments: false });
   if (evaluated === undefined) return { evaluated: null, inScope: false, pending: false };
   return { evaluated, inScope: evaluated.inScope, pending: evaluated.pending };
 }

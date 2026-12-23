@@ -16,7 +16,6 @@ import {
   type RegistryPerson,
   type Slot,
 } from "./registry.js";
-import { useMe } from "@/shared/useMe";
 
 /**
  * «График и условия» of a person's card in «Команда»: how the person works —
@@ -37,9 +36,7 @@ export function ScheduleTab({ person, card, cardFailed, onRetry, isOwner }: {
   isOwner: boolean;
 }) {
   const [editing, setEditing] = useState<"pages" | "schedule" | "terms" | null>(null);
-  // The test team's owner has no money to read (the ledger never knows the test team): no request, the words of «Деньги».
-  const { fullOwner } = useMe();
-  const termsHubFrom = useTermsHubFrom(fullOwner && person.kind === "human");
+  const termsHubFrom = useTermsHubFrom(isOwner && person.kind === "human");
   return (
     <div className="registry-tab">
       {isOwner && cardFailed && !card && (
@@ -50,12 +47,7 @@ export function ScheduleTab({ person, card, cardFailed, onRetry, isOwner }: {
       <div className="people-grid">
         <PagesBlock person={person} onEdit={isOwner ? () => setEditing("pages") : undefined} />
         <ScheduleBlock person={person} slots={card?.scheduleSlots ?? null} leaves={card?.leaves} waits={!card && !cardFailed} onEdit={isOwner && person.kind === "human" ? () => setEditing("schedule") : undefined} />
-        {isOwner && !fullOwner && person.kind === "human" && (
-          <div className="people-grid__wide">
-            <Card title="Условия оплаты"><p className="access-text">В тестовой команде денег нет: условия и выплаты считает ledger агентства, а тестовую команду он не знает.</p></Card>
-          </div>
-        )}
-        {fullOwner && person.kind === "human" && (
+        {isOwner && person.kind === "human" && (
           <div className="people-grid__wide">
             {(card || !cardFailed) && <TermsBlock terms={card?.payTerms} payout={card?.payoutDetails} termsHubFrom={termsHubFrom} onAdd={() => setEditing("terms")} />}
           </div>

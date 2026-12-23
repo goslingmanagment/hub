@@ -31,7 +31,7 @@ import { applyCustomStep, type CustomActor } from "./index.ts";
  * the audit of every live order found — the fan and the page of an order that has neither, the agreed price, the
  * sales that paid it, the message that gave it to the fan or a person's word with its day — applied through
  * `applyCustomStep` with the doors' own checks (evidence.ts). The backfill is the system's door with the owner's
- * authority: every page of the live agency is its scope, and it may write «отдан» by a person's word (the agent may
+ * authority: every page of the agency is its scope, and it may write «отдан» by a person's word (the agent may
  * not). In this order: the fan, the price, the taker («принял»: a login working on the order's page, only while the
  * order names none), the sales, «отдан». Without `apply` nothing is written: each order says
  * what would be done and what evidence is missing or refused. With it the same again changes nothing, and what a
@@ -100,7 +100,7 @@ function reasonOf(error: unknown): string {
   throw error;
 }
 
-/** The backfill's scope: every page of the live agency, with its model. */
+/** The backfill's scope: every page of the agency, with its model. */
 async function scopeOf(app: BackfillApp): Promise<EvidenceScope> {
   const pages = await listAdminPages(app.db);
   return { pages: pages.map((page) => ({ id: page.id, pageLabel: page.label, platform: page.platform, modelSlug: page.modelSlug })) };
@@ -133,7 +133,7 @@ async function backfillOrder(app: BackfillApp, scope: EvidenceScope, code: strin
   const id = parseCustomOrderCode(code);
   const found = id === null ? null : await findCustomOrder(app.db, id);
   const keyPages = new Set(scope.pages.map((page) => page.id));
-  // An order of the test realm, or of a page gone from the agency, is none of the backfill's.
+  // An order of a page gone from the agency is none of the backfill's.
   if (found === null || (found.pageId !== null && !keyPages.has(found.pageId))) {
     return { code, state: null, lines: [{ what: "order", subject: code, outcome: "refused", reason: "not_found" }] };
   }

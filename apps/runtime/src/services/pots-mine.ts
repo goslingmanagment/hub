@@ -17,16 +17,15 @@ import { checkWindow } from "./ledger-payouts.ts";
 import { loadParticipantContext, type ParticipantLookupContext } from "./page-workers.ts";
 import { listPendingPotSales } from "./pots.ts";
 import { computePotDistributionLines, resolvePotParticipants } from "./pots-rules.ts";
-import { realmOf } from "./sandbox/realm.ts";
 
 /**
  * A person's own share of the Workboard pots (`accountPots`, «Сегодня»): what the pots gave them — their own lines of
  * the window's non-reversed distributions — and what is still to come — their line of the pots' base not distributed
  * yet, split as the pot would split it among that sale day's participants. The person is the session user's, through
- * the people registry, in the principal's realm; nothing in the request names them. Base mills only (the share counts
- * into the person's sales and the ledger pays it at their own rate): no pay, no rate, no term, and nothing of anyone
- * else. Show the total of exactly those distributions the person shared in, and the current balances only of pots
- * they participate in today. Database only: no lock, no ledger.
+ * the people registry; nothing in the request names them. Base mills only (the share counts into the person's sales
+ * and the ledger pays it at their own rate): no pay, no rate, no term, and nothing of anyone else. Show the total of
+ * exactly those distributions the person shared in, and the current balances only of pots they participate in today.
+ * Database only: no lock, no ledger.
  */
 export async function readAccountPots(
   app: Pick<AppContext, "db">,
@@ -47,10 +46,9 @@ export async function readAccountPots(
   const person = personId === null ? null : await findPersonRowById(db, personId);
   if (person === null) return answer;
 
-  const realm = realmOf(principal);
   const [lines, pending, pages] = await Promise.all([
-    listOwnPotLines(db, { personCode: person.code, from: query.from, to: query.to, realm }),
-    listPendingPotSales(db, realm),
+    listOwnPotLines(db, { personCode: person.code, from: query.from, to: query.to }),
+    listPendingPotSales(db),
     listMatterPageLabels(db),
   ]);
 
@@ -59,7 +57,7 @@ export async function readAccountPots(
   const contextOf = (day: string) => {
     let context = contexts.get(day);
     if (context === undefined) {
-      context = loadParticipantContext(db, realm, day);
+      context = loadParticipantContext(db, day);
       contexts.set(day, context);
     }
     return context;

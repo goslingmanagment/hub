@@ -303,7 +303,7 @@ export const adminPersonCreateBodySchema = z.object({
   /**
    * «Ведёт команды» (products package W): a team lead invited as the lead of these models' teams — the `lead` records
    * written in the same transaction, so the lead's first «Сегодня» names their teams. A team lead only; the owner's
-   * word, never in a proposal. Models of the person's realm only.
+   * word, never in a proposal.
    */
   leadModelSlugs: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
 });

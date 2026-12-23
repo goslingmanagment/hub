@@ -8,7 +8,7 @@ import {
   type TeamPersonShiftsResponse,
   type TeamQualityStatus,
 } from "@agency_hub_core/contracts";
-import { findUserById, isTestUser, listUserPageAssignments, sumAiSpendByUser, type Database, type ShiftSale } from "@agency_hub_core/db";
+import { findUserById, listUserPageAssignments, sumAiSpendByUser, type Database, type ShiftSale } from "@agency_hub_core/db";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -19,7 +19,6 @@ import { dayOfWork, middleOfWork, netOf, teamReadPages, teamShiftOf, type Comput
 import { perHour, saleKindOf } from "./chatter-stats.ts";
 import { resolveAiSpendRange } from "./ai-spend-report.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
-import { realmOf } from "./sandbox/realm.ts";
 import { ruledWork } from "./sale-rule-screens.ts";
 import {
   TEAM_NOW_DAYS,
@@ -44,7 +43,7 @@ import { pagesOfModels, personOfLogin, readModelsOf, requireTeamReader, teamFact
  * person hold counts once, on one of them: team-shift-sales.ts `teamShiftMoneyOf`). Per hour is the shifts' money alone.
  * The review's numbers of a period are the average of its finished shifts and never of an incomplete set: a finished
  * shift with no numbers yet makes the period `pending`. A card counts at most LIVE_NUMBERS_AT_ONCE shifts' numbers
- * itself, the list none. The AI spend is the owner's alone (a full session of the live agency). A guide, not a basis for
+ * itself, the list none. The AI spend is the owner's alone (a full session). A guide, not a basis for
  * pay. Database only and read-only.
  */
 
@@ -69,12 +68,12 @@ export function teamPeriodOf(query: { from: string; to: string }, now: Date): { 
   return { days: teamPeriodDays(query.from, query.to), until: query.to };
 }
 
-/** The owner reading as the owner of the live agency: the AI spend is theirs alone. */
+/** The owner: the AI spend is theirs alone. */
 export function readsAiSpend(principal: HumanAuthPrincipal): boolean {
-  return principal.user.role === "owner" && realmOf(principal) === "live";
+  return principal.user.role === "owner";
 }
 
-/** What a viewer's team window is: the period, the money's pages (a page asked), the viewer's pages, the realm. */
+/** What a viewer's team window is: the period, the money's pages (a page asked), the viewer's pages. */
 async function windowInputOf(
   app: AppContext,
   principal: HumanAuthPrincipal,
@@ -83,9 +82,8 @@ async function windowInputOf(
 ): Promise<Omit<TeamWindowInput, "now">> {
   const { days, until } = teamPeriodOf(query, new Date());
   const pages = await teamReadPages(app, principal, { pageLabel: query.pageLabel, pageScope });
-  const realm = realmOf(principal);
   return {
-    days, until, pages, scope: pageScope ?? "all", realm,
+    days, until, pages, scope: pageScope ?? "all",
     hideNobody: principal.user.role !== "owner",
   };
 }
@@ -391,7 +389,7 @@ async function personOf(
 }
 
 /**
- * Whether the viewer sees this login without the window: the owner reading as the owner sees every login of their realm;
+ * Whether the viewer sees this login without the window: the owner reading as the owner sees every login;
  * anyone else their own and the people of their teams (as `teamPeople` lists them). Else only a login that worked or sold
  * on the viewer's pages in the window (`seenInWindow`).
  */
@@ -400,7 +398,7 @@ async function seesLogin(app: AppContext, principal: HumanAuthPrincipal, userId:
   if (principal.user.id === userId) return true;
   const facts = await teamFactsFor(app, principal);
   const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
-  const pages = new Set(pagesOfModels(facts, readModelsOf(facts, teams, realmOf(principal) === "test")));
+  const pages = new Set(pagesOfModels(facts, readModelsOf(teams)));
   const members = new Set(facts.working.filter((row) => pages.has(row.pageId)).map((row) => row.personId));
   if (teams.personId !== null) members.add(teams.personId);
   const person = personOfLogin(facts, userId);
@@ -417,8 +415,8 @@ function seenInWindow(window: TeamWindow, userId: number): boolean {
 const notFound = () => new NotFoundError("No such person on your pages");
 
 /**
- * `teamPersonShifts`: a card's «Работа» of one login, in one read. A login unknown, of the other realm, or that the viewer
- * does not see is 404, the same for each. `signal` — the request's (the budget's wait stops when it closes).
+ * `teamPersonShifts`: a card's «Работа» of one login, in one read. A login unknown, or that the viewer
+ * does not see, is 404, the same for each. `signal` — the request's (the budget's wait stops when it closes).
  */
 export async function readTeamPersonShifts(
   app: AppContext,
@@ -430,7 +428,6 @@ export async function readTeamPersonShifts(
   const windowInput = await windowInputOf(app, principal, query, input.pageScope);
   const user = await findUserById(app.db, query.userId);
   if (user === undefined) throw notFound();
-  if ((await isTestUser(app.db, user.id)) !== (realmOf(principal) === "test")) throw notFound();
   const seen = await seesLogin(app, principal, user.id);
   const person = await personOf(app, user, input.pageScope);
   const window = await loadTeamWindow(app, windowInput, { signal: input.signal });
@@ -444,7 +441,7 @@ export async function readTeamPersonShifts(
     app,
     `${teamWindowKey(windowInput)}|user=${user.id}`,
     { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
-    async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readLiveJobNumbers(reader, realmOf(principal), job, window.openings)] as const))),
+    async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readLiveJobNumbers(reader, job, window.openings)] as const))),
   );
   const ai = readsAiSpend(principal) ? aiOf(await aiSpendOf(reader.db, query, [user.id], window.now), [user.id]) : undefined;
   return personShiftsOf(window, { userId: user.id, person, live, ...(ai === undefined ? {} : { ai }) });

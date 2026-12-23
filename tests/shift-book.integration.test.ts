@@ -205,7 +205,7 @@ describe("the shift book", () => {
     const work = (await q(`select work from shifts where user_id = $1 and state = 'closed' order by started_at limit 1`, [users.a])).rows[0].work;
     expect(work.messages.map((pair: [string, number]) => pair[0])).toContain("sb-3");
     const coverage = (await q("select realm, work_revision from shift_book_coverage order by realm")).rows;
-    expect(coverage).toEqual([{ realm: "live", work_revision: 1 }, { realm: "test", work_revision: 1 }]);
+    expect(coverage).toEqual([{ realm: "live", work_revision: 1 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("reads as the live count: the work piece by piece and the money of 7 and 14 days", async (context) => {
@@ -284,7 +284,7 @@ describe("the shift book", () => {
     await q(`update shifts set work = jsonb_set(work, '{workedMinutes}', '1') where id = $1`, [row.id]);
     try {
       const now = new Date();
-      const input = { from: new Date(now.getTime() - 15 * DAY), to: now, now, scope: "all" as const, realm: "live" as const };
+      const input = { from: new Date(now.getTime() - 15 * DAY), to: now, now, scope: "all" as const };
       const live = await readPeopleWorkViews(db(), input);
       const fromBook = await readPeopleWorkBookViews(db(), input, { book: true });
       expect(firstWorkDifference(live.scoped, fromBook.scoped)).toMatch(new RegExp(`^login ${users.a}, `));

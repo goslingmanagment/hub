@@ -445,12 +445,7 @@ export interface MattersMirrorTally {
 
 type MirrorApp = AppContext;
 
-/**
- * Every open matter of the kind the mirror wrote, of both realms: the count read back (`extension.critical` counts its
- * events). The source lists what it lists and the mirror writes an item about test pages as the test team's matter
- * (matterOfRealm, sandbox/realm.ts), so the owner's own view would differ from the source by every test item and warn
- * each minute; both realms are counted, as both are written.
- */
+/** Every open matter of the kind the mirror wrote: the count read back (`extension.critical` counts its events). */
 async function readBackCount(app: MirrorApp, kind: MatterMirrorKind): Promise<number> {
   const matters = await listOpenMattersOfKinds(app.db, [kind]);
   return matters.reduce((sum, matter) => sum + matterWeight(matter), 0);

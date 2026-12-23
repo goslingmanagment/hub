@@ -4,7 +4,6 @@ import {
   type AuthPrincipal,
   type HumanAuthPrincipal,
 } from "./auth.ts";
-import { ownerPageScope } from "./sandbox/realm.ts";
 
 // The pages a principal reaches, and the scopes built on them: one home for the
 // API modules (api/request-auth.ts re-exports these) and the services alike, so
@@ -21,9 +20,7 @@ export function pageScopeFor(principal: AuthPrincipal) {
   if (principal.kind === "owner_agent") {
     return [];
   }
-  // The test realm (services/sandbox/realm.ts): a test owner sees the test pages only; a live owner every page but
-  // those (no filter at all while there is no test page).
-  return principal.user.role === "owner" || principal.everyPage === true ? ownerPageScope(principal) : principal.assignedPageIds;
+  return principal.user.role === "owner" || principal.everyPage === true ? undefined : principal.assignedPageIds;
 }
 
 /**

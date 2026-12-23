@@ -25,7 +25,7 @@ const LIMIT = 500;
 
 export async function agentCustomCandidates(
   app: Pick<AppContext, "db" | "config">,
-  scope: { pages: AgentCustomScope["pages"]; test: boolean; context?: string | undefined },
+  scope: { pages: AgentCustomScope["pages"]; context?: string | undefined },
   now: Date = new Date(),
 ): Promise<AgentCustomCandidatesResponse> {
   const overrides = await customTierOverridesNow(app);
@@ -33,7 +33,7 @@ export async function agentCustomCandidates(
   const [tips, tiers, rows] = await Promise.all([
     listCustomCandidateTips(app.db, { pageIds, since: new Date(now.getTime() - CUSTOM_CANDIDATE_DAYS * DAY_MS), minMills: CUSTOM_CANDIDATE_TIP_MIN_MILLS, limit: LIMIT }),
     listCustomCandidateTiers(app.db, { pageIds, overrides, now, limit: LIMIT }),
-    listBoardCustomFindings(app.db, { pageIds, realm: scope.test ? "test" : "live", limit: LIMIT }),
+    listBoardCustomFindings(app.db, { pageIds, limit: LIMIT }),
   ]);
   const open = rows.filter((row) => row.fanId !== null && row.fanRef && row.revision
     && (row.source === "fan_chat" || row.source === "sale" || row.source === "shift_report"));

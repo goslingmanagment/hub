@@ -472,7 +472,7 @@ export async function readLedgerPayoutPrepare(
   const now = options.now ?? new Date();
   const readSaleBlockers = options.readSaleBlockers ?? payoutSaleBlockers;
   const readChargebackBlockers = options.readChargebackBlockers ?? ((personRef: string) =>
-    listPendingChargebacksForPerson(app.db, { personRef, realm: "live", pageScope: "owner" }));
+    listPendingChargebacksForPerson(app.db, { personRef, pageScope: "owner" }));
   const readChargebackRev = options.readChargebackRev ?? (() => readLiveReversalDeductionsRev(app.db));
   const [saleBlockers, pendingChargebacks, hubRev] = await Promise.all([
     readSaleBlockers(app, {
@@ -481,7 +481,6 @@ export async function readLedgerPayoutPrepare(
       from: null,
       to: null,
       pageScope: "owner",
-      realm: "live",
     }, now),
     readChargebackBlockers(query.person),
     readChargebackRev(),

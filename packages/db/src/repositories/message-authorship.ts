@@ -1,7 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { listLivePageIds, livePageSql } from "./realm.ts";
 
 // How many of a page's outgoing messages have an author (Chat Memory week 1,
 // docs/plans/2026-10-24-chat-memory/plan.md §1, «Доля без автора»).
@@ -48,10 +47,16 @@ export function automatedMessageSql(alias: string, texts: readonly string[] | un
       and auto_a.platform_message_id = ${sql.raw(`${table}.message_ref`)}))`;
 }
 
-/** "all": every live page (realm.ts); else the pages named. */
+/** Every page's id, deleted and inactive ones included. */
+export async function listAllPageIds(db: Database): Promise<number[]> {
+  const result = await db.execute<{ id: string | number }>(sql`select id from pages order by id`);
+  return result.rows.map((row) => Number(row.id));
+}
+
+/** "all": every page not deleted; else the pages named. */
 async function pageIdsOf(db: Database, pages: "all" | readonly number[]): Promise<string[]> {
   return pages === "all"
-    ? (await db.execute<{ id: string | number }>(sql`select p.id from pages p where p.deleted_at is null and ${livePageSql(sql`p.id`)}`)).rows.map((row) => String(row.id))
+    ? (await db.execute<{ id: string | number }>(sql`select p.id from pages p where p.deleted_at is null`)).rows.map((row) => String(row.id))
     : pages.map(String);
 }
 
@@ -78,7 +83,7 @@ export async function listAutomatedTextCandidates(
   input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[]; unicodeTemplates?: boolean },
 ): Promise<string[]> {
   if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
-  const pageIds = input.pages === "all" ? (await listLivePageIds(db)).map(String) : input.pages.map(String);
+  const pageIds = input.pages === "all" ? (await listAllPageIds(db)).map(String) : input.pages.map(String);
   if (pageIds.length === 0) return [];
   const asciiOpenings = input.openings.filter((opening) => /^[a-z0-9_' ]+$/.test(opening));
   const unicode = (input.unicodeTemplates ?? false) || asciiOpenings.length < input.openings.length;
@@ -219,7 +224,7 @@ export async function listPageAuthorshipDays(
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] },
 ): Promise<PageAuthorshipDayRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  // "all" is every live page's id (realm.ts), never no filter: the archive's (account_id, occurred_at) index then
+  // "all" is a list of page ids, never no filter: the archive's (account_id, occurred_at) index then
   // serves the window instead of a scan of the whole archive (review 2026-10-25: ~1 s on 1M rows).
   const pageIds = await pageIdsOf(db, input.pages);
   if (pageIds.length === 0) return [];
@@ -258,9 +263,8 @@ export async function listPageAuthors(
   input: { from: Date; to: Date; pages: "all" | readonly number[] },
 ): Promise<Array<{ pageId: number; pageLabel: string; platform: string; userId: number; username: string; messages: number }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  // "all" is the live agency's pages (realm.ts).
   const pageFilter = input.pages === "all"
-    ? livePageSql(sql`a.page_id`)
+    ? sql`true`
     : sql`a.page_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const result = await db.execute<{
     page_id: string | number; page_label: string; platform: string; user_id: string | number; username: string; messages: string | number;

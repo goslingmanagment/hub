@@ -52,7 +52,6 @@ vi.mock("../apps/runtime/src/services/shift-report-draft.ts", async (importOrigi
 vi.mock("../apps/runtime/src/services/sale-arbiter.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("saleArbiterMinutesNow") }));
 vi.mock("../apps/runtime/src/services/chatter-shifts.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("readPeopleWork") }));
 vi.mock("../apps/runtime/src/services/ledger-payouts.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("ledgerGet") }));
-vi.mock("../apps/runtime/src/services/sandbox/realm.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("userIsTest") }));
 
 const { readSubject } = await import("../apps/runtime/src/services/shift-handins.ts");
 
@@ -103,7 +102,7 @@ beforeEach(() => {
     draftFacts: (...input: unknown[]) => ({ lines: [line(71, "a"), line(72, "b"), line(73, "a", { note: `marks: ${(input[5] as unknown[]).length}` })] }),
     lineDetails: new Map(), listHandinNames: new Map([[1, "Мира"]]), listHandinAgentKeyNames: new Map([[5, "Агент"]]), listHandinSaleFans: new Map(),
     listHandinColleagues: [{ userId: 2, name: "Тим" }], findHandinPersonOfUser: { userIds: [2, 22] },
-    claimsOfReport: (_db: unknown, input: object) => [input], goneReportView: null, userIsTest: false,
+    claimsOfReport: (_db: unknown, input: object) => [input], goneReportView: null,
     ledgerGet: { from: "2026-12-23", to: "2026-12-23", days: [] }, readPeopleWork: new Map(),
     readBoard: ({ db: _db, ...input }: { db: unknown }) => input,
   };

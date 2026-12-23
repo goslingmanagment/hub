@@ -13,7 +13,6 @@ import {
   getAgentKeyById,
   insertAgentKey,
   insertPersonAgentKey,
-  isTestUser,
   listAgentKeyLastCalls,
   listAgentKeyPeople,
   listAgentKeys,
@@ -660,10 +659,10 @@ export async function updateAgentKeyPages(
 
 /**
  * Issues the owner's agent door's key (`act:owner`, payouts plan 2026-11-24 §1.8, 0442): the server CLI's alone
- * (`owner-agent-keys:issue`), never a route. The key acts as `ownerLogin` — an active owner of the live realm (the test
- * team's owner never) — holds `act:owner` alone and no page, and belongs to no agent: no service gives it an agent's
- * rights (`introspectAgentKey` answers it inactive). Audited as agent_key.issued under the owner who asked, in the
- * key's transaction. The token is returned this once.
+ * (`owner-agent-keys:issue`), never a route. The key acts as `ownerLogin` — an active owner — holds `act:owner` alone
+ * and no page, and belongs to no agent: no service gives it an agent's rights (`introspectAgentKey` answers it
+ * inactive). Audited as agent_key.issued under the owner who asked, in the key's transaction. The token is returned
+ * this once.
  */
 export async function issueOwnerAgentKey(
   app: AppContext,
@@ -674,9 +673,6 @@ export async function issueOwnerAgentKey(
   const owner = login === undefined ? null : await findUserById(app.db, login.id);
   if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
     throw new BadRequestError(`«${input.ownerLogin}» is not an active owner's login`);
-  }
-  if (await isTestUser(app.db, owner.id)) {
-    throw new BadRequestError(`«${input.ownerLogin}» is the test team's owner: the owner's agent door is the live owner's alone`);
   }
   const tokenBody = randomToken(24);
   const token = `${AGENT_KEY_TOKEN_PREFIX}${tokenBody}`;

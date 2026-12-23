@@ -10,22 +10,21 @@ import { notOwnAccountChatSql } from "./shift-sql.ts";
 // No read here names an amount or who sold: the live numbers say that a fan paid and waits, never for how much or whose
 // the sale is.
 
-/** A page of a going shift: its platform, and whether it is a stand-in (0435) that reads no live chats. */
+/** A page of a going shift and its platform. */
 export interface ShiftLivePageRow {
   id: number;
   label: string;
   platform: string;
-  standIn: boolean;
 }
 
 export async function listShiftLivePages(db: Database, pageIds: readonly number[]): Promise<ShiftLivePageRow[]> {
   if (pageIds.length === 0) return [];
-  const result = await db.execute<{ id: string | number; label: string; platform: string; stand_in: boolean }>(sql`
-    select p.id, p.label, p.platform, p.stands_in_for_page_id is not null as stand_in
+  const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
+    select p.id, p.label, p.platform
     from pages p
     where p.id = any(${sql.param(pageIds.map(String))}::bigint[])
     order by p.id`);
-  return result.rows.map((row) => ({ id: Number(row.id), label: row.label, platform: row.platform, standIn: row.stand_in === true }));
+  return result.rows.map((row) => ({ id: Number(row.id), label: row.label, platform: row.platform }));
 }
 
 /** A fan's payment in a chat of the shift: what it was and when, never how much or whose. */

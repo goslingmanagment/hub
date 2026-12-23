@@ -3,7 +3,6 @@ import {
   acknowledgePaymentReversal,
   closeMatter,
   getPaymentReversal,
-  isTestPage,
   listChargebackReviewCandidates,
   type ChargebackReviewCandidateRow,
   type Database,
@@ -14,21 +13,19 @@ import { formatUsdFromMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
-import type { AuthPrincipal } from "./auth.ts";
 import { reconcileKindMatters } from "./matters.ts";
 import {
   evaluateReversalEvents,
   isReversalInScopeForDeduction,
   type EvaluatedReversalEvent,
 } from "./reversal-deductions-read.ts";
-import { realmOf, requireSameRealm } from "./sandbox/realm.ts";
 
 /**
  * The owner's review of a chargeback or a refund (0454, `chargeback.review`), its one writer this pass: a live event
  * that took money back and needs the owner's look waits in «Ждут вас» (group «Проверки ledger», Hub) until the owner
  * says «Проверено» (`POST /api/v1/payment-reversals/:id/ack`, the owner's agent `chargeback.ack`), or its cause is gone.
  *
- * An event opens one when it is live (not history, not a test page's) and not acknowledged, and its custom order's own
+ * An event opens one when it is live (not history) and not acknowledged, and its custom order's own
  * matter does not stand for it (checks.ts `custom.paid_conflict`: an order not closed or cancelled whose payment was
  * taken back, no word of the owner's), and:
  *   - it took or may take money (`linked`, `unresolved`, `unlinked`) of at least $50.00 gross, or — the platform named
@@ -153,7 +150,7 @@ export async function reconcilePaymentReversalMatters(
   now: Date = new Date(),
 ): Promise<{ opened: number; closed: number }> {
   const [evaluated, reviewCandidates] = await Promise.all([
-    evaluateReversalEvents(app.db, { realm: "live", includeComments: false }),
+    evaluateReversalEvents(app.db, { includeComments: false }),
     listChargebackReviewCandidates(app.db),
   ]);
   const inScopeIds = new Set(evaluated.filter((item) => item.inScope).map((item) => item.event.id));
@@ -171,18 +168,15 @@ export async function reconcilePaymentReversalMatters(
 /**
  * The owner's «Проверено» on an out-of-scope event: who and when on the event, and its matter resolved, in one transaction.
  * Refuses in-scope events with `409 needs_decision` (those must be decided via «Вычесть» / «На агентство»).
- * An event of the other realm answers as one that does not exist.
  */
 export async function acknowledgePaymentReversalAs(
   app: { db: Database },
-  principal: AuthPrincipal,
   input: { id: number; byUserId: number | null; actor: MatterActor; now?: Date },
 ): Promise<PaymentReversalAckResponse> {
   const notFound = () => new NotFoundError("No such chargeback or refund");
   const found = await getPaymentReversal(app.db, input.id);
   if (found === null) throw notFound();
-  requireSameRealm(principal, await isTestPage(app.db, found.platformAccountId), notFound);
-  const scope = await isReversalInScopeForDeduction(app.db, found.id, realmOf(principal));
+  const scope = await isReversalInScopeForDeduction(app.db, found.id);
   if (scope.inScope) {
     throw new ConflictError("Возврат относится к расчётам с 18.11: примите решение «Вычесть» или «На агентство»", {
       reason: "needs_decision",

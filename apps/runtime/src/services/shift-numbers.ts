@@ -3,7 +3,7 @@ import {
   SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
 } from "@agency_hub_core/contracts";
-import { listStoredShiftNumbers, loadTeamFacts, shiftInputsMark, upsertShiftNumbers, type Database, type StoredShiftNumbers } from "@agency_hub_core/db";
+import { listStoredShiftNumbers, shiftInputsMark, upsertShiftNumbers, type Database, type StoredShiftNumbers } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
 import { openingsHashOf } from "./automated-texts.ts";
@@ -36,9 +36,6 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *   author report, a late message, a PPV bought later). A whose-sale decision moves no number of a shift (they count
  *   messages, replies and fans, not sales), so it rewrites nothing.
  * - A going shift has no row: it is counted live. Each write is one statement: no transaction is held.
- * - The test team's wall (sandbox/realm.ts): the live agency's shifts and the test team's are found apart, each as
- *   its own realm's reader finds them; a reader looks rows up only by the shifts of its own cut, and nothing here
- *   opens a matter.
  * - The shadow check (`compareShiftNumbers`, the job team.shift-numbers.check and `cli shift-numbers check`) counts
  *   every closed shift of the last 14 days live and compares it with its row; its line is the routine's detail in
  *   «Система → Состояние».
@@ -187,16 +184,6 @@ export async function storedRowsFor(
   return out;
 }
 
-/**
- * The cuts the shifts are found in, as each realm's reader finds them: the live agency's ("all", the owner's), and
- * the test team's pages when there are any (the test owner's cut).
- */
-async function realmScopes(app: Pick<AppContext, "db">): Promise<Array<{ scope: "all" | number[]; realm: "live" | "test" }>> {
-  const facts = await loadTeamFacts(app.db);
-  const test = facts.pages.filter((page) => page.test).map((page) => page.pageId);
-  return test.length === 0 ? [{ scope: "all", realm: "live" }] : [{ scope: "all", realm: "live" }, { scope: test, realm: "test" }];
-}
-
 function markOf(app: Pick<AppContext, "db">, job: ShiftJob): Promise<string> {
   return shiftInputsMark(app.db, {
     userId: job.userId, pageIds: job.pages.map((page) => page.id), start: new Date(job.shift.startedAt), end: new Date(job.end),
@@ -228,34 +215,32 @@ export async function refreshShiftNumbers(
 ): Promise<ShiftNumbersRefresh> {
   const store = input.store ?? tableStore(app.db);
   const tally: ShiftNumbersRefresh = { closed: 0, written: 0, kept: 0 };
-  for (const { scope, realm } of await realmScopes(app)) {
-    const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope, realm });
-    const closed = found.jobs.filter((job) => !job.shift.ongoing);
-    tally.closed += closed.length;
-    if (closed.length === 0) continue;
-    const starts = closed.map((job) => job.shift.startedAt);
-    const stored = await store.list({
-      userIds: [...new Set(closed.map((job) => job.userId))], from: new Date(Math.min(...starts)), to: new Date(Math.max(...starts) + 1),
-    });
-    const byShift = new Map(stored.map((row) => [lookupKey(row.userId, row.startedAt.getTime()), row]));
-    await eachAtMost(closed, PASS_READS_AT_ONCE, async (job) => {
-      const key = shiftKeyOf(job, found.openings);
-      // The mark before the count: a fact landing between them leaves the old mark, and the next pass counts again.
-      const mark = await markOf(app, job);
-      const row = byShift.get(lookupKey(job.userId, job.shift.startedAt));
-      if (row && row.revision === SHIFT_NUMBERS_REVISION && row.endedAt.getTime() === job.end && row.key === key && row.inputsMark === mark
-        && row.numbers.paceMessages !== undefined && row.numbers.paceMinutes !== undefined && row.numbers.paceSeries !== undefined) {
-        tally.kept += 1;
-        return;
-      }
-      const numbers: ShiftNumbersStored = { ...await readJobNumbers(app, job, found.openings), pageKeys: shiftPageKeysOf(job, found.openings) };
-      await store.put({
-        userId: job.userId, startedAt: new Date(job.shift.startedAt), endedAt: new Date(job.end), workedMinutes: job.shift.workedMinutes,
-        revision: SHIFT_NUMBERS_REVISION, key, inputsMark: mark, numbers: numbers as unknown as Record<string, unknown>,
-      }, new Date());
-      tally.written += 1;
-    });
-  }
+  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope: "all" });
+  const closed = found.jobs.filter((job) => !job.shift.ongoing);
+  tally.closed += closed.length;
+  if (closed.length === 0) return tally;
+  const starts = closed.map((job) => job.shift.startedAt);
+  const stored = await store.list({
+    userIds: [...new Set(closed.map((job) => job.userId))], from: new Date(Math.min(...starts)), to: new Date(Math.max(...starts) + 1),
+  });
+  const byShift = new Map(stored.map((row) => [lookupKey(row.userId, row.startedAt.getTime()), row]));
+  await eachAtMost(closed, PASS_READS_AT_ONCE, async (job) => {
+    const key = shiftKeyOf(job, found.openings);
+    // The mark before the count: a fact landing between them leaves the old mark, and the next pass counts again.
+    const mark = await markOf(app, job);
+    const row = byShift.get(lookupKey(job.userId, job.shift.startedAt));
+    if (row && row.revision === SHIFT_NUMBERS_REVISION && row.endedAt.getTime() === job.end && row.key === key && row.inputsMark === mark
+      && row.numbers.paceMessages !== undefined && row.numbers.paceMinutes !== undefined && row.numbers.paceSeries !== undefined) {
+      tally.kept += 1;
+      return;
+    }
+    const numbers: ShiftNumbersStored = { ...await readJobNumbers(app, job, found.openings), pageKeys: shiftPageKeysOf(job, found.openings) };
+    await store.put({
+      userId: job.userId, startedAt: new Date(job.shift.startedAt), endedAt: new Date(job.end), workedMinutes: job.shift.workedMinutes,
+      revision: SHIFT_NUMBERS_REVISION, key, inputsMark: mark, numbers: numbers as unknown as Record<string, unknown>,
+    }, new Date());
+    tally.written += 1;
+  });
   return tally;
 }
 
@@ -319,39 +304,37 @@ export async function compareShiftNumbers(
 ): Promise<ShiftNumbersCheck> {
   const check: ShiftNumbersCheck = { compared: 0, differ: 0, pagesCompared: 0, missing: 0, first: [], liveMs: 0, storedMs: 0 };
   const store = input.store ?? tableStore(app.db);
-  for (const { scope, realm } of await realmScopes(app)) {
-    const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope, realm });
-    const closed: TeamShiftJobs = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
-    const storedStart = Date.now();
-    const fresh = [...await storedListFor(closed, store)].flatMap(([job, row]) => {
-      const numbers = storedRowOf(row, job, closed.openings);
-      return numbers === null ? [] : [{ job, row, numbers }];
-    });
-    check.storedMs += Date.now() - storedStart;
-    check.missing += closed.jobs.length - fresh.length;
-    const liveStart = Date.now();
-    await eachAtMost(fresh, PASS_READS_AT_ONCE, async ({ job, row, numbers }) => {
-      const shift = `login ${job.userId}, смена ${new Date(job.shift.startedAt).toISOString()}`;
-      const differences: string[] = [];
-      const whole = firstDifference(shownOf(await readJobNumbers(app, job, closed.openings)), shownOf(numbers));
-      if (whole !== null) differences.push(`${shift}: ${whole}`);
-      if (job.pages.length > 1) {
-        for (const page of job.pages) {
-          const alone = jobOnPage(job, page);
-          const part = storedRowOf(row, alone, closed.openings);
-          const live = await readJobNumbers(app, alone, closed.openings);
-          check.pagesCompared += 1;
-          const difference = part === null ? "нет части страницы" : firstDifference(shownOf(live), shownOf(part));
-          if (difference !== null) differences.push(`${shift}, страница ${page.id}: ${difference}`);
-        }
+  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope: "all" });
+  const closed: TeamShiftJobs = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
+  const storedStart = Date.now();
+  const fresh = [...await storedListFor(closed, store)].flatMap(([job, row]) => {
+    const numbers = storedRowOf(row, job, closed.openings);
+    return numbers === null ? [] : [{ job, row, numbers }];
+  });
+  check.storedMs += Date.now() - storedStart;
+  check.missing += closed.jobs.length - fresh.length;
+  const liveStart = Date.now();
+  await eachAtMost(fresh, PASS_READS_AT_ONCE, async ({ job, row, numbers }) => {
+    const shift = `login ${job.userId}, смена ${new Date(job.shift.startedAt).toISOString()}`;
+    const differences: string[] = [];
+    const whole = firstDifference(shownOf(await readJobNumbers(app, job, closed.openings)), shownOf(numbers));
+    if (whole !== null) differences.push(`${shift}: ${whole}`);
+    if (job.pages.length > 1) {
+      for (const page of job.pages) {
+        const alone = jobOnPage(job, page);
+        const part = storedRowOf(row, alone, closed.openings);
+        const live = await readJobNumbers(app, alone, closed.openings);
+        check.pagesCompared += 1;
+        const difference = part === null ? "нет части страницы" : firstDifference(shownOf(live), shownOf(part));
+        if (difference !== null) differences.push(`${shift}, страница ${page.id}: ${difference}`);
       }
-      check.compared += 1;
-      if (differences.length === 0) return;
-      check.differ += 1;
-      for (const one of differences) if (check.first.length < 3) check.first.push(one);
-    });
-    check.liveMs += Date.now() - liveStart;
-  }
+    }
+    check.compared += 1;
+    if (differences.length === 0) return;
+    check.differ += 1;
+    for (const one of differences) if (check.first.length < 3) check.first.push(one);
+  });
+  check.liveMs += Date.now() - liveStart;
   return check;
 }
 

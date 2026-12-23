@@ -492,9 +492,9 @@ export const customOrdersBoardResponseSchema = z.object({
     userId: intId,
   }),
   /**
-   * Who leads customs, for the board's header: per model of the pages the viewer sees (of the viewer's realm only), by
-   * the one rule (services/custom-orders/leaders.ts) — the check (Workboard) and the shooting (ContentOps). A name null
-   * — nobody leads it: the owner.
+   * Who leads customs, for the board's header: per model of the pages the viewer sees, by the one rule
+   * (services/custom-orders/leaders.ts) — the check (Workboard) and the shooting (ContentOps). A name null — nobody
+   * leads it: the owner.
    */
   leads: z.array(z.object({ model: z.string(), check: z.string().nullable(), shoot: z.string().nullable() })),
   /** Always true: the field stays for the released clients' contract. */
@@ -683,7 +683,7 @@ export const customOrderTakersQuerySchema = z.object({
 }).strict();
 
 export const customOrderTakersResponseSchema = z.object({
-  /** The page's chatters: people working on it with a living login of its realm, by the registry's name. */
+  /** The page's chatters: people working on it with a living login, by the registry's name. */
   takers: z.array(z.object({ login: z.string(), name: z.string() })),
   /**
    * Whom a record names when the person chooses none: the sale's one home when one chatter holds it whole, else the

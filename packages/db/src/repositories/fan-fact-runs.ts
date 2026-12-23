@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql } from "./realm.ts";
 import type { FanFactKind } from "./fan-card.ts";
 
 // The facts lane of Chat Memory (0313, docs/plans/2026-10-24-chat-memory/week-2.md
@@ -107,8 +106,6 @@ export async function listDueFanFactConversations(
       ) as id
     ) x on x.id is not null
     join fans f on f.id = x.id
-    -- A test page spends no AI money (sandbox/realm.ts), whatever the setting lists.
-    where ${livePageSql(sql`d.page_id`)}
     order by d.last_at desc
     limit ${input.limit}`);
   return result.rows.map((row) => ({

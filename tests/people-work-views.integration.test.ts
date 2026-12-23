@@ -68,10 +68,9 @@ describe("everyone's work from one read", () => {
   it("is what the two reads gave: cut to the pages asked, and everyone's on every page", async (context) => {
     if (!testDb) return context.skip();
     for (const scope of [[pages.a], "all"] as const) {
-      const views = await readPeopleWorkViews(app.db, { ...window, scope, realm: "live" });
-      expect(views.scoped).toEqual(await readPeopleWork(app.db, { ...window, pages: scope, realm: "live" }));
-      expect(views.everyone).toEqual(await readPeopleWork(app.db, { ...window, pages: "all", realm: "live" }));
-      expect(views.realm).toBe("live");
+      const views = await readPeopleWorkViews(app.db, { ...window, scope });
+      expect(views.scoped).toEqual(await readPeopleWork(app.db, { ...window, pages: scope }));
+      expect(views.everyone).toEqual(await readPeopleWork(app.db, { ...window, pages: "all" }));
     }
   });
 

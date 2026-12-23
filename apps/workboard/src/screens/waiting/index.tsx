@@ -73,7 +73,7 @@ function DecidedChargebacks({ page }: { page: string | null }) {
 
 export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined }) {
   const viewer = useMe();
-  const { isOwner, fullOwner } = viewer;
+  const { isOwner } = viewer;
   const { page, setPage } = usePageFilter();
   const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
@@ -97,7 +97,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
   // together with the list (ahead.ts), not after it; the list then says which of them go on.
   const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && (list.isPending || has("ledger.sale_question")), refetchInterval: useLivePollInterval(5 * MINUTE) });
   const held = useQuery({ ...waitingSendsQuery, enabled: (list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null, refetchInterval: poll });
-  const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: fullOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
+  const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: isOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
     onSuccess: (_answer, id) => {
@@ -137,7 +137,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
     link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
-    ...(fullOwner ? {
+    ...(isOwner ? {
       ackChargeback: (id: number) => (
         <Button size="sm" variant="secondary" disabled={ackChargeback.isPending} onClick={() => ackChargeback.mutate(id)}>
           {ackChargeback.isPending && ackChargeback.variables === id ? "Отмечаем…" : "Проверено"}
@@ -231,7 +231,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
           <>
             <MyOpenQuestions asked={asked} onOpen={(id) => setParam("question", String(id))} />
             <WaitingList {...listProps} />
-            {fullOwner && <DecidedChargebacks page={page} />}
+            {isOwner && <DecidedChargebacks page={page} />}
           </>
         )}
       </div>

@@ -9,7 +9,7 @@ import type { PeopleLogins, ScreenHome, ShareHolding } from "./sale-rule-screens
 /**
  * The homes computed now, for the screens: of the days `sale_homes` does not settle yet (sale-rule-screens.ts, THE
  * HOMES). One Moscow day is one computation and one answer in the api's memory (read-memo.ts), the same for every
- * reader: it holds every sale of the day, of both realms, and nobody's rights; a reader takes the sales they asked for,
+ * reader: it holds every sale of the day and nobody's rights; a reader takes the sales they asked for,
  * already cut to their pages.
  *
  * - An open day (today, and a day a shift still going on began on) is made anew every few seconds.

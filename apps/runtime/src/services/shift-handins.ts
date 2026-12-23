@@ -76,7 +76,6 @@ import {
   type UpdatedDeliveryRow,
 } from "@agency_hub_core/db";
 import { formatUsdFromMills, moscowDayOfMs } from "@agency_hub_core/shared";
-import { userIsTest } from "./sandbox/realm.ts";
 
 import type { AgentAuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
@@ -608,8 +607,6 @@ export async function readShiftReport(app: HandinApp, actor: HandinActor, shiftI
  * смены» makes) list a post of that day. Null — not known (the ledger away, not connected, or another person's rows).
  */
 async function postSeenOf(app: HandinApp, subject: Subject, reportDate: string): Promise<boolean | null> {
-  // The test team is never asked of the ledger (sandbox/realm.ts): «не известно».
-  if (await userIsTest(app, subject.shift.userId)) return null;
   try {
     const body = await ledgerGet(app, "/v1/report-days", { from: reportDate, to: reportDate, hub_user_id: String(subject.shift.userId) }, { client: "shift-report-board" });
     const days = parseLedgerReportDays(app, body).filter((day) => day.report_date === reportDate && (subject.person === null || day.person === subject.person.code));
@@ -764,8 +761,7 @@ function shiftListItemOf(shift: HandinShift, handin: HandinRow | null, version: 
 //
 // The owner's agent door (payouts plan 2026-11-24, §1.8; owner-agent-door.ts) reads a report as STORED: the shift row,
 // its hand-in and its versions, projected whole, as the owner sees them. Nothing is due here — no check, no phase moved,
-// no take settled (`dueNow` never runs), no draft computed — and nothing is written. The live realm only: a shift of a
-// test person answers as one that does not exist.
+// no take settled (`dueNow` never runs), no draft computed — and nothing is written.
 
 const MAX_LIST_DAYS = 62;
 
@@ -778,9 +774,7 @@ function windowOf(from: string, to: string): { fromAt: Date; toAt: Date } {
 
 async function storedSubject(app: HandinApp, shiftId: number): Promise<Subject> {
   // Reads of what is stored, nothing due: a gone shift's own report is read where it is.
-  const subject = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
-  if (await userIsTest(app, subject.shift.userId)) throw notFound();
-  return subject;
+  return subjectOf(app.db, shiftId, { allowGoneWithReport: true });
 }
 
 /** A person's shifts of a window with their stored reports (every login of theirs). */
@@ -788,7 +782,7 @@ export async function readStoredShiftReports(app: HandinApp, input: { person: st
   const { db } = app;
   const { fromAt, toAt } = windowOf(input.from, input.to);
   const row = await findPersonRowByCode(db, input.person);
-  if (row === null || row.isTest) throw notFound();
+  if (row === null) throw notFound();
   const userIds = (await findHandinPersonBy(db, { code: row.code }))?.userIds ?? [];
   const person = userIds.length === 0 ? null : (await listHandinPeopleOfUsers(db, [userIds[0]!])).get(userIds[0]!) ?? null;
   const shifts = userIds.length === 0 ? [] : await listHandinShifts(db, { userIds, from: fromAt, to: toAt });
@@ -1022,7 +1016,6 @@ export async function setShiftReportLine(
     .some((claim) => claim.claimantHandinId === existing.id && claim.origin === "draft");
   const paid = withdrawing ? await paidDaysOfSale(app, input.transactionId) : new Map<number, boolean | null>();
   let released: MadeVersion[] | undefined;
-  const isTest = await userIsTest(app, subject.shift.userId);
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     // The report's turn (P1-11): a new word only in a phase that takes it, read under the lock; a comment alone any time.
@@ -1073,7 +1066,7 @@ export async function setShiftReportLine(
     }
     // Open/close declined-delivery owner matters INSIDE the settlements lock transaction so a concurrent revert
     // or owner cancel/supersede can never race with matter creation and leave a zombie matter behind.
-    if (declinedDeliveries.length > 0 && !isTest) {
+    if (declinedDeliveries.length > 0) {
       const [sale] = await listHandinSalesByIds(db, [input.transactionId]);
       const names = await listHandinNames(db, [subject.shift.userId]);
       const personName = names.get(subject.shift.userId) ?? `#${subject.shift.userId}`;
@@ -1197,11 +1190,11 @@ async function claimableSales(db: Database, subject: Subject, actor: HandinActor
  * «Добавить продажу» (H8): one service operation behind both the Workboard add-sale dialog and
  * `hub shift-report line --report-sale`. The report's phase first, in its turn (`lockedBoard`): a report that takes no
  * new line is 409 `phase` before anything is looked for. Then a nobody's sale of the last `CLAIMABLE_DAYS`, strictly
- * within the caller's granted pages and realm, by the platform's exact `transactionRef` (never Hub's own id of the sale)
+ * within the caller's granted pages, by the platform's exact `transactionRef` (never Hub's own id of the sale)
  * OR (`fan` + `amountMills`). The person's own rows are asked every time and speak first: exactly one counted line of
  * theirs that holds a sale the words name — any report — is 409 `already_in_report` with its shift and day, one share
  * given to them that waits for their next shift is 409 `arriving`. Anything else that is not exactly one nobody's sale
- * (more than one of theirs, 0 or >1 nobody's, someone else's line, another page or realm, an older sale) is the
+ * (more than one of theirs, 0 or >1 nobody's, someone else's line, another page, an older sale) is the
  * identical 404 with NO candidate list, so hidden sales' existence/count is never leaked. A sale any handed-in report
  * counts already, or one its holder gave to the pot, is nobody's no more and never matched. Exact 1 match writes the
  * person's «моё» on it in the same turn: the person's word (owner, 2026-11-26), so the line counts the whole net like
@@ -1232,7 +1225,6 @@ export async function reportSaleToOwner(
     const granted = new Set(actor.pageIds);
     pageIds = pageIds.filter((id) => granted.has(id));
   }
-  const realm = (await userIsTest(app, subject.shift.userId)) ? "test" : "live";
   const who = writer(actor);
   const words = ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills };
   const sale = await app.db.transaction(async (tx) => {
@@ -1242,8 +1234,8 @@ export async function reportSaleToOwner(
     const existing = await lockedBoard(db, subject, actor, "edit");
     // Both searches, always (H8): nobody's sales of the last `CLAIMABLE_DAYS` (what «Добавить продажу» lists), and the
     // person's own rows — a counted line of theirs (any report, this one too) or a share that waits for their next shift.
-    const matches = await findSalesForReportClaim(db, { pageIds, realm, ...words, since: new Date(now.getTime() - CLAIMABLE_DAYS * DAY_MS), limit: 2 });
-    const own = await findOwnSalesForReportClaim(db, { pageIds, realm, userIds: subject.userIds, ...words, limit: 2 });
+    const matches = await findSalesForReportClaim(db, { pageIds, ...words, since: new Date(now.getTime() - CLAIMABLE_DAYS * DAY_MS), limit: 2 });
+    const own = await findOwnSalesForReportClaim(db, { pageIds, userIds: subject.userIds, ...words, limit: 2 });
     // The person's own rows speak first, and alone: one of theirs is told where it is (that leaks nothing), whatever
     // hidden sales the words name too — never a nobody's sale taken past their own, and never an answer that tells how
     // many hidden ones there are.
@@ -1254,8 +1246,8 @@ export async function reportSaleToOwner(
       }
       throw new SaleAlreadyYoursError("Эта продажа уже ждёт вашей смены", { reason: "arriving", shiftId: null, reportDate: null });
     }
-    // Security invariant (H8): more than one of their own, 0 or >1 nobody's matches, out-of-grant, out of the window and
-    // cross-realm all return the exact same error.
+    // Security invariant (H8): more than one of their own, 0 or >1 nobody's matches, out-of-grant and out of the window
+    // all return the exact same error.
     if (own.length > 1 || matches.length !== 1) {
       throw new NotFoundError("Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму.", { reason: "sale_not_matched" });
     }
@@ -1350,11 +1342,9 @@ export async function readShiftReportClaimable(app: HandinApp, actor: HandinActo
   });
   sales.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   const pageIds = await claimablePageIds(app.db, subject, actor);
-  const realm = (await userIsTest(app, subject.shift.userId)) ? "test" : "live";
   const claimableIds = new Set(sales.map((sale) => sale.transactionId));
   const ownRows = await listOwnSalesForClaimable(app.db, {
     pageIds,
-    realm,
     userIds: subject.userIds,
     exceptHandinId: handin?.id ?? null,
     since: new Date(now.getTime() - (CLAIMABLE_DAYS + 3) * DAY_MS).toISOString().slice(0, 10),
@@ -1547,7 +1537,7 @@ export function feedLineOf(line: HandinVersionLine): AgentShiftReportsFeedRespon
  */
 export async function readShiftReportsFeed(
   app: HandinApp,
-  input: { pageIds: readonly number[]; since?: string | undefined; limit: number; agentKeyId?: number | undefined; realm?: "live" | "test" },
+  input: { pageIds: readonly number[]; since?: string | undefined; limit: number; agentKeyId?: number | undefined },
   now: Date = new Date(),
 ): Promise<AgentShiftReportsFeedResponse> {
   const afterSeq = input.since === undefined ? 0 : Number(input.since);
@@ -1556,7 +1546,7 @@ export async function readShiftReportsFeed(
   // it like any other, so an answer that is lost is asked again and brings it again.
   if (input.agentKeyId !== undefined) await releaseHandinFeedHeld(app.db, { agentKeyId: input.agentKeyId, pageIds: input.pageIds });
   await placeHandinVersionsInFeed(app.db);
-  const read = await listHandinVersionsAfter(app.db, { afterSeq, limit: input.limit, pageIds: input.pageIds, realm: input.realm ?? "live" });
+  const read = await listHandinVersionsAfter(app.db, { afterSeq, limit: input.limit, pageIds: input.pageIds });
   let held = read.held;
   if (input.agentKeyId !== undefined) {
     await holdHandinFeedVersions(app.db, { agentKeyId: input.agentKeyId, versionIds: read.held.map((one) => one.id) });

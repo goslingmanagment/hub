@@ -1,14 +1,13 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import type { FanAccountStateFacts } from "./fan-account-state.ts";
-import { livePageSql } from "./realm.ts";
 import { AWAITING_MASS_MIN_CHATS, clockHourTextBurstSql } from "./spender-stats.ts";
 
 export type PulsePage = {
   id: number; pageLabel: string; model: string; account: string; platform: "fansly" | "onlyfans";
 };
 
-const active = sql`p.status='active' and p.deleted_at is null and p.platform in ('fansly','onlyfans') and ${livePageSql(sql`p.id`)}`;
+const active = sql`p.status='active' and p.deleted_at is null and p.platform in ('fansly','onlyfans')`;
 export async function listPulsePages(db: Database, ids: number[] | undefined) {
   if (ids?.length === 0) return [];
   const result = await db.execute<PulsePage>(sql`
@@ -156,8 +155,7 @@ const greeted = sql`coalesce(
   false)`;
 
 // A page of the agency on the same platform is no fan.
-const serviceAccount = sql`exists(select 1 from pages agency where agency.platform=p.platform and agency.external_page_id=f.platform_user_id
-  and ${livePageSql(sql`agency.id`)})`;
+const serviceAccount = sql`exists(select 1 from pages agency where agency.platform=p.platform and agency.external_page_id=f.platform_user_id)`;
 
 // A fan whose whole Fansly money is prizes bought nothing.
 const paidRows = sql`is_active and occurred_at<=now() and gross_amount_mills>0`;
@@ -284,7 +282,7 @@ export async function pulseOperations(
         from fan_queue_items i join fan_queues q on i.queue_id=q.id
         left join person_logins assignee on assignee.user_id=case when i.state='leased' and i.lease_until>now()
           then i.leased_to_user_id else i.assignee_user_id end
-        left join people staff on staff.id=assignee.person_id and not staff.is_test
+        left join people staff on staff.id=assignee.person_id
         where i.page_id=${page} and i.fan_id=c.fan_id and i.state in ('pending','leased') and q.status not in ('done','cancelled')
         order by i.id desc limit 1) as queue,
       ${pulsePeerMaskSql(sql`c.fan_id`, weeks)} as "peerMask",
@@ -335,7 +333,7 @@ export async function pulseTasks(
         join message_archive m on m.account_id=att.page_id and m.platform=att.platform and m.message_ref=att.platform_message_id
           and m.conversation_ref=c.conversation and m.is_sent_by_me and m.deleted_at is null and not coalesce(m.content_pending,false)
           and m.occurred_at<=now() and coalesce(m.message_type,1)<>2
-        left join person_logins pl on pl.user_id=att.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
+        left join person_logins pl on pl.user_id=att.user_id left join people pe on pe.id=pl.person_id
         left join creator_posts g on g.account_id=m.account_id and g.platform=m.platform and g.tip_goal_ref is not null
           and g.platform_post_id=${postRef(sql`m.platform`, sql`m.text_plain`)}
         where (last_task.done_at>now()-interval '48 hours'
@@ -404,7 +402,7 @@ export async function pulseOlderIncoming(db: Pick<Database, "execute">, page: nu
 export async function pulseOwnLogins(db: Pick<Database, "execute">, user: number): Promise<number[]> {
   const result = await db.execute<{ id: number }>(sql`
     select other.user_id::int as id from person_logins me join person_logins other on other.person_id=me.person_id
-      join people pe on pe.id=other.person_id and not pe.is_test where me.user_id=${user}`);
+      join people pe on pe.id=other.person_id where me.user_id=${user}`);
   return [...new Set([user, ...result.rows.map((row) => row.id)])];
 }
 
@@ -456,7 +454,7 @@ export async function pulseTalks(
         and r.fingerprint=f.fingerprint and r.price=f.price
       left join templates t on f.is_sent_by_me and t.fingerprint=f.fingerprint
       left join sends a on f.is_sent_by_me and a.platform=f.platform and a.platform_message_id=f.message_ref and a.fan_ref=f.ref
-      left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
+      left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
     ), ordered as (
       select *, row_number() over(partition by conversation, kind, (deleted_at is null) order by occurred_at desc,id desc) as pos
       from classified
@@ -552,7 +550,7 @@ async function chatLines(db: Database, page: number, members: readonly number[],
     from chosen c left join slice m on m.pulse_member=c.member
     left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
       and a.platform=m.platform and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
-    left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
+    left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
     order by m.occurred_at desc,m.id desc`);
   if (!result.rows.length) return null;
   return result.rows.filter((row): row is ChatLine => row.id !== null);

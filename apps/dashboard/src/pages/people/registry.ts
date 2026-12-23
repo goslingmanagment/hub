@@ -5,10 +5,10 @@
  * ./data.ts.
  *
  * Reads:
- *   - `teamPeople` — everyone (the owner also gets the logins no person holds); the test owner its test realm.
+ *   - `teamPeople` — everyone (the owner also gets the logins no person holds).
  *   - `adminPerson` { code } — the owner's card of one person: the record, every slot, the agents' proposals.
- *   - `adminPeopleProposals` { state: open } — the agency's owner's alone (the test owner may not read it, `fullOwner`):
- *     an agent's proposal of a new person waits on the list (it has no card yet).
+ *   - `adminPeopleProposals` { state: open } — an agent's proposal of a new person waits on the list (it has no
+ *     card yet).
  *   - `teamRoles` — the team records of every model.
  *
  * Writes: `adminPersonCreate` — a person with the invitation and the pay terms in one call; `adminPersonUpdate` — the
@@ -33,13 +33,9 @@ const cardKey = (code: string) => ["people", "person", code] as const;
 const OPEN_PROPOSALS_KEY = ["people", "proposals", "open"] as const;
 const TEAM_ROLES_KEY = ["team", "roles"] as const;
 
-/**
- * Who is looking: the owner (Hub's screens are the owner's alone), and whether it is the agency's owner or the test
- * team's (`me.test`: Hub refuses the test owner the agents' proposals, so the screens do not ask for them).
- */
-export function useViewer(): { meId: number | null; fullOwner: boolean } {
-  const me = useAuthMe().data;
-  return { meId: me?.user.id ?? null, fullOwner: me?.user.role === "owner" && me.test !== true };
+/** Who is looking: the owner (Hub's screens are the owner's alone). */
+export function useViewer(): { meId: number | null } {
+  return { meId: useAuthMe().data?.user.id ?? null };
 }
 
 /** Everyone of the registry (`teamPeople`): the list, every card and every team screen's names read the same entry. */
@@ -58,11 +54,10 @@ export function useOwnerCard(code: string, enabled = true) {
 }
 
 /** The agents' open proposals (`adminPeopleProposals`): a proposed new person waits on the list. */
-export function useOpenProposals(enabled: boolean) {
+export function useOpenProposals() {
   return useQuery({
     queryKey: OPEN_PROPOSALS_KEY,
     queryFn: () => kernel.adminPeopleProposals({ query: { state: "open" } }),
-    enabled,
     staleTime: MINUTE,
   });
 }

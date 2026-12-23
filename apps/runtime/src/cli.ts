@@ -1882,7 +1882,6 @@ export function buildProgram() {
       const app = await createAppContext();
       try {
         const { prepareAiFeatureStream } = await import("./modules/ai/index.ts");
-        const { principalSandboxOf } = await import("./services/sandbox/realm.ts");
         // Resolve the page BEFORE the platform-specific --fan guard: the server
         // requires fanRef only on Fansly (P1-3), where the conversation is the
         // canonical groupId. On OnlyFans the conversation IS the fan id, so a
@@ -1915,12 +1914,10 @@ export function buildProgram() {
         const startedAt = Date.now();
         // Operator smoke runs as the named user with owner-style page reach
         // (canAccessPage: owner role passes; others need the assignment).
-        const sandbox = await principalSandboxOf(app, user);
         const principal = {
           authMethod: "device_token" as const,
           user: { id: user.id, username: user.username, role: user.role },
           assignedPageIds: [pageRow.page.id],
-          ...(sandbox ? { sandbox } : {}),
         };
         const stream = await prepareAiFeatureStream(
           app,
@@ -4036,7 +4033,7 @@ export function buildProgram() {
         if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
           throw new Error(`Active owner required: user ID ${options.ownerUserId}`);
         }
-        const page = await managedPageByLabel(app.db, pageLabel, "live");
+        const page = await managedPageByLabel(app.db, pageLabel);
         const state = await switchPageManage(
           app,
           page,

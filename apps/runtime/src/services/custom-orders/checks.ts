@@ -14,7 +14,6 @@ import { applyCustomStep, burnsOfRow, factsOfRow, urgencyOfRow } from "./index.t
 import { dottedDay } from "./rules.ts";
 import { customLeaderContext } from "./index.ts";
 import { customMoveOf, giverOf, leaderOwner, phaseLeader } from "./leaders.ts";
-import { testPageIds } from "../sandbox/realm.ts";
 import { clearAnsweredAsks, setDefaultDeadlines, settleCustomDeliveries } from "./deliveries.ts";
 import { findingMatters, openFindingsForMatters, writeCustomFindings } from "./findings.ts";
 
@@ -39,9 +38,9 @@ import { findingMatters, openFindingsForMatters, writeCustomFindings } from "./f
  *                            obliged to. Never on hold, never «отправлен, фан не открыл»
  *   custom.finding           a custom with no order (findings.ts) open a day → the check's leader of its page
  *   custom.paid_conflict     a sale that paid the order was taken back (a chargeback or a refund, 0454) and the owner said
- *                            nothing of the payment → the owner, whatever the amount, open orders and given ones alike
- *                            (never a test page's: the owner's role is the live agency's). It closes when the order is
- *                            settled (cancelled, the sale unpaid, the owner's word on the payment) or the reversal is voided
+ *                            nothing of the payment → the owner, whatever the amount, open orders and given ones alike.
+ *                            It closes when the order is settled (cancelled, the sale unpaid, the owner's word on the
+ *                            payment) or the reversal is voided
  *
  * Without a lead the lead's matters are the team leads' role's. The pass also closes an order 72 hours after it was
  * marked given with no revision (from the mark, not the message's time: a delivery found late keeps a full window for
@@ -92,8 +91,6 @@ export function orderFindings(input: {
   lead: LeadOf;
   /** Who gives a shot order (`giverOf`); absent — its taker as stored, else the check's leader. */
   giverOf?: GiverOf;
-  /** The test pages (sandbox/realm.ts): their orders get their own matters (the test team's), never the owner's count. */
-  testPageIds?: ReadonlySet<number>;
   /** Who leads each phase (leaders.ts); absent — `lead` for every phase. */
   phaseLead?: PhaseLeadOf;
   /** Whose move each order is; absent — every burning shot order is the giver's. */
@@ -119,7 +116,6 @@ export function orderFindings(input: {
     const code = customOrderCode(order.id);
     const pageIds = order.pageId === null ? [] : [order.pageId];
     const since = now.getTime() - order.stateAt.getTime();
-    const test = order.pageId !== null && input.testPageIds?.has(order.pageId) === true;
     // The board's own timer (one reading, `customForwardTimerOf`), amber from a day after the money; and what the order
     // burns by (`customOrderBurnsOf`), which «просрочен» and «отдайте фану» follow.
     const facts = factsOfRow(order);
@@ -135,7 +131,7 @@ export function orderFindings(input: {
         title: `Кастом ${code} ${facts.paid.value === "yes" ? "оплачен" : "частично оплачен"} и сутки не у модели: ${pageOf(order)}`,
         object: orderObject(order), pageIds, owner: phaseOf(order.pageId, "check"), evidence: { code, state: order.state, since: timer.since }, link: orderLink(order),
       });
-      if (timer.level === "red" && !test) unforwarded.push(order);
+      if (timer.level === "red") unforwarded.push(order);
     }
     if (refusedLong) {
       out["custom.checked_not_at_model"].push({
@@ -144,7 +140,7 @@ export function orderFindings(input: {
       });
     }
     if (overdueNow) {
-      if (order.pageId === null || input.testPageIds?.has(order.pageId) !== true) overdue.push(order);
+      overdue.push(order);
       out["custom.overdue"].push({
         key: `custom.overdue:${code}`, title: `Кастом ${code} просрочен: срок был ${dottedDay(order.deadlineOn!)}, ${pageOf(order)}`,
         object: orderObject(order), pageIds, owner: phaseOf(order.pageId, "shoot"), evidence: { code, deadlineOn: order.deadlineOn, state: order.state }, link: orderLink(order),
@@ -174,7 +170,7 @@ export function orderFindings(input: {
       link: "/workboard/customs",
     });
   }
-  // C3: the paid cards two days not at the model, of the live agency, in one line for the owner.
+  // C3: the paid cards two days not at the model, in one line for the owner.
   if (unforwarded.length > 0) {
     out["custom.not_at_model_owner"].push({
       key: "custom.not_at_model_owner:all",
@@ -196,9 +192,9 @@ export const PAID_CONFLICT_STATES: readonly CustomOrderRow["state"][] = [
 
 /**
  * A custom's payment taken back with no word of the owner's, pure: one matter per order, the owner's, money (the paid
- * sum is in its evidence). A test page's order opens none: the owner's role waits on the live agency alone.
+ * sum is in its evidence).
  */
-export function paidConflictFindings(input: { orders: readonly CustomOrderRow[]; testPageIds?: ReadonlySet<number> }): Finding[] {
+export function paidConflictFindings(input: { orders: readonly CustomOrderRow[] }): Finding[] {
   const out: Finding[] = [];
   const seen = new Set<number>();
   for (const order of input.orders) {
@@ -206,7 +202,6 @@ export function paidConflictFindings(input: { orders: readonly CustomOrderRow[];
     seen.add(order.id);
     if (!PAID_CONFLICT_STATES.includes(order.state)) continue;
     if (!order.paymentReversed || order.paidWord !== null) continue;
-    if (order.pageId !== null && input.testPageIds?.has(order.pageId) === true) continue;
     const code = customOrderCode(order.id);
     out.push({
       key: `custom.paid_conflict:${code}`,
@@ -295,17 +290,16 @@ export async function runCustomOrderChecks(app: Pick<AppContext, "db" | "logger"
   tally.answered = await clearAnsweredAsks(app, settled, now);
 
   const orders = await listCustomOrdersInStates(app.db, OPEN_STATES);
-  const tests = await testPageIds(app);
   // Whose move, by the board's one rule: «отдайте фану» only while giving it is the move.
   const moveOf: MoveOf = (order, facts) => customMoveOf(
     leaders.facts, order, { paid: facts.paid.value, given: facts.given.value }, order.pageLabel === null ? [] : onShift.get(order.pageLabel) ?? [], leaders.fallback,
   );
-  const findings = orderFindings({ orders, now, lead, phaseLead, giverOf: giverOfOrder, testPageIds: tests, moveOf });
+  const findings = orderFindings({ orders, now, lead, phaseLead, giverOf: giverOfOrder, moveOf });
   for (const kind of Object.keys(findings) as Array<keyof typeof findings>) add(await reconcile(app, kind, findings[kind], now));
   // A payment taken back: the open orders and, read apart (they are no open order for any other check), the given ones.
   try {
     const given = await listCustomOrdersInStates(app.db, ["given"]);
-    add(await reconcile(app, "custom.paid_conflict", paidConflictFindings({ orders: [...orders, ...given], testPageIds: tests }), now));
+    add(await reconcile(app, "custom.paid_conflict", paidConflictFindings({ orders: [...orders, ...given] }), now));
   } catch (error) {
     app.logger.error({ err: error }, "custom checks: the taken-back payments could not be read");
   }

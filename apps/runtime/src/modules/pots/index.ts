@@ -13,7 +13,6 @@ import {
   updatePotService,
 } from "../../services/pots.ts";
 import { readPotDistributionsFeed } from "../../services/pots-feed.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -35,7 +34,8 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   }
 
   server.get("/api/v1/pots", { schema: routeSchemas.potsList }, async (request) => {
-    return readPotsList(appContext, await owner(request));
+    await owner(request);
+    return readPotsList(appContext);
   });
 
   server.post("/api/v1/pots", { schema: routeSchemas.potCreate }, async (request) => {
@@ -47,7 +47,8 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   });
 
   server.get("/api/v1/pots/:potId", { schema: routeSchemas.potDetail }, async (request) => {
-    return readPotDetail(appContext, await owner(request), request.params.potId, new Date(), request.query.day);
+    await owner(request);
+    return readPotDetail(appContext, request.params.potId, new Date(), request.query.day);
   });
 
   server.patch("/api/v1/pots/:potId", { schema: routeSchemas.potUpdate }, async (request) => {
@@ -59,7 +60,8 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   });
 
   server.post("/api/v1/pots/:potId/preview", { schema: routeSchemas.potDistributionPreview }, async (request) => {
-    return previewPotDistribution(appContext, await owner(request), request.params.potId, request.body);
+    await owner(request);
+    return previewPotDistribution(appContext, request.params.potId, request.body);
   });
 
   server.post("/api/v1/pots/:potId/distributions", { schema: routeSchemas.potDistributionPost }, async (request) => {
@@ -71,7 +73,7 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   });
 
   // Contract K2: ledger's feed of posted & reversed Workboard pot distributions (`read:money`).
-  // Authorized against `principal.pageIds` (all granted pages in the key's realm), filtering `is_test` BEFORE `held`.
+  // Authorized against `principal.pageIds` (all granted pages).
   server.get("/api/v1/agent/pot-distributions/feed", { schema: routeSchemas.agentPotDistributionsFeed }, async (request) => {
     const principal = await requireAgentKeyPrincipal(request);
     const scope = await beginAgentRequest(appContext, principal, {
@@ -86,7 +88,6 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
         since: request.query.since,
         limit: request.query.limit,
         agentKeyId: principal.agentKeyId,
-        realm: realmOf(principal),
       });
       delivered = feed.changes.length;
       await writeAgentAudit(db, {

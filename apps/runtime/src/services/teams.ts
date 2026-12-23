@@ -3,7 +3,6 @@ import { loadTeamFacts, type TeamFacts, type TeamRoleKind } from "@agency_hub_co
 import type { AppContext } from "../bootstrap.ts";
 import { ForbiddenError } from "./errors.ts";
 import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
-import { ownerPageScope } from "./sandbox/realm.ts";
 
 /**
  * Teams (products plan 2026-11-13 §1 idea 4, §4.2): ONE place answers «whose teams does this person see and lead».
@@ -13,9 +12,9 @@ import { ownerPageScope } from "./sandbox/realm.ts";
  * - The records (`team_roles`, 0415): `lead` «ведёт команду», `customs` «ведёт кастомы», `view` «видит команду».
  *   Authority comes from them, never from the login's role alone: a login `team_lead` with no `lead` record leads
  *   nothing, a chatter with one leads that team and stays a chatter.
- * - Every team read takes its pages from `teamPagesFor`: the owner every page of their realm (as before, `undefined`
- *   while no test page exists), anyone else the pages of the models of their teams PLUS the pages their login was
- *   granted (working on a page stays by the grant: the team only adds).
+ * - Every team read takes its pages from `teamPagesFor`: the owner every page (`undefined`), anyone else the pages of the
+ *   models of their teams PLUS the pages their login was granted (working on a page stays by the grant: the team only
+ *   adds).
  * - Who decides a matter of a model is `deciderOf`: the lead of that model's team, the owner when it has none, the
  *   owner when the lead is a side; the pot, «мимо площадки» and money are always the owner's.
  */
@@ -77,10 +76,9 @@ export async function viewerTeams(app: TeamsApp, principal: HumanAuthPrincipal):
   return teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
 }
 
-/** The models whose teams a non-owner reads: in, given «видит», or leading. Of the principal's realm only. */
-export function readModelsOf(facts: TeamFacts, teams: ViewerTeams, test: boolean): number[] {
-  const realm = new Set(facts.models.filter((model) => model.test === test).map((model) => model.modelId));
-  return uniq([...teams.mine, ...teams.view, ...teams.lead].filter((model) => realm.has(model)));
+/** The models whose teams a non-owner reads: in, given «видит», or leading. */
+export function readModelsOf(teams: ViewerTeams): number[] {
+  return uniq([...teams.mine, ...teams.view, ...teams.lead]);
 }
 
 /** The pages of some models. */
@@ -90,19 +88,17 @@ export function pagesOfModels(facts: TeamFacts, modelIds: readonly number[]): nu
 }
 
 /**
- * THE cut of every team read: undefined — no filter (a live owner while there is no test page, exactly as
- * `pageScopeFor`); else the page ids the principal's team reads may name.
+ * THE cut of every team read: undefined — no filter (the owner, exactly as `pageScopeFor`); else the page ids the
+ * principal's team reads may name.
  */
 export async function teamPagesFor(app: TeamsApp, principal: AuthPrincipal): Promise<number[] | undefined> {
   if (principal.kind === "agent") return principal.pageIds;
   // The owner's agent door reads no team itself: its operations run as the owner (owner-agent-door.ts).
   if (principal.kind === "owner_agent") return [];
-  if (principal.user.role === "owner") return ownerPageScope(principal);
+  if (principal.user.role === "owner") return undefined;
   const facts = await teamFactsFor(app, principal);
   const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
-  const test = principal.sandbox?.test === true;
-  const realmPages = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
-  return uniq([...pagesOfModels(facts, readModelsOf(facts, teams, test)), ...principal.assignedPageIds].filter((id) => realmPages.has(id)));
+  return uniq([...pagesOfModels(facts, readModelsOf(teams)), ...principal.assignedPageIds]);
 }
 
 /** The pages of the models the principal LEADS (by records; the owner leads nothing by name, he is above). */

@@ -12,27 +12,23 @@ import { readAccountStart } from "./people/start.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
 import { remembered, screenKeep } from "./read-memo.ts";
 import { readScreensRule } from "./sale-rule-screens.ts";
-import { isTestPrincipal } from "./sandbox/realm.ts";
 import { ledPagesFor } from "./teams.ts";
 
 /**
  * Workboard's menu in one read (`workboardNav`): what its frame asked six addresses for. Nothing is decided here — every
  * part is the service of its own screen, read for the same principal. Each tab asks for it: the api remembers it for a few
- * seconds under everything the reader is (`principalKeyOf`: the login, role, session's kind, realm and pages).
+ * seconds under everything the reader is (`principalKeyOf`: the login, role, session's kind and pages).
  */
 export function readWorkboardNav(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
   return remembered(app, `workboardNav|${principalKeyOf(principal)}`, screenKeep("matters", "customs", "people"), () => navOf(app, principal));
 }
 
 async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
-  // «Источники» and «Пульс» are of the live realm (services/fan-sources.ts); a test login is refused there.
-  const fans = !isTestPrincipal(principal);
-  const liveOwner = fans && principal.user.role === "owner";
   const [start, learn, sources, pulse, waiting, rule, hasOwnShifts] = await Promise.all([
     readAccountStart(app, principal),
     readLearnPages(app, principal),
-    fans ? fanSources(app, principal) : null,
-    fans ? pulsePages(app, principal) : null,
+    fanSources(app, principal),
+    pulsePages(app, principal),
     waitingCount(app, principal),
     readScreensRule(app.db),
     loginsOfPersonOf(app.db, principal.user.id).then((logins) => hasShiftRows(app.db, logins.userIds)),
@@ -41,11 +37,11 @@ async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<Wo
     ownName: start.person?.displayName ?? start.username,
     newcomer: principal.user.role === "chatter" && start.start?.newcomer === true && start.start.done < start.start.total,
     learn: learn.pages.length > 0,
-    sources: sources?.sources.length ?? null,
-    pulsePages: pulse?.pages.length ?? null,
+    sources: sources.sources.length,
+    pulsePages: pulse.pages.length,
     waitingCount: waiting,
     ruleFrom: rule?.from ?? null,
-    ofapiEnabled: liveOwner ? Boolean(app.config.ofapiApiKey) : null,
+    ofapiEnabled: principal.user.role === "owner" ? Boolean(app.config.ofapiApiKey) : null,
     hasOwnShifts,
   };
 }

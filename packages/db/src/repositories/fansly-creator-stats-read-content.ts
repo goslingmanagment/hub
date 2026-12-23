@@ -8,7 +8,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { readTrackingLinkGroups, type TrackingLinkGroups } from "./fansly-tracking-link-days.ts";
-import { testPageSql } from "./realm.ts";
 
 type Row = Record<string, unknown>;
 
@@ -367,12 +366,9 @@ async function readCountries(db: Database, pageId: number, chosen: readonly DayW
 /**
  * The tags of one served window, each with its numbers across all of Fansly
  * (`platform_tag_daily`, sampled per page: the newest day read up to the
- * window's end, the newest capture, then the lowest page). Only pages of the
- * page's own realm are read: a test page never shows a live page's sample, nor
- * the other way round.
+ * window's end, the newest capture, then the lowest page).
  */
 async function readTags(db: Database, pageId: number, window: DayWindow, toDay: string) {
-  const sameRealm = sql`(${testPageSql(sql`d.page_id`)}) = (${testPageSql(sql`${pageId}::bigint`)})`;
   return (await rows(db, sql`
     select coalesce(n.tag, t.tag_id) as tag, t.source, t.views, t.image_views, t.video_views, t.completed_views,
            t.lift_points::float8 as lift_points, t.lift_available, pt.view_count, pt.post_count
@@ -384,7 +380,6 @@ async function readTags(db: Database, pageId: number, window: DayWindow, toDay: 
          where d.platform = 'fansly'
            and d.tag_ref = t.tag_id
            and d.business_date <= ${toDay}::date
-           and ${sameRealm}
          order by d.business_date desc, d.captured_at desc, d.page_id asc
          limit 1
       ) pt on true

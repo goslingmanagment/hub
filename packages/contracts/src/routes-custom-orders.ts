@@ -62,16 +62,16 @@ export const customOrderRouteSchemas = {
   customOrdersDone: {
     auth: { kind: "any" }, tags: ["admin"],
     summary: "The board «Кастомы»: the orders given and waiting for the fan's word, and the closed of the last days",
-    description: "Database only. The board's visibility: the lead and the owner every order of their realm, a team lead and a "
-      + "chatter the orders of the pages they reach. Without the card document." + FRAME_TOKEN,
+    description: "Database only. The board's visibility: the lead and the owner every order, a team lead and a chatter the "
+      + "orders of the pages they reach. Without the card document." + FRAME_TOKEN,
     querystring: customOrdersDoneQuerySchema,
     response: { 200: customOrdersDoneResponseSchema, ...sessionErrors },
   },
   customFindingsList: {
     auth: { kind: "any" }, tags: ["admin"],
     summary: "«Найдено без заказа»: the open findings of a custom with no order the viewer resolves",
-    description: "Database only. The check's leader of the finding's page, the customs lead and the owner, of their realm; anyone "
-      + "else reads an empty list." + FRAME_TOKEN,
+    description: "Database only. The check's leader of the finding's page, the customs lead and the owner; anyone else reads an "
+      + "empty list." + FRAME_TOKEN,
     response: { 200: customFindingsListResponseSchema, ...sessionErrors },
   },
   customOrderChanges: {
@@ -115,9 +115,8 @@ export const customOrderRouteSchemas = {
   customOrderTakers: {
     auth: { kind: "any" }, tags: ["admin"],
     summary: "«Принял»: who may be named a custom order's taker on a page — its chatters — and whom a record names by default",
-    description: "Database only. A page the viewer sees (else 404); the test realm's people for a test page only. The default: the "
-      + "sale's one home when one chatter holds it whole, else the viewer when they are a chatter of the page; never the owner "
-      + "or a lead." + FRAME_TOKEN,
+    description: "Database only. A page the viewer sees (else 404). The default: the sale's one home when one chatter holds it "
+      + "whole, else the viewer when they are a chatter of the page; never the owner or a lead." + FRAME_TOKEN,
     querystring: customOrderTakersQuerySchema,
     response: { 200: customOrderTakersResponseSchema, ...sessionErrors },
   },

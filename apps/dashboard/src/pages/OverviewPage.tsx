@@ -270,10 +270,8 @@ export function OverviewPage() {
   const filter = usePageFilter();
   const pageLabel = filter.page;
   const user = useAuthMe();
-  // The test team has no agency money: its owner's home says so and asks for none of it.
-  const testRealm = user.data?.test === true;
-  const catalog = useOverview(!testRealm);
-  const revenue = useOverviewRevenue(period, !testRealm);
+  const catalog = useOverview();
+  const revenue = useOverviewRevenue(period);
   const role = user.data?.user.role ?? "team_lead";
   const isOwner = role === "owner";
   const ofapi = useOfapiStatus(role);
@@ -371,9 +369,7 @@ export function OverviewPage() {
   }
 
   let body: ReactNode;
-  if (testRealm) {
-    body = <StatusPanel title="В тестовой команде денег агентства нет" description="Доход страниц, выплаты площадок и трафик считаются только по живым страницам." />;
-  } else if (!report && revenue.isError) {
+  if (!report && revenue.isError) {
     body = <NoAnswerPanel retry={revenue.refetch} />;
   } else if (!report) {
     body = <LoadingReport />;

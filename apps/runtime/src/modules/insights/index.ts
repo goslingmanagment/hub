@@ -52,7 +52,6 @@ import { loadEffectiveConfig } from "../../services/effective-config.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../services/errors.ts";
 import { doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
 import { getPageSummary } from "../../services/reporting.ts";
-import { pageIsTest } from "../../services/sandbox/realm.ts";
 import {
   engineOwnerRunning,
   engineStopToWire,
@@ -301,7 +300,7 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
   });
 
   // «Статистика» in ContentOps as the signed-in person (products package C2, services/person-door.ts): the same reads,
-  // on a page of the person's scope (the owner's realm, a content manager's models).
+  // on a page of the person's scope (every page for the owner, a content manager's models).
   async function personPage(request: Parameters<typeof requireAgentKeyPrincipal>[0] & { body: { client: string; grant: string; pageLabel: string } }, operation: PersonDoorOperation) {
     const person = await doorPerson(appContext, await requireAgentKeyPrincipal(request), request.body, operation);
     const page = await getPageSummary(appContext, request.body.pageLabel);
@@ -408,7 +407,6 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
       })();
 
     const limit = request.query.limit;
-    const realm = await pageIsTest(appContext, page.id) ? "test" : "live";
     const [topTags, platformTags, coverage] = await Promise.all([
       listInsightsTopTags(appContext.db, {
         pageId: page.id,
@@ -422,7 +420,6 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
         from: iso(window.from).slice(0, 10),
         to: iso(window.to).slice(0, 10),
         limit: PLATFORM_TAGS_LIMIT,
-        realm,
       }),
       listInsightsCoverage(appContext.db, { pageId: page.id }),
     ]);

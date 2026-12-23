@@ -67,9 +67,8 @@ function clearCookie(reply: {
   });
 }
 
-/** `me`'s products: the login's role, the test realm and the person's role in the registry. */
+/** `me`'s products: the login's role and the person's role in the registry. */
 async function productsOfPrincipal(app: AppContext, principal: Awaited<ReturnType<ApiModuleContext["auth"]["requirePrincipal"]>>) {
-  const test = principal.kind !== "agent" && principal.sandbox?.test === true;
   // The person's role only widens the list (a content manager's ContentOps): a registry that does not answer leaves it
   // to the login's role rather than failing «who am I».
   let personRole: string | null = null;
@@ -83,7 +82,7 @@ async function productsOfPrincipal(app: AppContext, principal: Awaited<ReturnTyp
       personRole = null;
     }
   }
-  return productsOf({ role: principal.user.role, test, personRole, leadsCustoms });
+  return productsOf({ role: principal.user.role, personRole, leadsCustoms });
 }
 
 /** `me`'s `ownMoney`; a registry that does not answer reads as off rather than failing «who am I». */
@@ -171,8 +170,6 @@ export function registerIdentityRoutes(server: ApiServer, ctx: ApiModuleContext)
       // Whether «Мои деньги» shows this person's money (the person right «Видит свои деньги», the same rule as
       // `accountPay`'s `enabled`): the extension's popup shows the line only then (products package R5).
       ownMoney: await ownMoneyOfPrincipal(appContext, principal),
-      // A test person's login says so: the screens leave out what only the agency's owner reads.
-      ...(principal.sandbox?.test === true ? { test: true as const } : {}),
     };
   });
 

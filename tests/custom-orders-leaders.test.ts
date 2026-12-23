@@ -17,10 +17,10 @@ import {
 // Model 2 (page 21): only a customs lead (person 2). Model 3 (page 31): nobody. Model 4 (page 41): a team lead only.
 const FACTS: TeamFacts = {
   pages: [
-    { pageId: 11, modelId: 1, test: false }, { pageId: 12, modelId: 1, test: false },
-    { pageId: 21, modelId: 2, test: false }, { pageId: 31, modelId: 3, test: false }, { pageId: 41, modelId: 4, test: false },
+    { pageId: 11, modelId: 1 }, { pageId: 12, modelId: 1 },
+    { pageId: 21, modelId: 2 }, { pageId: 31, modelId: 3 }, { pageId: 41, modelId: 4 },
   ],
-  models: [1, 2, 3, 4].map((modelId) => ({ modelId, slug: `m${modelId}`, name: `M${modelId}`, test: false })),
+  models: [1, 2, 3, 4].map((modelId) => ({ modelId, slug: `m${modelId}`, name: `M${modelId}` })),
   working: [{ personId: 3, pageId: 11 }, { personId: 4, pageId: 11 }, { personId: 4, pageId: 21 }],
   roles: [
     { id: 1, personId: 1, modelId: 1, kind: "lead", grantedByUserId: null, grantedAt: new Date(0) },
@@ -34,7 +34,7 @@ const FACTS: TeamFacts = {
     { userId: 103, personId: 3, role: "content_manager" },
     { userId: 104, personId: 4, role: "chatter" },
   ],
-  people: [1, 2, 3, 4].map((personId) => ({ personId, name: `P${personId}`, test: false, role: "chatter" })),
+  people: [1, 2, 3, 4].map((personId) => ({ personId, name: `P${personId}`, role: "chatter" })),
 };
 
 const who = (leader: CustomLeader) => (leader.kind === "owner" ? "owner" : leader.userId);
@@ -70,11 +70,11 @@ describe("who leads each step of a custom order", () => {
   });
 
   it("the board's header: per model of the viewer's pages, by the same rule", () => {
-    expect(boardLeads(FACTS, [11, 21], false)).toEqual([
+    expect(boardLeads(FACTS, [11, 21])).toEqual([
       { model: "M1", check: "P1", shoot: "P3" },
       { model: "M2", check: "P2", shoot: "P2" },
     ]);
-    expect(boardLeads(FACTS, [31], false)).toEqual([{ model: "M3", check: null, shoot: null }]);
+    expect(boardLeads(FACTS, [31])).toEqual([{ model: "M3", check: null, shoot: null }]);
   });
 
   it("a record of a person with no living login leads nothing", () => {
@@ -85,7 +85,7 @@ describe("who leads each step of a custom order", () => {
 
 describe("the rights of each step follow its leader", () => {
   const viewer = (userId: number, role: CustomViewer["role"] = "chatter"): CustomViewer => ({
-    userId, role, pageIds: [11, 12, 21, 31, 41], lead: false, leads: ledPhasesOf(FACTS, userId, false),
+    userId, role, pageIds: [11, 12, 21, 31, 41], lead: false, leads: ledPhasesOf(FACTS, userId),
   });
   const order = (state: "recorded" | "checked" | "at_model" | "shot" | "given", pageId = 11) => ({ pageId, state, acceptedByUserId: 104 });
 
@@ -125,8 +125,8 @@ describe("the rights of each step follow its leader", () => {
 // Two content managers of one model, each on her page (plan §11 item 13: a content manager for Lora's OnlyFans beside
 // the one for her Fansly): model 7, pages 71 (person 71's), 72 (person 72's) and 73 (nobody's); a customs lead too.
 const TWO: TeamFacts = {
-  pages: [71, 72, 73].map((pageId) => ({ pageId, modelId: 7, test: false, label: `m7-${pageId}` })),
-  models: [{ modelId: 7, slug: "m7", name: "M7", test: false }],
+  pages: [71, 72, 73].map((pageId) => ({ pageId, modelId: 7, label: `m7-${pageId}` })),
+  models: [{ modelId: 7, slug: "m7", name: "M7" }],
   working: [{ personId: 71, pageId: 71 }, { personId: 72, pageId: 72 }],
   roles: [{ id: 9, personId: 79, modelId: 7, kind: "customs", grantedByUserId: null, grantedAt: new Date(0) }],
   logins: [
@@ -134,7 +134,7 @@ const TWO: TeamFacts = {
     { userId: 172, personId: 72, role: "content_manager" },
     { userId: 179, personId: 79, role: "chatter" },
   ],
-  people: [71, 72, 79].map((personId) => ({ personId, name: `P${personId}`, test: false, role: personId === 79 ? "chatter" : "content_manager" })),
+  people: [71, 72, 79].map((personId) => ({ personId, name: `P${personId}`, role: personId === 79 ? "chatter" : "content_manager" })),
 };
 
 describe("the shooting goes by the order's page", () => {
@@ -151,7 +151,7 @@ describe("the shooting goes by the order's page", () => {
   });
 
   it("the second content manager takes the step of her page and is refused the other's", () => {
-    const viewer = (userId: number): CustomViewer => ({ userId, role: "chatter", pageIds: [71, 72, 73], lead: false, leads: ledPhasesOf(TWO, userId, false) });
+    const viewer = (userId: number): CustomViewer => ({ userId, role: "chatter", pageIds: [71, 72, 73], lead: false, leads: ledPhasesOf(TWO, userId) });
     const order = (pageId: number) => ({ pageId, state: "at_model" as const, acceptedByUserId: null });
     expect(mayTakeStep(viewer(172), order(72), "shot")).toBe(true);
     expect(mayTakeStep(viewer(172), order(71), "shot")).toBe(false);
@@ -161,14 +161,14 @@ describe("the shooting goes by the order's page", () => {
   });
 
   it("the board's header names the shooting by page when the pages differ", () => {
-    expect(boardLeads(TWO, "all", false)).toEqual([{ model: "M7", check: "P79", shoot: "P71 (m7-71, m7-73), P72 (m7-72)" }]);
-    expect(boardLeads(TWO, [72], false)).toEqual([{ model: "M7", check: "P79", shoot: "P72" }]);
+    expect(boardLeads(TWO, "all")).toEqual([{ model: "M7", check: "P79", shoot: "P71 (m7-71, m7-73), P72 (m7-72)" }]);
+    expect(boardLeads(TWO, [72])).toEqual([{ model: "M7", check: "P79", shoot: "P72" }]);
   });
 });
 
 describe("the chat side's writes go by the pages the person works, not the team's read cut", () => {
   it("a viewer who reads model 2 by «видит команду» takes no «оплата» or «отдан» there; on her own page she does", () => {
-    const viewer: CustomViewer = { userId: 104, role: "chatter", pageIds: [11, 21], workPageIds: [11], lead: false, leads: ledPhasesOf(FACTS, 104, false) };
+    const viewer: CustomViewer = { userId: 104, role: "chatter", pageIds: [11, 21], workPageIds: [11], lead: false, leads: ledPhasesOf(FACTS, 104) };
     const order = (pageId: number, acceptedByUserId: number | null = null) => ({ pageId, state: "shot" as const, acceptedByUserId });
     expect(mayTakeStep(viewer, order(21), "given")).toBe(false);
     expect(mayTakeStep(viewer, order(21), "payment")).toBe(false);
@@ -219,7 +219,7 @@ describe("who gives a shot order", () => {
 
 describe("«Принял» and the customs lead's steps", () => {
   const viewer = (userId: number, extra: Partial<CustomViewer> = {}): CustomViewer => ({
-    userId, role: "chatter", pageIds: [11, 12, 21, 31, 41], lead: false, leads: ledPhasesOf(FACTS, userId, false), ...extra,
+    userId, role: "chatter", pageIds: [11, 12, 21, 31, 41], lead: false, leads: ledPhasesOf(FACTS, userId), ...extra,
   });
   const order = (state: "recorded" | "shot" | "given" | "closed") => ({ pageId: 11, state, acceptedByUserId: 104, holdReason: null, issue: null, fanAskedAt: null });
 

@@ -9,7 +9,7 @@ import {
 } from "@agency_hub_core/contracts";
 
 import { laneOfDays } from "../../services/analytics-budget.ts";
-import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../../services/auth.ts";
+import { requireHumanPrincipal, requireOwner, requireSessionUser } from "../../services/auth.ts";
 import { previewChatters } from "../../services/workboard-preview.ts";
 import { homeView, saveHomeView } from "../../services/workboard-home.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
@@ -44,7 +44,7 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
 
   server.get("/api/v1/workboard/preview-chatters", { schema: routeSchemas.workboardPreviewChatters }, async (request, reply) => {
     const principal = await requirePrincipal(request);
-    requireLiveOwner(principal);
+    requireOwner(principal);
     requireSessionUser(principal);
     reply.header("cache-control", "private, no-store");
     return previewChatters(appContext);

@@ -11,12 +11,12 @@ import { deciderOf, teamsOfPerson } from "../apps/runtime/src/services/teams.ts"
 const at = new Date("2026-11-15T10:00:00Z");
 function facts(roles: Array<{ personId: number; modelId: number; kind: "lead" | "customs" | "view" }>): TeamFacts {
   return {
-    pages: [{ pageId: 11, modelId: 1, test: false }, { pageId: 21, modelId: 2, test: false }],
-    models: [{ modelId: 1, slug: "alfa", name: "Alfa", test: false }, { modelId: 2, slug: "bravo", name: "Bravo", test: false }],
+    pages: [{ pageId: 11, modelId: 1 }, { pageId: 21, modelId: 2 }],
+    models: [{ modelId: 1, slug: "alfa", name: "Alfa" }, { modelId: 2, slug: "bravo", name: "Bravo" }],
     working: [{ personId: 100, pageId: 11 }, { personId: 101, pageId: 11 }, { personId: 102, pageId: 11 }, { personId: 200, pageId: 21 }],
     roles: roles.map((role, index) => ({ id: index + 1, grantedByUserId: null, grantedAt: at, ...role })),
     logins: [{ userId: 1000, personId: 100 }, { userId: 1010, personId: 101 }, { userId: 1011, personId: 101 }, { userId: 1020, personId: 102 }, { userId: 2000, personId: 200 }],
-    people: [{ personId: 100, name: "Марта", test: false, role: "chatter" }, { personId: 101, name: "Олег", test: false, role: "chatter" }, { personId: 102, name: "Аня", test: false, role: "chatter" }, { personId: 200, name: "Боря", test: false, role: "chatter" }],
+    people: [{ personId: 100, name: "Марта", role: "chatter" }, { personId: 101, name: "Олег", role: "chatter" }, { personId: 102, name: "Аня", role: "chatter" }, { personId: 200, name: "Боря", role: "chatter" }],
   };
 }
 

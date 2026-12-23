@@ -21,7 +21,7 @@ export async function sendGapReport(db: Database, label: string, from: Date, to:
   const exports = sentIds(log, account);
   const rows = await listHandinSalesOnPages(db, { from, to, pageIds: [page.id], limit: 10001 });
   if (rows.length > 10000) throw new Error("More than 10000 sales, shorten the window");
-  const gaps = await saleGaps(db, rows.map((s) => ({ pageId: page.id, ref: String(s.transactionId), occurredAt: s.occurredAt.getTime() })), new Set());
+  const gaps = await saleGaps(db, rows.map((s) => ({ pageId: page.id, ref: String(s.transactionId), occurredAt: s.occurredAt.getTime() })));
   const transactionIds = [...gaps.keys()];
   const decisions = await listActiveSaleDecisions(db, transactionIds);
   const facts = new Map((await listSaleFacts(db, { transactionIds })).map((f) => [f.transactionId, f]));

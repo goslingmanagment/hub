@@ -17,7 +17,7 @@ const send = (minutesBefore: number, authored: boolean, pageId = PAGE) => ({
 });
 const gapsOf = async (sends: ReturnType<typeof send>[]) => {
   db.listDirectSends.mockResolvedValueOnce(sends);
-  return saleGaps({} as never, [{ ref: "1", pageId: PAGE, occurredAt: SALE_AT }], new Set());
+  return saleGaps({} as never, [{ ref: "1", pageId: PAGE, occurredAt: SALE_AT }]);
 };
 
 describe("saleGaps", () => {
@@ -48,7 +48,7 @@ describe("saleGaps", () => {
       { ref: "3", pageId: PAGE + 1, occurredAt: SALE_AT + 900 * MINUTE },
     ];
     db.listDirectSends.mockResolvedValueOnce([send(30, true), send(-590, false), send(-890, true, PAGE + 1)]);
-    const gaps = await saleGaps({} as never, sales, new Set());
+    const gaps = await saleGaps({} as never, sales);
     expect([...gaps.keys()]).toEqual([2]);
     expect(db.listInputMinutes).toHaveBeenCalledExactlyOnceWith({}, {
       pages: [PAGE], from: new Date(SALE_AT + 480 * MINUTE), to: new Date(SALE_AT + 600 * MINUTE + 1),
@@ -70,12 +70,11 @@ describe("saleGaps", () => {
       const sales = Array.from({ length: 12 }, (_, ref) => ({ ref: String(ref + 1), pageId: ref === 0 ? null : random(3), occurredAt: moment() }));
       const inWindow = (one: { pageId: number; at: number }, input: { pages: number[]; from: Date; to: Date }) =>
         input.pages.includes(one.pageId) && one.at >= Math.floor(input.from.getTime() / MINUTE) * MINUTE && one.at < input.to.getTime();
-      const testIds = new Set([2]);
       db.listDirectSends.mockImplementation(async (_db, input) => sends.filter((m) => inWindow(m, input) && m.at >= input.from.getTime()));
       db.listInputMinutes.mockImplementation(async (_db, input) => minutes.filter((m) => inWindow(m, input)));
 
-      const expected = [false, true].flatMap((test) => sales.flatMap(({ ref, pageId, occurredAt }) => {
-        if (pageId === null || testIds.has(pageId) !== test) return [];
+      const expected = sales.flatMap(({ ref, pageId, occurredAt }) => {
+        if (pageId === null) return [];
         const start = occurredAt - 120 * MINUTE;
         const sent = sends.filter((m) => m.pageId === pageId && m.at >= start && m.at <= occurredAt);
         const missing = sent.filter((m) => !m.authored);
@@ -83,8 +82,8 @@ describe("saleGaps", () => {
         const active = minutes.filter((m) => m.pageId === pageId && m.at >= Math.floor(start / MINUTE) * MINUTE && m.at <= occurredAt);
         const candidates = people(active);
         return [[Number(ref), { missing, active, suggestion: candidates.length === 1 ? candidates[0] : null }]];
-      }));
-      expect([...await saleGaps({} as never, sales, testIds)]).toEqual(expected);
+      });
+      expect([...await saleGaps({} as never, sales)]).toEqual(expected);
     }
   });
 });

@@ -24,20 +24,20 @@ import {
  *
  * The archive, each read in bounded steps up to where it stood when the run began:
  * - `sync_raw_payloads` (`dm_conversations`, `ofapi_users_list`): ONE walk of the table by its key, a span of ids at a
- *   time, the live OnlyFans pages' rows only;
+ *   time, the OnlyFans pages' rows only;
  * - the journal (`observations`) of the same answers and the gateway's captured ones
  *   (`ofapi.interactive_response.v1`, `ofapi.collection_read_response.v1`, their path filtered in SQL: `/chats`,
- *   `/users/list`, `/users/<id or name>`): by kind, a week of `received_at` at a time, the live pages' rows only;
- * - the `subscriptions.expired` webhooks of every OFAPI account a live page ever had (`ofapi_account_bindings`), or
+ *   `/users/list`, `/users/<id or name>`): by kind, a week of `received_at` at a time, the same pages' rows only;
+ * - the `subscriptions.expired` webhooks of every OFAPI account a page ever had (`ofapi_account_bindings`), or
  *   of the page itself, a span of ids at a time.
  * The journaled answers are cut down in SQL to each user object's own id and `joinDate` (nothing else leaves the
  * database); each date stays bound to the user object it sits on (services/onlyfans-registration.ts
  * `joinDateOfOfapiUser`), never found by a walk of the envelope. A body that is missing or not JSON is counted.
  *
- * Dropped: a page's own account, an account two answers disagree about (counted), a fan of a test page (0414). Before
- * it writes, the known days with the new ones must grow with the numbers as the estimate requires (the watch's rule):
- * otherwise it refuses, and a dry-run says it would. A dry-run by default; prints counts only, never a fan's number or
- * name, and a failure names only its step and the database's error code (repositories' errors carry the bound values).
+ * Dropped: a page's own account, an account two answers disagree about (counted). Before it writes, the known days with
+ * the new ones must grow with the numbers as the estimate requires (the watch's rule): otherwise it refuses, and a
+ * dry-run says it would. A dry-run by default; prints counts only, never a fan's number or name, and a failure names
+ * only its step and the database's error code (repositories' errors carry the bound values).
  */
 
 const GATEWAY_KINDS = ["ofapi.interactive_response.v1", "ofapi.collection_read_response.v1"] as const;
@@ -217,9 +217,8 @@ export interface OnlyfansRegistrationBackfillSummary {
   told: number;
   accounts: number;
   conflicting: number;
-  /** Dropped: a page's own account, a fan of a test page, no row in Hub. */
+  /** Dropped: a page's own account, no row in Hub. */
   pageOwnAccounts: number;
-  testRealm: number;
   noRow: number;
   /** Rows with a day already: the same one, another one (kept). */
   sameStored: number;
@@ -295,7 +294,7 @@ async function readRawPayloads(
   }
 }
 
-/** One kind of the journal, a week of `received_at` at a time up to when the run began, the live pages' rows only. */
+/** One kind of the journal, a week of `received_at` at a time up to when the run began, the pages' rows only. */
 async function readObservations(
   db: Database,
   input: { kind: string; pageIds: readonly number[]; chunk: number; until: Date; gateway: boolean },
@@ -373,20 +372,19 @@ export async function runOnlyfansRegistrationBackfill(
 ): Promise<OnlyfansRegistrationBackfillSummary> {
   const chunk = Math.max(10, Math.min(options.chunk ?? DEFAULT_CHUNK, 2000));
   const pages = await atBackfillStage("pages", () => app.db.execute<{
-    id: string | number; external_page_id: string | null; is_test: boolean; accounts: string[] | null;
+    id: string | number; external_page_id: string | null; accounts: string[] | null;
   }>(sql`
-    select p.id, p.external_page_id, m.is_test,
+    select p.id, p.external_page_id,
       array(select account from (
         select p.ofapi_account_id as account
         union select b.account_id from ofapi_account_bindings b where b.page_id = p.id
       ) bound where account is not null) as accounts
-    from pages p join models m on m.id = p.model_id where p.platform = 'onlyfans'
+    from pages p where p.platform = 'onlyfans'
   `));
-  const livePages = pages.rows.filter((page) => !page.is_test);
-  const livePageIds = livePages.map((page) => Number(page.id));
-  // Every OFAPI account a live page ever had: its webhooks keep the account they came through.
-  const liveOfapiAccounts = [...new Set(livePages.flatMap((page) => page.accounts ?? []))];
-  // Every page's own account, a test page's too: never a fan.
+  const pageIds = pages.rows.map((page) => Number(page.id));
+  // Every OFAPI account a page ever had: its webhooks keep the account they came through.
+  const ofapiAccounts = [...new Set(pages.rows.flatMap((page) => page.accounts ?? []))];
+  // Every page's own account: never a fan.
   const pageAccounts = new Set(pages.rows.flatMap((page) => page.external_page_id === null ? [] : [page.external_page_id]));
 
   const collector = new OnlyfansJoinDateCollector();
@@ -411,26 +409,25 @@ export async function runOnlyfansRegistrationBackfill(
       : joinDatesFromJournaledUsersList(row.body, now));
   };
 
-  await atBackfillStage("sync_raw_payloads", () => readRawPayloads(app.db, { pageIds: livePageIds, chunk }, fromJournal));
+  await atBackfillStage("sync_raw_payloads", () => readRawPayloads(app.db, { pageIds, chunk }, fromJournal));
   for (const kind of JOURNAL_KINDS) {
     await atBackfillStage(`observations ${kind}`, () => readObservations(
-      app.db, { kind, pageIds: livePageIds, chunk, until: now, gateway: false }, (row) => fromJournal(`journal:${kind}`, row),
+      app.db, { kind, pageIds, chunk, until: now, gateway: false }, (row) => fromJournal(`journal:${kind}`, row),
     ));
   }
   for (const kind of GATEWAY_KINDS) {
     await atBackfillStage(`observations ${kind}`, () => readObservations(
-      app.db, { kind, pageIds: livePageIds, chunk: Math.min(chunk, GATEWAY_CHUNK), until: now, gateway: true },
+      app.db, { kind, pageIds, chunk: Math.min(chunk, GATEWAY_CHUNK), until: now, gateway: true },
       (row) => take(`journal:${kind}`, row.missing ? null : joinDatesFromGatewayCapture(row.body, now)),
     ));
   }
   await atBackfillStage("ofapi_webhook_events", () => readExpiredWebhooks(
-    app.db, { ofapiAccountIds: liveOfapiAccounts, pageIds: livePageIds },
+    app.db, { ofapiAccountIds: ofapiAccounts, pageIds },
     (envelope) => take("webhook:subscriptions.expired", joinDatesFromWebhookEnvelope(envelope, now)),
   ));
 
   const found = collector.consistent();
   let noRow = 0;
-  let testRealm = 0;
   let sameStored = 0;
   let differentStored = 0;
   const toWrite: Found[] = [];
@@ -439,8 +436,7 @@ export async function runOnlyfansRegistrationBackfill(
     noRow += part.length - candidates.length;
     for (const candidate of candidates) {
       const day = found.get(candidate.platformUserId)!;
-      if (candidate.testRealm) testRealm += 1;
-      else if (candidate.createdAtExternal === null) toWrite.push({ platformUserId: candidate.platformUserId, day });
+      if (candidate.createdAtExternal === null) toWrite.push({ platformUserId: candidate.platformUserId, day });
       else if (candidate.createdAtExternal.getTime() === day.getTime()) sameStored += 1;
       else differentStored += 1;
     }
@@ -474,7 +470,6 @@ export async function runOnlyfansRegistrationBackfill(
     accounts: found.size,
     conflicting: collector.conflicting,
     pageOwnAccounts: pageOwnAccounts.size,
-    testRealm,
     noRow,
     sameStored,
     differentStored,
@@ -504,7 +499,7 @@ export function formatOnlyfansRegistrationBackfill(summary: OnlyfansRegistration
     ...reads,
     `  missing or unreadable bodies: ${summary.unreadable}`,
     `days told: ${summary.told}; accounts: ${summary.accounts}; told two days (skipped): ${summary.conflicting}`,
-    `dropped: pages' own accounts ${summary.pageOwnAccounts}, test realm ${summary.testRealm}, no row in Hub ${summary.noRow}`,
+    `dropped: pages' own accounts ${summary.pageOwnAccounts}, no row in Hub ${summary.noRow}`,
     `stored already: the same day ${summary.sameStored}, another day (kept) ${summary.differentStored}`,
     `order with the known days: ${summary.inversions} out of order, ${summary.severeInversions} by more than a day`,
     outcome,

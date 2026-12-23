@@ -29,10 +29,8 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { AuthPrincipal } from "./auth.ts";
 import { NotFoundError } from "./errors.ts";
 import { hubModelNameOf, type HubModel } from "./ledger-month.ts";
-import { realmOf, requireSalesOfRealm } from "./sandbox/realm.ts";
 import { readTeamLedgerPayoutPerson } from "./ledger-person-pay.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
 import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
@@ -469,9 +467,6 @@ export function payLinksOf(input: {
 /** «Начисление» and «Выплата» of another person for a reader who sees no pay but their own (a team lead). */
 const OWNER_ONLY: SaleChainLink = { state: "none", words: "видит только владелец", link: null, amountMills: null };
 
-/** A link of the test realm's sale: the ledger is never asked about the test team (sandbox/realm.ts). */
-export const TEST_REALM_NO_MONEY: SaleChainLink = { state: "none", words: "в тестовой команде денег нет", link: null, amountMills: null };
-
 // ── The read ─────────────────────────────────────────────────────────────────
 
 function unknownWords(error: unknown): string {
@@ -486,12 +481,7 @@ export async function readSaleChain(
   app: ChainApp,
   viewer: ChainViewer,
   query: { saleId?: number | undefined; pageLabel?: string | undefined; transactionRef?: string | undefined },
-  options: {
-    fetchImpl?: typeof fetch;
-    now?: Date;
-    /** A person's session: the sale must be of their realm (else 404), and a test realm's sale asks the ledger nothing. */
-    realmOf?: AuthPrincipal;
-  } = {},
+  options: { fetchImpl?: typeof fetch; now?: Date } = {},
 ): Promise<SaleChainResponse> {
   const { db } = app;
   const now = options.now ?? new Date();
@@ -499,8 +489,6 @@ export async function readSaleChain(
     ? await findSaleIdByPlatformRef(db, { pageLabel: query.pageLabel, transactionRef: query.transactionRef })
     : null);
   if (id === null) throw notFound();
-  if (options.realmOf !== undefined) await requireSalesOfRealm(app, options.realmOf, [id]);
-  const testRealm = options.realmOf !== undefined && realmOf(options.realmOf) === "test";
   const sale = (await listHandinSalesByIds(db, [id]))[0];
   if (sale === undefined) throw notFound();
 
@@ -583,9 +571,9 @@ export async function readSaleChain(
     let basis: string | null = null;
     let reportsUnknown: string | null = null;
     const postLink = viewer.kind === "owner" ? `/workboard/money/reports` : own ? "/workboard/shifts/mine" : null;
-    // Read the ledger's report day on Hub-basis days too (skipping team leads who read no pay, and the test realm)
+    // Read the ledger's report day on Hub-basis days too (skipping team leads who read no pay)
     // so `payLinksOf` gets the exact model and `pages[].basis` for the sale's page.
-    const needReports = !testRealm && person !== null && (handedIn === null || viewer.kind !== "team_lead");
+    const needReports = person !== null && (handedIn === null || viewer.kind !== "team_lead");
     const read = needReports ? await readReports(reportDate) : null;
     let reportDay: TeamLedgerReportDay | null = null;
     if (read instanceof Error) {
@@ -595,8 +583,6 @@ export async function readSaleChain(
     }
     if (handedIn !== null) {
       report = hubReportLinkOf({ report: handedIn, transactionId: sale.transactionId, own, sums });
-    } else if (testRealm) {
-      report = TEST_REALM_NO_MONEY;
     } else if (person === null) {
       report = { state: "unknown", words: "неизвестно: вход не связан с человеком в реестре, учёт его не знает", link: null, amountMills: null };
     } else if (read instanceof Error) {
@@ -609,10 +595,7 @@ export async function readSaleChain(
     // Another person's pay is the owner's to see (an agent with read:money its states): a team lead's read asks nothing.
     let accrual = OWNER_ONLY;
     let payout = OWNER_ONLY;
-    if (testRealm) {
-      accrual = TEST_REALM_NO_MONEY;
-      payout = TEST_REALM_NO_MONEY;
-    } else if (viewer.kind !== "team_lead") {
+    if (viewer.kind !== "team_lead") {
       let pay: TeamLedgerPayoutPersonResponse | null = null;
       let why: string | null = null;
       if (person === null) {
@@ -680,7 +663,6 @@ export async function readSaleChain(
     : null;
   const reversalStatuses = await loadSaleReversalStatuses(db, {
     transactionIds: [sale.transactionId],
-    realm: testRealm ? "test" : "live",
     viewerPersonId,
   });
 

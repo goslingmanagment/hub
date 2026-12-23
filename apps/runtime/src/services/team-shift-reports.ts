@@ -29,7 +29,6 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
-import { realmOf } from "./sandbox/realm.ts";
 import { saleKindOf } from "./sale-kinds.ts";
 import { modelComment } from "./shift-handin-rules.ts";
 import { ownDraftTotals, reportSeenBy } from "./shift-handins.ts";
@@ -41,8 +40,8 @@ import { requireTeamReader } from "./teams.ts";
 
 /**
  * «Смены → Отчёты» (`teamShiftReports`, owner 2026-11-19): every shift's report of the people the reader sees, newest
- * first, in ONE set of queries for the window (never a query per shift): the shift rows reported in it (`shifts`, the
- * reader's realm), their reports, the newest version and the newest candidate of each, Gengar's proposals counted, the
+ * first, in ONE set of queries for the window (never a query per shift): the shift rows reported in it
+ * (`shifts`), their reports, the newest version and the newest candidate of each, Gengar's proposals counted, the
  * keys that review, the fans of the sales; and the shifts' sales by the rule, as «Команда» counts them
  * (`teamShiftSalesRead`, the same read and the same cut as `teamShiftSales`).
  *
@@ -188,14 +187,13 @@ export async function readTeamShiftReports(
   const asked = pageLabel === undefined ? null : new Set([pageLabel]);
   const readerCut = ownerReader ? null : labels ?? new Set<string>();
 
-  const realm = realmOf(principal);
   const [rowsRead, rule, reader] = await Promise.all([
-    listTeamHandinShifts(db, { from: window.from, to: window.to, realm }),
-    totalsOnly ? null : teamShiftSalesRead(db, { days, until, now, pages, book: realm === "live" }),
+    listTeamHandinShifts(db, { from: window.from, to: window.to }),
+    totalsOnly ? null : teamShiftSalesRead(db, { days, until, now, pages, book: true }),
     listHandinPeopleOfUsers(db, [principal.user.id]),
   ]);
   const own = new Set([principal.user.id, ...(reader.get(principal.user.id)?.userIds ?? [])]);
-  // The rows on the reader's pages (the page asked for), the realm's (the query's).
+  // The rows on the reader's pages (the page asked for).
   const onPages = rowsRead.filter((row) => labels === null || shiftPageLabels(row).some((label) => labels.has(label)));
   const people = await listHandinPeopleOfUsers(db, [...new Set(onPages.map((row) => row.userId))]);
   const handins = await listHandinsOfShifts(db, onPages.map((row) => row.id));

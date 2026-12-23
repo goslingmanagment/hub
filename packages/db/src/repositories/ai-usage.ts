@@ -7,7 +7,6 @@ import {
   type AiUsageLedgerFeature,
 } from "@agency_hub_core/shared";
 
-import { livePageSql, liveUserSql } from "./realm.ts";
 import type { Database } from "../client.ts";
 import { aiUsageEvents, users } from "../schema.ts";
 
@@ -440,7 +439,7 @@ export async function getAiGatewayPageConsecutiveFailureCount(
     .where(and(
       input.pageId != null
         ? eq(aiUsageEvents.pageId, input.pageId)
-        : livePageSql(aiUsageEvents.pageId),
+        : undefined,
       eq(aiUsageEvents.quotaAccepted, true),
       eq(aiUsageEvents.modelPinned, false),
       inArray(aiUsageEvents.gatewayOutcome, ["completed", "failed", "cancelled"]),
@@ -572,7 +571,7 @@ export async function listChatterUsageSummary(
              ${users.username} as username,
              ${users.deletedAt} as "deletedAt"
       from ${users}
-      where ${users.role} = 'chatter' and ${liveUserSql(users.id)}
+      where ${users.role} = 'chatter'
     ),
     filtered_events as (
       select ${aiUsageEvents.id} as id,

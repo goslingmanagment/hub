@@ -13,8 +13,8 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
-// The board's money, the final review's second reader (latent while the board is on for the test team only; each one
-// would lose or double money once pay goes by the counted report). (1) A sale given to a colleague whose report is
+// The board's money, the final review's second reader (each one would lose or double money: pay goes by the
+// counted report). (1) A sale given to a colleague whose report is
 // already counted, and lies in it as «Рядом» at $0, reaches that report: it is «после сдачи» there and «Досдать» takes
 // it. (2) A new word on a take that stands (settled at once by the person's word) does not change its terms: the two
 // reports never count more than the sale. (4) A sale of the pot is never taken between two chatters: the owner decides

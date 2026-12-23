@@ -74,7 +74,7 @@ export interface ReportedShiftWindow {
 /**
  * Handing in a short shift keeps it through checking, confirmation and counting, even with no sales. A draft alone
  * says nothing. A dropped row may come back for an outstanding counted report, never a cancelled one or a merge.
- * The caller has already selected the logins of the realm whose minutes it read.
+ * The caller has already selected the logins whose minutes it read.
  */
 export async function listReportedShiftWindows(
   db: Database,

@@ -18,7 +18,6 @@ import {
   readAgentReversalDeductionsSnapshot,
   readReversalDeductionsQueue,
 } from "../../services/reversal-deductions.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -58,7 +57,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.post("/api/v1/payment-reversals/:id/ack", { schema: routeSchemas.paymentReversalAck }, async (request) => {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
-    return acknowledgePaymentReversalAs(appContext, principal, {
+    return acknowledgePaymentReversalAs(appContext, {
       id: request.params.id,
       byUserId: principal.user.id,
       actor: { door: "workboard", userId: principal.user.id },
@@ -69,13 +68,13 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.get("/api/v1/reversal-deductions", { schema: routeSchemas.reversalDeductionsQueue }, async (request) => {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
-    return readReversalDeductionsQueue(appContext, principal, request.query);
+    return readReversalDeductionsQueue(appContext, request.query);
   });
 
   server.post("/api/v1/reversal-deductions/quote", { schema: routeSchemas.reversalDeductionsQuote }, async (request) => {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
-    return quoteReversalDeductions(appContext, principal, request.body);
+    return quoteReversalDeductions(appContext, request.body);
   });
 
   server.post("/api/v1/reversal-deductions/decide", { schema: routeSchemas.reversalDeductionsDecide }, async (request) => {
@@ -100,7 +99,6 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
       const ifNoneMatch = Array.isArray(rawIfNoneMatch) ? rawIfNoneMatch[0] : rawIfNoneMatch;
       const result = await readAgentReversalDeductionsSnapshot(appContext, {
         pageIds,
-        realm: realmOf(principal),
         ifNoneMatch,
       });
       reply.header("etag", result.etag);

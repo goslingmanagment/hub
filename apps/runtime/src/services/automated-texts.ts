@@ -5,7 +5,6 @@ import {
   listAllAutomatedTexts,
   listAutomatedTextCandidates,
   listReplyDelayCounts,
-  listTestPageIds,
   type Database,
   type ReplyDelayCountRow,
 } from "@agency_hub_core/db";
@@ -59,18 +58,10 @@ const SENT_TEXTS_MAX = 128;
 interface SentTextsEntry { until: number; texts: Promise<string[]> }
 const sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
 
-/** The realm of the pages read (realm.ts): "all" is the live agency's; pages of the test team, the test realm. */
-async function realmOfPages(db: Database, pages: "all" | readonly number[]): Promise<"live" | "test"> {
-  if (pages === "all") return "live";
-  const test = new Set(await listTestPageIds(db));
-  return pages.some((pageId) => test.has(pageId)) ? "test" : "live";
-}
-
 /**
  * The automated messages' texts among the pages' outgoing messages without an author in [from, to) (each as
  * `listPageAuthorshipDays` and `listReplyDelayCounts` take them, `automatedTextPrefixSql`): the database narrows,
- * `isAutomatedText` decides, by the templates of the pages' realm alone (a test page's never decides a live message).
- * `pages` "all" — the live agency's (realm.ts).
+ * `isAutomatedText` decides. `pages` "all" — every page's.
  *
  * The texts are read for whole UTC days around the window and kept SENT_TEXTS_TTL_MS for the same days, pages and
  * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. In the api they are kept in the
@@ -83,8 +74,7 @@ export async function readAutomatedSentTexts(
   input: { from: Date; to: Date; pages: "all" | readonly number[] },
 ): Promise<string[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  const realm = await realmOfPages(db, input.pages);
-  const templates = await listAllAutomatedTexts(db, realm);
+  const templates = await listAllAutomatedTexts(db);
   const openings = autoOpenings(templates);
   if (openings.length === 0) return [];
   // A non-ASCII letter in a raw template (like Turkish `İ`, which lowercases to ASCII `i` + combining dot) can produce
@@ -93,7 +83,7 @@ export async function readAutomatedSentTexts(
   const from = new Date(Math.floor(input.from.getTime() / DAY_MS) * DAY_MS);
   const to = new Date(Math.ceil(input.to.getTime() / DAY_MS) * DAY_MS);
   const pagesKey = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b).join(",");
-  const key = [realm, pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings), unicodeTemplates ? "u" : "a"].join("|");
+  const key = [pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings), unicodeTemplates ? "u" : "a"].join("|");
   const read = async () => {
     const candidates = await listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings, unicodeTemplates });
     return candidates.filter((text) => isAutomatedText(text, openings));

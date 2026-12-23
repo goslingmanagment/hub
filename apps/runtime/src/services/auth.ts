@@ -61,8 +61,7 @@ import {
   UnauthorizedError,
   type AuthFailureReason,
 } from "./errors.ts";
-import { findPageSummaryByLabel, isTestUser, listTestPageIds } from "@agency_hub_core/db";
-import { ownerCanAccessPage, principalSandboxOf, realmOf, type PrincipalSandbox } from "./sandbox/realm.ts";
+import { findPageSummaryByLabel } from "@agency_hub_core/db";
 
 export const SESSION_COOKIE_NAME = "agency_hub_core_session";
 
@@ -143,13 +142,8 @@ export interface HumanAuthPrincipal {
   clientProfile?: ClientTokenProfile;
   /** A Workboard session opened from the extension, without a password: the device token it lives by, from its row. */
   narrowDeviceTokenId?: number;
-  /** An owner's sign-in without a password (`withoutPassword`): a chatter that opens every page of its realm. */
+  /** An owner's sign-in without a password (`withoutPassword`): a chatter that opens every page. */
   everyPage?: true;
-  /**
-   * The test realm (0414, services/sandbox/realm.ts): set for an owner of either realm and for every test login,
-   * from the person behind the login. Absent: a live non-owner, whose pages are live by the database.
-   */
-  sandbox?: PrincipalSandbox;
 }
 
 /**
@@ -172,15 +166,10 @@ export interface AgentAuthPrincipal {
   capabilities: readonly string[];
   /** The explicit page grant. No wildcard, never widened by role. */
   pageIds: number[];
-  /**
-   * The test realm (0414, sandbox/realm.ts): a key granted test pages only (the test team's checker) is a test
-   * principal; every other key is live. A key never holds pages of both realms (the database refuses it).
-   */
-  sandbox?: { test: true };
 }
 
 /**
- * The owner's agent door (payouts plan 2026-11-24, §1.8; 0442): an `act:owner` key, acting AS the live owner it names
+ * The owner's agent door (payouts plan 2026-11-24, §1.8; 0442): an `act:owner` key, acting AS the owner it names
  * (`agent_keys.acts_as_user_id`), on the owner's word with a reason on every call. Its own variant, neither a person
  * nor an agent: it is in no `HUMAN_AUTH_METHODS` and `isAgentPrincipal` refuses it, so every route but its own
  * (`ownerAgentKey`) refuses it by kind, and it holds no page (`pageScopeFor` and `canAccessPage` give it nothing). Its
@@ -193,7 +182,7 @@ export interface OwnerAgentPrincipal {
   agentKeyId: number;
   /** Operator-facing key name; safe for logs and audit rows, never secret. */
   keyName: string;
-  /** The live owner the key acts as: `actsAsUserId`, checked on every request (an active owner of the live realm). */
+  /** The owner the key acts as: `actsAsUserId`, checked on every request (an active owner). */
   ownerUserId: number;
   actsAsUserId: number;
 }
@@ -1206,20 +1195,18 @@ export async function authenticateSessionToken(app: AppContext, sessionToken: st
     await touchAuthSession(app.db, session.id, { now, notSince });
   }
 
-  const sandbox = await principalSandboxOf(app, user);
   return {
     authMethod: "session" as const,
     ...(session.narrowDeviceTokenId === null ? { user } : { ...withoutPassword(user), narrowDeviceTokenId: session.narrowDeviceTokenId }),
     assignedPageIds: await pageScopeOfLogin(app, user),
     authSessionId: session.id,
-    ...(sandbox === undefined ? {} : { sandbox }),
   } satisfies AuthPrincipal;
 }
 
 /**
  * The principal of a full session known by its id — the session behind another service's sign-in grant
- * (signin-handoff.ts `principalOfServerGrant`): the same person, page scope and realm as a cookie of that session
- * would be. Null for a narrow, revoked or expired session, or a user who may not hold one.
+ * (signin-handoff.ts `principalOfServerGrant`): the same person and page scope as a cookie of that session would
+ * be. Null for a narrow, revoked or expired session, or a user who may not hold one.
  */
 export async function authenticateSessionById(app: AppContext, sessionId: number, userId: number) {
   const session = await findHandoffSession(app.db, sessionId);
@@ -1230,34 +1217,30 @@ export async function authenticateSessionById(app: AppContext, sessionId: number
   if (!user || !roleCanUseSession(user.role)) {
     return null;
   }
-  const sandbox = await principalSandboxOf(app, user);
   return {
     authMethod: "session" as const,
     user,
     assignedPageIds: await pageScopeOfLogin(app, user),
     authSessionId: sessionId,
-    ...(sandbox === undefined ? {} : { sandbox }),
   } satisfies AuthPrincipal;
 }
 
 /**
- * The principal of a living login as a full session of theirs would be (the same page scope and realm), with no
+ * The principal of a living login as a full session of theirs would be (the same page scope), with no
  * session behind it: an agent acting on that person's word with the request named (custom-orders/agent.ts, the board's
  * steps «со слов»), where the board's own rules read it as that person — the agent never gets more than they have.
  * Null — no such living login, or one that may not hold a session.
  */
-export async function principalOfLogin(app: AppContext, userId: number, options?: { requireActivated: boolean }) {
+export async function principalOfLogin(app: AppContext, userId: number, options?: { requireActivated: boolean }): Promise<HumanAuthPrincipal | null> {
   const user = await getAuthenticatedUserById(app, userId, options?.requireActivated);
   if (!user || !roleCanUseSession(user.role)) {
     return null;
   }
-  const sandbox = await principalSandboxOf(app, user);
   return {
     authMethod: "session" as const,
     user,
     assignedPageIds: await pageScopeOfLogin(app, user),
-    ...(sandbox === undefined ? {} : { sandbox }),
-  } satisfies AuthPrincipal;
+  };
 }
 
 /**
@@ -1272,12 +1255,11 @@ export async function readSessionIdentity(app: AppContext, sessionToken: string)
     : { sessionId: live.session.id, expiresAt: live.session.expiresAt, user: { id: live.user.id, username: live.user.username, role: live.user.role } };
 }
 
-/** The fixed expiry of an active live owner's full session, or null.
+/** The fixed expiry of an active owner's full session, or null.
  *  An open screen repeats this read without refreshing the session. */
 export async function ownerSessionExpiry(app: AppContext, sessionToken: string): Promise<Date | null> {
   const live = await liveFullSession(app, sessionToken);
   if (live === null || live.user.role !== "owner") return null;
-  if (await isTestUser(app.db, live.user.id)) return null;
   return live.session.expiresAt;
 }
 
@@ -1306,7 +1288,7 @@ export async function logoutSessionToken(app: AppContext, sessionToken: string) 
 /**
  * THE BOUNDARY of a sign-in without a password (the extension's token and the Workboard session opened from it): an
  * owner acts as a chatter there, so no check of the owner's role anywhere opens the console, other people's money or a
- * decision to it. It still opens every page of its realm, as the extension always worked. Any other role is as it is.
+ * decision to it. It still opens every page, as the extension always worked. Any other role is as it is.
  * Beside it stand `requireDashboardUser` and `passwordOnlyRefusal`.
  */
 function withoutPassword(user: AuthenticatedUser): { user: AuthenticatedUser; everyPage?: true } {
@@ -1335,8 +1317,7 @@ export function canAccessPage(principal: AuthPrincipal, pageId: number) {
   }
 
   if (principal.user.role === "owner" || principal.everyPage === true) {
-    // The wall of the test realm (sandbox/realm.ts): a live owner never opens a test page, a test owner only those.
-    return ownerCanAccessPage(principal, pageId);
+    return true;
   }
 
   return principal.assignedPageIds.includes(pageId);
@@ -1375,14 +1356,6 @@ export function requireOwner(principal: AuthPrincipal): asserts principal is Hum
   requireDashboardUser(principal);
   if (principal.user.role !== "owner") {
     throw new ForbiddenError("Owner access required");
-  }
-}
-
-/** For resources outside the sandbox owner's operation table, including raw screen upgrades. */
-export function requireLiveOwner(principal: AuthPrincipal): asserts principal is HumanAuthPrincipal {
-  requireOwner(principal);
-  if (realmOf(principal) === "test") {
-    throw new ForbiddenError("Этого в тестовой команде нет");
   }
 }
 
@@ -1500,14 +1473,12 @@ export async function authenticateDeviceToken(
     });
   }
 
-  const sandbox = await principalSandboxOf(app, user);
   return {
     principal: {
       authMethod: "device_token" as const,
       ...(isClientTokenProfile(record.clientProfile) ? { ...withoutPassword(user), clientProfile: record.clientProfile } : { user }),
       assignedPageIds: await pageScopeOfLogin(app, user),
       deviceTokenId: record.id,
-      ...(sandbox === undefined ? {} : { sandbox }),
     },
     failure: null,
   };
@@ -1541,8 +1512,6 @@ export async function authenticateAgentKey(app: AppContext, agentKeyToken: strin
   }
   if (!(await recordAgentKeyUse(app.db, { id: record.id }))) return null;
 
-  const testPages = record.pageIds.length === 0 ? [] : await listTestPageIds(app.db);
-  const test = testPages.length > 0 && record.pageIds.every((pageId) => testPages.includes(pageId));
   return {
     kind: "agent" as const,
     authMethod: "agent_key" as const,
@@ -1550,14 +1519,12 @@ export async function authenticateAgentKey(app: AppContext, agentKeyToken: strin
     keyName: record.name,
     capabilities: record.capabilities,
     pageIds: record.pageIds,
-    ...(test ? { sandbox: { test: true as const } } : {}),
   } satisfies AgentAuthPrincipal;
 }
 
 /**
- * An `act:owner` key as its principal: only while the login it acts as is an active owner of the LIVE realm — not
- * disabled, not deleted, not the test team's owner (0414). Anything else is no principal at all (401): the key is dead
- * while its owner is. Read on every request, nothing cached.
+ * An `act:owner` key as its principal: only while the login it acts as is an active owner — not disabled, not
+ * deleted. Anything else is no principal at all (401): the key is dead while its owner is. Read on every request, nothing cached.
  */
 async function ownerAgentPrincipalOf(
   app: AppContext,
@@ -1568,9 +1535,6 @@ async function ownerAgentPrincipalOf(
   }
   const owner = await findUserById(app.db, record.actsAsUserId);
   if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
-    return null;
-  }
-  if (await isTestUser(app.db, owner.id)) {
     return null;
   }
   return {

@@ -24,7 +24,7 @@ export function AuthGate({ waiting, children }: {
 
   if (me.query.isLoading) return <div role="status" aria-label="Проверяем вход…">{waiting}</div>;
 
-  if (previewId !== null && (me.query.isError || me.user?.id !== previewId || me.role !== "chatter" || me.test)) {
+  if (previewId !== null && (me.query.isError || me.user?.id !== previewId || me.role !== "chatter")) {
     return (
       <div className="wb-gate">
         <EmptyState title="Просмотр недоступен" action={<a href={ownerHome}>Вернуться в свой Workboard</a>}>

@@ -37,5 +37,5 @@ export function readWaitingAhead(viewer: Viewer): void {
   const wanted = (kind: string) => listed === undefined || listed.some((matter) => matter.kind === kind);
   if (viewer.isOwner && wanted("ledger.sale_question")) void queryClient.prefetchQuery(saleQuestionsQuery);
   if (readsHeldSends(viewer) && wanted("send.held")) void queryClient.prefetchQuery(waitingSendsQuery);
-  if (viewer.fullOwner && wanted("chargeback.review")) void queryClient.prefetchQuery(pendingChargebacksQuery);
+  if (viewer.isOwner && wanted("chargeback.review")) void queryClient.prefetchQuery(pendingChargebacksQuery);
 }

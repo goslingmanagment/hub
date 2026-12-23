@@ -34,14 +34,8 @@ export function viewerOf(me: KernelOperationResponse<"me"> | undefined) {
     narrow: me?.narrow === true,
     /** The owner: Доступ and the money are theirs only (Hub checks it too). */
     isOwner: user?.role === "owner",
-    /** The agency's owner, not the test team's: accounts, AI spend and agents' proposals are read by him alone (Hub
-     *  refuses the test owner them, so the screens leave those blocks out, as for a team lead). */
-    fullOwner: user?.role === "owner" && me?.test !== true,
     // A chatter can have one source without access to its page. Only the server knows which links to show.
-    canReactivate: me?.test !== true && (user?.role === "owner"
-      || user?.role === "chatter" || (me?.teams?.lead.length ?? 0) > 0),
-    /** A person of the test team: the ledger is never asked about it, so its reports and money are none, not «away». */
-    test: me?.test === true,
+    canReactivate: user?.role === "owner" || user?.role === "chatter" || (me?.teams?.lead.length ?? 0) > 0,
     /**
      * The person's right «видит свои деньги» (`sees_own_pay`), said by `me` itself: the menu lists «Деньги» for anyone
      * but the owner only while it is on (screens.ts `when: "money"`).

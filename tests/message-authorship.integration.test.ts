@@ -189,7 +189,7 @@ describe("listPageAuthorshipDays", () => {
     const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
     expect([...automatedTexts].sort()).toEqual([texts.apart, texts.cyrillic, texts.turkish].sort());
     // The review's page messages, decided by the same rule on the text it reads: the same three.
-    const openings = autoOpenings(await listAllAutomatedTexts(app.db, "live"));
+    const openings = autoOpenings(await listAllAutomatedTexts(app.db));
     const rows = (await listShiftReviewMessages(app.db, {
       userId, pageIds: [page], workedPageIds: [page], from: at(0), to: at(120), horizonHours: 24, burstMinChats: 5,
       deletedUnseenSeconds: 60, broadcastOwnWords: 3, texts: "authorless",
@@ -229,7 +229,7 @@ describe("listPageAuthorshipDays", () => {
     const sale: RuleSale = { ref: "123", pageId, occurredAt: now, netMills: 1000, kind: "tip", holders: ["held"],
       ppvSender: null, postTip: false, campaign: false, lastWriter: null, marks: [], resolution: null, claimedBy: null };
     expect(homeOfSale(sale, works, [], now).reason).toBe("holder");
-    sale.authorsPending = (await saleGaps(app.db, [sale], new Set())).has(123);
+    sale.authorsPending = (await saleGaps(app.db, [sale])).has(123);
     expect(homeOfSale(sale, works, [], now)).toMatchObject({ kind: "unknown", reason: "authors_pending", shares: [] });
     expect(homeOfSale({ ...sale, kind: "ppv", ppvSender: { userId, role: "chatter", leftAt: null } }, works, [], now))
       .toMatchObject({ kind: "shift", reason: "ppv_sender" });

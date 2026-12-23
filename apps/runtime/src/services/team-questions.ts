@@ -51,7 +51,6 @@ import { moscowDayOf } from "./chatter-shifts.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { slotMinute, slotTime } from "./people/index.ts";
 import { standingLinesOn, weekdayOfDay } from "./sale-rule.ts";
-import { pageIsTest, requireSameRealm } from "./sandbox/realm.ts";
 import {
   deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamReader, teamFactsFor, teamPagesFor,
   teamsOfPerson, type Decider,
@@ -67,8 +66,6 @@ import {
  *   none or its lead is the asker.
  * - Answering: the decider (any login of their person) or the owner, in Workboard.
  * - Reading: the asker, the decider and the owner; anyone else is told it does not exist.
- * - The test realm (sandbox/realm.ts): a question lives in its page's realm; a principal of the other realm — the live
- *   owner and a test question, the test owner and a live one — is told it does not exist, by id as in the list.
  * Database only; no money of anyone.
  */
 
@@ -106,8 +103,7 @@ async function swapsOf(app: QuestionsApp, facts: TeamFacts, principal: HumanAuth
   const out = new Map<number, TeamQuestionSwap>();
   const withSwap = rows.filter((row) => row.swap !== null);
   if (withSwap.length === 0) return out;
-  const realm = principal.sandbox?.test === true ? "test" : "live";
-  const people = new Map((await listPersonRows(app.db, realm)).map((one) => [one.id, one]));
+  const people = new Map((await listPersonRows(app.db)).map((one) => [one.id, one]));
   const labels = (await listMatterPageLabels(app.db)).labelOf;
   const standing = await listStandingSwapQuestionIds(app.db, withSwap.map((row) => row.id));
   const today = moscowDayOf(now.getTime());
@@ -193,11 +189,6 @@ function reads(facts: TeamFacts, principal: HumanAuthPrincipal, row: TeamQuestio
     || (row.swap !== null && me !== null && row.swap.coverPersonId === me);
 }
 
-/** A question of the principal's realm (its page's), else «not found»: no question crosses the wall, by id or by list. */
-async function requireQuestionOfRealm(app: QuestionsApp, principal: AuthPrincipal, row: TeamQuestionRow): Promise<void> {
-  requireSameRealm(principal, await pageIsTest(app, row.pageId), notFound);
-}
-
 /** The link of both matters: Workboard's «Ждут вас» with the question open. */
 const linkOf = (id: number) => `/workboard/waiting?question=${id}#asks`;
 
@@ -226,20 +217,17 @@ export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrinci
   if (query.id !== undefined) {
     const row = await findTeamQuestion(app.db, query.id);
     if (row === null || !reads(facts, principal, row)) throw notFound();
-    await requireQuestionOfRealm(app, principal, row);
     return { questions: await wireOf(app, facts, principal, [row]), serverNow: now.toISOString() };
   }
   const own = loginsOf(facts, principal.user.id);
   const owner = principal.user.role === "owner";
   const me = personOfLogin(facts, principal.user.id);
-  // The owner's are cut to his realm (a test owner's to the test pages); anyone else's: their own, the ones of the models
-  // they lead now (the rule decides below, `reads`), the swaps they cover.
-  const pageScope = owner ? await teamPagesFor(app, principal) : undefined;
+  // The owner reads every question; anyone else their own, the ones of the models they lead now (the rule decides below,
+  // `reads`), the swaps they cover.
   const led = me === null ? [] : teamsOfPerson(facts, me).lead;
   const rows = await listTeamQuestions(app.db, {
     askerUserIds: own, deciderUserIds: own, ownerDecides: owner, since: new Date(now.getTime() - RECENT_MS),
     modelIds: led, coverPersonId: me,
-    ...(pageScope !== undefined ? { pageIds: pageScope } : {}),
   });
   const seen = rows.filter((row) => reads(facts, principal, row));
   return { questions: await wireOf(app, facts, principal, seen), serverNow: now.toISOString() };
@@ -251,7 +239,6 @@ export async function askTeamQuestion(app: QuestionsApp, principal: AuthPrincipa
   if (!page) throw new NotFoundError(`Page "${body.pageLabel}" was not found`);
   const scope = await teamPagesFor(app, principal);
   if (scope !== undefined && !scope.includes(page.id)) throw new ForbiddenError("Page access denied");
-  requireSameRealm(principal, await pageIsTest(app, page.id), () => new NotFoundError(`Page "${body.pageLabel}" was not found`));
   const facts = await teamFactsFor(app, principal);
   const modelId = modelOfPageId(facts, page.id);
   const swap = body.kind === "swap" && body.swap !== undefined ? await swapOfBody(app, facts, principal, body.swap, { modelId, scope, now }) : null;
@@ -280,7 +267,6 @@ export async function answerQuestion(
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
   if (row === null || !reads(facts, principal, row)) throw notFound();
-  await requireQuestionOfRealm(app, principal, row);
   if (!decidesIt(facts, principal, row)) throw new ForbiddenError("Only whoever decides answers it");
   const text = body.text === undefined || body.text === "" ? null : body.text;
   const swap = row.kind === "swap" && body.answer === "yes" ? row.swap : null;
@@ -330,7 +316,6 @@ export async function closeQuestion(
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
   if (row === null || !reads(facts, principal, row)) throw notFound();
-  await requireQuestionOfRealm(app, principal, row);
   if (!loginsOf(facts, principal.user.id).includes(row.askerUserId)) throw new ForbiddenError("Only the asker closes it");
   if (body.how === "withdraw") {
     if (!(await withdrawTeamQuestion(app.db, { id, at: now }))) throw new ConflictError("The question is not open any more");
@@ -380,10 +365,9 @@ async function swapOfBody(
   const endMinute = slotMinute(body.end);
   const length = (endMinute - startMinute + 1440) % 1440;
   if (length < 60 || length > 960) throw new BadRequestError("A slot lasts an hour to sixteen hours");
-  const test = principal.sandbox?.test === true;
   const personOf = async (code: string) => {
     const row = await findPersonRowByCode(app.db, code);
-    if (row === null || row.isTest !== test || row.state === "left" || row.kind !== "human") throw new NotFoundError(`No person «${code}» here`);
+    if (row === null || row.state === "left" || row.kind !== "human") throw new NotFoundError(`No person «${code}» here`);
     return row;
   };
   const asker = personOfLogin(facts, principal.user.id);
@@ -528,7 +512,6 @@ export async function revokeSwap(
   const facts = await teamFactsFor(app, principal);
   const row = await findTeamQuestion(app.db, id);
   if (row === null || !reads(facts, principal, row) || row.swap === null) throw notFound();
-  await requireQuestionOfRealm(app, principal, row);
   if (!decidesIt(facts, principal, row)) throw new ForbiddenError("Only whoever decided it takes it back");
   if (row.swap.date <= moscowDayOf(now.getTime())) throw new ConflictError("The swap's day has come: it stays");
   const taken = await app.db.transaction(async (tx) => {
@@ -565,10 +548,8 @@ export async function readTeamSwaps(app: QuestionsApp, principal: AuthPrincipal,
   const today = moscowDayOf(now.getTime());
   const to = moscowDayOf(now.getTime() + 14 * 86_400_000);
   const scope = await teamPagesFor(app, principal);
-  const test = principal.sandbox?.test === true;
-  const realmPages = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
   const rows = (await listApprovedSwaps(app.db, { from: today, to }))
-    .filter((row) => row.swap!.pageIds.every((id) => realmPages.has(id) && (scope === undefined || scope.includes(id))));
+    .filter((row) => scope === undefined || row.swap!.pageIds.every((id) => scope.includes(id)));
   const swaps = await swapsOf(app, facts, principal, rows, now);
   return {
     swaps: rows.flatMap((row) => {

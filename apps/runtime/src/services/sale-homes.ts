@@ -12,7 +12,6 @@ import {
   listSaleClaims,
   listSaleHomeRefreshDue,
   listShiftRows,
-  listTestPageIds,
   listUserLeaveFacts,
   listVisiblePages,
   lockSaleHomeRefreshDay,
@@ -431,7 +430,7 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 
 /**
  * The homes of every sale on every page in [from, to): the facts for that window, the rule on them (with person-login
- * mapping across both realms so multi-login shares resolve by person). `db` — a transaction (read in turn) or the pool
+ * mapping so multi-login shares resolve by person). `db` — a transaction (read in turn) or the pool
  * (independent reads at once).
  */
 export async function computeSaleHomes(
@@ -439,18 +438,14 @@ export async function computeSaleHomes(
   input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[]; ignoreWordsOf?: number | undefined },
 ): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>> }> {
   const rule = input.rule ?? SALE_RULE;
-  // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
-  // one sale (a person works pages of one realm).
-  const [testIds, livePages, loginPeople] = await together(db, [
-    () => listTestPageIds(db),
+  const [pages, loginPeople] = await together(db, [
     () => listVisiblePages(db),
-    () => listLoginPeople(db, "both"),
+    () => listLoginPeople(db),
   ]);
-  const pages = [...livePages, ...await listVisiblePages(db, testIds)];
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
   const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug ?? `page:${page.id}`]));
   const logins = peopleLoginsOf(loginPeople);
-  const { answer, ...read } = await readAgentTeamSalesFacts(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), realm: "both", loginPeople });
+  const { answer, ...read } = await readAgentTeamSalesFacts(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), loginPeople });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
   const [leftAt, slots, { inputs, reports }] = await together(db, [
     () => usersLeftAt(db, sendersOf(answer)),
@@ -470,7 +465,7 @@ export async function computeSaleHomes(
       return await listPostPotCodes(db, contributions.map((s) => Number(s.ref)), claimed);
     },
     // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
-    () => saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom), new Set(testIds)),
+    () => saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom)),
   ]);
   for (const sale of contributions) {
     const code = postPots.get(Number(sale.ref));
@@ -541,7 +536,6 @@ export async function refreshSaleHomesForDay(
     const dayEnd = new Date(Math.min(effectiveNow.getTime(), dayStart.getTime() + DAY_MS));
     if (!(dayStart.getTime() < dayEnd.getTime())) return { sales: 0, written: 0, retracted: 0 };
     const generation = await readSaleHomeRefreshGeneration(tx, day);
-    const testPages = new Set(await listTestPageIds(tx));
     const { answer, homes, pageIds, logins, reports, gaps } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
     const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);
@@ -556,12 +550,9 @@ export async function refreshSaleHomesForDay(
       const pageId = pageIds.get(sale.pageLabel);
       return pageId === undefined ? [] : [saleHomeRowOf({ sale, home: homes[at]!, pageId, pieces, logins, shiftRows, handedInDates, deliveries, counted, rule: SALE_RULE })];
     });
-    for (const realm of ["live", "test"] as const) {
-      const scoped = rows.filter((row) => testPages.has(row.pageId) === (realm === "test"));
-      const suggestions = await soloPageSuggestions(tx, realm, scoped.map((row) => ({ ...row, day })));
-      for (const row of scoped) row.suggestedPersonId = row.reason === "authors_pending"
-        ? gaps.get(row.transactionId)?.suggestion?.personId ?? null : suggestions.get(row.transactionId)?.personId ?? null;
-    }
+    const suggestions = await soloPageSuggestions(tx, rows.map((row) => ({ ...row, day })));
+    for (const row of rows) row.suggestedPersonId = row.reason === "authors_pending"
+      ? gaps.get(row.transactionId)?.suggestion?.personId ?? null : suggestions.get(row.transactionId)?.personId ?? null;
     const written = await upsertSaleHomes(tx, rows, effectiveNow);
     const retracted = await deleteVanishedSaleHomesInWindow(tx, {
       from: dayStart,

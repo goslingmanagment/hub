@@ -16,7 +16,6 @@ import {
   undoPageChangeSet,
   type PageChangeActor,
 } from "../../services/page-changes/service.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, staticNotFound, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -37,7 +36,7 @@ export function registerPageChangeRoutes(server: ApiServer, ctx: ApiModuleContex
   async function owner(request: Parameters<typeof requirePrincipal>[0], label: string) {
     const principal = await requirePrincipal(request);
     if (isAgentPrincipal(principal) || isOwnerAgentPrincipal(principal)) throw new ForbiddenError("The owner's console only");
-    const page = await managedPageByLabel(db, label, realmOf(principal));
+    const page = await managedPageByLabel(db, label);
     const actor: PageChangeActor = { kind: "owner", userId: principal.user.id };
     return { principal, page, actor };
   }
@@ -101,7 +100,7 @@ export function registerPageChangeRoutes(server: ApiServer, ctx: ApiModuleContex
   /** The key's page, or the plane's one static 404 (a page outside the grant does not exist for the key). */
   async function grantedPage(scope: Awaited<ReturnType<typeof agent>>["scope"], principal: Awaited<ReturnType<typeof agent>>["principal"], label: string) {
     if (!scope.pages.some((candidate) => candidate.pageLabel === label)) throw staticNotFound();
-    const page = await managedPageByLabel(db, label, realmOf(principal));
+    const page = await managedPageByLabel(db, label);
     const actor: PageChangeActor = { kind: "agent", agentKeyId: principal.agentKeyId, canApprove: principal.capabilities.includes("approve:page_changes") };
     return { page, actor };
   }

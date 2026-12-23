@@ -11,7 +11,6 @@ import { customLeads } from "./custom-orders/index.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import type { MemoDrop, ReadMemo } from "./read-memo.ts";
-import { realmOf } from "./sandbox/realm.ts";
 import { ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
 
 /**
@@ -20,7 +19,7 @@ import { ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, 
  * somebody waits here or the api's memory (read-memo.ts) keeps an answer the fingerprint watches. Each tick does two
  * things: drops from the memory what is made of a changed topic, and answers the waiters whose own view changed.
  *
- * The cursor is what the READER sees, hashed topic by topic with this process's secret: the rows are cut to their realm,
+ * The cursor is what the READER sees, hashed topic by topic with this process's secret: the rows are cut to
  * the pages of their teams, their own reports and matters first (`visibleTo`). A change on a page they do not see
  * neither wakes them nor alters their cursor, and there is no counter in it that would tell them something happened.
  */
@@ -44,11 +43,10 @@ const TOPIC_OF: Partial<Record<LiveSource, WorkboardLiveTopic>> = {
 
 /** What the reader sees of the fingerprint. */
 export interface LiveViewer {
-  test: boolean;
   userId: number;
-  /** The owner: every page of the realm, every report, the matters about money. */
+  /** The owner: every page, every report, the matters about money. */
   owner: boolean;
-  /** The pages of their team reads; null — every page of the realm. */
+  /** The pages of their team reads; null — every page. */
   pages: ReadonlySet<number> | null;
   /** The pages whose customs they see; null — every one, the orders of no page too. */
   customsPages: ReadonlySet<number> | null;
@@ -70,7 +68,6 @@ export async function liveViewerOf(app: Pick<AppContext, "db">, principal: Human
   const customs = pagesOfModels(facts, teamsOfPerson(facts, personId).customs);
   const everyCustom = owner || leads.some((lead) => lead.userId === principal.user.id);
   return {
-    test: realmOf(principal) === "test",
     userId: principal.user.id,
     owner,
     pages: pages === undefined ? null : new Set(pages),
@@ -80,12 +77,11 @@ export async function liveViewerOf(app: Pick<AppContext, "db">, principal: Human
   };
 }
 
-/** Whether the reader may learn that this row changed. `pageTest` — the realm of each page. Pure. */
-export function visibleTo(viewer: LiveViewer, row: LiveRow, pageTest: ReadonlyMap<number, boolean>): boolean {
-  if (row.source === "report") return row.test === viewer.test && row.userId !== null && (viewer.owner || viewer.reportUsers.has(row.userId));
-  if (row.source === "people") return row.test === viewer.test;
+/** Whether the reader may learn that this row changed. Pure. */
+export function visibleTo(viewer: LiveViewer, row: LiveRow): boolean {
+  if (row.source === "report") return row.userId !== null && (viewer.owner || viewer.reportUsers.has(row.userId));
+  if (row.source === "people") return true;
   if (row.source === "matters") {
-    if (row.test !== viewer.test) return false;
     if (viewer.owner) return true;
     const [role, money] = (row.tag ?? "").split("|");
     if (role === "money" || money === "money") return false;
@@ -94,16 +90,15 @@ export function visibleTo(viewer: LiveViewer, row: LiveRow, pageTest: ReadonlyMa
   }
   const customs = row.source === "customs" || row.source === "findings";
   const pages = customs ? viewer.customsPages : viewer.pages;
-  // A row of no page is the live realm's: a decision not tied to a sale yet is the owner's, an order of no page is of
-  // whoever leads every page's customs. (The owner's own pages are a list, not null, while the test team has pages.)
-  if (row.pageId === null) return !viewer.test && (customs ? pages === null : viewer.owner);
-  return pageTest.get(row.pageId) === viewer.test && (pages === null || pages.has(row.pageId));
+  // A row of no page: a decision not tied to a sale yet is the owner's, an order of no page is of whoever leads every
+  // page's customs.
+  if (row.pageId === null) return customs ? pages === null : viewer.owner;
+  return pages === null || pages.has(row.pageId);
 }
 
 interface Snapshot {
   at: number;
   rows: readonly LiveRow[];
-  pageTest: ReadonlyMap<number, boolean>;
   /** The rows of the tab's topics with their text, in one order: hashed for every waiter at every tick. */
   lines: ReadonlyArray<{ topic: WorkboardLiveTopic; row: LiveRow; text: string }>;
 }
@@ -111,7 +106,6 @@ interface Snapshot {
 function snapshotOf(at: number, rows: readonly LiveRow[]): Snapshot {
   return {
     at, rows,
-    pageTest: new Map(rows.flatMap((row): Array<[number, boolean]> => (row.source === "page" && row.pageId !== null ? [[row.pageId, row.test === true]] : []))),
     lines: rows.flatMap((row) => {
       const topic = TOPIC_OF[row.source];
       return topic === undefined ? [] : [{ topic, row, text: rowText(row) }];
@@ -127,7 +121,7 @@ const DROPS_OF: Record<LiveSource, readonly MemoDrop[]> = {
   customs: ["customs"], findings: ["customs"], report: ["report"], matters: ["matters"], people: ["people"],
 };
 
-const rowText = (row: LiveRow) => JSON.stringify([row.source, row.pageId, row.userId, row.test, row.tag, row.pages, row.stamp]);
+const rowText = (row: LiveRow) => JSON.stringify([row.source, row.pageId, row.userId, row.tag, row.pages, row.stamp]);
 
 function textsBySource(rows: readonly LiveRow[]): Map<LiveSource, string> {
   const texts = new Map<LiveSource, string[]>();
@@ -341,7 +335,7 @@ export class WorkboardLive {
   private cursor(snapshot: Snapshot, viewer: LiveViewer): string[] {
     const hashes = new Map(WORKBOARD_LIVE_TOPICS.map((topic) => [topic, createHmac("sha256", this.salt).update(topic)]));
     for (const { topic, row, text } of snapshot.lines) {
-      if (visibleTo(viewer, row, snapshot.pageTest)) hashes.get(topic)!.update(`\n${text}`);
+      if (visibleTo(viewer, row)) hashes.get(topic)!.update(`\n${text}`);
     }
     return WORKBOARD_LIVE_TOPICS.map((topic) => hashes.get(topic)!.digest("base64url").slice(0, 16));
   }
@@ -377,9 +371,9 @@ export async function readWorkboardLive(
   if (!await loadEffectiveConfigField(app.db, app.config, "workboardLive")) throw new NotFoundError("Not found");
   // The browser's own figure of its first numbers: one line of the log, nobody named.
   if (query.open !== undefined) app.logger.info({ openMs: query.open }, "Workboard opened");
-  // The first number may be a side read. Keep time to the actual shift rows separate, only for live chatters.
+  // The first number may be a side read. Keep time to the actual shift rows separate, only for chatters.
   if (query.journal !== undefined && query.journalMs !== undefined && principal.authMethod === "session"
-    && principal.user.role === "chatter" && principal.previewOwnerId === undefined && realmOf(principal) === "live") {
+    && principal.user.role === "chatter" && principal.previewOwnerId === undefined) {
     app.logger.info({ journal: query.journal, journalMs: query.journalMs }, "Workboard chatter journal painted");
   }
   return live.ask({
