@@ -110,9 +110,10 @@ func do(t *testing.T, tn *awg.Tunnel, method, path string, body []byte) (int, []
 	return res.StatusCode, b
 }
 
-func ping(tn *awg.Tunnel) bool {
+// ping asks more than once: a datagram may be lost on a busy computer.
+func ping(tn *awg.Tunnel, size int) bool {
 	for range 5 {
-		if _, ok := tn.Ping(context.Background(), tn.Target(), 56, 2*time.Second); ok {
+		if _, ok := tn.Ping(context.Background(), tn.Target(), size, 2*time.Second); ok {
 			return true
 		}
 	}
@@ -134,14 +135,14 @@ func TestLoopback(t *testing.T) {
 			if !tn.Handshake().IsZero() {
 				t.Error("a handshake before the first packet")
 			}
-			if !ping(tn) {
+			if !ping(tn, 56) {
 				t.Fatalf("no echo; heard %d packets", tn.Heard())
 			}
 			if at := tn.Handshake(); time.Since(at) > 20*time.Second {
 				t.Errorf("handshake at %v", at)
 			}
 			for _, size := range []int{1000, tn.BigPing()} {
-				if _, ok := tn.Ping(context.Background(), tn.Target(), size, 2*time.Second); !ok {
+				if !ping(tn, size) {
 					t.Errorf("no echo of %d bytes", size)
 				}
 			}
@@ -187,7 +188,7 @@ func TestNeighbours(t *testing.T) {
 	all := awg.Options{Allowed: []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)}}
 	a := connect(t, grant(t, ModeWG, epoch, 20, to), to, all)
 	b := connect(t, grant(t, ModeWG, epoch, 21, to), to, all)
-	if !ping(a) || !ping(b) {
+	if !ping(a, 56) || !ping(b, 56) {
 		t.Fatal("no echo")
 	}
 	if _, ok := a.Ping(context.Background(), b.Self(), 56, time.Second); ok {
@@ -206,7 +207,7 @@ func TestHourRollover(t *testing.T) {
 		t.Fatalf("%d peers in the middle of an hour", srv.Peers())
 	}
 	old := connect(t, grant(t, ModeWG, 490000, 3, to), to, awg.Options{})
-	if !ping(old) {
+	if !ping(old, 56) {
 		t.Fatal("no echo in the first hour")
 	}
 	for _, c := range []struct {
@@ -222,7 +223,7 @@ func TestHourRollover(t *testing.T) {
 		t.Error("a refresh broke a running probe")
 	}
 	next := connect(t, grant(t, ModeWG, 490001, 3, to), to, awg.Options{})
-	if !ping(next) {
+	if !ping(next, 56) {
 		t.Error("the next hour does not work")
 	}
 	set(71 * time.Minute)
@@ -232,7 +233,7 @@ func TestHourRollover(t *testing.T) {
 	if _, ok := old.Ping(context.Background(), old.Target(), 56, time.Second); ok {
 		t.Error("a key outlived its hour by more than ten minutes")
 	}
-	if !ping(next) {
+	if !ping(next, 56) {
 		t.Error("the current hour stopped")
 	}
 }
@@ -242,7 +243,7 @@ func TestBudget(t *testing.T) {
 	_, to := start(t, ModeWG, "", nil)
 	epoch := awg.EpochAt(time.Now().Add(futureOverlap / 2))
 	tn := connect(t, grant(t, ModeWG, epoch, 1, to), to, awg.Options{})
-	if !ping(tn) {
+	if !ping(tn, 56) {
 		t.Fatal("no echo")
 	}
 	refused := 0

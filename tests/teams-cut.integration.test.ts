@@ -80,6 +80,8 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 teamShiftReviewChat": "the sampled moment is not inside a shift",
     "404 teamShiftReviewSummary": "the sampled moment is not inside a shift",
     "404 workboardLive": "the live switch is off in this test",
+    "404 workboardRows": "the rows are not served in this test",
+    "404 workboardStream": "the rows are not served in this test",
     "503 accountReports": "no ledger in this test",
   };
   return SAMPLE[`${status} ${key}`] ?? null;
