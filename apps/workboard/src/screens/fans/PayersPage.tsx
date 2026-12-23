@@ -14,7 +14,6 @@ import { usePageFilter } from "@/screens/fans/frame";
 import { Select } from "@agency_hub_core/ui";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
@@ -33,7 +32,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { AwaitingNote, FanCell, GoneMark, TierMark } from "./FanCell.js";
 import { awaitingWords, fanName, isAwaitingReply, lastPurchaseKind, periodColumn, periodPhrase, spenderPeriodOf, subscriptionWords, type SubscriptionState } from "./fanWords.js";
-import { EmptyRow, FeedNote, PastTheEnd, useListParams, useViewerOfapi } from "./listParts.js";
+import { EmptyRow, FeedNote, ListBody, ListPages, PastTheEnd, useKept, useListParams, useViewerOfapi } from "./listParts.js";
 import { FanPanel, panelKind, type PanelFan } from "./panels/FanPanel.js";
 import { useAllPayers, type PayerRow } from "./useAllPayers.js";
 
@@ -135,18 +134,20 @@ export function PayersPage() {
       .filter((row) => lower === "" || [row.fan.username, row.fan.displayName, row.fan.pageAlias, row.fan.platformUserId].some((part) => part?.toLowerCase().includes(lower)));
   }, [awaiting, payers.data, query, retention]);
 
+  // Another filter, order, period or place of the list: the rows of the answer before stay, pale, until its own come.
+  const waiting = !awaiting && listQuery.isPlaceholderData;
   const items: Row[] = awaiting ? (awaitingRows ?? []).slice(offset, offset + LIMIT) : listQuery.data?.items ?? [];
   const total = awaiting ? awaitingRows?.length ?? 0 : listQuery.data?.total ?? 0;
 
   const batchBody: SpenderBatchBody | null = useMemo(() => {
-    if (items.length === 0) return null;
+    if (waiting || items.length === 0) return null;
     return {
       scope: pageLabel ? "page" : "agency",
       ...(pageLabel ? { pageLabel } : { platform }),
       period: spenderPeriod,
       fans: items.map((item) => ({ platform, platformUserId: item.fan.platformUserId })),
     } as SpenderBatchBody;
-  }, [items, pageLabel, platform, spenderPeriod]);
+  }, [items, pageLabel, platform, spenderPeriod, waiting]);
   const batch = useSpenderBatch(batchBody);
   const batchByFan = useMemo(() => {
     const map = new Map<string, BatchItem>();
@@ -175,12 +176,16 @@ export function PayersPage() {
   const closePanel = useCallback(() => update({ fan: null, show: null }, { keepPosition: true }), [update]);
 
   const status = awaiting ? payers : listQuery;
+  const countLine = awaiting
+    ? `${formatCount(total)} из ${formatCount(payers.data?.total ?? 0)} ${ruPlural(payers.data?.total ?? 0, "платящего", "платящих", "платящих")}`
+    : [fansWord(total), filterNote(retention)].filter(Boolean).join(" · ");
+  const shown = useKept({ awaiting, period: periodKey, lifetime, countLine }, waiting);
   const window = listQuery.data?.period;
   const asOf = awaiting ? null : listQuery.data?.period.asOf ?? null;
 
   const header = (
     <PageHeader
-      window={!awaiting && !lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
+      window={!awaiting && !shown.lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
         ? formatDayRange(window.fromBusinessDate, window.toBusinessDateInclusive)
         : undefined}
       fresh={asOf ? { at: asOf, onRefresh: () => void listQuery.refetch(), refreshing: listQuery.isFetching && !listQuery.isLoading } : undefined}
@@ -222,7 +227,8 @@ export function PayersPage() {
     </div>
   );
 
-  const firstLoad = status.data === undefined;
+  // Nor do the rows of «Ждут ответа» stand in for the list's: they are of another read.
+  const firstLoad = status.data === undefined || (waiting && shown.awaiting);
   if (firstLoad) {
     return (
       <div className="fan-screen">
@@ -235,9 +241,6 @@ export function PayersPage() {
 
   const where = pageLabel ? `На ${pageLabel} ` : "";
   const filterLabel = FILTERS.find((item) => item.value === retention)?.label ?? "";
-  const countLine = awaiting
-    ? `${formatCount(total)} из ${formatCount(payers.data?.total ?? 0)} ${ruPlural(payers.data?.total ?? 0, "платящего", "платящих", "платящих")}`
-    : [fansWord(total), filterNote(retention)].filter(Boolean).join(" · ");
 
   const showPages = !pageLabel;
   const showWindow = !lifetime;
@@ -297,23 +300,33 @@ export function PayersPage() {
         </Notice>
       )}
       {awaiting && payers.data?.capped && <p className="table-toolbar-note">Показаны первые {formatCount(payers.data.items.length)} платящих.</p>}
-      <p className="fan-count">{countLine}</p>
+      <p className="fan-count">{shown.countLine}</p>
       <section className="card" aria-label="Платящие">
         <div className={`table-wrap ${status.isFetching && !status.isLoading ? "is-refreshing" : ""}`}>
-          <table className="data-table data-table-sticky fan-table">
+          <table className="data-table data-table-sticky fan-table fan-payers">
+            <colgroup>
+              <col className="fan-payers-rank" />
+              <col />
+              {showPages && <col className="fan-payers-pages" />}
+              {!shown.lifetime && <col className="fan-payers-window" />}
+              <col className="fan-payers-lifetime" />
+              {showSubscription && <col className="fan-payers-subscription" />}
+              <col className="fan-payers-last" />
+              <col className="fan-payers-menu" />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col" className="num fan-rank">#</th>
                 <th scope="col">Фан</th>
                 {showPages && <th scope="col">Страницы</th>}
-                {showWindow && <SortHeader label={periodColumn(periodKey)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
-                <SortHeader label="За всё время" sortKey={lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
+                {!shown.lifetime && <SortHeader label={periodColumn(shown.period)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
+                <SortHeader label="За всё время" sortKey={shown.lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={shown.lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
                 {showSubscription && <th scope="col">Подписка</th>}
                 <SortHeader label="Последняя покупка" sortKey="lastTransactionAt" sortBy={sortBy} dir={sortDir} enabled={sortable} align="left" onSort={(key, dir) => update({ sortBy: key, dir: dir === "desc" ? null : dir })} />
                 <th scope="col" className="fan-menu-col"><span className="sr-only">Действия со строкой</span></th>
               </tr>
             </thead>
-            <tbody>
+            <ListBody waiting={waiting}>
               {items.length === 0 && empty()}
               {items.map((row, index) => {
                 const name = fanName(row.fan, pageLabel ? "page" : "global");
@@ -353,7 +366,7 @@ export function PayersPage() {
                       </td>
                     )}
                     <td className="num">{formatMills(row.metrics.lifetime.scopeCreatorNetAmountMills)}</td>
-                    {showSubscription && <td><SubscriptionCell state={item?.subscription ?? null} settled={batchSettled} failed={batch.isError} /></td>}
+                    {showSubscription && <td className="fan-subscription"><SubscriptionCell state={item?.subscription ?? null} settled={batchSettled} failed={batch.isError} /></td>}
                     <td><LastPurchase row={row} /></td>
                     <td className="fan-menu-col">
                       <RowMenu label={`Действия: ${name.label}`} items={menuItems(row, {
@@ -367,10 +380,10 @@ export function PayersPage() {
                   </tr>
                 );
               })}
-            </tbody>
+            </ListBody>
           </table>
         </div>
-        {total > 0 && <Pagination offset={offset} limit={LIMIT} total={total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
+        {total > 0 && <ListPages offset={offset} limit={LIMIT} total={total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
       </section>
       {platform === "onlyfans" && <FeedNote />}
       <Disclosure>
@@ -380,7 +393,7 @@ export function PayersPage() {
         <p>«Ждут ответа» — фан написал последним. Массовая рассылка здесь считается ответом, поэтому в расширении у чаттера такой фан может быть в очереди, а здесь нет.</p>
         <p>«Обновлено» — когда Hub в последний раз получил все деньги этих страниц.</p>
       </Disclosure>
-      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={periodKey} owner={role === "owner"} onClose={closePanel} />}
+      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={shown.period} owner={role === "owner"} onClose={closePanel} />}
     </div>
   );
 }

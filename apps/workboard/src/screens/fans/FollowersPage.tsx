@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router";
 import { usePageFollowers } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
 import { useDashboardShell } from "@/screens/fans/frame";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/screens/fans/frame";
@@ -15,7 +14,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { FanCell } from "./FanCell.js";
 import { fanName, isNewWithinDay, subscriptionWords } from "./fanWords.js";
-import { EmptyRow, ListGate, PastTheEnd, useListParams } from "./listParts.js";
+import { EmptyRow, ListBody, ListGate, ListPages, PastTheEnd, useKept, useListParams } from "./listParts.js";
 
 const LIMIT = 50;
 const ACTIVE_WINDOW_MINUTES = 120;
@@ -60,7 +59,9 @@ export function FollowersPage() {
   const here = `${location.pathname}${location.search}`;
   const lastFollowerSync = list.data?.page.lastFollowerSyncAt ?? findPageByLabel(pageLabel)?.lastLightSyncAt ?? null;
   const total = list.data?.total ?? 0;
-  const countLine = !list.data ? "" : narrowed ? `Найдено: ${formatCount(total)}` : `${formatCount(total)} ${ruPlural(total, "фолловер", "фолловера", "фолловеров")}`;
+  // Another segment, search or place of the list: the rows of the answer before stay, pale, until its own come.
+  const waiting = list.isPlaceholderData;
+  const countLine = useKept(!list.data ? "" : narrowed ? `Найдено: ${formatCount(total)}` : `${formatCount(total)} ${ruPlural(total, "фолловер", "фолловера", "фолловеров")}`, waiting);
 
   return (
     <div className="fan-screen">
@@ -84,7 +85,7 @@ export function FollowersPage() {
                   <th scope="col">Активность</th>
                 </tr>
               </thead>
-              <tbody>
+              <ListBody waiting={waiting}>
                 {list.data && list.data.items.length === 0 && (offset > 0
                   ? <PastTheEnd colSpan={6} onBack={() => update({ offset: null })} />
                   : narrowed
@@ -141,10 +142,10 @@ export function FollowersPage() {
                     </tr>
                   );
                 })}
-              </tbody>
+              </ListBody>
             </table>
           </div>
-          {total > 0 && <Pagination offset={offset} limit={LIMIT} total={total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
+          {total > 0 && <ListPages offset={offset} limit={LIMIT} total={total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
         </section>
       </ListGate>
       <Disclosure>

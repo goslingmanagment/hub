@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { usePageDeletedFans } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
@@ -16,7 +15,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { FanCell } from "./FanCell.js";
 import { fanName, lastPurchaseKind } from "./fanWords.js";
-import { EmptyRow, PastTheEnd, useListParams, useViewerOfapi } from "./listParts.js";
+import { EmptyRow, ListBody, ListPages, PastTheEnd, useListParams, useViewerOfapi } from "./listParts.js";
 import { useAllPayers } from "./useAllPayers.js";
 
 const LIMIT = 50;
@@ -88,7 +87,7 @@ function DeletedList({ pageLabel, offset, query, onOffset }: {
         {isOwner && <a className="link" href={hubEntryHref(window.location.origin, `/money/transactions?${new URLSearchParams({ page: pageLabel })}`)}>Все операции страницы</a>}
       </div>
       <section className="card" aria-label="Удалили аккаунт">
-        <div className="table-wrap">
+        <div className={`table-wrap ${query.isPlaceholderData ? "is-refreshing" : ""}`}>
           <table className="data-table data-table-sticky fan-table">
             <thead>
               <tr>
@@ -99,7 +98,7 @@ function DeletedList({ pageLabel, offset, query, onOffset }: {
                 <th scope="col">Последняя проверка</th>
               </tr>
             </thead>
-            <tbody>
+            <ListBody waiting={query.isPlaceholderData}>
               {items.length === 0 && (offset > 0
                 ? <PastTheEnd colSpan={5} onBack={() => onOffset(0)} />
                 : <EmptyRow colSpan={5} title={`На ${pageLabel} удалённых аккаунтов не найдено.`} />)}
@@ -116,10 +115,10 @@ function DeletedList({ pageLabel, offset, query, onOffset }: {
                   </tr>
                 );
               })}
-            </tbody>
+            </ListBody>
           </table>
         </div>
-        {total > 0 && <Pagination offset={offset} limit={LIMIT} total={total} onPageChange={onOffset} />}
+        {total > 0 && <ListPages offset={offset} limit={LIMIT} total={total} onOffset={onOffset} />}
       </section>
     </>
   );
@@ -187,7 +186,7 @@ function HiddenList({ pageLabel, platform, offset, query, rows, onOffset }: {
             </tbody>
           </table>
         </div>
-        {rows.length > 0 && <Pagination offset={offset} limit={LIMIT} total={rows.length} onPageChange={onOffset} />}
+        {rows.length > 0 && <ListPages offset={offset} limit={LIMIT} total={rows.length} onOffset={onOffset} />}
       </section>
     </>
   );

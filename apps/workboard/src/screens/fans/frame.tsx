@@ -138,9 +138,10 @@ function HeaderView({ title, description, actions, window, fresh, back }: {
   const card = screen?.id === "fan" || screen?.id === "fan-any-page";
   const filter = mode === "none" ? false : <PageFilter pages={onPlatforms(pages, screen)} everyPage={mode !== "one"} />;
   const backTarget = back ?? (screen?.id === "fans-by-spend-list" ? { to: `/fans/by-spend${pageQuery(pageOf)}`, label: "По сумме трат" } : null);
+  // The line stands before its dates and «Обновлено …» are known (a no-break space): the tabs do not move when they come.
   const meta = description !== undefined || window !== undefined
     ? <span className="fan-header-meta">{description}{description && window ? " · " : null}<PeriodMissingNote />{window}</span>
-    : undefined;
+    : card ? undefined : "\u00a0";
   return (
     <ScreenHeader
       title={title ?? screen?.title ?? "Фаны"}

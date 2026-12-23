@@ -4,7 +4,6 @@ import { usePageSpenderAutoList } from "@/screens/fans/data";
 import { KernelApiError } from "@/screens/fans/sdk";
 import { usePageFilter } from "@/screens/fans/frame";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
@@ -19,7 +18,7 @@ import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { FanCell, GoneMark } from "./FanCell.js";
 import { fanName, periodColumn, spenderPeriodOf } from "./fanWords.js";
-import { EmptyRow, PastTheEnd, useListParams } from "./listParts.js";
+import { EmptyRow, ListBody, ListPages, PastTheEnd, useKept, useListParams } from "./listParts.js";
 
 const LIMIT = 50;
 
@@ -49,6 +48,9 @@ export function BySpendListPage() {
   const list = usePageSpenderAutoList(pageLabel, bucketKey, params, { enabled: pageLabel.length > 0 && bucketKey.length > 0 });
   const bucket = list.data?.bucket;
   const amount = bucket ? bucketAmount(bucket) : null;
+  // Another period, search or place of the list: the rows of the answer before stay, pale, under their own period.
+  const waiting = list.isPlaceholderData;
+  const shownPeriod = useKept(key, waiting);
   const here = `${location.pathname}${location.search}`;
   const listsRoute = buildFansRoute("by-spend", pageLabel, { period: key === "all" ? null : key });
 
@@ -69,9 +71,23 @@ export function BySpendListPage() {
   const header = (
     <PageHeader
       title={amount ? `${amount} · ${pageLabel}` : undefined}
-      description={bucket ? `${periodColumn(key)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
+      description={bucket ? `${periodColumn(shownPeriod)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
       actions={bucket ? copy : undefined}
     />
+  );
+
+  const toolbar = (
+    <div className="table-toolbar fan-toolbar">
+      <div className="fan-toolbar-filters">
+        {fansly && (
+          <label className="fan-check">
+            <input type="checkbox" checked={followersOnly} onChange={(event) => update({ followersOnly: event.target.checked ? "true" : null })} />
+            Только фолловеры
+          </label>
+        )}
+      </div>
+      <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти фана" />
+    </div>
   );
 
   if (!list.data) {
@@ -79,7 +95,7 @@ export function BySpendListPage() {
     if (missing) {
       return <StatusPanel title="Такого списка нет" action={<Link to={listsRoute} className="btn btn-sm">К спискам</Link>} />;
     }
-    return <div className="fan-screen">{header}{list.isError ? <NoAnswerPanel retry={list.refetch} /> : <TableSkeleton rows={8} columns={6} />}</div>;
+    return <div className="fan-screen">{header}{toolbar}{list.isError ? <NoAnswerPanel retry={list.refetch} /> : <TableSkeleton rows={8} columns={6} />}</div>;
   }
   const data = list.data;
   const columns = fansly ? 6 : 5;
@@ -87,18 +103,8 @@ export function BySpendListPage() {
   return (
     <div className="fan-screen">
       {header}
+      {toolbar}
       <QueryNotice error={list.isError} stale retry={list.refetch} at={list.dataUpdatedAt} />
-      <div className="table-toolbar fan-toolbar">
-        <div className="fan-toolbar-filters">
-          {fansly && (
-            <label className="fan-check">
-              <input type="checkbox" checked={followersOnly} onChange={(event) => update({ followersOnly: event.target.checked ? "true" : null })} />
-              Только фолловеры
-            </label>
-          )}
-        </div>
-        <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти фана" />
-      </div>
       <p className="fan-count">{formatCount(data.total)} {ruPlural(data.total, "фан", "фана", "фанов")}</p>
       <section className="card" aria-label="Фаны списка">
         <div className={`table-wrap ${list.isFetching && !list.isLoading ? "is-refreshing" : ""}`}>
@@ -113,7 +119,7 @@ export function BySpendListPage() {
                 <th scope="col">Последняя покупка</th>
               </tr>
             </thead>
-            <tbody>
+            <ListBody waiting={waiting}>
               {data.items.length === 0 && (offset > 0
                 ? <PastTheEnd colSpan={columns} onBack={() => update({ offset: null })} />
                 : query
@@ -140,10 +146,10 @@ export function BySpendListPage() {
                   </tr>
                 );
               })}
-            </tbody>
+            </ListBody>
           </table>
         </div>
-        {data.total > 0 && <Pagination offset={offset} limit={LIMIT} total={data.total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
+        {data.total > 0 && <ListPages offset={offset} limit={LIMIT} total={data.total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
       </section>
     </div>
   );
