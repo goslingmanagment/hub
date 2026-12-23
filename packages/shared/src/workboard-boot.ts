@@ -8,7 +8,8 @@ import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, mo
  * address, so a row that drifts from its screen costs a read and shows nothing wrong. `tests/workboard-boot-plan.test.ts`
  * holds the rows to the screens' own windows and to the SDK's addresses.
  *
- * Never a read of the ledger's pay or payouts here: people's pay does not go into a page.
+ * Any read may stand here, the ledger's too: the server asks as the person, with their own cookie, and a slow answer is
+ * left to the screen.
  */
 
 const BASE = "/workboard";
@@ -282,7 +283,7 @@ const SCREENS: readonly BootScreen[] = [
   route(/^\/fans$/, "fans/index", "/api/v1/fans/pages"),
   route(/^\/fans\/(?:subscribers|followers|gone|by-spend(?:\/[^/]+)?)$/, "fans/lists", "/api/v1/fans/pages"),
   route(/^\/fans\/[^/]+\/[^/]+(?:\/[^/]+)?$/, "fans/card"),
-  // Money screens come with code alone. Pay and payout details stay out of the document.
+  // Money screens come with code alone so far; their first reads may be added like any other's.
   route(/^\/money(?:\/mine)?$/, "money/index"),
   route(/^\/money\/(?:debts|reports)$/, "payouts/index"),
   route(/^\/money\/pots$/, "pots/index"),
