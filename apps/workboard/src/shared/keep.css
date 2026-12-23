@@ -1,0 +1,18 @@
+/* A block that holds its last place while it loads (Keep.tsx). A block with nothing to say takes no gap either. */
+.wb-keep {
+  min-width: 0;
+}
+.wb-keep:empty:not([data-holding]) {
+  display: none;
+}
+/* One placeholder fills the whole place held. */
+.wb-keep[data-holding] {
+  display: grid;
+  align-content: start;
+}
+.wb-keep[data-holding]:has(> .ui-skel:only-child) {
+  align-content: stretch;
+}
+.wb-keep[data-holding] > .ui-skel:only-child {
+  height: auto !important;
+}

@@ -372,6 +372,7 @@
     position: absolute;
     inset: 0;
     background: var(--ui-backdrop);
+    animation: ui-fade-in var(--ui-slide) var(--ui-ease);
   }
 
   .ui-place__panel {
@@ -382,6 +383,13 @@
     background: var(--ui-bg);
     box-shadow: var(--ui-shadow-float);
     outline: none;
+    animation: ui-place-panel-in var(--ui-slide) var(--ui-ease);
+  }
+
+  @keyframes ui-place-panel-in {
+    from {
+      transform: translateX(-100%);
+    }
   }
 
   .ui-place__panel > .ui-side {

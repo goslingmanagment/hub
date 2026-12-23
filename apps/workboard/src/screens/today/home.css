@@ -1,8 +1,8 @@
 .wb-today-intro { padding: 28px var(--wb-gutter) 0; }
 .wb-studio.wb-today-intro .intro { margin-bottom: 0; flex-wrap: wrap; }
 .wb-studio.wb-today-intro .actions { flex-wrap: wrap; }
-.wb-today-intro + .today { padding-top: 25px; }
-.wb-today-intro + .today .today-grid { gap: var(--wb-gap); }
+.wb-keep:has(> .wb-today-intro) + .today { padding-top: 25px; }
+.wb-keep:has(> .wb-today-intro) + .today .today-grid { gap: var(--wb-gap); }
 .wb-personal-card {
   background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
   box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));

@@ -102,6 +102,7 @@
     --ui-focus-offset: 2px;
     --ui-fast: 150ms;
     --ui-slide: 200ms;
+    --ui-ease: cubic-bezier(.2, .8, .2, 1);
 
     --ui-z-sticky: 4;
     --ui-z-header: 5;

@@ -96,12 +96,25 @@
     text-underline-offset: 3px;
   }
 
+  /* The still copy of a window or a panel that has just closed (components/leave.ts): a picture that fades, nothing more. */
+  [data-ui-leaving],
+  [data-ui-leaving] * {
+    animation: none !important;
+    transition: none !important;
+    pointer-events: none !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       transition: none !important;
       animation: none !important;
+    }
+
+    /* Its own rule: a browser without this part would drop the whole list above. */
+    *::details-content {
+      transition: none !important;
     }
   }
 }

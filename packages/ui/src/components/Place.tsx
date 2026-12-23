@@ -35,6 +35,7 @@ import type { LinkIntent } from "./intent.js";
 import { Kbd } from "./Kbd.js";
 import { Menu, type MenuEntry } from "./Menu.js";
 import { useFocusScope } from "./focus.js";
+import { Leave } from "./leave.js";
 import { PALETTE_ARIA_SHORTCUT, PALETTE_SHORTCUT, isPaletteShortcut } from "../paletteShortcut.js";
 import { roleWord, type MenuCountView, type ProductLink } from "../place.js";
 import { NAME_MENU_ACCOUNT, type MenuCount, type MenuIcon, type MenuItem, type ScreenApp } from "../screens.js";
@@ -291,6 +292,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
 
 /** The sidebar on a phone: over the screen from the left, closed by ✕, Escape, a tap beside it or a new address. */
 function Drawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusScope(panel, true, { initial: "box" });
   useEffect(() => {
@@ -312,7 +314,9 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
     };
   }, [onClose]);
   return (
-    <div className="ui-place__drawer">
+    <>
+    <Leave of={box} move="side" inner=".ui-place__panel" />
+    <div ref={box} className="ui-place__drawer">
       <div className="ui-place__veil" aria-hidden onClick={onClose} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Меню" tabIndex={-1} className="ui-place__panel">
         {children}
@@ -321,6 +325,7 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
         </button>
       </div>
     </div>
+    </>
   );
 }
 

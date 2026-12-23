@@ -3,6 +3,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEve
 import { createPortal } from "react-dom";
 import { Button, IconButton, type ButtonSize, type IconComponent } from "./Button.js";
 import { cx } from "./cx.js";
+import { Leave } from "./leave.js";
 import { useAnchoredPosition, useDismiss } from "./popover.js";
 
 export interface MenuAction {
@@ -120,6 +121,8 @@ export function Menu({ items, label = "Ещё", trigger = "icon", triggerIcon = 
         <Button ref={triggerRef} icon={triggerIcon} size={size} {...triggerRest}>{label}</Button>
       )}
       {open && createPortal(
+        <>
+        <Leave of={box} move="none" />
         <div
           ref={box}
           id={id}
@@ -175,7 +178,8 @@ export function Menu({ items, label = "Ещё", trigger = "icon", triggerIcon = 
               </button>
             );
           })}
-        </div>,
+        </div>
+        </>,
         document.body,
       )}
     </>

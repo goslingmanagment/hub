@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { studio } from "@/app/edition";
+import { Keep } from "@/shared/Keep";
 import { leadOnly } from "@/shared/leadOnly";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -35,22 +36,26 @@ export function TodayScreen() {
     <>
       {
         studio
-          ? <PartPlace fallback={<Skeleton height={68} />}><HomeHeader team={team} both={both} /></PartPlace>
+          ? <Keep name={`today/head${team ? "" : "/mine"}`}><PartPlace fallback={<Skeleton height={91} />}><HomeHeader team={team} both={both} /></PartPlace></Keep>
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
-        {studio && !team && <PersonalWork days={days} />}
+        {studio && !team && <Keep name="today/work"><PersonalWork days={days} /></Keep>}
         {studio && (
-          <PartPlace fallback={<Skeleton height={350} radius={16} />}>
-            {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
-          </PartPlace>
+          <Keep name={team ? "today/sales" : "today/numbers"}>
+            <PartPlace fallback={<Skeleton height={560} radius={16} />}>
+              {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
+            </PartPlace>
+          </Keep>
         )}
         {leadsTeam && team && (
-          <PartPlace fallback={<Skeleton height={160} radius={12} />}>
-            <TeamToday />
-          </PartPlace>
+          <Keep name="today/team">
+            <PartPlace fallback={<Skeleton height={560} radius={12} />}>
+              <TeamToday />
+            </PartPlace>
+          </Keep>
         )}
-        {(!studio || team) && <OwnToday leader={team} />}
+        {(!studio || team) && <Keep name="today/own"><OwnToday leader={team} /></Keep>}
       </div>
     </>
   );

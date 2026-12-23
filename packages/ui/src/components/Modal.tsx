@@ -5,6 +5,7 @@ import { Button, IconButton } from "./Button.js";
 import { cx } from "./cx.js";
 import { Disclosure } from "./Disclosure.js";
 import { useFocusScope } from "./focus.js";
+import { Leave } from "./leave.js";
 import { Notice } from "./Notice.js";
 
 export interface ModalProps {
@@ -31,6 +32,7 @@ export interface ModalProps {
  */
 export function Modal({ title, onClose, size = "form", explicitCloseOnly = false, actions, children, closeLabel = "Закрыть", className }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusScope(ref, true);
@@ -58,7 +60,9 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
   }, [explicitCloseOnly, onClose]);
 
   return createPortal(
-    <div className="ui-modal-backdrop" onMouseDown={(event) => {
+    <>
+    <Leave of={veil} move="modal" inner=".ui-modal" />
+    <div ref={veil} className="ui-modal-backdrop" onMouseDown={(event) => {
       if (!explicitCloseOnly && event.target === event.currentTarget) onClose();
     }}>
       <div
@@ -76,7 +80,8 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
         <div ref={body} className="ui-modal__body">{children}</div>
         {actions !== undefined && <div className="ui-modal__actions">{actions}</div>}
       </div>
-    </div>,
+    </div>
+    </>,
     document.body,
   );
 }

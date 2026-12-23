@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
+import { RowGlide } from "@agency_hub_core/ui";
 import { day, money, time } from "./format";
 import { Avatar } from "./ui";
 import { dayCaption, displayAmount, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
@@ -118,6 +119,7 @@ function Totals({ row, prior, hour = false, pick }: { row: Row; prior: string; h
 
 export function SalesTable({ rows, columns, me, person, date, periodTitle, prior, pick, preview }: TableProps) {
   const [sort, setSort] = useState<"amount" | "rate">("amount");
+  const body = useRef<HTMLTableSectionElement>(null);
   const ordered =
     sort === "amount"
       ? rows
@@ -129,6 +131,8 @@ export function SalesTable({ rows, columns, me, person, date, periodTitle, prior
               : (b.total.perHourMills ?? -Infinity) - (a.total.perHourMills ?? -Infinity),
         );
   return (
+    <>
+    <RowGlide of={body} order={ordered.map((row) => row.key).join()} />
     <table className="dailyTable" aria-label="Продажи по дням">
       <thead>
         <tr>
@@ -162,7 +166,7 @@ export function SalesTable({ rows, columns, me, person, date, periodTitle, prior
           ))}
         </tr>
       </thead>
-      <tbody>
+      <tbody ref={body}>
         {ordered.map((row) => {
           const main = row.personName === null || me;
           const peak = main ? Math.max(0, ...row.cells.map((x) => x.salesNetMills)) : 0;
@@ -206,6 +210,7 @@ export function SalesTable({ rows, columns, me, person, date, periodTitle, prior
         })}
       </tbody>
     </table>
+    </>
   );
 }
 

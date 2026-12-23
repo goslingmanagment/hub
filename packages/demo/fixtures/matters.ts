@@ -46,6 +46,14 @@ interface Seed {
   agoMs: number;
 }
 
+/** A matter keeps its number while the others come and go, as a row of Hub's table does. */
+const ids = new Map<string, number>();
+function idOf(key: string): number {
+  const known = ids.get(key) ?? 9000 + ids.size;
+  ids.set(key, known);
+  return known;
+}
+
 function matterOf(seed: Seed, id: number, now: number): Matter {
   const opened = isoAt(now - seed.agoMs);
   return {
@@ -286,7 +294,7 @@ function visible(request: DemoRequest): Matter[] {
       },
     );
   }
-  const matters = seeds.map((seed, index) => matterOf(seed, 9000 + index, now));
+  const matters = seeds.map((seed) => matterOf(seed, idOf(seed.key), now));
   // Whose: the viewer's own user, or a role they hold. The invented agency has team leads, so the owner is not the
   // acting team lead: the team lead's matters wait for them, and the owner reads them as oversight.
   const owner = DEMO_USERS.find((user) => user.role === "owner")!;

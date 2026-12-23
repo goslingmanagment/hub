@@ -204,8 +204,8 @@ export const SHADOW = {
 /** Keyboard focus: 2 px of ink, 2 px away. */
 export const FOCUS = { width: 2, offset: 2 } as const;
 
-/** Motion: a colour change, a panel sliding in. Nothing else moves. */
-export const MOTION = { fast: "150ms", slide: "200ms" } as const;
+/** Motion: a colour change (`fast`), a box coming in (`slide`), and the one curve of whatever moves (`ease`). */
+export const MOTION = { fast: "150ms", slide: "200ms", ease: "cubic-bezier(.2, .8, .2, 1)" } as const;
 
 /** Layers. */
 export const LAYERS = { sticky: 4, header: 5, drawer: 10, menu: 20, modal: 30, toast: 40, tooltip: 50 } as const;

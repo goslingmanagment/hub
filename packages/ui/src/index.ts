@@ -38,6 +38,7 @@ export { Duration } from "./components/Duration.js";
 export { Facts, type FactItem } from "./components/Facts.js";
 export { Checkbox, Field, Select, Switch, Textarea, TextInput } from "./components/Field.js";
 export { Fan, collidingFanNames, fanFallback, fanNameCollides, fanText, type FanLike, type FanProps } from "./components/Fan.js";
+export { useGlide } from "./components/glide.js";
 export { HeatGrid, type HeatGridProps, type HeatGridRow, type HeatStep } from "./components/HeatGrid.js";
 export { Kbd } from "./components/Kbd.js";
 export { KeyValue } from "./components/KeyValue.js";
@@ -50,6 +51,7 @@ export { PageLabel, PageLabels, platformWord, type PageLabelProps } from "./comp
 export { PeriodControl } from "./components/PeriodControl.js";
 export { RateBar, type RateBarProps } from "./components/RateBar.js";
 export { Person, type PersonStatus } from "./components/Person.js";
+export { RowGlide } from "./components/rowGlide.js";
 export { SearchInput, type SearchInputProps } from "./components/SearchInput.js";
 export { Segmented, type SegmentedOption } from "./components/Segmented.js";
 export { Skeleton, SkeletonText, Spinner } from "./components/Skeleton.js";

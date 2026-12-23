@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 const ATTRIBUTE = "data-ui-full-window";
 let holders = 0;
@@ -11,7 +11,7 @@ let holders = 0;
  * narrow windows (≤ 1100 px) scroll as usual.
  */
 export function useFullWindow(active = true) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || typeof document === "undefined") return;
     holders += 1;
     document.documentElement.setAttribute(ATTRIBUTE, "");

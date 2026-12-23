@@ -4,6 +4,7 @@ import { Link, useHref, useNavigate } from "react-router";
 import { ruPlural } from "../plural.js";
 import { cx } from "./cx.js";
 import type { LinkIntent } from "./intent.js";
+import { RowGlide } from "./rowGlide.js";
 import { Skeleton } from "./Skeleton.js";
 import { Tooltip } from "./Tooltip.js";
 
@@ -532,6 +533,7 @@ export function Table<Row>({
       className={cx("ui-table-frame", frame === "bare" && "ui-table-frame--bare", scrolling && "ui-table-frame--scroll", hidden > 0 && "ui-table-frame--more", className)}
       style={maxWidth !== undefined || fitted?.width != null ? { ...(maxWidth !== undefined ? { maxWidth } : {}), ...(fitted?.width != null ? { width: fitted.width } : {}) } : undefined}
     >
+      <RowGlide of={tableRef} rows="tbody > tr" order={loading ? "" : sorted.map(rowKey).join()} />
       <div ref={scrollRef} className="ui-table-scroll" onScroll={scrolling ? measure : undefined}>
         <table
           ref={tableRef}
