@@ -341,10 +341,6 @@ A voice take is a `voice-script` generation, then a paid render of it
 - `fanRef` is not part of the request hash (`pageId`, `conversationRef`, `sourceGenerationRef`,
   canonical script; the client computes the same digest): the hashed source generation carries
   its fan. A replay re-runs no admission gate, as before.
-- Erasure: the render's admission and its dispatch are fenced by a fan erasure of `fanRef` as well
-  as of `conversationRef`; a fan erasure deletes a render whose source generation it deletes (the
-  generation carries the fan), so a render of a group the hub never linked to the fan goes with
-  the fan.
 
 ### Spend and subscription on Fansly (chat-extension R20 HF-7г)
 

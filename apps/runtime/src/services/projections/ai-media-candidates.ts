@@ -76,15 +76,13 @@ async function headSeq(app: ProjectorApp, accountId: number): Promise<number> {
 export interface AiMediaAttachmentsEvent {
   data: unknown;
   observationId: number;
-  occurredAt: Date;
   messageRef: string | null;
   conversationRef: string | null;
 }
 
 /**
  * One canonical `message.attachments_observed` event → fan media candidates
- * (idempotent upsert); a replay of the same event has no effect. 'deferred'
- * means a running erasure holds the fence: stop and try again later.
+ * (idempotent upsert); a replay of the same event has no effect.
  */
 async function applyAiMediaAttachmentsEvent(
   app: ProjectorApp,
@@ -95,9 +93,9 @@ async function applyAiMediaAttachmentsEvent(
     liveChatOnly: boolean;
     event: AiMediaAttachmentsEvent;
   },
-): Promise<{ status: "applied" | "deferred"; candidates: number; pendingIds: number[] }> {
+): Promise<{ candidates: number; pendingIds: number[] }> {
   const data = asRecord(input.event.data) ?? {};
-  const result = { status: "applied" as "applied" | "deferred", candidates: 0, pendingIds: [] as number[] };
+  const result = { candidates: 0, pendingIds: [] as number[] };
   const messageRef = asText(data.messageId) ?? input.event.messageRef;
   const groupRef = asText(data.conversationRef) ?? input.event.conversationRef;
   const senderRef = asText(data.senderRef);
@@ -141,15 +139,9 @@ async function applyAiMediaAttachmentsEvent(
         senderRole: "fan",
         messageAt,
       },
-      observedAt: input.event.occurredAt,
     });
-    if (upserted.status === "deferred") {
-      return { ...result, status: "deferred" };
-    }
-    if (upserted.status === "applied") {
-      result.candidates += 1;
-      if (upserted.descriptionStatus === "pending") result.pendingIds.push(upserted.descriptionId);
-    }
+    result.candidates += 1;
+    if (upserted.descriptionStatus === "pending") result.pendingIds.push(upserted.descriptionId);
   }
   return result;
 }
@@ -208,16 +200,10 @@ export async function runAiMediaCandidatesProjection(
           event: {
             data: event.data,
             observationId: event.observationId,
-            occurredAt: event.occurredAt,
             messageRef: event.messageRef,
             conversationRef: event.conversationRef,
           },
         });
-        if (applied.status === "deferred") {
-          // A running erasure holds the fence: stop before this event and
-          // resume from it on the next tick.
-          return totals;
-        }
         totals.candidates += applied.candidates;
       }
       watermark = events[events.length - 1]!.accountSeq;

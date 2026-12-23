@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { livePageSql } from "./realm.ts";
-import { acquireErasureFenceSharedLock } from "./erasure-fence.ts";
 import type { FanFactKind } from "./fan-card.ts";
 
 // The facts lane of Chat Memory (0313, docs/plans/2026-10-24-chat-memory/week-2.md
@@ -302,12 +301,8 @@ export async function finishFanFactRun(
     const tx = transaction as unknown as Database;
     let added = 0;
     let closed = 0;
-    // The erasure fence first: an erasure deletes the fan's call records and only later the fan, in one
-    // transaction under its exclusive fence; a record committed in between would outlive both. Shared, we
-    // either commit before the erasure starts (and it deletes what we wrote) or wait it out (and see its deletes).
-    await acquireErasureFenceSharedLock(tx, input.pageId);
-    // Then the run: a fan erased during the call took the run with him (cascade), and
-    // then nothing of the call is written — not its facts, not its record (the lane checks `recorded`).
+    // The fan's row may have been deleted during the call and taken the run with it (cascade): then
+    // nothing of the call is written — not its facts, not its record (the lane checks `recorded`).
     const run = await tx.execute(sql`select 1 from fan_fact_runs where id = ${input.runId} for update`);
     if (run.rows.length === 0) return { added: 0, closed: 0, recorded: false };
     if (input.result !== null) {

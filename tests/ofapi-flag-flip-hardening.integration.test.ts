@@ -509,7 +509,6 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           },
         },
         projectionStatus: "pending",
-        receivedAt: t2,
       });
 
       // Observed, not assumed: the projection is parked on a lock while the

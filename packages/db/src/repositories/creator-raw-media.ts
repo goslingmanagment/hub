@@ -1,10 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 import type { MediaPlanePlatform } from "./media-plane.ts";
 
 export interface UpsertCreatorRawMediaInput {
@@ -86,44 +82,26 @@ export async function upsertCreatorRawMedia(
   db: Database,
   input: UpsertCreatorRawMediaInput,
 ): Promise<{ applied: boolean }> {
-  return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    // The projector may have loaded its event before erasure deleted the ledger.
-    // Serialize this check and write with erasure; throwing on contention keeps
-    // the caller's projection watermark unchanged so the event remains retryable.
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.pageId))) {
-      throw new Error("Raw media projection deferred during page erasure");
-    }
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.pageId,
-        platform: input.platform,
-        refs: [],
-        materialAt: input.observedAt,
-      })
-    ) {
-      return { applied: false };
-    }
-    const fields = Object.entries(HEAD_COLUMNS) as Array<
-      [keyof typeof HEAD_COLUMNS, string]
-    >;
-    const newer = sql`(excluded.last_observed_at, excluded.source_account_seq)
+  const fields = Object.entries(HEAD_COLUMNS) as Array<
+    [keyof typeof HEAD_COLUMNS, string]
+  >;
+  const newer = sql`(excluded.last_observed_at, excluded.source_account_seq)
     > (creator_raw_media.last_observed_at, creator_raw_media.source_account_seq)`;
-    const assignments = fields.map(([, column]) => {
-      const name = sql.identifier(column);
-      const incoming = NULLABLE_METADATA.has(column)
-        ? sql`coalesce(excluded.${name}, creator_raw_media.${name})`
-        : sql`excluded.${name}`;
-      const kept = (IMMUTABLE_FILL as readonly string[]).includes(column)
-        ? sql`coalesce(creator_raw_media.${name}, excluded.${name})`
-        : sql`creator_raw_media.${name}`;
-      return sql`${name} = case when ${newer} then ${incoming} else ${kept} end`;
-    });
-    const fills = sql.join(IMMUTABLE_FILL.map((column) => {
-      const name = sql.identifier(column);
-      return sql`(creator_raw_media.${name} is null and excluded.${name} is not null)`;
-    }), sql` or `);
-    const result = await database.execute(sql`
+  const assignments = fields.map(([, column]) => {
+    const name = sql.identifier(column);
+    const incoming = NULLABLE_METADATA.has(column)
+      ? sql`coalesce(excluded.${name}, creator_raw_media.${name})`
+      : sql`excluded.${name}`;
+    const kept = (IMMUTABLE_FILL as readonly string[]).includes(column)
+      ? sql`coalesce(creator_raw_media.${name}, excluded.${name})`
+      : sql`creator_raw_media.${name}`;
+    return sql`${name} = case when ${newer} then ${incoming} else ${kept} end`;
+  });
+  const fills = sql.join(IMMUTABLE_FILL.map((column) => {
+    const name = sql.identifier(column);
+    return sql`(creator_raw_media.${name} is null and excluded.${name} is not null)`;
+  }), sql` or `);
+  const result = await db.execute(sql`
     insert into creator_raw_media (
       page_id, media_ref, first_origin, first_observed_at, last_observed_at,
       ${sql.join(
@@ -147,6 +125,5 @@ export async function upsertCreatorRawMedia(
     where ${newer} or excluded.first_observed_at < creator_raw_media.first_observed_at or ${fills}
     returning media_ref
   `);
-    return { applied: (result.rowCount ?? 0) > 0 };
-  });
+  return { applied: (result.rowCount ?? 0) > 0 };
 }

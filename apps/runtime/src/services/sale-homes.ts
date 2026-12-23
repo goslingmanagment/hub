@@ -1,7 +1,6 @@
 import { saleGaps } from "./send-coverage.ts";
 import type { AgentTeamSale, AgentTeamSalesResponse, AgentTeamWork } from "@agency_hub_core/contracts";
 import {
-  acquireErasureFenceSharedLock,
   completeSaleHomeRefreshDue,
   deleteVanishedSaleHomesInWindow,
   listActiveSaleDecisions,
@@ -542,14 +541,7 @@ export async function refreshSaleHomesForDay(
     const dayEnd = new Date(Math.min(effectiveNow.getTime(), dayStart.getTime() + DAY_MS));
     if (!(dayStart.getTime() < dayEnd.getTime())) return { sales: 0, written: 0, retracted: 0 };
     const generation = await readSaleHomeRefreshGeneration(tx, day);
-    // Take the shared erasure fence in sorted page-id order BEFORE reading sales so an in-flight page erasure commits
-    // first (and any later erasure waits for this write before deleting), preventing resurrection of erased homes.
     const testPages = new Set(await listTestPageIds(tx));
-    const activePages = [...await listVisiblePages(tx), ...await listVisiblePages(tx, [...testPages])];
-    const sortedPageIds = [...new Set(activePages.map((page) => page.id))].sort((a, b) => a - b);
-    for (const pageId of sortedPageIds) {
-      await acquireErasureFenceSharedLock(tx, pageId);
-    }
     const { answer, homes, pageIds, logins, reports, gaps } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
     const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);

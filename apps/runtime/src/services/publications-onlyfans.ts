@@ -245,7 +245,7 @@ export interface OnlyfansPublishingReport {
   returnedToDraft: number;
   /** Pages stopped this minute (autostop): nothing more goes for them, even from a list read before. */
   stoppedPageIds: number[];
-  /** Sends held back this minute (the page's account, an erasure, a lock, media not ready): still approved. */
+  /** Sends held back this minute (the page's account, a lock, media not ready): still approved. */
   held: number;
 }
 
@@ -253,8 +253,8 @@ export interface OnlyfansPublishingReport {
 const ACCOUNT_GONE = "ofapi_account_not_found_or_binding_changed";
 
 /** A refusal of the publication itself — its command does not hold — not of
- *  the page, its account binding, an erasure or a lock: only then does the
- *  person look at it again. */
+ *  the page, its account binding or a lock: only then does the person look
+ *  at it again. */
 function refusedForItsContent(error: unknown): boolean {
   return error instanceof BadRequestError || (error instanceof Error && error.name === "ZodError");
 }
@@ -580,8 +580,8 @@ async function settleOne(app: AppContext, publicationId: number, now: Date, retr
 }
 
 /**
- * The page, its account binding, an erasure or a lock refused a send before
- * anything left: the publication keeps its approval (the next minute tries
+ * The page, its account binding or a lock refused a send before anything
+ * left: the publication keeps its approval (the next minute tries
  * again; past its window it is missed). An account OnlyFansAPI no longer
  * finds stops the page's publishing and tells the owner (spec §8.3).
  */

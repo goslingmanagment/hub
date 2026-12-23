@@ -232,41 +232,6 @@ describe("the facts lane", () => {
 
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("an erasure that deletes the call records before the fan leaves no record of a call finishing in between", async (context) => {
-    if (!testDb) return context.skip();
-    // Final review 2026-10-25 of #854: the call's record survived when it committed between the two deletes.
-    // An erasure holds its fence, deletes the fan's call records, then the fan — a call finishing in between.
-    const erasedChat = "8400000005";
-    const erasedFan = await newFan("7100000005", erasedChat);
-    await message(true, "im Zoe", 20, erasedChat);
-    answer = () => ({ add: [{ kind: "about", text: "Зовут Zoe", message: 1 }], close: [] });
-    const erasure = await testDb.pool.connect();
-    try {
-      during = async () => {
-        await erasure.query("begin");
-        await erasure.query("select pg_advisory_xact_lock(815402, $1)", [pageId]);
-        await erasure.query("delete from ai_generation_content where conversation_ref = $1", [erasedChat]);
-      };
-      const running = sweep();
-      // Until the lane either wrote its record or waits for the fence.
-      for (let i = 0; i < 100; i += 1) {
-        const [state] = await query<{ waiting: string; written: string }>(
-          `select (select count(*) from pg_locks where database = (select oid from pg_database where datname = current_database()) and locktype = 'advisory' and not granted) as waiting,
-                  (select count(*) from ai_generation_content where conversation_ref = $1) as written`, [erasedChat]);
-        if (Number(state!.waiting) > 0 || Number(state!.written) > 0) break;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      await erasure.query("delete from fans where id = $1", [erasedFan]);
-      await erasure.query("commit");
-      await running;
-    } finally {
-      during = null;
-      erasure.release();
-    }
-    expect(await query("select count(*)::int as n from ai_generation_content where conversation_ref = $1", [erasedChat])).toEqual([{ n: 0 }]);
-    expect(await query("select count(*)::int as n from fan_facts where conversation_ref = $1", [erasedChat])).toEqual([{ n: 0 }]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
   it("rebuilds a conversation from its first message in windows, within its budget, then gives it back to the live lane", async (context) => {
     if (!testDb) return context.skip();
     const lora = (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug: "lora", name: "Lora" }))!.id, label: "lora-1" }))!.id;

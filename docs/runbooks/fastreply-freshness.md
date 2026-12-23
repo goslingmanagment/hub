@@ -62,13 +62,8 @@ docker exec -it agency-hub-postgres-1 psql -X -v ON_ERROR_STOP=1 -U postgres -d 
 - **Monitor:** the sweep log line `Readthrough reconcile sweep complete` — `upserts` is
   the MEASURED webhook-loss rate; `conflicts.*` (text/price/direction/timestamp/reply/
   media) are the non-sentinel divergences Wave 1 deliberately keeps for the Wave-2
-  reducer; `drops` = erasure-fenced items; `deferred` = writes parked behind a running
-  erasure (retried next sweep).
-- **Erasure fence:** material-time-bounded — pre-erasure facts stay
-  dead, an erased-but-active fan's NEW messages flow. Fence hits stamp journal rows
-  `skipped`/`erasure_fenced` (terminal). Null-ref tombstone stubs post-erasure are the
-  documented contentless survivor. Do not "fix" a latched backlog by deleting
-  observations — find the wedged consumer.
+  reducer. Do not "fix" a latched backlog by deleting observations — find the wedged
+  consumer.
 - **Deploy-time EXPLAIN (owner, prod psql):** the readthrough listing filters
   `parse_version < 1 and source = 'readthrough' and kind = 'ofapi_gateway_chat_messages_v2'`
   over `observations_parse_idx`; undeclared version-0 kinds share that index range, so

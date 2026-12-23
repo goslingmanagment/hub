@@ -12,8 +12,6 @@ import {
   findActiveOfapiPageForLiveConsumer,
   deletePageDmMessageByPlatformMessageId,
   getExistingPageDmMessageIds,
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
   listPageDmConversationsByPlatformConversationIds,
   markPageDmMessagePurchased,
   raisePageDmMessageTipAmount,
@@ -68,7 +66,6 @@ export interface OfapiDmProjectableRow {
   ofapiAccountId: string | null;
   payload: Record<string, unknown>;
   projectionStatus: string;
-  receivedAt: Date;
 }
 
 export type OfapiDmProjectionOutcome = OfapiJournalProjectionOutcome;
@@ -190,9 +187,8 @@ async function projectDmMessageEvent(
   app: AppContext,
   page: { id: number },
   message: OfapiProjectedDmMessage,
-  sourceReceivedAt: Date,
 ): Promise<OfapiDmProjectionOutcome> {
-  return app.db.transaction(async (tx) => projectDmMessageInTransaction(tx as unknown as Database, page, message, sourceReceivedAt));
+  return app.db.transaction(async (tx) => projectDmMessageInTransaction(tx as unknown as Database, page, message));
 }
 
 /**
@@ -216,27 +212,8 @@ export async function projectDmMessageInTransaction(
   db: Database,
   page: { id: number },
   message: OfapiProjectedDmMessage,
-  sourceReceivedAt: Date,
   mode: DmMessageProjectionMode = { live: true, provider: "ofapi" },
 ): Promise<OfapiDmProjectionOutcome> {
-  // PR4 non-resurrection fence: this writer recreates fans +
-  // page_dm_threads + page_dm_messages — the CHATTER-VISIBLE store and the
-  // union read's tombstone/PPV arms — from the retained journal, so it
-  // must honor executed erasures exactly like the cold-archive writers
-  // (same helper, same lock; material-time-bounded, owner 2026-07-10).
-  if (!(await tryAcquireDmArchiveWriterFenceLock(db, page.id))) {
-    return { status: "deferred" } satisfies OfapiDmProjectionOutcome;
-  }
-  const materialAt = message.createdAt < sourceReceivedAt ? message.createdAt : sourceReceivedAt;
-  if (
-    await isDmArchiveScopeFenced(db, {
-      pageId: page.id,
-      refs: [message.fanId, message.senderPlatformUserId],
-      materialAt,
-    })
-  ) {
-    return { status: "skipped", reason: "erasure_fenced" } satisfies OfapiDmProjectionOutcome;
-  }
   // B11: lock the conversation row for the whole read-compute-upsert cycle
   // so the REST reconcile's full-row upsert and this projection serialize
   // instead of racing (lost update on the head/unread fields). Lock order —
@@ -499,7 +476,7 @@ export async function projectOfapiDmEvent(
           reason: "Message payload is missing ids, fan identity, or a valid createdAt",
         };
       }
-      return projectDmMessageEvent(app, page, message, row.receivedAt);
+      return projectDmMessageEvent(app, page, message);
     }
     case "messages.deleted":
       return projectDmMessageDeleted(app, page, payload);
@@ -535,7 +512,6 @@ export async function runOfapiDmProjectionForSettledRow(
   await settleOfapiJournalProjection(app, row, {
     project: () => projectOfapiDmEvent(app, row),
     failureLog: "OFAPI DM projection failed; sweep will retry",
-    deferredLog: "OFAPI DM projection deferred behind an erasure fence lock; sweep retries",
     markFailureLog: "Failed to record OFAPI DM projection failure",
   });
 }

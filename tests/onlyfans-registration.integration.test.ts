@@ -8,7 +8,6 @@ import {
   createModel,
   createOnlyFansPage,
   createPool,
-  fillOnlyfansJoinDays,
   insertObservation,
   setPageOfapiAccountId,
   upsertFanPages,
@@ -16,7 +15,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { createUserAccount, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import type { HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { readClientDeletedMessages } from "../apps/runtime/src/services/client-deleted-messages.ts";
 import { runOfapiFanAccountCheck } from "../apps/runtime/src/services/ofapi-fan-account-check.ts";
 import { runOfapiSubscriptionProjectionForSettledRow } from "../apps/runtime/src/services/ofapi-subscription-projection.ts";
@@ -41,8 +40,7 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 // of included, nothing written), and a failed registration read never fails the chat's length; the calibration is
 // answered from the cache while a fresh one is built; the account check and the expired webhook write the day bound to
 // their own profile; the backfill reads the archive (a page's past OFAPI accounts too) and writes only rows Hub has,
-// never an erased (by id or name, finished or not) or a test fan's, read-only in a dry-run; the watch's matter opens
-// and closes.
+// never a test fan's, read-only in a dry-run; the watch's matter opens and closes.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -115,20 +113,6 @@ async function seedFans(pageId: number, specs: Array<{ id: string; day?: string 
   })));
   await upsertFanPages(app.db, rows.map((fan) => ({ fanId: fan.id, platformAccountId: pageId })));
   return rows;
-}
-
-async function erasure(scopeRef: string, state: "completed" | "mid-flight") {
-  const [user] = await query<{ id: string }>(`select id::text from users order by id limit 1`);
-  const initiatedBy = user === undefined
-    ? (await createUserAccount(app, { username: `eraser-${Date.now()}`, role: "chatter" }, { source: "cli" })).id
-    : Number(user.id);
-  await query(
-    state === "completed"
-      ? `insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan, completed_at, resolution_kind, resolved_at)
-         values ('fan', $1, $2, false, '{}', now(), 'completed', now())`
-      : `insert into erasure_log (scope_type, scope_ref, initiated_by, dry_run, plan) values ('fan', $1, $2, false, '{}')`,
-    [scopeRef, initiatedBy],
-  );
 }
 
 describe("upsertFans keeps OnlyFans' registration day", () => {
@@ -320,17 +304,6 @@ describe("the writers of OnlyFans' day", () => {
     await project({ id: Number(PAGE_ACCOUNT), username: "model", joinDate: joinDate("2021-01-01") }, "k2");
     expect(await storedDay(PAGE_ACCOUNT)).toBeNull();
   });
-
-  it("never writes onto a fan an erasure was run for, finished or not, by id or by name", async () => {
-    const page = await seedOnlyFansPage("page-a");
-    await seedFans(page.id, [{ id: "600000001" }, { id: "600000002" }, { id: "600000003" }]);
-    await erasure("fan:onlyfans:600000001", "mid-flight");
-    await erasure("fan:onlyfans:U600000002", "completed");
-    const written = await fillOnlyfansJoinDays(app.db, ["600000001", "600000002", "600000003"].map((platformUserId) => ({
-      platformUserId, day: d("2020-01-01"),
-    })));
-    expect(written).toEqual(["600000003"]);
-  });
 });
 
 describe("the backfill from the archive", () => {
@@ -341,8 +314,7 @@ describe("the backfill from the archive", () => {
     const test = await seedOnlyFansPage("test-page", { test: true });
     await seedFans(live.id, [
       { id: "300000001" }, { id: "300000002" }, { id: "300000003" }, { id: "300000004" }, { id: "300000005" },
-      { id: "300000006", day: "2020-06-01" }, { id: "300000009" }, { id: "300000010" }, { id: "300000011" },
-      { id: "300000012" }, { id: PAGE_ACCOUNT },
+      { id: "300000006", day: "2020-06-01" }, { id: "300000012" }, { id: PAGE_ACCOUNT },
     ]);
     await seedFans(test.id, [{ id: "300000008" }]);
     // The chats list, journaled as the sync journals it (raw row and observation).
@@ -354,9 +326,6 @@ describe("the backfill from the archive", () => {
         { fan: { id: 300000006, joinDate: joinDate("2020-06-02") } },
         { fan: { id: 300000007, joinDate: joinDate("2020-07-01") } },
         { fan: { id: 300000008, joinDate: joinDate("2020-08-01") } },
-        { fan: { id: 300000009, joinDate: joinDate("2020-09-01") } },
-        { fan: { id: 300000010, joinDate: joinDate("2020-10-01") } },
-        { fan: { id: 300000011, joinDate: joinDate("2020-11-01") } },
         { fan: { id: Number(PAGE_ACCOUNT), joinDate: joinDate("2021-01-01") } },
       ] },
       mapperVersion: "ofapi-dm-rest-v1", payloadKind: "dm_metadata", retainUntil: retentionDate(),
@@ -393,10 +362,6 @@ describe("the backfill from the archive", () => {
         [key, account, JSON.stringify({ event: "subscriptions.expired", account_id: account, payload: { user_id: Number(PAGE_ACCOUNT), user: { id, joinDate: joinDate(day) } } })],
       );
     }
-    // Erased: 300000009 (finished), 300000010 (died mid-flight), 300000011 (by its name).
-    await erasure("fan:onlyfans:300000009", "completed");
-    await erasure("fan:onlyfans:300000010", "mid-flight");
-    await erasure("fan:onlyfans:u300000011", "completed");
   }
 
   function readOnlyApp() {
@@ -410,7 +375,7 @@ describe("the backfill from the archive", () => {
     try {
       const dry = await runOnlyfansRegistrationBackfill(readOnly.app, { apply: false, chunk: 10 });
       expect(dry).toMatchObject({
-        apply: false, conflicting: 1, pageOwnAccounts: 1, testRealm: 1, erased: 3, noRow: 1,
+        apply: false, conflicting: 1, pageOwnAccounts: 1, testRealm: 1, noRow: 1,
         sameStored: 0, differentStored: 1, toWrite: 5, written: 0, inversions: 0, orderRefusal: null, refused: false,
       });
       // The read-only session refuses a write in the database itself, and the failure names only its step and code.
@@ -427,11 +392,11 @@ describe("the backfill from the archive", () => {
     expect(applied).toMatchObject({ toWrite: 5, written: 5, refused: false });
     expect(await Promise.all(["300000001", "300000002", "300000003", "300000004", "300000012"].map((id) => storedDay(id))))
       .toEqual(["2020-01-01", "2020-02-01", "2020-03-01", "2020-04-01", "2020-12-01"]);
-    // Told two days: skipped. A stored day: kept. No row: none made. A test fan, the erased ones, the model: untouched.
+    // Told two days: skipped. A stored day: kept. No row: none made. A test fan, the model: untouched.
     expect(await storedDay("300000005")).toBeNull();
     expect(await storedDay("300000006")).toBe("2020-06-01");
     expect(await query(`select id from fans where platform_user_id = '300000007'`)).toEqual([]);
-    for (const id of ["300000008", "300000009", "300000010", "300000011", PAGE_ACCOUNT]) expect(await storedDay(id), id).toBeNull();
+    for (const id of ["300000008", PAGE_ACCOUNT]) expect(await storedDay(id), id).toBeNull();
     expect(await query(`select id from fans where platform_user_id = '300000013'`)).toEqual([]);
 
     expect(await runOnlyfansRegistrationBackfill(app, { apply: true, chunk: 10 })).toMatchObject({ toWrite: 0, written: 0, sameStored: 5 });

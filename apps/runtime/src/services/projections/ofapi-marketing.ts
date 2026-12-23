@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { decryptJsonWithKeyVersion } from "@agency_hub_core/shared";
-import { isDmArchiveScopeFenced, tryAcquireDmArchiveWriterFenceLock, type Database } from "@agency_hub_core/db";
+import type { Database } from "@agency_hub_core/db";
 import { ofapiMarketingActionSchema, ofapiMarketingResourceSchema, type OfapiMarketingAction, type OfapiMarketingResource } from "@agency_hub_core/contracts";
 import type { AppContext } from "../../bootstrap.ts";
 import { asRecord, idToString } from "../ofapi-payloads.ts";
@@ -97,10 +97,6 @@ function savedTemplateVariables(value:unknown):TemplateVariables|null {
   return {url:[...row.url as string[]],body:[...row.body as string[]],headers:[...row.headers as string[]]};
 }
 async function upsert(db: Database, resource: OfapiMarketingResource, observationId: number, credential: string, deleted = false, variables?:TemplateVariables) {
-  if (resource.pageId) {
-    if (!await tryAcquireDmArchiveWriterFenceLock(db,resource.pageId)) throw new Error("marketing_erasure_busy");
-    if (await isDmArchiveScopeFenced(db,{pageId:resource.pageId,refs:[],materialAt:new Date(resource.observedAt)})) return;
-  }
   await db.execute(sql`insert into ofapi_marketing_resources(page_id,kind,upstream_id,parent_id,data,deleted,credential_fingerprint,observation_id,observed_at)
     values(${resource.pageId},${resource.kind},${resource.id},${resource.parentId ?? ""},${JSON.stringify({...resource,...(variables ? {_templateVariablesByField:variables} : {})})}::jsonb,${deleted},${credential},${observationId},${new Date(resource.observedAt)})
     on conflict ((coalesce(page_id,0)),kind,parent_id,upstream_id) do update set data=excluded.data,deleted=excluded.deleted,
@@ -186,10 +182,8 @@ export async function runOfapiMarketingProjection(app: AppContext, options: { ob
   let projected = 0, pending = 0;
   for (const row of rows) {
     const observationId = Number(row.id), pageId = row.account_id ? Number(row.account_id) : null;
-    let materialAt = new Date(0);
     try {
       const observation = await loadObservationPayload(app, observationId); if (!observation) continue;
-      materialAt = observation.receivedAt;
       const payload = asRecord(observation.payload); if (!payload) throw new Error("marketing_source_unavailable");
       const source = decryptJsonWithKeyVersion<MarketingResponseSource>(payload.encryptedBody as Parameters<typeof decryptJsonWithKeyVersion>[0], app.config.encryptionKeysByVersion);
       const command = source.frozen ? ofapiMarketingActionSchema.parse(source.frozen.command) : null;
@@ -198,13 +192,8 @@ export async function runOfapiMarketingProjection(app: AppContext, options: { ob
       try { body = source.bodyBase64 ? JSON.parse(Buffer.from(source.bodyBase64, "base64").toString("utf8")) : null; } catch { /* Outcome classification records malformed response without resending. */ }
       const status = Number(payload.status), intentId = typeof payload.intentId === "string" ? payload.intentId : null;
       if (command && intentId) await settleOfapiMarketingOutcome(app, intentId, observationId, command, status, body,source.frozen?.accountId);
-      let fenced=false;
       await app.db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(${MUTEX}::bigint)`);
-        if (pageId) {
-          if (!await tryAcquireDmArchiveWriterFenceLock(tx, pageId)) throw new Error("marketing_erasure_busy");
-          if (await isDmArchiveScopeFenced(tx, { pageId, refs: [], materialAt: observation.receivedAt })) {fenced=true;return;}
-        }
         await tx.execute(sql`insert into ofapi_marketing_projection_receipts(observation_id,page_id) values(${observationId},${pageId}) on conflict do nothing`);
         const receipt = (await tx.execute<{ projection_state: string }>(sql`select projection_state from ofapi_marketing_projection_receipts where observation_id=${observationId}`)).rows[0];
         if (receipt?.projection_state !== "complete") {
@@ -213,7 +202,6 @@ export async function runOfapiMarketingProjection(app: AppContext, options: { ob
           if (intentId) await tx.execute(sql`update ofapi_marketing_intents set projection_state='complete' where id=${intentId}`);
         }
       });
-      if (fenced) continue;
       const meta = parseResponseMeta(body, source.headers);
       const accounting = await createOfapiCreditSpendSink(app)({ operation: String(payload.operation), httpStatus: status, credits: meta?.creditsUsed ?? 0,
         estimated: meta?.creditsUsed == null, balanceAfter: meta?.creditBalance ?? null, requestId: source.requestId, pageId, attemptNumber: 1,
@@ -226,11 +214,8 @@ export async function runOfapiMarketingProjection(app: AppContext, options: { ob
       pending++;
       // The error label contains no provider text or write-only secret. Failure
       // here cannot change an already confirmed external mutation outcome.
-      await app.db.transaction(async tx=>{
-        if(pageId && (!await tryAcquireDmArchiveWriterFenceLock(tx,pageId) || await isDmArchiveScopeFenced(tx,{pageId,refs:[],materialAt}))) return;
-        await tx.execute(sql`insert into ofapi_marketing_projection_receipts(observation_id,page_id,error_code) values(${observationId},${pageId},'local_repair_pending')
-          on conflict(observation_id) do update set error_code='local_repair_pending',checked_at=now()`);
-      });
+      await app.db.execute(sql`insert into ofapi_marketing_projection_receipts(observation_id,page_id,error_code) values(${observationId},${pageId},'local_repair_pending')
+        on conflict(observation_id) do update set error_code='local_repair_pending',checked_at=now()`);
     }
   }
   return { projected, pending };

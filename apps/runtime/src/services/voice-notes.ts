@@ -24,13 +24,11 @@ import {
   getVoiceNoteStatusById,
   getVoiceNoteStatusByClientRequestId,
   insertVoiceNoteJob,
-  isDmArchiveScopeFenced,
   readVoiceCharBudgetSpent,
   reserveVoiceCharBudget,
   settleVoiceCharBudget,
   settleVoiceNoteTerminal,
   touchQueuedVoiceNote,
-  tryAcquireDmArchiveWriterFenceLock,
   type VoiceNoteRow,
   type VoiceNoteState,
   type VoiceNoteStatusRow,
@@ -199,9 +197,8 @@ export class VoiceDisabledError extends AppError {
   }
 }
 
-/** Retryable availability response: key/proxy boot dependencies are incomplete
- * or an active erasure temporarily owns the page writer fence. Distinct from
- * voice_disabled; neither path admits provider spend. */
+/** Retryable availability response: key/proxy boot dependencies are
+ * incomplete. Distinct from voice_disabled; admits no provider spend. */
 export class VoiceProviderUnavailableError extends AppError {
   constructor() {
     super(
@@ -425,7 +422,6 @@ export async function createVoiceNote(
   }
   const originalScriptSha256 = sha256Hex(canonicalizeVoiceScript(source.generation.completion));
   const finalScriptSha256 = sha256Hex(canonicalScript);
-  const sourceMaterialAt = source.generation.createdAt;
 
   const now = new Date();
   const { pageBudget, globalBudget } = resolveVoiceDailyCharBudgets(effective);
@@ -466,27 +462,6 @@ export async function createVoiceNote(
   // roll the whole reservation back (the rollback IS the release).
   try {
     await app.db.transaction(async (tx) => {
-      // Voice stores fan-derived script/audio outside the DM tables, but joins
-      // the same page advisory-lock + material-time tombstone protocol.
-      if (!(await tryAcquireDmArchiveWriterFenceLock(tx, page.id))) {
-        throw new VoiceProviderUnavailableError();
-      }
-      if (
-        await isDmArchiveScopeFenced(tx, {
-          pageId: page.id,
-          platform: page.platform,
-          // The chat and its fan (R20 HF-4а): a fan erasure fences the render
-          // of a group the erasure could not link to that fan. One ref in the
-          // released client's form, where the chat is the fan.
-          refs: [body.conversationRef, renderFanRef],
-          materialAt: sourceMaterialAt,
-        })
-      ) {
-        throw new VoiceSourceInvalidError(
-          "The source voice-script generation is covered by an erasure",
-        );
-      }
-
       const reserved = await reserveVoiceCharBudget(tx, {
         pageId: page.id,
         chars: scriptChars,
@@ -545,9 +520,6 @@ export async function createVoiceNote(
       reservedChars: scriptChars,
       canonicalScript,
       now,
-      sourceMaterialAt,
-      fanRef: renderFanRef,
-      platform: page.platform,
     });
     return toStatusView(row);
   }
@@ -560,15 +532,12 @@ export async function createVoiceNote(
     reservedChars: scriptChars,
     canonicalScript,
     now,
-    sourceMaterialAt,
-    fanRef: renderFanRef,
-    platform: page.platform,
   }, permit);
   if (won) {
     return toStatusView({ ...row, state: "dispatched" });
   }
-  // CAS lost (an erasure or sweep raced us): re-read just the status
-  // projection. This path never dispatches and never returns audio.
+  // CAS lost (a sweep raced us): re-read just the status projection. This path
+  // never dispatches and never returns audio.
   const latest = await getVoiceNoteStatusById(app.db, row.id);
   return toStatusView(latest ?? row);
 }
@@ -581,40 +550,17 @@ async function grantVoiceNoteDispatch(
     reservedChars: number;
     canonicalScript: string;
     now: Date;
-    sourceMaterialAt: Date;
-    /** The render's fan (admission's `renderFanRef`), fenced beside the chat. */
-    fanRef: string;
-    /** The page's platform: an erasure's tombstones are keyed by it. */
-    platform: Platform;
   },
   releasePermit: ReleaseVoiceSynthesisPermit,
 ): Promise<boolean> {
   const attemptToken = randomUUID();
   let won: boolean;
   try {
-    won = await app.db.transaction(async (tx) => {
-      // Re-enter the erasure writer protocol immediately before the one paid
-      // dispatch CAS. An erasure beginning after admission can delete/fence the
-      // row, but can never be followed by a provider call for the old material.
-      if (!(await tryAcquireDmArchiveWriterFenceLock(tx, input.row.platformAccountId))) {
-        return false;
-      }
-      if (
-        await isDmArchiveScopeFenced(tx, {
-          pageId: input.row.platformAccountId,
-          platform: input.platform,
-          refs: [input.row.conversationRef, input.fanRef],
-          materialAt: input.sourceMaterialAt,
-        })
-      ) {
-        return false;
-      }
-      return await casVoiceNoteDispatch(tx, {
-        id: input.row.id,
-        attemptToken,
-        leaseUntil: new Date(Date.now() + DISPATCH_LEASE_MS),
-      });
-    });
+    won = await app.db.transaction((tx) => casVoiceNoteDispatch(tx, {
+      id: input.row.id,
+      attemptToken,
+      leaseUntil: new Date(Date.now() + DISPATCH_LEASE_MS),
+    }));
   } catch (error) {
     releasePermit();
     throw error;
@@ -673,11 +619,6 @@ async function dispatchVoiceNoteAfterPermit(
     reservedChars: number;
     canonicalScript: string;
     now: Date;
-    sourceMaterialAt: Date;
-    /** The render's fan (admission's `renderFanRef`), fenced beside the chat. */
-    fanRef: string;
-    /** The page's platform: an erasure's tombstones are keyed by it. */
-    platform: Platform;
   },
 ): Promise<void> {
   let heartbeatInFlight = false;

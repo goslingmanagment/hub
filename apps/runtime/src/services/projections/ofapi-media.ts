@@ -1,8 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
   appendProjectionOnlyDomainEventsInTransaction,
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
   getProjectionWatermark,
   hashOfapiCaptureValue,
   listDomainEventsByDedupKeys,
@@ -137,17 +135,7 @@ export function buildOfapiMediaFact(
     observedAt: input.observedAt.toISOString(),
   };
 }
-async function allowed(db: Database, pageId: number, fact: OfapiMediaFact) {
-  if (!(await tryAcquireDmArchiveWriterFenceLock(db, pageId)))
-    throw new Error("Media projection deferred during page erasure");
-  return !(await isDmArchiveScopeFenced(db, {
-    pageId,
-    refs: [],
-    materialAt: new Date(fact.observedAt),
-  }));
-}
 async function apply(db: Database, pageId: number, fact: OfapiMediaFact) {
-  if (!(await allowed(db, pageId, fact))) return;
   await db.execute(sql`insert into ofapi_media_catalog(account_id,page_id,media_ref,material_kind,upload_job_id,source_id,upload_status,is_ready,provider_type,has_error,can_view,filename,mime_type,byte_size,duration,width,height,release_forms,metadata,observation_id,observation_received_at)
  values(${fact.accountId},${pageId},${fact.mediaRef},${fact.materialKind},${fact.uploadJobId}::uuid,${fact.sourceId}::uuid,${fact.uploadStatus},${fact.isReady},${fact.providerType},${fact.hasError},${fact.canView},${fact.filename},${fact.mimeType},${fact.byteSize},${fact.duration},${fact.width},${fact.height},${JSON.stringify(fact.releaseForms)}::jsonb,${JSON.stringify(fact)}::jsonb,${fact.observationId},${new Date(fact.observedAt)})
  on conflict(page_id,account_id,material_kind,media_ref) do update set upload_job_id=coalesce(excluded.upload_job_id,ofapi_media_catalog.upload_job_id),source_id=coalesce(excluded.source_id,ofapi_media_catalog.source_id),upload_status=coalesce(excluded.upload_status,ofapi_media_catalog.upload_status),is_ready=coalesce(excluded.is_ready,ofapi_media_catalog.is_ready),provider_type=coalesce(excluded.provider_type,ofapi_media_catalog.provider_type),has_error=coalesce(excluded.has_error,ofapi_media_catalog.has_error),can_view=coalesce(excluded.can_view,ofapi_media_catalog.can_view),filename=coalesce(excluded.filename,ofapi_media_catalog.filename),mime_type=coalesce(excluded.mime_type,ofapi_media_catalog.mime_type),byte_size=coalesce(excluded.byte_size,ofapi_media_catalog.byte_size),duration=coalesce(excluded.duration,ofapi_media_catalog.duration),width=coalesce(excluded.width,ofapi_media_catalog.width),height=coalesce(excluded.height,ofapi_media_catalog.height),release_forms=case when excluded.metadata->>'releaseFormsObserved'='true' then excluded.release_forms else ofapi_media_catalog.release_forms end,metadata=excluded.metadata,observation_id=excluded.observation_id,observation_received_at=excluded.observation_received_at
@@ -179,9 +167,8 @@ export async function recordOfapiMediaFacts(
     const database = tx as unknown as Database;
     const prepared: PreparedFact[] = [];
     for (const fact of facts) {
-      if (!(await allowed(database, pageId, fact))) continue;
       // The canonical writer requires the captured envelope, including its original provenance.
-      // Keep this check, event dedup claim and projection mutation under the same erasure lock.
+      // Keep this check, event dedup claim and projection mutation in one transaction.
       const capture = (
         await database.execute<{
           source: string;

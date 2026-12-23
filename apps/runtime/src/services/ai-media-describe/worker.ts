@@ -470,7 +470,6 @@ async function processRow(
             status: "pending",
             sourceObservationId: row.sourceObservationId,
             link,
-            observedAt: now,
             now,
           });
         }
@@ -682,7 +681,7 @@ async function processRow(
     refusal?: Extract<MediaDescribeOutcome, { kind: "refused" }>,
   ) => {
     // Restricted record of the call: the instruction and the result, never
-    // the bytes or a URL. fan_ref / conversation_ref make fan erasure reach it.
+    // the bytes or a URL.
     await insertAiGenerationContent(app.db, {
       usageEventId,
       generationRef: clientEventId,

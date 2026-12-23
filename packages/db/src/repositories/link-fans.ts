@@ -83,13 +83,13 @@ export async function lockLinkFanJournalCursor(
   return { lastRawPayloadId: Number(row.last_raw_payload_id), rule: row.rule };
 }
 
-/** Move an existing cursor past one journal page, applied or not; false when
- *  the page has no cursor (it is never created here). */
+/** Move an existing cursor past one journal page, applied or not (it is never
+ *  created here). */
 export async function advanceLinkFanJournalCursor(
   tx: Database,
   input: { pageId: number; rawPayloadId: number; applied: boolean },
-): Promise<boolean> {
-  const result = await tx.execute(sql`
+): Promise<void> {
+  await tx.execute(sql`
     update page_link_fan_journal_cursors
        set last_raw_payload_id = ${input.rawPayloadId},
            pages_applied = pages_applied + ${input.applied ? 1 : 0},
@@ -98,7 +98,6 @@ export async function advanceLinkFanJournalCursor(
      where platform_account_id = ${input.pageId}
        and last_raw_payload_id < ${input.rawPayloadId}
   `);
-  return Number((result as { rowCount?: number | null }).rowCount ?? 0) > 0;
 }
 
 export interface LinkFanJournalRow {
@@ -357,9 +356,7 @@ async function applyWalkPage(tx: Database, page: LinkFansPageInput): Promise<{
  * journaling a page and that upsert leaves the page's new fans without rows
  * (the retried request may no longer list them on this page): the journal is
  * the record, so they are restored here — fans and page_fans exactly as the
- * sweep writes them (no names, `last_seen_at` untouched). Call only for a page
- * the erasure fence let through: an erased fan's pre-erasure material never
- * gets this far.
+ * sweep writes them (no names, `last_seen_at` untouched).
  */
 async function resolveFanIds(tx: Database, pageId: number, platformUserIds: string[]): Promise<Map<string, number>> {
   if (platformUserIds.length === 0) return new Map();
@@ -393,10 +390,8 @@ const isoOrNull = (value: Date | null) => (value === null ? null : value.toISOSt
 
 /**
  * Apply one journaled page of a link's subscribers or spenders list. Call in a
- * transaction holding the page's projection lock and the erasure fence's
- * shared lock, in journal order, and only for a page the fence let through:
- * the fans the page names are restored onto the page when missing (see
- * resolveFanIds).
+ * transaction holding the page's projection lock, in journal order: the fans
+ * the page names are restored onto the page when missing (see resolveFanIds).
  */
 export async function applyLinkFansPage(tx: Database, page: LinkFansPageInput): Promise<LinkFansPageResult> {
   const { walk, state, finishedNow } = await applyWalkPage(tx, page);

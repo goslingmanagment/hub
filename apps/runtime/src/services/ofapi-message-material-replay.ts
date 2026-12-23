@@ -58,7 +58,6 @@ export async function replayOfapiMessageMaterial(
       materialized: 0,
       appended: 0,
       deduped: 0,
-      dropped: 0,
       skipped: {} as Record<string, number>,
       stoppedAt: null as number | null,
       nextAfterId: options.afterId ?? null,
@@ -83,7 +82,6 @@ export async function replayOfapiMessageMaterial(
             result.materialized += 1;
             result.appended += applied.appended;
             result.deduped += applied.deduped;
-            result.dropped += applied.dropped;
           }
         }
         result.nextAfterId = row.id;
