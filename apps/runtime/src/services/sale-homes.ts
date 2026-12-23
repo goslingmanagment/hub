@@ -56,7 +56,8 @@ import {
   type SaleRuleConfig,
 } from "./sale-rule.ts";
 import { NO_SLOTS, registrySlots, type SaleSlotProvider } from "./schedule-slots.ts";
-import { reportDateOfSale, reportDateOfShift } from "./shift-rows.ts";
+import { countedLinesOf, countedReportOf, reportDateOfSale, type CountedLine } from "./share-days.ts";
+import { reportDateOfShift } from "./shift-rows.ts";
 import { together } from "./together.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
@@ -83,6 +84,7 @@ export { SALE_FACTS_FIX_FROM };
 // The registry's slots as the rule reads them: schedule-slots.ts's (a leaf, the cut of a shift reads them too), under
 // the names their importers know.
 export { NO_SLOTS, registrySlots, ruleSlotsOf, type SaleSlotProvider } from "./schedule-slots.ts";
+export { countedLinesOf, type CountedLine };
 
 /**
  * When a user left the team, null — still in it: the first of their login disabled, deleted, and their person in the
@@ -248,40 +250,6 @@ function ruleSaleOf(
 
 /** The moment the answer's works are known up to: a PPV whose wait runs past it still waits (as the ledger reads it). Pure. */
 export const ruleNowOf = (answer: Pick<AgentTeamSalesResponse, "workTo">) => Date.parse(answer.workTo);
-
-/** A handed-in report's line that counts a sale: whose report it is, its shift and its report day. */
-export interface CountedLine {
-  userId: number;
-  shiftId: number;
-  reportDate: string;
-}
-
-/**
- * The lines of the reports' newest versions that count each sale, by sale: the same lines a version delivers
- * (`insertHandinVersion`): an amount above zero and no other report of the person holding it. Pure.
- */
-export function countedLinesOf(reports: ReadonlyArray<Pick<CurrentReport, "userId" | "shiftId" | "reportDate" | "lines">>): Map<number, CountedLine[]> {
-  const out = new Map<number, CountedLine[]>();
-  for (const report of reports) {
-    for (const line of report.lines) {
-      if (line.transactionId === null || !(line.amountMills > 0) || line.alreadyIn != null) continue;
-      const list = out.get(line.transactionId) ?? [];
-      list.push({ userId: report.userId, shiftId: report.shiftId, reportDate: report.reportDate });
-      out.set(line.transactionId, list);
-    }
-  }
-  return out;
-}
-
-/**
- * The one report of the share's person (by any of their logins) whose line counts the sale; null — none, or reports
- * of different shifts or days that both count it (then the share keeps its work's day). Pure.
- */
-export function countedReportOf(lines: readonly CountedLine[] | undefined, logins: readonly number[]): CountedLine | null {
-  const own = (lines ?? []).filter((line) => logins.includes(line.userId));
-  const distinct = new Map(own.map((line) => [`${line.shiftId}|${line.reportDate}`, line]));
-  return distinct.size === 1 ? [...distinct.values()][0]! : null;
-}
 
 function findShiftRowForPiece(shiftRows: readonly ShiftRowRecord[], piece: CreditPiece): ShiftRowRecord | undefined {
   return shiftRows.find((one) => one.userId === piece.userId && (one.state === "going" || one.state === "closed")

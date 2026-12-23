@@ -11,12 +11,8 @@ import { createKeepAliveFetch, microUsdFromDbInt, microUsdToMills, millsToNumber
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
-import { payoutSaleBlockers } from "./payout-sale-blockers.ts";
-import {
-  listPendingChargebacksForPerson,
-  toReversalDeductionEventWire,
-  type EvaluatedReversalEvent,
-} from "./reversal-deductions-read.ts";
+import { listPendingChargebacksForPerson, payoutSaleBlockers } from "./payout-sale-blockers.ts";
+import { toReversalDeductionEventWire, type EvaluatedReversalEvent } from "./reversal-deductions-read.ts";
 
 /**
  * Workboard «Выплаты» from the agency ledger (ledger release 2, H2): Hub's

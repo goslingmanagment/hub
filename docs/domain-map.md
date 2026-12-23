@@ -42,6 +42,14 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     customs), `question` (every one ever asked, and its swap for the pages' team) and `heldSend`. `GET /api/v1/matters` stays on
     the old read: the console and the agents' door show the closed ones and when each was last confirmed. Whoever has not
     signed in yet leads nobody: that is `users.has_password`, for the projector may not read the hash.
+  - `sale` — one sale since the rule (`SALE_RULE_SINCE_DAY`) with all that is said of it: the home from `sale_homes`, each share's
+    day (`share-days.ts`, the same as on the old screens), the decision, claims, the reports that name it, a chargeback, the pot.
+    Its page and whoever has a share see it; nobody's sale, and one not placed yet, the owner alone. How it was settled goes
+    only to the page's lead and to those with a part in it. People are ids here: names are in `person`.
+  - `moneyTask` — a question to the owner about money a row, theirs alone (all of it in `owner_doc`): «мимо площадки», sales
+    nobody holds, decisions with no sale, chargebacks. `offPlatformPending`, `saleNobody`, `saleDecisionsUnlinked`,
+    `reversalDeductionsQueue` are made of it, and `services/owner-money-tasks.ts` is their rule on both roads. What a chargeback
+    comes to in pay is the ledger's live word: Hub adds it to the answer, no row has it.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
@@ -64,7 +72,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 
 | Thing | Written by | Know before you change it |
 |---|---|---|
-| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
+| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
 | What a shift is | `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |

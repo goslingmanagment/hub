@@ -44,8 +44,12 @@ const kindServicesMessage = "A kind of Workboard's rows imports nothing of servi
 const kindServices = [
   "client-held-send-item.ts",
   "matter-kinds.ts",
+  "owner-money-tasks.ts",
   "people/person-rules.ts",
   "people/start-rules.ts",
+  "reversal-deductions-read.ts",
+  "sale-rule.ts",
+  "share-days.ts",
   "team-question-docs.ts",
   "team-rules.ts",
 ];

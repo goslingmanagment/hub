@@ -3,7 +3,11 @@ import type { AnyRowsCheck } from "./check.ts";
 import { clientSendCustodyListCheck } from "./clientSendCustodyList.ts";
 import { mattersListCheck } from "./mattersList.ts";
 import { mattersWaitingCheck } from "./mattersWaiting.ts";
+import { offPlatformPendingCheck } from "./offPlatformPending.ts";
 import { pagesCheck } from "./pages.ts";
+import { reversalDeductionsQueueCheck } from "./reversalDeductionsQueue.ts";
+import { saleDecisionsUnlinkedCheck } from "./saleDecisionsUnlinked.ts";
+import { saleNobodyCheck } from "./saleNobody.ts";
 import { teamPeopleCheck } from "./teamPeople.ts";
 import { teamQuestionsCheck } from "./teamQuestions.ts";
 import { teamRolesCheck } from "./teamRoles.ts";
@@ -15,7 +19,11 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   clientSendCustodyListCheck,
   mattersListCheck,
   mattersWaitingCheck,
+  offPlatformPendingCheck,
   pagesCheck,
+  reversalDeductionsQueueCheck,
+  saleDecisionsUnlinkedCheck,
+  saleNobodyCheck,
   teamPeopleCheck,
   teamQuestionsCheck,
   teamRolesCheck,

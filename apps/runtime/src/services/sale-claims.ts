@@ -9,7 +9,7 @@ import type {
   ShiftReportLineFacts,
 } from "@agency_hub_core/contracts";
 import { personNameForms, SALE_NOBODY_KEEP_MAX } from "@agency_hub_core/contracts";
-import { formatUsdFromMills, moscowDayOfMs as moscowDay } from "@agency_hub_core/shared";
+import { decisionAsked, formatUsdFromMills, moscowDayOfMs as moscowDay, saleNobodyOf } from "@agency_hub_core/shared";
 import {
   listHandinMarks,
   listOpenPotOffers,
@@ -45,10 +45,6 @@ import {
   listOpenMattersOfKinds,
   listOpenUnownedSales,
   listPendingOffPlatform,
-  listPersonLoginRows,
-  listPersonRows,
-  listPersonWorkingPageRows,
-  listSaleCandidates,
   listSaleClaims,
   listSaleDecisions,
   listSaleDeliveries,
@@ -81,6 +77,9 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
+import {
+  decisionsToLink, nobodySales, openNobodySales, pendingOffPlatformReports, saleRecipients, unlinkedDecisions, waitingDecisions,
+} from "./owner-money-tasks.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
 import { TAKE_NOTICE_MS, inTakeNoticeWindow, isTake, takeReducedShare, takeSettles } from "./shift-report-phases.ts";
@@ -100,9 +99,8 @@ import {
   type DerivedClaim,
   type OwnerOutcome,
   type ReportView,
-  type SoloPageSuggestion,
 } from "./sale-claim-rules.ts";
-import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
+import { POT_OBSHAK, SALE_HOME_REASON_TEXT, SALE_RULE, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
 import { draftHoldersOf, keepHoldersInDraft, landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
 import { saleFinalized } from "./sale-moves.ts";
 import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
@@ -603,23 +601,6 @@ async function syncOffPlatformMatters(app: Pick<AppContext, "db">, now: Date): P
 }
 
 /**
- * All open unowned (`nobody` / `decide`) sales from `SALE_RULE.since`, regardless of week close (H8):
- * excludes sales already counted/claimed in a current submitted report or with an active owner decision.
- */
-async function openNobodySales(
-  db: Database,
-  transactionIds?: readonly number[],
-): Promise<Array<Awaited<ReturnType<typeof listOpenUnownedSales>>[number]>> {
-  const unowned = await listOpenUnownedSales(db, { since: new Date(SALE_RULE.since), transactionIds });
-  const ids = unowned.map((sale) => sale.transactionId);
-  const counted = new Set((await listCurrentReportsOfSales(db, ids)).flatMap((report) => report.lines
-    .filter((line) => line.transactionId !== null && (line.amountMills > 0 || (line.claimedMills ?? 0) > 0)).map((line) => line.transactionId!)));
-  const decided = await listActiveSaleDecisions(db, ids);
-  const claimed = new Set((await listSaleClaims(db, { transactionIds: ids, states: ["asked", "owner", "agreed"], limit: null })).map((one) => one.transactionId));
-  return unowned.filter((sale) => !counted.has(sale.transactionId) && !decided.has(sale.transactionId) && !claimed.has(sale.transactionId));
-}
-
-/**
  * The owner's line of the sales nobody claimed is opened no more (owner, 2026-11-26: «пусть пацаны решают»): a chatter's
  * «моё» on such a sale counts at once, so nothing about the unclaimed ones waits for him; the list stays a screen of
  * his (`readSaleNobody`). A line still open from before is closed, as a matter whose cause is gone.
@@ -715,7 +696,7 @@ async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promi
 export async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Promise<number> {
   const { db } = app;
   const key = `${SALE_DECISIONS_UNLINKED_KIND}:ledger`;
-  const unlinked = await decisionsToLink(db, now);
+  const unlinked = await decisionsAsked(db, now);
   if (unlinked.length === 0) {
     const closed = await closeMatter(db, { key, how: "resolved", writer: "server" }, SYSTEM, now);
     return closed.transition === "closed" ? 1 : 0;
@@ -2419,23 +2400,8 @@ export async function cancelSaleDecisionApplied(
 /** `offPlatformPending`: the reports with «мимо площадки» waiting for the owner. */
 export async function readOffPlatformPending(app: ClaimsApp, principal: HumanAuthPrincipal, query: { shiftId?: number | undefined }, now: Date = new Date()): Promise<OffPlatformPendingResponse> {
   requireOwnerSession(principal);
-  const pending = (await listPendingOffPlatform(app.db))
-    .filter((line) => query.shiftId === undefined || line.shiftId === query.shiftId);
-  const names = await listHandinNames(app.db, pending.map((line) => line.userId));
-  const versions = await listCurrentHandinVersions(app.db, [...new Set(pending.map((line) => line.handinId))]);
-  const byReport = new Map<number, typeof pending>();
-  for (const line of pending) byReport.set(line.handinId, [...(byReport.get(line.handinId) ?? []), line]);
-  return {
-    reports: [...byReport.entries()].map(([handinId, lines]) => ({
-      shiftId: lines[0]!.shiftId,
-      person: { userId: lines[0]!.userId, name: names.get(lines[0]!.userId) ?? "" },
-      reportDate: lines[0]!.reportDate,
-      pages: lines[0]!.pages,
-      totalMills: versions.get(handinId)?.totalMills ?? 0,
-      lines: lines.map((line) => ({ id: line.id, amountMills: line.amountMills, fromWhom: line.fromWhom, whatFor: line.whatFor, addedAt: line.createdAt.toISOString() })),
-    })),
-    serverNow: now.toISOString(),
-  };
+  const reports = [...(await pendingOffPlatformReports(app.db)).values()];
+  return { reports: reports.filter((report) => query.shiftId === undefined || report.shiftId === query.shiftId), serverNow: now.toISOString() };
 }
 
 /**
@@ -2503,88 +2469,6 @@ export async function decideOffPlatformLine(
 
 // ── Open nobody sales ────────────────────────────────────────────────────────
 
-/** Suggest the sale day's sole worker and list current candidates for the owner's manual decision. */
-async function liveNobodyContext(
-  db: Database,
-  sales: ReadonlyArray<{ transactionId: number; pageId: number; occurredAt: Date; home: string; reason: string; day: string }>,
-): Promise<{
-  suggestions: Map<number, SoloPageSuggestion | null>;
-  candidates: SaleNobodyResponse["candidates"];
-}> {
-  const people = await listPersonRows(db);
-  const personIds = people.map((person) => person.id);
-  const workingPages = personIds.length === 0 ? [] : await listPersonWorkingPageRows(db, personIds);
-  const logins = personIds.length === 0 ? [] : await listPersonLoginRows(db, personIds);
-
-  const loginOfPerson = new Map<number, number>();
-  for (const person of people) {
-    const sorted = logins
-      .filter((login) => login.personId === person.id)
-      .sort((a, b) => Number(b.disabledAt === null && b.deletedAt === null) - Number(a.disabledAt === null && a.deletedAt === null) || a.userId - b.userId);
-    if (sorted[0] !== undefined) loginOfPerson.set(person.id, sorted[0].userId);
-  }
-  const labelsOfPerson = new Map<number, string[]>();
-  for (const row of workingPages) {
-    labelsOfPerson.set(row.personId, [...(labelsOfPerson.get(row.personId) ?? []), row.label]);
-  }
-  const candidates: SaleNobodyResponse["candidates"] = people
-    .filter((person) => person.kind === "human" && (person.role === "chatter" || person.role === "team_lead") && person.state === "working" && loginOfPerson.has(person.id))
-    .map((person) => ({
-      userId: loginOfPerson.get(person.id)!,
-      code: person.code,
-      name: person.displayName,
-      workingPageLabels: labelsOfPerson.get(person.id) ?? [],
-    }));
-
-  const suggestions = await soloPageSuggestions(db, sales);
-  return { suggestions, candidates };
-}
-
-/** Active unapplied `split` decisions still waiting for a recipient's shift report («ждёт отчёта»). */
-async function waitingNobodyDecisions(db: Database): Promise<SaleNobodyResponse["waitingDecisions"]> {
-  const pending = await listSaleDeliveries(db, { pendingOnly: true, linkedOnly: true });
-  const active = new Map(pending.map(({ decision }) => [decision.id, decision]));
-  const waitingRecipients = new Map<number, Set<number>>();
-  for (const { decision, recipient } of pending) {
-    const group = waitingRecipients.get(decision.id) ?? new Set<number>();
-    group.add(recipient);
-    waitingRecipients.set(decision.id, group);
-  }
-  const sales = await listHandinSalesByIds(db, pending.map(({ decision }) => decision.transactionId!));
-  const saleMap = new Map(sales.map((sale) => [sale.transactionId, sale]));
-  const recipients = pending.map((one) => one.recipient);
-  const [people, names] = await Promise.all([listHandinPeopleOfUsers(db, recipients), listHandinNames(db, recipients)]);
-  const out: SaleNobodyResponse["waitingDecisions"] = [];
-  for (const decision of active.values()) {
-    const sale = saleMap.get(decision.transactionId!);
-    if (sale === undefined) continue;
-    const waitingShares = decision.shares.filter((share) => waitingRecipients.get(decision.id)?.has(share.userId));
-    out.push({
-      decisionId: decision.id,
-      transactionId: sale.transactionId,
-      pageLabel: sale.pageLabel,
-      platform: sale.platform,
-      kind: sale.kind,
-      occurredAt: sale.occurredAt.toISOString(),
-      netMills: sale.netMills,
-      fan: sale.fan,
-      recipients: waitingShares.map((share) => {
-        const person = people.get(share.userId);
-        return {
-          userId: share.userId,
-          name: names.get(share.userId) ?? `#${share.userId}`,
-          code: person?.code ?? null,
-          isLeft: person?.state === "left",
-          percent: share.percent,
-        };
-      }),
-      decidedAt: decision.decidedAt.toISOString(),
-      note: decision.note,
-    });
-  }
-  return out;
-}
-
 export async function readSaleNobody(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
@@ -2593,40 +2477,13 @@ export async function readSaleNobody(
 ): Promise<SaleNobodyResponse> {
   requireOwnerSession(principal);
   const open = await openNobodySales(app.db);
-  const [saleRows, context, waitingDecisions] = await Promise.all([
-    listHandinSalesByIds(app.db, open.map((sale) => sale.transactionId)),
-    liveNobodyContext(app.db, open),
-    waitingNobodyDecisions(app.db),
+  const [sales, recipients, waiting] = await Promise.all([
+    // The sale day's sole worker, by the register and the schedule as they are now.
+    soloPageSuggestions(app.db, open).then((suggested) => nobodySales(app.db, open, suggested)),
+    saleRecipients(app.db),
+    waitingDecisions(app.db),
   ]);
-  const rows = new Map(saleRows.map((row) => [row.transactionId, row]));
-  const sales = open.flatMap((sale) => {
-    const row = rows.get(sale.transactionId);
-    if (row === undefined) return [];
-    return [{
-      transactionId: row.transactionId,
-      pageLabel: row.pageLabel,
-      platform: row.platform,
-      kind: row.kind,
-      occurredAt: row.occurredAt.toISOString(),
-      netMills: row.netMills,
-      fan: row.fan,
-      home: sale.home,
-      words: sale.home === "decide" ? "держали несколько смен, фану никто из них не писал" : SALE_HOME_REASON_TEXT[sale.reason as SaleHomeReason] ?? sale.reason,
-      suggestion: context.suggestions.get(row.transactionId) ?? null,
-    }];
-  });
-  const days = [...new Set(open.map((sale) => sale.day))].sort();
-  const today = moscowDay(now.getTime());
-  return {
-    from: days[0] ?? today,
-    to: days.at(-1) ?? today,
-    days,
-    sales,
-    candidates: context.candidates,
-    waitingDecisions,
-    totalMills: sales.reduce((sum, sale) => sum + sale.netMills, 0),
-    serverNow: now.toISOString(),
-  };
+  return saleNobodyOf(sales, recipients, waiting, now);
 }
 
 /**
@@ -2833,70 +2690,12 @@ export async function keepSalesNobody(app: ClaimsApp, principal: HumanAuthPrinci
 
 // ── Decisions carried over from the ledger, tied to a sale by the owner ──────
 
-/** The owner matter and its picker follow the same open decisions. A receipt ends the task
- * even if the historical link is still missing. The owner can still supply that link by id. */
-async function decisionsToLink(db: Database, now: Date) {
-  const decisions = await listSaleDecisions(db, { needsLink: true, open: true });
-  if (!decisions.length) return [];
-  const { labelOf } = await listMatterPageLabels(db);
-  const result = [];
-  for (const decision of decisions) {
-    const ref = decision.ledgerRef ?? {};
-    const refLabel = typeof ref.pageLabel === "string" ? ref.pageLabel : null;
-    const pageLabel = decision.pageId === null ? refLabel : labelOf.get(decision.pageId) ?? null;
-    const fan = typeof ref.fanRef === "string" && ref.fanRef.trim() ? ref.fanRef : null;
-    const netMills = typeof ref.netMills === "number" && ref.netMills > 0 ? ref.netMills : null;
-    const paidAt = typeof ref.occurredAt === "string" ? Date.parse(ref.occurredAt) : NaN;
-    const dated = Number.isFinite(paidAt);
-    const assignsShare = decision.kind === "split";
-    // Older agreements sometimes only name a fan and a price. Other purchases by that fan
-    // are not evidence. An exact match can arrive later than the old two-day picker window.
-    const quote = assignsShare && !dated && !ref.transactionRef;
-    if (quote && (fan === null || netMills === null)) continue;
-    if (assignsShare && paidAt > now.getTime()) continue;
-    const around = dated ? new Date(paidAt) : decision.saidAt ?? decision.decidedAt;
-    const candidates = pageLabel === null ? [] : await listSaleCandidates(db, {
-      pageLabel, fan, netMills: assignsShare ? netMills : null, around, limit: 12,
-      from: new Date(around.getTime() - 10 * DAY_MS), to: quote ? now : new Date(around.getTime() + 2 * DAY_MS),
-    });
-    if (assignsShare && !candidates.length) continue;
-    result.push({ decision, pageLabel, candidates });
-  }
-  return result;
-}
+/** The decisions the owner is asked about now: his matter and its picker follow the same ones. */
+const decisionsAsked = async (db: Database, now: Date) => (await decisionsToLink(db)).filter(({ from }) => decisionAsked(from, now));
 
 export async function readUnlinkedDecisions(app: ClaimsApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<SaleDecisionsUnlinkedResponse> {
   requireOwnerSession(principal);
-  const decisions = await decisionsToLink(app.db, now);
-  const names = await listHandinNames(app.db, decisions.flatMap(({ decision }) => decision.shares.map((share) => share.userId)));
-  const out: SaleDecisionsUnlinkedResponse["decisions"] = [];
-  for (const { decision, pageLabel, candidates } of decisions) {
-    out.push({
-      id: decision.id,
-      ledgerDecisionId: decision.ledgerDecisionId,
-      pageLabel,
-      words: ledgerWords(decision.ledgerRef ?? {}, decision.note),
-      saidBy: decision.saidBy,
-      shares: decision.shares.map((share) => ({ userId: share.userId, name: names.get(share.userId) ?? `#${share.userId}`, percent: share.percent })),
-      kind: decision.kind,
-      candidates: candidates.map((one) => ({
-        transactionId: one.transactionId, pageLabel: one.pageLabel, platform: one.platform, kind: one.kind,
-        occurredAt: one.occurredAt.toISOString(), netMills: one.netMills, fan: { fanRef: one.fanRef, name: one.fanName, username: one.fanUsername },
-      })),
-    });
-  }
-  return { decisions: out, serverNow: now.toISOString() };
-}
-
-/** The words that name a sale not tied yet, in one line: the fan's reference, the amount, the day, why (the decision's note). */
-export function ledgerWords(ref: Record<string, unknown>, note: string | null = null): string {
-  const parts = [
-    typeof ref.fanRef === "string" && ref.fanRef !== "" ? ref.fanRef : null,
-    typeof ref.netMills === "number" ? money(ref.netMills) : null,
-    typeof ref.occurredAt === "string" && !Number.isNaN(Date.parse(ref.occurredAt)) ? `${dayWords(moscowDay(Date.parse(ref.occurredAt)))}` : null,
-    note !== null && note !== "" ? note.slice(0, 200) : null,
-  ];
-  return parts.filter((part): part is string => part !== null).join(", ");
+  return { decisions: await unlinkedDecisions(app.db, await decisionsAsked(app.db, now)), serverNow: now.toISOString() };
 }
 
 /**

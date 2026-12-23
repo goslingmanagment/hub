@@ -9,6 +9,7 @@ import {
   markSaleDecisionApplied,
   type Database,
   type SaleCandidate,
+  type SaleCandidatesAsk,
 } from "@agency_hub_core/db";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
@@ -92,6 +93,8 @@ function instantOf(value: string | null): Date | null {
   return Number.isNaN(at) ? null : new Date(at);
 }
 
+const candidatesOf = async (db: Database, ask: Omit<SaleCandidatesAsk, "id">) => (await listSaleCandidates(db, [{ id: 0, ...ask }], 5)).get(0) ?? [];
+
 export type SaleMatch = { kind: "found"; sale: SaleCandidate; how: string } | { kind: "link"; why: string };
 
 /** Which Hub sale a ledger record means, by its words; else why it waits for the owner («привязать»). */
@@ -118,8 +121,8 @@ export async function matchSale(db: Database, ref: LedgerSaleRef): Promise<SaleM
   const at = instantOf(ref.occurredAt);
   if (at !== null) {
     // The ledger writes the minute: the sale within it (two minutes either side), of the fan and the net when written.
-    const near = await listSaleCandidates(db, {
-      pageLabel: ref.pageLabel, fan: ref.fanRef, netMills: ref.netMills, from: new Date(at.getTime() - 2 * MINUTE_MS), to: new Date(at.getTime() + 3 * MINUTE_MS), around: at, limit: 5,
+    const near = await candidatesOf(db, {
+      pageLabel: ref.pageLabel, fan: ref.fanRef, netMills: ref.netMills, from: new Date(at.getTime() - 2 * MINUTE_MS), to: new Date(at.getTime() + 3 * MINUTE_MS), around: at,
     });
     if (near.length === 1) return { kind: "found", sale: near[0]!, how: "по странице, минуте, фану и сумме" };
     if (near.length > 1) return { kind: "link", why: `в эту минуту ${near.length} подходящих продаж` };
@@ -127,8 +130,8 @@ export async function matchSale(db: Database, ref: LedgerSaleRef): Promise<SaleM
   if (ref.fanRef !== null && ref.netMills !== null) {
     const said = instantOf(ref.saidAt) ?? at;
     if (said !== null) {
-      const around = await listSaleCandidates(db, {
-        pageLabel: ref.pageLabel, fan: ref.fanRef, netMills: ref.netMills, from: new Date(said.getTime() - 10 * DAY_MS), to: new Date(said.getTime() + DAY_MS), around: said, limit: 5,
+      const around = await candidatesOf(db, {
+        pageLabel: ref.pageLabel, fan: ref.fanRef, netMills: ref.netMills, from: new Date(said.getTime() - 10 * DAY_MS), to: new Date(said.getTime() + DAY_MS), around: said,
       });
       if (around.length === 1) return { kind: "found", sale: around[0]!, how: "по фану и сумме за 10 дней до слова" };
       if (around.length > 1) return { kind: "link", why: `у фана ${around.length} продаж на эту сумму за 10 дней` };

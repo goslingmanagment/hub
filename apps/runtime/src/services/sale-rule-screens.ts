@@ -1,14 +1,23 @@
 import {
-  SALE_FACTS_FIX_FROM, listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleDeliveries, listSaleHomes,
+  listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleHomes,
   readSaleRuleSwitch,
-  type Database, type SaleDeliveryState, type SaleHomeRow, type SaleHomeShareDaySource, type ShiftSale,
+  type Database, type SaleHomeRow, type ShiftSale,
 } from "@agency_hub_core/db";
 
 import { dayOfWork, moscowDayOf, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
 import { computeHomesNow, homesMemoryServes, homesOfDays, type HomesNow } from "./homes-now.ts";
-import { computeSaleHomes, countedLinesOf, countedReportOf, registrySlots, type CountedLine } from "./sale-homes.ts";
+import { computeSaleHomes, registrySlots } from "./sale-homes.ts";
 import { SALE_HOME_KINDS, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeKind } from "./sale-rule.ts";
-import { reportDateOfSale, reportDateOfShift } from "./shift-rows.ts";
+import {
+  LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, readShareDeliveries, reportDateOfSale, shareDayOf, shareDeliveryKey,
+  type CountedLine, type PeopleLogins, type ShareHolding,
+} from "./share-days.ts";
+import { reportDateOfShift } from "./shift-rows.ts";
+
+export {
+  LOGINS_ALONE, countedShareOf, deliveredLanding, peopleLoginsOf, readPeopleLogins, readShareDeliveries, shareDayOf, shareDeliveryKey,
+  type PeopleLogins, type ShareDelivery, type ShareHolding,
+} from "./share-days.ts";
 
 /**
  * The screens' side of the one rule of whose a sale is (sale-rule.ts). From the Moscow day of the switch
@@ -79,90 +88,11 @@ export interface ScreenHome {
 
 // ─── A delivered share's day ─────────────────────────────────────────────────
 
-/** A decision's delivery of a share to its person, as `sale_homes` and the screens read it. */
-export interface ShareDelivery {
-  state: SaleDeliveryState;
-  shiftId: number | null;
-  reportDate: string | null;
-  /** A pending delivery's shift's own report date now; null — unbound. */
-  shiftReportDate: string | null;
-}
-
-export const shareDeliveryKey = (transactionId: number, userId: number) => `${transactionId}:${userId}`;
-
-/**
- * Where a share a decision delivered lands, the one answer of `sale_homes` and «Мои смены»: counted in a report, or
- * applied by hand — that report's date (`report`); waiting in an open shift it is bound to — that shift's report date now
- * (`shift`); waiting unbound — the sale's day (`sale_day`), never «unresolved». Null — a declined one: the rule's landing
- * stands. Pure.
- */
-export function deliveredLanding(delivery: ShareDelivery, saleDay: string): { shiftId: number | null; reportDate: string; daySource: "report" | "shift" | "sale_day" } | null {
-  if (delivery.state === "applied") return { shiftId: delivery.shiftId, reportDate: delivery.reportDate ?? saleDay, daySource: "report" };
-  if (delivery.state !== "pending") return null;
-  if (delivery.shiftId !== null && delivery.shiftReportDate !== null) return { shiftId: delivery.shiftId, reportDate: delivery.shiftReportDate, daySource: "shift" };
-  return { shiftId: null, reportDate: saleDay, daySource: "sale_day" };
-}
-
-/** The deliveries of the active decisions of the sales named, by sale and recipient (`shareDeliveryKey`). In turn. */
-export async function readShareDeliveries(db: Database, transactionIds: readonly number[]): Promise<Map<string, ShareDelivery>> {
-  const out = new Map<string, ShareDelivery>();
-  if (transactionIds.length === 0) return out;
-  for (const row of await listSaleDeliveries(db, { transactionIds: [...new Set(transactionIds)] })) {
-    if (row.decision.transactionId === null) continue;
-    out.set(shareDeliveryKey(row.decision.transactionId, row.recipient), {
-      state: row.state, shiftId: row.shiftId, reportDate: row.reportDate, shiftReportDate: row.shiftReportDate,
-    });
-  }
-  return out;
-}
-
-/**
- * Where a share lands by the one report of its person whose line counts the sale (`countedReportOf`), as `sale_homes`
- * dates it (`saleHomeRowOf`): `holdingShiftId` — the shift row that holds the share there (null — none: a look-in's, the
- * sale's day). The holding shift's own report: `counted`, it stays on that shift (its report day), and another read than
- * that shift's does not take it. Another shift's report («долёт»), or no shift holding it: `day`, the person's money of
- * that report's day, in whichever read has the day — the holding shift's window counts none of it. Pure.
- */
-export function countedShareOf<S extends { userId: number }>(share: S, line: Pick<CountedLine, "shiftId" | "reportDate">, holdingShiftId: number | null): S & { day?: string; counted?: string } {
-  return holdingShiftId !== null && line.shiftId === holdingShiftId ? { ...share, counted: line.reportDate } : { ...share, day: line.reportDate };
-}
-
-/** Where `sale_homes` holds a share: the shift row (null — none) and how its day was found (absent on a row before 0441). */
-export interface ShareHolding {
-  shiftId: number | null;
-  daySource?: SaleHomeShareDaySource | undefined;
-}
-
 /** A home's sale moment and, per share, the shift row `sale_homes` names holding it (stored, or computed now the same way). */
 interface HomeFacts {
   occurredAt: number;
   /** By share, as `homes` lists them; null — not read (a sale before the cut of the fixed facts). */
   holding: readonly ShareHolding[] | null;
-}
-
-/**
- * The day of one share of a home, as `sale_homes` dates it (`saleHomeRowOf`), the screens' side: a delivery of a decision
- * first (`deliveredLanding`: a day of its own, `day`; counted in a report of a shift, `counted`); else, from
- * `SALE_FACTS_FIX_FROM` (`lines` given), the one report of its person whose line counts the sale (`countedShareOf`, by
- * the shift `hold` names). The share itself when nothing moves it. Pure.
- */
-export function shareDayOf<S extends { userId: number }>(share: S, input: {
-  delivery: ShareDelivery | undefined;
-  /** The sale's report day (`reportDateOfSale`); "" — unknown. */
-  saleDay: string;
-  hold: ShareHolding | undefined;
-  /** The report lines counting the sale (`countedLinesOf`); undefined — none, or a sale before the cut. */
-  lines: readonly CountedLine[] | undefined;
-  logins: PeopleLogins;
-}): S | (S & { day?: string; counted?: string }) {
-  const landing = input.delivery === undefined ? null : deliveredLanding(input.delivery, input.saleDay);
-  if (landing !== null) {
-    if (landing.reportDate === "") return share;
-    return landing.daySource === "report" && landing.shiftId !== null ? { ...share, counted: landing.reportDate } : { ...share, day: landing.reportDate };
-  }
-  if (input.lines === undefined || input.hold === undefined || input.hold.daySource === "unresolved") return share;
-  const line = countedReportOf(input.lines, input.logins.loginsOf(share.userId));
-  return line === null ? share : countedShareOf(share, line, input.hold.shiftId);
 }
 
 /**
@@ -184,7 +114,7 @@ async function withShareDays(
   const deliveries = await readShareDeliveries(db, ids);
   const fixed = new Set(ids.filter((id) => {
     const one = facts.get(id);
-    return one !== undefined && one.holding !== null && moscowDayOf(one.occurredAt) >= SALE_FACTS_FIX_FROM;
+    return one !== undefined && one.holding !== null && datedByReport(one.occurredAt);
   }));
   const covered = known.coveredIds ?? new Set<number>();
   const unread = [...fixed].filter((id) => !covered.has(id));
@@ -390,56 +320,6 @@ function outsideLineOf(home: Pick<ScreenHome, "kind">): OutsideHome | null {
 
 // ─── Whom and what a home credits ────────────────────────────────────────────
 
-/**
- * Whose each login is (the people registry, `person_logins`): a share of a sale is the PERSON's, whichever of their
- * logins worked. A login no person holds is a person of its own.
- */
-export interface PeopleLogins {
-  /** The login's person: `person:<id>`, or `login:<userId>` for a login no person holds. */
-  personOf(userId: number): string;
-  /** The person's code in the people registry; null — a login no person holds (or code absent). */
-  codeOf(userId: number): string | null;
-  /** Every login of the login's person, itself first. */
-  loginsOf(userId: number): readonly number[];
-  /** The person's name: the registry's, else the login's username, else `hub:<id>`. */
-  nameOf(userId: number): string;
-  /** The login's own username, else `hub:<id>`. */
-  usernameOf(userId: number): string;
-}
-
-/** `PeopleLogins` of the registry's rows (`listLoginPeople`). Pure. */
-export function peopleLoginsOf(
-  rows: ReadonlyArray<{ userId: number; username: string; personId: number | null; personCode?: string | null; displayName: string | null }>,
-): PeopleLogins {
-  const byLogin = new Map(rows.map((row) => [row.userId, row]));
-  const byPerson = new Map<number, number[]>();
-  for (const row of rows) if (row.personId !== null) byPerson.set(row.personId, [...(byPerson.get(row.personId) ?? []), row.userId]);
-  return {
-    personOf: (userId) => {
-      const personId = byLogin.get(userId)?.personId ?? null;
-      return personId === null ? `login:${userId}` : `person:${personId}`;
-    },
-    codeOf: (userId) => byLogin.get(userId)?.personCode ?? null,
-    loginsOf: (userId) => {
-      const personId = byLogin.get(userId)?.personId ?? null;
-      return personId === null ? [userId] : [userId, ...(byPerson.get(personId) ?? []).filter((other) => other !== userId)];
-    },
-    nameOf: (userId) => {
-      const row = byLogin.get(userId);
-      return row?.displayName ?? row?.username ?? `hub:${userId}`;
-    },
-    usernameOf: (userId) => byLogin.get(userId)?.username ?? `hub:${userId}`,
-  };
-}
-
-/** Each login a person of its own, names unknown: for a read with no registry at hand. */
-export const LOGINS_ALONE: PeopleLogins = peopleLoginsOf([]);
-
-/** Whose each login is: one read per request. */
-export async function readPeopleLogins(db: Database): Promise<PeopleLogins> {
-  return peopleLoginsOf(await listLoginPeople(db));
-}
-
 /** A person's shift or look-in a share may land on, as the screen computed it. */
 export interface CreditPiece {
   userId: number;
@@ -461,7 +341,7 @@ export interface ShareCredit<P> {
    */
   piece: P | null;
   elsewhere: boolean;
-  /** The sale's report day (shift-rows.ts `reportDateOfSale`): where a share with no work counts. */
+  /** The sale's report day (share-days.ts `reportDateOfSale`): where a share with no work counts. */
   day: string;
   mills: number;
 }
