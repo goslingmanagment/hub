@@ -17,7 +17,7 @@ import { requireTeamReader } from "../apps/runtime/src/services/teams.ts";
 // «Разбор смены» in parts, over rows given by hand: each part is the whole review cut, for the same reader, and a
 // memory of a closed shift holds no money and nothing of a page its reader may not see.
 
-const read = vi.hoisted(() => ({ messages: vi.fn(), fans: vi.fn(), work: vi.fn(), test: vi.fn() }));
+const read = vi.hoisted(() => ({ messages: vi.fn(), fans: vi.fn(), work: vi.fn() }));
 
 vi.mock("@agency_hub_core/db", async (original) => {
   const none = async () => [];
@@ -38,7 +38,7 @@ vi.mock("../apps/runtime/src/services/schedule-slots.ts", async (original) => ({
 vi.mock("../apps/runtime/src/services/sale-rule-screens.ts", async (original) => ({
   ...await original<object>(), readScreensRule: async () => null, hiddenTeamSales: async () => new Set(),
 }));
-vi.mock("../apps/runtime/src/services/sandbox/realm.ts", async (original) => ({ ...await original<object>(), userIsTest: read.test }));
+vi.mock("../apps/runtime/src/services/sandbox/realm.ts", async (original) => ({ ...await original<object>(), userIsTest: async () => false }));
 vi.mock("../apps/runtime/src/services/teams.ts", async (original) => ({
   ...await original<object>(), teamPagesFor: async (_app: unknown, principal: { assignedPageIds: number[] }) => principal.assignedPageIds,
 }));
@@ -76,7 +76,6 @@ let lifetime = 500_000;
 beforeEach(() => {
   vi.clearAllMocks();
   lifetime = 500_000;
-  read.test.mockResolvedValue(false);
   read.work.mockImplementation(async () => person());
   read.messages.mockImplementation(async (_db: unknown, input: { pageIds: number[] }) => rows.filter((row) => input.pageIds.includes(row.pageId)));
   read.fans.mockImplementation(async (_db: unknown, { chats }: { chats: Array<{ pageId: number; conv: string }> }): Promise<ShiftReviewFanRow[]> => chats.map(({ pageId, conv }) => ({
@@ -130,14 +129,12 @@ describe("the parts of a shift's review", () => {
     expect(await readShiftReviewSearch(app, reader, { ...query, q: "secret" }, { keep })).toMatchObject({ found: [], total: 0 });
     expect(await readShiftReviewSearch(app, owner, { ...query, q: "secret" }, { keep })).toMatchObject({ found: [{ chat: "two:200", ref: "r6" }], total: 1 });
     expect(kept.size).toBe(2);
-    // Nobody of its pages, another realm, no cookie session: no part of it opens.
+    // Nobody of its pages, no cookie session: no part of it opens.
     for (const part of [readShiftReviewSummary, readTeamShiftReview]) {
       await expect(part(app, principal("chatter", []), query, { keep })).rejects.toBeInstanceOf(NotFoundError);
       await expect(part(app, { ...reader, authMethod: "device_token" } as AuthPrincipal, query, { keep })).rejects.toThrow("cookie session");
     }
     expect(() => requireTeamReader(reader)).not.toThrow();
-    read.test.mockResolvedValue(true);
-    await expect(readShiftReviewChat(app, owner, { ...query, chat: "one:100" }, { keep })).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("remembers a closed shift's talk alone: its money is read every time, and nobody's change reaches the next reader", async () => {

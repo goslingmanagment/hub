@@ -29,7 +29,6 @@ const OWNER_TG = 700_000_901;
 const SENDER_B = 700_000_902;
 const WRITER = `${AGENT_KEY_TOKEN_PREFIX}owner-door-writer`;
 const SERVICE = `${AGENT_KEY_TOKEN_PREFIX}owner-door-introspect`;
-const TEST_OWNER_KEY = `${AGENT_KEY_TOKEN_PREFIX}owner-door-test-owner`;
 const WHY = "сверяю спорную продажу";
 
 let testDb: StartedTestDatabase | null = null;
@@ -115,7 +114,6 @@ describe("the owner's agent door", () => {
     if (!testDb) return;
     app = createTestAppContext(testDb);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
-    await createUserAccount(app, { username: "tboss", role: "owner", password: "tboss-password-for-tests" }, AUDIT);
     for (const name of ["anna", "bella", "vera"]) {
       await createUserAccount(app, { username: name, role: "chatter" }, AUDIT);
       await setUserPassword(app, { userId: await fixtureUserId(app, name), password: `${name}-password-for-tests` }, AUDIT);
@@ -147,11 +145,6 @@ describe("the owner's agent door", () => {
     await person("bella", { role: "chatter", rights: ["submits_shift"], telegram: { userId: SENDER_B }, logins: { add: [bella] } });
     await person("vera", { role: "content_manager", logins: { add: [await fixtureUserId(app, "vera")] } });
     await testDb.pool.query("update person_rights set granted_at = '2026-11-01T00:00:00Z'");
-    // The test team's owner: a login of the test realm (0414).
-    const tPerson = (await testDb.pool.query<{ id: string }>(
-      "insert into people (code, display_name, role, state, is_test) values ('t-boss', 'Тест', 'owner', 'working', true) returning id",
-    )).rows[0]!.id;
-    await testDb.pool.query("insert into person_logins (user_id, person_id) values ($1, $2)", [await fixtureUserId(app, "tboss"), tPerson]);
     await setPersonPayTerm(app, "anna", { modelSlug: "mia", validFrom: "2026-11-01", shareBasisPoints: 2_500, fixPerShiftMills: 7_000 }, AUDIT);
 
     // The claims pass only sees recent reports. The sale added by hand comes after this shift.
@@ -172,12 +165,6 @@ describe("the owner's agent door", () => {
         capabilities: [...capabilities], pageIds: [...pages], expiresAt: new Date(Date.now() + 30 * 86_400_000), createdBy: boss,
       });
     }
-    // A key acting as the test team's owner, written past the issuer (which refuses it): the door refuses it too.
-    await insertAgentKey(testDb.db, {
-      name: "owner-door-test-owner", keyPrefix: TEST_OWNER_KEY.slice(0, AGENT_KEY_TOKEN_PREFIX.length + 6), keyDigest: sha256Hex(TEST_OWNER_KEY),
-      capabilities: ["act:owner"], pageIds: [], expiresAt: new Date(Date.now() + 30 * 86_400_000), createdBy: boss,
-      actsAsUserId: await fixtureUserId(app, "tboss"),
-    });
   }, 180_000);
 
   afterAll(async () => {
@@ -227,7 +214,6 @@ describe("the owner's agent door", () => {
     const row = await testDb.pool.query("select capabilities, page_ids, acts_as_user_id from agent_keys where id = $1", [ownerKeyId]);
     expect(row.rows[0]).toMatchObject({ capabilities: ["act:owner"], page_ids: [] });
     expect(Number(row.rows[0].acts_as_user_id)).toBe(boss);
-    await expect(issueOwnerAgentKey(app, { name: "t-desk", ownerLogin: "tboss", expiresInDays: 30 }, AUDIT)).rejects.toThrow(/test team/);
     await expect(issueOwnerAgentKey(app, { name: "a-desk", ownerLogin: "anna", expiresInDays: 30 }, AUDIT)).rejects.toThrow(/not an active owner/);
     // The table refuses an act:owner key with another capability, and any other key naming an owner.
     const refused = (capabilities: string[], actsAsUserId?: number) => insertAgentKey(testDb!.db, {
@@ -315,13 +301,12 @@ describe("the owner's agent door", () => {
     expect(admitted).toEqual([]);
     // A public route that reads the principal itself: the static reports' guard takes a person alone.
     expect((await server!.inject({ method: "GET", url: "/api/v1/auth/static-reports", headers: { authorization: `Bearer ${ownerKey}` } })).statusCode).toBe(401);
-    // …and its own route refuses a person, an agent key, nobody, and a key acting as the test team's owner.
+    // …and its own route refuses a person, an agent key and nobody.
     const own = { method: "POST" as const, url: "/api/v1/owner-agent/call", payload: { op: "people.show", args: { code: "anna" } } };
     const reason = { "x-hub-owner-reason": "x" };
     expect((await server!.inject({ ...own, headers: { cookie: cookies.boss!, ...reason } })).statusCode).toBe(403);
     expect((await server!.inject({ ...own, headers: { authorization: `Bearer ${WRITER}`, ...reason } })).statusCode).toBe(403);
     expect((await server!.inject({ ...own, headers: reason })).statusCode).toBe(401);
-    expect((await call("people.show", { code: "anna" }, { key: TEST_OWNER_KEY })).statusCode).toBe(401);
     // Swagger is the owner's session's, never this key's.
     expect((await server!.inject({ method: "GET", url: "/documentation/json", headers: { authorization: `Bearer ${ownerKey}` } })).statusCode).toBe(403);
   });
@@ -368,7 +353,7 @@ describe("the owner's agent door", () => {
     expect(person).toMatchObject({ code: "anna", role: "chatter" });
     for (const field of ["payTerms", "payoutDetails", "agentKeys", "proposals"]) expect(person, field).not.toHaveProperty(field);
     expect(shown.body).not.toMatch(/shareBasisPoints|fixPerShiftMills|payoutDetails|payTerms/);
-    expect((await call("people.show", { code: "t-boss" })).statusCode).toBe(404);
+    expect((await call("people.show", { code: "nobody-here" })).statusCode).toBe(404);
 
     const edited = await call("people.edit", { code: "anna", displayName: "Анна К.", note: "ведёт mia-1" });
     expect(edited.statusCode, edited.body).toBe(200);
@@ -602,26 +587,17 @@ describe("the owner's agent door", () => {
     const twice = await call("sale.close", { questionId, note: "ещё раз" });
     expect(twice.statusCode).toBe(409);
     expect(twice.json().reason).toBe("question_closed");
-    // A person the shares name must be a live person of the registry.
-    const stranger = await call("sale.decide", { transactionId: disputed, kind: "owner", shares: [{ person: "t-boss", percent: 100 }], note: "x" });
+    // A person the shares name must be in the registry.
+    const stranger = await call("sale.decide", { transactionId: disputed, kind: "owner", shares: [{ person: "nobody-here", percent: 100 }], note: "x" });
     expect(stranger.statusCode, stranger.body).toBe(400);
   });
 
-  it("manages live Workboard pots (list, create, show, update, preview, post, reverse, close) with pure reads, live isolation, and audit", async (context) => {
+  it("manages live Workboard pots (list, create, show, update, preview, post, reverse, close) with pure reads and audit", async (context) => {
     if (!testDb) return context.skip();
-    // Turn pots switch on and insert a pot sale on mia-1 + a test-realm pot that must stay invisible (404).
+    // Turn pots switch on and insert a pot sale on mia-1.
     await testDb.pool.query(
       "insert into pots_switch (id, pots_from, set_by, set_at) values (true, '2026-11-18', 'test', now()) on conflict (id) do update set pots_from = '2026-11-18'",
     );
-    const tModel = Number((await testDb.pool.query("insert into models (slug, name, is_test) values ('sandbox-door-m', 'Sandbox Door', true) returning id")).rows[0].id);
-    const tPage = (await createFanslyPage(app.db, { modelId: tModel, label: "test-door-1" }))!.id;
-    await testDb.pool.query(
-      `insert into pots (code, name, model_id, page_ids, intake_reasons, opens_on, participants_mode, participants, formula, auto_post, state)
-       values ('test-door-pot', 'Test Door Pot', $1, array[$2]::bigint[], array[]::text[], '2026-11-18',
-         'listed', '[]'::jsonb, '{"kind":"equal","params":{}}'::jsonb, false, 'open')`,
-      [tModel, tPage],
-    );
-
     const potSale = Number((await testDb.pool.query(
       `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
          gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, platform_fee_mills, occurred_at, source, currency)
@@ -635,7 +611,7 @@ describe("the owner's agent door", () => {
       [potSale, pageOne],
     );
 
-    // 1. pot.create (live model + page label) + audit provenance
+    // 1. pot.create (model + page label) + audit provenance
     const created = await call("pot.create", {
       code: "door-event",
       name: "Door Event",
@@ -666,20 +642,19 @@ describe("the owner's agent door", () => {
     expect(updated.statusCode, updated.body).toBe(200);
     expect(updated.json().result.pot.name).toBe("Door Event Updated");
 
-    // 3. Pure reads (pot.list, pot.show, pot.preview) write NOTHING to pot_distributions or matters, and never see test pots!
+    // 3. Pure reads (pot.list, pot.show, pot.preview) write NOTHING to pot_distributions or matters.
     const distCountBefore = await count("select count(*) as n from pot_distributions");
     const mattersBefore = await count("select count(*) as n from matters");
     const listed = await call("pot.list", {});
     expect(listed.statusCode, listed.body).toBe(200);
     const listCodes = (listed.json().result.pots as Array<{ code: string }>).map((p) => p.code);
     expect(listCodes).toContain("door-event");
-    expect(listCodes).not.toContain("test-door-pot");
     expect(listed.json().result).not.toHaveProperty("legacyArchive");
 
     const shown = await call("pot.show", { code: "door-event" });
     expect(shown.statusCode, shown.body).toBe(200);
     expect(shown.json().result.pot.balanceMills).toBe(60_000);
-    expect((await call("pot.show", { code: "test-door-pot" })).statusCode).toBe(404);
+    expect((await call("pot.show", { code: "no-such-pot" })).statusCode).toBe(404);
 
     const previewed = await call("pot.preview", { code: "door-event", day: "2026-11-20" });
     expect(previewed.statusCode, previewed.body).toBe(200);
@@ -717,8 +692,8 @@ describe("the owner's agent door", () => {
     expect(reversed.statusCode, reversed.body).toBe(200);
     expect(reversed.json().result.distribution.reversedReason).toBe("перерасчёт владельца");
 
-    // 6. pot.close -> closes live pot; test pot returns 404
-    expect((await call("pot.close", { code: "test-door-pot" })).statusCode).toBe(404);
+    // 6. pot.close -> closes the pot; an unknown code is 404
+    expect((await call("pot.close", { code: "no-such-pot" })).statusCode).toBe(404);
     const closedPot = await call("pot.close", { code: "door-event" });
     expect(closedPot.statusCode, closedPot.body).toBe(200);
     expect(closedPot.json().result.pot.state).toBe("closed");

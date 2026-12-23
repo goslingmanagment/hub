@@ -27,8 +27,7 @@ describe("the OnlyFans feed's server login", () => {
     expect(isChatspaceServer(app, { ...principal, user: { ...principal.user, username: "steady" } })).toBe(true);
   });
 
-  it("rejects a matching test login and a principal without a username", () => {
-    expect(isChatspaceServer({}, { ...principal, sandbox: { test: true, testPageIds: [], livePageIds: null } })).toBe(false);
+  it("rejects a principal without a username", () => {
     expect(isChatspaceServer({}, { user: { id: 21 } } as HumanAuthPrincipal)).toBe(false);
   });
 });

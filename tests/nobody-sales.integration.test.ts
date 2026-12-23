@@ -19,8 +19,8 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // Wave 2 PR H8: nobody's sales are hidden from chatters and team leads across all 4 reads (before LIMIT/OFFSET);
 // «Моё» on a nobody sale is the person's word and counts the whole net at once, no owner claim and no owner's weekly
 // line (owner, 2026-11-26); another person's report holding it makes it a claim with that colleague, never paid to
-// both; «Добавить продажу» matches strictly 1 sale within caller's granted pages and realm with byte-identical refusal on
-// 0 / >1 / outside-grant / cross-realm; owner sees ALL open nobody sales regardless of week close with live solo-page
+// both; «Добавить продажу» matches strictly 1 sale within caller's granted pages with byte-identical refusal on
+// 0 / >1 / outside-grant; owner sees ALL open nobody sales regardless of week close with live solo-page
 // suggestion; «Отдать <имя>» delivers to open draft, submitted report (system version), or next shift (cancel before
 // next shift leaves nothing). Synthetic names, pages, fans and amounts only.
 
@@ -56,11 +56,9 @@ const users: Record<string, number> = {};
 let soloPage = 0;
 let sharedPage = 0;
 let otherPage = 0;
-let testPage = 0;
 let fanAlpha = 0;
 let fanBeta = 0;
 let fanOther = 0;
-let fanTest = 0;
 
 const rawSession = (who: string, method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: Record<string, unknown>) =>
   server!.inject({ method, url, headers: { cookie: cookies[who]! }, ...(payload ? { payload } : {}) });
@@ -139,18 +137,13 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const modelSolo = await createModel(app.db, { slug: "solo", name: "Solo" });
     const modelShared = await createModel(app.db, { slug: "shared", name: "Shared" });
     const modelOther = await createModel(app.db, { slug: "other", name: "Other" });
-    const modelTest = (await testDb.pool.query<{ id: string }>(
-      "insert into models (slug, name, is_test) values ('sandbox', 'Sandbox', true) returning id",
-    )).rows[0]!;
     soloPage = (await createFanslyPage(app.db, { modelId: modelSolo!.id, label: "solo-1" }))!.id;
     sharedPage = (await createFanslyPage(app.db, { modelId: modelShared!.id, label: "shared-1" }))!.id;
     otherPage = (await createFanslyPage(app.db, { modelId: modelOther!.id, label: "other-1" }))!.id;
-    testPage = (await createFanslyPage(app.db, { modelId: Number(modelTest.id), label: "test-1" }))!.id;
 
     fanAlpha = await insertFan(soloPage, "901001", "fan_alpha", "Alpha Fan");
     fanBeta = await insertFan(sharedPage, "901002", "fan_beta", "Beta Fan");
     fanOther = await insertFan(otherPage, "901003", "fan_other", "Other Fan");
-    fanTest = await insertFan(testPage, "901004", "fan_test", "Test Fan");
 
     // Page grants: anna & lena see solo-1 + shared-1; bella sees shared-1; cora sees solo-1 + shared-1.
     for (const pageId of [soloPage, sharedPage]) {
@@ -351,7 +344,7 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(await seenBy("boss")).toEqual({ view: true, board: true, claims: true });
   });
 
-  it("supports «Добавить продажу» (human + agent doors) with identical 0/>1/cross-realm refusal; an exact match counts the whole net, no owner claim", async (context) => {
+  it("supports «Добавить продажу» (human + agent doors) with identical 0/>1/out-of-grant refusal; an exact match counts the whole net, no owner claim", async (context) => {
     if (!testDb) return context.skip();
     const now = Date.now();
     const shiftAnna = await insertShift(
@@ -359,26 +352,24 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       new Date(now - 5 * 3_600_000).toISOString(),
       new Date(now - 4 * 3_600_000).toISOString(),
     );
-    // Two identical fan+amount sales (ambiguous >1), one unique sale for human door, one for agent door, one out-of-grant, one test-realm.
+    // Two identical fan+amount sales (ambiguous >1), one unique sale for human door, one for agent door, one out-of-grant.
     await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "h8-dup-1", netMills: 15_000, occurredAt: new Date(now - 2 * 3_600_000).toISOString(), home: "nobody", reason: "no_holder" });
     await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "h8-dup-2", netMills: 15_000, occurredAt: new Date(now - 90 * 60_000).toISOString(), home: "nobody", reason: "no_holder" });
     const uniqueHuman = await insertSale({ pageId: sharedPage, fanId: fanAlpha, ref: "h8-rep-human", netMills: 42_000, occurredAt: new Date(now - 70 * 60_000).toISOString(), home: "nobody", reason: "no_holder" });
     const uniqueAgent = await insertSale({ pageId: sharedPage, fanId: fanBeta, ref: "h8-rep-agent", netMills: 53_000, occurredAt: new Date(now - 60 * 60_000).toISOString(), home: "nobody", reason: "no_holder" });
     await insertSale({ pageId: otherPage, fanId: fanOther, ref: "h8-other-grant", netMills: 61_000, occurredAt: new Date(now - 50 * 60_000).toISOString(), home: "nobody", reason: "no_holder" });
-    await insertSale({ pageId: testPage, fanId: fanTest, ref: "h8-test-realm", netMills: 71_000, occurredAt: new Date(now - 40 * 60_000).toISOString(), home: "nobody", reason: "no_holder" });
 
-    // 0 matches, >1 matches, out-of-grant, cross-realm: byte-identical 404 body with NO candidate list!
+    // 0 matches, >1 matches, out-of-grant: byte-identical 404 body with NO candidate list!
     const rZero = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-missing", note: "моя" });
     const rAmbig = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { fan: "fan_alpha", amountMills: 15_000, note: "моя" });
     const rOther = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-other-grant", note: "моя" });
-    const rRealm = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-test-realm", note: "моя" });
     const kept = await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "fixture-kept", netMills: 1230,
       home: "nobody", reason: "no_holder", occurredAt: new Date(now).toISOString() });
     expect((await rawSession("boss", "POST", "/api/v1/sale-nobody/keep", { transactionIds: [kept] })).statusCode).toBe(200);
     const attempt = (ref: string) => rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: ref, note: "fixture" });
     const agreed = await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "fixture-colleague", netMills: 4321,
       home: "shift", reason: "agreed", occurredAt: new Date(now).toISOString() });
-    for (const res of [rZero, rAmbig, rOther, rRealm, await attempt("fixture-kept"), await attempt("fixture-colleague")]) {
+    for (const res of [rZero, rAmbig, rOther, await attempt("fixture-kept"), await attempt("fixture-colleague")]) {
       expect(res.statusCode).toBe(404);
       expect(res.body).toBe(rZero.body);
       expect(res.json()).toMatchObject({ reason: "sale_not_matched" });

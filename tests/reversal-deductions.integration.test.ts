@@ -3,7 +3,7 @@
 //  - chargeback.review matter with needsDecision: true (no $50 floor, isHistorical included, no fanRef in link/evidence);
 //  - voidPaymentReversal TX1/TX2 cleanup and pot_charge_absorptions release + donor day refresh enqueue;
 //  - owner-agent-door `chargeback.decide`;
-//  - Ledger snapshot `GET /api/v1/agent/reversal-deductions` (ETag/304, heldPages, pending without fanName, test-realm wall);
+//  - Ledger snapshot `GET /api/v1/agent/reversal-deductions` (ETag/304, heldPages, pending without fanName);
 //  - Workboard pot holds, negative balance, donor absorption, donor_left_pot, and closePot debt forgiveness;
 //  - a re-decision «Вычесть» keeps a closed pot's debt, «На агентство» with the report line gone, and heldPages only
 //    for live person deductions.
@@ -56,7 +56,6 @@ let chatterPersonId = 0;
 let modelId = 0;
 let livePageId = 0;
 let livePage2Id = 0;
-let testPageId = 0;
 let fanId = 0;
 let nextTxRef = 9_100_000_000;
 let nextShiftSeq = 1;
@@ -199,9 +198,6 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     livePage2Id = (await createOnlyFansPage(app.db, { modelId, label: "mia-2" }))!.id;
     await q("insert into person_working_pages (person_id, page_id, position) values ($1, $2, 0), ($1, $3, 1)", [chatterPersonId, livePageId, livePage2Id]);
 
-    const testModel = Number((await q("insert into models (slug, name, is_test) values ('t-mia', 'T Mia', true) returning id")).rows[0].id);
-    testPageId = (await createOnlyFansPage(app.db, { modelId: testModel, label: "t-mia-1" }))!.id;
-
     fanId = Number((await q(
       "insert into fans (platform, platform_user_id, username, display_name) values ('onlyfans', '700700', 'demo_fan', 'DemoFan') returning id",
     )).rows[0].id);
@@ -265,10 +261,6 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     const ackRes = await server.inject({ method: "POST", url: `/api/v1/payment-reversals/${r1}/ack`, headers: { cookie: ownerCookie } });
     expect(ackRes.statusCode).toBe(409);
     expect(ackRes.json().reason).toBe("needs_decision");
-
-    // Test-realm reversal never appears in the live snapshot.
-    const testSale = await createSale(testPageId, 50_000n, 40_000n, new Date("2026-12-03T10:00:00Z"));
-    await createLinkedReversal({ pageId: testPageId, txId: testSale, gross: 50_000n, net: 40_000n });
 
     // Snapshot before decisions shows 3 pending items (with NO fanName!), and partial key sees mia-1 in heldPages.
     const snap1 = await server.inject({ method: "GET", url: "/api/v1/agent/reversal-deductions", headers: { authorization: `Bearer ${ledgerKey}` } });

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   admitFanslyWriteCommand,
-  createFanslyPage,
   getFanslyWriteCommand,
   getFanslyWriteDispatch,
   insertFanslyPostCommand,
@@ -151,7 +150,7 @@ describe("no write can be queued while its route is unverified", () => {
 });
 
 describe("refuseExpiredQueuedFanslyWriteCommands", () => {
-  it("refuses expired queued publication and standalone commands past grace, leaving active, sending, manage, and test-realm rows alone", async () => {
+  it("refuses expired queued publication and standalone commands past grace, leaving active, sending and manage rows alone", async () => {
     const now = Date.now();
     const expired = await insertFanslyWriteCommand(app.db, {
       dispatchId, step: "post", item: "", priority: "background",
@@ -170,16 +169,6 @@ describe("refuseExpiredQueuedFanslyWriteCommands", () => {
       notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
     });
     expect(await admitFanslyWriteCommand(app.db, { id: sending!.id, attemptId: 42, workId: 1, request: REQUEST })).toBe(true);
-
-    // A test-realm page's expired command is ignored by the live sweeper.
-    const testModelId = Number((await testDb!.pool.query<{ id: string }>(
-      "insert into models (slug, name, is_test) values ('t-sweeper', 'T Sweeper', true) returning id",
-    )).rows[0]!.id);
-    const testPage = await createFanslyPage(app.db, { modelId: testModelId, label: "t-sweeper-1" });
-    const testCmd = await insertFanslyPostCommand(app.db, {
-      pageId: testPage!.id, step: "post_delete", postRef: "post-test",
-      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
-    });
 
     // A page change's step (0463): its own module settles it, never the publications' sweeper — even past a window.
     const ownerId = Number((await testDb!.pool.query<{ id: string }>("select id::text as id from users where username = 'owner'")).rows[0]!.id);
@@ -206,7 +195,6 @@ describe("refuseExpiredQueuedFanslyWriteCommands", () => {
     expect(await getFanslyWriteCommand(app.db, standalone!.id)).toMatchObject({ state: "refused", stateReason: "window_passed" });
     expect(await getFanslyWriteCommand(app.db, withinGrace!.id)).toMatchObject({ state: "queued" });
     expect(await getFanslyWriteCommand(app.db, sending!.id)).toMatchObject({ state: "sending" });
-    expect(await getFanslyWriteCommand(app.db, testCmd!.id)).toMatchObject({ state: "queued" });
     expect(await getFanslyWriteCommand(app.db, manage)).toMatchObject({ state: "queued", pageChangeStepId: step.id });
   });
 });

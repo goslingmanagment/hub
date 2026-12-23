@@ -142,13 +142,9 @@ describe("the products' switcher", () => {
     }
   });
 
-  it("gives the test team's owner Hub, Workboard and ContentOps, never the outside tools; a content manager ContentOps", () => {
-    expect(productsOf({ role: "owner", narrow: false, test: true })).toEqual(["hub", "workboard"]);
-    expect(productsOf({ role: "chatter", narrow: false, test: true, personRole: "content_manager" })).toEqual(["workboard", "contentops"]);
-    // A content manager's own login: ContentOps alone; a chatter who leads customs: Workboard and ContentOps.
+  it("gives a content manager ContentOps alone, a chatter who leads customs Workboard and ContentOps", () => {
     expect(productsOf({ role: "content_manager", narrow: false })).toEqual(["contentops"]);
     expect(productsOf({ role: "chatter", narrow: false, leadsCustoms: true })).toEqual(["workboard", "contentops"]);
-    expect(productsOf({ role: "team_lead", narrow: false, test: true, personRole: "team_lead" })).toEqual(["workboard"]);
   });
 
   it("ticks the product it is drawn in and crosses to the others in one step", () => {

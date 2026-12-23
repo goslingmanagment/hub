@@ -1,11 +1,10 @@
 // 0454, the owner's matters of chargebacks and refunds, on real rows and the real server.
 //
 // A custom's payment taken back is the order's own matter (`custom.paid_conflict`, the owner's, money), for open and
-// given orders alike and never a test page's; any other live event waits for the owner's look (`chargeback.review`)
-// from $50.00 gross ($40.00 net without a gross) or whenever its sale paid a closed custom; the two never stand for one
-// sale at once. «Проверено» (the owner's session, the owner's agent `chargeback.ack`) acknowledges the event and
-// resolves its matter in one step; the review's pass never opens it again; a chatter, an agent key and the other realm
-// get nothing. Synthetic pages, fans and sums only.
+// given orders alike; any other live event waits for the owner's look (`chargeback.review`) from $50.00 gross ($40.00
+// net without a gross) or whenever its sale paid a closed custom; the two never stand for one sale at once. «Проверено»
+// (the owner's session, the owner's agent `chargeback.ack`) acknowledges the event and resolves its matter in one step;
+// the review's pass never opens it again; a chatter and an agent key get nothing. Synthetic pages, fans and sums only.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -43,7 +42,6 @@ const cookies: Record<string, string> = {};
 let ownerKey = "";
 let boss = 0;
 let livePage = 0;
-let testPage = 0;
 let fanId = 0;
 let nextRef = 8_800_000_000;
 let nextEvent = 1;
@@ -113,9 +111,6 @@ describe("the owner's matters of chargebacks and refunds", () => {
     boss = await fixtureUserId(app, "boss");
     const model = await createModel(app.db, { slug: "demo-model", name: "Demo Model" });
     livePage = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-of" }))!.id;
-    // The test realm's page: its model is a test model from birth (0414).
-    const testModel = Number((await q("insert into models (slug, name, is_test) values ('t-demo', 'T Demo', true) returning id")).rows[0].id);
-    testPage = (await createOnlyFansPage(app.db, { modelId: testModel, label: "t-demo-of" }))!.id;
     fanId = Number((await q("insert into fans (platform, platform_user_id, username) values ('onlyfans', '700100', 'synthetic_fan') returning id")).rows[0].id);
 
     server = await buildApiServer(app);
@@ -134,14 +129,13 @@ describe("the owner's matters of chargebacks and refunds", () => {
     await testDb?.stop();
   });
 
-  it("opens a review from $50.00 gross, $40.00 net without a gross, a closed custom's at any sum; never history or a test page", async (context) => {
+  it("opens a review from $50.00 gross, $40.00 net without a gross, a closed custom's at any sum; never history", async (context) => {
     if (!testDb) return context.skip();
     const under = await reversal(livePage, { grossMills: 49_999n });
     const at = await reversal(livePage, { grossMills: 50_000n });
     const netUnder = await reversal(livePage, { state: "unlinked", grossMills: null, netMills: 39_999n });
     const netAt = await reversal(livePage, { state: "unlinked", grossMills: null, netMills: 40_000n });
     const history = await reversal(livePage, { grossMills: 90_000n, isHistorical: true, telegramState: "suppressed_backfill" });
-    const test = await reversal(testPage, { grossMills: 90_000n, telegramState: "suppressed_test_realm" });
     const bounce = await reversal(livePage, { state: "sale_not_counted", grossMills: 90_000n });
     const merged = await reversal(livePage, { state: "merged", grossMills: 90_000n });
     // A sale that never counted, of a custom already closed: the owner looks at it whatever the sum.
@@ -154,10 +148,10 @@ describe("the owner's matters of chargebacks and refunds", () => {
     const opened = async (id: number) => (await review(id))?.state ?? "none";
     expect({
       under: await opened(under), at: await opened(at), netUnder: await opened(netUnder), netAt: await opened(netAt),
-      history: await opened(history), test: await opened(test), bounce: await opened(bounce), merged: await opened(merged),
+      history: await opened(history), bounce: await opened(bounce), merged: await opened(merged),
       closedBounce: await opened(closedBounce),
     }).toEqual({
-      under: "none", at: "open", netUnder: "none", netAt: "open", history: "none", test: "none", bounce: "none", merged: "none", closedBounce: "open",
+      under: "none", at: "open", netUnder: "none", netAt: "open", history: "none", bounce: "none", merged: "none", closedBounce: "open",
     });
     expect(await review(at)).toMatchObject({ source: "server", owner: { role: "owner" }, money: true, pageIds: [livePage] });
     expect((await review(closedBounce))?.title).toMatch(/закрытому кастому K-\d+/u);
@@ -197,15 +191,6 @@ describe("the owner's matters of chargebacks and refunds", () => {
     expect((await review(event))?.state).toBe("closed");
   });
 
-  it("opens no order's matter for a test page's custom", async (context) => {
-    if (!testDb) return context.skip();
-    const paid = await sale(testPage, 60_000n, 48_000n);
-    await chargebackRow(testPage, paid, 60_000n, 48_000n);
-    const orderId = await order(testPage, "at_model", paid.id);
-    await runCustomOrderChecks(app, NOW);
-    expect(await conflict(orderId)).toBeNull();
-  });
-
   it("acknowledges an event and resolves its review in one step; the pass never opens it again", async (context) => {
     if (!testDb) return context.skip();
     const event = await reversal(livePage, { grossMills: 75_000n });
@@ -225,9 +210,6 @@ describe("the owner's matters of chargebacks and refunds", () => {
     const again = await asSession("boss", "POST", `/api/v1/payment-reversals/${event}/ack`);
     expect(again.json()).toMatchObject({ matter: { transition: "unchanged" } });
 
-    // The other realm's event answers as one that does not exist; a missing one too.
-    const test = await reversal(testPage, { grossMills: 90_000n });
-    expect((await asSession("boss", "POST", `/api/v1/payment-reversals/${test}/ack`)).statusCode).toBe(404);
     expect((await asSession("boss", "POST", "/api/v1/payment-reversals/987654321/ack")).statusCode).toBe(404);
   });
 

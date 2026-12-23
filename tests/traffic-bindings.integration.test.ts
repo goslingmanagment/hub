@@ -290,7 +290,6 @@ describe("two writers at once (П9.6)", () => {
     await expect(pulsePageFor(app, reader(), "lora-vip-of")).rejects.toBeInstanceOf(NotFoundError);
     expect((await fanSources(app, reader(otherLogin))).sources).toEqual([]);
     await expect(fanSources(app, { ...reader(), narrowDeviceTokenId: 1 })).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(fanSources(app, { ...reader(), sandbox: { test: true, testPageIds: [], livePageIds: null } })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(fanSourceHistory(app, reader(), binding, member)).resolves.toMatchObject({ member });
     // The list, the hold and the history take the page's templates, and with them a row's version, from one memory.
     const kept: string[] = [];

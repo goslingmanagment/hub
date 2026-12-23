@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { agentShiftReportChecksResponseSchema, agentShiftReportsFeedResponseSchema, saleDisputeResponseSchema, shiftReportConfirmResponseSchema, shiftReportResponseSchema } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, findTestOwnerLogin, insertAgentKey, insertHandinCandidate, insertHandinVersion, insertOffPlatform,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinCandidate, insertHandinVersion, insertOffPlatform,
   openMatter, setHandinPhase, syncShiftRows, type Database, type HandinVersionLine, type HandinVersionOffPlatform,
 } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
@@ -14,7 +14,6 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { moveShiftReportSale } from "../apps/runtime/src/services/sale-moves.ts";
 import { SALE_RULE } from "../apps/runtime/src/services/sale-rule.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { decideGoneReport, settleGoneShifts, syncGoneMatters } from "../apps/runtime/src/services/shift-handin-check.ts";
 import { runShiftReportMatters } from "../apps/runtime/src/services/shift-handin-matters.ts";
 import { readHandinVersionPosts } from "../apps/runtime/src/services/shift-handins.ts";
@@ -633,7 +632,7 @@ describe("the shift report: who reads, who writes", () => {
     expect(claims.rows).toEqual([{ state: "owner", escalated_why: "no_side", origin: "draft" }]);
   });
 
-  it("lists the reports standing in «Подтвердите» for Gengar's reminder, with when they got there; not a counted one, not across the realm wall", async (context) => {
+  it("lists the reports standing in «Подтвердите» for Gengar's reminder, with when they got there; not a counted one", async (context) => {
     if (!testDb) return context.skip();
     const checks = async () => agentShiftReportChecksResponseSchema.parse((await asKey("reviewer", "GET", "/api/v1/agent/shift-reports/checks")).json());
     const phase = shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase;
@@ -647,11 +646,6 @@ describe("the shift report: who reads, who writes", () => {
     expect(since.phase).toBe("confirm");
     const waiting = (await checks()).awaitingConfirm.find((one) => one.shiftId === shiftA);
     expect(waiting).toMatchObject({ candidateId, person: "anna", pages: ["mia-1"], confirmSince: new Date(since.phase_at).toISOString() });
-    // The test realm's checker never sees a live report.
-    const { readShiftReportChecks } = await import("../apps/runtime/src/services/shift-report-board.ts");
-    const reviewerKeyId = Number((await testDb.pool.query("select id from agent_keys where name = 'shift-reviewer'")).rows[0].id);
-    const pageIds = (await testDb.pool.query("select id from pages")).rows.map((row: { id: string }) => Number(row.id));
-    expect((await readShiftReportChecks(app, { agentKeyId: reviewerKeyId, pageIds, limit: 50, realm: "test" })).awaitingConfirm).toEqual([]);
     // Counted: no longer waiting.
     expect(shiftReportConfirmResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/confirm`, { candidateId })).json()).confirmed).toBe(true);
     expect((await checks()).awaitingConfirm.map((one) => one.shiftId)).not.toContain(shiftA);
@@ -1243,25 +1237,5 @@ describe("the shift report: who reads, who writes", () => {
     await sync();
     expect(await row()).toMatchObject({ state: "dropped" });
     expect(await goneRow(shift)).toMatchObject({ current_version: version + 1 });
-  });
-
-  // Last: it seeds the test team, which the tests above never see.
-  it("keeps a test shift's gone report with the test owner when its page was renamed: never the live owner's", async (context) => {
-    if (!testDb) return context.skip();
-    await seedSandbox(app, { scenarios: [], env: {}, now: new Date() });
-    const chatter = Number((await testDb.pool.query(
-      "select pl.user_id from person_logins pl join people pe on pe.id = pl.person_id where pe.is_test and pe.role = 'chatter' order by pl.user_id limit 1",
-    )).rows[0].user_id);
-    const testOwner = await findTestOwnerLogin(app.db as unknown as Database);
-    expect(testOwner).not.toBeNull();
-    // The shift names a page by a label no page has any more: its matter has no page to tell the realm by.
-    const shift = await goneShift(chatter);
-    await testDb.pool.query("update shifts set pages = $2::jsonb where id = $1", [
-      shift, JSON.stringify([{ pageLabel: "t-renamed-page", activeMinutes: 400, messages: 300, salesFrom: "2026-11-15T15:00:00Z" }]),
-    ]);
-    await goneCounted(shift, [], null, { who: { userId: chatter, personId: null }, page: { pageLabel: "t-renamed-page", amountMills: 5_000 } });
-    await goneDrop(shift);
-    await settleGoneShifts(app, new Date());
-    expect(await goneMatter("gone_counted", shift)).toMatchObject({ state: "open", owner_role: null, owner_user_id: testOwner!.userId });
   });
 });

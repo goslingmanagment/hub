@@ -17,7 +17,6 @@ import {
   CLIENT_FEATURE_CODE_DEFAULTS,
   clientBootstrapFlags,
   clientFeatureNeedsOn,
-  clientFeaturePageOf,
   clientStarRowReaches,
   clientVersionRefusal,
   evaluateClientFeature,
@@ -266,42 +265,6 @@ describe("[R20 HF-2] Fansly in the feature admission by platform", () => {
         expect(unbound[flag], flag).toEqual({ available: false, reason: "binding_missing" });
       }
     }
-  });
-});
-
-describe("a stand-in page (0435): a test page standing in for a live one", () => {
-  const live = { label: "lora-of", platform: "onlyfans" as const, platformAccountId: "100000001" };
-  const standIn = clientFeaturePageOf({
-    label: "test-lora-of", platform: "onlyfans", platformAccountId: null, standsInFor: { platformAccountId: "100000001", label: "lora-of" },
-  });
-
-  it("takes its live page's account id; a page with an id of its own keeps it", () => {
-    expect(standIn).toEqual({ label: "test-lora-of", platform: "onlyfans", platformAccountId: "100000001", standsInForLabel: "lora-of" });
-    expect(clientFeaturePageOf({ ...live, standsInFor: null })).toEqual({ ...live, standsInForLabel: null });
-    expect(clientFeaturePageOf({ ...live, standsInFor: { platformAccountId: "100000009", label: "lora-vip-of" } }).platformAccountId)
-      .toBe("100000001");
-  });
-
-  it("is never reached by the \"*\" row: its own row alone switches it on", () => {
-    const coach = (input: ClientFeatureSettings, page: ClientFeaturePage) => evaluateClientFeature({ settings: input, page, flag: "coach", served: [] });
-    const star = settings({ features: { "*": { coach: true, ofFeed: true } } });
-    expect(coach(star, standIn)).toEqual({ available: false, reason: "flag_off" });
-    expect(evaluateClientFeature({ settings: star, page: standIn, flag: "ofFeed", served: EVERY_CAPABILITY }))
-      .toEqual({ available: false, reason: "flag_off" });
-    expect(coach(star, OF_PAGE)).toEqual({ available: true });
-    expect(coach(settings({ features: { "*": { coach: false }, "test-lora-of": { coach: true } } }), standIn)).toEqual({ available: true });
-  });
-
-  it("is bindable through its live page's host binding, and only through that one", () => {
-    const unbound = clientFeaturePageOf({
-      label: "test-nova-of", platform: "onlyfans", platformAccountId: null, standsInFor: { platformAccountId: null, label: "nova-of" },
-    });
-    const coach = (hostBindings: Record<string, string>) => evaluateClientFeature({
-      settings: settings({ features: { "test-nova-of": { coach: true } }, hostBindings }), page: unbound, flag: "coach", served: [],
-    });
-    expect(coach({})).toEqual({ available: false, reason: "binding_missing" });
-    expect(coach({ "onlymonster:10001": "nova-of" })).toEqual({ available: true });
-    expect(coach({ "onlymonster:10001": "lora-of" })).toEqual({ available: false, reason: "binding_missing" });
   });
 });
 

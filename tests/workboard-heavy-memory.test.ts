@@ -177,24 +177,22 @@ describe("the pages of «Пульс»", () => {
 
   it("are counted for one viewer and shown to no other", async () => {
     const { app } = appOf();
-    const all = async (as = principal) => (await readPulseDirectory(app, reply(), as)).pages.map((one) => one.counts?.written);
+    const all = async () => (await readPulseDirectory(app, reply(), principal)).pages.map((one) => one.counts?.written);
     scopeOf(7, [1]);
     await all();
     await settle();
     await finish(1);
     expect(await all()).toEqual([7]);
-    // Another person; the same one with one more page to be seen elsewhere; the same login in the test realm.
-    const others: [number, number[], AuthPrincipal][] = [
-      [8, [1], principal], [7, [1, 2], principal], [7, [1], { ...principal, sandbox: { test: true, testPageIds: [1], livePageIds: null } } as unknown as AuthPrincipal],
-    ];
-    for (const [user, related, as] of others) {
+    // Another person; the same one with one more page to be seen elsewhere.
+    const others: [number, number[]][] = [[8, [1]], [7, [1, 2]]];
+    for (const [user, related] of others) {
       scopeOf(user, [1], related);
-      expect(await all(as)).toEqual([undefined]);
+      expect(await all()).toEqual([undefined]);
       await settle();
       await finish(1);
-      expect(await all(as)).toEqual([user]);
+      expect(await all()).toEqual([user]);
     }
-    expect(asked()).toEqual([1, 1, 1, 1]);
+    expect(asked()).toEqual([1, 1, 1]);
     // The order of the pages is not another viewer.
     scopeOf(7, [1], [2, 1]);
     expect(await all()).toEqual([7]);

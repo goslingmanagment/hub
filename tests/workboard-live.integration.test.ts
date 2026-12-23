@@ -8,29 +8,24 @@ import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, read
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import { assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { LIVE_TICK_MS } from "../apps/runtime/src/services/workboard-live.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 
 // Workboard's live door over the real fingerprint: a sale on one page moves the cursor of who sees that page and of
-// nobody else; the test team and the live agency never learn of each other; the switch off is a 404.
+// nobody else; the switch off is a 404.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const PASSWORD = "live-door-secret-1";
-const SANDBOX = {
-  SANDBOX_PASSWORD_T_OWNER: "sandbox-owner-1", SANDBOX_PASSWORD_T_LEAD: "sandbox-lead-1",
-  SANDBOX_PASSWORD_T_CHAT_1: "sandbox-chat-1", SANDBOX_PASSWORD_T_CHAT_2: "sandbox-chat-2",
-};
 
 let testDb: StartedTestDatabase | null = null;
 let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 const cookies: Record<string, string> = {};
 const pages: Record<string, number> = {};
 
-async function signIn(username: string, password: string) {
-  const response = await server!.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password } });
+async function signIn(username: string) {
+  const response = await server!.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password: PASSWORD } });
   expect(response.statusCode, response.body).toBe(200);
   cookies[username] = String([response.headers["set-cookie"]].flat()[0]).split(";")[0]!;
 }
@@ -72,14 +67,8 @@ beforeAll(async () => {
     await insertPersonLogin(db, { personId: person.id, userId: user.id, linkedByUserId: null });
     await db.execute(sql`insert into person_working_pages (person_id, page_id, position) values (${person.id}, ${pages[name]!}, 0)`);
   }
-  await seedSandbox(app, { scenarios: [], env: SANDBOX });
-  const test = await db.execute<{ id: string }>(sql`select p.id from pages p join models m on m.id = p.model_id
-    join user_page_assignments a on a.platform_account_id = p.id join users u on u.id = a.user_id and u.username = 't-chat-1' where m.is_test order by p.id limit 1`);
-  pages.test = Number(test.rows[0]!.id);
   server = await buildApiServer(createTestAppContext(testDb));
-  for (const [name, password] of [["live-owner", PASSWORD], ["chatter-one", PASSWORD], ["chatter-two", PASSWORD], ["t-owner", SANDBOX.SANDBOX_PASSWORD_T_OWNER], ["t-chat-1", SANDBOX.SANDBOX_PASSWORD_T_CHAT_1]] as const) {
-    await signIn(name, password);
-  }
+  for (const name of ["live-owner", "chatter-one", "chatter-two"]) await signIn(name);
 }, 300_000);
 
 afterAll(async () => {
@@ -102,11 +91,10 @@ describe("Workboard's live door", () => {
     }
   });
 
-  it("tells of a sale those who see its page, of its realm, and nobody else", async (context) => {
+  it("tells of a sale those who see its page and nobody else", async (context) => {
     if (!server || !testDb) return context.skip();
     const db = testDb.db;
-    expect(await toldOf(() => sell(db, pages.one!))).toEqual({ "live-owner": ["sales"], "chatter-one": ["sales"], "chatter-two": [], "t-owner": [], "t-chat-1": [] });
-    expect(await toldOf(() => sell(db, pages.test!))).toEqual({ "live-owner": [], "chatter-one": [], "chatter-two": [], "t-owner": ["sales"], "t-chat-1": ["sales"] });
+    expect(await toldOf(() => sell(db, pages.one!))).toEqual({ "live-owner": ["sales"], "chatter-one": ["sales"], "chatter-two": [] });
   });
 
   it("tells who is online by who they are: in one order, and nothing when a minute passes", async (context) => {
@@ -119,13 +107,12 @@ describe("Workboard's live door", () => {
       .map((row) => ({ tag: row.tag, stamp: row.stamp }));
     const ids = (await db.execute<{ id: string }>(sql`select id::text as id from users where username in ('chatter-one', 'chatter-two')`)).rows.map((row) => row.id).sort();
     expect(await online()).toEqual([{ tag: null, stamp: "" }]);
-    const nobodyElse = { "chatter-one": [], "t-owner": [], "t-chat-1": [] };
     expect(await toldOf(async () => { await seen("chatter-two", 2); await seen("chatter-one", 2); }))
-      .toEqual({ ...nobodyElse, "live-owner": ["shifts"], "chatter-two": ["shifts"] });
+      .toEqual({ "live-owner": ["shifts"], "chatter-one": [], "chatter-two": ["shifts"] });
     expect(await online()).toEqual([{ tag: ids.join(","), stamp: "" }]);
     // Their next minutes are nobody's news; a third person's would be.
     expect(await toldOf(async () => { await seen("chatter-one", 1); await seen("chatter-two", 0); }))
-      .toEqual({ ...nobodyElse, "live-owner": [], "chatter-two": [] });
+      .toEqual({ "live-owner": [], "chatter-one": [], "chatter-two": [] });
     expect((await toldOf(() => seen("live-owner", 0)))["chatter-two"]).toEqual(["shifts"]);
   });
 
@@ -134,6 +121,6 @@ describe("Workboard's live door", () => {
     const db = testDb.db;
     const told = await toldOf(() => db.execute(sql`insert into matters (reason_key, kind, source, title, page_ids, owner_role, money, opened_at, last_seen_at, updated_at)
       values ('live.money:1', 'live.money', 'server', 'Money', array[${pages.one!}]::bigint[], 'owner', true, now(), now(), now())`));
-    expect(told).toEqual({ "live-owner": ["matters"], "chatter-one": [], "chatter-two": [], "t-owner": [], "t-chat-1": [] });
+    expect(told).toEqual({ "live-owner": ["matters"], "chatter-one": [], "chatter-two": [] });
   });
 });

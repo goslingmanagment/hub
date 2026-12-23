@@ -69,14 +69,12 @@ describe("who leads each step of a custom order", () => {
     expect(step("closed", 104)).toBeNull();
   });
 
-  it("the board's header: per model of the viewer's pages and realm, by the same rule", () => {
+  it("the board's header: per model of the viewer's pages, by the same rule", () => {
     expect(boardLeads(FACTS, [11, 21], false)).toEqual([
       { model: "M1", check: "P1", shoot: "P3" },
       { model: "M2", check: "P2", shoot: "P2" },
     ]);
     expect(boardLeads(FACTS, [31], false)).toEqual([{ model: "M3", check: null, shoot: null }]);
-    // A test viewer reads no live model, whatever pages it names.
-    expect(boardLeads(FACTS, "all", true)).toEqual([]);
   });
 
   it("a record of a person with no living login leads nothing", () => {

@@ -14,7 +14,7 @@ import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTes
 // The dashboard's reads of Fansly's statistics (0292–0294, 0339, 0454): the summary only of this length
 // and recent, the window's refund buckets, the older profile stream's split of source 1, each tier's
 // count before the window, a country's page-wide visits counted once per served window, a tag's numbers
-// across Fansly from the page's own realm, how often media shown is read, and the tracking links by group.
+// across Fansly, how often media shown is read, and the tracking links by group.
 
 let db: StartedTestDatabase;
 beforeAll(async () => {
@@ -33,11 +33,8 @@ const CAPTURED = "2026-06-20T11:00:00.000Z";
 const WEEK = { fromDay: "2026-06-14", toDay: "2026-06-20" };
 const HOURLY_FROM = new Date("2026-06-17T12:00:00.000Z");
 
-async function page(slug: string, options: { test?: boolean } = {}): Promise<number> {
-  // A model's realm is fixed at birth (0414): a test model is born test.
-  const modelId = options.test
-    ? Number((await db.pool.query<{ id: string }>("insert into models (slug, name, is_test) values ($1, $1, true) returning id", [slug])).rows[0]!.id)
-    : (await createModel(db.db, { slug, name: slug })).id;
+async function page(slug: string): Promise<number> {
+  const modelId = (await createModel(db.db, { slug, name: slug })).id;
   const created = await createFanslyPage(db.db, { modelId, label: `${slug}-1` });
   if (!created) throw new Error("page seed failed");
   return created.id;
@@ -260,10 +257,9 @@ describe("the audience read", () => {
     ]));
   });
 
-  it("finds a tag's numbers across Fansly among hundreds of tags, from the page's own realm only", async () => {
-    const live = await page("stats-read-tags");
+  it("finds a tag's numbers across Fansly among hundreds of tags", async () => {
+    const reader = await page("stats-read-tags");
     const sampler = await page("stats-read-sampler");
-    const test = await page("stats-read-test", { test: true });
     const sample = async (pageId: number, tagRef: string, views: number, capturedAt: string) => db.pool.query(
       `insert into platform_tag_daily (page_id, platform, tag_ref, business_date, tag_name, view_count, post_count, source, captured_at,
          content_hash, source_event_id, source_observation_id, source_account_seq)
@@ -279,22 +275,16 @@ describe("the audience read", () => {
       [sampler, CAPTURED],
     );
     await sample(sampler, "tag-z", 7_000, "2026-06-19T10:00:00Z");
-    // A later sample from the test realm never reaches a live page.
-    await sample(test, "tag-z", 9_000, "2026-06-19T20:00:00Z");
-    for (const pageId of [live, test]) {
-      await db.pool.query(
-        `insert into fansly_creator_stats_tags (page_id, source, kind, after_day, before_day, tag_id, views, image_views, observation_id, captured_at)
-         values ($1, 0, 1, '2026-05-22', '2026-06-20', 'tag-z', 40, 0, 1, $2), ($1, 1, 1, '2026-05-22', '2026-06-20', 'tag-z', 5, 15, 1, $2)`,
-        [pageId, CAPTURED],
-      );
-    }
-    const liveRead = await readCreatorStatsAudience(db.db, { pageId: live, ...WEEK });
-    expect(liveRead.tags?.rows).toEqual([
+    await db.pool.query(
+      `insert into fansly_creator_stats_tags (page_id, source, kind, after_day, before_day, tag_id, views, image_views, observation_id, captured_at)
+       values ($1, 0, 1, '2026-05-22', '2026-06-20', 'tag-z', 40, 0, 1, $2), ($1, 1, 1, '2026-05-22', '2026-06-20', 'tag-z', 5, 15, 1, $2)`,
+      [reader, CAPTURED],
+    );
+    const read = await readCreatorStatsAudience(db.db, { pageId: reader, ...WEEK });
+    expect(read.tags?.rows).toEqual([
       expect.objectContaining({ tag: "tag-z", source: 0, views: 40, imageViews: 0, platformViewCount: 7_000, platformPostCount: 10 }),
       expect.objectContaining({ tag: "tag-z", source: 1, views: 5, imageViews: 15, platformViewCount: 7_000 }),
     ]);
-    const testRead = await readCreatorStatsAudience(db.db, { pageId: test, ...WEEK });
-    expect(testRead.tags?.rows[0]).toMatchObject({ platformViewCount: 9_000 });
   });
 
   it("says whether media shown is read once a day or every hour, and serves the plane's coverage", async () => {
@@ -322,31 +312,21 @@ describe("the audience read", () => {
     expect(hourRead.mediaShown).toHaveLength(2);
   });
 
-  it("isolates live and test realms and orders platform tags by views before limit", async () => {
-    const live = await page("stats-read-ptags-live");
-    const test = await page("stats-read-ptags-test", { test: true });
+  it("orders platform tags by views before limit", async () => {
+    const pageId = await page("stats-read-ptags");
     await db.pool.query(
       `insert into platform_tag_daily (page_id, platform, tag_ref, tag_name, business_date, view_count, post_count, source, captured_at,
          content_hash, source_event_id, source_observation_id, source_account_seq)
        values
-         ($1, 'fansly', '100', 'low-views', '2026-06-19', 100, 2, 'stats_agg', $3, repeat('a', 64), 1, 1, 1),
-         ($1, 'fansly', '200', 'top-views', '2026-06-19', 9000, 40, 'stats_agg', $3, repeat('b', 64), 1, 1, 1),
-         ($2, 'fansly', '200', 'top-views', '2026-06-19', 999999, 500, 'stats_agg', $3, repeat('c', 64), 1, 1, 1),
-         ($2, 'fansly', '300', 'test-only', '2026-06-19', 500000, 100, 'stats_agg', $3, repeat('d', 64), 1, 1, 1)`,
-      [live, test, CAPTURED],
+         ($1, 'fansly', '100', 'low-views', '2026-06-19', 100, 2, 'stats_agg', $2, repeat('a', 64), 1, 1, 1),
+         ($1, 'fansly', '200', 'top-views', '2026-06-19', 9000, 40, 'stats_agg', $2, repeat('b', 64), 1, 1, 1)`,
+      [pageId, CAPTURED],
     );
-    const liveTags = await listInsightsPlatformTags(db.db, {
+    const tags = await listInsightsPlatformTags(db.db, {
       platform: "fansly", from: "2026-06-19", to: "2026-06-19", limit: 1, realm: "live",
     });
-    expect(liveTags).toEqual([
+    expect(tags).toEqual([
       expect.objectContaining({ tagRef: "200", viewCount: 9000 }),
-    ]);
-    const testTags = await listInsightsPlatformTags(db.db, {
-      platform: "fansly", from: "2026-06-19", to: "2026-06-19", limit: 10, realm: "test",
-    });
-    expect(testTags.map((row) => [row.tagRef, row.viewCount])).toEqual([
-      ["200", 999999],
-      ["300", 500000],
     ]);
   });
 });

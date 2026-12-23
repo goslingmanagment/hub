@@ -28,7 +28,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // team's reads take their old days from it — the same answer to the byte as computed live: «Смены», «Команда»'s list and
 // a card, the numbers. A fact of an old day changed late marks the day, and the day is computed live; the owner's fill
 // writes only the book (no shift moves, no trace, no landing); a hole of the job starts the book anew, a stop marks its
-// days; the test team's reads never take the book.
+// days.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -277,26 +277,19 @@ describe("the shift book", () => {
     expect((await bookWindows([7]))[0]!.work).toBeNull();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("is never read for the test team (0414): a wrong book changes the live agency's read, never the test team's", async (context) => {
+  it("is what a read that asks for it shows, a wrong one too; a read that does not is live", async (context) => {
     if (!testDb) return context.skip();
     const row = (await q(`select id, work from shifts where user_id = $1 and state = 'closed' and started_at < now() - interval '6 days'
                           and started_at > now() - interval '10 days' order by started_at limit 1`, [users.a])).rows[0];
     await q(`update shifts set work = jsonb_set(work, '{workedMinutes}', '1') where id = $1`, [row.id]);
     try {
       const now = new Date();
-      const input = { from: new Date(now.getTime() - 15 * DAY), to: now, now, scope: "all" as const };
-      const liveBook = await readPeopleWorkBookViews(db(), { ...input, realm: "live" }, { book: true });
-      const liveLive = await readPeopleWorkViews(db(), { ...input, realm: "live" });
-      expect(firstWorkDifference(liveLive.scoped, liveBook.scoped)).toMatch(new RegExp(`^login ${users.a}, `));
-      // A read of named pages holds whoever worked them: the test team's read of the page still never takes the book.
-      const testBook = await readPeopleWorkBookViews(db(), { ...input, scope: [pages.p1], realm: "test" }, { book: true });
-      const testLive = await readPeopleWorkViews(db(), { ...input, scope: [pages.p1], realm: "test" });
-      expect(testLive.scoped.has(users.a)).toBe(true);
-      expect(firstWorkDifference(testLive.scoped, testBook.scoped)).toBeNull();
-      expect(firstWorkDifference(testLive.everyone, testBook.everyone)).toBeNull();
-      // Not asked for the book, the live agency's read is live too.
-      const off = await readPeopleWorkBookViews(db(), { ...input, realm: "live" }, { book: false });
-      expect(firstWorkDifference(liveLive.scoped, off.scoped)).toBeNull();
+      const input = { from: new Date(now.getTime() - 15 * DAY), to: now, now, scope: "all" as const, realm: "live" as const };
+      const live = await readPeopleWorkViews(db(), input);
+      const fromBook = await readPeopleWorkBookViews(db(), input, { book: true });
+      expect(firstWorkDifference(live.scoped, fromBook.scoped)).toMatch(new RegExp(`^login ${users.a}, `));
+      const unasked = await readPeopleWorkBookViews(db(), input, { book: false });
+      expect(firstWorkDifference(live.scoped, unasked.scoped)).toBeNull();
     } finally {
       await q("update shifts set work = $2::jsonb where id = $1", [row.id, JSON.stringify(row.work)]);
     }

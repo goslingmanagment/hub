@@ -51,7 +51,7 @@ page's money lock.
 | Agent keys | `insertPersonAgentKey` (`packages/db/src/repositories/people.ts`) | One live key an agent; the next one is issued as its replacement: `docs/agent-doors.md` |
 | The owner's agent | `owner-agent-door.ts` | A table of operations; `OWNER_AGENT_NEVER` lists what it never gets |
 | Who may call what | `auth` of each route in `packages/contracts` | `docs/identity-rights-matrix.md` |
-| The test team on production | `sandbox/realm.ts`, conditions in `packages/db/src/repositories/realm.ts` | A read without a page filter names the conditions; "all pages" means live pages. A stand-in page plays a live one for a test login. Proof: `tests/sandbox-realm-wall.integration.test.ts`, `tests/sandbox-realm-background.integration.test.ts`. `cli.js sandbox:seed [--scenario …] [--stand-in <page>]`; `sandbox:remove` on the owner's word |
+| `models.is_test`, `people.is_test`, `pages.stands_in_for_page_id` | nobody | The marks are unused, and CHECKs (0486) refuse a row that sets one |
 
 ## Work
 
