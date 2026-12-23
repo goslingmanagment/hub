@@ -1,6 +1,5 @@
 import {
   customOrderCode,
-  customReviewVerdict,
   parseCustomOrderCode,
   parseTelegramRef,
   type AgentCustomFindingsBody,
@@ -34,15 +33,17 @@ import {
   type MatterOwner,
   type OpenCustomFindingRow,
 } from "@agency_hub_core/db";
+import { mayResolveCustomFinding } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
 import type { AgentCustomScope } from "./agent.ts";
 import { checkPersonSale } from "./evidence.ts";
+import { findingDocOf } from "./docs.ts";
 import { applyCustomStep, customViewerOf, recordCustomOrder, recordTakerOf, resolveFanOnPage, type CustomActor } from "./index.ts";
 import { fanWordsAt, reviewFinding } from "./review.ts";
-import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
+import { mayTakeStep, seesOrder } from "./rules.ts";
 
 /**
  * A custom with no order (customs facts spec §8). The reader reports evidence on its granted pages and can
@@ -53,30 +54,8 @@ import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
 type FindingsApp = Pick<AppContext, "db">;
 
 export function findingWire(row: CustomFindingRow): CustomFinding {
-  const verdict = customReviewVerdict.safeParse(row.review?.verdict);
-  return {
-    ...(row.review && verdict.success ? { review: {
-      verdict: verdict.data, at: row.review.at.toISOString(), proofAt: row.review.proofAt?.toISOString() ?? null,
-      proof: row.review.proof, code: row.review.code,
-      ...(row.review.file && { file: { at: row.review.file.at.toISOString(), caption: row.review.file.caption } }),
-    } } : {}),
-    id: row.id,
-    source: row.source,
-    ref: row.ref,
-    pageLabel: row.pageLabel,
-    fan: row.fanRef === null || row.platform === null
-      ? null
-      : { platform: row.platform, fanRef: row.fanRef, username: row.fanUsername, displayName: row.fanDisplayName },
-    amountMills: row.amountMills,
-    quote: row.quote,
-    happenedAt: row.happenedAt.toISOString(),
-    status: row.status,
-    orderCode: row.orderId === null ? null : customOrderCode(row.orderId),
-    dismissReason: row.dismissReason,
-    resolvedAt: row.resolvedAt?.toISOString() ?? null,
-    resolvedByAgent: row.resolvedByAgentKeyId === null ? null : row.resolvedByAgent ?? "агент",
-    createdAt: row.createdAt.toISOString(),
-  };
+  const { resolvedByKeyId, ...finding } = findingDocOf(row);
+  return { ...finding, id: row.id, resolvedByAgent: resolvedByKeyId === null ? null : row.resolvedByAgent ?? "агент" };
 }
 
 /** A sale's finding is named by Hub's id of the sale, written as digits only (one sale, one `(source, ref)`). */
@@ -179,15 +158,6 @@ export async function agentPostCustomFindings(
   return { findings };
 }
 
-/**
- * Who resolves a finding: the owner; the customs lead (the right «ведёт кастомы»); the check's leader of the finding's
- * page by the one rule (leaders.ts).
- */
-export function mayResolveFinding(viewer: CustomViewer, finding: { pageId: number | null }): boolean {
-  if (viewer.role === "owner" || viewer.lead) return true;
-  return finding.pageId !== null && (viewer.leads?.check ?? []).includes(finding.pageId);
-}
-
 const resolvedAlready = () => new ConflictError("The finding is resolved already", { reason: "resolved" });
 /** Only what an agent dismissed is brought back by a person; their own and another person's answers stand. */
 const notReopenable = () => new ConflictError("Only a finding an agent dismissed is brought back", { reason: "not_reopenable" });
@@ -244,7 +214,7 @@ export async function actOnCustomFinding(
 }
 
 /**
- * One answer to a finding as `person`, by the board's own rules (`mayResolveFinding`): the board's door, and an agent on
+ * One answer to a finding as `person`, by the board's own rules (`mayResolveCustomFinding`): the board's door, and an agent on
  * the person's word (agent.ts: the request kept in the finding's history; `pageIds` — the key's pages; a finding of
  * another page reads as not found). Every answer leaves its line in the finding's history (`custom_finding.*`).
  * `noPayment` — a door that pays no order (the owner's agent door): recording or linking a finding that names a sale
@@ -263,7 +233,7 @@ export async function actOnCustomFindingAs(
   const seen = await findCustomFinding(app.db, id);
   const ofKey = (finding: CustomFindingRow) => input.pageIds === undefined
     || finding.pageId === null || input.pageIds.includes(finding.pageId);
-  if (seen === null || !ofKey(seen) || !mayResolveFinding(viewer, seen)) throw new NotFoundError("The finding was not found");
+  if (seen === null || !ofKey(seen) || !mayResolveCustomFinding(viewer, seen)) throw new NotFoundError("The finding was not found");
   const body = input.body;
   if (body.action === "reopen" ? !byAgentDismissed(seen) : seen.status !== "open") throw body.action === "reopen" ? notReopenable() : resolvedAlready();
   // A finding's sale is its identity (source and ref never change): refused here, nothing of it written.
@@ -312,7 +282,7 @@ export async function actOnCustomFindingAs(
         // A page the person names is always one they resolve findings of; it must be the finding's own when it has one.
         if (body.pageLabel !== undefined || pageId === null || pageLabel === null) {
           const page = body.pageLabel === undefined ? null : await findPageSummaryByLabel(db, body.pageLabel);
-          if (!page || !mayResolveFinding(viewer, { pageId: page.id })) throw new NotFoundError(`Page "${body.pageLabel ?? ""}" was not found`);
+          if (!page || !mayResolveCustomFinding(viewer, { pageId: page.id })) throw new NotFoundError(`Page "${body.pageLabel ?? ""}" was not found`);
           if (pageId !== null && page.id !== pageId) throw new ConflictError(`The finding is ${pageLabel}'s, not ${page.label}'s`, { reason: "other_page" });
           pageId = page.id;
           pageLabel = page.label;
@@ -382,7 +352,7 @@ export async function actOnCustomFindingAs(
 
 const HOUR_MS = 3_600_000;
 /** Sales and shift reports are looked through this far back for new findings. */
-export const FINDINGS_LOOK_BACK_DAYS = 14;
+const FINDINGS_LOOK_BACK_DAYS = 14;
 /** An open finding becomes the check's leader's matter after this long. */
 export const FINDING_MATTER_HOURS = 24;
 

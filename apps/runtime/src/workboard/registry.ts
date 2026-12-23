@@ -5,6 +5,10 @@ import { heldSendKind } from "./kinds/heldSend.ts";
 import { matterKind } from "./kinds/matter.ts";
 import { matterCheckKind } from "./kinds/matterCheck.ts";
 import { moneyTaskKind } from "./kinds/moneyTask.ts";
+import { customKind } from "./kinds/custom.ts";
+import { customBoardKind } from "./kinds/customBoard.ts";
+import { customDetailKind } from "./kinds/customDetail.ts";
+import { findingKind } from "./kinds/finding.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
 import { potKind } from "./kinds/pot.ts";
@@ -49,6 +53,10 @@ export function assertComputed(kind: WbKind, keys: readonly string[], rows: read
 /** The kinds the projector computes. */
 export const WB_KINDS = wbRegistry([
   moneyTaskKind,
+  customKind,
+  customBoardKind,
+  customDetailKind,
+  findingKind,
   pageKind,
   personKind,
   matterCheckKind,

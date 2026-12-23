@@ -5,6 +5,10 @@ import { clientSendCustodyListCheck } from "./clientSendCustodyList.ts";
 import { mattersListCheck } from "./mattersList.ts";
 import { mattersWaitingCheck } from "./mattersWaiting.ts";
 import { offPlatformPendingCheck } from "./offPlatformPending.ts";
+import { customFindingsListCheck } from "./customFindingsList.ts";
+import { customOrderCheck } from "./customOrder.ts";
+import { customOrdersBoardCheck } from "./customOrdersBoard.ts";
+import { customOrdersDoneCheck } from "./customOrdersDone.ts";
 import { pagesCheck } from "./pages.ts";
 import { potDetailCheck } from "./potDetail.ts";
 import { potsListCheck } from "./potsList.ts";
@@ -24,6 +28,10 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   mattersListCheck,
   mattersWaitingCheck,
   offPlatformPendingCheck,
+  customFindingsListCheck,
+  customOrderCheck,
+  customOrdersBoardCheck,
+  customOrdersDoneCheck,
   pagesCheck,
   potDetailCheck,
   potsListCheck,

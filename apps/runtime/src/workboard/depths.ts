@@ -9,7 +9,7 @@ import { moscowDayOfMs, type WbKindName, type WbNeed, type WbViewer } from "@age
 const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
   page: "whole", person: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
-  custom: "whole", finding: "whole", pot: "whole",
+  custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
   shift: "days", shiftQuality: "days", dayPage: "days", report: "days", reportNote: "days", sale: "days",
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", pulse: "asked", sourceFan: "asked",

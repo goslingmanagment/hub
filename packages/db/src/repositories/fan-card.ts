@@ -61,6 +61,24 @@ export async function listPersonFans(db: Database, fanId: number): Promise<Array
   return result.rows.map((row) => ({ ...fanOf(row), linkedByUsername: row.linked_by }));
 }
 
+/** The accounts of many fans at once: each asked fan with everyone linked to it by `same` pairs, itself too. */
+export async function listPersonFanIdsOf(db: Database, fanIds: readonly number[]): Promise<Map<number, number[]>> {
+  const found = new Map<number, number[]>();
+  if (fanIds.length === 0) return found;
+  const result = await db.execute<{ root: string; fan_id: string }>(sql`
+    with recursive person(root, fan_id, depth) as (
+      select asked, asked, 0 from unnest(${sql.param(fanIds.map(String))}::bigint[]) as asked
+      union
+      select p.root, case when l.fan_id = p.fan_id then l.other_fan_id else l.fan_id end, p.depth + 1
+      from fan_links l
+      join person p on l.decision = 'same' and (l.fan_id = p.fan_id or l.other_fan_id = p.fan_id)
+      where p.depth < 20
+    )
+    select distinct root, fan_id from person order by root, fan_id`);
+  for (const row of result.rows) found.set(Number(row.root), [...found.get(Number(row.root)) ?? [], Number(row.fan_id)]);
+  return found;
+}
+
 /** The person (the fan and the accounts joined to him) has this page: a page-fan row or a chat on it. */
 export async function isPersonOnPage(db: Database, fanIds: readonly number[], pageId: number): Promise<boolean> {
   if (fanIds.length === 0) return false;

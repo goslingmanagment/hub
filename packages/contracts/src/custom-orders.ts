@@ -7,19 +7,18 @@
  * did, a chatter marks «Отдали фану». Every door names the same order by its
  * code `K-<number>`, which the card text carries.
  */
+import {
+  CUSTOM_FACT_VALUES, CUSTOM_ORDER_ACTIONS, CUSTOM_ORDER_STATES, CUSTOM_PAID_WORD_KINDS, CUSTOM_QUICK_ACTIONS, parseCustomOrderCode,
+} from "@agency_hub_core/shared";
 import { z } from "zod";
 
 import { agentSaleRequestSchema } from "./agent-doors.ts";
 import { intId, isoDateTime, isoTimestamp, mills } from "./primitives.ts";
 
-/**
- * The states. `checked` («Проверен», products plan §4.5, package C3): the team's customs lead (with a team lead — the
- * lead) checked the card and gave it to shooting; the content side (ContentOps «Съёмка») takes it from there.
- */
-export const CUSTOM_ORDER_STATES = [
-  "recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused", "given", "closed", "cancelled",
-] as const;
-export type CustomOrderState = (typeof CUSTOM_ORDER_STATES)[number];
+export {
+  CUSTOM_FACT_VALUES, CUSTOM_ORDER_ACTIONS, CUSTOM_ORDER_STATES, CUSTOM_PAID_WORD_KINDS, CUSTOM_QUICK_ACTIONS, customOrderCode, parseCustomOrderCode,
+  type CustomFactValue, type CustomOrderAction, type CustomOrderState, type CustomPaidWordKind,
+} from "@agency_hub_core/shared";
 
 export const CUSTOM_ORDER_ORIGINS = ["extension", "agent", "workboard", "import"] as const;
 
@@ -44,17 +43,6 @@ export function isCustomOrderCheckKind(kind: string): kind is CustomOrderCheckKi
   return CHECK_KIND_SET.has(kind);
 }
 
-/** `K-<number>`: what a person says and types, never one of ContentOps' `CUS-217`. */
-export function customOrderCode(id: number): string {
-  return `K-${id}`;
-}
-/** The order's number from what a person typed: `K-123`, `к-123` (Cyrillic), `K123`, `#K-123`. Null — no code. */
-export function parseCustomOrderCode(text: string): number | null {
-  const match = /^#?\s*[KkКк]\s*-?\s*([1-9]\d{0,15})$/u.exec(text.trim());
-  if (!match) return null;
-  const id = Number(match[1]);
-  return Number.isSafeInteger(id) ? id : null;
-}
 /**
  * The order's number from a code somewhere in a line of text (a card's title «📦 Описание заказа К-123»): the Latin
  * or the Cyrillic letter, as a Russian keyboard types it, with its hyphen or right before the number. Null — the
@@ -152,13 +140,6 @@ export const customOrderFanSchema = z.object({
   displayName: z.string().nullable(),
 });
 
-/**
- * A fact of an order (customs facts spec §4): `yes` — proven; `part` — partly (some money, some parts, sent and not
- * opened); `no` — not yet; `wait` — not yet, and it is the next move; `conflict` — the sources contradict it (a
- * reversed sale, a refusal); `unknown` — Hub cannot tell.
- */
-export const CUSTOM_FACT_VALUES = ["yes", "part", "no", "wait", "conflict", "unknown"] as const;
-export type CustomFactValue = (typeof CUSTOM_FACT_VALUES)[number];
 export const customFactSchema = z.object({
   value: z.enum(CUSTOM_FACT_VALUES),
   /** What the value rests on, in people's words («получено $50 из $150»); absent — the value says it all. */
@@ -179,9 +160,6 @@ export const customOrderFactsSchema = z.object({
 });
 export type CustomOrderFacts = z.infer<typeof customOrderFactsSchema>;
 
-/** The owner's word on an order's payment: shot without payment (`gift`), or paid outside the platform (`off_platform`). */
-export const CUSTOM_PAID_WORD_KINDS = ["gift", "off_platform"] as const;
-export type CustomPaidWordKind = (typeof CUSTOM_PAID_WORD_KINDS)[number];
 export const customPaidWordSchema = z.object({
   kind: z.enum(CUSTOM_PAID_WORD_KINDS),
   note: z.string().nullable(),
@@ -406,21 +384,6 @@ export const customLookalikeSaleSchema = z.object({
   grossMills: mills,
   at: isoTimestamp,
 });
-
-/**
- * The board's steps. Besides the path: `ungive` takes «отдан» back (the order is «снят» again), `retract` takes a
- * delivery back (the shooting's leader), `hold` / `unhold` the order's wait on purpose, `issue_clear` the agent's
- * sentence of a disagreement, `paid_word` the owner's word on the payment, `fan_asked_clear` the fan's «where is it»
- * answered (customs facts spec §6, §7, §9, §10); `accepted_by` the order's taker named or corrected (in every state).
- */
-export const CUSTOM_ORDER_ACTIONS = [
-  "edit", "deadline", "fan", "card", "payment", "unpay", "checked", "at_model", "partly", "shot", "revision", "refused", "given", "ungive",
-  "retract", "close", "cancel", "hold", "unhold", "issue_clear", "paid_word", "fan_asked_clear", "accepted_by",
-] as const;
-export type CustomOrderAction = (typeof CUSTOM_ORDER_ACTIONS)[number];
-
-/** The only two actions offered directly on a compact board row. */
-export const CUSTOM_QUICK_ACTIONS = ["at_model", "given"] as const satisfies readonly CustomOrderAction[];
 
 export const customOrdersBoardQuerySchema = z.object({
   /** One page's orders (an order of no known page shows on every page for the people who see it). */

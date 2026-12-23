@@ -14,7 +14,7 @@ const TOPICS_OF: Readonly<Record<WbKindName, readonly WorkboardLiveTopic[]>> = {
   shiftQuality: ["sent"],
   sale: ["sales"], dayPage: ["sales"], pot: ["sales"], moneyTask: ["sales", "matters"],
   report: ["report"], reportNote: ["report"],
-  custom: ["customs"], finding: ["customs"],
+  custom: ["customs"], customBoard: ["customs"], customDetail: ["customs"], finding: ["customs"],
   matter: ["matters"], matterCheck: ["matters"], waitingOrders: ["matters"], question: ["matters"], heldSend: ["matters"], ledgerQuestion: ["matters"],
   pulse: ["pulse"], pulsePage: ["pulse"], sourceFan: ["pulse"], source: ["pulse"],
   // The ledger's answers are its own; a stopped page and a fan's presence change no read.

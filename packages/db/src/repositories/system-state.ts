@@ -318,6 +318,14 @@ export async function listSystemRoutines(db: Database, input: { withRetired?: bo
   return result.rows.map(routineOf);
 }
 
+/** The last success of these routines (`wb_v_system_routines`, 0507: Workboard's rows may read no more of the table); none — not here. */
+export async function listRoutineSuccesses(db: Database, routineKeys: readonly string[]): Promise<Map<string, Date>> {
+  const result = await db.execute<{ routine_key: string; last_success_at: Date | string }>(sql`
+    select routine_key, last_success_at from wb_v_system_routines
+    where routine_key = any(${sql.param([...routineKeys])}::text[]) and last_success_at is not null`);
+  return new Map(result.rows.map((row) => [row.routine_key, new Date(row.last_success_at)]));
+}
+
 export async function listSystemCopies(db: Database, input: { withRetired?: boolean } = {}): Promise<SystemCopyRow[]> {
   const result = await db.execute<CopyDbRow>(sql`
     select ${COPY_COLUMNS} from system_copies ${input.withRetired ? sql`` : sql`where retired_at is null`} order by title, copy_key`);

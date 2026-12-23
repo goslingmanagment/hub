@@ -64,6 +64,12 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     silent. What a screen may say of all this: `wbHealth`.
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
+  - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with
+    no order, for whoever resolves it, `customBoard` — what the board has besides them, one row. All orders are there, however
+    old; a list takes them by day, one that has not ended by the day `WB_CUSTOM_LIVE_DAY`. The days left, the burning and the steps a
+    reader may take are the builders' (`packages/shared/src/custom-order-rules.ts`), so midnight changes no row. «Сверено» is read
+    once a minute from `wb_v_system_routines` (0507). Who may be named the taker (`customOrderTakers`) and the list of changes
+    (`customOrderChanges`) are read the old way.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
     In `off` and `shadow` the doors below answer 404 and the screens read as before; back and forth takes no deploy.
   - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
@@ -135,7 +141,7 @@ page's money lock.
 |---|---|---|
 | What waits for a person | `matters.ts` → `matters` | One writer per kind; closes when the cause is gone. A new kind gets its group in `packages/shared/src/waiting-groups.ts`; whom one waits for and the number are `packages/shared/src/wb/rules/waiting.ts`. History goes to `object_events` |
 | Questions, swaps | `team-questions.ts` → `team_questions` | Who decides is `deciderOf` (`team-rules.ts`) at the moment of reading, not whom it was asked of; who reads one is `packages/shared/src/wb/rules/question.ts` |
-| Custom orders | `custom-orders/` → `custom_orders` | `custom-orders/checks.ts` opens what waits; `custom-orders/leaders.ts` says whose step it is. ContentOps reports files, Hub closes the order |
+| Custom orders | `custom-orders/` → `custom_orders` | `custom-orders/docs.ts` says what an order is, for the board and for Workboard's rows; `packages/shared/src/custom-order-rules.ts` — the rules every door shares. `custom-orders/checks.ts` opens what waits; `custom-orders/leaders.ts` says whose step it is. ContentOps reports files, Hub closes the order |
 | Screens and menus | `packages/ui/src/screens.ts` | A screen is a row: product, address, who sees it |
 | Traffic sources | `packages/db/src/repositories/traffic-bindings.ts` (`cli.js traffic:*`) | What was paid is read from the ledger by `ledger_names` (`traffic-payments.ts`) |
 | Telegram messages to people | `people-messages/`, kinds in `packages/contracts/src/people-message-kinds.ts` | Off until both the token and the kind are on |
