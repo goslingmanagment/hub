@@ -24,7 +24,19 @@
   cursor: pointer;
 }
 .fp-shortcuts button:first-child { color: var(--wb-purple); font-weight: 580; }
-.fp-shortcuts small { flex: none; margin-left: auto; font-size: 12px; }
+.fp-shortcuts button { padding: 4px 7px; gap: 5px; background: transparent; border-color: transparent; }
+.fp-shortcuts b { font-size: 12px; font-weight: 640; }
+.fp-shortcuts button { position: relative; }
+.fp-shortcuts button + button::before {
+  content: ""; position: absolute; left: -4px; height: 12px; width: 1px; background: var(--ui-line);
+}
+@container desk (min-width: 810px) {
+  .fp-shortcuts { flex-wrap: wrap; gap: 2px 4px; }
+}
+@container desk (min-width: 810px) and (max-width: 1050px) {
+  .fp-shortcuts { column-gap: 6px; }
+  .fp-shortcuts button { padding-inline: 4px; font-size: 12px; gap: 4px; }
+}
 .fp-shortcuts button:hover, .fp-study-tabs button:hover { background: var(--ui-hover-soft); }
 .fp-shortcuts button[aria-pressed=true], .fp-study-tabs button[aria-pressed=true] {
   background: var(--wb-wash); color: var(--ui-accent); border-color: color-mix(in srgb, currentColor 32%, transparent);
@@ -88,29 +100,16 @@
 .fp-study tbody tr:first-child { color: var(--ui-accent); }
 .fp-tiers { margin-bottom: 10px; }
 .fp-tiers :is(th,td) { padding: 4px 5px; }
-.fp-coverage > div { max-height: 68dvh; overflow-y: auto; }
-.fp-coverage[open] { z-index: 6; }
 @media (max-width: 1340px) {
   .fp-page .fp-study-button span { display: none; }
 }
 @media (max-width: 760px) {
   .fp-shortcuts { gap: 4px; }
   .fp-shortcuts button { font-size: 12px; }
-  .fp-coverage > div { position: fixed; inset: 18dvh 12px auto; margin: auto; max-width: 360px; }
   .fp-summary-numbers b { font-size: 14px; }
-  .fp-content:has(.fp-split[data-picked]) .fp-shortcuts { display: none; }
 }
 .fp-person .fp-mobile-gap { display: none; }
-@media (max-width: 1360px) {
-  .fp-shortcuts small { display: none; }
-}
 @media (max-width: 560px) {
-  .pulse-shell .deskidentity:has(+ .fp-page > button:first-child) { padding-right: 0; }
-  .pulse-shell.fp-content .desktitle { position: relative; }
-  .pulse-shell .deskidentity:has(+ .fp-page > button:first-child) .bread { min-height: 34px; padding-right: 145px; }
-  .fp-content .fp-page:has(> button:first-child) { top: -4px; right: 0; gap: 5px; }
-  .fp-content .fp-page { flex-wrap: wrap; }
-  .fp-content .fp-page button { height: 36px; }
   .fp-person .fp-mobile-gap { display: block; }
   .fp-person { padding: 9px 10px; }
   .fp-band h2 { font-size: 15px; }

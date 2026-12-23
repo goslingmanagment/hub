@@ -1,6 +1,7 @@
 .fp-queue { container-type: inline-size; }
 .fp-queue .fp-tools { gap: 7px; }
-.fp-tools :is(.fp-filter, select) { flex-shrink: 0; }
+.fp-tools :is(.fp-filter, .fp-sort) { flex-shrink: 0; }
+.fp-sort > svg { display: none; }
 .fp-tools .fp-filter, .fp-cuts button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px;
   color: var(--ui-text-2); white-space: nowrap; padding-inline: 10px; font-size: 13px;
@@ -32,13 +33,20 @@
 .fp-explain b { font-weight: 590; color: var(--ui-text); }
 @container (max-width: 720px) {
   .fp-filter span { display: none; }
-  .fp-tools > select { max-width: 154px; }
+  .fp-sort select { max-width: 154px; }
 }
 @container (max-width: 525px) {
-  .fp-queue .fp-tools { gap: 6px; flex-wrap: wrap; }
-  .fp-tools label { flex-basis: 100%; }
-  .fp-tools .fp-filter, .fp-tools select { height: 40px; }
-  .fp-tools select { margin-left: auto; max-width: 61%; }
+  .fp-queue .fp-tools { gap: 6px; }
+  .fp-tools input::placeholder { font-size: 13px; }
+  .fp-tools .fp-filter, .fp-tools .fp-sort { height: 40px; min-width: 40px; }
+  .fp-sort {
+    display: grid; place-items: center; position: relative; border-radius: 9px;
+    color: var(--ui-text-2); border: 1px solid var(--ui-line);
+  }
+  .fp-sort > svg { display: block; }
+  .fp-sort[data-active] { color: var(--ui-accent); background: var(--wb-wash); border-color: transparent; }
+  .fp-sort select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .fp-sort:focus-within { outline: 2px solid var(--wb-ring); }
   .fp-cuts { padding-inline: 10px; }
   .fp-cuts button { height: 34px; }
 }
