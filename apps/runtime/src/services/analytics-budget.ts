@@ -4,31 +4,53 @@ import type { Database } from "@agency_hub_core/db";
 
 import { analyticsDbOf, type AppContext } from "../bootstrap.ts";
 import { ServiceUnavailableError } from "./errors.ts";
-import { ReadAbortedError, joinFlight } from "./read-flight.ts";
+import { ReadAbortedError, joinFlight, type FlightStart } from "./read-flight.ts";
+import { remembered, type MemoKeep } from "./read-memo.ts";
 import { realmOf } from "./sandbox/realm.ts";
+import { noteQueueWait } from "./server-timing.ts";
 import type { AuthPrincipal } from "./auth.ts";
 
 /**
  * The api's budget for the heavy statistics reads (Workboard «Смены», «Команда», «Мои смены», «Сегодня», «Продажи»):
- * at most ANALYTICS_MAX_CONCURRENT of them run at once, on the api's own read-only pool (`analyticsDbOf`), the rest wait
- * their turn in order. A burst of them — four tabs of person cards, a team lead's refresh — then never takes the
- * connections and the event loop the extension's beats, sign-ins and writes need.
+ * a few of them run at once, on the api's own read-only pool (`analyticsDbOf`), the rest wait their turn in order. A
+ * burst of them — four tabs of person cards, a team lead's refresh — then never takes the connections and the event loop
+ * the extension's beats, sign-ins and writes need.
+ *
+ * Two lanes, each with its own turns and queue: `fast` — what a person looks at now (the shifts, the journal, the day's
+ * sales, the reports), and `heavy` — the long reads (30 days of replies, empty hours, authorship), the default. A
+ * twelve-second read of the replies never holds up «Смены».
+ *
+ * A read may be kept in the api's memory (`keep`, services/read-memo.ts): the memory is asked BEFORE the queue, so an
+ * answer from it waits for nothing, and only a computation takes a turn.
  *
  * `runAnalytics` is the one door: the caller's rights, pages and realm are checked BEFORE it (on `app.db`), so a refused
  * request never waits for a turn and the key names an answer the caller may see. Identical reads at once are one read
  * (services/read-flight.ts); a caller that leaves (its request closed) stops waiting, and a read nobody waits for any
- * more is called off before its turn. A read never enters the door from inside another one: with two turns, two such
- * reads waiting for a third would wait for ever (refused at run time).
+ * more is called off before its turn. A read never enters the door from inside another one: reads holding every turn and
+ * waiting for one more would wait for ever (refused at run time).
  */
+
+/** The turns a read waits for: what a person looks at now, or the long reads. */
+export type AnalyticsLane = "fast" | "heavy";
 
 /** How many heavy reads run at once. */
 export const ANALYTICS_MAX_CONCURRENT = 2;
-/** How many wait for a turn; one more is refused at once (503). */
+/** How many wait for a turn in a lane; one more is refused at once (503). */
 export const ANALYTICS_MAX_QUEUE = 32;
-/** How long one waits for a turn before it is refused (503). */
+/** How long a heavy read waits for a turn before it is refused (503). */
 export const ANALYTICS_QUEUE_TIMEOUT_MS = 20_000;
+/** The fast lane's own: more turns, and a short wait — a person is looking at the screen. */
+export const ANALYTICS_FAST_MAX_CONCURRENT = 3;
+export const ANALYTICS_FAST_QUEUE_TIMEOUT_MS = 5_000;
+/** The longest window the fast lane takes; a longer one is a long read. */
+export const ANALYTICS_FAST_MAX_DAYS = 35;
 /** A read slower than this (its wait included) is logged. */
 export const ANALYTICS_SLOW_MS = 1_000;
+
+/** The lane of a read of the shifts and their sales over `days`. */
+export function laneOfDays(days: number): AnalyticsLane {
+  return days <= ANALYTICS_FAST_MAX_DAYS ? "fast" : "heavy";
+}
 
 /** The machine reason of the 503 a full or slow queue answers with. */
 export const ANALYTICS_BUSY_REASON = "analytics_busy";
@@ -118,27 +140,26 @@ function busy(message: string): ServiceUnavailableError {
   return new ServiceUnavailableError(message, { reason: ANALYTICS_BUSY_REASON });
 }
 
-const DEFAULT_LIMITS: AnalyticsBudgetLimits = {
-  maxConcurrent: ANALYTICS_MAX_CONCURRENT,
-  maxQueue: ANALYTICS_MAX_QUEUE,
-  queueTimeoutMs: ANALYTICS_QUEUE_TIMEOUT_MS,
+const LANE_LIMITS: Record<AnalyticsLane, AnalyticsBudgetLimits> = {
+  fast: { maxConcurrent: ANALYTICS_FAST_MAX_CONCURRENT, maxQueue: ANALYTICS_MAX_QUEUE, queueTimeoutMs: ANALYTICS_FAST_QUEUE_TIMEOUT_MS },
+  heavy: { maxConcurrent: ANALYTICS_MAX_CONCURRENT, maxQueue: ANALYTICS_MAX_QUEUE, queueTimeoutMs: ANALYTICS_QUEUE_TIMEOUT_MS },
 };
 
-const budgets = new WeakMap<Database, AnalyticsBudget>();
+const budgets = new WeakMap<Database, Record<AnalyticsLane, AnalyticsBudget>>();
 
-/** The budget of the database the reads run on: one per process (the api's analytics pool). */
-export function analyticsBudgetOf(db: Database, limits: AnalyticsBudgetLimits = DEFAULT_LIMITS): AnalyticsBudget {
-  let budget = budgets.get(db);
-  if (budget === undefined) {
-    budget = new AnalyticsBudget(limits);
-    budgets.set(db, budget);
+/** A lane's budget of the database the reads run on: one per process (the api's analytics pool). */
+export function analyticsBudgetOf(db: Database, lane: AnalyticsLane = "heavy"): AnalyticsBudget {
+  let lanes = budgets.get(db);
+  if (lanes === undefined) {
+    lanes = { fast: new AnalyticsBudget(LANE_LIMITS.fast), heavy: new AnalyticsBudget(LANE_LIMITS.heavy) };
+    budgets.set(db, lanes);
   }
-  return budget;
+  return lanes[lane];
 }
 
 const insideRead = new AsyncLocalStorage<string>();
 
-export type AnalyticsApp = Pick<AppContext, "db" | "analyticsDb" | "analyticsPool" | "pool" | "logger">;
+export type AnalyticsApp = Pick<AppContext, "db" | "analyticsDb" | "analyticsPool" | "pool" | "logger" | "memo">;
 
 /** The app as the reads see it: `db` is the analytics pool's (read-only on the api). */
 export function analyticsAppOf<A extends Pick<AppContext, "db" | "analyticsDb">>(app: A): A {
@@ -146,14 +167,24 @@ export function analyticsAppOf<A extends Pick<AppContext, "db" | "analyticsDb">>
   return db === app.db ? app : { ...app, db };
 }
 
+export interface AnalyticsOptions {
+  op: string;
+  /** The request's (`replyAbortSignal`). */
+  signal?: AbortSignal | undefined;
+  /** Whose turns it waits for; default — `heavy`. */
+  lane?: AnalyticsLane | undefined;
+  /** Kept in the api's memory under the same key (services/read-memo.ts). Never with a null key. */
+  keep?: MemoKeep | undefined;
+}
+
 /**
- * One heavy read through the budget. `key` — what the answer depends on (`analyticsKey`), null — never shared.
- * `load` runs at most once per flight, after its turn; `opts.signal` — the request's (`replyAbortSignal`).
+ * One heavy read through the budget. `key` — what the answer depends on (`analyticsKey`), null — never shared nor kept.
+ * `load` runs at most once per flight, after its turn.
  */
 export async function runAnalytics<T>(
   app: AnalyticsApp,
   key: string | null,
-  opts: { op: string; signal?: AbortSignal | undefined },
+  opts: AnalyticsOptions,
   load: () => Promise<T>,
 ): Promise<T> {
   const outer = insideRead.getStore();
@@ -161,15 +192,19 @@ export async function runAnalytics<T>(
     throw new Error(`runAnalytics(${opts.op}) inside runAnalytics(${outer}): a read never waits for a second turn`);
   }
   const db = analyticsDbOf(app);
-  const budget = analyticsBudgetOf(db);
+  const budget = analyticsBudgetOf(db, opts.lane);
   const askedAt = Date.now();
   let queueWaitMs = 0;
   let ranMs = 0;
-  const run = async (signal: AbortSignal | undefined, begun: () => void): Promise<T> => {
-    const release = await budget.acquire(signal);
-    begun();
+  let ran = false;
+  let joined = false;
+  const run = async (start: Pick<FlightStart, "begun"> & { signal: AbortSignal | undefined }): Promise<T> => {
+    const release = await budget.acquire(start.signal);
+    start.begun();
+    ran = true;
     const startedAt = Date.now();
     queueWaitMs = startedAt - askedAt;
+    noteQueueWait(queueWaitMs);
     try {
       return await insideRead.run(opts.op, load);
     } finally {
@@ -177,20 +212,29 @@ export async function runAnalytics<T>(
       release();
     }
   };
-  const flight = key === null
-    ? { promise: run(opts.signal, () => undefined), joined: false }
-    : joinFlight(db, `${opts.op}\u0000${key}`, opts.signal, (start) => run(start.signal, start.begun));
+  const flightKey = `${opts.op}\u0000${key}`;
+  const inFlight = (): Promise<T> => {
+    if (key === null) return run({ signal: opts.signal, begun: () => undefined });
+    const flight = joinFlight(db, flightKey, opts.signal, run);
+    joined = flight.joined;
+    return flight.promise;
+  };
   try {
-    return await flight.promise;
+    if (key === null || opts.keep === undefined) return await inFlight();
+    // The memory first, the queue after it: a computation (behind a given answer too) takes a turn as any read does.
+    const value = await remembered(app, flightKey, { ...opts.keep, signal: opts.signal, bypass: inFlight }, run);
+    joined ||= !ran;
+    return value;
   } finally {
     const totalMs = Date.now() - askedAt;
     if (totalMs >= ANALYTICS_SLOW_MS) {
       const pool = app.analyticsPool ?? app.pool;
       app.logger.info({
         op: opts.op,
-        joined: flight.joined,
-        queueWaitMs: flight.joined ? 0 : queueWaitMs,
-        ranMs: flight.joined ? totalMs : ranMs,
+        lane: opts.lane ?? "heavy",
+        joined,
+        queueWaitMs: joined ? 0 : queueWaitMs,
+        ranMs: joined ? totalMs : ranMs,
         poolWaiting: pool.waitingCount,
       }, "slow analytics read");
     }

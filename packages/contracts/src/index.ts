@@ -143,6 +143,7 @@ export * from "./routes-system-state.ts";
 export * from "./routes-team-ledger.ts";
 export * from "./routes-team-questions.ts";
 export * from "./routes-teams.ts";
+export * from "./routes-workboard-live.ts";
 export * from "./routes-workboard-today.ts";
 export * from "./routes.ts";
 export * from "./sale-claims.ts";
@@ -152,6 +153,8 @@ export * from "./shift-live-rules.ts";
 export * from "./shift-pause-policy.ts";
 export * from "./shift-report-board.ts";
 export * from "./shift-review-audit.ts";
+// «Разбор смены» in parts: the summary, one chat and a search, cut from the one review.
+export * from "./shift-review-parts.ts";
 // The shift review's quality numbers, one definition for the review's screen and «Смены» (`teamChatterNumbers`).
 export * from "./shift-review-rules.ts";
 export * from "./system-state.ts";

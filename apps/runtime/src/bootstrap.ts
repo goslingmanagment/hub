@@ -5,6 +5,7 @@ import {
   assertRuntimeSchemaReady,
   createDb,
   createPool,
+  readErasureStamp,
   RUNTIME_POOL_LIFETIME,
   type Database,
   type PoolLifetime,
@@ -18,6 +19,8 @@ import {
 } from "@agency_hub_core/shared";
 
 import { loadBootConfig } from "./services/boot-config.ts";
+import { loadEffectiveConfigField } from "./services/effective-config.ts";
+import { ReadMemo, attachMemo } from "./services/read-memo.ts";
 import { createOfapiCreditSpendSink } from "./services/ofapi-credits.ts";
 import type { OfapiClient } from "./services/ofapi.ts";
 import type { ProxyCheckOverrides } from "./services/page-browser-proxy-entry.ts";
@@ -72,6 +75,9 @@ export interface AppContext {
    *  role builds it; absent elsewhere (and in AppContext literals), where `analyticsDbOf` falls back to `db`. */
   analyticsPool?: ReturnType<typeof createPool> | undefined;
   analyticsDb?: Database | undefined;
+  /** The api's memory of Workboard's reads (services/read-memo.ts), one for both pools. Only the api role has one:
+   *  absent elsewhere (and in AppContext literals), where every read computes. */
+  memo?: ReadMemo | undefined;
   // onlyfansapi.com management client; absent when OFAPI_API_KEY is not set
   // (admin webhook registration then 503s). Optional so existing AppContext
   // literals (tests, codegen) need not provide it.
@@ -143,8 +149,9 @@ export interface CreateAppContextOptions {
 
 const LONG_LIVED_ROLES: ReadonlySet<FanslySendHolderRole> = new Set(["api", "worker", "scheduler", "sync"]);
 
-/** The api's statistics pool: a few read-only sessions, bounded so a stuck read fails instead of holding one. */
-export const ANALYTICS_POOL_MAX = 4;
+/** The api's statistics pool: a few read-only sessions, bounded so a stuck read fails instead of holding one. One for
+ *  each turn of the budget's two lanes (services/analytics-budget.ts: 3 + 2) and one over. */
+export const ANALYTICS_POOL_MAX = 6;
 
 /** Where the heavy statistics reads run: the api's analytics pool, else the main one. */
 export function analyticsDbOf(app: Pick<AppContext, "db" | "analyticsDb">): Database {
@@ -267,6 +274,21 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       ? createElevenLabsVoiceProvider({ apiKey: config.elevenLabsApiKey })
       : undefined;
 
+    const analyticsDb = analyticsPool === undefined ? undefined : createDb(analyticsPool);
+    let memo: ReadMemo | undefined;
+    if (options.processRole === "api") {
+      memo = new ReadMemo({
+        // On the main pool whoever asks: an answer from the memory never waits behind the statistics pool.
+        readGuard: async () => {
+          const [enabled, erasure] = await Promise.all([loadEffectiveConfigField(db, config, "workboardMemo"), readErasureStamp(db)]);
+          return { enabled: enabled === true, ...erasure };
+        },
+        onRefreshError: (error, key) => logger.warn({ err: error, key: key.split("\u0000")[0]!.split("|")[0] }, "a remembered read could not be refreshed"),
+      });
+      attachMemo(db, memo);
+      if (analyticsDb !== undefined) attachMemo(analyticsDb, memo);
+    }
+
     return {
       config,
       rawConfig,
@@ -275,7 +297,8 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       pool,
       db,
       analyticsPool,
-      analyticsDb: analyticsPool === undefined ? undefined : createDb(analyticsPool),
+      analyticsDb,
+      memo,
       ofapi,
       aiGatewayProvider,
       aiGatewayOpenrouterProvider,

@@ -452,7 +452,7 @@ export async function readTeamPersonShifts(
   const live = jobs.length === 0 ? new Map<string, ShiftNumbersRow>() : await runAnalytics(
     app,
     `${teamWindowKey(windowInput)}|user=${user.id}`,
-    { op: "teamPersonShifts.numbers", signal: input.signal },
+    { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
     async () => new Map(await Promise.all(jobs.map(async (job) => [numbersKey(job.userId, job.shift.startedAt), await readJobNumbers(reader, job, window.openings)] as const))),
   );
   const ai = readsAiSpend(principal) ? aiOf(await aiSpendOf(reader.db, query, [user.id], window.now), [user.id]) : undefined;

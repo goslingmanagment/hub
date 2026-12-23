@@ -61,6 +61,10 @@ import {
   type RoutePolicyTableRow,
 } from "./auth-policy.ts";
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
+import { isInternalRequest } from "./internal-request.ts";
+import { isOwnWrite } from "./own-writes.ts";
+import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
+import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
@@ -130,6 +134,8 @@ declare module "fastify" {
     pageRealmChecked?: string;
   }
   interface FastifyInstance {
+    /** «What changed» for Workboard: drained before the server stops (api-runtime.ts). */
+    workboardLive: WorkboardLive;
     /** Route → auth declaration rows, collected at registration. */
     routePolicyTable: RoutePolicyTableRow[];
   }
@@ -265,6 +271,9 @@ export async function buildApiServer(appContext: AppContext) {
     loggerInstance: (appContext.logger ?? createLogger(appContext.config.logLevel))
       .child({}, { serializers: { req: serializeRequestForLog } }),
     trustProxy: appContext.config.trustProxy,
+    // The process's own requests to itself write no line each (internal-request.ts); a warning of theirs still shows.
+    childLoggerFactory: (logger, bindings, options, raw) =>
+      logger.child(bindings, isInternalRequest(raw.headers) ? { ...options, level: "warn" } : options),
   }).withTypeProvider<ZodTypeProvider>();
 
   server.setValidatorCompiler(validatorCompiler);
@@ -272,6 +281,32 @@ export async function buildApiServer(appContext: AppContext) {
   server.decorateRequest("auth");
   server.decorateRequest("authFailure");
   server.decorateRequest("pageRealmChecked");
+
+  // How long the api worked on an answer, and whether it came from its memory (services/server-timing.ts). The first
+  // hook: everything after it, the handler too, runs inside the request's timing.
+  const timings = new WeakMap<FastifyRequest, ReturnType<typeof newRequestTiming>>();
+  server.addHook("onRequest", (request, _reply, done) => {
+    if (!request.url.startsWith("/api/")) return done();
+    const timing = newRequestTiming();
+    timings.set(request, timing);
+    withRequestTiming(timing, done);
+  });
+
+  // «What changed» for Workboard. A write of this process is not left to the next look at the database: before its
+  // answer leaves, the memory drops what it may have changed, and whoever waits for a change is looked at at once.
+  const workboardDist = resolveWorkboardDistPath();
+  const live = createWorkboardLive(appContext, workboardBuildOf(workboardDist));
+  server.decorate("workboardLive", live);
+  server.addHook("preClose", async () => live.drain());
+  server.addHook("onSend", async (request, reply, payload) => {
+    if (isOwnWrite({ method: request.method, statusCode: reply.statusCode, url: request.url })) {
+      appContext.memo?.bumpAll();
+      live.nudge();
+    }
+    const timing = timings.get(request);
+    if (timing !== undefined) reply.header("server-timing", serverTimingHeader(timing));
+    return payload;
+  });
 
   // Fleet-verify: the desktop stamps x-client-version on every call;
   // one "Desktop client version observed" log line per (version, address)
@@ -689,6 +724,7 @@ export async function buildApiServer(appContext: AppContext) {
     appContext,
     auth: requestAuth,
     boss,
+    live,
   };
 
   server.setErrorHandler((error, request, reply) => {
@@ -902,7 +938,6 @@ export async function buildApiServer(appContext: AppContext) {
   // (apps/workboard) at /workboard/ — each with its own index.html as the
   // fallback of its own paths. Same origin, same session.
   const dashboardDist = resolveDashboardDistPath();
-  const workboardDist = resolveWorkboardDistPath();
   if (dashboardDist || workboardDist) {
     const fastifyStatic = (await import("@fastify/static")).default;
     // One wildcard route per app, not a GET+HEAD route per build file (≈400 at every boot). Only a plain path names a

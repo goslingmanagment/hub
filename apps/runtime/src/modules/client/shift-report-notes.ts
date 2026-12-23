@@ -21,7 +21,7 @@ export function registerShiftReportNotesRoutes(server: ApiServer, ctx: ApiModule
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
     const pageScope = pageScopeFor(principal);
-    return analyticsRead(appContext, reply, { op: "shiftReportNotes", principal, pageScope: pageScope ?? "all", query: request.query },
+    return analyticsRead(appContext, reply, { op: "shiftReportNotes", lane: "fast", principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readShiftReportNotes(app, principal, { query: request.query, pageScope }));
   });
 }

@@ -1,8 +1,8 @@
-import { classifyShiftBreaks, shiftReviewCounts, shiftReviewHi, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage } from "@agency_hub_core/contracts";
+import { classifyShiftBreaks, shiftReviewChat, shiftReviewCounts, shiftReviewHi, shiftReviewSearch, shiftReviewSummary, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewSearchBody } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
 import { myMessages, reviewWaits, shiftQuality, summariesOf, totalsOf, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
-import { demoError, intBetween, pick, queryNumber, queryString, rng, type DemoReply, type DemoRequest } from "../core.ts";
+import { demoError, intBetween, isDemoReply, pick, queryNumber, queryString, rng, type DemoReply, type DemoRequest } from "../core.ts";
 import { demoFanProfile, demoFans, demoPage, type DemoFan } from "../world.ts";
 import { teamDisputes } from "./team-disputes.ts";
 import { MIN, teamWorld, workedPages, type DemoShift } from "./team-world.ts";
@@ -847,4 +847,21 @@ export function teamShiftReview(request: DemoRequest): Response | DemoReply {
   const shift = teamWorld(request.now).shifts.find((one) => one.user.id === userId && one.startedAt <= at && at <= (one.ongoing ? request.now.getTime() : one.endedAt));
   if (!shift) return demoError(404, "Not Found", "В это время у этого человека не было смены.");
   return reviewOf(shift, request.now.getTime());
+}
+
+/** The same review in parts, cut as Hub cuts it (contracts, shift-review-parts.ts). */
+export function teamShiftReviewSummary(request: DemoRequest): KernelOperationResponse<"teamShiftReviewSummary"> | DemoReply {
+  const review = teamShiftReview(request);
+  return isDemoReply(review) ? review : shiftReviewSummary(review);
+}
+
+export function teamShiftReviewChat(request: DemoRequest): KernelOperationResponse<"teamShiftReviewChat"> | DemoReply {
+  const review = teamShiftReview(request);
+  return isDemoReply(review) ? review : shiftReviewChat(review, queryString(request, "chat") ?? "") ?? demoError(404, "Not Found", "Этого чата в смене нет.");
+}
+
+export function teamShiftReviewSearch(request: DemoRequest): KernelOperationResponse<"teamShiftReviewSearch"> | DemoReply {
+  const body = request.body as TeamShiftReviewSearchBody;
+  const review = teamShiftReview({ ...request, query: { userId: String(body.userId), at: body.at } });
+  return isDemoReply(review) ? review : shiftReviewSearch(review, body);
 }

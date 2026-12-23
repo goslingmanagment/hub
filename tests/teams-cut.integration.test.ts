@@ -74,7 +74,11 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 learnPage": "the sampled slug does not exist",
     "404 publicVaultUploadFile": "the sampled upload does not exist",
     "404 teamPersonShifts": "the sampled login is team B's: a login the viewer does not see is not found",
+    "404 shiftReportLive": "the live switch is off in this test",
     "404 teamShiftReview": "the sampled moment is not inside a shift",
+    "404 teamShiftReviewChat": "the sampled moment is not inside a shift",
+    "404 teamShiftReviewSummary": "the sampled moment is not inside a shift",
+    "404 workboardLive": "the live switch is off in this test",
     "503 accountReports": "no ledger in this test",
   };
   return SAMPLE[`${status} ${key}`] ?? null;

@@ -9,6 +9,7 @@ import {
   type TeamShiftsResponse,
 } from "@agency_hub_core/contracts";
 
+import { laneOfDays } from "../../services/analytics-budget.ts";
 import { recordChatspaceTabState } from "../../services/chatspace-tab-watch.ts";
 import { listTeamShifts, recordClientActivity } from "../../services/chatter-shifts.ts";
 import { countClientMatters } from "../../services/matters.ts";
@@ -68,7 +69,10 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamShifts", principal, pageScope: pageScope ?? "all", query: request.query },
+    // Absent ends are a day (the contract's defaults).
+    const { from, to } = request.query;
+    const days = from === undefined ? 1 : (Date.parse(to ?? new Date().toISOString()) - Date.parse(from)) / 86_400_000;
+    return analyticsRead(appContext, reply, { op: "teamShifts", lane: laneOfDays(days), principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => listTeamShifts(app, principal, { query: request.query, pageScope }));
   });
 
@@ -99,7 +103,7 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
     const { from, to, userId } = request.query;
-    return analyticsRead(appContext, reply, { op: "teamChatterNumbers", principal, pageScope: pageScope ?? "all", query: { from, to, userId } },
+    return analyticsRead(appContext, reply, { op: "teamChatterNumbers", lane: "fast", principal, pageScope: pageScope ?? "all", query: { from, to, userId } },
       (app) => readTeamChatterNumbers(app, principal, { from, to, userId, pageScope }));
   });
 
@@ -111,7 +115,7 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     requireSessionUser(principal);
     const { from, to, days, until, groupBy } = request.query;
     const query = { from, to, days, until, groupBy };
-    return analyticsRead(appContext, reply, { op: "accountShiftNumbers", principal, query },
+    return analyticsRead(appContext, reply, { op: "accountShiftNumbers", lane: "fast", principal, query },
       (app) => readAccountShiftNumbers(app, principal, query));
   });
 }

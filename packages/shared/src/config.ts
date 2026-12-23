@@ -128,6 +128,11 @@ const envSchema = z.object({
   // The team's closed shifts from the shift book (`shifts.work`, `chatter_visits`, 0469): the owner's live switch,
   // off = computed live from the minutes as before.
   TEAM_SHIFTS_FROM_TABLE: booleanSchema.default(false),
+  // Workboard's speed (lean plan 2026-12-23): each its own live switch, all off until turned on.
+  WORKBOARD_MEMO: booleanSchema.default(false),
+  WORKBOARD_LIVE: booleanSchema.default(false),
+  WORKBOARD_BOOT: booleanSchema.default(false),
+  WORKBOARD_WARM_REPORT: booleanSchema.default(false),
   // Сообщения людям (package S): the sender's own bot (unset: nothing leaves) and the owner's two live settings.
   PEOPLE_TELEGRAM_BOT_TOKEN: optionalTrimmedStringSchema,
   PEOPLE_MESSAGE_KINDS: z.string().default("{}"),
@@ -626,6 +631,14 @@ export interface AppConfig {
   teamNumbersFromTable?: boolean;
   /** The team's closed shifts and look-ins from the shift book (`TEAM_SHIFTS_FROM_TABLE`, live); off — computed live. */
   teamShiftsFromTable?: boolean;
+  /** The api's memory of Workboard's reads (`WORKBOARD_MEMO`, live; services/read-memo.ts); off — every read computes. */
+  workboardMemo?: boolean;
+  /** Workboard's live door, a long-poll of what changed (`WORKBOARD_LIVE`, live; services/workboard-live.ts); off — 404. */
+  workboardLive?: boolean;
+  /** Workboard's page served with its first answers inside (`WORKBOARD_BOOT`, live). */
+  workboardBoot?: boolean;
+  /** The extension keeps the report's frame warm (`WORKBOARD_WARM_REPORT`, live): the bootstrap's flag, no capability. */
+  workboardWarmReport?: boolean;
   /** PEOPLE_TELEGRAM_BOT_TOKEN: the bot of «Сообщения людям» (package S); absent — nothing can leave, every message is held. */
   peopleTelegramBotToken?: string | null;
   /** PEOPLE_MESSAGE_KINDS (live): the kinds turned on and since when, JSON (people-messages.ts). */
@@ -1104,6 +1117,10 @@ export function loadConfig(
     telegramRussian: parsed.TELEGRAM_RUSSIAN,
     teamNumbersFromTable: parsed.TEAM_NUMBERS_FROM_TABLE,
     teamShiftsFromTable: parsed.TEAM_SHIFTS_FROM_TABLE,
+    workboardMemo: parsed.WORKBOARD_MEMO,
+    workboardLive: parsed.WORKBOARD_LIVE,
+    workboardBoot: parsed.WORKBOARD_BOOT,
+    workboardWarmReport: parsed.WORKBOARD_WARM_REPORT,
     peopleTelegramBotToken: parsed.PEOPLE_TELEGRAM_BOT_TOKEN ?? null,
     peopleMessageKinds: parsed.PEOPLE_MESSAGE_KINDS,
     peopleMessageChats: parsed.PEOPLE_MESSAGE_CHATS,

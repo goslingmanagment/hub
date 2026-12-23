@@ -157,7 +157,11 @@ export async function buildClientBootstrap(
     },
     pages: rows.map((row) => toBootstrapPage(row, switches.settings, served, lanes(row))),
     bindingsByHost: bindingsForCaller(switches.settings.hostBindings, rows),
-    flags: clientBootstrapFlags(switches.settings),
+    flags: {
+      ...clientBootstrapFlags(switches.settings),
+      // Workboard's own: the report's frame may be loaded ahead of the click. No page feature and no capability.
+      workboardWarmReport: switches.settings.enabled && effective.workboardWarmReport === true,
+    },
     limits: { ...CLIENT_BOOTSTRAP_LIMITS, deepMax, previewSendReceiptProfiles: [...switches.receiptProfiles] },
     capabilities: clientBootstrapCapabilities(switches, served),
   };

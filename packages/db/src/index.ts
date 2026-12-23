@@ -170,6 +170,7 @@ export * from "./repositories/dm-message-candidate.ts";
 export * from "./repositories/domain-event-supersession.ts";
 export * from "./repositories/domain-events.ts";
 export * from "./repositories/erasure-fence.ts";
+export * from "./repositories/erasure-stamp.ts";
 export * from "./repositories/erasure.ts";
 // A fan's account state on a page, a chatter's browser signal and the page's re-check (fan-account-state-v1, 0374).
 export * from "./repositories/fan-account-state.ts";
@@ -391,6 +392,7 @@ export * from "./repositories/voice-provider-health.ts";
 // Chat Memory week 3: win back (0309).
 export * from "./repositories/winback.ts";
 export * from "./repositories/workboard-home.ts";
+export * from "./repositories/workboard-live.ts";
 export * from "./repositories/workboard-today.ts";
 export * from "./schema-guard.ts";
 export * from "./schema.ts";

@@ -9,7 +9,7 @@ import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
 import { teamChatterStats, teamPeopleSummary, teamPersonShifts, teamShiftSales, type DemoShiftNumbers } from "./team-stats.ts";
 import { teamDisputes } from "./team-disputes.ts";
-import { shiftReviewNumbers, teamShiftReview } from "./team-review.ts";
+import { shiftReviewNumbers, teamShiftReview, teamShiftReviewChat, teamShiftReviewSearch, teamShiftReviewSummary } from "./team-review.ts";
 import {
   DAY,
   HOUR,
@@ -475,6 +475,9 @@ function teamPeriodOf(request: DemoRequest, scope: readonly string[]): { days: n
 
 export const teamHandlers: DemoHandlers = {
   teamShiftReview,
+  teamShiftReviewSummary,
+  teamShiftReviewChat,
+  teamShiftReviewSearch,
   teamShifts: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();

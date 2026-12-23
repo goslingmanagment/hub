@@ -33,6 +33,7 @@ import { registerClientWinBackRoutes } from "./win-back.ts";
 import { registerClientFanBadgesRoutes } from "./fan-badges.ts";
 import { registerClientOnlineRoutes } from "./online.ts";
 import { registerClientHandoffRoutes } from "./handoff.ts";
+import { registerWorkboardLiveRoutes } from "./live.ts";
 import { registerClientSpenderAwaitingReplyRoutes } from "./spender-awaiting-reply.ts";
 import { registerClientSpenderStatsRoutes } from "./spender-stats.ts";
 import { registerTeamCoverageRoutes } from "./team-coverage.ts";
@@ -88,6 +89,7 @@ export async function registerClientRoutes(server: ApiServer, ctx: ApiModuleCont
   registerChatterStatsRoutes(server, ctx);
   registerAccountReportsRoutes(server, ctx);
   registerWorkboardTodayRoutes(server, ctx);
+  registerWorkboardLiveRoutes(server, ctx);
   registerAccountPayRoutes(server, ctx);
   registerAccountPotsRoutes(server, ctx);
   registerShiftReportNotesRoutes(server, ctx);

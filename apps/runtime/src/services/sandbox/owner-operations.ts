@@ -55,6 +55,9 @@ export const SANDBOX_OWNER_OPERATIONS: ReadonlySet<string> = new Set([
   "teamEmptyHours",
   "teamGreetings",
   "teamShiftReview",
+  "teamShiftReviewSummary",
+  "teamShiftReviewChat",
+  "teamShiftReviewSearch",
   "teamWinBackResults",
   "shiftReportNotes",
   "shiftReportsList",
@@ -66,6 +69,10 @@ export const SANDBOX_OWNER_OPERATIONS: ReadonlySet<string> = new Set([
   // Workboard «Сегодня», «Смены → Мои/График» and «Команда → Новички» (products package W): its own shifts (none: an
   // owner works none), the teams of the test realm (the models of its realm, `workboardToday`), the test realm's newcomers.
   "workboardToday",
+  // The menu's read and the live door, both of the test realm alone (workboard-nav.ts, workboard-live.ts).
+  "workboardNav",
+  "workboardLive",
+  "shiftReportLive",
   "accountShifts",
   "accountShiftJournal",
   "accountCurrentShift",

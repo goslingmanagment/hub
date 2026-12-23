@@ -2,7 +2,7 @@ import { ownShiftsWindow, type TeamShiftSalesQuery, type TeamShiftSalesResponse 
 import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type Database, type ShiftSale } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { analyticsAppOf, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
+import { analyticsAppOf, laneOfDays, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
 import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
 import { shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { requireTeamReader } from "./teams.ts";
@@ -847,7 +847,7 @@ export function loadTeamWindow(
   options: { signal?: AbortSignal | undefined } = {},
 ): Promise<TeamWindow> {
   const reader = analyticsAppOf(app);
-  return runAnalytics(app, teamWindowKey(input), { op: TEAM_WINDOW_OP, signal: options.signal },
+  return runAnalytics(app, teamWindowKey(input), { op: TEAM_WINDOW_OP, lane: laneOfDays(input.days), signal: options.signal },
     () => readTeamWindow(reader.db, { ...input, now: new Date() }));
 }
 

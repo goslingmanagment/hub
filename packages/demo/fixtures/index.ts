@@ -34,6 +34,7 @@ import { teamShiftReportHandlers } from "./team-shift-reports.ts";
 import { wbSalesHandlers } from "./wb-sales.ts";
 import { wbAdminHandlers, wbHeldHandlers } from "./wb-admin.ts";
 import { wbCustomsHandlers } from "./wb-customs.ts";
+import { workboardLiveHandlers } from "./workboard-live.ts";
 
 const AREAS: Readonly<Record<string, DemoHandlers>> = {
   shell: shellHandlers,
@@ -84,6 +85,8 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   teams: teamsHandlers,
   // Workboard «Сегодня» and the person's shifts paired with their reports (today.ts).
   today: todayHandlers,
+  // Workboard: what changed, asked by every open tab, and the menu in one read (workboard-live.ts).
+  "workboard-live": workboardLiveHandlers,
   // Трафик → Источники: the OnlyFans links by source, day by day (traffic-sources.ts).
   "traffic-sources": { ...trafficSourcesHandlers, ofLinksHistoryGet: historyWithNewLinks(trafficSourcesHandlers.ofLinksHistoryGet!) },
   // The page of one link: its fans, its source when it has none, given in memory (traffic-link-fans.ts).

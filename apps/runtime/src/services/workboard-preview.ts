@@ -12,14 +12,14 @@ import { realmOf } from "./sandbox/realm.ts";
  * Page, team, person and money grants are checked again by the ordinary policies and handlers as the selected chatter.
  */
 const reads: ReadonlySet<string> = new Set([
-  "me", "accountStart", "workboardToday", "accountHomePreferences", "mattersWaiting", "mattersList", "accountPay", "accountPots",
+  "me", "accountStart", "workboardNav", "workboardLive", "workboardToday", "accountHomePreferences", "mattersWaiting", "mattersList", "accountPay", "accountPots",
   "accountShifts", "accountShiftJournal", "accountCurrentShift", "accountShiftLive", "accountShiftNumbers",
-  "shiftReport", "shiftReportsList", "shiftReportCurrent", "shiftReportClaimable", "shiftReportNotes", "saleChain",
+  "shiftReport", "shiftReportsList", "shiftReportCurrent", "shiftReportLive", "shiftReportClaimable", "shiftReportNotes", "saleChain",
   "customOrdersBoard", "customOrdersDone", "customOrder", "customOrderTakers", "customFindingsList",
   "learnPage", "learnPages", "pages", "teamPeople", "teamRoles", "teamQuestions", "teamSwaps", "teamNewcomers",
   "teamAuthorship", "teamChatterNumbers", "teamChatterStats", "teamPeopleSummary", "teamPersonShifts",
   "teamEmptyHours", "teamGreetings", "teamSalesList", "teamSalesPpv", "teamSalesReplies", "teamShifts",
-  "teamShiftSales", "teamShiftReports", "teamShiftReview", "reviewNotes", "teamWinBackApproaches", "teamWinBackResults",
+  "teamShiftSales", "teamShiftReports", "teamShiftReview", "teamShiftReviewSummary", "teamShiftReviewChat", "reviewNotes", "teamWinBackApproaches", "teamWinBackResults",
   "fanPages", "fanPulsePages", "fanPulseList", "fanPulseHistory", "fanSources", "fanSourceList", "fanSourceHistory",
   "pageFanCard", "pageFanDetail", "pageFanProfile", "pageFanProfileVersion", "pageFanProfileVersions",
   "pageFanTransactions", "pageFanWorkedWith", "crossPageFanDetail", "crossPageFanTransactions", "pageConversationPreview",
@@ -27,11 +27,13 @@ const reads: ReadonlySet<string> = new Set([
   "spenders", "spenderDetail", "spenderSeries",
 ] satisfies KernelOperationKey[]);
 
+/** The reads whose question is in the body: a batch of fan ids (the payer table), the words looked for in a shift's messages. */
+const bodyReads: ReadonlySet<string> = new Set(["spenderBatch", "teamShiftReviewSearch"] satisfies KernelOperationKey[]);
+
 export const PREVIEW_HEADER = "x-workboard-preview";
 
 export function previewLoginId(method: string, operation: string, header: unknown, authorization: unknown): number {
-  // The payer table sends a batch of fan ids in the body of this single, read-only query.
-  const allowed = (method === "GET" && reads.has(operation)) || (method === "POST" && operation === "spenderBatch");
+  const allowed = (method === "GET" && reads.has(operation)) || (method === "POST" && bodyReads.has(operation));
   if (!allowed || authorization !== undefined
     || typeof header !== "string" || !/^[1-9]\d*$/.test(header) || !Number.isSafeInteger(Number(header))) {
     throw new ForbiddenError("Workboard preview requires an approved read and an owner session");

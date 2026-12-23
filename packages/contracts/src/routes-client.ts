@@ -29,7 +29,7 @@ import {
 import { z } from "zod";
 
 import { chargebackRiskSummarySchema } from "./payment-reversals.ts";
-import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { businessDate, errorResponseSchema, intId, isoTimestamp, mills, teamPeriodDays } from "./primitives.ts";
 import { shiftReportPulseSchema } from "./shift-report-board.ts";
 
 /** Open token: the wire form of every growing vocabulary (reason, flag, capability, platform, role…). */
@@ -2761,10 +2761,29 @@ export const teamAuthorshipResponseSchema = z.object({
 /** The longest window of the coverage analytics, Moscow days. */
 export const TEAM_COVERAGE_MAX_DAYS = 31;
 
-export const teamCoverageQuerySchema = z.object({
-  /** Whole Moscow days back from today, today included. */
-  days: z.coerce.number().int().min(1).max(TEAM_COVERAGE_MAX_DAYS).default(7),
-});
+/**
+ * The window of the five reads of «Продажи»: `days` whole Moscow days back from today, today included, or `from`–`to`,
+ * both included, never both. Read, it always has `days`: the window's length.
+ */
+function salesPeriodQuery(maxDays: number, defaultDays: number) {
+  return z.object({
+    days: z.coerce.number().int().min(1).max(maxDays).optional(),
+    from: businessDate.optional(),
+    to: businessDate.optional(),
+  }).superRefine((value, ctx) => {
+    const refuse = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (value.from === undefined && value.to === undefined) return;
+    if (value.days !== undefined) return refuse("days", "days or from and to, not both");
+    if (value.from === undefined || value.to === undefined) return refuse(value.from === undefined ? "from" : "to", "from and to go together");
+    if (value.from > value.to) return refuse("to", "from must be on or before to");
+    if (teamPeriodDays(value.from, value.to) > maxDays) refuse("to", `at most ${maxDays} days`);
+  }).transform((value) => ({
+    ...value,
+    days: value.days ?? (value.from !== undefined && value.to !== undefined ? teamPeriodDays(value.from, value.to) : defaultDays),
+  }));
+}
+
+export const teamCoverageQuerySchema = salesPeriodQuery(TEAM_COVERAGE_MAX_DAYS, 7);
 
 export const teamEmptyHoursResponseSchema = z.object({
   from: isoTimestamp,
@@ -3206,10 +3225,8 @@ export const clientWinBackAttemptResponseSchema = z.object({
   list: clientWinBackResponseSchema,
 });
 
-export const teamWinBackResultsQuerySchema = z.object({
-  /** Picks of the last `days` Moscow days, today included. */
-  days: z.coerce.number().int().min(1).max(90).default(30),
-});
+/** The picks of the window. */
+export const teamWinBackResultsQuerySchema = salesPeriodQuery(90, 30);
 
 export const teamWinBackResultsResponseSchema = z.object({
   from: isoTimestamp,
@@ -3664,10 +3681,7 @@ export const PPV_PRICE_BUCKETS = [
   { key: "over100", upToMills: null },
 ] as const;
 
-export const teamSalesQuerySchema = z.object({
-  /** Whole Moscow days back from today, today included. */
-  days: z.coerce.number().int().min(1).max(TEAM_SALES_MAX_DAYS).default(30),
-});
+export const teamSalesQuerySchema = salesPeriodQuery(TEAM_SALES_MAX_DAYS, 30);
 
 const ppvCountsSchema = z.object({
   sent: count,

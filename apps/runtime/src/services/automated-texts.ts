@@ -10,6 +10,8 @@ import {
   type ReplyDelayCountRow,
 } from "@agency_hub_core/db";
 
+import { memoOf, remembered } from "./read-memo.ts";
+
 /**
  * The one rule of an automated page message (a welcome after a follow, a renewal): a page message with no reported
  * author whose text, lower-cased and cut to words, opens like one of the pages' automated texts (its first 40
@@ -51,11 +53,11 @@ export function openingsHashOf(openings: readonly string[]): string {
 const DAY_MS = 86_400_000;
 /** How long the texts read of a window serve the same read again: a welcome new in the last minutes may wait this long. */
 const SENT_TEXTS_TTL_MS = 5 * 60_000;
-/** The reads kept at most, per database. */
+/** The reads kept at most, per database (the api's memory has its own limits). */
 const SENT_TEXTS_MAX = 128;
 
 interface SentTextsEntry { until: number; texts: Promise<string[]> }
-let sentTextsCache = new WeakMap<Database, Map<string, SentTextsEntry>>();
+let sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
 
 /** Forgets every read kept (`readAutomatedSentTexts`): a test that rewrites a window it read already. */
 export function clearAutomatedSentTextsCache(): void {
@@ -76,7 +78,9 @@ async function realmOfPages(db: Database, pages: "all" | readonly number[]): Pro
  * `pages` "all" — the live agency's (realm.ts).
  *
  * The texts are read for whole UTC days around the window and kept SENT_TEXTS_TTL_MS for the same days, pages and
- * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. More days give more texts, never a
+ * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. In the api they are kept in the
+ * process's one memory (read-memo.ts), the same for both its pools and emptied by an erasure; with the memory switched
+ * off, in a map of the same life. More days give more texts, never a
  * wrong one: a text is decided by itself, so a message of the window with an automated text is automated whatever
  * window found the text.
  */
@@ -96,23 +100,37 @@ export async function readAutomatedSentTexts(
   const to = new Date(Math.ceil(input.to.getTime() / DAY_MS) * DAY_MS);
   const pagesKey = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b).join(",");
   const key = [realm, pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings), unicodeTemplates ? "u" : "a"].join("|");
+  const read = async () => {
+    const candidates = await listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings, unicodeTemplates });
+    return candidates.filter((text) => isAutomatedText(text, openings));
+  };
+  return [...await remembered({ db }, `sentTexts|${key}`, {
+    drops: [],
+    freshMs: SENT_TEXTS_TTL_MS,
+    serveMs: SENT_TEXTS_TTL_MS,
+    bypass: (why) => (why === "erasure" ? read() : keptSentTexts(memoOf({ db })?.scope ?? db, key, read)),
+  }, read)];
+}
+
+/** The texts without the api's memory: kept SENT_TEXTS_TTL_MS per `scope`. */
+function keptSentTexts(scope: object, key: string, read: () => Promise<string[]>): Promise<string[]> {
   const now = Date.now();
-  let kept = sentTextsCache.get(db);
+  let kept = sentTextsCache.get(scope);
   if (kept === undefined) {
     kept = new Map();
-    sentTextsCache.set(db, kept);
+    sentTextsCache.set(scope, kept);
   }
   const hit = kept.get(key);
-  if (hit !== undefined && hit.until > now) return [...await hit.texts];
+  if (hit !== undefined && hit.until > now) return hit.texts;
   for (const [one, entry] of kept) if (entry.until <= now) kept.delete(one);
   while (kept.size >= SENT_TEXTS_MAX) kept.delete(kept.keys().next().value!);
-  const texts = listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings, unicodeTemplates })
-    .then((candidates) => candidates.filter((text) => isAutomatedText(text, openings)));
+  const texts = read();
   const entry: SentTextsEntry = { until: now + SENT_TEXTS_TTL_MS, texts };
   kept.set(key, entry);
   // A failed read is never kept.
-  texts.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
-  return [...await texts];
+  const byKey = kept;
+  texts.catch(() => { if (byKey.get(key) === entry) byKey.delete(key); });
+  return texts;
 }
 
 /**
