@@ -38,9 +38,9 @@ export function leaveBehind(element: HTMLElement, move: LeaveMove, inner?: strin
   copy.dataset.uiLeaving = "";
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
-  for (const node of [copy, ...copy.querySelectorAll("[role], [aria-modal]")]) {
-    node.removeAttribute("role");
-    node.removeAttribute("aria-modal");
+  // Nor a second window for whoever looks for one, nor a radio button of the group of a window opened again.
+  for (const node of [copy, ...copy.querySelectorAll("[role], [aria-modal], [name]")]) {
+    for (const attribute of ["role", "aria-modal", "name"]) node.removeAttribute(attribute);
   }
   // A copy of a frame or a film would load again.
   for (const node of copy.querySelectorAll("iframe, video, audio")) node.remove();
