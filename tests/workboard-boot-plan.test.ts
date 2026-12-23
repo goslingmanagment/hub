@@ -60,9 +60,8 @@ describe("the addresses of the first reads", () => {
     expect(readsOf(`/shifts/mine${search}`, LEAD)).toEqual([NAV, ...team]);
     for (const path of ["/shifts", "/shifts/mine"]) expect(readsOf(path + search, CHATTER)).toEqual([NAV, ...own]);
 
-    const sales = readWindow(period, today, MAX_DAYS.sales);
-    const ppv = await asked((kernel) => sales.beyond ? []
-      : [sales.days, ...(sales.minusDays === null ? [] : [sales.minusDays])].map((days) => kernel.teamSalesPpv({ query: { days } })));
+    const { from, to, beyond } = readWindow(period, today, MAX_DAYS.sales);
+    const ppv = await asked((kernel) => (beyond ? [] : [kernel.teamSalesPpv({ query: { from, to } })]));
     expect(readsOf(`/sales/price${search}`, CHATTER)).toEqual([NAV, ...ppv]);
   });
 
