@@ -76,7 +76,7 @@ describe("the addresses of the first reads", () => {
     const own = [NAV, ...await asked((kernel) => [kernel.workboardToday(), kernel.accountShiftJournal({ query: { days: 7 } }), kernel.accountShiftLive()])];
     const team = [NAV, ...await asked((kernel) => [
       kernel.workboardToday(), kernel.teamShiftSales({ query: { days: 7, until: "2026-12-23", with: "numbers" } }),
-      kernel.mattersWaiting({ query: {} }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
+      kernel.mattersList({ query: { state: "open", limit: 500 } }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
     ])];
     for (const path of ["", "/", "/today", "/beta/today"]) {
       expect(readsOf(path, CHATTER)).toEqual(own);

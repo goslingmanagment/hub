@@ -175,7 +175,7 @@ const SCREENS: readonly BootScreen[] = [
         // Owner.tsx always reads these seven days, even when the table shows a different period.
         reads: [
           NAV, "/api/v1/workboard/today", read("/api/v1/team/shift-sales", { days: 7, until: today, with: "numbers" }),
-          "/api/v1/matters/waiting", read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" }),
+          read("/api/v1/matters", { state: "open", limit: 500 }), read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" }),
         ],
         chunks: [...journal, screen("today/Team"), screen("today/Owner")],
       } : {
