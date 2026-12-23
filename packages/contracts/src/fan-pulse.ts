@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FAN_PULSE_QUEUES } from "@agency_hub_core/shared";
 
 import { intId, isoTimestamp, mills } from "./primitives.ts";
 
@@ -9,11 +10,7 @@ const page = z.object({
 });
 
 const lane = z.enum(["answer", "personal", "return", "check", "wait", "hold", "archive"]);
-/** The queues of a page's list, as its screen names them; those of a reader's own marks («Отложены», «Просмотрено») are the browser's. */
-export const FAN_PULSE_QUEUES = [
-  "shift", "reconnect", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
-  "important", "written", "planned", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
-] as const;
+export { FAN_PULSE_QUEUES };
 const queueName = z.enum(FAN_PULSE_QUEUES);
 const queueCounts = z.partialRecord(queueName, count);
 /** The longest signed cursor a list gives (services/fan-pulse.ts signs about 270 characters). */
