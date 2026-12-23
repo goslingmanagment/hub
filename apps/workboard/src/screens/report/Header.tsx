@@ -1,7 +1,7 @@
-import { Suspense } from "react";
 import { Link, useSearchParams, type LinkProps } from "react-router";
 import type { ShiftReportGone, ShiftThresholdLeft } from "@agency_hub_core/contracts";
 import { leadOnly } from "@/shared/leadOnly";
+import { PartPlace } from "@/shared/part";
 import { Ico } from "./icons";
 import { plural, stepsOf, titleOf, whenOf } from "./model";
 import type { BoardApi } from "./useBoard";
@@ -64,9 +64,9 @@ export function Header({ api }: { api: BoardApi }) {
       {own && !preview && api.board.phase === "draft" && report.provisional != null && <ProvisionalBar left={report.provisional} />}
       {gone !== null && !gone.canDecide && <GoneBanner gone={gone} />}
       {gone !== null && gone.canDecide && (
-        <Suspense fallback={null}>
+        <PartPlace fallback={null}>
           <GoneDecisionBar shiftId={report.shift.id} gone={gone} />
-        </Suspense>
+        </PartPlace>
       )}
     </>
   );

@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { Suspense, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, isChatTeamRole } from "@agency_hub_core/contracts";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark, Money, Notice, PageLabels, Person, Skeleton, Table, Tooltip, readDelta, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
@@ -10,6 +10,7 @@ import { studio } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
+import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { TeamTabs } from "./TeamTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -28,7 +29,7 @@ function GuideDisclosure() {
   const [open, setOpen] = useState(false);
   return (
     <Disclosure summary="Ориентиры недели" hint="Все страницы" size="md" open={open} onOpenChange={setOpen}>
-      {open && <Suspense fallback={<Skeleton height={120} />}><WeeklyGuides /></Suspense>}
+      {open && <PartPlace fallback={<Skeleton height={120} />}><WeeklyGuides /></PartPlace>}
     </Disclosure>
   );
 }

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { Button, EmptyState, ErrorState, LinkButton, Notice, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
@@ -14,6 +14,7 @@ import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeo
 import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { part, PartPlace } from "@/shared/part";
 import { StaleArea } from "@/shared/StaleArea";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
@@ -27,7 +28,13 @@ import { NowOnShift } from "./NowOnShift.js";
 import { WeekGrid } from "./WeekGrid.js";
 import "./shifts.css";
 
-const StudioSales = lazy(() => import("./StudioSales"));
+const StudioSales = part(() => import("./StudioSales"));
+
+/** The screen with the part it draws first, for whoever loads it on use: one wait, not one after another. */
+export async function shiftsReady() {
+  if (studio) await StudioSales.load();
+  return { default: ShiftsScreen };
+}
 
 /**
  * The viewer's own logins, for `?mine=1` («Мои смены» of the owner or a team
@@ -182,12 +189,12 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
 
   if (studio) {
     body = (
-      <Suspense fallback={<Skeleton height={400} radius={16} />}>
+      <PartPlace fallback={<Skeleton height={400} radius={16} />}>
         <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
           now={answers.sales?.serverNow} before={stale} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
           updated={sales.dataUpdatedAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
           empty={body} />
-      </Suspense>
+      </PartPlace>
     );
   }
   if (home) {

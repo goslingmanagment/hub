@@ -1,4 +1,5 @@
-import { lazy, type ComponentType } from "react";
+import type { ComponentType } from "react";
+import { part } from "./part.js";
 
 /**
  * A screen's part only a person who leads a team opens (useMe `leadsTeam`: the owner, a team lead, a chatter who
@@ -8,5 +9,5 @@ import { lazy, type ComponentType } from "react";
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- React.lazy's own bound: any component.
 export function leadOnly<C extends ComponentType<any>>(load: () => Promise<{ default: C }>) {
-  return lazy(load);
+  return part(load);
 }

@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import { Link } from "react-router";
 import { studio } from "@/app/edition";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +9,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { ShiftLink, useSectionPath } from "@/shared/links";
 import { useLivePollInterval } from "@/shared/live";
 import { mattersListQuery } from "@/shared/myMatters";
+import { part, PartPlace } from "@/shared/part";
 import { useMe } from "@/shared/useMe";
 import { boardNumbers, useCustomBoard } from "../customs/data";
 import { titleLink } from "../waiting/links";
@@ -226,7 +226,13 @@ function Newcomers() {
   );
 }
 
-const Owner = lazy(() => import("./Owner"));
+const Owner = part(() => import("./Owner"));
+
+/** «Команда сегодня» with the board it draws first: one wait, not one after another. */
+export async function teamReady() {
+  if (studio) await Owner.load();
+  return { default: TeamToday };
+}
 
 export function TeamToday() {
   const today = useToday();
@@ -235,7 +241,7 @@ export function TeamToday() {
   // The new board reads its own numbers beside the teams, not after them.
   if (studio && (today.isPending || team !== null)) return <>
     {team?.firstDay && <FirstDay team={team} />}
-    <Suspense fallback={<Skeleton height={352} radius={16} />}><Owner team={team ?? undefined} now={today.data?.serverNow} /></Suspense>
+    <PartPlace fallback={<Skeleton height={352} radius={16} />}><Owner team={team ?? undefined} now={today.data?.serverNow} /></PartPlace>
   </>;
   if (today.isPending) return <div className="today-grid"><Skeleton height={160} radius={12} /><Skeleton height={160} radius={12} /></div>;
   if (team === null) return null;

@@ -1,8 +1,9 @@
 import { Minimize2 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { FrameGate, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
+import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
 import { readFailure, useCustomBoard, useCustomsReread } from "./data";
@@ -12,9 +13,9 @@ import "./customs.css";
 // says «Открываем…» at once. A failure is said where the screen is drawn.
 const loadFacts = () => import("./facts");
 const loadBoard = () => import("./index");
-const CustomsFactsScreen = lazy(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
-const CustomsBoardScreen = lazy(() => loadBoard().then((module) => ({ default: module.CustomsBoardScreen })));
-const RecordFromSaleModal = lazy(() => loadBoard().then((module) => ({ default: module.RecordFromSaleModal })));
+const CustomsFactsScreen = part(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
+const CustomsBoardScreen = part(() => loadBoard().then((module) => ({ default: module.CustomsBoardScreen })));
+const RecordFromSaleModal = part(() => loadBoard().then((module) => ({ default: module.RecordFromSaleModal })));
 const ahead = (load: () => Promise<unknown>) => void load().catch(() => undefined);
 
 /**
@@ -34,7 +35,7 @@ export function FrameCustomScreen() {
     <FrameGate link={link} title="Записать кастом">
       {(transport) => (
         <div className="cus-frame">
-          <Suspense fallback={<Gate waiting>Открываем…</Gate>}>
+          <PartPlace fallback={<Gate waiting>Открываем…</Gate>}>
             <RecordFromSaleModal
               page={page}
               fan={fan}
@@ -43,7 +44,7 @@ export function FrameCustomScreen() {
               onRecorded={(code) => transport.post({ t: "done", screen: "custom", code })}
               onClose={() => transport.post({ t: "collapse" })}
             />
-          </Suspense>
+          </PartPlace>
         </div>
       )}
     </FrameGate>
@@ -98,11 +99,11 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   const board = useCustomBoard(null);
   return (
     <main className="wb-main cus-frame-main">
-      <Suspense fallback={<FrameWaiting collapse={collapse} />}>
+      <PartPlace fallback={<FrameWaiting collapse={collapse} />}>
         {!board.data ? <FrameWaiting collapse={collapse} />
           : board.data.factsOn ? <CustomsFactsScreen frame={frame} />
           : <CustomsBoardScreen frame={frame} />}
-      </Suspense>
+      </PartPlace>
     </main>
   );
 }

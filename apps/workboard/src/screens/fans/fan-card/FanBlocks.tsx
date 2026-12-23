@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import { Hint } from "@agency_hub_core/ui";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { part, PartPlace } from "@/shared/part";
 import { TransactionState } from "@/screens/fans/parts/TransactionsPreviewPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
@@ -27,7 +28,7 @@ import { pageSubscriptionState, subscriptionWords } from "../fanWords.js";
 const TX_LIMIT = 50;
 
 // The dossier is folded: its markdown renderer comes with the summary's text, not with the card.
-const FanIntelligenceMarkdown = lazy(() =>
+const FanIntelligenceMarkdown = part(() =>
   import("@/screens/fans/parts/FanIntelligenceMarkdown").then((module) => ({ default: module.FanIntelligenceMarkdown })));
 
 /** «На других страницах»: the platform's pages the viewer sees, the most money first. */
@@ -262,7 +263,7 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
         ) : shownQuery.isError && !shown ? (
           viewingOld ? <p className="fan-muted-line">Не удалось загрузить выбранную версию.</p> : <NoAnswerPanel retry={shownQuery.refetch} />
         ) : shown ? (
-          <Suspense fallback={<Skeleton width="100%" className="!h-[120px]" />}><FanIntelligenceMarkdown body={shown.body} /></Suspense>
+          <PartPlace fallback={<Skeleton width="100%" className="!h-[120px]" />}><FanIntelligenceMarkdown body={shown.body} /></PartPlace>
         ) : (
           <p className="fan-muted-line">Досье пока нет. Оно появится, когда чаттер сохранит полное саммари в расширении.</p>
         )}

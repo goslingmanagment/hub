@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, RotateCw, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { Button, EmptyState, ErrorState, LinkButton, Menu, Money, SearchInput, Segmented, Skeleton, Spinner, Tooltip, collidingFanNames, cx, type MenuEntry } from "@agency_hub_core/ui";
@@ -15,6 +15,7 @@ import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackState, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
 import { METRICS, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { studio } from "@/app/edition";
+import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ReviewNotes } from "./Notes.js";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
@@ -376,10 +377,8 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
   );
 }
 
-const loadStudioReview = () => import("./studio/Review.js");
-const StudioReview = lazy(loadStudioReview);
-const loadPreview = () => import("./studio/Preview.js");
-const ReviewPreview = lazy(loadPreview);
+const StudioReview = part(() => import("./studio/Review.js"));
+const ReviewPreview = part(() => import("./studio/Preview.js"));
 
 export function ReviewScreen() {
   const { userId: rawUser, shiftStart } = useParams();
@@ -416,16 +415,16 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   useEffect(() => {
     // The new board's review is asked for beside the shift, not after it (a failure is said where it is drawn).
     if (!studio) return;
-    loadPreview().catch(() => undefined);
-    loadStudioReview().catch(() => undefined);
+    ReviewPreview.load().catch(() => undefined);
+    StudioReview.load().catch(() => undefined);
   }, []);
   const status = query.isError ? hubErrorStatus(query.error) : null;
   const denied = [400, 401, 403, 404].some((one) => one === status);
   const first = studio && summary.data && !denied ? (
-    <Suspense fallback={<Loading back={back} />}>
+    <PartPlace fallback={<Loading back={back} />}>
       <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold}
         failed={query.isError} retry={() => void query.refetch()} />
-    </Suspense>
+    </PartPlace>
   ) : null;
   if (first && (!model || held)) return first;
   if (!model) {
@@ -444,10 +443,10 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     return <Loading back={back} />;
   }
   if (studio && query.data) {
-    return <Suspense fallback={first ?? <Loading back={back} />}>
+    return <PartPlace fallback={first ?? <Loading back={back} />}>
       <StudioReview model={model} data={query.data} back={back} refresh={()=>void query.refetch()}
         fetching={query.isFetching} error={query.isError} description={salesHint(model.index)}/>
-    </Suspense>;
+    </PartPlace>;
   }
   return <Loaded model={model} params={params} update={update} back={back} updatedAt={query.dataUpdatedAt} refreshing={query.isFetching} onRefresh={() => void query.refetch()} />;
 }
