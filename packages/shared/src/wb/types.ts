@@ -4,6 +4,8 @@
  * apps/runtime/src/workboard/kind.ts.
  */
 
+import type { WbWireDoc } from "./docs.ts";
+
 /** Two independent queues of the projector: `chat` — messages, `work` — shifts and money. */
 export type WbLane = "chat" | "work";
 
@@ -28,8 +30,9 @@ export interface WbAudience {
   owner?: true;
   /** Whoever leads a team. */
   lead?: true;
-  /** Pages, pages whose customs are seen, traffic sources. An empty list is seen by whoever sees every one of them. */
+  /** Pages of their teams, pages whose conversations are theirs to read, pages whose customs are seen, traffic sources. An empty list is seen by whoever sees every one of them. */
   pages?: readonly number[];
+  chatPages?: readonly number[];
   customsPages?: readonly number[];
   bindings?: readonly number[];
   /** The people themselves, by login and by person. */
@@ -42,12 +45,17 @@ export interface WbAudience {
 /** Who reads. In «Глазами чаттера» these are the chosen chatter's rights, and `owner` is false. */
 export interface WbViewer {
   userId: number;
+  role: string;
   /** Every login of the person, `userId` too. */
   ownLogins: ReadonlySet<number>;
   personId: number | null;
   owner: boolean;
-  /** Null — every page. */
+  /** The pages of their teams and the ones their login was given; null — every page. */
   pages: ReadonlySet<number> | null;
+  /** The pages their login was given: where they work. Null — every page. */
+  assignedPages: ReadonlySet<number> | null;
+  /** The pages whose conversations they read in «Реактивации»: where they work and the ones they lead. Null — every page. */
+  chatPages: ReadonlySet<number> | null;
   /** Null — every one, the orders of no page too. */
   customsPages: ReadonlySet<number> | null;
   /** The logins whose shift reports they read, their own too. */
@@ -60,15 +68,15 @@ export interface WbViewer {
   relatedPages: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
-/** A row on the wire: kind, key, page, user, day, revision and what `forViewer` left for this reader. */
-export interface WireRow {
-  k: WbKindName;
+/** A row on the wire: kind, key, page, user, day, revision and what `forViewer` left for this reader (`WbWireDocs`). */
+export interface WireRow<K extends WbKindName = WbKindName> {
+  k: K;
   i: string;
   p?: number;
   u?: number;
   d?: string;
   r: number;
-  x: unknown;
+  x: WbWireDoc<K>;
 }
 
 /** The row is no more, or is no longer this reader's. */

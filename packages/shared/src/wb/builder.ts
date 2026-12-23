@@ -1,0 +1,61 @@
+import type { WbNeed, WbRowSet, WbRowSource } from "./rows.ts";
+import type { WbKindName, WbViewer } from "./types.ts";
+
+/**
+ * An answer of a screen made of rows, the same on both sides: Hub makes an old GET of it, a tab draws from it with no
+ * request. Pure: the same rows, question, reader and moment — the same answer, in whatever order the rows come.
+ */
+export interface WbBuilder<Query, Answer> {
+  /** The operation of the contract it answers. */
+  operation: string;
+  build(rows: WbRowSource, query: Query, viewer: WbViewer, now: Date): Answer;
+}
+
+export type WbBuilt<Answer> =
+  /** `kinds` — what it was read from: a change of another kind changes nothing here. */
+  | { ok: true; value: Answer; kinds: ReadonlySet<WbKindName> }
+  /** Not all of it is in memory: load these parts and ask again; more may be asked for then. */
+  | { ok: false; needs: readonly WbNeed[] };
+
+/**
+ * A builder reads as if everything were here. What is not is told by the set, and the answer made without it is thrown
+ * away, so a builder names nothing beforehand and cannot forget to.
+ */
+export function wbBuild<Query, Answer>(
+  builder: WbBuilder<Query, Answer>, set: WbRowSet, query: Query, viewer: WbViewer, now: Date,
+): WbBuilt<Answer> {
+  const needs: WbNeed[] = [];
+  const kinds = new Set<WbKindName>();
+  const rows: WbRowSource = {
+    of(kind, where = {}) {
+      kinds.add(kind);
+      const found = set.read(kind, where);
+      if (found === null) needs.push({ kind, ...where });
+      return found ?? [];
+    },
+    one(kind, key) {
+      return rows.of(kind, { keys: [key] })[0] ?? null;
+    },
+  };
+  try {
+    const value = builder.build(rows, query, viewer, now);
+    return needs.length > 0 ? { ok: false, needs: together(needs) } : { ok: true, value, kinds };
+  } catch (error) {
+    // It stumbled over what is not here yet.
+    if (needs.length > 0) return { ok: false, needs: together(needs) };
+    throw error;
+  }
+}
+
+/** The rows asked for one by one, as one question a kind. */
+function together(needs: readonly WbNeed[]): WbNeed[] {
+  const keys = new Map<WbKindName, Set<string>>();
+  const parts = needs.filter((need) => {
+    if (need.keys === undefined) return true;
+    const known = keys.get(need.kind) ?? new Set();
+    for (const key of need.keys) known.add(key);
+    keys.set(need.kind, known);
+    return false;
+  }).map(({ kind, pages, users, days }) => ({ kind, ...(pages ? { pages } : {}), ...(users ? { users } : {}), ...(days ? { days } : {}) }));
+  return [...parts, ...[...keys].map(([kind, asked]) => ({ kind, keys: [...asked] }))];
+}

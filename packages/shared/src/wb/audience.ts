@@ -1,6 +1,6 @@
 import type { WbAudience, WbViewer } from "./types.ts";
 
-const LISTS = ["pages", "customsPages", "bindings", "logins", "persons", "reportOf"] as const satisfies readonly (keyof WbAudience)[];
+const LISTS = ["pages", "chatPages", "customsPages", "bindings", "logins", "persons", "reportOf"] as const satisfies readonly (keyof WbAudience)[];
 
 /** `seen` null — every one of them, an empty list too: an order of no page is of whoever sees every page's customs. */
 const among = (ids: readonly number[] | undefined, seen: ReadonlySet<number> | null): boolean =>
@@ -12,6 +12,7 @@ export function visible(audience: WbAudience, viewer: WbViewer): boolean {
     || (audience.owner === true && viewer.owner)
     || (audience.lead === true && viewer.ledPages.size > 0)
     || among(audience.pages, viewer.pages)
+    || among(audience.chatPages, viewer.chatPages)
     || among(audience.customsPages, viewer.customsPages)
     || among(audience.bindings, viewer.sourceBindings)
     || among(audience.logins, viewer.ownLogins)

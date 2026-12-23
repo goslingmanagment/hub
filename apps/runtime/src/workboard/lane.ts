@@ -156,7 +156,7 @@ export class WbLaneSteps {
       }
     }
     await deleteWbMarks(db, [...marks, ...asked]);
-    const whole = await finishWbRebuilds(db, lane, [...new Set(asked.map((one) => one.kind))], now);
+    const whole = await finishWbRebuilds(db, lane, this.kinds.filter((kind) => asked.some((one) => one.kind === kind.kind)), now);
     await recordWbAudit(db, whole.map((kind) => ({ kind, what: "rebuild" })));
     if (changes.length > 0) await publishWbRev(db, { lane, rev, at: now });
     return { rev: changes.length > 0 ? rev : null, more: left || marks.length === BATCH || asked.length > 0 || due.length === slice };

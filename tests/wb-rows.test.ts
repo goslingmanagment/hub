@@ -11,13 +11,13 @@ import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/regist
 // projector's SQL may not ask. The tables are wb-track and wb-rows .integration.
 
 const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
-  userId: 1, ownLogins: new Set([1]), personId: null, owner: false, pages: new Set(), customsPages: new Set(),
+  userId: 1, role: "chatter", ownLogins: new Set([1]), personId: null, owner: false, pages: new Set(), assignedPages: new Set(), chatPages: new Set(), customsPages: new Set(),
   reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map(), ...input,
 });
 
-const OWNER = viewer({ owner: true, pages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
+const OWNER = viewer({ role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
 const CHATTER = viewer({ userId: 2, ownLogins: new Set([2, 3]), personId: 20, pages: new Set([10]), customsPages: new Set([11]), sourceBindings: new Set([30]), reportUsers: new Set([2, 3]) });
-const LEAD = viewer({ userId: 4, ownLogins: new Set([4]), pages: new Set([10, 11]), ledPages: new Set([10]), reportUsers: new Set([2, 4]) });
+const LEAD = viewer({ role: "team_lead", userId: 4, chatPages: new Set([10]), ownLogins: new Set([4]), pages: new Set([10, 11]), ledPages: new Set([10]), reportUsers: new Set([2, 4]) });
 const NOBODY = viewer({ userId: 9, ownLogins: new Set([9]), reportUsers: new Set([9]) });
 
 describe("who sees a row", () => {
@@ -29,6 +29,7 @@ describe("who sees a row", () => {
     ["whoever leads a team", { lead: true }, [false, false, true, false]],
     ["the readers of a page", { pages: [10, 12] }, [true, true, true, false]],
     ["the readers of a page they do not have", { pages: [12] }, [true, false, false, false]],
+    ["the conversations of a page, not its readers", { chatPages: [10] }, [true, false, true, false]],
     ["no page: whoever sees every one", { pages: [] }, [true, false, false, false]],
     ["the customs of a page, not its readers", { customsPages: [11] }, [true, true, false, false]],
     ["an order of no page", { customsPages: [] }, [true, false, false, false]],
@@ -44,7 +45,7 @@ describe("who sees a row", () => {
   it("calls narrower every change that takes the row from somebody", () => {
     const audiences: WbAudience[] = [
       {}, { all: true }, { owner: true }, { lead: true }, { lead: true, owner: true },
-      ...(["pages", "customsPages", "bindings", "logins", "persons", "reportOf"] as const)
+      ...(["pages", "chatPages", "customsPages", "bindings", "logins", "persons", "reportOf"] as const)
         .flatMap((list) => [[], [1], [2], [1, 2], [10], [10, 11], [20], [30]].flatMap((ids) => [{ [list]: ids }, { [list]: ids, owner: true as const }])),
       { pages: [10], logins: [2] }, { pages: [11], logins: [2] }, { pages: [10], reportOf: [2] },
     ];

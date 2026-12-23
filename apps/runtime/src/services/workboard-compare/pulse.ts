@@ -33,7 +33,7 @@ export async function pulseViewersOf(db: Database, page: number, every: readonly
 }
 
 /** `read` with the process's clock standing at `now`: this command does nothing else beside it. */
-async function atOneMoment<T>(now: number, read: () => Promise<T>): Promise<T> {
+export async function atOneMoment<T>(now: number, read: () => Promise<T>): Promise<T> {
   const clock = Date.now;
   Date.now = () => now;
   try {

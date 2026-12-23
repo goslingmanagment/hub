@@ -90,6 +90,7 @@ import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
 import { registerConnectivityCommands } from "./services/client-connectivity-cli.ts";
 import { registerWorkboardCompareCommand } from "./services/workboard-compare/index.ts";
+import { registerRowsCompareCommand } from "./services/workboard-compare/rows.ts";
 import { registerPotsCommands } from "./services/pots-cli.ts";
 import { registerSyncChatsCommands } from "./sync/cli/chats.ts";
 import { registerSyncCheckCommands } from "./sync/cli/checks.ts";
@@ -4377,6 +4378,8 @@ export function buildProgram() {
   registerShiftBookCommands(program);
   // Temporary: Workboard's rewritten reads against their old selves, read-only (workboard-compare/).
   registerWorkboardCompareCommand(program);
+  // The same reads made of Workboard's rows: what stands between the shadow and the screens.
+  registerRowsCompareCommand(program);
   // Claims and agreements: the one-off carry-over of the ledger's decisions and questions, the pass (sale-claims-cli.ts).
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).

@@ -38,4 +38,6 @@ export function assertComputed(kind: WbKind, keys: readonly string[], rows: read
 }
 
 /** The kinds the projector computes. */
-export const WB_KINDS = wbRegistry([pageKind]);
+export const WB_KINDS = wbRegistry([
+  pageKind,
+]);

@@ -53,10 +53,15 @@ export * from "./link-fans.ts";
 export * from "./unicode.ts";
 export * from "./types.ts";
 export * from "./wb/audience.ts";
+export * from "./wb/builder.ts";
+export * from "./wb/builders/pages.ts";
 export * from "./wb/canonical.ts";
+export * from "./wb/docs.ts";
 export * from "./wb/kinds/page.ts";
 export * from "./wb/probe-due.ts";
+export * from "./wb/rows.ts";
 export * from "./wb/types.ts";
+export * from "./wb/viewer.ts";
 export * from "./workboard-boot.ts";
 
 export type * from "./ofapi-vendor-usage.ts";
