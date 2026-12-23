@@ -35,7 +35,7 @@ describe("the prefetch under the pointer", () => {
     vi.useRealTimers();
   });
 
-  it("asks only after the pointer has rested for 60 ms", async () => {
+  it("waits 60 ms by default and respects a longer rest on costly links", async () => {
     const { asked, target } = reads();
     const prefetcher = createPrefetcher(client);
     prefetcher.start(target("a"));
@@ -44,10 +44,14 @@ describe("the prefetch under the pointer", () => {
     await pass(1);
     expect([...asked.keys()]).toEqual(["a"]);
 
-    prefetcher.start(target("b"));
-    await pass(40);
+    prefetcher.start({ ...target("b"), delayMs: 250 });
+    await pass(200);
     prefetcher.stop(target("b"));
-    await pass(1000);
+    prefetcher.start({ ...target("c"), delayMs: 250 });
+    await pass(249);
+    expect([...asked.keys()]).toEqual(["a"]);
+    await pass(1);
+    expect([...asked.keys()]).toEqual(["a", "c"]);
     expect(asked.has("b")).toBe(false);
   });
 

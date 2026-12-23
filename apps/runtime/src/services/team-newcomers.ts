@@ -1,10 +1,10 @@
 import { listMatterPageLabels, listNotedShiftStarts, listPersonRows } from "@agency_hub_core/db";
-import { shiftQualityOf, type TeamNewcomersResponse } from "@agency_hub_core/contracts";
+import type { TeamNewcomersResponse } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../bootstrap.ts";
 import { teamAverage } from "./account-shift-numbers.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
-import { numbersOf, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import { qualityOfRow, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ForbiddenError } from "./errors.ts";
 import { isNewcomerRow, loadStartFacts, personStart } from "./people/start.ts";
 import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
@@ -89,7 +89,7 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
           ongoing: job.shift.ongoing,
           pages: [...job.shift.pages.keys()].sort(),
           workedMinutes: job.shift.workedMinutes,
-          quality: stored ? shiftQualityOf(numbersOf([{ row: stored, workedMinutes: job.shift.workedMinutes }])) : null,
+          quality: stored ? qualityOfRow(stored) : null,
           noted: noted.has(`${job.userId}:${job.shift.startedAt}`),
         };
       });

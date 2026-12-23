@@ -10,6 +10,7 @@ import {
   shiftReviewAiCounts,
   shiftReviewCounts,
   shiftReviewMedian,
+  shiftQualityOf,
   shiftPpvWithoutFollowUp,
   shiftReviewMine,
   shiftReviewHi,
@@ -299,6 +300,19 @@ export async function readShiftNumbers(
   });
 }
 
+function replyMedianSeconds(delays: readonly number[]) {
+  const middle = shiftReviewMedian(delays);
+  return middle === null ? null : Math.round(middle);
+}
+
+/** The three marks alone. A team's average needs no fan sets, prices or pace totals for each colleague. */
+export function qualityOfRow(row: ShiftNumbersRow) {
+  const { replyDelays, waitingAtEnd, textMessages, aiUnedited } = row;
+  return shiftQualityOf({
+    replies: replyDelays.length, replyMedianSeconds: replyMedianSeconds(replyDelays), waitingAtEnd, textMessages, aiUnedited,
+  });
+}
+
 /**
  * The numbers of one or more shifts together: a fan written to in several counts once; `waitingAtEnd` of several is
  * their average; the median reply is the review's, to the second. Pure.
@@ -309,7 +323,6 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
   const messages = sum((row) => row.messages);
   const ppvSent = sum((row) => row.ppvSent);
   const delays = rows.flatMap((row) => row.replyDelays);
-  const middle = shiftReviewMedian(delays);
   return {
     workedMinutes: shifts.reduce((total, shift) => total + shift.workedMinutes, 0),
     // No confirmed report any more (the header): the fields stay, empty.
@@ -328,7 +341,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
     // Personal PPVs of personal messages: a mailing is neither.
     ppvShare: messages === 0 ? null : ppvSent / messages,
     replies: delays.length,
-    replyMedianSeconds: middle === null ? null : Math.round(middle),
+    replyMedianSeconds: replyMedianSeconds(delays),
     repliesWithinHour: delays.filter((delay) => delay <= HOUR_SECONDS).length,
     waitingAtEnd: rows.length === 0 ? 0 : Math.round(sum((row) => row.waitingAtEnd) / rows.length),
     composed: {
