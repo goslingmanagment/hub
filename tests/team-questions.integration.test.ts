@@ -145,7 +145,7 @@ describe("questions to whoever decides", () => {
     expect(asked.statusCode, asked.body).toBe(200);
     const question = teamQuestionWriteResponseSchema.parse(asked.json()).question;
     expect(question).toMatchObject({ decider: { kind: "team_lead", name: "lena" }, state: "open" });
-    // Off the token's list: the questions' list, and the decider's answer — even the lead's own extension.
+    // The questions' list and the decider's answer take a session, never a token — even the lead's own extension.
     expect((await server!.inject({ method: "GET", url: "/api/v1/team/questions", headers: bearer(anna) })).statusCode).toBe(403);
     expect((await server!.inject({ method: "POST", url: `/api/v1/team/questions/${question.id}/answer`, headers: bearer(lena), payload: { answer: "yes" } })).statusCode).toBe(403);
     // Another team's page is refused to the token as to the session.
