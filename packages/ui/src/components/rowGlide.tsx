@@ -1,8 +1,9 @@
 import { Component, type RefObject } from "react";
 
 /**
- * Rows of a list that change places travel there: a sort shows where each row went, a row done with leaves and the ones
- * under it close up. Drawn anywhere beside the list; `order` is the keys of the rows as they stand. While it stays the same
+ * A row done with leaves and the ones under it close up; a row that comes makes room for itself. A list sorted anew does
+ * not fly (its rows would pass through each other): the rows that changed places come up softly in the new ones. Drawn
+ * anywhere beside the list; `order` is the keys of the rows as they stand. While it stays the same
  * nothing is measured. When it changes, the rows in sight are read once before the change and once after (React keeps an
  * element per key), and what moved comes from its old place by `transform` alone. Nothing waits for it: the rows are
  * already where they are, a press lands on them.
@@ -10,6 +11,7 @@ import { Component, type RefObject } from "react";
 
 const MOVE: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)", id: "ui-row" };
 const APPEAR: KeyframeAnimationOptions = { duration: 160, easing: "ease-out" };
+const SORTED = [{ opacity: 0.15 }, { opacity: 1 }];
 /** More rows in sight than this is not a list a person follows. */
 const MOST = 80;
 
@@ -43,6 +45,8 @@ export class RowGlide extends Component<Props> {
     if (!rows.some((row) => was.has(row))) return;
     const seen = rows.filter((row) => inSight(row.getBoundingClientRect()) || inSightAt(was.get(row)));
     if (seen.length > MOST) return;
+    const before = rows.flatMap((row) => was.get(row) ?? []);
+    const sorted = before.some((top, index) => index > 0 && top < before[index - 1]!);
     for (const row of seen) {
       const from = was.get(row);
       if (from === undefined) {
@@ -51,7 +55,9 @@ export class RowGlide extends Component<Props> {
       }
       for (const running of row.getAnimations()) if (running.id === MOVE.id) running.cancel();
       const way = Math.max(-window.innerHeight, Math.min(window.innerHeight, from - row.getBoundingClientRect().top));
-      if (Math.abs(way) >= 1) row.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], MOVE);
+      if (Math.abs(way) < 1) continue;
+      if (sorted) row.animate(SORTED, APPEAR);
+      else row.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], MOVE);
     }
   }
 
