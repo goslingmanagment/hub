@@ -10,7 +10,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useMatches } from "react-router";
 import { carryParams } from "@/shared/links";
 import type { ScreenHandle } from "./routes.js";
@@ -121,6 +121,11 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
       return false;
     }
   });
+  // The frame takes the folded menu's width by this mark on the document (edition.css).
+  useLayoutEffect(() => {
+    if (compact) document.documentElement.dataset.wbRail = "compact";
+    else delete document.documentElement.dataset.wbRail;
+  }, [compact]);
   const [help, setHelp] = useState(false);
   const title = studio ? "Классическая версия" : "Новая версия";
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
@@ -134,7 +139,7 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
     }
   }
   return (
-    <div className="wb-edition" data-compact={compact || undefined}>
+    <div className="wb-edition">
       {canPreview && <PreviewButton />}
       {studio && (
         <button

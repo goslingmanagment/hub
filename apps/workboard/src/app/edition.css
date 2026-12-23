@@ -252,7 +252,8 @@
   [data-wb-edition][data-ui-full-window] .wb-main { max-width: none; }
   [data-wb-edition][data-ui-full-window] .wb-header__bar { padding: 16px 0 6px; }
   [data-wb-edition][data-ui-full-window] .wb-header__title { font-size: 24px; }
-  .ui-place:has(> .ui-side .wb-edition[data-compact]) {
+  /* The mark is on the document (EditionSwitch.tsx): `:has()` on this root would restyle the whole page at every change in it. */
+  :root[data-wb-rail="compact"] .ui-place {
     --ui-side-width: 72px;
     & > .ui-side {
       padding-inline: 10px;

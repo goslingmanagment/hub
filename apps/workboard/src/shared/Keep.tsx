@@ -68,7 +68,7 @@ export function Keep({ name, children }: { name: string; children: ReactNode }) 
     if (waits(box)) {
       if (place > 0) {
         box.style.minHeight = `${place}px`;
-        box.dataset.holding = "";
+        box.dataset.holding = box.childElementCount === 1 && box.firstElementChild!.classList.contains("ui-skel") ? "whole" : "";
       }
       changes = new MutationObserver(() => {
         if (!waits(box)) drawn();
@@ -82,5 +82,5 @@ export function Keep({ name, children }: { name: string; children: ReactNode }) 
       window.clearTimeout(late);
     };
   }, [name]);
-  return <div ref={ref} className="wb-keep">{children}</div>;
+  return <div ref={ref} className="wb-keep" data-keep={name}>{children}</div>;
 }

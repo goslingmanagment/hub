@@ -2,8 +2,17 @@ import { formatMills } from "@agency_hub_core/ui/format";
 export { ruPlural as plural } from "@agency_hub_core/ui/plural";
 export { addDays as plus, moscowDayOf as moscow } from "@agency_hub_core/ui/moscow";
 export const money = (mills: number | null | undefined) => (mills == null ? "—" : formatMills(mills));
-export const fmt = (n: number, precision = 0) =>
-  n.toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: precision, useGrouping: "always" });
+/** Formatters are kept: the browser builds one for every `toLocaleString` with options, dozens of times the cost of using it. */
+function kept<K, F>(make: (key: K) => F): (key: K) => F {
+  const all = new Map<K, F>();
+  return (key) => {
+    const known = all.get(key) ?? make(key);
+    all.set(key, known);
+    return known;
+  };
+}
+const numbers = kept((precision: number) => new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: precision, useGrouping: "always" }));
+export const fmt = (n: number, precision = 0) => numbers(precision).format(n);
 export const pct = (n: number, precision = 1) => fmt(n, precision) + "%";
 export const time = (m: number) =>
   !m ? "0 мин" : (m >= 60 ? Math.floor(m / 60) + " ч" : "") + (m % 60 ? (m >= 60 ? " " : "") + (m % 60) + " мин" : "");
@@ -21,19 +30,18 @@ export const clock = (t: string | number | null | undefined) => (t != null ? loc
 export const atSecond = (at: number) => clock(at) + ":" + String(new Date(at).getUTCSeconds()).padStart(2, "0");
 export const edgeClock = (at: number) => (at % 60000 ? atSecond(at) : clock(at));
 export const HMS = (n: number) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+const dayFormatter = (weekday: boolean, month: "long" | "short") =>
+  new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month, ...(weekday ? { weekday: "short" } : {}) });
+const days = {
+  short: dayFormatter(false, "short"),
+  long: dayFormatter(false, "long"),
+  weekdayShort: dayFormatter(true, "short"),
+  weekdayLong: dayFormatter(true, "long"),
+};
 export const day = (t: string | number, weekday = false, long = false) =>
-  new Date(t)
-    .toLocaleDateString("ru-RU", {
-      timeZone: "Europe/Moscow",
-      day: "numeric",
-      month: long ? "long" : "short",
-      ...(weekday ? { weekday: "short" } : {}),
-    })
-    .replace(/\.$/, "");
-export const fullDay = (d: string) =>
-  new Date(d)
-    .toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" })
-    .replace(/^./, (x) => x.toUpperCase());
+  (weekday ? (long ? days.weekdayLong : days.weekdayShort) : long ? days.long : days.short).format(new Date(t)).replace(/\.$/, "");
+const fullDays = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" });
+export const fullDay = (d: string) => fullDays.format(new Date(d)).replace(/^./, (x) => x.toUpperCase());
 export const span = (from: string, to: string) =>
   from === to
     ? day(from)
