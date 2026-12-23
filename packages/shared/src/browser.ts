@@ -27,4 +27,8 @@ export * from "./publications.ts";
 export * from "./publication-files.ts";
 export * from "./ai-feature-settings.ts";
 export * from "./people-messages.ts";
+export * from "./wb/audience.ts";
+export * from "./wb/canonical.ts";
+export * from "./wb/probe-due.ts";
+export * from "./wb/types.ts";
 export * from "./workboard-boot.ts";

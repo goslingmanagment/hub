@@ -1,0 +1,117 @@
+/**
+ * Workboard's rows as both sides know them: the server that computes and sends them, the browser that keeps them. Pure
+ * types and the cursor's text; the tables are in the migration 0487, what a kind is made of in
+ * apps/runtime/src/workboard/kind.ts.
+ */
+
+/** Two independent queues of the projector: `chat` — messages, `work` — shifts and money. */
+export type WbLane = "chat" | "work";
+
+/** Every kind of row and the lane that writes it. */
+export const WB_KIND_LANES = {
+  page: "work", person: "work", work: "work", sale: "work", shift: "work", shiftQuality: "work", dayPage: "work", report: "work",
+  reportNote: "work", custom: "work", finding: "work", pot: "work", matter: "work", question: "work", heldSend: "work",
+  moneyTask: "work", ledgerPay: "work", ledgerReport: "work", ledgerQuestion: "work", guide: "work",
+  sourceHealth: "chat", presence: "chat", pulse: "chat", pulsePage: "chat", sourceFan: "chat", source: "chat",
+} as const satisfies Record<string, WbLane>;
+
+export type WbKindName = keyof typeof WB_KIND_LANES;
+
+/** The live setting `workboardRows`: how far the rows have come. */
+export const WORKBOARD_ROWS_MODES = ["off", "shadow", "serve:owner", "serve"] as const;
+export type WorkboardRowsMode = (typeof WORKBOARD_ROWS_MODES)[number];
+
+/** Who sees a row, written in the row itself: any one match is enough (`visible`, audience.ts). */
+export interface WbAudience {
+  all?: true;
+  /** The live owner. */
+  owner?: true;
+  /** Whoever leads a team. */
+  lead?: true;
+  /** Pages, pages whose customs are seen, traffic sources. An empty list is seen by whoever sees every one of them. */
+  pages?: readonly number[];
+  customsPages?: readonly number[];
+  bindings?: readonly number[];
+  /** The people themselves, by login and by person. */
+  logins?: readonly number[];
+  persons?: readonly number[];
+  /** Whose shifts these are: their own logins and whoever leads a team on their pages. */
+  reportOf?: readonly number[];
+}
+
+/** Who reads. In «Глазами чаттера» these are the chosen chatter's rights, and `owner` is false. */
+export interface WbViewer {
+  userId: number;
+  /** Every login of the person, `userId` too. */
+  ownLogins: ReadonlySet<number>;
+  personId: number | null;
+  owner: boolean;
+  /** Null — every page. */
+  pages: ReadonlySet<number> | null;
+  /** Null — every one, the orders of no page too. */
+  customsPages: ReadonlySet<number> | null;
+  /** The logins whose shift reports they read, their own too. */
+  reportUsers: ReadonlySet<number>;
+  /** The pages of the teams they lead. */
+  ledPages: ReadonlySet<number>;
+  /** Null — every traffic source. */
+  sourceBindings: ReadonlySet<number> | null;
+  /** A page → the pages of the same model open to them. */
+  relatedPages: ReadonlyMap<number, ReadonlySet<number>>;
+}
+
+/** A row on the wire: kind, key, page, user, day, revision and what `forViewer` left for this reader. */
+export interface WireRow {
+  k: WbKindName;
+  i: string;
+  p?: number;
+  u?: number;
+  d?: string;
+  r: number;
+  x: unknown;
+}
+
+/** The row is no more, or is no longer this reader's. */
+export interface WireGone {
+  k: WbKindName;
+  i: string;
+  r: number;
+  del: 1;
+}
+
+export type WireChange = WireRow | WireGone;
+
+/** Up to which revision of each lane a tab has seen. The revisions count changes and say nothing of anybody's data. */
+export type WbCursor = `c:${number}.w:${number}`;
+
+export function wbCursorOf(revs: Readonly<Record<WbLane, number>>): WbCursor {
+  return `c:${revs.chat}.w:${revs.work}`;
+}
+
+/** The two revisions of a cursor; null — not one. */
+export function parseWbCursor(text: string): Record<WbLane, number> | null {
+  const match = /^c:(\d{1,15})\.w:(\d{1,15})$/.exec(text);
+  return match === null ? null : { chat: Number(match[1]), work: Number(match[2]) };
+}
+
+/** What the header of a screen may say of the data's age. */
+export interface WbHealth {
+  /** The kinds not «сверено» now, and the moment their data is surely right for. */
+  unverified: { kind: WbKindName; asOf: string }[];
+  /** Kinds being computed anew by another formula. */
+  rebuilding: WbKindName[];
+  ledger: { ok: boolean; asOf: string | null };
+}
+
+/** One frame of the stream, and one entry of its JSON form. */
+export type WbEvent =
+  | { t: "hello"; epoch: string; cursor: WbCursor; build: string; schema: number; now: string; health: WbHealth }
+  /** Whole revisions only. `prev` is the reader's cursor before it: another one — a frame was lost, and they ask anew. */
+  | { t: "rows"; prev: WbCursor; cursor: WbCursor; changes: WireChange[]; at: string }
+  | { t: "state"; health: WbHealth }
+  | { t: "beat"; cursor: WbCursor; now: string; dirtyMs: Record<WbLane, number> }
+  | { t: "revoke"; what: "all" | { pages: number[] } | { kinds: WbKindName[] } }
+  | { t: "resync"; why: "epoch" | "floor" | "too_many" | "rights" | "lost" }
+  | { t: "upgrade"; build: string; compatible: boolean }
+  /** Hub restarts. */
+  | { t: "bye"; retryMs: number };

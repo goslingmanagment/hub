@@ -86,9 +86,15 @@ the copy).
 
 ### Restoring for real
 
-`pg_restore --no-owner --no-privileges -d <empty database> hub-business.dump`, then
-`psql -v ON_ERROR_STOP=1 -d <database> -f hub-unfinished-inputs.sql` (as in the drill). What a
-restored copy does not have:
+1. `create role wb_projector nologin noinherit;` on the new cluster, before the restore. A role is the
+   cluster's: the dump carries only its grants, and Workboard's projector reads by them (migration 0487).
+2. `pg_restore --no-owner -d <empty database> hub-business.dump`: with the privileges, unlike the drill.
+   A grant to another role this cluster does not have is an error the restore steps over.
+3. `psql -v ON_ERROR_STOP=1 -d <database> -f hub-unfinished-inputs.sql` (as in the drill).
+4. `update wb_state set epoch = gen_random_uuid();` before Hub starts: Workboard's revisions went back
+   with the copy, and an open tab that has seen later ones asks for everything anew.
+
+What a restored copy does not have:
 
 - the raw capture history and the event stream (`domain_events`): replays and repairs over history
   have nothing to read, and reads that go to the stream directly (new-subscriber list, link-fan
