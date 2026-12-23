@@ -113,6 +113,23 @@ Every feature gets the same canned line (`--reply` changes it); a generated
 Recap is stored like a real one and becomes the freshest. A real provider needs
 a real key and a real page proxy (set in the dashboard), and spends money.
 
+## 5. Screens without a hub: the demo
+
+Every screen of both apps on an invented agency, with no Docker and no API:
+
+| What | Command | Where |
+|---|---|---|
+| Hub | `pnpm dev:demo` | `http://localhost:5180` |
+| Workboard | `pnpm dev:workboard:demo` | `http://localhost:5190/workboard/` |
+| Every component of Workboard | the same | `http://localhost:5190/workboard/__specimen` |
+
+- `/__demo/role?as=owner|team_lead|chatter` switches who is signed in; `&narrow=1` is the narrow session the extension
+  opens. A team lead and a chatter land in Workboard.
+- The data is `packages/demo/fixtures/`, typed by the contracts, so `pnpm typecheck` finds a fixture that fell behind.
+- Hub's dev servers pass `/workboard` on to Workboard's (5190 for the demo, 5191 for `pnpm dev`): run it beside.
+- To see the two names and the switcher between the products, open `http://hub.localhost:5180` and
+  `http://chatgoose.localhost:5180`; the demo answers the sign-in hand-off itself.
+
 ## What is not there
 
 - No OFAPI: no sync, no webhooks, no sends, no media. The archive coverage

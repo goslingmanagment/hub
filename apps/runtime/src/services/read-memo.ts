@@ -57,8 +57,8 @@ export const screenKeep = (...drops: MemoDrop[]): MemoKeep => ({ drops, freshMs:
 /**
  * An answer made of Hub's own tables alone, whose `drops` name everything that changes it: given for a minute as it is,
  * then up to `serveMs` while a new one is read behind it. What only time or a job of the worker's moves (a shift's worked
- * minutes, its stored numbers) is that far behind at most. NEVER for one with a read of the ledger or of a person's draft
- * in it: nothing here hears those change (`screenKeep`, or no memory at all).
+ * minutes, its stored numbers) is that far behind at most. Nothing here hears the ledger or a person's draft change: give
+ * an answer made of them a short life (`screenKeep`, or a keep of its own).
  */
 export const watchedKeep = (serveMs: number, ...drops: MemoDrop[]): MemoKeep => ({ drops, freshMs: 60_000, serveMs });
 
