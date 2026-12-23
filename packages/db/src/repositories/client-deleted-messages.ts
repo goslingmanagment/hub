@@ -159,7 +159,7 @@ export interface ClientOnlyFansChatRow {
  * is the fan: the archive keys it by the fan's id (conversation_ref), a reported send names only the fan
  * (conversation_ref null). No thread proves the chat's first message, so this is what the hub captured, both sides,
  * deleted ones included. Two index reads: message_archive by (account_id, conversation_ref) (its rows, the page's side
- * and the earliest at once) and client_send_attributions_fan; a deleted user still names their messages.
+ * and the earliest at once) and client_send_attributions_fan_recent; a deleted user still names their messages.
  */
 export async function readClientOnlyFansChat(
   db: Database,

@@ -343,6 +343,61 @@ describe("custom orders keep themselves true: the checks pass", () => {
     expect((await orderOf(fresh)).state).toBe("given");
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("keeps on the board the given orders with a sale taken back, by any of its payments, and no other", async (context) => {
+    if (!testDb) return context.skip();
+    const elsewhere = (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug: "other-model", name: "Other Model" }))!.id, label: "other-1" }))!.id;
+    type Back = { suffix: "reversal" | "chargeback"; of?: number; reason?: string; page?: number };
+    /** A given order of `payments` sales; each of `back` is a row that takes back the `of`-th of them. */
+    const given = async (payments: number, back: readonly Back[]) => {
+      const order = await shotOrder();
+      const paid: string[] = [];
+      for (let n = 0; n < payments; n += 1) {
+        const one = await sale(fans.a, "tip", ago(4 * DAY));
+        paid.push(one.name);
+        await applyCustomStep(app, { orderId: order, step: { action: "payment", transactionId: one.id }, actor: { door: "system" }, viewer: null, now: ago(4 * DAY) });
+      }
+      await applyCustomStep(app, { orderId: order, step: { action: "given", messageRef: String(nextRef++), at: ago(2 * DAY) }, actor: { door: "system" }, viewer: null, now: T });
+      for (const { suffix, of = 0, reason = null, page = pageId } of back) {
+        await q(`insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+                   gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, is_active, inactive_reason)
+                 values ($1, $2, $3, $4, 'chargeback', 'posted', 'ok', 30000, 30000, 24000, $5, 'fansly:rest', 'USD', $6, $7)`,
+        [page, fans.a, `${paid[of]!}:${suffix}`, suffix, ago(DAY).toISOString(), reason === null, reason]);
+      }
+      return order;
+    };
+    const stands = {
+      reversal: await given(1, [{ suffix: "reversal" }]),
+      chargeback: await given(1, [{ suffix: "chargeback" }]),
+      both: await given(1, [{ suffix: "reversal" }, { suffix: "chargeback" }]),
+      secondPayment: await given(3, [{ suffix: "chargeback", of: 1 }]),
+      // A row a guard wrote inactive is still the sale taken back.
+      inactive: await given(1, [{ suffix: "reversal", reason: "superseded_duplicate_negation" }]),
+      oneOfTwoVoided: await given(1, [{ suffix: "reversal", reason: "voided_reversal" }, { suffix: "chargeback" }]),
+    };
+    const settled = {
+      unpaid: await given(0, []),
+      paid: await given(2, []),
+      retired: await given(1, [{ suffix: "reversal", reason: "missing_from_sync_window" }]),
+      voided: await given(2, [{ suffix: "chargeback", reason: "voided_reversal" }, { suffix: "reversal", of: 1, reason: "voided_reversal" }]),
+      // The same ref of another page is another sale.
+      otherPage: await given(1, [{ suffix: "reversal", page: elsewhere }]),
+      held: await given(1, [{ suffix: "reversal" }]),
+      ownersWord: await given(1, [{ suffix: "chargeback" }]),
+    };
+    await q("update custom_orders set hold_reason = 'ждём' where id = $1", [settled.held]);
+    await q(`update custom_orders set paid_word = '{"kind":"gift"}'::jsonb where id = $1`, [settled.ownersWord]);
+
+    const scope = { pageIds: [pageId], unknownPage: false, realm: "live" as const, closedSince: ago(30 * DAY), limit: 500 };
+    const named = (rows: ReadonlyArray<{ id: number }>) => {
+      const names = new Map(Object.entries({ ...stands, ...settled }).map(([name, id]) => [id, name]));
+      return rows.flatMap((row) => names.get(row.id) ?? []).sort();
+    };
+    expect(named(await listCustomOrders(app.db, { ...scope, live: true, doneSince: scope.closedSince }))).toEqual(Object.keys(stands).sort());
+    const done = await listCustomOrdersDone(app.db, scope);
+    expect(named(done)).toEqual(Object.keys(settled).sort());
+    expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("never sets the default deadline again once a person took it off", async (context) => {
     if (!testDb) return context.skip();
     const order = await recordCustomOrder(app, {

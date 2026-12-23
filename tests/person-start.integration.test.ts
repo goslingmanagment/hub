@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { accountStartResponseSchema, adminPersonResponseSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, insertAgentKey, listOpenMattersOfKinds } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, insertAgentKey, listOpenMattersOfKinds, listPersonFirstActiveMinutes } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -211,5 +211,34 @@ describe("«Начало»: a newcomer's way, and where they are paid", () => {
     expect(working.statusCode, working.body).toBe(200);
     await runPeopleStartTick(app, new Date(Date.now() + 49 * HOUR));
     expect(await keys()).toEqual([]);
+  });
+
+  it("takes each login's first minute with input, and of two pages in the same minute the one made first", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "zoe", name: "Zoe" });
+    const second = (await createFanslyPage(app.db, { modelId: model!.id, label: "zoe-1" }))!.id;
+    const third = (await createFanslyPage(app.db, { modelId: model!.id, label: "zoe-2" }))!.id;
+    const login = async (username: string) => {
+      await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
+      return fixtureUserId(app, username);
+    };
+    // One person's two logins, a login that only watched, one that never came, and one nobody asked about.
+    const [day, night, watched, never, other] = [await login("two-day"), await login("two-night"), await login("watched"), await login("never"), await login("other")];
+    const at = (minute: number) => new Date(Date.UTC(2026, 10, 2, 10, minute));
+    const minutes: Array<[userId: number, page: number, minute: number, input: boolean]> = [
+      // `two-day`: earlier minutes without input do not count; the first with input is the same on two pages.
+      [day, pageId, 1, false], [day, third, 5, true], [day, second, 5, true], [day, second, 2, false], [day, pageId, 6, true],
+      // `two-night`: the first is on the page made last.
+      [night, second, 9, true], [night, third, 3, true], [night, third, 8, true],
+      [watched, pageId, 1, false], [other, pageId, 0, true],
+    ];
+    for (const [userId, page, minute, input] of minutes) {
+      await testDb.pool.query("insert into chatter_activity_minutes (user_id, page_id, minute, input) values ($1, $2, $3, $4)", [userId, page, at(minute), input]);
+    }
+    expect(await listPersonFirstActiveMinutes(app.db, [night, never, watched, day])).toEqual([
+      { userId: day, pageLabel: "zoe-1", minute: at(5) },
+      { userId: night, pageLabel: "zoe-2", minute: at(3) },
+    ]);
+    expect(await listPersonFirstActiveMinutes(app.db, [never])).toEqual([]);
   });
 });

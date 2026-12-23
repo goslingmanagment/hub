@@ -51,6 +51,13 @@ export function salesWindow(period: SalesPeriod, now: Date, maxDays: number): { 
   return { from: start, to: end < now ? end : now };
 }
 
+/** `row` at the end of the key's list; the list is the map's own, made here. */
+function addRow<T>(lists: Map<number, T[]>, key: number, row: T): void {
+  const list = lists.get(key);
+  if (list) list.push(row);
+  else lists.set(key, [row]);
+}
+
 type PpvCounts = TeamSalesPpvResponse["pages"][number]["total"];
 type PpvByPrice = TeamSalesPpvResponse["pages"][number]["byPrice"];
 
@@ -87,8 +94,8 @@ export async function readTeamSalesPpv(
   const pages = new Map<number, PpvFactRow[]>();
   const chatters = new Map<number, PpvFactRow[]>();
   for (const row of rows) {
-    pages.set(row.pageId, [...(pages.get(row.pageId) ?? []), row]);
-    if (row.userId !== null) chatters.set(row.userId, [...(chatters.get(row.userId) ?? []), row]);
+    addRow(pages, row.pageId, row);
+    if (row.userId !== null) addRow(chatters, row.userId, row);
   }
 
   return {
@@ -150,8 +157,8 @@ export async function readTeamSalesReplies(
   const pages = new Map<number, ReplyDelayCountRow[]>();
   const chatters = new Map<number, ReplyDelayCountRow[]>();
   for (const row of rows) {
-    pages.set(row.pageId, [...(pages.get(row.pageId) ?? []), row]);
-    if (row.userId !== null) chatters.set(row.userId, [...(chatters.get(row.userId) ?? []), row]);
+    addRow(pages, row.pageId, row);
+    if (row.userId !== null) addRow(chatters, row.userId, row);
   }
   const tableOf = (own: readonly ReplyDelayCountRow[]) => {
     const byDelay = byDelayOf(own);

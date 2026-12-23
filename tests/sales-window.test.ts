@@ -82,6 +82,25 @@ describe("the five reads of «Продажи»", () => {
     await expect(run(name, { from: "2026-12-07", to: "2026-12-01" })).rejects.toBeInstanceOf(BadRequestError);
   });
 
+  it("counts each PPV once under its page and once under its author, whatever order the rows came in", async () => {
+    const ppv = (pageId: number, userId: number | null, priceMills: number, netMills: number, firstPpv = false) => Object.freeze({
+      pageId, pageLabel: `page-${pageId}`, platform: "fansly", priceMills, bought: netMills > 0, netMills, firstPpv, userId, username: userId === null ? null : `chatter-${userId}`,
+    });
+    // Two pages and two authors in turns, one PPV of nobody's; the rows and their list stay as they were read.
+    const rows = Object.freeze([ppv(2, 8, 5_000, 4_000, true), ppv(1, 7, 20_000, 16_000), ppv(2, null, 5_000, 0), ppv(1, 8, 30_000, 0, true), ppv(2, 7, 30_000, 24_000)]);
+    read.ppv.mockResolvedValue(rows);
+    const answer = await readTeamSalesPpv(app, principal, { query: { days: 7 }, pageScope: undefined });
+    const sold = (byPrice: (typeof answer.pages)[number]["byPrice"]) => byPrice.filter((cell) => cell.sent > 0).map((cell) => [cell.bucket, cell.sent, cell.netMills]);
+    expect(answer.pages.map((page) => ({ ...page, byPrice: sold(page.byPrice), firstPpv: sold(page.firstPpv) }))).toEqual([
+      { pageLabel: "page-2", platform: "fansly", total: { sent: 3, bought: 2, netMills: 28_000 }, byPrice: [["upTo10", 2, 4_000], ["25to50", 1, 24_000]], firstPpv: [["upTo10", 1, 4_000]], withoutAuthor: 1 },
+      { pageLabel: "page-1", platform: "fansly", total: { sent: 2, bought: 1, netMills: 16_000 }, byPrice: [["10to25", 1, 16_000], ["25to50", 1, 0]], firstPpv: [["25to50", 1, 0]], withoutAuthor: 0 },
+    ]);
+    expect(answer.chatters.map(({ userId, username, total }) => ({ userId, username, total }))).toEqual([
+      { userId: 7, username: "chatter-7", total: { sent: 2, bought: 2, netMills: 40_000 } },
+      { userId: 8, username: "chatter-8", total: { sent: 2, bought: 1, netMills: 4_000 } },
+    ]);
+  });
+
   it("leaves out the replies whose day is not over, and only those", async () => {
     await run("replies", { from: "2026-12-20", to: "2026-12-22" });
     expect(read.replies.mock.calls[0]![1].to).toEqual(new Date(now.getTime() - 86_400_000));
