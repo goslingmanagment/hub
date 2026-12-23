@@ -751,7 +751,7 @@ describe("the narrow web session from the extension", () => {
   });
 });
 
-describe("nginx's question (introspect)", () => {
+describe("nginx's questions (introspect, static reports)", () => {
   it("answers who the cookie's session is, without a write; 401 for nobody and for a bearer", async (context) => {
     if (!server || !testDb) return context.skip();
     const session = await signIn("owner", HUB);
@@ -769,6 +769,16 @@ describe("nginx's question (introspect)", () => {
       cookies: { [SESSION_COOKIE_NAME]: session },
       headers: { authorization: "Bearer agency_hub_device_nobody" },
     })).statusCode).toBe(401);
+  });
+
+  it("opens the static reports to anyone signed in, the owner and a chatter, and to nobody else", async (context) => {
+    if (!server) return context.skip();
+    const reports = (cookies: Cookies) => request("GET", `${TEAM}/api/v1/auth/static-reports`, { cookies });
+    for (const username of ["owner", "chatter-a"]) {
+      expect((await reports({ [SESSION_COOKIE_NAME]: await sessionOf(username) })).statusCode, username).toBe(204);
+    }
+    expect((await reports({})).statusCode).toBe(401);
+    expect((await reports({ [SESSION_COOKIE_NAME]: "no-such-session" })).statusCode).toBe(401);
   });
 });
 

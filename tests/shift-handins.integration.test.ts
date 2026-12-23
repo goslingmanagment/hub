@@ -288,8 +288,9 @@ describe("the shift report: who reads, who writes", () => {
     expect(handed).toMatchObject({ state: "open", latest: null });
     expect(handed.board).toMatchObject({ phase: "confirm", canConfirm: true, candidate: { number: 1, door: "workboard", superseded: false } });
     expect((await testDb.pool.query("select count(*)::int as n from shift_handin_versions")).rows[0].n).toBe(0);
-    // A candidate is never changed.
+    // A candidate is never changed, and never deleted.
     await expect(testDb.pool.query("update shift_handin_candidates set total_mills = 1")).rejects.toThrow(/immutable/);
+    await expect(testDb.pool.query("delete from shift_handin_candidates")).rejects.toThrow(/never deleted/);
     const first = shiftReportConfirmResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/confirm`, { candidateId: handed.board!.candidate!.id })).json());
     expect(first).toMatchObject({ confirmed: true, refused: null });
     expect(first.report.state).toBe("submitted");
@@ -312,8 +313,9 @@ describe("the shift report: who reads, who writes", () => {
     expect(second.report.latest).toMatchObject({ version: 2, door: "extension" });
     const versions = await testDb.pool.query("select version from shift_handin_versions order by version");
     expect(versions.rows.map((row: { version: number }) => Number(row.version))).toEqual([1, 2]);
-    // A version is never changed.
+    // A version is never changed, and never deleted.
     await expect(testDb.pool.query("update shift_handin_versions set total_mills = 1")).rejects.toThrow(/immutable/);
+    await expect(testDb.pool.query("delete from shift_handin_versions")).rejects.toThrow(/immutable/);
   });
 
   it("lets a colleague of the page and a team lead read the version handed in, and change nothing", async (context) => {
