@@ -1,7 +1,7 @@
 import {
   AlarmClock, Archive, CalendarDays, CheckCheck, List, MessageCircle, Minimize2, Pause, Plus, Search, Send, Wallet, X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Notice, Skeleton, Tooltip } from "@agency_hub_core/ui";
@@ -142,6 +142,8 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   }, [hash, hasFindings, loading]);
   const pages = usePages({ enabled: hasFindings && !frame });
   const [text, setText] = useState("");
+  // The field takes the letter at once; the list and every fold it opens come right after.
+  const searched = useDeferredValue(text);
   const [drafts] = useState<FindingDrafts>(() => new Map());
   const [recording, setRecording] = useState(() => params.get("record") === "1");
   const boardRef = useRef<HTMLDivElement>(null);
@@ -155,8 +157,8 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   }
   const code = params.get("order");
   const card = params.get("card");
-  const query = text.trim().toLowerCase();
-  const keep = (order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, text);
+  const query = searched.trim().toLowerCase();
+  const keep = (order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, searched);
   const active = data ? data.orders.filter((order) => order.holdReason === null) : [];
   const orders = active.filter(keep).sort((a, b) => Number(priority(b)) - Number(priority(a)) || byDue(a, b));
   const listKey = orders.map((order) => order.id).join(",");
@@ -207,7 +209,8 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
       </Fold>
     );
   };
-  const outside = code && ![...orders, ...held, ...given, ...closed].some((order) => order.code === code);
+  // An order opened as the search is cleared is on the screen once the list has caught up with the field.
+  const outside = code && searched === text && ![...orders, ...held, ...given, ...closed].some((order) => order.code === code);
   const empty = !orders.length && !held.length && !given.length && !closed.length && !found.length && !dismissed.length;
   const finish = (order: string | null) => {
     setRecording(false);
