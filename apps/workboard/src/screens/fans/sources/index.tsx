@@ -442,15 +442,15 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
         {queueGroups.map(([id, title], i) => <button key={id} aria-pressed={topic === id}
           onClick={() => { reset(); search(""); setTopic(id); }}>{title}<b>{sizes.groups[i]}</b></button>)}
       </div>}
-      <div className="sf-tools sf-query" hidden={reading && !!row}>
+      <div className="sf-tools sf-query" hidden={(reading && !!row) || active.length > 0}>
         <label><Search /><input ref={input} placeholder="Имя, ник или номер" aria-label="Найти фана" value={find} onChange={(e) => { reset(); search(e.target.value); }} /></label>
         <select aria-label="Сортировка" value={order[0]?.key} onChange={(e) => resort(e.target.value as Sort)}>
           {Object.entries(sortLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <button title="Изменить порядок" onClick={() => resort(order[0]!.key)}>{order[0]?.sign === 1 ? <ArrowUp /> : <ArrowDown />}</button>
       </div>
-      {skip && !reading && <button className="sf-skip" onClick={() => setSkip(false)}>Просмотренные скрыты · вернуть<X /></button>}
-      {active.length > 0 && !reading && <div className="sf-bar">
+      {/* In the search's place and of its height: the row under the hand does not move with the first tick. */}
+      {active.length > 0 && !reading && <div className="sf-tools sf-query sf-picked">
         <small>Выбрано {active.length}</small>
         <button onClick={() => add(active)}><ListPlus />В список</button>
         {current.key.startsWith("list-") && <button onClick={() => {
@@ -458,6 +458,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
         }}>Убрать из списка</button>}
         <button className="sf-right" title="Отменить выделение" onClick={() => pick([])}><X /></button>
       </div>}
+      {skip && !reading && <button className="sf-skip" onClick={() => setSkip(false)}>Просмотренные скрыты · вернуть<X /></button>}
       <div className="sf-table" ref={scroller} hidden={reading && !!row} onScroll={stop} onPointerLeave={stop}>
         <div className="sf-columns sf-labels">
           <input type="checkbox" aria-label="Выбрать всех в списке" checked={!!visible.length && active.length === visible.length}

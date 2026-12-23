@@ -1,6 +1,7 @@
 import type { FanSourceRow, FanSourceView } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { millsToDollarsNumber, sumMills } from "@agency_hub_core/shared";
+import { formatMills } from "@agency_hub_core/ui/format";
+import { sumMills } from "@agency_hub_core/shared";
 
 export type Row = FanSourceRow;
 export type Prefs = FanSourceView["preferences"];
@@ -12,7 +13,7 @@ const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "
 export const day = (t: string | null) => t ? dateFormat.format(Date.parse(t)).replace(".", "") : "—";
 export const clock = (t: string) => timeFormat.format(Date.parse(t));
 export const when = (t: string | null) => t ? `${day(t)} · ${clock(t)}` : "—";
-export const usd = (n: number | bigint) => "$" + millsToDollarsNumber(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+export const usd = formatMills;
 export const total = (rows: Row[]) => usd(sumMills(rows.map((r) => r.netMills)));
 export const accessLost = (error: unknown) => [401, 403, 404].includes(hubErrorStatus(error) ?? 0);
 export const isQuiet = (r: Row) => !r.archiveBehind && r.firstHi && r.incoming === 0 && r.outgoing === 1;
