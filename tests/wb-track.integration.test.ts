@@ -169,7 +169,7 @@ describe("wb_track", () => {
     await expect(asProjectorQuery(`update ${t} set words = 'y'`)).rejects.toThrow("permission denied");
     await expect(asProjectorQuery(`insert into ${t} (id) values (2)`)).rejects.toThrow("permission denied");
     await expect(asProjectorQuery(`delete from ${t}`)).rejects.toThrow("permission denied");
-    await expect(asProjectorQuery("select id from users")).rejects.toThrow("permission denied");
+    await expect(asProjectorQuery("select id from auth_sessions")).rejects.toThrow("permission denied");
     // Its own tables: its marks come and go, its journal only grows.
     await asProjectorQuery("insert into wb_dirty (lane, src, op) values ('work', 'timer', 'U')");
     await asProjectorQuery("insert into wb_audit (kind, what) values ('sale', 'rebuild')");
