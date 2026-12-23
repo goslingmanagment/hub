@@ -1,5 +1,5 @@
-import { lazy, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useSearchParams, Link, Navigate } from "react-router";
+import { lazy, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownWideNarrow,
@@ -26,8 +26,7 @@ import { carryParams } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
-import { RestoredPeriod } from "@/shared/usePeriod";
-import { PageSelector, Network, Coverage, pulseParams } from "./Selector.js";
+import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
 import { pageQuery } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
@@ -61,13 +60,16 @@ const Sources = lazy(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
 );
 
-// Memory only. Check the last successful selection against this viewer's current directory on re-entry.
-type Visit = { label: string; queue: Collection | undefined };
-const lastVisits = new Map<number, Visit>();
+// Remember a recent page for the highlight only. A visit never skips the directory.
+const lastPages = new Map<number, string>();
 
-function Modes({ sources, resume }: { sources: boolean; resume?: Visit | undefined }) {
+function Modes({ sources }: { sources: boolean }) {
   const [params] = useSearchParams();
-  const next = resume ? pulseParams(params, resume.label, resume.queue) : carryParams(params);
+  const next = carryParams(params);
+  const label = params.get("pulsePage");
+  const queue = requestedQueue(params);
+  if (label) next.set("pulsePage", label);
+  if (label && queue) next.set("queue", queue);
   if (!sources) next.set("mode", "sources");
   const link = { search: next.toString() };
   return (
@@ -81,36 +83,39 @@ function Modes({ sources, resume }: { sources: boolean; resume?: Visit | undefin
 export function PulseScreen() {
   const { user, canReactivate } = useMe();
   const [params, setParams] = useSearchParams();
-  const restoringPeriod = useContext(RestoredPeriod) !== null;
   const pages = usePulsePages(user?.id, canReactivate, true);
   const links = useSourceLinks(user?.id, canReactivate);
   const privacy = useMask();
+  const overview = useOverview(user?.id, pages.data?.pages);
   const directory = pages.isError || pages.isPaused ? [] : (pages.data?.pages ?? []);
   const hasSources = !!links.data?.sources.length && !links.isError;
   const requested = params.has("pulsePage") || params.has("pulseModel");
   const source = params.has("source") || params.get("mode") === "sources" ||
     (!requested && pages.isSuccess && !pages.isPaused && !directory.length && hasSources);
   if (!canReactivate || !user) return <Sources />;
-  const last = lastVisits.get(user.id);
-  const resume = directory.some((p) => p.pageLabel === last?.label) ? last : undefined;
-  if (source) return <Sources modes={directory.length ? <Modes sources resume={resume} /> : undefined} privacy={privacy} />;
-  let resolved = params;
-  if (!params.has("pulsePage") && directory.length) {
-    // Resolve the old model links too. Back must return to this page even after a later switch.
-    const model = params.get("pulseModel");
-    const choices = model === null ? directory : directory.filter((p) => p.model === model);
-    const scoped = params.get("page");
-    const start = choices.find((p) => p.pageLabel === scoped) ?? choices.find((p) => p.pageLabel === resume?.label) ?? choices[0];
-    if (start) {
-      const queue = requestedQueue(params) ?? (start.pageLabel === resume?.label ? resume.queue : undefined);
-      resolved = pulseParams(params, start.pageLabel, queue);
-    }
-  }
-  const page = directory.find((p) => p.pageLabel === resolved.get("pulsePage"));
+  if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
+  const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
   const refresh = () => {
     void pages.refetch();
     void links.refetch();
   };
+  if (!params.has("pulsePage") && directory.length) {
+    return (
+      <PageSelector
+        key={user.id}
+        user={user.id}
+        pages={directory}
+        last={lastPages.get(user.id)}
+        queue={requestedQueue(params)}
+        overview={overview}
+        controls={<>
+          {hasSources && <Modes sources={false} />}
+          <MaskControl {...privacy} />
+        </>}
+        reload={refresh}
+      />
+    );
+  }
   if (!page)
     return (
       <>
@@ -125,7 +130,7 @@ export function PulseScreen() {
                   ? "Эта страница недоступна"
                   : "Нет доступных страниц"}
             {directory.length ? (
-              <button onClick={() => setParams(carryParams(params), { replace: true })}>Открыть доступную страницу</button>
+              <button onClick={() => setParams(carryParams(params), { replace: true })}>Все страницы</button>
             ) : (
               !pages.isPending && <button onClick={refresh}>Проверить ещё раз</button>
             )}
@@ -134,20 +139,25 @@ export function PulseScreen() {
       </>
     );
   return (
-    <>
-      {/* Keep the selected page and queue mounted while the shell and then this screen fill in the address. */}
-      {!restoringPeriod && resolved !== params && <Navigate replace to={{ search: resolved.toString() }} />}
-      <Page
-        key={user.id}
-        params={resolved}
-        page={page}
-        pages={directory}
-        user={user.id}
-        hasSources={hasSources}
-        {...privacy}
-        reload={refresh}
-      />
-    </>
+    <Page
+      key={user.id}
+      params={params}
+      page={page}
+      pages={directory}
+      user={user.id}
+      hasSources={hasSources}
+      {...privacy}
+      reload={refresh}
+    />
+  );
+}
+
+function MaskControl({ mask, toggle }: { mask: boolean; toggle: () => void }) {
+  const title = mask ? "Показать имена и текст" : "Скрыть имена и текст";
+  return (
+    <button aria-pressed={mask} aria-label={title} title={title} onClick={toggle}>
+      {mask ? <EyeOff size={17} /> : <Eye size={17} />}
+    </button>
   );
 }
 
@@ -170,15 +180,8 @@ function Page({
   toggle: () => void;
   reload: () => void;
 }) {
-  const [, go] = useSearchParams();
-  const [selection, reset] = useState(0);
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const fromOverview = (label: string, view?: Collection) => {
-    // A total opens the whole group, even when this same page has a search or filters applied.
-    if (label === pageLabel) reset((n) => n + 1);
-    go(pulseParams(params, label, view));
-  };
   const list = useQuery(pageQuery(user, pageLabel));
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
@@ -187,31 +190,24 @@ function Page({
   const denied = accessLost(list.error);
   const data = list.isError || list.isPaused ? undefined : list.data;
   useEffect(() => {
-    if (data) lastVisits.set(user, { label: pageLabel, queue });
-  }, [user, pageLabel, queue, data]);
+    if (data) lastPages.set(user, pageLabel);
+  }, [user, pageLabel, data]);
   const refresh = () => {
     reload();
     void list.refetch();
   };
-  const maskTitle = mask ? "Показать имена и текст" : "Скрыть имена и текст";
   return (
     <div className="wb-content fp-content">
       <header className="fp-heading">
         <div className="fp-identity">
-          <Network page={page} />
-          <div>
-            <h1>@{page.account}</h1>
-            <span>{page.model} · {pageLabel}</span>
-          </div>
+          <PageIdentity page={page} pages={pages} queue={queue} />
           {data && <Coverage key={pageLabel} board={data} />}
           {data && <small title={"Данные Hub на " + when(data.asOf) + " МСК"}>{clock(data.asOf)} МСК</small>}
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
           {data && <PulseStudy key={pageLabel} board={data} />}
-          <button aria-pressed={mask} aria-label={maskTitle} title={maskTitle} onClick={toggle}>
-            {mask ? <EyeOff size={17} /> : <Eye size={17} />}
-          </button>
+          <MaskControl mask={mask} toggle={toggle} />
           <button
             title={data ? "Данные Hub на " + when(data.asOf) + " МСК" : "Обновить"}
             aria-label="Обновить данные"
@@ -222,29 +218,24 @@ function Page({
           </button>
         </div>
       </header>
-      <div className="fp-workspace">
-        {pages.length > 1 && (
-          <PageSelector pages={pages} active={pageLabel} user={user} queue={queue} fromOverview={fromOverview} />
+      <div className="fp-desk">
+        {data ? (
+          <Board key={pageLabel} params={params} board={data} mask={mask} user={user} />
+        ) : (
+          <div className="fp-blank" role="status">
+            {list.isPending && !list.isPaused ? (
+              <>
+                <Radio size={24} />
+                Сверяем диалоги и покупки…
+              </>
+            ) : (
+              <>
+                {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
+                <button onClick={refresh}>Повторить</button>
+              </>
+            )}
+          </div>
         )}
-        <div className="fp-desk">
-          {data ? (
-            <Board key={pageLabel + ":" + selection} params={params} board={data} mask={mask} user={user} />
-          ) : (
-            <div className="fp-blank" role="status">
-              {list.isPending && !list.isPaused ? (
-                <>
-                  <Radio size={24} />
-                  Сверяем диалоги и покупки…
-                </>
-              ) : (
-                <>
-                  {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
-                  <button onClick={refresh}>Повторить</button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );
