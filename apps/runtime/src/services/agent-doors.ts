@@ -55,7 +55,7 @@ export async function readAgentShiftReview(app: AppContext, scope: AgentPages, q
     try {
       const one = await computeShiftReview(app, { userId, at: query.at }, { grantedPageIds });
       // A shift on none of the key's pages is not the key's to open (as for a person, readTeamShiftReview): not even
-      // its frame — the login, the times, the pauses. A live key asking for a test person's shift ends here too.
+      // its frame — the login, the times, the pauses.
       if (one.pagesRead === 0) continue;
       found = one;
       break;

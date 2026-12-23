@@ -17,10 +17,10 @@ import {
 // Model 2 (page 21): only a customs lead (person 2). Model 3 (page 31): nobody. Model 4 (page 41): a team lead only.
 const FACTS: TeamFacts = {
   pages: [
-    { pageId: 11, modelId: 1, test: false }, { pageId: 12, modelId: 1, test: false },
-    { pageId: 21, modelId: 2, test: false }, { pageId: 31, modelId: 3, test: false }, { pageId: 41, modelId: 4, test: false },
+    { pageId: 11, modelId: 1 }, { pageId: 12, modelId: 1 },
+    { pageId: 21, modelId: 2 }, { pageId: 31, modelId: 3 }, { pageId: 41, modelId: 4 },
   ],
-  models: [1, 2, 3, 4].map((modelId) => ({ modelId, slug: `m${modelId}`, name: `M${modelId}`, test: false })),
+  models: [1, 2, 3, 4].map((modelId) => ({ modelId, slug: `m${modelId}`, name: `M${modelId}` })),
   working: [{ personId: 3, pageId: 11 }, { personId: 4, pageId: 11 }, { personId: 4, pageId: 21 }],
   roles: [
     { id: 1, personId: 1, modelId: 1, kind: "lead", grantedByUserId: null, grantedAt: new Date(0) },
@@ -34,7 +34,7 @@ const FACTS: TeamFacts = {
     { userId: 103, personId: 3, role: "content_manager" },
     { userId: 104, personId: 4, role: "chatter" },
   ],
-  people: [1, 2, 3, 4].map((personId) => ({ personId, name: `P${personId}`, test: false, role: "chatter" })),
+  people: [1, 2, 3, 4].map((personId) => ({ personId, name: `P${personId}`, role: "chatter" })),
 };
 
 const who = (leader: CustomLeader) => (leader.kind === "owner" ? "owner" : leader.userId);
@@ -125,8 +125,8 @@ describe("the rights of each step follow its leader", () => {
 // Two content managers of one model, each on her page (plan §11 item 13: a content manager for Lora's OnlyFans beside
 // the one for her Fansly): model 7, pages 71 (person 71's), 72 (person 72's) and 73 (nobody's); a customs lead too.
 const TWO: TeamFacts = {
-  pages: [71, 72, 73].map((pageId) => ({ pageId, modelId: 7, test: false, label: `m7-${pageId}` })),
-  models: [{ modelId: 7, slug: "m7", name: "M7", test: false }],
+  pages: [71, 72, 73].map((pageId) => ({ pageId, modelId: 7, label: `m7-${pageId}` })),
+  models: [{ modelId: 7, slug: "m7", name: "M7" }],
   working: [{ personId: 71, pageId: 71 }, { personId: 72, pageId: 72 }],
   roles: [{ id: 9, personId: 79, modelId: 7, kind: "customs", grantedByUserId: null, grantedAt: new Date(0) }],
   logins: [
@@ -134,7 +134,7 @@ const TWO: TeamFacts = {
     { userId: 172, personId: 72, role: "content_manager" },
     { userId: 179, personId: 79, role: "chatter" },
   ],
-  people: [71, 72, 79].map((personId) => ({ personId, name: `P${personId}`, test: false, role: personId === 79 ? "chatter" : "content_manager" })),
+  people: [71, 72, 79].map((personId) => ({ personId, name: `P${personId}`, role: personId === 79 ? "chatter" : "content_manager" })),
 };
 
 describe("the shooting goes by the order's page", () => {

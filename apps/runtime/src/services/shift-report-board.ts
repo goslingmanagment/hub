@@ -194,7 +194,7 @@ export async function resolveExpectedReviewer(
     if (id === undefined) return null;
     pageIds.push(id);
   }
-  const reviewers = await listShiftReportReviewers(app.db, { pageIds, realm: "live", ...(input.at === undefined ? {} : { at: input.at }) });
+  const reviewers = await listShiftReportReviewers(app.db, { pageIds, ...(input.at === undefined ? {} : { at: input.at }) });
   return selectExpectedReviewer(reviewers, (picked, all) => {
     app.logger.warn(
       { shiftId: input.shift.id, picked: picked.code, reviewers: all.map((one) => one.code) },
@@ -989,7 +989,6 @@ export async function readShiftReportChecks(
   const waiting = await listCandidatesAwaitingCheck(app.db, {
     reviewerPersonId: reviewer.personId,
     pageIds: input.pageIds,
-    realm: "live",
     since: new Date(now.getTime() - 2 * DAY_MS),
     limit: input.limit,
   });

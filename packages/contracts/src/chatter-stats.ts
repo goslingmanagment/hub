@@ -514,7 +514,7 @@ export const teamPersonShiftsResponseSchema = z.object({
   })),
   /** The money the rule gives the login's person with no work to hold it, on the sale's report day: in `work`, in no shift. */
   withoutShift: z.array(statsSaleSchema.omit({ overlap: true }).extend({ date: businessDate })),
-  /** The owner's only (a full session of the live agency): the login's AI spend of the period's days. */
+  /** The owner's only (a session with a password): the login's AI spend of the period's days. */
   ai: teamAiSpendSchema.optional(),
 });
 

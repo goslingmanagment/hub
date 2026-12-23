@@ -25,7 +25,7 @@ export async function loadParticipantContext(
   db: Database,
   day: string,
 ): Promise<ParticipantLookupContext> {
-  const peopleRows = await listWorkingPeopleOnDay(db, "live", day);
+  const peopleRows = await listWorkingPeopleOnDay(db, day);
   const personIds = peopleRows.map((person) => person.id);
   if (personIds.length === 0) return { people: [], workingPages: [], slots: [] };
   const workingPages = await listWorkingPagesOnDay(db, personIds, day);

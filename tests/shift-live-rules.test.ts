@@ -560,7 +560,7 @@ describe("the live shift's pages late and its fans", () => {
   const now = START + 200 * MIN;
 
   it("leaves a page the shift handed over out of the pages late", async () => {
-    const page = (id: number, label: string) => ({ id, label, platform: "onlyfans", standIn: false });
+    const page = (id: number, label: string) => ({ id, label, platform: "onlyfans" });
     const send = (pageId: number) => ({ pageId, observedAt: new Date(now - 30 * MIN), inArchive: false });
     const stale = await stalePagesOf({ db: {} as AppContext["db"] }, {
       pages: [page(1, "of-1"), page(2, "of-2")], handedOver: new Set([2]), sends: [send(1), send(2)],

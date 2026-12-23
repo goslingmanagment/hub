@@ -10,7 +10,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 - **Writes have one source of truth.** Each object below has one writer; every door (screen, extension, agent) calls it.
 - **Reads are free.** Build a projection, cache a ledger answer, put it into the page's first answers, keep a copy in the
   browser (IndexedDB, local-first). An answer cut to a person is kept under everything it depends on: the login (it decides
-  the role, the pages and the test realm) and whether the session is narrow. A copy in the browser goes when they sign out
+  the role and the pages) and whether the session is narrow. A copy in the browser goes when they sign out
   or their rights change.
 - **A decision about money, and whatever is written, reads the database** (the ledger, for what is the ledger's), never a
   cache. ESLint keeps `read-memo.ts` and `homes-now.ts` out of the six services that write money.

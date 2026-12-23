@@ -15,7 +15,7 @@ import { guideSlots, weeklyGuide } from "./weekly-guide.ts";
  * The signature only describes the effective roster, never a new sale or a change to the person's homepage.
  */
 async function rosters(db: Database, monday: string) {
-  const people = (await listPersonRows(db, "live")).filter((p) => p.kind === "human" && p.role === "chatter" && p.state === "working");
+  const people = (await listPersonRows(db)).filter((p) => p.kind === "human" && p.role === "chatter" && p.state === "working");
   if (people.length === 0) return [];
   const ids = people.map((p) => p.id);
   const from = new Date(moscowDayStart(monday));

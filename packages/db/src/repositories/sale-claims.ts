@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 
-import { livePageSql, liveUserSql, testPageSql, testUserSql } from "./realm.ts";
 import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 import type { HandinVersionLine, HandinVersionOffPlatform, HandinVersionPage } from "./shift-handins.ts";
@@ -223,7 +222,7 @@ function claimOf(row: Row): SaleClaimRow {
   };
 }
 
-/** Claims by any of: ids, sales, pages, realm, the side, states; the newest first. */
+/** Claims by any of: ids, sales, pages, the side, states; the newest first. */
 export async function listSaleClaims(
   db: Database,
   input: {
@@ -235,8 +234,6 @@ export async function listSaleClaims(
     pageIds?: readonly number[];
     /** With `pageIds`: also include rows with `page_id is null` (owner's unlinked review; never for agent keys). */
     includeNullPage?: boolean;
-    /** Realm wall in SQL, applied BEFORE `limit`. */
-    realm?: "live" | "test";
     states?: readonly SaleClaimState[];
     kinds?: readonly SaleClaimKind[];
     /** Closed by one of these decisions. */
@@ -270,11 +267,6 @@ export async function listSaleClaims(
     } else {
       where.push(sql`c.page_id = any(${ids(input.pageIds)})`);
     }
-  }
-  if (input.realm === "live") {
-    where.push(sql`${livePageSql(sql`c.page_id`)} and ${liveUserSql(sql`c.claimant_user_id`)} and ${liveUserSql(sql`c.side_user_id`)} and ${liveUserSql(sql`c.share_with_user_id`)}`);
-  } else if (input.realm === "test") {
-    where.push(sql`(${testPageSql(sql`c.page_id`)} or ${testUserSql(sql`c.claimant_user_id`)} or ${testUserSql(sql`c.side_user_id`)} or ${testUserSql(sql`c.share_with_user_id`)})`);
   }
   if (input.states !== undefined) where.push(sql`c.state = any(${sql.param([...input.states])}::text[])`);
   if (input.kinds !== undefined) where.push(sql`c.kind = any(${sql.param([...input.kinds])}::text[])`);
@@ -673,8 +665,6 @@ export async function listSaleDecisions(
     open?: boolean;
     /** Decided (or said) on this day or later. */
     since?: Date;
-    /** Filter by page realm in SQL. */
-    realm?: "live" | "test";
     /** Of these lines of the dispute ladder only (0452). */
     lines?: ReadonlyArray<1 | 2 | 3>;
     /** Not announced to the team's chat yet (0452 `announced_at`). */
@@ -696,10 +686,6 @@ export async function listSaleDecisions(
   if (input.transactionIds !== undefined) where.push(sql`d.transaction_id = any(${ids(input.transactionIds)})`);
   if (input.needsLink !== undefined) where.push(sql`d.needs_link = ${input.needsLink}`);
   if (input.activeOnly === true) where.push(sql`d.state = 'active'`);
-  if (input.realm !== undefined) {
-    const page = sql`coalesce(d.page_id, (select p.id from pages p where p.label = d.ledger_ref->>'pageLabel'))`;
-    where.push(input.realm === "test" ? testPageSql(page) : livePageSql(page));
-  }
   if (input.userIds !== undefined) {
     where.push(sql`exists (select 1 from jsonb_array_elements(d.shares) as s where (s ->> 'userId')::bigint = any(${ids(input.userIds)}))`);
   }
@@ -714,10 +700,6 @@ export async function scheduleSaleDeliveries(db: Database, decision: SaleDecisio
   if (decision.kind !== "split" || decision.pageId === null) return;
   const users = [...new Set(decision.shares.filter((share) => share.percent > 0).map((share) => share.userId))];
   if (users.length === 0) return;
-  const valid = await db.execute<{ n: string | number }>(sql`
-    select count(*)::int as n from users u where u.id = any(${ids(users)})
-      and ${testUserSql(sql`u.id`)} = ${testPageSql(sql`${decision.pageId}::bigint`)}`);
-  if (num(valid.rows[0]?.n ?? 0) !== users.length) throw new Error("A decision recipient is outside the sale's realm");
   // If an imported unlinked decision was ALREADY marked applied before linking (sale-claims-import.ts),
   // carry that receipt into the recipient's delivery state so linking never double-delivers an already-counted share.
   if (decision.appliedAt !== null) {
@@ -774,7 +756,7 @@ export interface SaleDeliveryRow {
 }
 
 export async function listSaleDeliveries(db: Database, input: {
-  userIds?: readonly number[]; realm?: "live" | "test"; pendingOnly?: boolean; decisionIds?: readonly number[]; linkedOnly?: boolean;
+  userIds?: readonly number[]; pendingOnly?: boolean; decisionIds?: readonly number[]; linkedOnly?: boolean;
   transactionIds?: readonly number[];
   draft?: { shiftId: number; transactionIds: readonly number[] };
 }): Promise<SaleDeliveryRow[]> {
@@ -784,9 +766,7 @@ export async function listSaleDeliveries(db: Database, input: {
       case when x.state = 'pending' then (select to_char(s.report_date, 'YYYY-MM-DD') from shifts s where s.id = ${activeDeliveryShift}) end as shift_report_date
     from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
     where d.state = 'active'
-      and ${testUserSql(sql`x.recipient_user_id`)} = ${testPageSql(sql`d.page_id`)}
       ${input.userIds === undefined ? sql`` : sql`and x.recipient_user_id = any(${ids(input.userIds)})`}
-      ${input.realm === undefined ? sql`` : sql`and ${testPageSql(sql`d.page_id`)} = ${input.realm === "test"}`}
       ${input.decisionIds === undefined ? sql`` : sql`and d.id = any(${ids(input.decisionIds)})`}
       ${input.transactionIds === undefined ? sql`` : sql`and d.transaction_id = any(${ids(input.transactionIds)})`}
       ${input.linkedOnly ? sql`and d.transaction_id is not null` : sql``}
@@ -1172,17 +1152,16 @@ export async function findOffPlatformWithReport(
 
 // ── Unowned sales ────────────────────────────────────────────────────────────
 
-/** All unowned (`nobody` / `decide`) sales in `realm` from `since`, regardless of week close, newest first. */
+/** All unowned (`nobody` / `decide`) sales from `since`, regardless of week close, newest first. */
 export async function listOpenUnownedSales(
   db: Database,
-  input: { since: Date; realm?: "live" | "test"; transactionIds?: readonly number[] | undefined },
+  input: { since: Date; transactionIds?: readonly number[] | undefined },
 ): Promise<Array<{ transactionId: number; pageId: number; occurredAt: Date; netMills: number; home: string; reason: string; day: string }>> {
-  const pageSql = input.realm === "test" ? testPageSql(sql`h.page_id`) : livePageSql(sql`h.page_id`);
   const result = await db.execute<Row>(sql`
     select h.transaction_id, h.page_id, h.occurred_at, h.net_mills, h.home, h.reason,
       to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day
     from sale_homes h
-    where h.home in ('nobody', 'decide') and ${pageSql}
+    where h.home in ('nobody', 'decide')
       ${input.transactionIds === undefined ? sql`` : sql`and h.transaction_id = any(${ids(input.transactionIds)})`}
       and h.occurred_at >= ${input.since.toISOString()}::timestamptz
     order by h.occurred_at desc, h.transaction_id desc`);
@@ -1254,17 +1233,17 @@ export async function listSaleCandidates(
  * nor deleted) first, each part by id: the first is the login the code names — the person's live login, else (a person
  * whose logins are all switched off, who left) the lowest of them, so a word about someone who left is still recorded.
  */
-export async function listLoginsByPersonCode(db: Database, codes: readonly string[], realm: "live" | "test" = "live"): Promise<Map<string, number[]>> {
+export async function listLoginsByPersonCode(db: Database, codes: readonly string[]): Promise<Map<string, number[]>> {
   if (codes.length === 0) return new Map();
   const result = await db.execute<Row>(sql`
     select p.code, array_agg(l.user_id order by (u.deleted_at is null and u.disabled_at is null) desc, l.user_id) as user_ids
     from people p join person_logins l on l.person_id = p.id join users u on u.id = l.user_id
-    where p.is_test = ${realm === "test"} and p.code = any(${sql.param([...new Set(codes)])}::text[])
+    where p.code = any(${sql.param([...new Set(codes)])}::text[])
     group by p.code`);
   return new Map(result.rows.map((row) => [String(row.code), jsonOf<unknown[]>(row.user_ids, []).map(Number)]));
 }
 
-/** One person of the realm with ALL of their logins (active and disabled/deleted) and ALL working pages, for `payoutSaleBlockers`. */
+/** One person with ALL of their logins (active and disabled/deleted) and ALL working pages, for `payoutSaleBlockers`. */
 export interface SaleBlockerPersonRow {
   personId: number;
   code: string;
@@ -1276,19 +1255,16 @@ export interface SaleBlockerPersonRow {
 }
 
 /**
- * Every person in `realm` with all of their Hub logins and working pages: one read for `payoutSaleBlockers` so a
+ * Every person with all of their Hub logins and working pages: one read for `payoutSaleBlockers` so a
  * person is resolved across every login and working page while other known people in `who_text` stay distinguishable.
  */
-export async function listSaleBlockerPeople(db: Database, realm: "live" | "test" = "live"): Promise<SaleBlockerPersonRow[]> {
-  const personRealm = realm === "test" ? sql`p.is_test` : sql`not p.is_test`;
-  const pageRealm = realm === "test" ? testPageSql(sql`w.page_id`) : livePageSql(sql`w.page_id`);
+export async function listSaleBlockerPeople(db: Database): Promise<SaleBlockerPersonRow[]> {
   const result = await db.execute<Row>(sql`
     select p.id as person_id, p.code, p.display_name, p.report_tag,
       coalesce((select array_agg(l.user_id order by l.user_id) from person_logins l where l.person_id = p.id), '{}') as user_ids,
       coalesce((select array_agg(u.username order by u.id) from person_logins l join users u on u.id = l.user_id where l.person_id = p.id), '{}') as usernames,
-      coalesce((select array_agg(w.page_id order by w.position, w.page_id) from person_working_pages w where w.person_id = p.id and ${pageRealm}), '{}') as working_page_ids
+      coalesce((select array_agg(w.page_id order by w.position, w.page_id) from person_working_pages w where w.person_id = p.id), '{}') as working_page_ids
     from people p
-    where ${personRealm}
     order by p.id`);
   return result.rows.map((row) => ({
     personId: num(row.person_id),
@@ -1301,21 +1277,18 @@ export async function listSaleBlockerPeople(db: Database, realm: "live" | "test"
   }));
 }
 
-/** Fallback lookup for a Hub login not linked to any `people` row yet, strictly inside `realm`. */
+/** Fallback lookup for a Hub login not linked to any `people` row yet. */
 export async function findUnlinkedBlockerLogin(
   db: Database,
   input: { userId?: number; username?: string },
-  realm: "live" | "test" = "live",
 ): Promise<{ userId: number; username: string; pageIds: number[] } | null> {
-  // Unlinked logins belong to the live realm alone.
-  if (realm === "test") return null;
   const where = input.userId !== undefined
     ? sql`u.id = ${input.userId}`
     : sql`lower(u.username) = lower(${input.username ?? ""})`;
   const result = await db.execute<Row>(sql`
     select u.id as user_id, u.username,
       coalesce((select array_agg(distinct a.platform_account_id order by a.platform_account_id)
-        from user_page_assignments a where a.user_id = u.id and ${livePageSql(sql`a.platform_account_id`)}), '{}') as page_ids
+        from user_page_assignments a where a.user_id = u.id), '{}') as page_ids
     from users u
     where ${where} and not exists (select 1 from person_logins l where l.user_id = u.id)
     limit 1`);

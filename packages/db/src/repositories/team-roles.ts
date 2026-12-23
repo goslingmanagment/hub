@@ -24,10 +24,10 @@ export interface TeamRoleRow {
 }
 
 export interface TeamFacts {
-  /** Every page: its model and realm. */
-  pages: Array<{ pageId: number; modelId: number; test: boolean; label?: string }>;
-  /** Every model: its realm. */
-  models: Array<{ modelId: number; slug: string; name: string; test: boolean }>;
+  /** Every page and its model. */
+  pages: Array<{ pageId: number; modelId: number; label?: string }>;
+  /** Every model. */
+  models: Array<{ modelId: number; slug: string; name: string }>;
   /** A person's working pages (not access): the teams they are in. Only people who have not left. */
   working: Array<{ personId: number; pageId: number }>;
   /** Live team records of people who have not left. */
@@ -38,8 +38,8 @@ export interface TeamFacts {
    * login; who leads, decides or takes a step follows the signed-in ones only (`loginOfPerson`, leaders.ts).
    */
   logins: Array<{ userId: number; personId: number; role?: string; signedIn?: boolean }>;
-  /** The people (not left): name, realm and the registry's role (a content manager works pages and is not the chat team). */
-  people: Array<{ personId: number; name: string; test: boolean; role: string }>;
+  /** The people (not left): name and the registry's role (a content manager works pages and is not the chat team). */
+  people: Array<{ personId: number; name: string; role: string }>;
 }
 
 function roleOf(row: Row): TeamRoleRow {
@@ -71,8 +71,8 @@ export function personLeadsSql(personId: SQL): SQL {
 
 export async function loadTeamFacts(db: Database): Promise<TeamFacts> {
   const [pages, models, working, roles, logins, people] = await Promise.all([
-    db.execute<Row>(sql`select p.id, p.model_id, p.label, m.is_test from pages p join models m on m.id = p.model_id`),
-    db.execute<Row>(sql`select id, slug, name, is_test from models`),
+    db.execute<Row>(sql`select id, model_id, label from pages`),
+    db.execute<Row>(sql`select id, slug, name from models`),
     db.execute<Row>(sql`
       select w.person_id, w.page_id from person_working_pages w join people p on p.id = w.person_id where p.state <> 'left'`),
     db.execute<Row>(sql`
@@ -83,15 +83,15 @@ export async function loadTeamFacts(db: Database): Promise<TeamFacts> {
     db.execute<Row>(sql`
       select l.user_id, l.person_id, u.role, ${signedInLoginSql()} as signed_in from person_logins l join users u on u.id = l.user_id
        where u.disabled_at is null and u.deleted_at is null`),
-    db.execute<Row>(sql`select id, display_name, is_test, role from people where state <> 'left'`),
+    db.execute<Row>(sql`select id, display_name, role from people where state <> 'left'`),
   ]);
   return {
-    pages: pages.rows.map((row) => ({ pageId: Number(row.id), modelId: Number(row.model_id), test: row.is_test === true, label: String(row.label) })),
-    models: models.rows.map((row) => ({ modelId: Number(row.id), slug: String(row.slug), name: String(row.name ?? row.slug), test: row.is_test === true })),
+    pages: pages.rows.map((row) => ({ pageId: Number(row.id), modelId: Number(row.model_id), label: String(row.label) })),
+    models: models.rows.map((row) => ({ modelId: Number(row.id), slug: String(row.slug), name: String(row.name ?? row.slug) })),
     working: working.rows.map((row) => ({ personId: Number(row.person_id), pageId: Number(row.page_id) })),
     roles: roles.rows.map(roleOf),
     logins: logins.rows.map((row) => ({ userId: Number(row.user_id), personId: Number(row.person_id), role: String(row.role), signedIn: row.signed_in === true })),
-    people: people.rows.map((row) => ({ personId: Number(row.id), name: String(row.display_name ?? ""), test: row.is_test === true, role: String(row.role ?? "") })),
+    people: people.rows.map((row) => ({ personId: Number(row.id), name: String(row.display_name ?? ""), role: String(row.role ?? "") })),
   };
 }
 

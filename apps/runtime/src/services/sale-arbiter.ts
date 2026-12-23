@@ -119,7 +119,7 @@ export async function arbiterUntilFor(
   // Nobody else holds the sale: Gengar decides between the two alone, never a third holder's share.
   if (await thirdHolds(db, sale, active, new Set([claimant.personId, side.personId]))) return null;
   // A reviewer agent's live key covers the sale's page (as the report check's reviewer is found).
-  if ((await listShiftReportReviewers(db, { pageIds: [sale.pageId], realm: "live", at: now })).length === 0) return null;
+  if ((await listShiftReportReviewers(db, { pageIds: [sale.pageId], at: now })).length === 0) return null;
   return new Date(now.getTime() + minutes * MINUTE_MS);
 }
 

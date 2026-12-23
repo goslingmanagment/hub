@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { liveUserSql, testUserSql } from "./realm.ts";
 import { markShiftBookDirtyDaysOfHandin } from "./shift-book.ts";
 import { modelCommentsOf, type HandinDoor, type HandinPhase, type HandinVersionLine, type HandinVersionOffPlatform, type HandinVersionPage } from "./shift-handins.ts";
 
@@ -242,17 +241,16 @@ export async function findHandinCandidate(db: Database, id: number, options: { l
 }
 
 /**
- * Candidates awaiting check by `reviewerPersonId`: not superseded, unanswered, assigned to this reviewer in the key's
- * realm with every shift page inside `pageIds`, made since `since`, of a shift that is not gone (dropped or merged: its
+ * Candidates awaiting check by `reviewerPersonId`: not superseded, unanswered, assigned to this reviewer, with
+ * every shift page inside `pageIds`, made since `since`, of a shift that is not gone (dropped or merged: its
  * report waits for the owner, never for Gengar); filtered BEFORE `limit`, oldest first.
  */
 export async function listCandidatesAwaitingCheck(
   db: Database,
-  input: { reviewerPersonId: number; pageIds: readonly number[]; realm: "live" | "test"; since: Date; limit: number },
+  input: { reviewerPersonId: number; pageIds: readonly number[]; since: Date; limit: number },
 ): Promise<Array<CandidateRow & { shiftId: number; userId: number }>> {
   const uniquePages = [...new Set(input.pageIds)];
   if (uniquePages.length === 0) return [];
-  const realm = input.realm === "test" ? testUserSql(sql`s.user_id`) : liveUserSql(sql`s.user_id`);
   const result = await db.execute<Row>(sql`
     select ${CANDIDATE_COLUMNS}, h.shift_id, h.user_id
     from shift_handin_candidates c
@@ -263,7 +261,6 @@ export async function listCandidatesAwaitingCheck(
       and c.expected_reviewer_person_id = ${input.reviewerPersonId}
       and c.made_at >= ${input.since.toISOString()}::timestamptz
       and s.state not in ('dropped', 'merged')
-      and ${realm}
       and not exists (
         select 1
         from jsonb_array_elements(s.pages) as sp(item)
@@ -541,25 +538,23 @@ export async function listTransactionPlatformRefs(db: Database, transactionIds: 
 }
 
 /**
- * Active assigned reviewer agents of one realm in the people registry (`people.kind = 'agent'`, `state <> 'left'`,
+ * Active assigned reviewer agents in the people registry (`people.kind = 'agent'`, `state <> 'left'`,
  * holding explicit `person_rights.right = 'reviews_shift_reports'`) with a live key (`review:shift_reports`, not
  * revoked, not expired) whose page grant covers ALL of `pageIds`, ordered alphabetically by `people.code`. An agent
  * with two live keys during replacement grace appears once.
  */
 export async function listShiftReportReviewers(
   db: Database,
-  input: { pageIds: readonly number[]; realm: "live" | "test"; at?: Date },
+  input: { pageIds: readonly number[]; at?: Date },
 ): Promise<Array<{ personId: number; code: string }>> {
   const unique = [...new Set(input.pageIds)];
   if (unique.length === 0) return [];
   const at = (input.at ?? new Date()).toISOString();
-  const realm = input.realm === "test" ? sql`p.is_test` : sql`not p.is_test`;
   const result = await db.execute<Row>(sql`
     select p.id, p.code
     from people p
     where p.kind = 'agent'
       and p.state <> 'left'
-      and ${realm}
       and exists (
         select 1
         from person_rights r

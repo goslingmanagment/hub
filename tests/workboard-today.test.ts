@@ -75,15 +75,15 @@ describe("scheduleGaps", () => {
 
 describe("the chat team: a content manager with working pages is not on it", () => {
   const facts = {
-    pages: [{ pageId: 100, modelId: 1, test: false }],
-    models: [{ modelId: 1, slug: "alfa", name: "Alfa", test: false }],
+    pages: [{ pageId: 100, modelId: 1 }],
+    models: [{ modelId: 1, slug: "alfa", name: "Alfa" }],
     working: [{ personId: 1, pageId: 100 }, { personId: 2, pageId: 100 }, { personId: 3, pageId: 100 }],
     roles: [],
     logins: [{ userId: 11, personId: 1, role: "chatter" }, { userId: 12, personId: 2, role: "team_lead" }, { userId: 13, personId: 3, role: "chatter" }],
     people: [
-      { personId: 1, name: "Аня", test: false, role: "chatter" },
-      { personId: 2, name: "Лена", test: false, role: "team_lead" },
-      { personId: 3, name: "КМ", test: false, role: "content_manager" },
+      { personId: 1, name: "Аня", role: "chatter" },
+      { personId: 2, name: "Лена", role: "team_lead" },
+      { personId: 3, name: "КМ", role: "content_manager" },
     ],
   };
 
@@ -179,19 +179,19 @@ describe("a shift going on, out of the shared read", () => {
 describe("«Сегодня» of a lead: who is on a shift now, who is due and is not", () => {
   const lead = (id: number, personId: number, modelId: number) => ({ id, personId, modelId, kind: "lead" as const, grantedByUserId: null, grantedAt: new Date("2026-11-01T00:00:00Z") });
   const facts: TeamFacts = {
-    pages: [{ pageId: 100, modelId: 1, test: false }, { pageId: 200, modelId: 2, test: false }],
+    pages: [{ pageId: 100, modelId: 1 }, { pageId: 200, modelId: 2 }],
     models: [
-      { modelId: 1, slug: "alfa", name: "Alfa", test: false },
-      { modelId: 2, slug: "beta", name: "Beta", test: false },
+      { modelId: 1, slug: "alfa", name: "Alfa" },
+      { modelId: 2, slug: "beta", name: "Beta" },
     ],
     working: [{ personId: 1, pageId: 100 }, { personId: 2, pageId: 100 }, { personId: 3, pageId: 200 }],
     // Person 2 leads Alfa, person 3 leads Beta.
     roles: [lead(1, 2, 1), lead(2, 3, 2)],
     logins: [{ userId: 11, personId: 1, role: "chatter" }, { userId: 12, personId: 2, role: "team_lead" }, { userId: 13, personId: 3, role: "team_lead" }],
     people: [
-      { personId: 1, name: "Чаттер 1", test: false, role: "chatter" },
-      { personId: 2, name: "Лид 1", test: false, role: "team_lead" },
-      { personId: 3, name: "Лид 2", test: false, role: "team_lead" },
+      { personId: 1, name: "Чаттер 1", role: "chatter" },
+      { personId: 2, name: "Лид 1", role: "team_lead" },
+      { personId: 3, name: "Лид 2", role: "team_lead" },
     ],
   };
   const labels = new Map([[100, "alfa-1"], [200, "beta-1"]]);

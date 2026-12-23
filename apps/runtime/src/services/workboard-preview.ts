@@ -45,7 +45,7 @@ export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, us
   requireSessionUser(owner);
   const [target, names] = await Promise.all([
     principalOfLogin(app, userId, { requireActivated: true }),
-    activeHumanLoginNames(app.db, [userId], "live"),
+    activeHumanLoginNames(app.db, [userId]),
   ]);
   if (!target || target.user.role !== "chatter" || !names.has(userId)) {
     throw new ForbiddenError("Workboard preview is unavailable");
@@ -57,7 +57,7 @@ export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, us
 export async function previewChatters(app: Pick<AppContext, "db">) {
   const users = (await listPeopleCatalogUsers(app.db))
     .filter((user) => user.role === "chatter" && user.hasPassword && !user.disabledAt && !user.deletedAt);
-  const names = await activeHumanLoginNames(app.db, users.map((user) => user.id), "live");
+  const names = await activeHumanLoginNames(app.db, users.map((user) => user.id));
   const chatters = users.flatMap(({ id, username, pageLabels }) => {
     const name = names.get(id);
     return name === undefined ? [] : [{ id, username, name, pages: pageLabels }];

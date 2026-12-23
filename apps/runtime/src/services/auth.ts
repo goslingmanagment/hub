@@ -62,7 +62,6 @@ import {
   type AuthFailureReason,
 } from "./errors.ts";
 import { findPageSummaryByLabel } from "@agency_hub_core/db";
-import type { PrincipalSandbox } from "./sandbox/realm.ts";
 
 export const SESSION_COOKIE_NAME = "agency_hub_core_session";
 
@@ -145,11 +144,6 @@ export interface HumanAuthPrincipal {
   narrowDeviceTokenId?: number;
   /** An owner's sign-in without a password (`withoutPassword`): a chatter that opens every page. */
   everyPage?: true;
-  /**
-   * The test realm (0414, services/sandbox/realm.ts): set for an owner of either realm and for every test login,
-   * from the person behind the login. Absent: a live non-owner, whose pages are live by the database.
-   */
-  sandbox?: PrincipalSandbox;
 }
 
 /**
@@ -172,11 +166,6 @@ export interface AgentAuthPrincipal {
   capabilities: readonly string[];
   /** The explicit page grant. No wildcard, never widened by role. */
   pageIds: number[];
-  /**
-   * The test realm (0414, sandbox/realm.ts): a key granted test pages only (the test team's checker) is a test
-   * principal; every other key is live. A key never holds pages of both realms (the database refuses it).
-   */
-  sandbox?: { test: true };
 }
 
 /**

@@ -490,7 +490,7 @@ opened from it (`authWebLink`, `narrow` in `/auth/me`). **One rule covers both**
 rights of its person's role, except that
 
 - an owner acts as a chatter there: no owner console, no other people's money
-  and no decision, though every page of its realm stays open to it;
+  and no decision, though every page stays open to it;
 - no dashboard route opens to it, a team lead's neither (`requireDashboardUser`);
 - what asks for the password stays closed, a plain 403 with no `reason`: where
   the person is paid, the password, the list of sign-ins and ending them, the

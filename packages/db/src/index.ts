@@ -290,8 +290,6 @@ export * from "./repositories/publication-files.ts";
 export * from "./repositories/publication-media.ts";
 // Publications: wall posts through Hub (0297, docs/plans/2026-10-23-wall-posts).
 export * from "./repositories/publications.ts";
-// The test realm (0414): the database half of the wall (apps/runtime/src/services/sandbox/realm.ts).
-export * from "./repositories/realm.ts";
 export * from "./repositories/reporting.ts";
 // Chargeback/refund clawback decisions and Workboard pot debt absorptions (0456).
 export * from "./repositories/reversal-deductions.ts";
