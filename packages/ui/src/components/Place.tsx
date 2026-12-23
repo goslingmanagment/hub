@@ -290,7 +290,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
   );
 }
 
-/** The sidebar on a phone: over the screen from the left, closed by ✕, Escape, a tap beside it or a new address. */
+/** The sidebar on a phone: over the screen from the left, closed by ✕, Escape, a tap on an item or beside it, or a new address. */
 function Drawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -318,7 +318,19 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
     <Leave of={box} move="side" inner=".ui-place__panel" />
     <div ref={box} className="ui-place__drawer">
       <div className="ui-place__veil" aria-hidden onClick={onClose} />
-      <div ref={panel} role="dialog" aria-modal="true" aria-label="Меню" tabIndex={-1} className="ui-place__panel">
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Меню"
+        tabIndex={-1}
+        className="ui-place__panel"
+        // The router took the click of one of its links (a new tab's it leaves alone): the menu has done its part, before
+        // the screen's code is here.
+        onClick={(event) => {
+          if (event.defaultPrevented && event.target instanceof Element && event.target.closest("a") !== null) onClose();
+        }}
+      >
         {children}
         <button type="button" className="ui-place__close" aria-label="Закрыть меню" onClick={onClose}>
           <X size={18} strokeWidth={1.75} aria-hidden />

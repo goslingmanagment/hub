@@ -17,7 +17,7 @@ import { useLiveBridge } from "./useLiveBridge.js";
 import { useNavPrefetch } from "./navPrefetch.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
-import { PRODUCT_BASE, studio, previewId } from "./edition.js";
+import { PRODUCT_BASE, studio, previewId, routerBase } from "./edition.js";
 import { PreviewBar, PreviewFoot } from "./Preview.js";
 import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
 
@@ -73,6 +73,9 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const { user, role, accountRole } = me;
   const location = useLocation();
   const navigate = useNavigate();
+  // Where the person is going, while the next screen's code is on its way: the menu answers the press itself, the bar over
+  // the screen still speaks of the one that is there. The router's address of it has the app's base path in front.
+  const going = useNavigation().location?.pathname.slice(routerBase.length);
   const [searchOpen, setSearchOpen] = useState(false);
   // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
   // the viewer has a page there, «Возврат фанов» while they have a source or (the new board) a page of «Пульс».
@@ -92,7 +95,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
-  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", current);
+  const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
+  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", lit);
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
@@ -111,7 +115,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
         tools={preview ? <PreviewFoot /> : <EditionSwitch {...edition} />}
         menu={menu}
-        current={current}
+        current={lit}
         hrefOf={hrefOf}
         intentOf={intentOf}
         counts={{ waiting }}
