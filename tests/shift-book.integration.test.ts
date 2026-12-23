@@ -18,6 +18,7 @@ import { readPeopleWorkViews } from "../apps/runtime/src/services/chatter-shifts
 import { compareShiftBook, fillShiftBook } from "../apps/runtime/src/services/shift-book-check.ts";
 import { firstWorkDifference, readPeopleWorkBookViews } from "../apps/runtime/src/services/shift-book.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
+import { compareShiftWork, shiftWindows } from "../apps/runtime/src/services/workboard-compare/shifts.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -106,8 +107,8 @@ const setSwitch = (on: boolean) => { (app.config as { teamShiftsFromTable?: bool
 function stable(value: unknown, path = ""): unknown {
   if (Array.isArray(value)) return value.map((one) => stable(one, `${path}[]`));
   if (value === null || typeof value !== "object") return value;
-  const now = (key: string) => ["serverNow", "asOf", "endsAt"].includes(key) || (path === "" && (key === "from" || key === "to"))
-    || (path === ".meta.window" && key === "to");
+  const now = (key: string) => ["serverNow", "asOf", "endsAt"].includes(key) || ((path === "" || path === ".stats") && (key === "from" || key === "to"))
+    || ((path === ".meta.window" || path === ".stats.replies") && key === "to");
   return Object.fromEntries(Object.entries(value as Record<string, unknown>)
     .filter(([key]) => !now(key))
     .map(([key, one]) => [key, stable(one, `${path}.${key}`)]));
@@ -122,6 +123,10 @@ async function screens() {
     `/api/v1/team/person-shifts?userId=${users.a}&${period}`,
     `/api/v1/team/person-shifts?userId=${users.c}&${period}`,
     "/api/v1/team/chatter-numbers",
+    `/api/v1/team/chatter-numbers?userId=${users.b}`,
+    `/api/v1/team/chatter-stats?userId=${users.a}&days=7`,
+    `/api/v1/team/chatter-stats?userId=${users.b}&days=7`,
+    "/api/v1/team/shift-reports?days=7",
   ];
   const out: unknown[] = [];
   for (const url of urls) {
@@ -213,6 +218,17 @@ describe("the shift book", () => {
       expect(window.fromBook, `${window.days} days`).toBeGreaterThan(10);
       expect(window.work, `${window.days} days`).toBeNull();
       expect(window.money, `${window.days} days`).toBeNull();
+    }
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("is the live work of the whole team and of each login alone (workboard:compare's `shifts`)", async (context) => {
+    if (!testDb) return context.skip();
+    const now = new Date();
+    for (const window of shiftWindows(8, now)) {
+      const one = await compareShiftWork(db(), { ...window, now });
+      expect({ onlyOld: one.onlyOld, onlyNew: one.onlyNew, difference: one.difference }, window.from.toISOString())
+        .toEqual({ onlyOld: 0, onlyNew: 0, difference: undefined });
+      if (window.whole) expect(one.rows).toBeGreaterThan(20);
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

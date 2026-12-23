@@ -22,6 +22,7 @@ import {
 import {
   countAuthoredSendsByMinute,
   findPageSummaryByLabel,
+  isTransactionHandle,
   listChatterActivityMinutes,
   listOwnerLoginIds,
   listReportedShiftWindows,
@@ -223,6 +224,22 @@ const SLOT_PAUSE_SINCE = Date.parse(CHATTER_SHIFT_SLOT_PAUSE_SINCE);
 const SEND_ACTIVE_SINCE = Date.parse(CHATTER_SHIFT_SEND_ACTIVE_SINCE);
 
 /**
+ * Whether a break from the action at `from` to `until` (the next action, or now) lies in the person's own slot: one
+ * occurrence of their schedule holds both, and it began on or after SLOT_PAUSE_SINCE (owner, 2026-11-19). Pure.
+ */
+function breakInOwnSlot(schedule: readonly ScheduleSpan[], from: number, until: number): boolean {
+  return from >= SLOT_PAUSE_SINCE && schedule.some((span) => span.start <= from && until < span.end);
+}
+
+/**
+ * Whether the break between two neighbouring actions ends a stretch of work: an hour or more, outside the person's own
+ * slot. What stands before such a break decides nothing of what comes after it (`workOfMinutes`). Pure.
+ */
+export function breakEndsStretch(schedule: readonly ScheduleSpan[], before: number, after: number): boolean {
+  return after - before >= CHATTER_SHIFT_END_IDLE_MINUTES * MINUTE_MS && !breakInOwnSlot(schedule, before, after);
+}
+
+/**
  * The work of one person from their minutes (any order, any pages; one row per
  * page and minute) and their messages (any order), oldest first. `now` decides
  * whether the last stretch still goes. `schedule` — the person's schedule as
@@ -250,15 +267,11 @@ export function workOfMinutes(
 
   const pauseAfter = CHATTER_SHIFT_IDLE_PAUSE_MINUTES * MINUTE_MS;
   const endAfter = CHATTER_SHIFT_END_IDLE_MINUTES * MINUTE_MS;
-  /**
-   * A break from the action at `from` to `until` (the next action, or now) lies in the person's own slot: one occurrence
-   * of their schedule holds both, and it began on or after SLOT_PAUSE_SINCE (owner, 2026-11-19).
-   */
-  const inOwnSlot = (from: number, until: number) => from >= SLOT_PAUSE_SINCE && schedule.some((span) => span.start <= from && until < span.end);
+  const inOwnSlot = (from: number, until: number) => breakInOwnSlot(schedule, from, until);
 
   // From SEND_ACTIVE_SINCE onward, authored sends inside an already-started stretch fill missed/return-minute beats in
   // BOTH `activeAt` and `openAt`, never expanding `[firstInput, lastInput]` of any stretch or shifting historical work.
-  const baseStretches = splitWhere(baseInputs, (gap, before, after) => gap >= endAfter && !inOwnSlot(before, after));
+  const baseStretches = splitWhere(baseInputs, (_gap, before, after) => breakEndsStretch(schedule, before, after));
   const baseBounds = baseStretches.map((stretch) => ({ first: stretch[0]!, last: stretch.at(-1)! }));
   // Tie-break same-minute sends on different pages by pageLabel: `countAuthoredSendsByMinute` groups without ORDER BY.
   const messages = [...sent].sort((a, b) => a.at - b.at || a.pageLabel.localeCompare(b.pageLabel));
@@ -386,7 +399,7 @@ export function workOfMinutes(
   const sentOf = (pieces: readonly number[][], going: boolean) =>
     pieces.map((piece, at) => messagesIn(piece[0]!, pieces[at + 1]?.[0] ?? (going ? now + 1 : piece.at(-1)! + pauseAfter)));
   // An hour with no action ends a stretch, unless the break lies in the person's own slot: then it is a pause of it.
-  const stretches = splitWhere(inputs, (gap, before, after) => gap >= endAfter && !inOwnSlot(before, after));
+  const stretches = splitWhere(inputs, (_gap, before, after) => breakEndsStretch(schedule, before, after));
   const segments: Segment[] = [];
   stretches.forEach((stretch, index) => {
     const lastInput = stretch.at(-1)!;
@@ -586,7 +599,7 @@ export async function preparePeopleWork(
   input: PeopleWorkQuery,
   options?: { inTurn?: boolean },
 ): Promise<(reader: Database) => Promise<Map<number, PersonWork>>> {
-  const loaded = await loadPeopleActivity(db, input, options?.inTurn === true);
+  const loaded = await loadPeopleActivity(db, input, options?.inTurn === true || isTransactionHandle(db));
   // One person's work, or named pages, decide by themselves: a person works pages of one realm.
   const realm = input.pages === "all" && input.userId === undefined ? input.realm ?? "live" : "both";
   const minutes = realm === "both" ? loaded.minutes : loaded.minutes.filter((minute) => loaded.test.has(minute.userId) === (realm === "test"));
@@ -617,8 +630,8 @@ export interface WholeWork {
   whole: Map<number, ComputedWork[]>;
   owners: ReadonlySet<number>;
   test: ReadonlySet<number>;
-  /** The labels of the pages of `scope` the read's minutes name (`peopleOfMinutes`). */
-  labelsOf(scope: ReadonlySet<number>): Promise<Set<string>>;
+  /** The labels of the pages of `scope` the read's minutes name (`peopleOfMinutes`); with `userId`, that login's minutes alone. */
+  labelsOf(scope: ReadonlySet<number>, userId?: number): Promise<Set<string>>;
 }
 
 /** A login of a read: its name, the pages of its minutes, and (read live) its sends and active minutes. */
@@ -637,7 +650,7 @@ export async function readWholeWork(
   db: Database,
   input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
 ): Promise<WholeWork> {
-  const loaded = await loadPeopleActivity(db, input, false);
+  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db));
   const { people } = peopleOfMinutes(loaded.minutes, loaded.sends, null);
   const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
   const whole = new Map<number, ComputedWork[]>();
@@ -651,9 +664,11 @@ export async function readWholeWork(
     whole,
     owners: loaded.owners,
     test: loaded.test,
-    labelsOf: async (scope) => {
+    labelsOf: async (scope, userId) => {
       const labels = new Set<string>();
-      for (const minute of loaded.minutes) if (scope.has(minute.pageId)) labels.add(minute.pageLabel);
+      for (const minute of loaded.minutes) {
+        if (scope.has(minute.pageId) && (userId === undefined || minute.userId === userId)) labels.add(minute.pageLabel);
+      }
       return labels;
     },
   };
@@ -678,6 +693,23 @@ export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | nul
 export async function peopleWorkOfWhole(whole: WholeWork, input: { pages: "all" | readonly number[]; realm?: "live" | "test" | "both" | undefined }): Promise<Map<number, PersonWork>> {
   if (input.pages === "all") return cutWholeWork(whole, null, input.realm ?? "live");
   return cutWholeWork(whole, await whole.labelsOf(new Set(input.pages)), "both");
+}
+
+/**
+ * `readPeopleWork`'s view of some logins of a whole read, each asked alone (`userId`), in the order of `userIds`: named
+ * pages are the ones that login's own minutes name, and a login decides its realm by itself.
+ */
+export async function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Promise<Map<number, PersonWork>> {
+  const out = new Map<number, PersonWork>();
+  for (const userId of input.userIds) {
+    const person = whole.people.get(userId);
+    if (person === undefined) continue;
+    const labels = input.pages === "all" ? null : await whole.labelsOf(new Set(input.pages), userId);
+    const all = whole.whole.get(userId) ?? [];
+    const entry = entryOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
+    if (entry !== null) out.set(userId, entry);
+  }
+  return out;
 }
 
 /** `readPeopleWorkViews`' views of a whole read. */

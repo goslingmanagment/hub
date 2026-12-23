@@ -5,7 +5,7 @@ import { workRef } from "../apps/runtime/src/services/agent-team-sales.ts";
 import type { ComputedWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import type { ScreenHome, ScreensRule } from "../apps/runtime/src/services/sale-rule-screens.ts";
 import {
-  contestedSales, outsideByRule, outsideMoney, outsideMoneyByRule, salesNoShiftHolds, salesOfWork, settleOutsideShifts, shiftSalesWindow, teamShiftMoney,
+  contestedSales, outsideByRule, outsideMoney, outsideMoneyByRule, placedByRule, salesNoShiftHolds, salesOfWork, settleOutsideShifts, shiftSalesWindow, teamShiftMoney,
   teamShiftMoneyOf, type HeldShift, type RuledShiftsInput,
 } from "../apps/runtime/src/services/team-shift-sales.ts";
 
@@ -216,6 +216,27 @@ describe("teamShiftMoney by the one rule", () => {
     expect(bySlot.chatters.map((one) => [one.userId, one.salesNetMills, one.overlapNetMills])).toEqual([[2, 30_000, 0], [1, 10_000, 0]]);
     expect(bySlot.team.salesNetMills).toBe(40_000);
     expect(bySlot.shifts.map((one) => one.overlapNetMills)).toEqual([0, 0]);
+  });
+
+  it("after the switch who wrote last changes nothing: a sale's holders and its home are the rule's", () => {
+    const [shared, look] = [sale("2026-11-04T08:00:00Z", 30_000), sale("2026-11-04T11:30:00Z", 4_000)];
+    const sales = [shared, look];
+    const first = work("2026-11-04T06:00:00Z", "2026-11-04T10:00:00Z");
+    const shifts = [held(1, first, sales), held(2, work("2026-11-04T07:30:00Z", "2026-11-04T11:00:00Z"), sales)];
+    const rule = ruleOf(sales, [homeOf(shared, "shift", [{ userId: 1, shift: first }]), homeOf(look, "decide")]);
+    const read = (lastWriters: Map<number, number>) => {
+      const { credits, ...money } = teamShiftMoneyOf({ days: 7, now: NOW, shifts, lastWriters, firstActivity: LONG_AGO, rule });
+      const heldByRuled = new Set([shared.transactionId]);
+      expect(sales.every((one) => placedByRule(one, { rule: RULED, credits, heldByRuled }))).toBe(true);
+      const visits = [{ userId: 3, username: "user3", work: { ...work("2026-11-04T11:15:00Z", "2026-11-04T11:45:00Z"), kind: "visit" as const } }];
+      return [money, outsideByRule({
+        from: at("2026-11-04T00:00:00Z"), to: NOW.getTime(), sales, rule, oldWay: settleOutsideShifts([look], visits, lastWriters), credits, heldByRuled,
+      })];
+    };
+    expect(read(new Map([[shared.transactionId, 2], [look.transactionId, 3]]))).toEqual(read(new Map()));
+    // A sale of before the switch that no ruled shift holds is the old way's: there it is asked.
+    const early = sale("2026-11-03T08:00:00Z", 5_000);
+    expect(placedByRule(early, { rule: RULED, credits: { credited: new Set(), homes: new Map() }, heldByRuled: new Set() })).toBe(false);
   });
 
   it("leaves every shift before the switch as it was", () => {

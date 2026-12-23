@@ -2,6 +2,7 @@ import {
   SHIFT_BOOK_FROZEN_HOURS,
   SHIFT_BOOK_REVISION,
   getShiftBookCoverage,
+  isTransactionHandle,
   listOwnerLoginIds,
   listPagesActiveIn,
   listShiftBookDirtyDays,
@@ -24,6 +25,8 @@ import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import {
+  breakEndsStretch,
+  loginsWorkOfWhole,
   peopleWorkOfWhole,
   readPeopleWork,
   readPeopleWorkScopes,
@@ -38,6 +41,8 @@ import {
   type WorkPerson,
 } from "./chatter-shifts.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
+import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
+import { runReads, together } from "./together.ts";
 
 /**
  * The shift book (0469): everyone's closed work kept as the shift-rows job computed it, so the team's long reads take
@@ -55,15 +60,23 @@ import { loadEffectiveConfigField } from "./effective-config.ts";
  *   is computed from — a send recorded a day late, a hand-in of an old shift, a person's schedule, logins or pages —
  *   marks its days (`shift_book_dirty_days`, of the login or of everyone), and those days are computed live from then on.
  * - THE READ (`readWholeWorkBook`): the live agency only, behind the owner's switch `teamShiftsFromTable`. The pieces
- *   begun in [bookFrom, bookTo) — after the read's first day (a read cuts the work at its start), before the last two
- *   days and before what the job may still rewrite — come from the book, but a marked day's, a stale row's (going, not
- *   written, another revision, written for an owner), an owner's or a test login's; every other piece is computed live
- *   by the same function over the read's head, its tail, and around each such day, a day more on each side (a piece is
- *   trusted only that far from a live read's own edges). Where the two meet the live piece wins. The views are cut from
+ *   begun in [bookFrom, bookTo) — before the last two days and before what the job may still rewrite — come from the book,
+ *   but a marked day's, a stale row's (going, not written, another revision, written for an owner), an owner's or a test
+ *   login's; every other piece is computed live by the same function over the read's tail and around each such day, a day
+ *   more on each side (a piece is trusted only that far from a live read's own edges). Where the two meet the live piece
+ *   wins.
+ * - THE READ'S START. A live read cuts the work at its start: a login at work across it gets the rest of that piece as a
+ *   piece of its own, and the pieces after it in the same stretch are computed without what stood before. The book holds
+ *   them whole, so such a login's first day is computed live from the read's start, as a login's whose days around it are
+ *   marked. Everyone else's stretch was over by then (`breakEndsStretch`): their pieces are the book's from the start on.
+ *   A book that does not reach two days before the read's start says nothing of who was at work: then, as before the
+ *   coverage, everyone's head is live. The views are cut from
  *   the whole as the live read cuts them (`cutWholeWork`): the same answer to the byte, the check says so
  *   (`compareShiftBook`, the routine team.shift-book.check, `cli shift-book:check`).
- * - Only the team's reads use it: the team window (`loadTeamWindow`), `teamShiftSales`, `teamChatterNumbers`. A shift's
- *   review, the shift rows, «now» and whose a sale is keep computing from the minutes.
+ * - The team's reads use it — the team window (`loadTeamWindow`), `teamShiftSales`, `teamShiftReports`,
+ *   `teamChatterNumbers`, the reports' notes — and one person's (`userIds`: their own rows, marks and minutes alone): their
+ *   stats, their shifts' numbers, their own shifts. A shift's review, the shift rows, «now» and whose a sale is keep
+ *   computing from the minutes.
  */
 
 const DAY_MS = 86_400_000;
@@ -180,9 +193,11 @@ export interface ShiftBookPlan {
   /** The read: [from, to). */
   from: number;
   to: number;
-  /** The book's pieces are those begun in [bookFrom, bookTo). */
+  /** The book's pieces are those begun in [bookFrom, bookTo); a login of `crossing`, from a day after the read's start. */
   bookFrom: number;
   bookTo: number;
+  /** Logins whose first day is live: at work across the read's start, or their days around it marked (the header). */
+  crossing: ReadonlySet<number>;
   /** Marked days of every login, and of one login (stale rows of theirs included). */
   dirtyAll: ReadonlySet<string>;
   dirtyOf: ReadonlyMap<number, ReadonlySet<string>>;
@@ -215,8 +230,9 @@ function aroundDay(day: string, read: Interval): Interval {
 }
 
 /**
- * The book's stretch of starts for a read of [from, to) at `now`: after the read's first day (a read cuts the work at its
- * start), before its last day (and its end), before the last SHIFT_BOOK_CLOSED_HOURS, and before what the job may still
+ * The book's stretch of starts for a read of [from, to) at `now`: from the read's start when the book holds the two days
+ * before it (who was at work across the start is known, the header), else after the coverage's beginning and the read's
+ * first day; before its last day (and its end), before the last SHIFT_BOOK_CLOSED_HOURS, and before what the job may still
  * rewrite since it last wrote; null — none, another revision, or under SHIFT_BOOK_MIN_DAYS: the read is live. Pure.
  */
 export function bookWindowOf(
@@ -225,36 +241,47 @@ export function bookWindowOf(
   now: number,
 ): { bookFrom: number; bookTo: number } | null {
   if (coverage === null || coverage.revision !== SHIFT_BOOK_REVISION) return null;
-  const bookFrom = Math.max(coverage.coveredFrom.getTime(), read.from + TRUST_MS);
+  const coveredFrom = coverage.coveredFrom.getTime();
+  const bookFrom = coveredFrom <= read.from - 2 * DAY_MS ? read.from : Math.max(coveredFrom, read.from + TRUST_MS);
   const bookTo = Math.min(now - SHIFT_BOOK_CLOSED_HOURS * HOUR_MS, coverage.coveredTo.getTime() - SHIFT_BOOK_FROZEN_HOURS * HOUR_MS, read.to - TRUST_MS);
   return bookTo - bookFrom < SHIFT_BOOK_MIN_DAYS * DAY_MS ? null : { bookFrom, bookTo };
 }
 
 /**
- * Everyone's whole work of [from, to) as `readWholeWork` computes it, its old pieces from the book (the header); null —
- * the book holds too little of it (`bookWindowOf`): read it live. The live agency's reads only: the test team's are
- * always live.
+ * Everyone's whole work of [from, to) (of `userIds` only, when given) as `readWholeWork` computes it, its old pieces from
+ * the book (the header); null — the book holds too little of it (`bookWindowOf`), or none of `userIds` is ever read from
+ * it (the owner's, the test team's): read it live. The live agency's reads only: the test team's are always live.
  */
 export async function readWholeWorkBook(
   db: Database,
-  input: { from: Date; to: Date; now: Date },
+  input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
 ): Promise<{ whole: WholeWork; plan: ShiftBookPlan } | null> {
   const read = { from: input.from.getTime(), to: input.to.getTime() };
   const window = bookWindowOf(await getShiftBookCoverage(db, "live"), read, input.now.getTime());
   if (window === null) return null;
   const { bookFrom, bookTo } = window;
-  const [owners, testIds, shifts, visits, marks] = await Promise.all([
-    listOwnerLoginIds(db),
-    listTestUserIds(db),
-    listShiftBookShifts(db, { from: new Date(bookFrom), to: new Date(bookTo) }),
-    listShiftBookVisits(db, { from: new Date(bookFrom), to: new Date(bookTo) }),
-    listShiftBookDirtyDays(db, { from: moscowDayOf(bookFrom), to: moscowDayOf(bookTo + DAY_MS) }),
+  const { userIds } = input;
+  const [owners, testIds] = await together(db, [() => listOwnerLoginIds(db), () => listTestUserIds(db)]);
+  const test = new Set(testIds);
+  if (userIds !== undefined && userIds.every((userId) => owners.has(userId) || test.has(userId))) return null;
+  // The day before the read's start tells who was at work across it.
+  const since = bookFrom === read.from ? read.from - DAY_MS : bookFrom;
+  const pieces = { from: new Date(since), to: new Date(bookTo), userIds };
+  const [shifts, visits, marks, schedule] = await together(db, [
+    () => listShiftBookShifts(db, pieces),
+    () => listShiftBookVisits(db, pieces),
+    () => listShiftBookDirtyDays(db, { from: moscowDayOf(since), to: moscowDayOf(bookTo + DAY_MS) }),
+    async (): Promise<ReadonlyMap<number, readonly ScheduleSpan[]>> => (bookFrom === read.from
+      ? await registryScheduleSpans(db, { from: new Date(read.from - 2 * DAY_MS), to: new Date(read.from + 2 * DAY_MS) })
+      : new Map()),
   ]);
   return assembleWholeWorkBook({
-    read, now: input.now, bookFrom, bookTo, owners, test: new Set(testIds), shifts, visits, marks,
+    read, now: input.now, bookFrom, bookTo, owners, test, shifts, visits, marks, schedule, userIds, inTurn: isTransactionHandle(db),
     liveRead: (one) => readWholeWork(db, one),
-    names: (userIds) => readShiftBookNames(db, userIds),
-    labelsOf: async (scope) => new Set((await listPagesActiveIn(db, { pageIds: [...scope], from: input.from, to: input.to })).values()),
+    names: (ids) => readShiftBookNames(db, ids),
+    labelsOf: async (scope, userId) => new Set((await listPagesActiveIn(db, {
+      pageIds: [...scope], from: input.from, to: input.to, userIds: userId === undefined ? userIds : [userId],
+    })).values()),
   });
 }
 
@@ -269,11 +296,46 @@ export interface ShiftBookSource {
   shifts: readonly ShiftBookShiftEntry[];
   visits: readonly ShiftBookEntry[];
   marks: readonly ShiftBookDirtyDay[];
+  /** The logins' schedule around the read's start (`registryScheduleSpans`): a break in one's own slot ends no stretch. */
+  schedule?: ReadonlyMap<number, readonly ScheduleSpan[]>;
+  /** The logins read; absent — everyone's. */
+  userIds?: readonly number[] | undefined;
+  /** One connection (the caller's transaction): the live reads go in turn. */
+  inTurn?: boolean;
   /** `readWholeWork` of an interval (of some logins). */
   liveRead(input: { from: Date; to: Date; now: Date; userIds?: readonly number[] }): Promise<WholeWork>;
   names(userIds: readonly number[]): Promise<{ usernames: Map<number, string>; pageIdOf: Map<string, number> }>;
   /** The read's `labelsOf`. */
-  labelsOf(scope: ReadonlySet<number>): Promise<Set<string>>;
+  labelsOf: WholeWork["labelsOf"];
+}
+
+/**
+ * The logins whose work a read starting at `from` cuts, or may cut (the header): their last piece begun before it runs
+ * past it, or its stretch goes on into their next piece; a day around the start marked for them, the book does not say.
+ * A login with no piece in the day before is taken to have been idle since it began. Pure.
+ */
+function crossingLogins(input: {
+  from: number;
+  stored: ReadonlyArray<{ userId: number; work: ComputedWork }>;
+  startDays: readonly string[];
+  dirtyOf: ReadonlyMap<number, ReadonlySet<string>>;
+  schedule: ReadonlyMap<number, readonly ScheduleSpan[]> | undefined;
+}): Set<number> {
+  const out = new Set<number>();
+  for (const [userId, days] of input.dirtyOf) if (input.startDays.some((day) => days.has(day))) out.add(userId);
+  const around = new Map<number, { before: ComputedWork | null; after: ComputedWork | null }>();
+  for (const { userId, work } of input.stored) {
+    const known = around.get(userId) ?? { before: null, after: null };
+    if (work.startedAt < input.from) {
+      if (known.before === null || work.startedAt > known.before.startedAt) known.before = work;
+    } else if (known.after === null || work.startedAt < known.after.startedAt) known.after = work;
+    around.set(userId, known);
+  }
+  for (const [userId, { before, after }] of around) {
+    if (before !== null && before.endedAt > input.from) out.add(userId);
+    else if (after !== null && !breakEndsStretch(input.schedule?.get(userId) ?? [], before?.lastInputAt ?? input.from - DAY_MS, after.startedAt)) out.add(userId);
+  }
+  return out;
 }
 
 /** The book's read from its rows and the live reads it needs (`readWholeWorkBook`, the header). */
@@ -282,7 +344,8 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
   const input = { now: source.now };
   const shiftRows = source.shifts;
   const visitRows = source.visits;
-  const alwaysLive = new Set([...owners, ...test]);
+  const asked = source.userIds === undefined ? null : new Set(source.userIds);
+  const alwaysLive = new Set([...owners, ...test].filter((userId) => asked === null || asked.has(userId)));
   const dirtyAll = new Set<string>();
   const dirtyOf = new Map<number, Set<string>>();
   const markLogin = (userId: number, days: readonly string[]) => {
@@ -292,14 +355,16 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
   };
   for (const mark of marks) {
     if (mark.userId === null) dirtyAll.add(mark.day);
-    else markLogin(mark.userId, [mark.day]);
+    else if (asked === null || asked.has(mark.userId)) markLogin(mark.userId, [mark.day]);
   }
 
   // The book's pieces; a row that is not one (going, not written, another revision, another shape, written for an
-  // owner's login no longer the owner's) makes its days live.
+  // owner's login no longer the owner's) makes its days live. The pieces begun before the read's start only say who was at
+  // work across it; the ones begun before a coverage that begins later say nothing.
+  const reaches = bookFrom === read.from;
   const stored: Array<{ userId: number; work: ComputedWork }> = [];
   const take = (entry: ShiftBookEntry, kind: ComputedWork["kind"], state: "going" | "closed") => {
-    if (alwaysLive.has(entry.userId)) return;
+    if (alwaysLive.has(entry.userId) || (!reaches && entry.startedAt.getTime() < bookFrom)) return;
     const piece = entry.stored;
     const fresh = state === "closed" && entry.revision === SHIFT_BOOK_REVISION && piece !== null && piece.work.kind === kind && !piece.work.ongoing
       && !piece.owner && piece.work.startedAt === entry.startedAt.getTime() && piece.work.endedAt === entry.endedAt.getTime();
@@ -313,22 +378,32 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
     const day = moscowDayOf(at);
     return dirtyAll.has(day) || (dirtyOf.get(userId)?.has(day) ?? false);
   };
+  // Who was at work across the read's start (the header): everyone, when a day around it is marked for everyone.
+  const startDays = reaches ? moscowDaysBetween(read.from - DAY_MS, read.from) : [];
+  const everyoneCrosses = startDays.some((day) => dirtyAll.has(day));
+  const crossing = reaches && !everyoneCrosses ? crossingLogins({ from: read.from, stored, startDays, dirtyOf, schedule: source.schedule }) : new Set<number>();
+  const headTo = (from: number) => Math.min(read.to, from + 2 * TRUST_MS);
+  const bookFromOf = (userId: number) => (everyoneCrosses || crossing.has(userId) ? read.from + TRUST_MS : bookFrom);
   /** Whether a piece of this login is the book's: begun in [bookFrom, bookTo), neither of its days marked. */
   const inBook = (userId: number, work: { startedAt: number; endedAt: number }) => !alwaysLive.has(userId)
-    && work.startedAt >= bookFrom && work.startedAt < bookTo && !dirty(userId, work.startedAt) && !dirty(userId, work.endedAt);
+    && work.startedAt >= bookFromOf(userId) && work.startedAt < bookTo && !dirty(userId, work.startedAt) && !dirty(userId, work.endedAt);
 
   // What is computed live: the head before the book, the tail after it, and around each marked day; the owner's and the
   // test team's logins over the whole read.
+  const firstDay = moscowDayOf(bookFrom);
+  const daysOf = (days: Iterable<string>) => [...days].filter((day) => day >= firstDay).map((day) => aroundDay(day, read));
   const everyone = mergeIntervals([
-    ...(bookFrom > read.from ? [{ from: read.from, to: Math.min(read.to, bookFrom + 2 * TRUST_MS) }] : []),
+    ...(bookFrom > read.from ? [{ from: read.from, to: headTo(bookFrom) }] : []),
+    ...(everyoneCrosses ? [{ from: read.from, to: headTo(read.from + TRUST_MS) }] : []),
     { from: Math.max(read.from, bookTo - TRUST_MS), to: read.to },
-    ...[...dirtyAll].map((day) => aroundDay(day, read)),
+    ...daysOf(dirtyAll),
   ]);
   const covers = (outer: Interval, inner: Interval) => outer.from <= inner.from && inner.to <= outer.to;
   const byInterval = new Map<string, Interval & { kind: "logins"; userIds: number[] }>();
-  for (const [userId, days] of dirtyOf) {
+  for (const userId of new Set([...dirtyOf.keys(), ...crossing])) {
     if (alwaysLive.has(userId)) continue;
-    for (const interval of mergeIntervals([...days].map((day) => aroundDay(day, read)))) {
+    const head = crossing.has(userId) ? [{ from: read.from, to: headTo(read.from + TRUST_MS) }] : [];
+    for (const interval of mergeIntervals([...head, ...daysOf(dirtyOf.get(userId) ?? [])])) {
       if (everyone.some((one) => covers(one, interval))) continue;
       const key = `${interval.from}:${interval.to}`;
       const known = byInterval.get(key) ?? { ...interval, kind: "logins" as const, userIds: [] };
@@ -337,11 +412,11 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
     }
   }
   const reads: ShiftBookPlan["reads"] = [
-    ...everyone.map((one) => ({ ...one, kind: "everyone" as const })),
+    ...everyone.map((one) => ({ ...one, kind: "everyone" as const, ...(asked === null ? {} : { userIds: [...asked].filter((userId) => !alwaysLive.has(userId)) }) })),
     ...byInterval.values(),
     ...(alwaysLive.size === 0 ? [] : [{ ...read, kind: "alwaysLive" as const, userIds: [...alwaysLive].sort((a, b) => a - b) }]),
   ];
-  const wholes = await Promise.all(reads.map((one) => source.liveRead({
+  const wholes = await runReads<WholeWork[]>(source.inTurn === true, reads.map((one) => () => source.liveRead({
     from: new Date(one.from), to: new Date(one.to), now: input.now, ...(one.userIds === undefined ? {} : { userIds: one.userIds }),
   })));
 
@@ -413,19 +488,36 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
       test,
       labelsOf: source.labelsOf,
     },
-    plan: { from: read.from, to: read.to, bookFrom, bookTo, dirtyAll, dirtyOf, alwaysLive, reads, fromBook },
+    plan: { from: read.from, to: read.to, bookFrom, bookTo, crossing, dirtyAll, dirtyOf, alwaysLive, reads, fromBook },
   };
 }
 
 /**
- * `readPeopleWork`, its old pieces from the book when `book` (the owner's switch, the live agency's read): a read of
- * one person, of the test team, or one the book holds too little of is computed live.
+ * `readPeopleWork`, its old pieces from the book when `book` (the owner's switch, the live agency's read): a read of the
+ * test team, or one the book holds too little of, is computed live.
  */
 export async function readPeopleWorkBook(db: Database, input: PeopleWorkQuery, options: { book: boolean }): Promise<Map<number, PersonWork>> {
-  if (!options.book || input.userId !== undefined || (input.realm ?? "live") !== "live") return readPeopleWork(db, input);
-  const read = await readWholeWorkBook(db, input);
+  if (!options.book || (input.realm ?? "live") !== "live") return readPeopleWork(db, input);
+  const { userId } = input;
+  const read = await readWholeWorkBook(db, { from: input.from, to: input.to, now: input.now, userIds: userId === undefined ? undefined : [userId] });
   if (read === null) return readPeopleWork(db, input);
+  if (userId !== undefined) return loginsWorkOfWhole(read.whole, { userIds: [userId], pages: input.pages });
   return peopleWorkOfWhole(read.whole, { pages: input.pages, realm: "live" });
+}
+
+/**
+ * `readPeopleWork` of each of `userIds` alone, from one read of them all, in their order: from the book when `book`, live
+ * when it holds too little.
+ */
+export async function readPeopleWorkBookOfLogins(
+  db: Database,
+  input: { from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userIds: readonly number[] },
+  options: { book: boolean },
+): Promise<Map<number, PersonWork>> {
+  if (input.userIds.length === 0) return new Map();
+  const read = { from: input.from, to: input.to, now: input.now, userIds: input.userIds };
+  const whole = (options.book ? await readWholeWorkBook(db, read) : null)?.whole ?? await readWholeWork(db, read);
+  return loginsWorkOfWhole(whole, input);
 }
 
 /** `readPeopleWorkScopes`, its old pieces from the book when `book` and the realm is the live agency's. */

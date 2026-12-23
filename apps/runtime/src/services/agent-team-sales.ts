@@ -6,6 +6,7 @@ import {
   type AgentTeamWork,
 } from "@agency_hub_core/contracts";
 import {
+  isTransactionHandle,
   listActiveSaleDecisions,
   listCurrentHandinVersions,
   listCurrentReportsOfSales,
@@ -18,6 +19,7 @@ import {
   listShiftSales,
   listUserRoles,
   versionReportDate,
+  type CurrentReport,
   type Database,
   type ShiftRowRecord,
   type ShiftSale,
@@ -27,6 +29,7 @@ import { SALE_LAST_WRITER_HOURS, dayOfWork, lastWriterQuery, readPeopleWork, wor
 import { ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import { saleKindOf } from "./sale-kinds.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
+import { together } from "./together.ts";
 
 /**
  * `agentTeamSales`: the team's work (with each work's `personCode` and `reportDate`) and the facts of every sale on
@@ -97,40 +100,73 @@ function decided(
   return { resolution, decision: { kind: decision.kind, pot: decision.kind === "pot" ? decision.pot : null } };
 }
 
-export async function readAgentTeamSales(
-  db: Database,
-  input: {
-    from: Date; to: Date; now: Date; pages: ReadonlyArray<{ id: number; label: string }>;
-    /** Whose work (sandbox/realm.ts): the live agency's by default; a test key's, the test team's; the homes job, both. */
-    realm?: "live" | "test" | "both";
-  },
-): Promise<AgentTeamSalesResponse> {
+export interface AgentTeamSalesInput {
+  from: Date; to: Date; now: Date; pages: ReadonlyArray<{ id: number; label: string }>;
+  /** Whose work (sandbox/realm.ts): the live agency's by default; a test key's, the test team's; the homes job, both. */
+  realm?: "live" | "test" | "both";
+  /** `listLoginPeople` of the same realm, read already. */
+  loginPeople?: LoginPeople | undefined;
+}
+
+type LoginPeople = Awaited<ReturnType<typeof listLoginPeople>>;
+type ActiveSaleDecisions = Awaited<ReturnType<typeof listActiveSaleDecisions>>;
+
+/** The answer, and the stored rows it was made of: whoever computes the rule on it reads them once (`computeSaleHomes`). */
+export interface AgentTeamSalesFacts {
+  answer: AgentTeamSalesResponse;
+  /** `listActiveSaleDecisions` of the answer's sales. */
+  decisions: ActiveSaleDecisions;
+  /** `listCurrentReportsOfSales` of the answer's sales. */
+  reports: CurrentReport[];
+}
+
+export async function readAgentTeamSales(db: Database, input: AgentTeamSalesInput): Promise<AgentTeamSalesResponse> {
+  return (await readAgentTeamSalesFacts(db, input)).answer;
+}
+
+/** `readAgentTeamSales` with its rows. Its independent reads go at once on the pool, in turn in a transaction (`together`). */
+export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSalesInput): Promise<AgentTeamSalesFacts> {
   const { from, to, now } = input;
   const workFrom = new Date(from.getTime() - AGENT_TEAM_SALES_WORK_BEFORE_DAYS * DAY_MS);
   const workTo = new Date(Math.min(now.getTime(), to.getTime() + AGENT_TEAM_SALES_WORK_AFTER_DAYS * DAY_MS));
   const pageIds = input.pages.map((page) => page.id);
 
-  // In turn, not Promise.all: `db` is the caller's transaction, one connection.
-  const people = await readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all", realm: input.realm ?? "live" }, { inTurn: true });
-  const sales: ShiftSale[] = pageIds.length === 0 ? [] : await listShiftSales(db, { pageIds, from, to });
+  const realm = input.realm ?? "live";
+  const [people, sales, loginPeople] = await together(db, [
+    () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all", realm }, { inTurn: isTransactionHandle(db) }),
+    async (): Promise<ShiftSale[]> => (pageIds.length === 0 ? [] : await listShiftSales(db, { pageIds, from, to })),
+    async () => input.loginPeople ?? await listLoginPeople(db, realm),
+  ]);
+  const allWorks = [...people].flatMap(([userId, person]) => person.work.map((work) => ({ userId, username: person.username, work })));
   const ids = sales.map((sale) => sale.transactionId);
-  const facts = await listSaleFacts(db, { transactionIds: ids });
-  const lastWriters = await listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(sales) });
-  // Hub's own decisions of the sales (review R2b-5): the one home of «чья продажа» — the owner's disputes, the ones
-  // carried over from the ledger and the ones recorded «со слов» — reach the ledger's rule here.
-  const decisions = await listActiveSaleDecisions(db, ids);
-  const reports = await listCurrentReportsOfSales(db, ids);
-  const claims = await listSaleClaims(db, { transactionIds: ids, limit: null });
+  // The decisions are Hub's own (review R2b-5): the one home of «чья продажа» — the owner's disputes, the ones carried
+  // over from the ledger and the ones recorded «со слов» — reach the ledger's rule here.
+  const [facts, lastWriters, decisions, reports, claims, shiftRows] = await together(db, [
+    () => listSaleFacts(db, { transactionIds: ids }),
+    () => listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(sales) }),
+    () => listActiveSaleDecisions(db, ids),
+    () => listCurrentReportsOfSales(db, ids),
+    () => listSaleClaims(db, { transactionIds: ids, limit: null }),
+    async (): Promise<ShiftRowRecord[]> => (allWorks.some((one) => one.work.kind === "shift")
+      ? await listShiftRows(db, { from: new Date(workFrom.getTime() - DAY_MS), to: new Date(workTo.getTime() + DAY_MS) })
+      : []),
+  ]);
   const reportViews: ReportView[] = reports.map((report) => ({
     handinId: report.handinId, shiftId: report.shiftId, userId: report.userId, version: report.version, submittedAt: report.submittedAt.getTime(), lines: report.lines,
   }));
   const marksBySale = ruleMarksOf({ reports: reportViews, claims: claims as readonly ClaimView[] });
   const factOf = new Map(facts.map((fact) => [fact.transactionId, fact]));
 
-  const allWorks = [...people].flatMap(([userId, person]) => person.work.map((work) => ({ userId, username: person.username, work })));
   const senders = facts.flatMap((fact) => (fact.ppvSender === null ? [] : [fact.ppvSender.userId]));
-  const roles = await listUserRoles(db, [...new Set([...allWorks.map((one) => one.userId), ...senders])]);
-  const loginPeople = await listLoginPeople(db, input.realm ?? "live");
+  const livingShiftIds = shiftRows.filter((row) => row.state === "going" || row.state === "closed").map((row) => row.id);
+  const [roles, handed] = await together(db, [
+    () => listUserRoles(db, [...new Set([...allWorks.map((one) => one.userId), ...senders])]),
+    async () => {
+      const handins = await listHandinsOfShifts(db, livingShiftIds);
+      const submitted = [...handins.values()].filter((handin) => handin.state === "submitted");
+      return { submitted, versions: await listCurrentHandinVersions(db, submitted.map((handin) => handin.id)) };
+    },
+  ]);
   const personCodeOf = new Map(loginPeople.map((row) => [row.userId, row.personCode]));
   // Normalize deactivated logins in exported decisions/marks to the person's active login (OA-004).
   const activeLoginOfPerson = new Map<number, number>();
@@ -143,16 +179,9 @@ export async function readAgentTeamSales(
     if (row === undefined || row.live || row.personId === null) return userId;
     return activeLoginOfPerson.get(row.personId) ?? userId;
   };
-  const shiftRows = allWorks.some((one) => one.work.kind === "shift")
-    ? await listShiftRows(db, { from: new Date(workFrom.getTime() - DAY_MS), to: new Date(workTo.getTime() + DAY_MS) })
-    : [];
-  const livingShiftIds = shiftRows.filter((row) => row.state === "going" || row.state === "closed").map((row) => row.id);
-  const handins = await listHandinsOfShifts(db, livingShiftIds);
-  const submittedHandins = [...handins.values()].filter((handin) => handin.state === "submitted");
-  const currentVersions = await listCurrentHandinVersions(db, submittedHandins.map((handin) => handin.id));
   const handedInDates = new Map<number, string>();
-  for (const handin of submittedHandins) {
-    const version = currentVersions.get(handin.id);
+  for (const handin of handed.submitted) {
+    const version = handed.versions.get(handin.id);
     handedInDates.set(handin.shiftId, version === undefined ? handin.reportDate : versionReportDate(version, handin));
   }
 
@@ -208,7 +237,7 @@ export async function readAgentTeamSales(
     };
   });
 
-  return {
+  const answer: AgentTeamSalesResponse = {
     from: from.toISOString(),
     to: to.toISOString(),
     workFrom: workFrom.toISOString(),
@@ -218,4 +247,5 @@ export async function readAgentTeamSales(
     sales: out,
     serverNow: now.toISOString(),
   };
+  return { answer, decisions, reports };
 }

@@ -1,7 +1,7 @@
 import type {
-  AccountCurrentShiftResponse, AccountShiftJournalResponse, AccountShiftsQuery, AccountShiftsResponse,
+  AccountCurrentShiftResponse, AccountReportsResponse, AccountShiftJournalResponse, AccountShiftsQuery, AccountShiftsResponse,
 } from "@agency_hub_core/contracts";
-import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, weeklyGuideSchema } from "@agency_hub_core/contracts";
+import { ACCOUNT_REPORTS_MAX_DAYS, comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, weeklyGuideSchema } from "@agency_hub_core/contracts";
 import { readWeeklyGuide } from "@agency_hub_core/db";
 import { mondayOf, moscowToday } from "@agency_hub_core/look";
 
@@ -24,6 +24,41 @@ const DAY_MS = 86_400_000;
 
 function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Moscow days, both included. */
+interface ReportDays {
+  from: string;
+  to: string;
+}
+
+/**
+ * The one stretch of report days the ledger is asked for in place of two windows that overlap or touch (a window and the
+ * one before it share a day); null — they lie apart, one is empty, or together they are longer than the ledger reads at
+ * once: each is asked alone. Pure.
+ */
+export function joinedReportDays(current: ReportDays, previous: ReportDays): ReportDays | null {
+  if (current.from > current.to || previous.from > previous.to) return null;
+  if (current.from > addDays(previous.to, 1) || previous.from > addDays(current.to, 1)) return null;
+  const joined = { from: current.from < previous.from ? current.from : previous.from, to: current.to > previous.to ? current.to : previous.to };
+  return joined.to > addDays(joined.from, ACCOUNT_REPORTS_MAX_DAYS - 1) ? null : joined;
+}
+
+/** The reports of `days` of a longer read. Pure. */
+export function reportsOfDays(read: AccountReportsResponse, days: ReportDays): AccountReportsResponse {
+  return { ...read, ...days, reports: read.reports.filter((report) => report.reportDate >= days.from && report.reportDate <= days.to) };
+}
+
+/** The ledger's reports of the window and of the one before it, by one read of both when they join (`joinedReportDays`). */
+function readReportsOfWindows(
+  current: ReportDays,
+  previous: ReportDays,
+  read: (days: ReportDays) => Promise<AccountReportsResponse>,
+): [Promise<AccountReportsResponse>, Promise<AccountReportsResponse>] {
+  const joined = joinedReportDays(current, previous);
+  if (joined === null) return [read(current), read(previous)];
+  const both = read(joined);
+  return [both.then((answer) => reportsOfDays(answer, current)), both.then((answer) => reportsOfDays(answer, previous))];
 }
 
 // ─────────────────────────────────────────────────────────────── The read
@@ -67,10 +102,15 @@ async function readOwnShifts<S extends ChatterStatsCore>(
 ): Promise<Omit<AccountShiftsResponse, "stats"> & { stats: S }> {
   requireSessionUser(principal);
   const window = ownShiftsWindow({ days: query.days, until: query.until, now: now.getTime() });
+  const [currentReports, reportsBefore] = readReportsOfWindows(
+    { from: window.reportsFrom, to: window.reportsTo },
+    { from: window.previous.reportsFrom, to: window.previous.reportsTo },
+    (days) => readAccountReports(app, principal, days, { now }),
+  );
   const [stats, reports, previousReports, hub, previousHub] = await Promise.allSettled([
     readStats(app, principal, { days: query.days, until: query.until }),
-    readAccountReports(app, principal, { from: window.reportsFrom, to: window.reportsTo }, { now }),
-    readAccountReports(app, principal, { from: window.previous.reportsFrom, to: window.previous.reportsTo }, { now }),
+    currentReports,
+    reportsBefore,
     listShiftReports(app, handinActorOf(principal), { from: addDays(window.from, -1), to: window.to }, now),
     // The window before's reports handed in on the board: the comparison counts them as the window's rows do.
     listShiftReports(app, handinActorOf(principal), { from: window.previous.reportsFrom, to: window.previous.reportsTo }, now),

@@ -33,6 +33,7 @@ import { saleKindOf } from "./sale-kinds.ts";
 import { modelComment } from "./shift-handin-rules.ts";
 import { ownDraftTotals, reportSeenBy } from "./shift-handins.ts";
 import { boardOn, hubOf, phaseOf } from "./shift-report-board-view.ts";
+import { shiftsFromBook } from "./shift-book.ts";
 import { modelsOfPages, pageCatalog, reportDateOf, shiftPageLabels, type PageCatalog } from "./shift-report-draft.ts";
 import { gengarState } from "./shift-report-phases.ts";
 import { teamShiftSalesRead, type ShiftMoney } from "./team-shift-sales.ts";
@@ -182,9 +183,11 @@ export async function readTeamShiftReports(
   const asked = pageLabel === undefined ? null : new Set([pageLabel]);
   const readerCut = ownerReader ? null : labels ?? new Set<string>();
 
+  const realm = realmOf(principal);
   const [rowsRead, rule, reader] = await Promise.all([
-    listTeamHandinShifts(db, { from: window.from, to: window.to, realm: realmOf(principal) }),
-    teamShiftSalesRead(db, { days, until, now, pages }),
+    listTeamHandinShifts(db, { from: window.from, to: window.to, realm }),
+    // The old closed work from the shift book when the owner's switch says so (the live agency's reads).
+    (async () => teamShiftSalesRead(db, { days, until, now, pages, book: realm === "live" && await shiftsFromBook(app) }))(),
     listHandinPeopleOfUsers(db, [principal.user.id]),
   ]);
   const own = new Set([principal.user.id, ...(reader.get(principal.user.id)?.userIds ?? [])]);
