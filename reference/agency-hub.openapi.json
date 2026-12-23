@@ -1653,7 +1653,7 @@
     },
     "/api/v1/account/pots": {
       "get": {
-        "summary": "The caller's own share of the pots: their lines of the window's distributions and their expected share of the base not distributed yet",
+        "summary": "The caller's pot shares, the totals they came from and the current balances of their active pots",
         "tags": [
           "client"
         ],
@@ -1718,6 +1718,11 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "distributedMills": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "pendingMills": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -1744,6 +1749,23 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          "distributedMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "balanceMills": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "distributions": {
                             "type": "integer",
@@ -1797,6 +1819,8 @@
                           "name",
                           "pageLabels",
                           "mineMills",
+                          "distributedMills",
+                          "balanceMills",
                           "distributions",
                           "lastSplit",
                           "lastFormula",
@@ -1817,6 +1841,7 @@
                     "from",
                     "to",
                     "totalMills",
+                    "distributedMills",
                     "pendingMills",
                     "pots",
                     "serverNow"

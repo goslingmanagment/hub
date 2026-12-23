@@ -26,6 +26,7 @@ export function TodayScreen() {
   const both = studio && leadsTeam && role !== "owner";
   const personal = both && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
   const team = leadsTeam && !personal;
+  const days = params.get("personal") === "30" ? 30 : 7;
   return (
     <>
       {
@@ -34,10 +35,10 @@ export function TodayScreen() {
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
-        {studio && !team && <PersonalWork />}
+        {studio && !team && <PersonalWork days={days} />}
         {studio && (
           <Suspense fallback={<Skeleton height={350} radius={16} />}>
-            {leadsTeam && team ? <TeamSales home /> : <Personal />}
+            {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
           </Suspense>
         )}
         {leadsTeam && team && (
@@ -45,7 +46,7 @@ export function TodayScreen() {
             <TeamToday />
           </Suspense>
         )}
-        <OwnToday leader={team} />
+        {(!studio || team) && <OwnToday leader={team} />}
       </div>
     </>
   );

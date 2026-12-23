@@ -129,26 +129,29 @@ describe("a person's own share of the pots (accountPots)", () => {
   it("gives the caller their own lines of the window's live distributions and nothing of a colleague's", async (context) => {
     if (!testDb) return context.skip();
     const alex = await potsOf(users.alex);
-    expect(alex).toMatchObject({ on: true, potsFrom: "2026-11-18", totalMills: 12_001, pendingMills: 1_500 });
+    expect(alex).toMatchObject({ on: true, potsFrom: "2026-11-18", totalMills: 12_001, distributedMills: 17_001, pendingMills: 1_500 });
     expect(alex.pots).toEqual([{
       code: "pot-mia-1", name: "Pot mia-1", pageLabels: ["mia-1"],
       // 2026-11-21 and 2026-11-24; the reversed 2026-11-22 and the days outside the window are not in it.
-      mineMills: 12_001, distributions: 2, lastSplit: 1, lastFormula: "equal",
+      mineMills: 12_001, distributedMills: 17_001, distributions: 2, lastSplit: 1, lastFormula: "equal",
       // The unreconciled 2026-11-23 sale's 3_000 split as on its day (alex and kate), not as today (alex alone); the
       // reversed (held) 2026-11-22 sale is not to come.
-      pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: true,
+      // Both remaining sales count in the current balance, only one in the expected share.
+      balanceMills: 6_000, pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: true,
     }]);
     // Nothing of kate: not her code, not her lines, not the manual pot she alone is in.
     expect(JSON.stringify(alex)).not.toContain("kate");
     expect(JSON.stringify(alex)).not.toContain("pot-mia-2");
 
     const kate = await potsOf(users.kate);
-    expect(kate).toMatchObject({ totalMills: 5_000, pendingMills: 1_500 });
+    expect(kate).toMatchObject({ totalMills: 5_000, distributedMills: 10_001, pendingMills: 1_500 });
     expect(kate.pots).toEqual([
       // Her period ended on 2026-11-23: a share of what she worked, not a participant today.
-      { code: "pot-mia-1", name: "Pot mia-1", pageLabels: ["mia-1"], mineMills: 5_000, distributions: 1, lastSplit: 2, lastFormula: "equal", pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: false },
+      { code: "pot-mia-1", name: "Pot mia-1", pageLabels: ["mia-1"], mineMills: 5_000, distributedMills: 10_001, balanceMills: null,
+        distributions: 1, lastSplit: 2, lastFormula: "equal", pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: false },
       // The pot without auto-post: a participant today, nothing promised before the owner posts.
-      { code: "pot-mia-2", name: "Pot mia-2", pageLabels: ["mia-2"], mineMills: 0, distributions: 0, lastSplit: null, lastFormula: null, pendingMills: 0, chargeOutstandingMills: 0, participantToday: true },
+      { code: "pot-mia-2", name: "Pot mia-2", pageLabels: ["mia-2"], mineMills: 0, distributedMills: 0, balanceMills: 4_000,
+        distributions: 0, lastSplit: null, lastFormula: null, pendingMills: 0, chargeOutstandingMills: 0, participantToday: true },
     ]);
     expect(JSON.stringify(kate)).not.toContain("alex");
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -158,24 +161,26 @@ describe("a person's own share of the pots (accountPots)", () => {
     const wide = await potsOf(users.alex, { from: "2026-11-18", to: "2026-11-27" });
     // 4_500 (2026-11-19) + 5_001 + 7_000 + 2_000 (2026-11-27); the reversed line stays out.
     expect(wide.totalMills).toBe(18_501);
-    expect(wide.pots[0]).toMatchObject({ distributions: 4, lastSplit: 1 });
+    expect(wide.pots[0]).toMatchObject({ distributions: 4, lastSplit: 1, distributedMills: 28_001 });
     const day = await potsOf(users.alex, { from: "2026-11-21", to: "2026-11-21" });
-    expect(day.pots[0]).toMatchObject({ mineMills: 5_001, distributions: 1, lastSplit: 2 });
+    expect(day.pots[0]).toMatchObject({ mineMills: 5_001, distributedMills: 10_001, distributions: 1, lastSplit: 2, balanceMills: 6_000 });
     // A window before the pots: off, nothing.
-    expect(await potsOf(users.alex, { from: "2026-11-10", to: "2026-11-17" })).toMatchObject({ on: false, totalMills: 0, pendingMills: 0, pots: [] });
+    expect(await potsOf(users.alex, { from: "2026-11-10", to: "2026-11-17" })).toMatchObject({
+      on: false, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [],
+    });
     await expect(potsOf(users.alex, { from: "2026-09-01", to: "2026-11-26" })).rejects.toMatchObject({ statusCode: 400 });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("answers a login that is nobody's with no pots, and only a cookie session", async (context) => {
     if (!testDb || !server) return context.skip();
-    expect(await potsOf(users.nobody)).toMatchObject({ on: true, totalMills: 0, pendingMills: 0, pots: [] });
+    expect(await potsOf(users.nobody)).toMatchObject({ on: true, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [] });
     await expect(readAccountPots(app, (await principalOfLogin(app, users.alex))!, WINDOW, NOW)).rejects.toMatchObject({ statusCode: 403 });
 
     const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "alex", password: "alex-password-for-tests" } });
     const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
     const answer = await server.inject({ method: "GET", url: `/api/v1/account/pots?from=${WINDOW.from}&to=${WINDOW.to}`, headers: { cookie } });
     expect(answer.statusCode, answer.body).toBe(200);
-    expect(answer.json()).toMatchObject({ totalMills: 12_001, pots: [{ code: "pot-mia-1", mineMills: 12_001 }] });
+    expect(answer.json()).toMatchObject({ totalMills: 12_001, distributedMills: 17_001, pots: [{ code: "pot-mia-1", mineMills: 12_001, balanceMills: 6_000 }] });
     expect(answer.body).not.toContain("kate");
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

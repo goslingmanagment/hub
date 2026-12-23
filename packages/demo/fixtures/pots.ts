@@ -280,9 +280,24 @@ const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
  * «Из общака» on «Сегодня» (`accountPots`): the demo person's own lines of the window, invented by days back from `to`
  * on the page pots of their first two pages; the second pot also has a share still to come. The owner has none.
  */
-const DEMO_OWN_SHARES: ReadonlyArray<{ lines: ReadonlyArray<{ back: number; baseMills: number; split: number }>; pendingMills: number }> = [
-  { lines: [{ back: 5, baseMills: 6_500, split: 3 }, { back: 3, baseMills: 21_660, split: 3 }, { back: 1, baseMills: 9_000, split: 2 }, { back: 0, baseMills: 14_250, split: 3 }], pendingMills: 0 },
-  { lines: [{ back: 4, baseMills: 12_000, split: 2 }, { back: 2, baseMills: 7_800, split: 2 }], pendingMills: 5_250 },
+const DEMO_OWN_SHARES = [
+  {
+    lines: [
+      { back: 13, baseMills: 36_500, totalMills: 73_000, split: 2 },
+      { back: 5, baseMills: 6_500, totalMills: 19_500, split: 3 },
+      { back: 3, baseMills: 21_660, totalMills: 64_980, split: 3 },
+      { back: 1, baseMills: 9_000, totalMills: 18_000, split: 2 },
+      { back: 0, baseMills: 14_250, totalMills: 42_750, split: 3 },
+    ],
+    pendingMills: 0, balanceMills: 0,
+  },
+  {
+    lines: [
+      { back: 4, baseMills: 12_000, totalMills: 24_000, split: 2 },
+      { back: 2, baseMills: 7_800, totalMills: 15_600, split: 2 },
+    ],
+    pendingMills: 5_250, balanceMills: 10_500,
+  },
 ];
 
 function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots"> | DemoReply {
@@ -291,7 +306,7 @@ function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots
   if (!BUSINESS_DATE.test(from) || !BUSINESS_DATE.test(to) || to < from) return demoError(400, "Bad Request", "from и to — даты YYYY-MM-DD.");
   if ((Date.parse(to) - Date.parse(from)) / DAY_MS + 1 > 61) return demoError(400, "Bad Request", "At most 61 days");
   const dayBack = (back: number) => new Date(Date.parse(`${to}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10);
-  const answer = { on: true, potsFrom: dayBack(20), from, to, totalMills: 0, pendingMills: 0, pots: [], serverNow: request.now.toISOString() };
+  const answer = { on: true, potsFrom: dayBack(20), from, to, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [], serverNow: request.now.toISOString() };
   if (request.role === "owner") return answer;
   const pages = demoUserByRole(request.role).pages.slice(0, DEMO_OWN_SHARES.length);
   const pots = pages.map((label, index) => {
@@ -302,6 +317,8 @@ function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots
       name: `Общак ${label}`,
       pageLabels: [label],
       mineMills: lines.reduce((sum, line) => sum + line.baseMills, 0),
+      distributedMills: lines.reduce((sum, line) => sum + line.totalMills, 0),
+      balanceMills: share.balanceMills,
       distributions: lines.length,
       lastSplit: lines.at(-1)?.split ?? null,
       lastFormula: lines.length > 0 ? "equal" as const : null,
@@ -313,6 +330,7 @@ function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots
   return {
     ...answer,
     totalMills: pots.reduce((sum, pot) => sum + pot.mineMills, 0),
+    distributedMills: pots.reduce((sum, pot) => sum + pot.distributedMills, 0),
     pendingMills: pots.reduce((sum, pot) => sum + pot.pendingMills, 0),
     pots,
   };

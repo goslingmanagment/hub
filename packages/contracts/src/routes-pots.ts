@@ -334,13 +334,17 @@ export const accountPotsQuerySchema = z.object({
   to: businessDate,
 });
 
-/** One pot the caller has a share in: their own lines only, never anyone else's code, base or count of lines. */
+/** A pot the caller participates in. Only their own share and aggregate figures, never a colleague's line. */
 export const accountPotSchema = z.object({
   code: z.string(),
   name: z.string(),
   pageLabels: z.array(z.string()),
   /** The caller's own lines of the window's non-reversed distributions, added up (base, not pay). */
   mineMills: mills,
+  /** Full base of those same distributions, before the split. Excludes distributions without the caller. */
+  distributedMills: mills,
+  /** Current pot balance after holds and outstanding debt, independent of the window. Only for participants today. */
+  balanceMills: mills.nullable(),
   /** How many of the window's distributions carry a line of the caller. */
   distributions: z.number().int().nonnegative(),
   /** Among how many the caller's latest distribution of the window was split; null — none in the window. */
@@ -363,6 +367,8 @@ export const accountPotsResponseSchema = z.object({
   to: businessDate,
   /** The pots' `mineMills` added up. */
   totalMills: mills,
+  /** Total base distributed in the window with the caller among the recipients. */
+  distributedMills: mills,
   /** The pots' `pendingMills` added up. */
   pendingMills: mills,
   /** Only pots with a line of the caller in the window, a pending share, or the caller among today's participants. */
@@ -481,7 +487,7 @@ export const potsRouteSchemas = {
   accountPots: {
     auth: { kind: "any-session" },
     tags: ["client"],
-    summary: "The caller's own share of the pots: their lines of the window's distributions and their expected share of the base not distributed yet",
+    summary: "The caller's pot shares, the totals they came from and the current balances of their active pots",
     description: "Workboard «Сегодня»; read-only, database only. The person is the session user's, found through the people "
       + "registry; the query names only the window (Moscow days, at most 61). Base mills (the share of a pot's sales "
       + "counted into the person's sales), never pay, rates or terms; never a colleague's code, line or base. A login "

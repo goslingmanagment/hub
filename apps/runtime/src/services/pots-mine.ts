@@ -6,9 +6,9 @@ import {
   listMatterPageLabels,
   listOwnPotLines,
   readPotsSwitch,
-  type PotFormulaKind,
   type PotRow,
 } from "@agency_hub_core/db";
+import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
@@ -25,8 +25,8 @@ import { realmOf } from "./sandbox/realm.ts";
  * yet, split as the pot would split it among that sale day's participants. The person is the session user's, through
  * the people registry, in the principal's realm; nothing in the request names them. Base mills only (the share counts
  * into the person's sales and the ledger pays it at their own rate): no pay, no rate, no term, and nothing of anyone
- * else — not a colleague's code, line or base; of another line only how many there were. Database only: no lock, no
- * ledger.
+ * else. Show the total of exactly those distributions the person shared in, and the current balances only of pots
+ * they participate in today. Database only: no lock, no ledger.
  */
 export async function readAccountPots(
   app: Pick<AppContext, "db">,
@@ -40,7 +40,7 @@ export async function readAccountPots(
   const { potsFrom } = await readPotsSwitch(db);
   const on = potsFrom !== null && potsFrom <= query.to;
   const answer: AccountPotsResponse = {
-    on, potsFrom, from: query.from, to: query.to, totalMills: 0, pendingMills: 0, pots: [], serverNow: now.toISOString(),
+    on, potsFrom, from: query.from, to: query.to, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [], serverNow: now.toISOString(),
   };
   if (!on) return answer;
   const personId = await findPersonIdOfLogin(db, principal.user.id);
@@ -68,22 +68,23 @@ export async function readAccountPots(
     ...await contextOf(day), day, mode: pot.participantsMode, pageIds: pot.pageIds, listed: pot.participants,
   });
 
-  interface Mine { code: string; name: string; pageIds: readonly number[]; mine: number; count: number; lastSplit: number | null; lastFormula: PotFormulaKind | null; pending: number; chargeOutstanding: number; today: boolean }
-  const byPot = new Map<number, Mine>();
-  const mineOf = (potId: number, pot: { code: string; name: string; pageIds: readonly number[] }) => {
+  const byPot = new Map<number, AccountPot>();
+  const mineOf = (potId: number, pot: { code: string; name: string; pageIds: readonly number[] }): AccountPot => {
     let entry = byPot.get(potId);
     if (entry === undefined) {
       entry = {
         code: pot.code,
         name: pot.name,
-        pageIds: pot.pageIds,
-        mine: 0,
-        count: 0,
+        pageLabels: pot.pageIds.map((id) => pages.labelOf.get(id) ?? `#${id}`),
+        mineMills: 0,
+        distributedMills: 0,
+        distributions: 0,
         lastSplit: null,
         lastFormula: null,
-        pending: 0,
-        chargeOutstanding: pending.outstandingChargeByPot.get(potId) ?? 0,
-        today: false,
+        pendingMills: 0,
+        chargeOutstandingMills: pending.statsByPot.get(potId)?.outstandingChargeMills ?? 0,
+        balanceMills: null,
+        participantToday: false,
       };
       byPot.set(potId, entry);
     }
@@ -93,8 +94,9 @@ export async function readAccountPots(
   // Oldest first: the last line seen is the latest distribution's.
   for (const line of lines) {
     const entry = mineOf(line.potId, { code: line.potCode, name: line.potName, pageIds: line.potPageIds });
-    entry.mine += line.baseMills;
-    entry.count += 1;
+    entry.mineMills += line.baseMills;
+    entry.distributedMills += line.distributionBaseMills;
+    entry.distributions += 1;
     entry.lastSplit = line.splitCount;
     entry.lastFormula = line.formulaKind;
   }
@@ -108,7 +110,7 @@ export async function readAccountPots(
     const computed = computePotDistributionLines({ baseMills: sale.remainingMills, formula: sale.pot.formula, participants });
     const own = computed.ok ? computed.lines.find((one) => one.personCode === person.code) : undefined;
     if (own === undefined || own.baseMills <= 0) continue;
-    mineOf(sale.pot.id, sale.pot).pending += own.baseMills;
+    mineOf(sale.pot.id, sale.pot).pendingMills += own.baseMills;
   }
 
   // Among today's participants of an open pot.
@@ -116,28 +118,20 @@ export async function readAccountPots(
   if (pending.potsFrom !== null && today >= pending.potsFrom) {
     for (const pot of pending.pots) {
       if (pot.state !== "open" || pot.opensOn > today || (pot.closesOn !== null && today > pot.closesOn)) continue;
-      if ((await participantsOf(pot, today)).includes(person.code)) mineOf(pot.id, pot).today = true;
+      if (!(await participantsOf(pot, today)).includes(person.code)) continue;
+      const entry = mineOf(pot.id, pot);
+      entry.participantToday = true;
+      entry.balanceMills = pending.statsByPot.get(pot.id)?.balanceMills ?? null;
     }
   }
 
-  const pots: AccountPot[] = [...byPot.values()]
-    .sort((left, right) => right.mine + right.pending - (left.mine + left.pending) || left.code.localeCompare(right.code))
-    .map((entry) => ({
-      code: entry.code,
-      name: entry.name,
-      pageLabels: entry.pageIds.map((id) => pages.labelOf.get(id) ?? `#${id}`),
-      mineMills: entry.mine,
-      distributions: entry.count,
-      lastSplit: entry.lastSplit,
-      lastFormula: entry.lastFormula,
-      pendingMills: entry.pending,
-      chargeOutstandingMills: entry.chargeOutstanding,
-      participantToday: entry.today,
-    }));
+  const pots = [...byPot.values()].sort((left, right) =>
+    right.mineMills + right.pendingMills - (left.mineMills + left.pendingMills) || left.code.localeCompare(right.code));
   return {
     ...answer,
-    totalMills: pots.reduce((sum, pot) => sum + pot.mineMills, 0),
-    pendingMills: pots.reduce((sum, pot) => sum + pot.pendingMills, 0),
+    totalMills: millsToNumber(sumMills(pots.map((pot) => pot.mineMills))),
+    distributedMills: millsToNumber(sumMills(pots.map((pot) => pot.distributedMills))),
+    pendingMills: millsToNumber(sumMills(pots.map((pot) => pot.pendingMills))),
     pots,
   };
 }

@@ -39,7 +39,24 @@
   gap: var(--wb-gap);
 }
 .today-work .today-inbox:empty { display: none; }
-.today-work:has(.today-inbox:empty) { grid-template-columns: minmax(0, 1fr); }
+.today-work:has(.today-inbox:empty):not(:has(.today-balance)) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1101px) {
+  /* A single matter fits below the balance. Several fit side by side under the working row. */
+  .today-work:has(.today-balance + .today-inbox .wt-line:only-child) > :first-child { grid-row: span 2; }
+  .today-balance + .today-inbox:not(:has(.wt-line:only-child)) { grid-column: 1 / -1; }
+  .today-balance + .today-inbox .wt-lines {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--wb-gap);
+    align-items: start;
+  }
+  .today-balance + .today-inbox .wt-line + .wt-line {
+    border-top: 0;
+    border-left: 1px solid var(--ui-line);
+    padding-left: var(--wb-gap);
+  }
+}
 .today-work .today-card { padding: var(--wb-gap) var(--wb-pad); border-radius: var(--wb-radius); }
 .today-work .today-card__title, .today-work .wt-strip__title {
   margin: 0;
@@ -100,6 +117,9 @@
 .today-notes .ui-disclosure__body { display: grid; gap: 10px; font-size: var(--ui-fs-13); }
 @media (min-width: 1600px) {
   .today-work { grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); }
+}
+@media (max-width: 1150px) {
+  .today-work { grid-template-columns: minmax(0, 1.9fr) minmax(287px, 1fr); }
 }
 @media (max-width: 1100px) {
   .today-work { grid-template-columns: minmax(0, 1fr); }

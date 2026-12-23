@@ -24,17 +24,20 @@ export interface MyMoneyRead {
   none: boolean;
   /** Hub answered that the switch is off: nothing of the person's pay is shown. */
   off: boolean;
+  loading: boolean;
+  failed: boolean;
   retry: () => void;
   retrying: boolean;
 }
 
-export function useMyMoney(window: Pick<MyShiftsWindow, "from" | "to">): MyMoneyRead {
+export function useMyMoney(window: Pick<MyShiftsWindow, "from" | "to">, refetchInterval: number | false = false): MyMoneyRead {
   // The period's days; Hub also sends the day before (a night begun that evening is dated by it).
   const days = { from: window.from, to: window.to };
   const query = useQuery({
     queryKey: ["my-shifts", "money", days.from, days.to],
-    queryFn: (): Promise<AccountPayResponse> => kernel.accountPay({ query: days }),
+    queryFn: ({ signal }): Promise<AccountPayResponse> => kernel.accountPay({ query: days }, { signal }),
     staleTime: 60_000,
+    refetchInterval,
     retry: false,
   });
   const answer = query.data !== undefined && query.data.from === days.from && query.data.to === days.to ? query.data : null;
@@ -43,6 +46,8 @@ export function useMyMoney(window: Pick<MyShiftsWindow, "from" | "to">): MyMoney
     away: query.isError && hubErrorStatus(query.error) === 503,
     none: answer !== null && answer.enabled && answer.pay === null,
     off: answer !== null && !answer.enabled,
+    loading: query.isPending,
+    failed: query.isError,
     retry: () => void query.refetch(),
     retrying: query.isFetching,
   };

@@ -2,6 +2,7 @@ import { RotateCw } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Button, Facts, Money, Tooltip, type FactItem } from "@agency_hub_core/ui";
 import { formatDay, formatMills } from "@agency_hub_core/ui/format";
+import type { AccountPay } from "@agency_hub_core/contracts";
 import type { MyShiftRow, MyShiftsWindow } from "./model.js";
 import { accrualOfRows, useMyMoney, type MoneyDay, type MyMoneyRead } from "./money.js";
 import "./my-money.css";
@@ -23,6 +24,18 @@ export function AccrualLine({ day }: { day: MoneyDay }) {
       </span>
     </Tooltip>
   );
+}
+
+/** The same payable balance on the home and in the journal. Keep an advance and a deduction distinguishable. */
+export function payableBalance(pay: AccountPay) {
+  const ahead = pay.balanceMills < 0;
+  const hasOpenDeduction = pay.deductions.some((one) => one.state === "open" && one.amountMills < 0);
+  return {
+    amount: ahead ? 0 : pay.balanceMills,
+    note: ahead
+      ? `${hasOpenDeduction ? "перенесётся на следующую выплату" : "выплачено вперёд"} ${formatMills(-pay.balanceMills)}`
+      : pay.oldestUnpaidDate ? `ждёт с ${formatDay(pay.oldestUnpaidDate)}` : "всё выплачено",
+  };
 }
 
 /**
@@ -51,8 +64,7 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
   }
   const pay = read.pay;
   if (pay === null) return null;
-  const ahead = pay.balanceMills < 0;
-  const hasOpenDeduction = pay.deductions.some((one) => one.state === "open" && one.amountMills < 0);
+  const balance = payableBalance(pay);
   const items: FactItem[] = [
     {
       label: accruedLabel,
@@ -63,10 +75,8 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
     {
       label: "К выплате",
       strong: true,
-      value: <Money mills={ahead ? 0 : pay.balanceMills} strong />,
-      meta: ahead
-        ? `${hasOpenDeduction ? "перенесётся на следующую выплату" : "выплачено вперёд"} ${formatMills(-pay.balanceMills)}`
-        : pay.oldestUnpaidDate ? `ждёт с ${formatDay(pay.oldestUnpaidDate)}` : "всё выплачено",
+      value: <Money mills={balance.amount} strong />,
+      meta: balance.note,
       hint: "Всё начисленное и ещё не выплаченное на сегодня, за любые дни, не только за этот период.",
     },
     {

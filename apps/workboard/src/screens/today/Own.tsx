@@ -6,7 +6,6 @@ import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { studio } from "@/app/edition";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useMe } from "@/shared/useMe";
@@ -16,6 +15,8 @@ import { reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow, type ReportStep }
 import { MyMatters } from "../waiting/MyMatters";
 import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
+import { Balance } from "./Balance";
+import type { Days } from "./personalMetrics";
 // The quality line's look (`mys-quality`) is «Мои смены»'s own.
 import "../my-shifts/my-shifts.css";
 
@@ -184,11 +185,13 @@ function ShiftNotes() {
 }
 
 /** The new personal home puts a small working row ahead of the historical charts. */
-export function PersonalWork() {
+export function PersonalWork({ days }: { days: Days }) {
   const shifts = useTodayShifts();
+  const today = moscowToday();
   return (
     <div className="today-work">
       <MyShift rows={shifts.data && rowsOf(shifts.data.rows)} loading={shifts.isPending} failed={shifts.isError && !shifts.data} simple />
+      <Balance days={days} window={{ from: addDays(today, 1 - days), to: today }} />
       <div className="today-card today-inbox"><MyMatters /></div>
     </div>
   );
@@ -290,12 +293,10 @@ export function OwnToday({ leader }: { leader: boolean }) {
   return (
     <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
-      {(!studio || leader) && <>
-        <FromLastShift today={today.data} />
-        <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
-        {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
-        <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
-      </>}
+      <FromLastShift today={today.data} />
+      <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
+      {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
+      <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>
