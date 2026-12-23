@@ -357,7 +357,8 @@ function Review({ data, model, back, refresh, fetching, error, description, read
                 preview(null);
                 update(v);
                 locate(undefined);
-                if (v.span && (!locked || v.span !== range)) dock();
+                // Compared by its minutes: the chats may hand back a copy of the same time.
+                if (v.span && (!locked || v.span[0] !== range?.[0] || v.span[1] !== range[1])) dock();
               }}
               width={width}
               graph={graph}
