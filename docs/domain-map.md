@@ -1,0 +1,97 @@
+# Domain map: what lives in which file
+
+For whoever changes the code. What each thing is for people, and which service holds it, is `~/code/SYSTEM.md`; this page
+adds the file that writes it and what breaks when you do not know it. A file's own header says the rest: read it first.
+A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `tests/` or `tools/` is in `apps/runtime/src/services`
+(`api/…` in `apps/runtime/src/api`). A change that moves a home updates its row here.
+
+## Reads and writes
+
+- **Writes have one source of truth.** Each object below has one writer; every door (screen, extension, agent) calls it.
+- **Reads are free.** Build a projection, cache a ledger answer, put it into the page's first answers, keep a copy in the
+  browser (IndexedDB, local-first). An answer cut to a person is kept under everything it depends on: the login (it decides
+  the role, the pages and the test realm) and whether the session is narrow. A copy in the browser goes when they sign out
+  or their rights change.
+- **A decision about money, and whatever is written, reads the database** (the ledger, for what is the ledger's), never a
+  cache. ESLint keeps `read-memo.ts` and `homes-now.ts` out of the six services that write money.
+- What is there to use: `remembered` (`read-memo.ts`) keeps an answer in the api's memory until one of its topics changes;
+  `workboard-live.ts` tells an open tab which topics changed for this reader (a new source gets its topic and its rule in
+  `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
+  screen asks; `api/own-writes.ts` drops the memory after a write. Nothing hears the ledger change: give its answers a
+  lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
+
+## Sales, shifts, reports, pay
+
+| Thing | Written by | Know before you change it |
+|---|---|---|
+| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction. Where a share lands is `landShare` (`sale-rule-screens.ts`), for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
+| Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
+| What a shift is | `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
+| A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
+| Report lines against sales | `report-line-pairs.ts`, shown by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |
+| A sale's way to a payout | `sale-chain.ts` (reads only) | Says «неизвестно» when a source does not answer |
+| What holds a payout | `payout-sale-blockers.ts` | One selector for Workboard and `hub sale questions --person`: all logins and pages of the person |
+| Pots | `pots.ts`, `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |
+| Chargebacks, refunds | `payment-reversals.ts` (`recordReversal`), `fansly-refunds.ts` | The sale stays as it was; a negated row beside it counts only when tied to it for sure. Fansly names refunds only in the daily statistics buckets |
+| Deductions for them | `reversal-deductions.ts`, `reversal-deduction-rules.ts` | Only on the owner's decision; the ledger takes the whole snapshot |
+| Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`ledger-payouts.ts`). Hub computes no pay |
+
+**Locks**, always in this order: `lockSaleSettlements` → the day's refresh → `lockWorkboardPots` → `payment_reversals FOR UPDATE`.
+Whoever writes a decision, an agreement or a report's version takes `lockSaleSettlements` first in the transaction and reads
+under it what it writes from. Never hold a lock across a call to the ledger, and never take `lockSaleSettlements` under a
+page's money lock.
+
+## People, sign-in, keys
+
+| Thing | Written by | Know before you change it |
+|---|---|---|
+| People, logins, rights, schedule, pay terms | `people/` → `people`, `person_*` | A login is not a person (`person_logins`). Never rename `users.username`: scripts outside match by it. Pay terms are the owner's alone; where a person is paid, the person's and the owner's |
+| Sign-in across names | `signin-handoff.ts`; `api/origin-check.ts` | Cookies are host-only; a one-time code carries the session. An old address gets a row in `packages/ui/src/old-addresses.ts` and a redirect, never a second screen |
+| ContentOps' sign-in and actions | `contentops-signin.ts`, `person-door.ts` | It acts as the signed-in person; a new operation is a row of `person-door.ts`. A content manager opens nothing else of Hub (`content-manager-operations.ts`) |
+| Agent keys | `insertPersonAgentKey` (`packages/db/src/repositories/people.ts`) | One live key an agent; the next one is issued as its replacement: `docs/agent-doors.md` |
+| The owner's agent | `owner-agent-door.ts` | A table of operations; `OWNER_AGENT_NEVER` lists what it never gets |
+| Who may call what | `auth` of each route in `packages/contracts` | `docs/identity-rights-matrix.md` |
+| The test team on production | `sandbox/realm.ts`, conditions in `packages/db/src/repositories/realm.ts` | A read without a page filter names the conditions; "all pages" means live pages. A stand-in page plays a live one for a test login. Proof: `tests/sandbox-realm-wall.integration.test.ts`, `tests/sandbox-realm-background.integration.test.ts`. `cli.js sandbox:seed [--scenario …] [--stand-in <page>]`; `sandbox:remove` on the owner's word |
+
+## Work
+
+| Thing | Written by | Know before you change it |
+|---|---|---|
+| What waits for a person | `matters.ts` → `matters` | One writer per kind; closes when the cause is gone. A new kind gets its group in `packages/contracts/src/waiting-groups.ts`. History goes to `object_events` |
+| Custom orders | `custom-orders/` → `custom_orders` | `custom-orders/checks.ts` opens what waits; `custom-orders/leaders.ts` says whose step it is. ContentOps reports files, Hub closes the order |
+| Screens and menus | `packages/ui/src/screens.ts` | A screen is a row: product, address, who sees it |
+| Traffic sources | `packages/db/src/repositories/traffic-bindings.ts` (`cli.js traffic:*`) | What was paid is read from the ledger by `ledger_names` (`traffic-payments.ts`) |
+| Telegram messages to people | `people-messages/`, kinds in `packages/contracts/src/people-message-kinds.ts` | Off until both the token and the kind are on |
+| Pages agents write | `agent-reports.ts` (`hub report put`) | A page of the section `learn` reaches the team after the owner approves it |
+| Routines and copies | `system-state.ts`; the Mac's reporter is `scripts/system-state/` | A problem becomes a matter |
+| Connection reports | `client-connectivity.ts`, `client-connectivity-console.ts`; the program is `tools/connection-doctor` | Never a source of shifts or pay. `packages/ui/src/console/report` is copied whole into the program: `react` and its own files only. The VPN keys are derived in Go too (`connectivity-vpn-probe.ts`) |
+
+## Platforms, capture, AI
+
+- **Pace and sends.** The pause between a page's requests is 2 to 60 s, set by the owner. A send, a post or a page change gets
+  one attempt. The one exception is a part of an upload: its PUT goes to S3, not to Fansly, up to 3 at once and 3 tries each
+  (`part-lane.ts` in `apps/runtime/src/sync/engine`, `uploads.ts` in `apps/runtime/src/sync/fansly/publish`). What the site does
+  when it posts: `~/code/8-docs/2026-10-24-fansly-post-flow.md`.
+- **Capture.** With `captureEngineCasMode = pointer_only` (production) the sync engine's larger `observations` rows have no
+  inline payload: the body is a `hot_zstd` object. To step back, set it to `off`: new rows are inline again, written ones stay
+  readable. Never go back to an image older than `435db0063cae`.
+- **AI.** What a person asks for goes through the gateway (`ai-gateway.ts` and its parts beside it,
+  `docs/ai-gateway-contract.md`): keys, prompts, spend. Photos in chats are described by `ai-media-describe/`
+  (`docs/runbooks/ai-media-describe.md`), voice notes are made by `voice-notes.ts`.
+- **Failures.** Codes, retries, incidents and alerts: `docs/error-handling.md`.
+
+## On the server
+
+`ssh root@152.53.191.242 'docker exec agency-hub-api-1 node /app/apps/runtime/dist/cli.js <command> --help'`
+
+| Question | Command |
+|---|---|
+| What AI money went to | `ai:spend --from YYYY-MM-DD [--to …] [--json]` (yesterday by default) |
+| A live setting | `config get <key>`, `config set <key> <value> --note <why>`, `config clear <key> --note <why>` |
+| Whose sales, computed again | `sale-homes:refresh` |
+| Chargebacks and refunds | `reversals detect`, `reversals link`, `reversals void` |
+| Models' questionnaires | `model-applications:list`, `model-applications:show <id>`, `model-applications:live`. Personal data: read on the server, copy nowhere |
+| Connection reports | `connectivity:list`, `connectivity:show`, `diag:list`, `diag:issue` |
+
+Copies of the data: none (`docs/runbooks/business-backup.md`). PostgreSQL settings changed online and their rollback:
+`docs/runbooks/postgres-settings.md`.
