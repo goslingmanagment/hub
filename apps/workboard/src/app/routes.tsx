@@ -1,7 +1,7 @@
 import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type RouteObject } from "react-router";
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
-import { START_PATH, startOpen, useAccountStart } from "@/shared/start";
-import { CHATTER, TEAM, homePath, useMe } from "@/shared/useMe";
+import { boardHome, useAccountStart } from "@/shared/start";
+import { CHATTER, TEAM, useMe } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
@@ -29,10 +29,8 @@ export interface ScreenHandle {
 function HomeRedirect() {
   const location = useLocation();
   const { role } = useMe();
-  const start = useAccountStart();
-  const asks = role === "chatter";
-  if (asks && start.isPending) return null;
-  const pathname = asks && startOpen(start.data) ? START_PATH : homePath(role);
+  const pathname = boardHome(role, useAccountStart());
+  if (!pathname) return <ScreenFallback />;
   return <Navigate to={{ pathname, search: location.search }} replace />;
 }
 

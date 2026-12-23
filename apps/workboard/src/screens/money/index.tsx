@@ -3,6 +3,7 @@ import { EmptyState, Hint, Money, Section, Table, type Column } from "@agency_hu
 import { formatDay, formatSignedMills } from "@agency_hub_core/ui/format";
 import type { AccountPay } from "@agency_hub_core/contracts";
 import { ScreenHeader } from "@/shared/ScreenHeader";
+import { useSectionPath } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { usePeriod } from "@/shared/usePeriod";
 import { MoneyBlock } from "../my-shifts/MyMoney";
@@ -15,9 +16,9 @@ import "../my-shifts/my-money.css";
  * at `/payouts`, which leads to the owner's tabs (packages/ui old-addresses.ts).
  */
 export function MoneyHome() {
-  const { isOwner } = useMe();
+  const pathname = useSectionPath("money");
   const location = useLocation();
-  return <Navigate to={{ pathname: isOwner ? "/money/debts" : "/money/mine", search: location.search }} replace />;
+  return <Navigate to={{ pathname, search: location.search, hash: location.hash }} replace />;
 }
 
 const STATE_WORDS: Readonly<Record<MoneyDay["state"], string>> = { paid: "оплачено", to_pay: "к выплате", none: "не начислено" };

@@ -11,7 +11,7 @@ import { CHATTER_SHIFT_END_IDLE_MINUTES, CHATTER_SHIFT_PAGE_MIN_MESSAGES, SHIFT_
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS, shiftQuality } from "@agency_hub_core/ui/shiftReview";
 import { shiftIdleText, shiftIdleTitle, shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
-import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackState, useBackTarget, type BackTarget } from "@/shared/links";
+import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackState, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
 import { METRICS, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -385,7 +385,8 @@ export function ReviewScreen() {
   const at = parseShiftKey(shiftStart);
   // Straight from an address: «←» goes to Смены of the same period and page.
   const carried = carryParams(location.search).toString();
-  const back = useBackTarget({ to: carried ? `/shifts?${carried}` : "/shifts", label: "Смены" });
+  const shifts = useSectionPath("shifts");
+  const back = useBackTarget({ to: carried ? `${shifts}?${carried}` : shifts, label: "Смены" });
   if (!Number.isInteger(userId) || userId <= 0 || at === null) {
     return (
       <>

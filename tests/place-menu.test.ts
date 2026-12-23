@@ -3,12 +3,12 @@ import { PRODUCTS, productsOf } from "../packages/contracts/src/products.ts";
 import { workboardOldAddress } from "../packages/ui/src/old-addresses.ts";
 import { screenCommands, searchCommands } from "../packages/ui/src/palette.ts";
 import { carriedHref, crossHref, productLinks } from "../packages/ui/src/place.ts";
-import { SCREENS, WORKBOARD_PATH, addressApp, appOf, matchScreen, menuItemAt, productMenu, screenVisible } from "../packages/ui/src/screens.ts";
+import { SCREENS, WORKBOARD_PATH, addressApp, appOf, matchScreen, menuItemAt, productMenu, screenById, screenVisible, type MenuWhen } from "../packages/ui/src/screens.ts";
 import { CHATTER_SITE_ORIGIN, CONSOLE_ORIGIN, WORKBOARD_ORIGIN } from "../packages/ui/src/sites.ts";
 
 /** Each product's menu from the one table (products plan §2.2–2.3): who sees which item, where it leads, what an address lights. */
 
-const items = (product: "hub" | "workboard", role: string, holds: { newcomer?: boolean; leads?: boolean; money?: boolean; learn?: boolean } = {}) => {
+const items = (product: "hub" | "workboard", role: string, holds: Partial<Record<MenuWhen, boolean>> = {}) => {
   const menu = productMenu(product, role, holds);
   return [...menu.upper, ...menu.lower];
 };
@@ -55,11 +55,16 @@ describe("Workboard's menu", () => {
 
   it("leads every role directly to allowed Workboard screens without leaving the shell for a legacy redirect", () => {
     for (const role of ["owner", "team_lead", "chatter"]) {
-      for (const item of items("workboard", role, { newcomer: true, leads: true })) {
+      const commands = screenCommands(role, "workboard");
+      for (const item of items("workboard", role, { newcomer: true, leads: true, money: true, learn: true, reactivation: true })) {
         const screen = matchScreen(item.to)?.screen;
         expect(screen?.product, item.to).toBe("workboard");
         expect(screenVisible(screen!, role), `${role} ${item.to}`).toBe(true);
         expect(item.app).toBe("workboard");
+        expect(menuItemAt(item.to)).toBe(item.id);
+        if (item.id === "money") expect(screen?.id).toBe(role === "owner" ? "money-debts" : "money-mine");
+        if (item.id === "shifts") expect(screen?.id).toBe(role === "chatter" ? "my-shifts" : "shifts");
+        if (!screenById(item.id).notSearched) expect(commands.find((command) => command.id === `screen:${item.id}`)?.to).toBe(item.to);
         const pathname = item.to.slice(WORKBOARD_PATH.length - 1);
         expect(workboardOldAddress({ pathname, search: "", hash: "" }), item.to).toBeNull();
       }

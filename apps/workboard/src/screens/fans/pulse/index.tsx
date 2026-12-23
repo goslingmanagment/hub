@@ -1,4 +1,4 @@
-import { lazy, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams, Link, Navigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -26,6 +26,7 @@ import { carryParams } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
+import { RestoredPeriod } from "@/shared/usePeriod";
 import { PageSelector, Network, Coverage, pulseParams } from "./Selector.js";
 import { pageQuery } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
@@ -80,6 +81,7 @@ function Modes({ sources, resume }: { sources: boolean; resume?: Visit | undefin
 export function PulseScreen() {
   const { user, canReactivate } = useMe();
   const [params, setParams] = useSearchParams();
+  const restoringPeriod = useContext(RestoredPeriod) !== null;
   const pages = usePulsePages(user?.id, canReactivate, true);
   const links = useSourceLinks(user?.id, canReactivate);
   const privacy = useMask();
@@ -92,6 +94,7 @@ export function PulseScreen() {
   const last = lastVisits.get(user.id);
   const resume = directory.some((p) => p.pageLabel === last?.label) ? last : undefined;
   if (source) return <Sources modes={directory.length ? <Modes sources resume={resume} /> : undefined} privacy={privacy} />;
+  let resolved = params;
   if (!params.has("pulsePage") && directory.length) {
     // Resolve the old model links too. Back must return to this page even after a later switch.
     const model = params.get("pulseModel");
@@ -100,11 +103,10 @@ export function PulseScreen() {
     const start = choices.find((p) => p.pageLabel === scoped) ?? choices.find((p) => p.pageLabel === resume?.label) ?? choices[0];
     if (start) {
       const queue = requestedQueue(params) ?? (start.pageLabel === resume?.label ? resume.queue : undefined);
-      const next = pulseParams(params, start.pageLabel, queue);
-      return <Navigate replace to={{ search: next.toString() }} />;
+      resolved = pulseParams(params, start.pageLabel, queue);
     }
   }
-  const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
+  const page = directory.find((p) => p.pageLabel === resolved.get("pulsePage"));
   const refresh = () => {
     void pages.refetch();
     void links.refetch();
@@ -132,19 +134,25 @@ export function PulseScreen() {
       </>
     );
   return (
-    <Page
-      key={user.id}
-      page={page}
-      pages={directory}
-      user={user.id}
-      hasSources={hasSources}
-      {...privacy}
-      reload={refresh}
-    />
+    <>
+      {/* Keep the selected page and queue mounted while the shell and then this screen fill in the address. */}
+      {!restoringPeriod && resolved !== params && <Navigate replace to={{ search: resolved.toString() }} />}
+      <Page
+        key={user.id}
+        params={resolved}
+        page={page}
+        pages={directory}
+        user={user.id}
+        hasSources={hasSources}
+        {...privacy}
+        reload={refresh}
+      />
+    </>
   );
 }
 
 function Page({
+  params,
   page,
   pages,
   user,
@@ -153,6 +161,7 @@ function Page({
   toggle,
   reload,
 }: {
+  params: URLSearchParams;
   page: FanPulsePage;
   pages: FanPulsePage[];
   user: number;
@@ -161,7 +170,7 @@ function Page({
   toggle: () => void;
   reload: () => void;
 }) {
-  const [params, go] = useSearchParams();
+  const [, go] = useSearchParams();
   const [selection, reset] = useState(0);
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
@@ -219,7 +228,7 @@ function Page({
         )}
         <div className="fp-desk">
           {data ? (
-            <Board key={pageLabel + ":" + selection} board={data} mask={mask} user={user} />
+            <Board key={pageLabel + ":" + selection} params={params} board={data} mask={mask} user={user} />
           ) : (
             <div className="fp-blank" role="status">
               {list.isPending && !list.isPaused ? (
@@ -276,8 +285,8 @@ function subscribeToReader(update: () => void) {
 }
 const isOverlay = () => window.matchMedia(readerQuery).matches;
 
-function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user: number }) {
-  const [params, setParams] = useSearchParams();
+function Board({ params, board, mask, user }: { params: URLSearchParams; board: FanPulseList; mask: boolean; user: number }) {
+  const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
   const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
   const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows);

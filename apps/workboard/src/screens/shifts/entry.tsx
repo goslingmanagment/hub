@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, useLocation } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
+import { useSectionPath } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 
 /**
@@ -17,9 +18,9 @@ function Loading() {
 
 /** `/shifts`: a chatter's «Мои», anyone else's journal. */
 export function ShiftsEntry() {
-  const { role } = useMe();
+  const pathname = useSectionPath("shifts");
   const location = useLocation();
-  if (role === "chatter") return <Navigate to={{ pathname: "/shifts/mine", search: location.search, hash: location.hash }} replace />;
+  if (pathname !== "/shifts") return <Navigate to={{ pathname, search: location.search, hash: location.hash }} replace />;
   return <Suspense fallback={<Loading />}><Journal /></Suspense>;
 }
 

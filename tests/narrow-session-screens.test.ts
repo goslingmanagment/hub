@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { NARROW_WEB_SESSION_OPERATIONS, NARROW_WEB_SESSION_PASSWORD_ONLY } from "../packages/contracts/src/web-session-scopes.ts";
-import { NAME_MENU_ACCOUNT, WORKBOARD_PATH, productMenu } from "../packages/ui/src/screens.ts";
+import { NAME_MENU_ACCOUNT, WORKBOARD_PATH, productMenu, screenById } from "../packages/ui/src/screens.ts";
 
 // The narrow web session (opened from the extension, no password) and the chatter's part of Workboard: every screen
 // a chatter can open from Workboard's frame — its menu (the one table, packages/ui/src/screens.ts) and its name menu —
@@ -76,7 +76,8 @@ function chatterRoutes(): Array<{ path: string; module: string | null }> {
 
 /** The chatter's screens of Workboard's frame: its menu (a newcomer's, the longest) and the name menu. */
 function chatterScreens(): Array<{ id: string; path: string }> {
-  const menu = productMenu("workboard", "chatter", { newcomer: true, money: true, learn: true, reactivation: true }).upper.map((item) => ({ id: item.id, path: item.to }));
+  // Check the whole section, including sibling routes when the menu opens a particular tab.
+  const menu = productMenu("workboard", "chatter", { newcomer: true, money: true, learn: true, reactivation: true }).upper.map(({ id }) => screenById(id));
   return [...menu, { id: NAME_MENU_ACCOUNT.id, path: NAME_MENU_ACCOUNT.path }];
 }
 

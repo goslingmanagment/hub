@@ -1,19 +1,28 @@
-import { routerBase } from "@/app/edition";
+import { PRODUCT_BASE, routerBase } from "@/app/edition";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Link, useLocation, type To } from "react-router";
 import { Person, type PersonStatus } from "@agency_hub_core/ui";
 import { pickPeriodParams } from "@agency_hub_core/ui/period";
+import { screenById, screenEntryPath } from "@agency_hub_core/ui/screens";
 import type { TeamPersonTab } from "@agency_hub_core/contracts";
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
 import { usePrefetch } from "./prefetch";
 import { reviewTarget } from "./reviewTarget";
+import { useMe } from "./useMe";
 
 /**
  * The app's addresses and the links between screens. Every drill-down carries
  * the period and the page filter of where it starts (spec §3: «week 19–25 Oct
  * → the profile of 19–25 Oct», never of this week).
  */
+
+/** In-board links and bookmarks land on the same tab as the menu, within this edition's router. */
+export function useSectionPath(id: "shifts" | "money"): string {
+  const { role } = useMe();
+  const section = screenById(id);
+  return (role ? screenEntryPath(section, role) : section.path).slice(PRODUCT_BASE.length);
+}
 
 /** The period (`week`/`days`/`from`/`to`) and the page filter (`page`) of an address. */
 export function carryParams(search: URLSearchParams | string): URLSearchParams {

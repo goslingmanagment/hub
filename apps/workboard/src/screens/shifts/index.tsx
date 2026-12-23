@@ -6,6 +6,7 @@ import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
+import { useSectionPath } from "@/shared/links";
 import { usePeopleIndex } from "@/shared/people";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
@@ -54,6 +55,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const { spec, period, today } = calendar;
   const { page, setPage } = usePageFilter();
   const { isOwner } = useMe();
+  const shifts = useSectionPath("shifts");
   const location = useLocation();
   const [search] = useSearchParams();
   const queryClient = useQueryClient();
@@ -131,7 +133,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     body = mine ? (
       <EmptyState
         title={`У вас ${words} смен нет`}
-        action={<LinkButton to={{ pathname: "/shifts", search: everyone.toString() ? `?${everyone.toString()}` : "" }}>Все смены</LinkButton>}
+        action={<LinkButton to={{ pathname: shifts, search: everyone.toString() }}>Все смены</LinkButton>}
       />
     ) : page !== null ? (
       <EmptyState
@@ -214,7 +216,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         {mine && (
           <p className="shifts-mine">
             Только ваши смены.{" "}
-            <Link className="ui-link" to={{ pathname: "/shifts", search: everyone.toString() ? `?${everyone.toString()}` : "" }}>Все смены</Link>
+            <Link className="ui-link" to={{ pathname: shifts, search: everyone.toString() }}>Все смены</Link>
           </p>
         )}
         <div className="shifts-top">

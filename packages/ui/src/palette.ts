@@ -10,6 +10,7 @@
 import {
   SCREENS,
   SECTIONS,
+  screenEntryPath,
   screenParts,
   screenVisible,
   tabOfScreen,
@@ -68,7 +69,7 @@ export function screenCommands(role: Role, product: ScreenProduct = "hub"): Comm
     for (const screen of SCREENS) {
       if (screen.product !== "workboard" || screen.notSearched || !screenVisible(screen, role)) continue;
       commands.push({
-        id: `screen:${screen.id}`, label: screen.label, group: "Разделы", to: screen.path, hint: "",
+        id: `screen:${screen.id}`, label: screen.label, group: "Разделы", to: screenEntryPath(screen, role), hint: "",
         keywords: `${screen.title} ${screen.keywords ?? ""}`, searchOnly: screen.deep === true,
       });
     }
