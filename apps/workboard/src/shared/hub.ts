@@ -1,8 +1,9 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { createClient, kernelOperations } from "@kernel/sdk";
-import { createHubClient, hubErrorStatus, type KernelClient } from "@agency_hub_core/ui/hubClient";
+import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/edition";
+import { bootFetch, warnOfUnusedBoot } from "./bootFetch";
 
 /**
  * Workboard's Hub client and query cache: the generated SDK on the console's
@@ -26,7 +27,8 @@ function goSignIn() {
   window.location.assign(signInHref());
 }
 
-const sessionClient = createHubClient({ onSessionExpired: goSignIn });
+const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: bootFetch(hubFetch) });
+if (import.meta.env.DEV) warnOfUnusedBoot();
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
 export const previewChatters = (signal?: AbortSignal) => sessionClient.workboardPreviewChatters({ signal });

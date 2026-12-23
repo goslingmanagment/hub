@@ -52,6 +52,7 @@ export * from "./traffic-source-proposal.ts";
 export * from "./link-fans.ts";
 export * from "./unicode.ts";
 export * from "./types.ts";
+export * from "./workboard-boot.ts";
 
 export type * from "./ofapi-vendor-usage.ts";
 export * from "./ofapi-collection-registry.ts";

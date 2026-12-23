@@ -27,3 +27,4 @@ export * from "./publications.ts";
 export * from "./publication-files.ts";
 export * from "./ai-feature-settings.ts";
 export * from "./people-messages.ts";
+export * from "./workboard-boot.ts";

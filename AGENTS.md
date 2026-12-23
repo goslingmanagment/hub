@@ -197,6 +197,10 @@ the owner's machine (outside this repository); a change that moves a home or add
   service that writes money (ESLint holds it). Any successful write of the api drops it before its answer leaves
   (`api/own-writes.ts`). Four live switches, off until turned on: `workboardMemo`, `workboardLive`, `workboardBoot`,
   `workboardWarmReport`.
+- **What Workboard's page comes with** (`workboardBoot`): one table, `packages/shared/src/workboard-boot.ts`: a screen's first
+  reads by its address, letter for letter as the screen asks them; a screen that changes its first read changes its row (in
+  dev the console names answers nobody asked for). The page is `apps/runtime/src/api/workboard-document.ts`: each answer is the
+  route's own through `server.inject` with the person's cookie, never a service call; a ledger read never enters the table.
 - **Sign-in**: `services/signin-handoff.ts`. Cookies are host-only; a session crosses names by a one-time code; a
   cookie-authenticated change is taken only from the console's and the team's names (`api/origin-check.ts`). Other
   services redeem a code with their own key (`signin:<service>`), they never get the session.

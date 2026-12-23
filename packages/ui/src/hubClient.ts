@@ -35,11 +35,12 @@ export const hubFetch: typeof fetch = (input, init) => {
   return globalThis.fetch(input, init);
 };
 
-export function createHubClient(options: { onSessionExpired: () => void }): KernelClient {
+/** `fetch`: an app's own around `hubFetch` (Workboard's takes the answers its page came with). */
+export function createHubClient(options: { onSessionExpired: () => void; fetch?: typeof fetch }): KernelClient {
   return createClient({
     baseUrl: "",
     auth: { mode: "cookie" },
-    fetch: hubFetch,
+    fetch: options.fetch ?? hubFetch,
     onAuthError: (error, operation) => {
       // A failed login is a normal form error, not an expired session. So is a
       // mistyped current password in the cabinet: the kernel answers 401 there
