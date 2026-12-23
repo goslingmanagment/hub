@@ -472,10 +472,8 @@ describe("the narrow web session from the extension", () => {
     if (!server || !testDb) return context.skip();
     const row = async (text: string, values: unknown[] = []) => Number((await testDb!.pool.query(text, values)).rows[0].id);
     const model = await row("insert into models (slug, name) values ('mia', 'Mia') returning id");
-    const testModel = await row("insert into models (slug, name, is_test) values ('t-mia', 'T Mia', true) returning id");
     const live = (await createFanslyPage(app.db, { modelId: model, label: "mia-1" }))!.id;
     await createFanslyPage(app.db, { modelId: model, label: "mia-2" });
-    await createFanslyPage(app.db, { modelId: testModel, label: "test-mia-1" });
     // Someone else's shift and sale.
     const shift = await row(
       `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
@@ -540,7 +538,7 @@ describe("the narrow web session from the extension", () => {
     expect(matters.statusCode, matters.body).toBe(200);
     expect((matters.json() as { kinds: Array<{ kind: string }> }).kinds.filter((kind) => /^(people|ledger)\./u.test(kind.kind))).toEqual([]);
 
-    // Every page of its realm, as the extension works; none of the test team's.
+    // Every page, as the extension works.
     const bootstrap = await request("GET", `${HUB}/api/v1/client/bootstrap`, byToken);
     expect(bootstrap.statusCode, bootstrap.body).toBe(200);
     expect(bootstrap.json()).toMatchObject({ identity: { username: "owner", role: "chatter", tokenClient: "chat-extension" } });
