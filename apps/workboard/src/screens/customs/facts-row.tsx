@@ -115,6 +115,8 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
     }
     setBusy(true);
     await step.apply(order, { action: "given" });
+    // The board read again is drawn a task later and takes the row away: shown before that, the row would flash.
+    await new Promise((drawn) => setTimeout(drawn));
     // A failed board refresh must not leave the old row invisible.
     animation.current?.cancel();
     row.current?.classList.remove("cf-card--complete");
