@@ -4,7 +4,7 @@ import { FAN_PULSE_QUEUES, type FanPulseCounts, type FanPulsePage, type FanPulse
 import { kernel } from "@/shared/hub";
 import { accessLost } from "../sources/model.js";
 import { figuresOf, joined } from "./figures.js";
-import type { Collection } from "./model.js";
+import type { Collection, Row } from "./model.js";
 
 /** Every read of a page's list, whole or in parts, begins with this key. */
 export const pageKey = (user: number, pageLabel: string) => ["fanPulseList", user, pageLabel] as const;
@@ -47,6 +47,21 @@ export function figuresQuery(user: number, pageLabel: string) {
     queryKey: [...pageKey(user, pageLabel), "figures"] as const,
     queryFn: async ({ signal }) => figuresOf(await kernel.fanPulseList({ params: { pageLabel }, query: { queue: "all", limit: 1 } }, { signal })),
     retry: false, staleTime: 60_000,
+  });
+}
+
+/** Every conversation of a page's fans that was read begins with this key; the desk drops them all when it is left. */
+export const historiesKey = (user: number, pageLabel: string) => ["fanPulseHistory", user, pageLabel] as const;
+
+/** One fan's conversation, from its end. Kept a minute, for the step back. */
+export function historyQuery(user: number, pageLabel: string, { member, version }: Row) {
+  return infiniteQueryOptions({
+    queryKey: [...historiesKey(user, pageLabel), member, version] as const,
+    queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
+      params: { pageLabel, member: String(member) }, query: pageParam ? { before: pageParam } : {},
+    }, { signal }),
+    initialPageParam: null as string | null, getNextPageParam: (last) => last.before,
+    retry: false, gcTime: 60_000, staleTime: 30_000, refetchOnWindowFocus: "always",
   });
 }
 

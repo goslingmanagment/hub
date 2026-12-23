@@ -3,7 +3,7 @@ import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@kernel/sdk";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { FrameCaps, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
+import { FrameCaps, Gate, useFramePort, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
 import { kernel as sessionKernel } from "@/shared/hub";
 import { setLiveActive } from "@/shared/live";
 import { ReportBoard } from "./Board";
@@ -11,6 +11,7 @@ import { BoardKernel, useCurrentReport, useReport } from "./data";
 import { startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
 import { openedAgain, rereadOnChange } from "./reread";
+import { useTabLive } from "./tabLive";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
@@ -95,6 +96,7 @@ export function ReportScreen() {
   useEffect(() => {
     document.title = TITLE;
   }, []);
+  useTabLive(shiftId);
   return (
     <BoardKernel.Provider value={sessionKernel}>
       {params.shiftId !== undefined && shiftId === null
@@ -106,21 +108,6 @@ export function ReportScreen() {
   );
 }
 
-/**
- * Whether the frame is seen now. The extension folds it with `display: none` and keeps it loaded: Firefox then gives it
- * no size, Chromium leaves it the last one and says only that nothing of it is on screen.
- */
-function watchFrameSeen(): { seen: () => boolean; shown: () => void; stop: () => void } {
-  let onScreen = true;
-  const observer = new IntersectionObserver((entries) => { onScreen = entries.at(-1)?.isIntersecting ?? onScreen; });
-  observer.observe(document.documentElement);
-  return {
-    seen: () => onScreen && document.visibilityState === "visible" && window.innerWidth > 0 && window.innerHeight > 0,
-    /** The extension says it opened the frame. */
-    shown: () => { onScreen = true; },
-    stop: () => observer.disconnect(),
-  };
-}
 const NOTHING_KNOWN = () => Promise.resolve(null);
 
 /** `/frame/report[?shift=<id>]`: the board in the extension's frame, its requests over the extension's port (handshake v2). */

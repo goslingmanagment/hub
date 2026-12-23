@@ -1,8 +1,8 @@
 .wb-today-intro { padding: 28px var(--wb-gutter) 0; }
 .wb-studio.wb-today-intro .intro { margin-bottom: 0; flex-wrap: wrap; }
 .wb-studio.wb-today-intro .actions { flex-wrap: wrap; }
-.wb-keep:has(> .wb-today-intro) + .today { padding-top: 25px; }
-.wb-keep:has(> .wb-today-intro) + .today .today-grid { gap: var(--wb-gap); }
+.wb-keep[data-keep^="today/head"] + .today { padding-top: 25px; }
+.wb-keep[data-keep^="today/head"] + .today .today-grid { gap: var(--wb-gap); }
 .wb-personal-card {
   background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
   box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));
@@ -94,7 +94,8 @@
 .today-work .shl-line__title, .today-ready { font-size: var(--ui-fs-14); font-weight: 500; }
 .today-work .shl-line--info, .today-work .shl-line__facts { color: var(--ui-text-2); }
 .today-work .shl-line > summary { padding: 0; }
-.today-work .shl-line .ui-disclosure__body { padding: 4px 0 4px 22px; }
+.today-work .shl-line .ui-disclosure__body { --ui-fold-gap: 4px; padding: 0 0 0 22px; }
+.today-work .shl-line .ui-disclosure__body::after { content: ""; display: block; height: 4px; }
 .today-ready, .today-notes {
   margin-top: 14px;
   padding-top: 10px;
@@ -114,7 +115,7 @@
   margin-left: 4px;
 }
 .today-notes[open] .today-notes__sample { display: none; }
-.today-notes .ui-disclosure__body { display: grid; gap: 10px; font-size: var(--ui-fs-13); }
+.today-notes .ui-disclosure__body { --ui-fold-gap: 2px; display: grid; gap: 10px; font-size: var(--ui-fs-13); }
 @media (min-width: 1600px) {
   .today-work { grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); }
 }

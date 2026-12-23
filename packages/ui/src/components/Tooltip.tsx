@@ -78,7 +78,10 @@ function TooltipAroundElement({ content, children, side = "top", align = "center
         onMouseLeave={hide}
         // A press means the reader moved on (a row opens a panel): the hint must not stay over what opened.
         onPointerDown={hide}
-        onFocus={() => setOpen(true)}
+        // The keyboard's focus alone: a press focuses the button too, right after `hide`, and would open the hint it closed.
+        onFocus={(event) => {
+          if (event.target.matches(":focus-visible")) setOpen(true);
+        }}
         onBlur={hide}
       >
         {children}

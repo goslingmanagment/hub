@@ -103,13 +103,18 @@ export function useFindingAct() {
   });
 }
 
-/** A step of an order named by its code at the call: the order and the board refresh. */
+/**
+ * A step of an order named by its code at the call: the order and the board refresh. `onTaken` — Hub has taken the step,
+ * said at once: the step itself is over only after `onApplied` (the row's leaving) and the board read again.
+ */
 export function useAnyCustomStep(onApplied?: (detail: CustomOrderDetailResponse) => Promise<void>) {
   const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
-    mutationFn: (input: { code: string; body: CustomOrderActionBody }) => kernel.customOrderAct({ params: { code: input.code }, body: input.body }),
-    onSuccess: async (detail: CustomOrderDetailResponse) => {
+    mutationFn: (input: { code: string; body: CustomOrderActionBody; onTaken?: (detail: CustomOrderDetailResponse) => void }) =>
+      kernel.customOrderAct({ params: { code: input.code }, body: input.body }),
+    onSuccess: async (detail: CustomOrderDetailResponse, input) => {
+      input.onTaken?.(detail);
       await onApplied?.(detail);
       keepAnswer(qc, detail);
     },

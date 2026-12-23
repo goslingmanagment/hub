@@ -1,7 +1,8 @@
+import { usePrefetchQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { usePageFanDetail } from "@/screens/fans/data";
+import { pageFanDetailQuery, usePageFanDetail } from "@/screens/fans/data";
 import { useAuthMe } from "@/screens/fans/frame";
 import { KernelApiError } from "@/screens/fans/sdk";
 import { useDashboardShell } from "@/screens/fans/frame";
@@ -9,7 +10,6 @@ import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { StatCardSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/screens/fans/frame";
 import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
@@ -32,6 +32,11 @@ function hasRememberedReturn(state: unknown): boolean {
   return typeof state === "object" && state !== null && "backTo" in state && typeof state.backTo === "string" && isSafeInAppPath(state.backTo);
 }
 
+/** The name the list called him by: the title until his own card comes. */
+function nameOfList(state: unknown): string | undefined {
+  return typeof state === "object" && state !== null && "fanLabel" in state && typeof state.fanLabel === "string" ? state.fanLabel : undefined;
+}
+
 async function copy(url: string, kind: "chat" | "profile") {
   if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
     toast.error("Буфер обмена недоступен");
@@ -47,7 +52,8 @@ async function copy(url: string, kind: "chat" | "profile") {
 
 /**
  * The fan's card on one page: who he is to this page and on the others. The page
- * and the fan come from the path; the filter does not touch them (§8).
+ * and the fan come from the path; the filter does not touch them (§8). They are enough for every read, so the
+ * sections stand from the first frame and ask at once; what only the fan's own read knows (`detail`) comes into them.
  */
 export function FanCardPage() {
   const params = useParams<{ pageLabel: string; platform: string; platformUserId: string }>();
@@ -68,6 +74,8 @@ export function FanCardPage() {
   const backTo = resolveFanProfileBackTarget(location.state, pageLabel);
   const routeKey = `${pageLabel}\0${platform}\0${platformUserId}`;
 
+  // Who he is and his money leave first (`usePrefetchQuery` asks while drawing): a section below asks before its page does.
+  usePrefetchQuery(pageFanDetailQuery(pageLabel, platformUserId));
   const detail = usePageFanDetail(pageLabel, platformUserId);
   const money = useFanMoney(platform, platformUserId, pageLabel, period);
   const row = useFanRow({ pageLabel, platform, platformUserId });
@@ -82,66 +90,62 @@ export function FanCardPage() {
   const here = `${location.pathname}${location.search}`;
   const back = hasRememberedReturn(location.state) ? <Link to={backTo} className="link fan-back">← Назад</Link> : null;
 
-  if (!detail.data) {
+  if (!detail.data && detail.isError) {
     const missing = (detail.error instanceof KernelApiError && detail.error.status === 404);
-    if (detail.isError) {
-      return (
-        <div className="fan-screen">
-          {back}
-          {missing ? (
-            <StatusPanel
-              title={`Такого фана нет на ${pageLabel}`}
-              description="Он мог удалить аккаунт или никогда не быть на этой странице."
-              action={<button type="button" className="btn btn-sm" onClick={() => navigate(backTo)}>Назад к списку</button>}
-            />
-          ) : (
-            <NoAnswerPanel retry={detail.refetch} />
-          )}
-        </div>
-      );
-    }
     return (
-      <div className="fan-screen" aria-busy="true">
-        <PageHeader description={<Skeleton width={320} />} />
-        <StatCardSkeleton count={4} />
+      <div className="fan-screen">
+        {back}
+        {missing ? (
+          <StatusPanel
+            title={`Такого фана нет на ${pageLabel}`}
+            description="Он мог удалить аккаунт или никогда не быть на этой странице."
+            action={<button type="button" className="btn btn-sm" onClick={() => navigate(backTo)}>Назад к списку</button>}
+          />
+        ) : (
+          <NoAnswerPanel retry={detail.refetch} />
+        )}
       </div>
     );
   }
 
-  const { fan, page } = detail.data;
-  if (fan.platform !== platform) {
+  const fan = detail.data?.fan;
+  const page = detail.data?.page;
+  if (fan !== undefined && fan.platform !== platform) {
     return (
       <div className="fan-screen">
         <StatusPanel title={`Такого фана нет на ${pageLabel}`} description="Он мог удалить аккаунт или никогда не быть на этой странице." action={<button type="button" className="btn btn-sm" onClick={() => navigate(backTo)}>Назад к списку</button>} />
       </div>
     );
   }
-  const name = fanName(fan);
-  const link = resolveExternalLink(platform as ExternalLinkPlatform, { username: fan.username, platformConversationId: conversationId });
-  const profileLink = resolveExternalLink(platform as ExternalLinkPlatform, { username: fan.username });
+  const name = fan && fanName(fan);
+  const username = fan ? fan.username : row.data?.fan.username ?? null;
+  const modelName = page?.modelName ?? catalogPage?.modelName;
+  const link = resolveExternalLink(platform as ExternalLinkPlatform, { username, platformConversationId: conversationId });
+  const profileLink = resolveExternalLink(platform as ExternalLinkPlatform, { username });
   const linkWords = link?.kind === "chat" ? `Открыть чат на ${site}` : `Открыть профиль на ${site}`;
   const tier = money.lifetimeQuery.data ? tierOf(money.lifetimeQuery.data.metrics.lifetime.scopeGrossAmountMills) : null;
-  const facts = [
+  const facts = page === undefined ? [] : [
     page.isSubscriber ? (page.subscriptionExpiresAt ? `Подписан до ${formatDate(page.subscriptionExpiresAt)}` : "Подписан") : null,
     page.isSubscriber && page.autoRenew === false ? `без автопродления${page.autoRenewOffDetectedAt ? ` с ${formatDate(page.autoRenewOffDetectedAt)}` : ""}` : null,
     page.isSubscriber && page.subscriberSince ? `Подписан с ${formatDate(page.subscriberSince)}` : null,
     page.isFollower && page.followerSince ? `Фолловит с ${formatDate(page.followerSince)}` : null,
   ].filter((value): value is string => value !== null);
   const miss = row.data?.accountLookupMissAt ?? null;
+  const factsComing = page === undefined || (facts.length === 0 && miss === null && money.lifetimeQuery.isPending);
 
   return (
     <div className="fan-screen fan-card-screen">
       <PageHeader
-        title={name.label}
+        title={name?.label ?? nameOfList(location.state)}
         {...(hasRememberedReturn(location.state) ? { back: { to: backTo, label: "Фаны" } } : {})}
         description={
           <span className="fan-head-line">
             <Link className="fan-link" to={buildFansRoute("paying", pageLabel)}>{pageLabel}</Link>
-            <span>{page.modelName}</span>
-            <span>{PLATFORM_WORD[fan.platform]}</span>
-            {name.handle && <span>@{name.handle}</span>}
-            {fan.createdAtExternal && <span>на площадке с {formatDate(fan.createdAtExternal, { includeYear: true })}</span>}
-            {detail.data.chargebackRisk && <ChargebackRiskBadge risk={detail.data.chargebackRisk} />}
+            {modelName && <span>{modelName}</span>}
+            <span>{PLATFORM_WORD[platform as "fansly"] ?? platform}</span>
+            {name?.handle && <span>@{name.handle}</span>}
+            {fan?.createdAtExternal && <span>на площадке с {formatDate(fan.createdAtExternal, { includeYear: true })}</span>}
+            {detail.data?.chargebackRisk && <ChargebackRiskBadge risk={detail.data.chargebackRisk} />}
           </span>
         }
         actions={
@@ -172,7 +176,7 @@ export function FanCardPage() {
         }
       />
       <QueryNotice error={detail.isError} stale retry={detail.refetch} at={detail.dataUpdatedAt} />
-      {(facts.length > 0 || tier || miss) && (
+      {factsComing ? <p className="fan-facts fan-wait"><Skeleton width={360} /></p> : (facts.length > 0 || tier || miss) && (
         <p className="fan-facts">
           {facts.map((fact, index) => <span key={index}>{fact}</span>)}
           {tier && <span className="fan-tier">{tier}</span>}
@@ -180,7 +184,7 @@ export function FanCardPage() {
         </p>
       )}
 
-      <FanMoneyTiles money={money} pageLabel={pageLabel} platformName={site} period={period} row={row.data} lastTransactionAt={page.lastTransactionAt} />
+      <FanMoneyTiles money={money} pageLabel={pageLabel} platformName={site} period={period} row={row.data} lastTransactionAt={page?.lastTransactionAt ?? null} waiting={page === undefined} />
 
       <div className="fan-card-grid">
         <div className="fan-card-main">
@@ -194,7 +198,7 @@ export function FanCardPage() {
           />
         </div>
         <div className="fan-card-side">
-          <FanNotes key={routeKey} pageLabel={pageLabel} platformUserId={platformUserId} routeKey={routeKey} principalId={principalId} notes={page.notes} />
+          <FanNotes key={routeKey} pageLabel={pageLabel} platformUserId={platformUserId} routeKey={routeKey} principalId={principalId} notes={page?.notes ?? null} />
           <FanOtherPages detail={money.lifetimeQuery} platform={platform} platformUserId={platformUserId} platformName={site} period={period} backTo={here} />
           <FanWorkedWith pageLabel={pageLabel} platformUserId={platformUserId} />
         </div>

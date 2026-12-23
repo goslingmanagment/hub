@@ -6,6 +6,7 @@ import { cx } from "./cx.js";
 import type { LinkIntent } from "./intent.js";
 import { RowGlide } from "./rowGlide.js";
 import { Skeleton } from "./Skeleton.js";
+import { keepWidths, keptWidths } from "./tableWidths.js";
 import { Tooltip } from "./Tooltip.js";
 
 export { Mark, type MarkProps } from "./Mark.js";
@@ -104,7 +105,10 @@ export interface TableProps<Row> {
   /** Controlled sorting (the server sorts, or the address keeps it). */
   sort?: SortState | null;
   onSortChange?: (sort: SortState) => void;
-  /** The first load: skeleton rows of the same columns. */
+  /**
+   * The first load: skeleton rows of the same columns, in the widths the table of this `label` had last time
+   * (tableWidths.ts): give the skeleton and the rows one label. The first time ever, by the width rule.
+   */
   loading?: boolean;
   /** A new load over shown rows: the old rows at 60 %, no skeleton blinking. */
   refreshing?: boolean;
@@ -230,7 +234,25 @@ interface Fitted {
   width: number | null;
   /** Each column's width (px): its content plus an even share of the air. */
   cols: readonly number[];
+  /** Last time's widths under a skeleton: the columns take exactly these, whatever its grey bars would ask for. */
+  kept?: boolean;
 }
+
+/** The boxes the widths stand in: nothing of them changed, nothing to count again. */
+interface Boxes {
+  /** The place, the sheet inside it, the table. */
+  place: number;
+  room: number;
+  width: number;
+  height: number;
+}
+
+function boxesOf(place: HTMLElement, scroller: HTMLElement, table: HTMLElement): Boxes {
+  return { place: place.clientWidth, room: scroller.clientWidth, width: table.offsetWidth, height: table.offsetHeight };
+}
+
+const sameBoxes = (left: Boxes | null, right: Boxes) => left !== null
+  && left.place === right.place && left.room === right.room && left.width === right.width && left.height === right.height;
 
 function sameFit(left: Fitted | null, right: Fitted | null): boolean {
   if (left === null || right === null) return left === right;
@@ -277,6 +299,20 @@ function growKeyOf<Row>(columns: readonly Column<Row>[], roomy: boolean): string
   if (marked) return marked.key;
   if (!roomy || columns.length > 5 || columns.some((column) => column.width !== undefined)) return null;
   return columns.find((column) => !column.numeric)?.key ?? null;
+}
+
+/** The class of a column that stays while the rest scroll sideways: the first `sticky` of them. */
+const stickyClass = (index: number, sticky: number) => index < sticky && cx("ui-table__sticky", index === sticky - 1 && "ui-table__sticky--last");
+
+function cellClass<Row>(column: Column<Row>, index: number, sticky: number) {
+  return cx(
+    column.numeric && "ui-table__num",
+    column.muted && "ui-table__muted",
+    column.truncate && "ui-table__truncate",
+    column.nowrap && "ui-table__nowrap",
+    stickyClass(index, sticky),
+    column.className,
+  );
 }
 
 /**
@@ -376,24 +412,52 @@ export function Table<Row>({
   // The width rule (`fit`): the content's own width, measured with our column widths off and the sheet as wide as
   // its content (restored at once, before anything paints), then air shared evenly up to the place's width.
   const canFit = fit && frame !== "bare" && !scrollX && typeof maxWidth !== "string" && !(rows.length === 0 && !loading);
+  const keys = columns.map((column) => column.key).join("|");
   // Read through a ref: callers build `columns` anew on each render, the observer must not be rebuilt for it.
-  const fitInputs = useRef({ canFit, columns, maxWidth });
-  fitInputs.current = { canFit, columns, maxWidth };
+  const fitInputs = useRef({ canFit, columns, maxWidth, rows, keys, label, loading });
+  fitInputs.current = { canFit, columns, maxWidth, rows, keys, label, loading };
+  // The widths chosen last, and what they were counted from: a measure is two layouts of every row, never made twice for the same.
+  const chosen = useRef<Fitted | null>(null);
+  const counted = useRef<{ text: string | null; keys: string; boxes: Boxes | null }>({ text: null, keys: "", boxes: null });
+
+  /** The chosen widths are on the page: the boxes they stand in are no news to the observer. */
+  const settle = useCallback(() => {
+    const scroller = scrollRef.current;
+    const table = tableRef.current;
+    const place = frameRef.current?.parentElement;
+    if (!scroller || !table || !place) return;
+    measure();
+    counted.current.boxes = boxesOf(place, scroller, table);
+    const { rows, columns, label, loading } = fitInputs.current;
+    if (loading || rows.length === 0 || table.scrollWidth > scroller.clientWidth + 1) return;
+    keepWidths(label, () => {
+      const heads = [...table.querySelectorAll<HTMLTableCellElement>(":scope > thead > tr > th")];
+      return {
+        place: contentWidth(place),
+        sheet: chosen.current?.width ?? null,
+        cols: columns.map((column, index) => [column.key, Math.round(heads[index]?.getBoundingClientRect().width ?? 0)] as const),
+      };
+    });
+  }, [measure]);
+
   const fitNow = useCallback(() => {
-    const { canFit, columns, maxWidth } = fitInputs.current;
+    const { canFit, columns, maxWidth, keys, label, loading } = fitInputs.current;
     const sheet = frameRef.current;
     const table = tableRef.current;
     const parent = sheet?.parentElement;
     if (!sheet || !table || !parent) return;
+    counted.current.text = table.textContent;
+    counted.current.keys = keys;
     const section = parent.classList.contains("ui-section") ? parent : null;
-    let next: Fitted | null = null;
+    const border = sheet.offsetWidth - sheet.clientWidth;
+    // The sheet's own width counts its hairlines when the app sizes boxes by their border (Tailwind's base does).
+    const borderBox = getComputedStyle(sheet).boxSizing === "border-box";
+    const kept = loading ? keptWidths(label, columns.map((column) => column.key), contentWidth(parent)) : null;
+    let next: Fitted | null = kept === null ? null : { ...kept, kept: true };
     const heads = [...table.querySelectorAll<HTMLTableCellElement>(":scope > thead > tr > th")];
-    if (canFit && heads.length === columns.length) {
+    if (next === null && canFit && heads.length === columns.length) {
       const cols = [...table.querySelectorAll<HTMLTableColElement>(":scope > colgroup > col")];
       const saved = { cols: cols.map((col) => col.style.width), width: sheet.style.width, maxWidth: sheet.style.maxWidth };
-      const border = sheet.offsetWidth - sheet.clientWidth;
-      // The sheet's own width counts its hairlines when the app sizes boxes by their border (Tailwind's base does).
-      const borderBox = getComputedStyle(sheet).boxSizing === "border-box";
       // The table's room: the place less the sheet's hairlines.
       const available = Math.min(contentWidth(parent), typeof maxWidth === "number" ? maxWidth : Infinity) - border;
       // The content's own widths: a column's set width is for a table that does not fit, not a reason to spread.
@@ -429,11 +493,22 @@ export function Table<Row>({
           width: target >= available ? null : Math.ceil(target) + (borderBox ? border : 0),
           cols: naturalCols.map((width, index) => width + Math.floor((takers.includes(index) ? air + shared : 0) + (index === last ? tail : 0))),
         };
-        if (section) setSectionFit(section, owner, next.width === null ? null : next.width + (borderBox ? 0 : border));
-      } else if (section) setSectionFit(section, owner, null);
-    } else if (section) setSectionFit(section, owner, null);
-    setFitted((current) => (sameFit(current, next) ? current : next));
-  }, [owner]);
+      }
+    }
+    if (section) setSectionFit(section, owner, next === null || next.width === null ? null : next.width + (borderBox ? 0 : border));
+    if (sameFit(chosen.current, next)) {
+      settle();
+      return;
+    }
+    chosen.current = next;
+    setFitted(next);
+  }, [owner, settle]);
+
+  const soon = useRef(0);
+  const fitSoon = useCallback(() => {
+    cancelAnimationFrame(soon.current);
+    soon.current = requestAnimationFrame(fitNow);
+  }, [fitNow]);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -441,31 +516,33 @@ export function Table<Row>({
     const section = frameRef.current?.parentElement?.classList.contains("ui-section") ? frameRef.current.parentElement : null;
     if (!scroller || !table || typeof ResizeObserver === "undefined") return;
     fitNow();
-    measure();
-    let frameId = 0;
+    // A fitted sheet is narrower than its place: watch the place to see the window grow.
+    const place = frameRef.current?.parentElement;
     // The rule again on the next frame, not inside the observer: its own change of width would loop the observer.
     const observer = new ResizeObserver(() => {
+      if (place && sameBoxes(counted.current.boxes, boxesOf(place, scroller, table))) return;
       measure();
-      cancelAnimationFrame(frameId);
-      frameId = requestAnimationFrame(fitNow);
+      fitSoon();
     });
     observer.observe(scroller);
     observer.observe(table);
-    // A fitted sheet is narrower than its place: watch the place to see the window grow.
-    const place = frameRef.current?.parentElement;
     if (place) observer.observe(place);
     return () => {
       observer.disconnect();
-      cancelAnimationFrame(frameId);
+      cancelAnimationFrame(soon.current);
       if (section) setSectionFit(section, owner, null);
     };
-  }, [measure, fitNow, owner, canFit, rows.length === 0, loading, columns.length]);
+  }, [measure, fitNow, fitSoon, owner, canFit, rows.length === 0, loading, columns.length]);
 
-  // New rows of the same count (a refresh, another page) may need other widths.
+  // Drawn: the widths chosen, or the frame that begins to scroll.
   useLayoutEffect(() => {
-    const frameId = requestAnimationFrame(fitNow);
-    return () => cancelAnimationFrame(frameId);
-  }, [rows, fitNow]);
+    if (chosen.current === fitted) settle();
+  }, [fitted, overflowing, settle]);
+
+  // New rows of the same count (a refresh, another page) may need other widths; the same words read again do not.
+  useLayoutEffect(() => {
+    if (counted.current.keys !== keys || counted.current.text !== (tableRef.current?.textContent ?? null)) fitSoon();
+  }, [rows, keys, fitSoon]);
 
   const sort = controlledSort !== undefined ? controlledSort : ownSort !== undefined ? ownSort : defaultSort;
   const navigate = useNavigate();
@@ -509,23 +586,124 @@ export function Table<Row>({
   }
 
   const showEmpty = !loading && rows.length === 0;
+  const stickyStyle = useCallback((index: number): CSSProperties | undefined => (index < sticky ? { left: stickyLeft[index] ?? 0 } : undefined), [sticky, stickyLeft]);
+  // The rows by themselves: the widths, the room and the sideways scroll, all measured after the rows are drawn, change the
+  // frame and the columns' widths and draw no row again.
+  const body = useMemo(() => (
+    <tbody>
+      {loading
+        ? Array.from({ length: skeletonRows }, (_, index) => (
+          <tr key={`skeleton-${index}`} aria-hidden>
+            {columns.map((column, columnIndex) => (
+              <td key={column.key} className={cellClass(column, columnIndex, sticky)} style={stickyStyle(columnIndex)}>
+                {/* As tall as the rows to come: a line is 24 px; a Person with a hint is two lines (44 px). */}
+                <span className="ui-table__skeleton" style={{ height: skeletonLines === 2 ? 44 : 24, justifyContent: column.numeric ? "flex-end" : "flex-start" }}>
+                  {skeletonLines === 2 && columnIndex === 0 ? (
+                    <>
+                      <Skeleton width={28} height={28} radius="50%" />
+                      <span className="ui-table__skeleton-lines">
+                        <Skeleton width={96 + ((index * 37) % 60)} />
+                        <Skeleton width={64 + ((index * 23) % 40)} height={12} />
+                      </span>
+                    </>
+                  ) : (
+                    <Skeleton width={column.numeric ? 64 : columnIndex === 0 ? 120 + ((index * 37) % 60) : 88 + ((index * 23 + columnIndex * 11) % 56)} />
+                  )}
+                </span>
+              </td>
+            ))}
+          </tr>
+        ))
+        : showEmpty
+          ? (
+            <tr className="ui-table__empty">
+              <td colSpan={columns.length}>{empty}</td>
+            </tr>
+          )
+          : sorted.map((row, rowIndex) => {
+            const key = rowKey(row);
+            const href = rowHref?.(row);
+            const detail = rowDetail?.(row);
+            const opens = rowDetail !== undefined && detail !== null && detail !== undefined && detail !== false;
+            const open = opens && (openKeys?.has(key) ?? false);
+            const toggle = () => onOpenChange?.(row, !open);
+            const clickable = href !== undefined || onRowClick !== undefined || opens;
+            const detailKey = `${detailId}-${rowIndex}`;
+            return (
+              <Fragment key={key}>
+                <tr
+                  {...(href !== undefined ? rowIntent?.(row) : undefined)}
+                  className={cx(
+                    clickable && "ui-table__row--link",
+                    open && "ui-table__row--open",
+                    selectedKey === key && "ui-table__row--selected",
+                    rowQuiet?.(row) && "ui-table__row--quiet",
+                    rowEmphasis?.(row) && "ui-table__row--emphasis",
+                    rowClassName?.(row),
+                  ) || undefined}
+                  aria-selected={selectedKey === undefined ? undefined : selectedKey === key}
+                  onClick={clickable ? (event) => {
+                    if (href !== undefined && (event.metaKey || event.ctrlKey) && !(event.target as Element).closest("a")) {
+                      window.open(`${base}${href}`, "_blank", "noopener");
+                      return;
+                    }
+                    if (!isPlainClick(event) || event.metaKey || event.ctrlKey) return;
+                    if (href !== undefined) navigate(href, rowState ? { state: rowState(row) } : undefined);
+                    else if (opens) toggle();
+                    else onRowClick?.(row);
+                  } : undefined}
+                  onAuxClick={href !== undefined ? (event) => {
+                    if (event.button === 1 && !(event.target as Element).closest("a")) window.open(`${base}${href}`, "_blank", "noopener");
+                  } : undefined}
+                >
+                  {columns.map((column, columnIndex) => {
+                    const content = column.cell(row, rowIndex);
+                    return (
+                      <td key={column.key} className={cellClass(column, columnIndex, sticky)} style={stickyStyle(columnIndex)}>
+                        {columnIndex === 0 && href !== undefined ? (
+                          <Link to={href} state={rowState?.(row)} className="ui-table__rowlink">{content}</Link>
+                        ) : columnIndex === 0 && opens ? (
+                          <button
+                            type="button"
+                            className="ui-table__rowlink ui-table__rowbutton ui-table__toggle"
+                            aria-expanded={open}
+                            aria-controls={open ? detailKey : undefined}
+                            onClick={toggle}
+                          >
+                            <ChevronRight size={16} strokeWidth={2} aria-hidden className="ui-table__chevron" />
+                            <span className="ui-table__toggle-words">{content}</span>
+                          </button>
+                        ) : columnIndex === 0 && rowDetail !== undefined ? (
+                          // Nothing to open: the words stand where the others' words stand, after the chevron's place.
+                          <span className="ui-table__toggle"><span aria-hidden className="ui-table__chevron-place" /><span className="ui-table__toggle-words">{content}</span></span>
+                        ) : columnIndex === 0 && onRowClick !== undefined ? (
+                          <button type="button" className="ui-table__rowlink ui-table__rowbutton" onClick={() => onRowClick(row)}>
+                            {content}
+                          </button>
+                        ) : content}
+                      </td>
+                    );
+                  })}
+                </tr>
+                {open && (
+                  <tr id={detailKey} className="ui-table__detail">
+                    <td colSpan={columns.length}>{detail}</td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+    </tbody>
+  ), [
+    base, columns, detailId, empty, loading, navigate, onOpenChange, onRowClick, openKeys, rowClassName, rowDetail, rowEmphasis, rowHref,
+    rowIntent, rowKey, rowQuiet, rowState, selectedKey, showEmpty, skeletonLines, skeletonRows, sorted, sticky, stickyStyle,
+  ]);
   if (showEmpty && empty === undefined) return null;
   const hasFooter = !loading && rows.length > 0 && columns.some((column) => column.footer !== undefined);
   const scrolling = scrollX || overflowing;
 
-  const stickyStyle = (index: number): CSSProperties | undefined => (index < sticky ? { left: stickyLeft[index] ?? 0 } : undefined);
-  const stickyClass = (index: number) => index < sticky && cx("ui-table__sticky", index === sticky - 1 && "ui-table__sticky--last");
   // Without the width rule (or with no room to share) the spare width goes to one column, the others hug their content.
   const shrinks = (column: Column<Row>) => fitted === null && growKey !== null && column.key !== growKey && column.width === undefined && (column.numeric || column.nowrap);
-
-  const cellClass = (column: Column<Row>, index: number) => cx(
-    column.numeric && "ui-table__num",
-    column.muted && "ui-table__muted",
-    column.truncate && "ui-table__truncate",
-    column.nowrap && "ui-table__nowrap",
-    stickyClass(index),
-    column.className,
-  );
 
   return (
     <div
@@ -539,6 +717,7 @@ export function Table<Row>({
           ref={tableRef}
           aria-label={label}
           aria-busy={loading || refreshing || undefined}
+          style={loading && fitted?.kept ? { tableLayout: "fixed" } : undefined}
           className={cx(
             "ui-table",
             dense && "ui-table--dense",
@@ -576,7 +755,7 @@ export function Table<Row>({
                     scope="col"
                     aria-sort={ariaSort}
                     style={stickyStyle(index)}
-                    className={cx(column.numeric && "ui-table__num", !wraps && "ui-table__th--nowrap", stickyClass(index)) || undefined}
+                    className={cx(column.numeric && "ui-table__num", !wraps && "ui-table__th--nowrap", stickyClass(index, sticky)) || undefined}
                   >
                     {hinted ? <Tooltip content={hint} align={column.numeric ? "end" : "start"}>{content}</Tooltip> : content}
                   </th>
@@ -584,114 +763,11 @@ export function Table<Row>({
               })}
             </tr>
           </thead>
-          <tbody>
-            {loading
-              ? Array.from({ length: skeletonRows }, (_, index) => (
-                <tr key={`skeleton-${index}`} aria-hidden>
-                  {columns.map((column, columnIndex) => (
-                    <td key={column.key} className={cellClass(column, columnIndex)} style={stickyStyle(columnIndex)}>
-                      {/* As tall as the rows to come: a line is 24 px; a Person with a hint is two lines (44 px). */}
-                      <span className="ui-table__skeleton" style={{ height: skeletonLines === 2 ? 44 : 24, justifyContent: column.numeric ? "flex-end" : "flex-start" }}>
-                        {skeletonLines === 2 && columnIndex === 0 ? (
-                          <>
-                            <Skeleton width={28} height={28} radius="50%" />
-                            <span className="ui-table__skeleton-lines">
-                              <Skeleton width={96 + ((index * 37) % 60)} />
-                              <Skeleton width={64 + ((index * 23) % 40)} height={12} />
-                            </span>
-                          </>
-                        ) : (
-                          <Skeleton width={column.numeric ? 64 : columnIndex === 0 ? 120 + ((index * 37) % 60) : 88 + ((index * 23 + columnIndex * 11) % 56)} />
-                        )}
-                      </span>
-                    </td>
-                  ))}
-                </tr>
-              ))
-              : showEmpty
-                ? (
-                  <tr className="ui-table__empty">
-                    <td colSpan={columns.length}>{empty}</td>
-                  </tr>
-                )
-                : sorted.map((row, rowIndex) => {
-                  const key = rowKey(row);
-                  const href = rowHref?.(row);
-                  const detail = rowDetail?.(row);
-                  const opens = rowDetail !== undefined && detail !== null && detail !== undefined && detail !== false;
-                  const open = opens && (openKeys?.has(key) ?? false);
-                  const toggle = () => onOpenChange?.(row, !open);
-                  const clickable = href !== undefined || onRowClick !== undefined || opens;
-                  const detailKey = `${detailId}-${rowIndex}`;
-                  return (
-                    <Fragment key={key}>
-                      <tr
-                        {...(href !== undefined ? rowIntent?.(row) : undefined)}
-                        className={cx(
-                          clickable && "ui-table__row--link",
-                          open && "ui-table__row--open",
-                          selectedKey === key && "ui-table__row--selected",
-                          rowQuiet?.(row) && "ui-table__row--quiet",
-                          rowEmphasis?.(row) && "ui-table__row--emphasis",
-                          rowClassName?.(row),
-                        ) || undefined}
-                        aria-selected={selectedKey === undefined ? undefined : selectedKey === key}
-                        onClick={clickable ? (event) => {
-                          if (href !== undefined && (event.metaKey || event.ctrlKey) && !(event.target as Element).closest("a")) {
-                            window.open(`${base}${href}`, "_blank", "noopener");
-                            return;
-                          }
-                          if (!isPlainClick(event) || event.metaKey || event.ctrlKey) return;
-                          if (href !== undefined) navigate(href, rowState ? { state: rowState(row) } : undefined);
-                          else if (opens) toggle();
-                          else onRowClick?.(row);
-                        } : undefined}
-                        onAuxClick={href !== undefined ? (event) => {
-                          if (event.button === 1 && !(event.target as Element).closest("a")) window.open(`${base}${href}`, "_blank", "noopener");
-                        } : undefined}
-                      >
-                        {columns.map((column, columnIndex) => {
-                          const content = column.cell(row, rowIndex);
-                          return (
-                            <td key={column.key} className={cellClass(column, columnIndex)} style={stickyStyle(columnIndex)}>
-                              {columnIndex === 0 && href !== undefined ? (
-                                <Link to={href} state={rowState?.(row)} className="ui-table__rowlink">{content}</Link>
-                              ) : columnIndex === 0 && opens ? (
-                                <button
-                                  type="button"
-                                  className="ui-table__rowlink ui-table__rowbutton ui-table__toggle"
-                                  aria-expanded={open}
-                                  aria-controls={open ? detailKey : undefined}
-                                  onClick={toggle}
-                                >
-                                  <ChevronRight size={16} strokeWidth={2} aria-hidden className="ui-table__chevron" />
-                                  <span className="ui-table__toggle-words">{content}</span>
-                                </button>
-                              ) : columnIndex === 0 && rowDetail !== undefined ? (
-                                // Nothing to open: the words stand where the others' words stand, after the chevron's place.
-                                <span className="ui-table__toggle"><span aria-hidden className="ui-table__chevron-place" /><span className="ui-table__toggle-words">{content}</span></span>
-                              ) : columnIndex === 0 && onRowClick !== undefined ? (
-                                <button type="button" className="ui-table__rowlink ui-table__rowbutton" onClick={() => onRowClick(row)}>
-                                  {content}
-                                </button>
-                              ) : content}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                      {open && (
-                        <tr id={detailKey} className="ui-table__detail">
-                          <td colSpan={columns.length}>{detail}</td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-          </tbody>
+          {body}
           {hasFooter && (
             <tfoot>
               <tr>
-                {columns.map((column, index) => <td key={column.key} className={cellClass(column, index)} style={stickyStyle(index)}>{column.footer}</td>)}
+                {columns.map((column, index) => <td key={column.key} className={cellClass(column, index, sticky)} style={stickyStyle(index)}>{column.footer}</td>)}
               </tr>
             </tfoot>
           )}

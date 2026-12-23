@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
-import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { Button, ErrorState } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
 import { studio, previewId } from "@/app/edition";
@@ -14,6 +14,7 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe, type Viewer } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { lineLink, titleLink } from "./links";
+import { LoadingLines } from "./LoadingLines";
 import { ClaimAnswer } from "./MyMatters";
 import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
 
@@ -37,7 +38,7 @@ function OwnWaiting() {
   const location = useLocation();
   const [search, setParam] = useSearchParam();
   const questionParam = Number(search.get("question"));
-  const myQuestions = useMyOpenQuestions();
+  const asked = useMyOpenQuestions();
   const list = useQuery({ ...personalMattersQuery, refetchInterval: useLivePollInterval(MINUTE) });
   const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
@@ -67,14 +68,12 @@ function OwnWaiting() {
       />
       <div className="wb-content wt-content">
         {list.isLoading ? (
-          <div className="wt-sheet" aria-busy>
-            {[0, 1, 2].map((key) => <div key={key} className="wt-line wt-line--skeleton"><Skeleton width="60%" /><Skeleton width={48} /><span /></div>)}
-          </div>
+          <LoadingLines />
         ) : list.isError && !list.data ? (
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : (
           <>
-            {(!studio || !only || only === "asks") && <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />}
+            {(!studio || !only || only === "asks") && <MyOpenQuestions asked={asked} onOpen={(id) => setParam("question", String(id))} />}
             <WaitingList
               matters={mine}
               kinds={list.data?.kinds ?? []}
@@ -98,11 +97,28 @@ function OwnWaiting() {
   );
 }
 
+/** The team's list until its code comes: its own header over the lines to come, so nothing is put in above them later. */
+function TeamLoading() {
+  const { isOwner } = useMe();
+  const [, setParam] = useSearchParam();
+  return (
+    <>
+      <ScreenHeader
+        title="Ждут вас"
+        pageFilter
+        {...(isOwner || previewId !== null ? {} : { actions: <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button> })}
+        meta=" "
+      />
+      <div className="wb-content wt-content"><LoadingLines /></div>
+    </>
+  );
+}
+
 export function WaitingEntry() {
   const { leadsTeam } = useMe();
   if (!leadsTeam) return <OwnWaiting />;
   return (
-    <PartPlace fallback={<div className="wb-content"><Skeleton height={320} radius={12} /></div>}>
+    <PartPlace fallback={<TeamLoading />}>
       <TeamWaiting />
     </PartPlace>
   );

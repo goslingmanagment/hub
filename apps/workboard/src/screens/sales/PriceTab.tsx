@@ -279,7 +279,7 @@ export function PriceTab() {
           </Section>
           {page === null && (
             <Section title={by === "pages" ? "По страницам" : "По чаттерам"} actions={<BySwitch value={by} onChange={setBy} />}>
-              <Table label="Платные по страницам" columns={skeletonColumns(lineColumns([], EMPTY_LINE, by))} rows={[]} rowKey={(line) => line.key} fit={false} loading skeletonRows={6} />
+              <Table label={by === "pages" ? "Платные по страницам" : "Платные по чаттерам"} columns={skeletonColumns(lineColumns([], EMPTY_LINE, by))} rows={[]} rowKey={(line) => line.key} fit={false} loading skeletonRows={6} />
             </Section>
           )}
         </>

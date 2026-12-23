@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { pageSubscribersKey, usePageSubscribers } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { OfapiOffNotice } from "@/screens/fans/frame";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
@@ -16,7 +15,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { FanCell } from "./FanCell.js";
 import { daysLeftWords, fanName, isNewWithinDay } from "./fanWords.js";
-import { EmptyRow, ListGate, PastTheEnd, useListParams, useViewerOfapi } from "./listParts.js";
+import { EmptyRow, ListBody, ListGate, ListPages, PastTheEnd, useKept, useListParams, useViewerOfapi } from "./listParts.js";
 
 type PageSubscribers = NonNullable<ReturnType<typeof usePageSubscribers>["data"]>;
 
@@ -89,9 +88,12 @@ export function SubscribersPage() {
     ...(noRenew ? { autoRenew: false } : {}),
   }), [noRenew, offset, query, segment]);
   const list = usePageSubscribers(pageLabel, params, { suppressGlobalError: true });
+  // Another segment, search or place of the list: the rows of the answer before stay, pale, and count nothing of this one.
+  const waiting = list.isPlaceholderData;
+  const answer = waiting ? undefined : list.data;
   // The list counts its segment unless it is narrowed further or stands past its end (Hub's total is 0 there).
-  const counting = query === "" && !noRenew && !list.isError && !(offset > 0 && list.data?.items.length === 0);
-  const counts = useSegmentCounts(pageLabel, segment, counting ? list.data ?? "pending" : null);
+  const counting = query === "" && !noRenew && !list.isError && !(offset > 0 && answer?.items.length === 0);
+  const counts = useSegmentCounts(pageLabel, segment, counting ? answer ?? "pending" : null);
 
   const platform = filter.item?.platform ?? list.data?.page.platform ?? "fansly";
   const frozen = platform === "onlyfans" && ofapi === "off";
@@ -100,13 +102,13 @@ export function SubscribersPage() {
   const backTo = search.has("backTo") ? safeBackTo(search) : null;
   const here = `${location.pathname}${location.search}`;
 
-  const countLine = (() => {
+  const countLine = useKept((() => {
+    if (!answer) return "";
     if (counts.all === undefined) return "Общее число недоступно";
-    if (!list.data) return "";
-    if (offset > 0 && list.data.items.length === 0) return `Всего ${subscribersWord(counts.all)}`;
-    if (narrowed) return `Найдено ${formatCount(list.data.total)} из ${formatCount(counts.all)}`;
+    if (offset > 0 && answer.items.length === 0) return `Всего ${subscribersWord(counts.all)}`;
+    if (narrowed) return `Найдено ${formatCount(answer.total)} из ${formatCount(counts.all)}`;
     return `${subscribersWord(counts.all)} · сначала те, у кого подписка кончится раньше`;
-  })();
+  })(), waiting);
 
   return (
     <div className="fan-screen">
@@ -129,11 +131,12 @@ export function SubscribersPage() {
           )}
         </div>
       </div>
+      {/* Outside the gate: the field is there before the list and after a refusal, whatever is typed in it. */}
+      <div className="fan-count-row">
+        <p className="fan-count">{countLine}{backTo && <> · <Link className="link" to={backTo}>← Назад</Link></>}</p>
+        <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти подписчика" />
+      </div>
       <ListGate query={list} columns={6}>
-        <div className="fan-count-row">
-          <p className="fan-count">{countLine}{backTo && <> · <Link className="link" to={backTo}>← Назад</Link></>}</p>
-          <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти подписчика" />
-        </div>
         <section className="card" aria-label="Подписчики">
           <div className={`table-wrap ${list.isFetching && !list.isLoading ? "is-refreshing" : ""}`}>
             <table className="data-table data-table-sticky fan-table">
@@ -147,7 +150,7 @@ export function SubscribersPage() {
                   <th scope="col">Последняя покупка</th>
                 </tr>
               </thead>
-              <tbody>
+              <ListBody waiting={waiting}>
                 {list.data && list.data.items.length === 0 && (offset > 0
                   ? <PastTheEnd colSpan={6} onBack={() => update({ offset: null })} />
                   : narrowed
@@ -199,10 +202,10 @@ export function SubscribersPage() {
                     </tr>
                   );
                 })}
-              </tbody>
+              </ListBody>
             </table>
           </div>
-          {list.data && list.data.total > 0 && <Pagination offset={offset} limit={LIMIT} total={list.data.total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
+          {list.data && list.data.total > 0 && <ListPages offset={offset} limit={LIMIT} total={list.data.total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
         </section>
       </ListGate>
       <Disclosure>

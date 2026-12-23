@@ -6,7 +6,7 @@ import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { prefetchCustomOrder, readFailure, useCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
-import { CF_EASE, Collapse, prefersReducedMotion, scrollBehavior } from "./facts-motion";
+import { CF_EASE, Collapse, prefersReducedMotion, useOpenCardInWindow } from "./facts-motion";
 import { OrderBody } from "./facts-order";
 import { FactChain, stageOf, tint } from "./facts-steps";
 import { dueWords, fanName, initialsOf, moneyWords, priceOf, priority, toneOf } from "./facts-words";
@@ -105,31 +105,8 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
   useEffect(() => {
     if (open && data && data.order.version < order.version) void refetch();
   }, [open, order.version, data, refetch]);
-  useEffect(() => {
-    const element = row.current;
-    if (!element || !open) return;
-    const scrollIfNeeded = () => {
-      const rect = element.getBoundingClientRect();
-      if (rect.top < 72 || rect.top > window.innerHeight - 330) {
-        element.scrollIntoView({ block: "start", behavior: scrollBehavior() });
-      }
-    };
-    const rect = element.getBoundingClientRect();
-    let closingAbove = false;
-    for (const el of document.querySelectorAll<HTMLElement>('.cf-collapse[data-phase="closing"]')) {
-      if (el.getBoundingClientRect().bottom <= rect.top + 4) {
-        closingAbove = true;
-        break;
-      }
-    }
-    if (!closingAbove) {
-      scrollIfNeeded();
-      return;
-    }
-    // Wait for a collapsing card above to finish before deciding whether to scroll, avoiding scroll tug-of-war.
-    const timer = window.setTimeout(scrollIfNeeded, 280);
-    return () => window.clearTimeout(timer);
-  }, [open]);
+  const bodyKey = read.isPending ? "loading" : read.isError || !data ? "error" : "ready";
+  useOpenCardInWindow(row, open, bodyKey);
   const complete = async () => {
     if (!quick || busy) return;
     if (quick === "at_model" || order.fanAskedAt) {
@@ -138,12 +115,13 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
     }
     setBusy(true);
     await step.apply(order, { action: "given" });
+    // The board read again is drawn a task later and takes the row away: shown before that, the row would flash.
+    await new Promise((drawn) => setTimeout(drawn));
     // A failed board refresh must not leave the old row invisible.
     animation.current?.cancel();
     row.current?.classList.remove("cf-card--complete");
     setBusy(false);
   };
-  const bodyKey = read.isPending ? "loading" : read.isError || !data ? "error" : "ready";
   return (
     <li ref={row} className={cx("cf-card", urgent && "cf-card--bad", gap && "cf-card--gap", open && "cf-card--open")} data-order={code}>
       <div className={cx("cf-row", quick && "cf-row--hot")}>

@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownWideNarrow,
   FileSearch,
@@ -25,7 +26,7 @@ import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
 import type { Figures } from "./figures.js";
-import { usePulseDesk, type PulseDesk } from "./pageData.js";
+import { historiesKey, usePulseDesk, type PulseDesk } from "./pageData.js";
 import { hasBookmarks, useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
 import { Details } from "./Details.js";
@@ -314,6 +315,10 @@ function Board({ params, desk, board, figures, mask, user }: {
   const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
     || (!complete && (narrowed || sort !== "priority" || view === "whaleRisk" || view === "sent")) || hasBookmarks(user, board.page.pageLabel));
   const { needEveryone } = desk;
+  // Nothing of a fan's conversation outlives the desk.
+  const client = useQueryClient();
+  const { pageLabel } = board.page;
+  useEffect(() => () => client.removeQueries({ queryKey: historiesKey(user, pageLabel) }), [client, user, pageLabel]);
   useEffect(() => {
     if (looking) needEveryone();
   }, [looking]);
@@ -334,6 +339,8 @@ function Board({ params, desk, board, figures, mask, user }: {
     return groups.all.rows.filter((r) => !shown.has(r) && matches(r, key, mask));
   }, [key, view, rows, groups, mask]);
   const frozen = view === "reviewed" || view === "cohort";
+  // While another queue is read, the people on the desk stay, pale and out of reach: the list does not collapse.
+  const settled = useRef<{ rows: Row[]; shownTo: number; frozen: boolean }>(undefined);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
@@ -400,6 +407,11 @@ function Board({ params, desk, board, figures, mask, user }: {
   // Of the queue as it is asked for: with nothing narrowed Hub knows how many follow the part shown.
   const total = narrowed || whole ? rows.length : Math.max(rows.length, size(view));
   const shownTo = Math.max(limit, index + 1);
+  useLayoutEffect(() => {
+    if (!switching) settled.current = { rows, shownTo, frozen };
+  });
+  const held = switching && settled.current?.rows.length ? settled.current : undefined;
+  const shown = held ?? { rows, shownTo, frozen };
   return (
     <>
       <nav className="fp-groups" aria-label="Группы спендеров">
@@ -531,12 +543,13 @@ function Board({ params, desk, board, figures, mask, user }: {
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
         <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
-        <div ref={list} className="fp-list">
-          {rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching}
-            rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
+        {held && <p className="ui-sr-only" role="status">Загружаем список…</p>}
+        <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held}>
+          {shown.rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching || !!held}
+            rows={shown.rows.slice(0, shown.shownTo)} asOf={board.asOf} frozen={shown.frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
-          {!rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
+          {!shown.rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
           {!rows.length && !switching && !searching && (
             <div className="fp-blank">
               {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
@@ -567,6 +580,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         mark={marks.get(markKey(row))}
         setMark={(value) => mark(row, value)}
         index={index}
+        ahead={rows[index + 1]}
         count={total}
         close={() => update(view, undefined, true)}
         step={step}

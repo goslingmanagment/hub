@@ -39,6 +39,8 @@ interface Line {
   title: ReactNode;
   about: ReactNode[];
   action: ReactNode;
+  /** The title is still the matter's own: the place of its two lines is held. */
+  titlePending?: boolean;
   /** What the line counts for in its group's number: a matter 1, a count row its count (the Home counts the same way). */
   weight?: number;
 }
@@ -62,6 +64,8 @@ export interface KnownFan {
  */
 export interface WaitingContext {
   question: (id: unknown) => TeamLedgerQuestion | undefined;
+  /** The questions are being read: their words are two lines as a rule, and the lines below must not move when they come. */
+  questionsPending?: boolean;
   held: (id: string) => HeldSend | undefined;
   fanOf: (fan: FanRefOnPage) => KnownFan | undefined;
   openSend: (attemptId: string) => void;
@@ -82,6 +86,11 @@ type Context = WaitingContext;
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
 const number = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/** The attempt a held send's matter speaks of. */
+export function heldAttemptOf(matter: Matter): string {
+  return text(matter.evidence.attemptId) ?? matter.object?.id ?? "";
+}
 
 /** A message in Telegram (a question, a post): another site, a new tab. */
 function TelegramLink({ href, children }: { href: string; children: ReactNode }) {
@@ -127,6 +136,7 @@ function lineOf(matter: Matter, context: Context): Line {
       return {
         ...base,
         title: question?.question ?? matter.title,
+        titlePending: question === undefined && context.questionsPending === true,
         about: [fan, ...pages, net === null ? "ещё не оплачено" : formatMills(net)].filter((part): part is string => part !== null),
         action: question?.sourceLink ? <TelegramLink href={question.sourceLink}>Сообщение</TelegramLink> : <span className="wt-quiet">ответ в чате Генгара</span>,
       };
@@ -169,7 +179,7 @@ function lineOf(matter: Matter, context: Context): Line {
       };
     }
     case "send.held": {
-      const attemptId = text(evidence.attemptId) ?? matter.object?.id ?? "";
+      const attemptId = heldAttemptOf(matter);
       const send = context.held(attemptId);
       const purpose = text(evidence.purpose);
       const sentBy = text(evidence.sentBy);
@@ -367,7 +377,7 @@ function LineRow({ line, now }: { line: Line; now: number }) {
   return (
     <li className="wt-line">
       <div className="wt-line__main">
-        <span className="wt-line__title">{line.title}</span>
+        <span className={line.titlePending ? "wt-line__title wt-line__title--pending" : "wt-line__title"}>{line.title}</span>
         {about.length > 0 && (
           <span className="wt-line__about">
             {about.map((part, index) => (
@@ -475,6 +485,8 @@ export interface WaitingListProps {
   cut?: WaitingProductId;
   /** The owner's combined list in Hub: the groups under their product (Hub · Workboard · ContentOps). */
   byProduct?: boolean;
+  /** «Ждут других» was opened or folded: the app reads what its lines need only while they are on the screen. */
+  onOthersOpen?: (open: boolean) => void;
 }
 
 /** What the screen's header says about the list. */
@@ -603,7 +615,7 @@ export function WaitingList(props: WaitingListProps) {
         </div>
       )}
       {others.length > 0 && (
-        <Disclosure size="md" className="wt-others" summary={`Ждут других: ${others.length}`} hint="в ваше число не входят">
+        <Disclosure size="md" className="wt-others" summary={`Ждут других: ${others.length}`} hint="в ваше число не входят" {...(props.onOthersOpen ? { onOpenChange: props.onOthersOpen } : {})}>
           <div className="wt-sheet wt-sheet--info">
             <ul className="wt-lines">
               {others.map((line) => <LineRow key={line.key} line={line} now={now} />)}

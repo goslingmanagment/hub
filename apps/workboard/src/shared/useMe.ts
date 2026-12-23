@@ -1,8 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { kernel, queryClient } from "./hub.js";
 
-const ME_KEY = ["me"];
+const meQuery = queryOptions({
+  queryKey: ["me"],
+  queryFn: ({ signal }) => kernel.me({ signal }),
+  staleTime: 5 * 60_000,
+});
 
 export type Role = "owner" | "team_lead" | "chatter";
 
@@ -61,16 +65,17 @@ export type Viewer = ReturnType<typeof viewerOf>;
 
 /** Who is signed in (`me`). A 401 sends to the console's sign-in by itself (hub.ts). */
 export function useMe() {
-  const query = useQuery({
-    queryKey: ME_KEY,
-    queryFn: ({ signal }) => kernel.me({ signal }),
-    staleTime: 5 * 60_000,
-  });
+  const query = useQuery(meQuery);
   return { ...query, ...viewerOf(query.data) };
 }
 
 /** The viewer as already known, outside a component; null before the first answer of `me`. */
 export function knownViewer(): Viewer | null {
-  const me = queryClient.getQueryData<KernelOperationResponse<"me">>(ME_KEY);
+  const me = queryClient.getQueryData(meQuery.queryKey);
   return me === undefined ? null : viewerOf(me);
+}
+
+/** The viewer as soon as `me` has answered, outside a component; null when it did not. `useMe` takes the same answer. */
+export function viewerComing(): Promise<Viewer | null> {
+  return queryClient.ensureQueryData(meQuery).then(viewerOf, () => null);
 }

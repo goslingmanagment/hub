@@ -1310,6 +1310,11 @@
 
   /* ----------------------------------------------------- Modal and Confirm */
 
+  /* The page stays where it is under a window; its scrollbar's place is kept (`scrollbar-gutter`, base.css). A drawer's page stays in use. */
+  html[data-ui-page-still] {
+    overflow: hidden;
+  }
+
   .ui-modal-backdrop {
     position: fixed;
     inset: 0;
@@ -1573,27 +1578,30 @@
   }
 
   .ui-disclosure__body {
-    padding-top: 12px;
+    min-width: 0;
+    min-height: 0;
+    overflow: clip;
+    overflow-clip-margin: 4px;
   }
 
-  /* The block grows out of its line and folds back into it; a browser that cannot measure `auto` opens it at once. */
-  @supports (interpolate-size: allow-keywords) {
-    .ui-disclosure {
-      interpolate-size: allow-keywords;
-    }
+  /* The gap under the line belongs to what unfolds, so it folds away with it. */
+  .ui-disclosure__body::before {
+    content: "";
+    display: block;
+    height: var(--ui-fold-gap, 12px);
+  }
 
-    .ui-disclosure::details-content {
-      block-size: 0;
-      overflow: clip;
-      overflow-clip-margin: 4px;
-      opacity: 0;
-      transition: block-size var(--ui-slide) var(--ui-ease), opacity var(--ui-fast), content-visibility var(--ui-slide) allow-discrete;
-    }
+  /* The block grows out of its line and folds back into it; a browser that does not know this part opens it at once. */
+  .ui-disclosure::details-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows var(--ui-slide) var(--ui-ease), opacity var(--ui-fast), content-visibility var(--ui-slide) allow-discrete;
+  }
 
-    .ui-disclosure[open]::details-content {
-      block-size: auto;
-      opacity: 1;
-    }
+  .ui-disclosure[open]::details-content {
+    grid-template-rows: 1fr;
+    opacity: 1;
   }
 
   .ui-disclosure--md > summary {

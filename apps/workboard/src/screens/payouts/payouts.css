@@ -189,6 +189,14 @@
     user-select: all;
   }
 
+  /* A fact on its way takes the place it will have in the row. */
+  .payouts-wait {
+    display: inline-flex;
+    align-items: center;
+    height: 1lh;
+    vertical-align: bottom;
+  }
+
   .payouts-transfer__label {
     color: var(--ui-text-3);
     font-size: var(--ui-fs-13);

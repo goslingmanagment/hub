@@ -9,7 +9,6 @@ import {
   hasDoor,
   hasMenu,
   isLost,
-  noteOf,
   pillOf,
   reasonOf,
   rowTitleOf,
@@ -35,7 +34,7 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const reason = reasonOf(board, row);
   const reversal = row.reversal ? saleReversalBadge(row.reversal) : null;
   const amount = amountOf(row);
-  const noteShown = noteOf(row) !== null;
+  const noteShown = api.noteShown(row) !== null;
   const cls = ["row"];
   // A form open under the row: the row and its form read as one block (no hairlines, no marker of the keys).
   const open = api.ask?.key === row.key || api.edit === row.key || api.give?.key === row.key || api.disputeOpen === row.key || api.appealOpen === row.key;

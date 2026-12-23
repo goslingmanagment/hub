@@ -1,12 +1,44 @@
-import { type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 export { useViewerOfapi } from "@/screens/fans/frame";
+import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 export { useListParams } from "@agency_hub_core/ui/console/listParams";
 import { OFAPI_FEED_NOTE } from "@agency_hub_core/ui/console/statusWords";
 
+/**
+ * What a list says of the rows on screen: their count, the period their sums are of. While the next answer is `waiting`
+ * it stays as it was said of the answer still shown: old sums never stand under a new period.
+ */
+export function useKept<Value>(value: Value, waiting: boolean): Value {
+  const kept = useRef(value);
+  useEffect(() => {
+    if (!waiting) kept.current = value;
+  });
+  return waiting ? kept.current : value;
+}
 
+/** The rows of a list: while the next answer is `waiting`, those of the one before, out of reach (their paleness is the wrapper's). */
+export function ListBody({ waiting, children }: { waiting: boolean; children: ReactNode }) {
+  const rows = useKept(children, waiting);
+  return <tbody inert={waiting} aria-busy={waiting}>{rows}</tbody>;
+}
+
+/** The foot of a list. Another page of it is read from the top, not from where its button stands. */
+export function ListPages({ offset, limit, total, onOffset }: { offset: number; limit: number; total: number; onOffset: (offset: number) => void }) {
+  return (
+    <Pagination
+      offset={offset}
+      limit={limit}
+      total={total}
+      onPageChange={(next) => {
+        onOffset(next);
+        window.scrollTo(0, 0);
+      }}
+    />
+  );
+}
 
 /** First load, no answer, or the list. If rows were there they stay, under a notice. */
 export function ListGate({ query, columns, children }: {

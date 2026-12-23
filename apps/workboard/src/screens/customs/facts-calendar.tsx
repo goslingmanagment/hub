@@ -21,12 +21,19 @@ export function CalendarView({ orders, view, canMove, animateEnter = false }: {
   const [drag, setDrag] = useState<CustomBoardOrder | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The order dropped on another day: it stands there, pale, until the board has its next version. */
+  const [moving, setMoving] = useState<{ id: number; version: number; day: string } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const prevOffsetRef = useRef(0);
   const step = useQuickStep();
   const start = addDays(mondayOf(today), 7 * offset);
   const days = Array.from({ length: 21 }, (_, i) => addDays(start, i));
-  const below = orders.filter((order) => view.code === order.code || !order.deadlineOn || !days.includes(order.deadlineOn));
+  const isMoving = (order: CustomBoardOrder) => moving?.id === order.id && moving.version === order.version;
+  const dayOf = (order: CustomBoardOrder) => isMoving(order) ? moving!.day : order.deadlineOn;
+  const below = orders.filter((order) => {
+    const day = dayOf(order);
+    return view.code === order.code || !day || !days.includes(day);
+  });
 
   useLayoutEffect(() => {
     const prev = prevOffsetRef.current;
@@ -51,7 +58,8 @@ export function CalendarView({ orders, view, canMove, animateEnter = false }: {
     endDrag();
     if (!drag || busy || !canMove || day < today || day === drag.deadlineOn) return;
     setBusy(true);
-    await step.apply(drag, { action: "deadline", deadlineOn: day });
+    setMoving({ id: drag.id, version: drag.version, day });
+    if (!await step.apply(drag, { action: "deadline", deadlineOn: day })) setMoving(null);
     setBusy(false);
   };
   return (
@@ -79,14 +87,15 @@ export function CalendarView({ orders, view, canMove, animateEnter = false }: {
               onDrop={(event) => { event.preventDefault(); void drop(day); }}
             >
               <span title={weekDay(day)}>{Number(day.slice(8))}</span>
-              {orders.filter((order) => order.deadlineOn === day).map((order) => {
+              {orders.filter((order) => dayOf(order) === day).map((order) => {
                 const stage = stageOf(order, view.now);
                 const open = view.code === order.code;
+                const waits = busy && isMoving(order);
                 const text = `${fanName(order)} · ${order.code} · ${weekDay(day)} · ${stage.action}`;
                 return (
-                  <button type="button" key={order.id} title={text} aria-label={text} aria-expanded={open}
+                  <button type="button" key={order.id} title={text} aria-label={text} aria-expanded={open} aria-busy={waits || undefined}
                     className={cx("cf-ev", tint(order.model), (toneOf(order) === "danger" || day < today) && "cf-ev--bad",
-                      open && "cf-ev--on", drag?.id === order.id && "cf-ev--drag")}
+                      open && "cf-ev--on", (waits || drag?.id === order.id) && "cf-ev--drag")}
                     draggable={canMove && !busy} onDragEnd={endDrag}
                     onDragStart={(event) => {
                       event.dataTransfer.effectAllowed = "move";

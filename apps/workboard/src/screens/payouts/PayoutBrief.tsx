@@ -145,9 +145,11 @@ function PayoutSaleQuestions({
   );
 }
 
-export function PayoutBrief({ slug, name, adjustments, fallback }: {
+export function PayoutBrief({ slug, name, owed, adjustments, fallback }: {
   slug: string;
   name: string;
+  /** The ledger's list owes them something: where to transfer it is asked for together with the calculation. */
+  owed: boolean;
   /** The period's manual postings with their memo (the person read), to name a «поправка» line. */
   adjustments: readonly Adjustment[];
   /** What stands in when the ledger gives no calculation (no payout tab, or it did not answer). */
@@ -155,6 +157,7 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
 }) {
   const prepare = usePayoutPrepare(slug);
   const brief = prepare.data;
+  const card = useOwnerCard(slug, owed || (brief !== undefined && brief.nothing === null && brief.amountMills > 0));
   const syncPending = brief?.chargebacks !== undefined && brief.chargebacks.ledgerRev < brief.chargebacks.hubRev;
 
   // Brief bounded auto-refresh only when a fresh decision is still propagating to Ledger.
@@ -237,7 +240,7 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
           </span>
           {brief.suggestion && brief.suggestion.aboveTableMills !== 0 && <span className="payouts-sub">{brief.suggestion.note}</span>}
         </div>
-        <PayoutTo slug={slug} />
+        <PayoutTo card={card} />
         <PayoutFlags blockers={model.blockers} notes={model.notes} />
         {model.showChargebacksBlock && (
           <PayoutChargebacks
@@ -290,17 +293,17 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
 
 /**
  * Where to transfer, as the person wrote it on «Начало» (the people registry,
- * the owner's card): the ledger's code of a person is the registry's. Nothing
- * when the registry has no such person or did not answer.
+ * the owner's card): the ledger's code of a person is the registry's. Its line
+ * stands while the card is on its way; nothing when the registry has no such
+ * person or did not answer.
  */
-function PayoutTo({ slug }: { slug: string }) {
-  const card = useOwnerCard(slug, true);
-  if (!card.data) return null;
-  const details = card.data.payoutDetails;
+function PayoutTo({ card }: { card: ReturnType<typeof useOwnerCard> }) {
+  if (card.data === undefined && !card.isPending) return null;
+  const details = card.data?.payoutDetails;
   return (
     <div className="payouts-transfer">
       <span className="payouts-transfer__label">Куда</span>
-      {details
+      {card.data === undefined ? <span className="payouts-to"><Skeleton width={180} style={{ margin: "4px 0" }} /></span> : details
         ? <span className="payouts-to">{details.text}</span>
         : <span className="payouts-sub">Человек не написал в Hub, куда платить: спросите в личных сообщениях.</span>}
     </div>

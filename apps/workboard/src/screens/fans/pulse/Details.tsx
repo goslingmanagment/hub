@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Modal } from "@agency_hub_core/ui";
-import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
 import { usd, when } from "../sources/model.js";
@@ -10,22 +9,19 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { Transcript } from "./Transcript.js";
 import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
-import { pageKey } from "./pageData.js";
+import { historyQuery, pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 
-function useConversation({ board, row, user, mask }: Context) {
+function useConversation({ board, row, user, mask }: Context, ahead: Row | undefined) {
   const { pageLabel } = board.page;
   const client = useQueryClient();
-  const history = useInfiniteQuery({
-    enabled: row.hasChat && !mask,
-    queryKey: ["fanPulseHistory", user, pageLabel, row.member, row.version],
-    queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
-      params: { pageLabel, member: String(row.member) }, query: pageParam ? { before: pageParam } : {},
-    }, { signal }),
-    initialPageParam: null as string | null, getNextPageParam: (last) => last.before,
-    retry: false, gcTime: 0, staleTime: 30_000, refetchOnWindowFocus: "always",
-  });
+  const history = useInfiniteQuery({ ...historyQuery(user, pageLabel, row), enabled: row.hasChat && !mask });
+  // The next fan's conversation comes while this one is read: once, and never before this one is here.
+  const next = !mask && (history.isSuccess || !row.hasChat) && ahead?.hasChat ? ahead : undefined;
+  useEffect(() => {
+    if (next) void client.prefetchInfiniteQuery(historyQuery(user, pageLabel, next));
+  }, [client, user, pageLabel, next?.member]);
   const pages = !mask && row.hasChat && !history.isError && !history.isPaused ? history.data?.pages : undefined;
   const messages = useMemo(() => pages?.slice().reverse().flatMap((p) => p.messages), [pages]);
   const newer = !!pages?.[0]?.messages.some((m) => m.kind !== "mass" && m.at > board.asOf);
@@ -230,6 +226,8 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
 type ReaderProps = Context & {
   mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: -1 | 1) => void;
   index: number; count: number;
+  /** Who comes next on the reader's way. */
+  ahead: Row | undefined;
 };
 
 const onePane = "(max-width: 860px)";
@@ -241,7 +239,7 @@ function onResize(update: () => void) {
 
 function Reader(props: ReaderProps) {
   const { row, mask, board, mark, setMark } = props;
-  const conversation = useConversation(props);
+  const conversation = useConversation(props, props.ahead);
   const canRead = !mask && row.hasChat;
   const [pane, setPane] = useState<"chat" | "fan" | "facts">(canRead ? "chat" : "fan");
   const narrow = useSyncExternalStore(onResize, () => window.matchMedia(onePane).matches);

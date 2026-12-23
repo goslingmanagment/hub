@@ -95,6 +95,8 @@
   .sf-query label svg { position:absolute; top:8px; left:10px; color:var(--sf-quiet); }
   .sf-query label input:not([type=checkbox]) { padding-left:31px; width:100%; }
   .sf-query select { max-width:40%; }
+  .sf-picked { height:43px; gap:4px; }
+  .sf-picked small { white-space:nowrap; }
   .sf-topics { padding:0 12px 9px; gap:3px; overflow:auto; }
   .sf-topics button { font-size:12px; padding:4px 8px; white-space:nowrap; flex:none; }
   .sf-footer { font-size:12px; color:var(--sf-quiet); padding:12px 14px; border-top:1px solid var(--ui-line); gap:15px; }

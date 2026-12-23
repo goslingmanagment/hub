@@ -471,7 +471,7 @@ export function WinBackTab() {
             <FunnelSkeleton />
           </Section>
           <Section title={cutTitle} description={cutDescription} actions={bySwitch}>
-            <Table label="Итоги по подходам" columns={skeletonColumns(skeleton)} rows={[]} rowKey={(line) => line.key} fit={false} loading skeletonRows={5} skeletonLines={cut === "chatter" ? 2 : 1} />
+            <Table label={cut === "approach" ? "Итоги по подходам" : "Итоги по чаттерам"} columns={skeletonColumns(skeleton)} rows={[]} rowKey={(line) => line.key} fit={false} loading skeletonRows={5} skeletonLines={cut === "chatter" ? 2 : 1} />
           </Section>
         </>
       );

@@ -15,6 +15,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { periodColumn, periodPhrase, spenderPeriodOf } from "./fanWords.js";
+import { ListBody, useKept } from "./listParts.js";
 
 /**
  * «По сумме трат» of one page: the lists by the sum a fan spent, with their names
@@ -29,6 +30,9 @@ export function BySpendPage() {
   const period = spenderPeriodOf(key);
   const lists = usePageSpenderAutoLists(pageLabel, { period }, { enabled: pageLabel.length > 0 });
   const [copying, setCopying] = useState<string | null>(null);
+  // Another period: the lists of the one before stay, pale, under its own words.
+  const waiting = lists.isPlaceholderData;
+  const shownPeriod = useKept(key, waiting);
 
   const header = (
     <PageHeader fresh={lists.data?.asOf ? { at: lists.data.asOf, onRefresh: () => void lists.refetch(), refreshing: lists.isFetching && !lists.isLoading } : undefined} />
@@ -43,11 +47,11 @@ export function BySpendPage() {
       {header}
       <QueryNotice error={lists.isError} stale retry={lists.refetch} at={lists.dataUpdatedAt} />
       {data.totalEntries === 0 ? (
-        <StatusPanel title={`На ${pageLabel} ${periodPhrase(key)} покупок нет`} />
+        <StatusPanel title={`На ${pageLabel} ${periodPhrase(shownPeriod)} покупок нет`} />
       ) : (
         <section className="card" aria-labelledby="by-spend-title">
           <div className="card-header">
-            <h2 id="by-spend-title" className="card-title">{periodColumn(key)}, до комиссии</h2>
+            <h2 id="by-spend-title" className="card-title">{periodColumn(shownPeriod)}, до комиссии</h2>
             <span className="fan-card-meta">{formatCount(data.totalEntries)} {ruPlural(data.totalEntries, "фан", "фана", "фанов")}</span>
           </div>
           <div className={`table-wrap ${lists.isFetching && !lists.isLoading ? "is-refreshing" : ""}`}>
@@ -60,7 +64,7 @@ export function BySpendPage() {
                   <th scope="col" className="fan-action-col"><span className="sr-only">Действие</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <ListBody waiting={waiting}>
                 {data.lists.map((bucket) => {
                   const to = buildPageSpenderAutoListRoute(pageLabel, bucket.key, { period: key });
                   const amount = bucketAmount(bucket);
@@ -85,7 +89,7 @@ export function BySpendPage() {
                     </tr>
                   );
                 })}
-              </tbody>
+              </ListBody>
             </table>
           </div>
         </section>

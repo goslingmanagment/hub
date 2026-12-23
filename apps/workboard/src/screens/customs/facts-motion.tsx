@@ -108,10 +108,12 @@ export function Collapse({ open, contentKey, className, children }: {
     const inner = innerRef.current;
     if (!outer || !inner || !outer.animate) return;
     const from = lastHeightRef.current;
+    // Only just begun to open: its own transition goes on to the new content's height. Measuring would end it at once.
+    if (from <= 0) return;
     resizeAnimRef.current?.cancel();
     outer.dataset.resizing = "true";
     const to = inner.scrollHeight;
-    if (from <= 0 || to <= 0 || Math.abs(to - from) < 4) {
+    if (to <= 0 || Math.abs(to - from) < 4) {
       delete outer.dataset.resizing;
       lastHeightRef.current = outer.getBoundingClientRect().height;
       return;
@@ -343,4 +345,82 @@ export function useBoardFlip(rootRef: RefObject<HTMLDivElement | null>, mode: "l
 
     positionsRef.current = next;
   }, [rootRef, mode, listKey, ready]);
+}
+
+/** An accordion that has just begun to open, or to change its height, has settled by then. */
+const SETTLED_MS = COLLAPSE_MS + 80;
+/** The person takes the page: it is not moved for them any more. */
+const HANDS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/** Between what in the window a card is seen whole: its `scroll-margin`, the bars above and below it. */
+function windowOf(card: HTMLElement): { top: number; bottom: number } {
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(card);
+  return { top: parseFloat(scrollMarginTop) || 0, bottom: window.innerHeight - (parseFloat(scrollMarginBottom) || 0) };
+}
+
+/** To the top of the window, unless it is well in sight. A card closing above is waited for: it takes this one along. */
+function bringToTop(card: HTMLElement): (() => void) | undefined {
+  const bring = () => {
+    const { top } = card.getBoundingClientRect();
+    if (top < windowOf(card).top || top > window.innerHeight - 330) card.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+  };
+  const { top } = card.getBoundingClientRect();
+  const closing = document.querySelectorAll<HTMLElement>('.cf-collapse[data-phase="closing"]');
+  if (![...closing].some((element) => element.getBoundingClientRect().bottom <= top + 4)) {
+    bring();
+    return undefined;
+  }
+  const timer = window.setTimeout(bring, COLLAPSE_MS + 20);
+  return () => window.clearTimeout(timer);
+}
+
+/**
+ * Moves the page with an accordion, frame by frame: by as much as the card's end goes below the window, and no further
+ * than its top may go up to the bar. One movement, and the page's end, which grows meanwhile, does not cut it short.
+ * `onHands` — the person moved the page or pressed something, also later, while the card's body is still on its way.
+ */
+function followCard(card: HTMLElement, onHands: () => void): () => void {
+  const free = windowOf(card);
+  const until = performance.now() + SETTLED_MS;
+  let frame = 0;
+  const stop = () => {
+    window.cancelAnimationFrame(frame);
+    for (const name of HANDS) window.removeEventListener(name, giveUp);
+  };
+  const giveUp = () => {
+    stop();
+    onHands();
+  };
+  const move = () => {
+    const { top, bottom } = card.getBoundingClientRect();
+    const room = top - free.top;
+    // Without room the card is going under the bar itself: another one closes above it.
+    const by = room < 0 ? room : Math.max(0, Math.min(room, bottom - free.bottom));
+    if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: "instant" });
+    if (performance.now() < until) frame = window.requestAnimationFrame(move);
+  };
+  for (const name of HANDS) window.addEventListener(name, giveUp, { passive: true });
+  move();
+  return stop;
+}
+
+/**
+ * An opened card is seen whole. One pressed in the window: the page moves only as much as the card needs, and once more
+ * for the body that comes after its skeleton (`contentKey`), unless the person has moved it. One opened out of sight (by
+ * a link, from the calendar) comes to the top of the window.
+ */
+export function useOpenCardInWindow(cardRef: RefObject<HTMLElement | null>, open: boolean, contentKey: string) {
+  const followsRef = useRef(false);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || !open) return undefined;
+    const { top } = card.getBoundingClientRect();
+    followsRef.current = top >= windowOf(card).top && top < window.innerHeight;
+    return followsRef.current ? undefined : bringToTop(card);
+  }, [cardRef, open]);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || !open || !followsRef.current) return undefined;
+    return followCard(card, () => { followsRef.current = false; });
+  }, [cardRef, open, contentKey]);
 }

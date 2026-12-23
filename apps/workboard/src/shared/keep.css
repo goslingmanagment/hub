@@ -10,9 +10,9 @@
   display: grid;
   align-content: start;
 }
-.wb-keep[data-holding]:has(> .ui-skel:only-child) {
+.wb-keep[data-holding="whole"] {
   align-content: stretch;
 }
-.wb-keep[data-holding] > .ui-skel:only-child {
+.wb-keep[data-holding="whole"] > .ui-skel {
   height: auto !important;
 }

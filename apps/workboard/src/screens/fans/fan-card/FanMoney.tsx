@@ -1,5 +1,6 @@
+import { usePrefetchQuery } from "@tanstack/react-query";
 import type { SpenderDetailResponse } from "@agency_hub_core/contracts";
-import { useSpenderDetail } from "@/screens/fans/data";
+import { spenderDetailQuery, useSpenderDetail } from "@/screens/fans/data";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
@@ -15,9 +16,12 @@ type Detail = SpenderDetailResponse;
 
 /** The two reads of the money block: the screen's period, and all time unless it is that. */
 export function useFanMoney(platform: string, platformUserId: string, pageLabel: string, period: string) {
-  const spenderPeriod = spenderPeriodOf(period);
-  const windowQuery = useSpenderDetail(platform, platformUserId, { scope: "page", pageLabel, period: spenderPeriod });
-  const lifetimeQuery = useSpenderDetail(platform, platformUserId, { scope: "page", pageLabel, period: "lifetime" });
+  const ofPeriod = { scope: "page", pageLabel, period: spenderPeriodOf(period) };
+  const ofAllTime = { scope: "page", pageLabel, period: "lifetime" };
+  usePrefetchQuery(spenderDetailQuery(platform, platformUserId, ofAllTime));
+  usePrefetchQuery(spenderDetailQuery(platform, platformUserId, ofPeriod));
+  const windowQuery = useSpenderDetail(platform, platformUserId, ofPeriod);
+  const lifetimeQuery = useSpenderDetail(platform, platformUserId, ofAllTime);
   return { windowQuery, lifetimeQuery: period === "all" ? windowQuery : lifetimeQuery };
 }
 
@@ -25,13 +29,15 @@ export function useFanMoney(platform: string, platformUserId: string, pageLabel:
  * The money strip: all time is the answer, the period beside it, the last purchase,
  * and over every page of the platform the viewer sees. No answer is «—», never a zero.
  */
-export function FanMoneyTiles({ money, pageLabel, platformName, period, row, lastTransactionAt }: {
+export function FanMoneyTiles({ money, pageLabel, platformName, period, row, lastTransactionAt, waiting }: {
   money: ReturnType<typeof useFanMoney>;
   pageLabel: string;
   platformName: string;
   period: string;
   row: PayerRow | null | undefined;
   lastTransactionAt: string | null;
+  /** The fan's own read has not come: «Покупок не было» is not known yet. */
+  waiting: boolean;
 }) {
   const { windowQuery, lifetimeQuery } = money;
   const lifetime = lifetimeQuery.data;
@@ -47,7 +53,7 @@ export function FanMoneyTiles({ money, pageLabel, platformName, period, row, las
       <Stat
         label="За всё время"
         value={lifetime ? formatMills(lifetime.metrics.lifetime.scopeCreatorNetAmountMills) : loading(lifetimeQuery) ? <Skeleton width={120} /> : "—"}
-        meta={lifetime ? `на ${pageLabel}` : lifetimeQuery.isError ? noAnswer : undefined}
+        meta={!lifetime && lifetimeQuery.isError ? noAnswer : `на ${pageLabel}`}
       />
       {period !== "all" && (
         <Stat
@@ -60,15 +66,15 @@ export function FanMoneyTiles({ money, pageLabel, platformName, period, row, las
               ? (period === "today" || !window.metrics.comparison || changeDirection(window.metrics.comparison.previousCreatorNetAmountMills) === "flat"
                 ? "—"
                 : <><MoneyDelta mills={window.metrics.comparison.deltaCreatorNetAmountMills} pct={window.metrics.comparison.deltaPct} /> {previousPhrase(period)}</>)
-              : undefined}
+              : <Skeleton width={160} />}
         />
       )}
       <Stat
         label="Последняя покупка"
-        value={lastAt ? formatDay(lastAt) : "—"}
+        value={lastAt ? formatDay(lastAt) : waiting ? <Skeleton width={96} /> : "—"}
         meta={last
           ? `${formatTimeOfDay(last.occurredAt)}, ${lastPurchaseKind(last.canonicalType)} ${formatMills(last.creatorNetAmountMills)}`
-          : lastAt ? formatTimeOfDay(lastAt) : "Покупок не было"}
+          : lastAt ? formatTimeOfDay(lastAt) : waiting ? <Skeleton width={160} /> : "Покупок не было"}
       />
       {pages > 1 && lifetime && (
         <Stat
@@ -106,6 +112,10 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
   const lifetime = lifetimeQuery.data;
   const showWindow = period !== "all";
   const rows = kindRows(showWindow ? window : undefined, lifetime);
+  // The kinds are all time's: until it answers the card holds the place of two.
+  const waiting = lifetime === undefined && !lifetimeQuery.isError;
+  const total = (value: number | undefined, query: { data: unknown; isError: boolean }) =>
+    value !== undefined ? formatMills(value) : query.data === undefined && !query.isError ? <Skeleton width={64} /> : "—";
   const cell = (value: number | null | undefined, query: { data: unknown; isError: boolean }) =>
     query.data === undefined ? (query.isError ? "—" : <Skeleton width={64} />) : formatMills(value ?? 0);
 
@@ -129,10 +139,17 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && (window || lifetime) && (
+              {waiting && [0, 1].map((line) => (
+                <tr key={line} aria-hidden="true">
+                  <td><span className="fan-wait"><Skeleton width={line === 0 ? 140 : 96} /></span></td>
+                  {showWindow && <td className="num"><Skeleton width={64} /></td>}
+                  <td className="num"><Skeleton width={64} /></td>
+                </tr>
+              ))}
+              {!waiting && rows.length === 0 && (window || lifetime) && (
                 <tr><td colSpan={showWindow ? 3 : 2} className="muted">Покупок не было.</td></tr>
               )}
-              {rows.map(([type, value]) => (
+              {!waiting && rows.map(([type, value]) => (
                 <tr key={type}>
                   <td>{SOURCE_LABELS[type] ?? type}</td>
                   {showWindow && <td className="num">{cell(value.window, windowQuery)}</td>}
@@ -141,8 +158,8 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
               ))}
               <tr className="row-total">
                 <td>Итого</td>
-                {showWindow && <td className="num">{window?.metrics.window ? formatMills(window.metrics.window.creatorNetAmountMills) : "—"}</td>}
-                <td className="num">{lifetime ? formatMills(lifetime.metrics.lifetime.scopeCreatorNetAmountMills) : "—"}</td>
+                {showWindow && <td className="num">{total(window?.metrics.window?.creatorNetAmountMills, windowQuery)}</td>}
+                <td className="num">{total(lifetime?.metrics.lifetime.scopeCreatorNetAmountMills, lifetimeQuery)}</td>
               </tr>
             </tbody>
           </table>

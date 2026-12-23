@@ -1,14 +1,15 @@
 import { useLocation, useNavigate } from "react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
-import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
+import { WaitingList, heldAttemptOf, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
 import { waitingQuery } from "@agency_hub_core/ui/place";
-import { heldSendsQuery, saleQuestionsQuery } from "@/shared/decisions";
+import { saleQuestionsQuery } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
+import { Keep } from "@/shared/Keep";
 import { useLivePollInterval } from "@/shared/live";
 import { previewId } from "@/app/edition";
 import { mattersListQuery } from "@/shared/myMatters";
@@ -18,9 +19,12 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
+import { pendingChargebacksQuery, readsHeldSends, waitingSendsQuery } from "./ahead";
+import { dropMatters } from "./answered";
 import { ChargebackDecisionList } from "./ChargebackDecisionCard";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
 import { lineLink, titleLink } from "./links";
+import { LoadingLines } from "./LoadingLines";
 import { ClaimAnswer } from "./MyMatters";
 import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
 import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data";
@@ -68,7 +72,8 @@ function DecidedChargebacks({ page }: { page: string | null }) {
 }
 
 export function WaitingScreen() {
-  const { isOwner, fullOwner } = useMe();
+  const viewer = useMe();
+  const { isOwner, fullOwner } = viewer;
   const { page, setPage } = usePageFilter();
   const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
@@ -80,40 +85,52 @@ export function WaitingScreen() {
   // «Ждут вас» by its groups, the menu's own read (one answer for the badge and the list): the custom orders, a count
   // without matters, are a line here too.
   const waitingRead = useQuery({ ...waitingQuery(kernel), refetchInterval: poll });
-  const matters = list.data?.matters ?? [];
+  const listed = list.data?.matters;
+  const matters = listed ?? [];
   const has = (kind: string) => matters.some((matter) => matter.kind === kind);
   const attemptId = search.get("send");
   // Вопросы тому, кто решает (products plan §4.6): «Спросить», a question by the address, the asker's open ones.
   const questionParam = Number(search.get("question"));
   const asking = previewId === null && search.get("ask") !== null;
-  const myQuestions = useMyOpenQuestions();
+  const asked = useMyOpenQuestions();
 
-  // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue.
-  const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && has("ledger.sale_question"), refetchInterval: useLivePollInterval(5 * MINUTE) });
-  const held = useQuery({ ...heldSendsQuery({ limit: 100, offset: 0 }), enabled: has("send.held") || attemptId !== null, refetchInterval: poll });
-  const hasChargebacks = fullOwner && has("chargeback.review");
-  const chargebacks = useQuery({
-    queryKey: ["reversal-deductions", "pending"] as const,
-    queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "pending" } }, { signal }),
-    enabled: hasChargebacks,
-    refetchInterval: poll,
-  });
+  // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue. Read
+  // together with the list (ahead.ts), not after it; the list then says which of them go on.
+  const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && (list.isPending || has("ledger.sale_question")), refetchInterval: useLivePollInterval(5 * MINUTE) });
+  const held = useQuery({ ...waitingSendsQuery, enabled: (list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null, refetchInterval: poll });
+  const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: fullOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["matters"] }),
+    onSuccess: (_answer, id) => {
+      dropMatters(queryClient, ({ kind, evidence }) => kind === "chargeback.review" && evidence.eventId === id);
+      void queryClient.invalidateQueries({ queryKey: ["matters"] });
+    },
     onError: (error) => {
       const status = hubErrorStatus(error);
       toast.error(status === 409 ? "По этому чарджбэку нужно выбрать «Вычесть» или «На агентство»." : "Не удалось отметить возврат.");
     },
   });
+  // The names of the fans on the screen alone: a question that came with its fan's name says it itself, and the sends that
+  // wait for others stay folded until «Ждут других» is opened.
+  const [othersOpen, setOthersOpen] = useState(false);
+  const shownSends = new Set(matters.filter((matter) => matter.kind === "send.held" && (matter.mine || othersOpen)).map(heldAttemptOf));
   const fans: FanRefOnPage[] = [
-    ...(questions.data?.owner ?? []).flatMap((question) => (question.fanRef === null || question.pageLabel === "" ? [] : [{ pageLabel: question.pageLabel, fanRef: question.fanRef }])),
-    ...(held.data?.items ?? []),
+    ...(questions.data?.owner ?? []).flatMap((question) => (question.fanRef === null || question.fanName !== null || question.pageLabel === "" ? [] : [{ pageLabel: question.pageLabel, fanRef: question.fanRef }])),
+    ...(held.data?.items ?? []).filter((send) => shownSends.has(send.attemptId) || send.attemptId === attemptId),
   ];
   const fanOf = useFanNames(fans);
 
+  // The cards of the pending chargebacks the list has a matter of: the same cards until one of them changes.
+  const pendingEvents = chargebacks.data?.events;
+  const decisionCards = useMemo(() => {
+    const wanted = new Set((listed ?? []).filter((matter) => matter.mine && matter.kind === "chargeback.review" && matter.evidence.needsDecision === true).map((matter) => matter.evidence.eventId));
+    const events = (pendingEvents ?? []).filter((event) => (page === null || event.pageLabel === page) && wanted.has(event.reversalId));
+    return events.length === 0 ? null : <ChargebackDecisionList events={events} />;
+  }, [listed, pendingEvents, page]);
+
   const context: WaitingContext = {
     question: (id) => questions.data?.owner.find((one) => one.id === id),
+    questionsPending: questions.isLoading,
     held: (id) => held.data?.items.find((one) => one.attemptId === id),
     fanOf,
     openSend: (id) => setParam("send", id),
@@ -128,23 +145,17 @@ export function WaitingScreen() {
         </Button>
       ),
       renderChargebackDecisions: (decisionMatters) => {
-        if (chargebacks.isLoading) {
-          return (
-            <div className="cb-list">
-              <Skeleton width="100%" height={96} radius={8} />
-            </div>
-          );
-        }
-        const wantedIds = new Set(
-          decisionMatters
-            .map((m) => (typeof m.evidence.eventId === "number" ? m.evidence.eventId : null))
-            .filter((id): id is number => id !== null),
+        if (!chargebacks.isLoading && decisionCards === null) return null;
+        // By their count: so many cards took so much place last time. Never a `key`: a card keeps what is typed in it.
+        return (
+          <Keep name={`waiting:chargebacks:${decisionMatters.length}`}>
+            {chargebacks.isLoading ? (
+              <div className="cb-list">
+                {decisionMatters.map((matter) => <Skeleton key={matter.id} width="100%" height={150} radius={8} />)}
+              </div>
+            ) : decisionCards}
+          </Keep>
         );
-        const visibleEvents = (chargebacks.data?.events ?? []).filter(
-          (ev) => (page === null || ev.pageLabel === page) && (wantedIds.size === 0 || wantedIds.has(ev.reversalId)),
-        );
-        if (visibleEvents.length === 0) return null;
-        return <ChargebackDecisionList events={visibleEvents} />;
       },
     } : {}),
   };
@@ -166,7 +177,7 @@ export function WaitingScreen() {
   const only = groupOfAnchor(location.hash);
   const listProps: WaitingListProps = {
     matters: list.data?.matters ?? [], kinds: list.data?.kinds ?? [], now, customOrders: waitingRead.data?.customOrders ?? 0,
-    page, only, context, ...(isOwner ? { cut: "workboard" as const } : {}),
+    page, only, context, onOthersOpen: setOthersOpen, ...(isOwner ? { cut: "workboard" as const } : {}),
   };
   const { elsewhere, onlyTitle } = waitingSummary(listProps);
 
@@ -214,14 +225,12 @@ export function WaitingScreen() {
       />
       <div className="wb-content wt-content">
         {list.isLoading ? (
-          <div className="wt-sheet" aria-busy>
-            {[0, 1, 2].map((key) => <div key={key} className="wt-line wt-line--skeleton"><Skeleton width="60%" /><Skeleton width={48} /><span /></div>)}
-          </div>
+          <LoadingLines />
         ) : list.isError && !list.data ? (
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : (
           <>
-            <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />
+            <MyOpenQuestions asked={asked} onOpen={(id) => setParam("question", String(id))} />
             <WaitingList {...listProps} />
             {fullOwner && <DecidedChargebacks page={page} />}
           </>

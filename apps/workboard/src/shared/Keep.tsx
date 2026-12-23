@@ -49,26 +49,35 @@ function lastHeight(name: string): number {
 
 const waits = (box: HTMLElement) => box.childElementCount === 0 || box.querySelector(".ui-skel") !== null;
 
-export function Keep({ name, children }: { name: string; children: ReactNode }) {
+/** `empty`: the block has its answer and nothing to show. It takes no place, and next time none is held for it. */
+export function Keep({ name, empty = false, children }: { name: string; empty?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
     if (box === null || typeof ResizeObserver === "undefined") return undefined;
+    const letGo = () => {
+      box.style.minHeight = "";
+      delete box.dataset.holding;
+    };
+    if (empty) {
+      letGo();
+      keep(name, 0);
+      return undefined;
+    }
     const sizes = new ResizeObserver(() => keep(name, Math.round(box.getBoundingClientRect().height)));
     let changes: MutationObserver | null = null;
     let late = 0;
     const drawn = () => {
       changes?.disconnect();
       window.clearTimeout(late);
-      box.style.minHeight = "";
-      delete box.dataset.holding;
+      letGo();
       sizes.observe(box);
     };
     const place = lastHeight(name);
     if (waits(box)) {
       if (place > 0) {
         box.style.minHeight = `${place}px`;
-        box.dataset.holding = "";
+        box.dataset.holding = box.childElementCount === 1 && box.firstElementChild!.classList.contains("ui-skel") ? "whole" : "";
       }
       changes = new MutationObserver(() => {
         if (!waits(box)) drawn();
@@ -81,6 +90,6 @@ export function Keep({ name, children }: { name: string; children: ReactNode }) 
       sizes.disconnect();
       window.clearTimeout(late);
     };
-  }, [name]);
-  return <div ref={ref} className="wb-keep">{children}</div>;
+  }, [name, empty]);
+  return <div ref={ref} className="wb-keep" data-keep={name}>{children}</div>;
 }

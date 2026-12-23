@@ -6,6 +6,7 @@ import type {
   ReversalDeductionQuote,
   ReversalDeductionsDecideBody,
   ReversalDeductionsDecideResponse,
+  ReversalDeductionsQueueResponse,
 } from "@agency_hub_core/contracts";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Badge, Button, Money, Notice, TextInput, toast } from "@agency_hub_core/ui";
@@ -14,6 +15,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
+import { dropMatters } from "./answered";
 import {
   buildAgencyDecision,
   buildCustomDecision,
@@ -113,6 +115,7 @@ export function ChargebackDecisionCard({
   // Keep input map synchronized when group targets refresh.
   useEffect(() => {
     setInputs((prev) => {
+      if (Object.keys(prev).length === group.targets.length && group.targets.every((entry) => prev[entry.key] !== undefined)) return prev;
       const next: Record<string, string> = {};
       for (const entry of group.targets) {
         next[entry.key] = prev[entry.key] ?? formatDollarInput(initialBaseMills(entry));
@@ -182,16 +185,17 @@ export function ChargebackDecisionCard({
 
   const decideMutation = useMutation({
     mutationFn: (body: ReversalDeductionsDecideBody) => kernel.reversalDeductionsDecide({ body }),
-    onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: ["reversal-deductions"] });
-      void queryClient.invalidateQueries({ queryKey: ["matters"] });
-      void queryClient.invalidateQueries({ queryKey: ["payouts"] });
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot"] });
+    onSuccess: async (res, body) => {
+      const decided = new Set(body.decisions.map((one) => one.reversalId));
+      queryClient.setQueriesData<ReversalDeductionsQueueResponse>({ queryKey: ["reversal-deductions", "pending"] }, (queue) =>
+        queue && { ...queue, events: queue.events.filter((event) => !decided.has(event.reversalId)) });
+      dropMatters(queryClient, ({ kind, evidence }) => kind === "chargeback.review" && typeof evidence.eventId === "number" && decided.has(evidence.eventId));
       setPartialOpen(false);
       setNote("");
       onDecided?.(res);
       toast.success(res.changed ? "Решение по чарджбэку сохранено" : "Решение уже записано");
+      // A card of a payout or of the decided ones stays: its buttons wait until it is read again with the decision in it.
+      await Promise.all([["reversal-deductions"], ["matters"], ["payouts"], ["pots"], ["pot"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
     },
     onError: (error) => {
       if (hubErrorStatus(error) === 409) {

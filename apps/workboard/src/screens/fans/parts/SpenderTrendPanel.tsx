@@ -1,15 +1,12 @@
-import { useEffect } from "react";
 import { useSpenderSeries } from "@/screens/fans/data";
-import { part, PartPlace } from "@/shared/part";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
-import type { RevenueLinePoint } from "@agency_hub_core/ui/console/charts/RevenueLineChart";
+import { DayLineChart, type DayLinePoint } from "@agency_hub_core/ui/console/charts/DayLineChart";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { formatBusinessDateShort, formatCount, formatMills } from "@agency_hub_core/ui/format";
 
-// The chart brings recharts, larger than the rest of «Фаны» together: asked for beside the numbers, never before the panel.
-const RevenueLineChart = part(() => import("@agency_hub_core/ui/console/charts/RevenueLineChart").then((module) => ({ default: module.RevenueLineChart })));
+const CHART_HEIGHT = 220;
 
 /** The headline numbers the caller already has, from the list's row or the card. */
 export interface TrendHeadline {
@@ -44,23 +41,22 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
   });
 
   const charted = period !== "today";
-  useEffect(() => {
-    // A failure is the chart's own to say, when it is drawn.
-    if (charted) RevenueLineChart.load().catch(() => undefined);
-  }, [charted]);
 
   if (!query.data) {
     if (query.isError) return <NoAnswerPanel retry={query.refetch} />;
     return (
       <div className="fan-trend" aria-busy="true">
-        {tiles && <StatGrid><Stat label={headline.label} value={<Skeleton width={96} />} /><Stat label="Операций" value={<Skeleton width={48} />} /><Stat label="Самый крупный день" value={<Skeleton width={96} />} /></StatGrid>}
-        <div className="fan-trend-chart"><Skeleton width="100%" className="!h-[200px]" /></div>
+        {tiles
+          ? <StatGrid><Stat label={headline.label} value={<Skeleton width={96} />} /><Stat label="Операций" value={<Skeleton width={48} />} /><Stat label="Самый крупный день" value={<Skeleton width={96} />} meta={<Skeleton width={48} />} /></StatGrid>
+          : <p className="fan-trend-note"><Skeleton width={220} /></p>}
+        {/* The chart's height, then the line of «Числа таблицей». */}
+        {charted && <><div style={{ height: CHART_HEIGHT }}><Skeleton width="100%" className="fan-wait-block" /></div><div style={{ height: 32 }} /></>}
       </div>
     );
   }
 
   const buckets = query.data.items;
-  const points: RevenueLinePoint[] = buckets.map((bucket) => ({ date: bucket.fromBusinessDate, current: bucket.metrics.creatorNetAmountMills }));
+  const points: DayLinePoint[] = buckets.map((bucket) => ({ date: bucket.fromBusinessDate, mills: bucket.metrics.creatorNetAmountMills }));
   const largest = buckets.reduce<(typeof buckets)[number] | null>(
     (best, bucket) => (best === null || bucket.metrics.creatorNetAmountMills > best.metrics.creatorNetAmountMills ? bucket : best),
     null,
@@ -91,9 +87,7 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
       ) : !charted || points.length < 2 ? null : (
         <>
           <div className="fan-trend-chart">
-            <PartPlace fallback={<Skeleton width="100%" className="!h-[220px]" />}>
-              <RevenueLineChart points={points} currentLabel="Траты" formatDate={formatBusinessDateShort} height={220} />
-            </PartPlace>
+            <DayLineChart points={points} label="Траты" formatDate={formatBusinessDateShort} height={CHART_HEIGHT} />
           </div>
           <ChartTable
             rows={buckets}

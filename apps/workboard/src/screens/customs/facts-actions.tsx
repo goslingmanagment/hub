@@ -23,9 +23,35 @@ function reverse(order: FactsOrder, result: CustomOrderDetailResponse, body: Qui
   return null;
 }
 
-/** One request per gesture. Only offer a shortcut back while the very same change still stands. */
+/**
+ * One request per gesture. Only offer a shortcut back while the very same change still stands. What was done, with that
+ * shortcut, is said as soon as Hub has taken it; `apply` answers once the board is read again.
+ */
 export function useQuickStep(onApplied?: (detail: CustomOrderDetailResponse) => Promise<void>) {
   const { mutateAsync } = useAnyCustomStep(onApplied);
+  const takeBack = async (code: string, version: number, undo: CustomOrderActionBody) => {
+    try {
+      const latest = await kernel.customOrder({ params: { code } });
+      if (latest.order.version !== version || !latest.actions.includes(undo.action)) {
+        toast.error(`${code} уже изменился. Проверьте историю заказа.`);
+        return;
+      }
+      await mutateAsync({ code, body: undo, onTaken: () => toast.success(`${code} · изменение отменено`) });
+    } catch (error) {
+      toast.error(stepFailure(error));
+    }
+  };
+  const taken = (order: FactsOrder, body: QuickStep, result: CustomOrderDetailResponse) => {
+    const undo = reverse(order, result, body);
+    const what = body.action === "given" ? "отдан фану" : body.deadlineOn ? `срок до ${shortDay(body.deadlineOn)}` : "срок убран";
+    toast.success(`${fanName(order)} · ${what}`, {
+      duration: 7000,
+      ...(undo && { action: {
+        label: <span className="cf-return">Вернуть</span>,
+        onClick: () => takeBack(order.code, result.order.version, undo),
+      } }),
+    });
+  };
   const apply = async (order: FactsOrder, body: QuickStep) => {
     const { code } = order;
     try {
@@ -34,28 +60,7 @@ export function useQuickStep(onApplied?: (detail: CustomOrderDetailResponse) => 
         toast.error("Заказ изменился или шаг недоступен. Обновите доску.");
         return false;
       }
-      const result = await mutateAsync({ code, body });
-      const undo = reverse(order, result, body);
-      const what = body.action === "given" ? "отдан фану" : body.deadlineOn ? `срок до ${shortDay(body.deadlineOn)}` : "срок убран";
-      toast.success(`${fanName(order)} · ${what}`, {
-        duration: 7000,
-        ...(undo && { action: {
-          label: <span className="cf-return">Вернуть</span>,
-          onClick: async () => {
-            try {
-              const latest = await kernel.customOrder({ params: { code } });
-              if (latest.order.version !== result.order.version || !latest.actions.includes(undo.action)) {
-                toast.error(`${code} уже изменился. Проверьте историю заказа.`);
-                return;
-              }
-              await mutateAsync({ code, body: undo });
-              toast.success(`${code} · изменение отменено`);
-            } catch (error) {
-              toast.error(stepFailure(error));
-            }
-          },
-        } }),
-      });
+      await mutateAsync({ code, body, onTaken: (result) => taken(order, body, result) });
       return true;
     } catch (error) {
       toast.error(stepFailure(error));
