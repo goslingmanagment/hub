@@ -250,15 +250,19 @@ describe("spender review windows", () => {
     events: [...[3, 2, 1, 0].map((n) => incoming(now - gap - n * day)), sent(now - gap + hour)],
   });
 
-  it("uses gross mills for the early and personal thresholds and waits two full days after the team", () => {
+  it("keeps the spend tiers but waits five full days from the team reply for every active conversation", () => {
     const recent = talk(2 * day + hour);
-    expect(pulseRow({ ...account, gross: "249999" }, recent, now)).toMatchObject({ important: false, reviewAt: null, lane: "wait" });
-    expect(pulseRow({ ...account, gross: "250000" }, recent, now)).toMatchObject({ important: true, lane: "return", reviewAt: new Date(now).toISOString() });
-    expect(pulseRow({ ...account, gross: "599999" }, recent, now).lane).toBe("return");
-    expect(pulseRow(account, recent, now).lane).toBe("personal");
-    expect(pulseRow(account, recent, now - 1)).toMatchObject({ lane: "wait", nextCheck: new Date(now).toISOString() });
-    expect(pulseRow({ ...account, lastPaid: new Date(now - day) }, recent, now))
-      .toMatchObject({ reason: "paid", nextCheck: new Date(now + day).toISOString() });
+    const fifth = now + 3 * day;
+    const seventh = fifth + 2 * day;
+    const reviewAt = new Date(fifth).toISOString();
+    expect(pulseRow({ ...account, gross: "249999" }, recent, now)).toMatchObject({ important: false, reviewAt, lane: "wait" });
+    expect(pulseRow({ ...account, gross: "250000" }, recent, now)).toMatchObject({ important: true, reviewAt, lane: "wait" });
+    expect(pulseRow(account, recent, fifth - 1)).toMatchObject({ lane: "wait", nextCheck: reviewAt, shift: false });
+    expect(pulseRow(account, recent, fifth)).toMatchObject({ contact: { stage: "watch" }, reconnect: false, reviewAt });
+    expect(pulseRow({ ...account, gross: "599999" }, recent, seventh)).toMatchObject({ lane: "return", needsAttention: true });
+    expect(pulseRow(account, recent, seventh)).toMatchObject({ lane: "personal", needsAttention: true });
+    expect(pulseRow({ ...account, firstPaid: new Date(now - day), lastPaid: new Date(now - day) }, recent, now))
+      .toMatchObject({ reason: "paid", nextCheck: new Date(now + 6 * day).toISOString() });
   });
 
   it("invalidates earlier advice when there is a hold, fresh dispatch, payment concern, peer contact or a pending question", () => {
