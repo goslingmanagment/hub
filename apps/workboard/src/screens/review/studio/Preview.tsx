@@ -309,7 +309,7 @@ function Chats({ data, s, userId, at, chat, msg, reading, docked, words, setWord
                 <Entry key={line.key} active={line.key === chat} onOpen={() => open(line.key, null)} name={name} ix={ix} page={line.pageLabel}
                   at={line.lastAt}
                   text={docked ? <Skeleton className="cWordsPlace" width={WORDS[ix % WORDS.length]!} height={10} radius={4} /> : counts}
-                  note={docked ? <>{counts}{mark !== null && <span>{mark}</span>}</> : mark} />
+                  note={docked ? <><span>{counts}</span>{mark !== null && <span>{mark}</span>}</> : mark} />
               );
             }) : found && (
               <>
@@ -380,7 +380,7 @@ function Entry({ active, onOpen, name, ix, page, at, text, note }: {
           {at !== null && <time>{clock(at)}</time>}
         </span>
         <em>{text}</em>
-        <small><span>{note}</span></small>
+        <small>{note}</small>
       </span>
     </button>
   );
