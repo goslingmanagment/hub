@@ -27,6 +27,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { noteParts, placeNotes, type NoteRow } from "@/shared/reportNotes";
+import { useJournalPaint } from "@/shared/journalPaint";
 import { useBackState } from "@/shared/links";
 import { useReadAt } from "@/shared/readAt";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -248,6 +249,7 @@ export function MyShiftsScreen() {
   const postsRead = data?.postsRead ?? true;
   // Which report is which shift's is Hub's (`accountShifts`): the rows come paired.
   const rows = useMemo(() => (data ? rowsOf(data.rows) : undefined), [data]);
+  useJournalPaint("mine", rows !== undefined && stale === null && !read.isPlaceholderData);
   // A card opens the shift's page; «←» there comes back here, this period.
   const backHere = useBackState("Мои смены");
   const facts = useMemo(() => (rows && data ? factsOf(rows, data.reportsRead && postsRead) : undefined), [rows, data, postsRead]);
