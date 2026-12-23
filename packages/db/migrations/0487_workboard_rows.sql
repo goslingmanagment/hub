@@ -38,8 +38,7 @@ create table wb_kinds (
   pass_cursor      text,                 -- where the auditor's current pass stands
   pass_started_at  timestamptz,
   filled_from      date,                 -- the first day the kind is filled from; null: not yet, the old path answers
-  rebuilding       boolean not null default false,
-  rebuild_cursor   text
+  rebuilding       boolean not null default false  -- every key is asked for anew and some are still to do
 );
 
 create table wb_rows (
@@ -72,7 +71,7 @@ create index wb_rows_due_idx  on wb_rows (lane, due_at) where due_at is not null
 create table wb_dirty (
   id        bigint generated always as identity primary key,
   lane      text not null,
-  src       text not null,               -- the table; 'timer', 'audit', 'rebuild' for the projector's own
+  src       text not null,               -- the table; 'key' for the projector's own: `ref` is a kind, `ref2` the key to compute
   op        "char" not null,             -- I, U, D, T (truncate)
   row_id    bigint,
   page_id   bigint,

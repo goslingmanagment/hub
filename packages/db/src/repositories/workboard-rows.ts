@@ -20,7 +20,7 @@ const date = (value: Stamp | null) => (value === null ? null : new Date(value));
 const iso = (value: Date | null) => (value === null ? null : value.toISOString());
 const texts = (values: readonly (number | null)[]) => values.map((value) => (value === null ? null : String(value)));
 
-/** A mark: something changed in this table, about this row, page, person. The projector's own have no table: `timer`, `audit`, `rebuild`. */
+/** A mark: something changed in this table, about this row, page, person. The projector's own has no table: `key`. */
 export interface WbMark {
   id: bigint;
   src: string;
