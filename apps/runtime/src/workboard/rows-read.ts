@@ -1,9 +1,9 @@
 import { readWbKinds, readWbRows, type Database, type WbKindState } from "@agency_hub_core/db";
-import { wbBuild, WbRowSet, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow, type WorkboardRowsMode } from "@agency_hub_core/shared";
+import { wbBuild, WbRowSet, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
-import { loadEffectiveConfigField } from "../services/effective-config.ts";
+import { workboardRowsMode } from "./mode.ts";
 import { wbViewerOf } from "./viewer.ts";
 import { wbKindOf, wireOf } from "./wire.ts";
 
@@ -50,20 +50,6 @@ export async function buildFromRows<Query, Answer>(
     set.load(built.needs, rows);
   }
   throw new Error(`Workboard's ${builder.operation} still asks for rows after ${ROUNDS_MAX} rounds`);
-}
-
-const MODE_KEEP_MS = 3_000;
-const modes = new WeakMap<Database, { at: number; mode: Promise<WorkboardRowsMode> }>();
-
-/** How far the rows have come, asked of the database at most every three seconds. */
-export function workboardRowsMode(app: Pick<AppContext, "db" | "config">): Promise<WorkboardRowsMode> {
-  const known = modes.get(app.db);
-  if (known !== undefined && Date.now() - known.at < MODE_KEEP_MS) return known.mode;
-  const mode = loadEffectiveConfigField(app.db, app.config, "workboardRows").then((value) => value ?? "off");
-  modes.set(app.db, { at: Date.now(), mode });
-  // A failed read is not kept.
-  mode.catch(() => modes.delete(app.db));
-  return mode;
 }
 
 /** Whether this reader is answered from the rows. «Глазами чаттера» is the owner's own look, but another person's answer. */
