@@ -108,7 +108,7 @@ function stable(value: unknown, path = ""): unknown {
   if (Array.isArray(value)) return value.map((one) => stable(one, `${path}[]`));
   if (value === null || typeof value !== "object") return value;
   const now = (key: string) => ["serverNow", "asOf", "endsAt"].includes(key) || ((path === "" || path === ".stats") && (key === "from" || key === "to"))
-    || (path === ".meta.window" && key === "to");
+    || ((path === ".meta.window" || path === ".stats.replies") && key === "to");
   return Object.fromEntries(Object.entries(value as Record<string, unknown>)
     .filter(([key]) => !now(key))
     .map(([key, one]) => [key, stable(one, `${path}.${key}`)]));
