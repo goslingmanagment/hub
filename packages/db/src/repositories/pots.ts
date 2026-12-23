@@ -526,7 +526,7 @@ export async function summarizeActiveDistributionsByPot(
   ]));
 }
 
-/** One person's own line of a non-reversed distribution (`accountPots`): nothing of the other lines but their count. */
+/** The caller's line and the total it came from. A distribution has at most one line per person. */
 export interface OwnPotLineRow {
   distributionId: number;
   potId: number;
@@ -535,6 +535,7 @@ export interface OwnPotLineRow {
   potPageIds: number[];
   day: string;
   baseMills: number;
+  distributionBaseMills: number;
   /** How many lines the distribution has (among how many it was split); never whose they are. */
   splitCount: number;
   /** How the distribution was split (its formula's kind: an equal pot's distribution may be posted by hand). */
@@ -551,7 +552,7 @@ export async function listOwnPotLines(
 ): Promise<OwnPotLineRow[]> {
   const result = await db.execute<Row>(sql`
     select d.id as distribution_id, d.pot_id, p.code as pot_code, p.name as pot_name, p.page_ids as pot_page_ids,
-      to_char(d.day, 'YYYY-MM-DD') as day, (line ->> 'baseMills')::bigint as base_mills,
+      to_char(d.day, 'YYYY-MM-DD') as day, (line ->> 'baseMills')::bigint as base_mills, d.base_mills as distribution_base_mills,
       jsonb_array_length(d.lines) as split_count, d.formula ->> 'kind' as formula_kind
     from pot_distributions d
     join pots p on p.id = d.pot_id
@@ -570,6 +571,7 @@ export async function listOwnPotLines(
     potPageIds: numArray(row.pot_page_ids),
     day: String(row.day),
     baseMills: num(row.base_mills),
+    distributionBaseMills: num(row.distribution_base_mills),
     splitCount: num(row.split_count),
     formulaKind: String(row.formula_kind) as PotFormulaKind,
   }));

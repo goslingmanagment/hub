@@ -596,14 +596,12 @@ export async function listPendingPotSales(db: Database, realm: "live" | "test"):
   potsFrom: string | null;
   pots: PotRow[];
   pending: PendingPotSale[];
-  outstandingChargeByPot: Map<number, number>;
+  statsByPot: ReadonlyMap<number, Pick<PotStatsEntry, "balanceMills" | "outstandingChargeMills">>;
 }> {
   const snapshot = await computeRealmPotSnapshot(db, realm);
-  const outstandingChargeByPot = new Map<number, number>();
   const candidates: PendingPotSale[] = [];
   for (const pot of snapshot.pots) {
     const outstanding = snapshot.statsByPot.get(pot.id)?.outstandingChargeMills ?? 0;
-    if (outstanding > 0) outstandingChargeByPot.set(pot.id, outstanding);
     if (pot.state !== "open" || !pot.autoPost || outstanding > 0) continue;
     for (const entry of snapshot.routedSalesByPot.get(pot.id) ?? []) {
       if (entry.remaining > 0 && !entry.chargebackHeld) {
@@ -616,7 +614,7 @@ export async function listPendingPotSales(db: Database, realm: "live" | "test"):
     potsFrom: snapshot.potsFrom,
     pots: snapshot.pots,
     pending: candidates.filter((sale) => !held.has(sale.transactionId)),
-    outstandingChargeByPot,
+    statsByPot: snapshot.statsByPot,
   };
 }
 

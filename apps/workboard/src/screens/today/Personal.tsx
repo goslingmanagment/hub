@@ -65,19 +65,18 @@ function Weekly({ home }: { home: HomePreferences }) {
   );
 }
 
-export default function Personal() {
+export default function Personal({ days }: { days: Days }) {
   const { user } = useMe();
-  return user && <OwnAnalytics key={user.id} id={user.id} />;
+  return user && <OwnAnalytics key={user.id} id={user.id} days={days} />;
 }
 
-function OwnAnalytics({ id }: { id: number }) {
+function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   const [query, change] = useSearchParams();
   const navigate = useNavigate();
   const back = useBackState("Сегодня");
   const [settings, configure] = useState(false);
   const home = usePreferences(id);
   const { prefs } = home;
-  const days = query.get("personal") === "30" ? 30 : 7;
   const metric = keys.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
   const selected = query.get("dayOfShift") ?? "";
   const today = moscowToday();

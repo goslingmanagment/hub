@@ -14,7 +14,7 @@ import "../my-shifts/my-money.css";
  */
 
 /** How the caller's latest distribution of a pot was split, in the words of its line («поровну на 3», «вручную»). */
-function splitWords(pot: AccountPot): string | null {
+export function splitWords(pot: AccountPot): string | null {
   if (pot.lastFormula === "equal") return pot.lastSplit === null ? "поровну" : `поровну на ${pot.lastSplit}`;
   if (pot.lastFormula === "weights") return "по весам";
   if (pot.lastFormula === "manual") return "вручную";
@@ -41,6 +41,12 @@ export function MyPotsBlock({ window }: { window: { from: string; to: string } }
   if (answer === null) return read.isPending ? <Skeleton height={88} radius={12} /> : null;
   if (!answer.on || answer.pots.length === 0) return null;
   const items: FactItem[] = [
+    {
+      label: "Всего разделили",
+      value: <Money mills={answer.distributedMills} />,
+      meta: "за неделю с вашим участием",
+      hint: <PotLines pots={answer.pots} mills={(pot) => pot.distributedMills} split={false} />,
+    },
     {
       label: "Из общака",
       strong: true,
