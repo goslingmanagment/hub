@@ -28,6 +28,7 @@ import {
   listShiftReviewSends,
   listTestUserIds,
   readShiftFans,
+  type Database,
   type ShiftFansRow,
   type ShiftReviewGenerationRow,
   type ShiftReviewMessageRow,
@@ -37,7 +38,9 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
-import { cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
+import {
+  cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readWholeWork, type ComputedWork, type PersonWork, type WholeWork,
+} from "./chatter-shifts.ts";
 import { openingsHashOf } from "./automated-texts.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
@@ -403,12 +406,13 @@ export async function teamShiftJobs(
      * shift book. The screens' reads pass it; the job that stores the numbers and its check compute from the minutes.
      */
     fromBook?: boolean | undefined;
+    /** Everyone's whole work around this very window (`readWorkAroundShifts`), read already: several reads of one answer share it. */
+    whole?: WholeWork | undefined;
   },
 ): Promise<TeamShiftJobs> {
   const { from, to, now, scope, userIds } = input;
   const book = input.fromBook === true && input.realm === "live";
-  // A day more on each side, so the shifts of the window are whole.
-  const around = { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
+  const around = aroundShifts({ from, to, now });
   const holds = input.holds ?? ((shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime());
   const foundOf = (people: ReadonlyMap<number, PersonWork>) => [...people].flatMap(([userId, person]) => person.work
     .filter((shift) => shift.kind === "shift" && holds(shift))
@@ -424,8 +428,8 @@ export async function teamShiftJobs(
     return shiftJobsOf(app, { found, everyone: views.everyone, realm: views.realm, around, now });
   }
 
-  // Everyone's old work is in the book: the person's shifts and their colleagues from one read of it.
-  const whole = book ? (await readWholeWorkBook(app.db, around))?.whole : undefined;
+  // The live agency's screens: the person's shifts and their colleagues from one read of everyone's work.
+  const whole = input.whole ?? (book ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined);
   if (whole !== undefined) {
     const found = foundOf(await loginsWorkOfWhole(whole, { userIds, pages: scope }));
     return shiftJobsOf(app, { found, everyone: cutWholeWork(whole, null, "live"), realm: "live", around, now });
@@ -444,6 +448,20 @@ export async function teamShiftJobs(
     around,
     now,
   });
+}
+
+/** A day more on each side of a window of shifts, so the ones its edges cut are whole. Pure. */
+function aroundShifts({ from, to, now }: { from: Date; to: Date; now: Date }): { from: Date; to: Date; now: Date } {
+  return { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
+}
+
+/**
+ * Everyone's whole work a read of the shifts of [from, to) is cut from (`teamShiftJobs`): the old closed pieces from the
+ * shift book, or, of a window the book holds too little of, all of it from the minutes.
+ */
+export async function readWorkAroundShifts(db: Database, window: { from: Date; to: Date; now: Date }): Promise<WholeWork> {
+  const around = aroundShifts(window);
+  return (await readWholeWorkBook(db, around))?.whole ?? await readWholeWork(db, around);
 }
 
 /**
