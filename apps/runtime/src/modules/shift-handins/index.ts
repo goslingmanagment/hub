@@ -27,7 +27,6 @@ import {
   readCurrentShiftReport,
   markShiftReportPostCopied,
   PhaseConflictError,
-  readShiftReportBoard,
   readShiftReportChecks,
   reopenShiftReport,
   resendShiftReport,
@@ -36,6 +35,7 @@ import {
 } from "../../services/shift-report-board.ts";
 import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
+import { runReportDeadlines } from "../../workboard/deadlines.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -88,6 +88,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
       return await body();
     } catch (error) {
       if (!(error instanceof PhaseConflictError)) throw error;
+      await runReportDeadlines(appContext, new Date(), { shiftId });
       const report = await readShiftReport(appContext, actor, shiftId).catch(() => undefined);
       return reply.code(409).send({ error: "Conflict", message: error.message, statusCode: 409, reason: "phase", ...(report === undefined ? {} : { report }) });
     }
@@ -100,8 +101,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   });
 
   server.get("/api/v1/shift-reports/:shiftId", { schema: routeSchemas.shiftReport }, async (request) => {
-    // The board's read (shift-report-board.ts): a report it moved to «Подтвердите» and the person signed is counted first.
-    return readShiftReportBoard(appContext, await person(request), request.params.shiftId);
+    return readShiftReport(appContext, await person(request), request.params.shiftId);
   });
 
   // The owner's word on a counted report whose shift is gone (the owner's full session; the service checks it).
@@ -109,6 +109,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     await decideGoneReport(appContext, principal, { shiftId: request.params.shiftId, decision: request.body.decision, version: request.body.version });
+    await runReportDeadlines(appContext, new Date(), { shiftId: request.params.shiftId });
     return readShiftReport(appContext, handinActorOf(principal), request.params.shiftId);
   });
 

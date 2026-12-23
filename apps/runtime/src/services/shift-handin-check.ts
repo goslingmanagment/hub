@@ -8,6 +8,7 @@ import {
   findHandinById,
   countLateSales,
   findHandinByShift,
+  findHandinCandidate,
   findHandinPersonOfUser,
   findHandinShift,
   findPersonRowById,
@@ -193,7 +194,7 @@ export async function runHubChecks(app: CheckApp, now: Date): Promise<number> {
   return touched;
 }
 
-/** Hub's check of one report's open candidate now (a read of its board in «Проверка»), as the pass does it. */
+/** Hub's check of one report's open candidate now (workboard/deadlines.ts: in «Проверка»), as the pass does it. */
 export async function checkReportNow(app: CheckApp, input: { handinId: number; shiftId: number; catalog: PageCatalog }, now: Date): Promise<boolean> {
   const candidate = (await listHandinCandidates(app.db, input.handinId)).filter((one) => one.supersededAt === null && one.hubCheckedAt === null).at(-1);
   if (candidate === undefined) return false;
@@ -242,34 +243,46 @@ async function checkCandidate(app: CheckApp, input: { candidateId: number; handi
     return { pageLabel: page.pageLabel, state, foundCount: compared.missing.count + compared.changed, foundMills: compared.missing.mills, at: covered ? now.toISOString() : null };
   });
   const done = next.every(finalPage);
-  await setCandidateHubCheck(db, { candidateId: candidate.id, pages: next, done, at: now });
-  if (found && handin !== null && (phaseOf(handin) === "checking" || phaseOf(handin) === "confirm")) {
-    // The re-read found more, or a sum or a state changed: the candidate is re-made from the draft at the same cutoff,
-    // the person sees it before confirming (and confirms again).
-    const remade = await remakeAt(db, { subject, catalog: input.catalog, previous: candidate, now });
-    if (remade !== null) await setCandidateHubCheck(db, { candidateId: remade.id, pages: next, done, at: now });
-  }
+  // The re-read found more, or a sum or a state changed: the candidate is re-made from the draft at the same cutoff,
+  // the person sees it before confirming (and confirms again).
+  const remade = found && handin !== null && (phaseOf(handin) === "checking" || phaseOf(handin) === "confirm")
+    && await remakeAt(db, { subject, catalog: input.catalog, previous: candidate, pages: next, done, now });
+  if (!remade) await setCandidateHubCheck(db, { candidateId: candidate.id, pages: next, done, at: now });
   return true;
 }
 
-/** A new candidate from the draft at the old cutoff, superseding the old one (the board names the rows it added). */
-async function remakeAt(db: Database, input: { subject: Subject; catalog: PageCatalog; previous: CandidateRow; now: Date }): Promise<CandidateRow | null> {
+/**
+ * A new candidate from the draft at the old cutoff, superseding the old one (the board names the rows it added), with
+ * the check that found it on both, in one transaction: nobody meets the old candidate with its check done and not yet
+ * re-made — it would be confirmed as it was. The deadlines' loop, a write on the board and the pass may check one
+ * candidate at once: only the first re-makes it — for the others it is superseded under the lock, or confirmed. False —
+ * not re-made.
+ */
+async function remakeAt(
+  db: Database,
+  input: { subject: Subject; catalog: PageCatalog; previous: CandidateRow; pages: readonly CandidateHubPage[]; done: boolean; now: Date },
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
     const handin = await findHandinByShift(txDb, input.subject.shift.id, { lock: true });
-    if (handin === null || (handin.phase !== "checking" && handin.phase !== "confirm")) return null;
+    if (handin === null || (handin.phase !== "checking" && handin.phase !== "confirm")) return false;
+    const previous = await findHandinCandidate(txDb, input.previous.id, { lock: true });
+    if (previous === null || previous.supersededAt !== null || previous.confirmedAt !== null) return false;
     const marks = await listHandinMarks(txDb, handin.id);
-    const facts = await draftFacts(txDb, input.subject, handin, input.catalog, input.previous.cutoffAt, marks);
+    const facts = await draftFacts(txDb, input.subject, handin, input.catalog, previous.cutoffAt, marks);
     const lines = draftLines(facts, marks);
-    const sums = reportSums(lines, facts.pages, input.previous.offPlatform);
-    return insertHandinCandidate(txDb, {
-      handinId: handin.id, door: input.previous.door, actorUserId: input.previous.actorUserId, agentKeyId: input.previous.agentKeyId,
-      telegramMessageRef: input.previous.telegramMessageRef, telegramSenderId: input.previous.telegramSenderId, cutoffAt: input.previous.cutoffAt,
-      totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform: input.previous.offPlatform, comment: handin.comment,
-      modelComments: handin.modelComments, ruleVersion: SALE_RULE.version, hubCheck: input.previous.hubCheck,
-      expectedReviewerPersonId: input.previous.expectedReviewerPersonId, at: input.now,
+    const sums = reportSums(lines, facts.pages, previous.offPlatform);
+    await setCandidateHubCheck(txDb, { candidateId: previous.id, pages: input.pages, done: input.done, at: input.now });
+    const remade = await insertHandinCandidate(txDb, {
+      handinId: handin.id, door: previous.door, actorUserId: previous.actorUserId, agentKeyId: previous.agentKeyId,
+      telegramMessageRef: previous.telegramMessageRef, telegramSenderId: previous.telegramSenderId, cutoffAt: previous.cutoffAt,
+      totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform: previous.offPlatform, comment: handin.comment,
+      modelComments: handin.modelComments, ruleVersion: SALE_RULE.version, hubCheck: input.pages,
+      expectedReviewerPersonId: previous.expectedReviewerPersonId, at: input.now,
     });
+    if (input.done) await setCandidateHubCheck(txDb, { candidateId: remade.id, pages: input.pages, done: true, at: input.now });
+    return true;
   });
 }
 
@@ -808,8 +821,8 @@ export async function goneReportView(
 /**
  * «Проверка» → «Подтвердите» when it is due: Hub's check done and the expected reviewer answered (or none was recorded
  * at hand-in), or the 10 minutes since the hand-in are up (`checkLetsConfirm`). The moment it is due, not at the next
- * pass: a read of the board and «Подтверждаю» call it, so «Генгар молчит 10 минут. Можно подтвердить» is true when the
- * board says it. Its own transaction, the report locked; true — moved.
+ * pass: the deadlines' loop (workboard/deadlines.ts), a write on the board and «Подтверждаю» call it, so «Генгар молчит
+ * 10 минут. Можно подтвердить» is true when the board says it. Its own transaction, the report locked; true — moved.
  */
 export async function moveWhenDue(db: Database, input: { shiftId: number }, now: Date): Promise<boolean> {
   return db.transaction(async (tx) => {

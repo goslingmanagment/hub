@@ -83,10 +83,10 @@ import { ledgerGet } from "./ledger-payouts.ts";
 import { parseLedgerReportDays } from "./ledger-reports.ts";
 import { saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
-import { afterTakeSettled, countsOrDisputes, paidDaysOfSale, refuseUnaskedReports, wordTakenBackWithin, type MadeVersion, claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
+import { afterTakeSettled, countsOrDisputes, paidDaysOfSale, refuseUnaskedReports, wordTakenBackWithin, type MadeVersion, claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, saleFinalized, undoMove } from "./sale-moves.ts";
 import { readPeopleWork } from "./chatter-shifts.ts";
-import { checkReportNow, goneReportView, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
+import { goneReportView, syncCheckMatters } from "./shift-handin-check.ts";
 import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
 import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
@@ -388,38 +388,22 @@ export async function readHandinVersionPosts(
 
 // ── Reads ────────────────────────────────────────────────────────────────────
 
-/** What is due on a report by now, done before it is read; a failure is logged and the pass does it later. */
-async function dueNow(app: HandinApp, input: { handin: HandinRow; subject: Subject; catalog: PageCatalog }, now: Date): Promise<void> {
-  const { handin, subject, catalog } = input;
-  const logged = (what: string) => (error: unknown) => {
-    app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, `shift report: ${what} on read failed; the pass will`);
-    return false;
-  };
-  if (phaseOf(handin) === "checking") {
-    await checkReportNow(app, { handinId: handin.id, shiftId: subject.shift.id, catalog }, now).catch(logged("Hub's check"));
-    await moveWhenDue(app.db, { shiftId: subject.shift.id }, now).catch(logged("the move to «Подтвердите»"));
-  }
-  await settleAskedTakes(app, { handinId: handin.id, userIds: subject.userIds }, now).catch(logged("a take still asked"));
-}
-
 /**
- * A shift and its report as the reader may see it. Who may read, what is due (`dueNow` writes) and the report's row come
- * first, one after another; then the reads that do not need one another go in waves of at most four (`together`: in turn
- * inside a transaction), each asked under its own condition, and the claims only once the view says which lines are seen.
+ * A shift and its report as the reader may see it, as they stand: nothing is written here, whoever reads. What is due on
+ * a report (its move to «Подтвердите», a take still asked, the signature) is workboard/deadlines.ts's: the scheduler
+ * looks every 3 s, and a write on the board does it for its own report before it answers with this read. Who may read
+ * and the report's row come first, one after another; then the reads that do not need one another go in waves of at most
+ * four (`together`: in turn inside a transaction), each asked under its own condition, and the claims only once the view
+ * says which lines are seen.
  */
 export async function readSubject(app: HandinApp, actor: HandinActor, subject: Subject, now: Date, options: { withPost?: boolean } = {}): Promise<ShiftReportResponse> {
   const { db } = app;
   const catalog = await pageCatalog(db);
   const access = accessOf(actor, subject, catalog);
-  // A gone shift's report (`subjectOf`, `allowGoneWithReport`) is read as it is stored: nothing is due on it, no draft
+  // A gone shift's report (`subjectOf`, `allowGoneWithReport`) is read as it was counted: nothing is due on it, no draft
   // is computed, nothing on the board is the reader's to press; it waits for the owner (`gone`).
   const goneShift = subject.shift.state === "dropped" || subject.shift.state === "merged";
-  // What is due by now happens before the board is drawn (the pass is only the backstop): Hub's check of a report in
-  // «Проверка», its move to «Подтвердите» when Gengar's 10 minutes are up, a take on its sales still asked.
-  const found = await findHandinByShift(db, subject.shift.id);
-  const advance = found !== null && !goneShift && !(actor.kind === "person" && actor.preview);
-  if (advance) await dueNow(app, { handin: found, subject, catalog }, now);
-  const handin = advance ? await findHandinByShift(db, subject.shift.id) : found;
+  const handin = await findHandinByShift(db, subject.shift.id);
   const own = access.access === "own";
   const shiftPages = subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel);
 
@@ -761,7 +745,7 @@ function shiftListItemOf(shift: HandinShift, handin: HandinRow | null, version: 
 //
 // The owner's agent door (payouts plan 2026-11-24, §1.8; owner-agent-door.ts) reads a report as STORED: the shift row,
 // its hand-in and its versions, projected whole, as the owner sees them. Nothing is due here — no check, no phase moved,
-// no take settled (`dueNow` never runs), no draft computed — and nothing is written.
+// no take settled (workboard/deadlines.ts), no draft computed — and nothing is written.
 
 const MAX_LIST_DAYS = 62;
 

@@ -80,6 +80,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
+import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
 import { TAKE_NOTICE_MS, inTakeNoticeWindow, isTake, takeReducedShare, takeSettles } from "./shift-report-phases.ts";
@@ -763,7 +764,7 @@ export class PaidDays extends Map<number, boolean | null> {
 export async function paidDaysOf(
   app: ClaimsApp,
   reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>,
-  options: { strict?: boolean } = {},
+  options: { strict?: boolean; timeoutMs?: number } = {},
 ): Promise<PaidDays> {
   const codes = await listHandinPeopleOfUsers(app.db, reports.map((report) => report.userId));
   const byDay = new Map<string, boolean | null>();
@@ -784,8 +785,12 @@ export async function paidDaysOf(
  * production hub without its key, refuses (503 `ledger_unavailable`), never lets the write pass into a day that may be
  * paid. The turn then refuses a report that appeared since (`refuseUnaskedReports`).
  */
-export function withPaidGuard(app: ClaimsApp, reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>): Promise<PaidDays> {
-  return paidDaysOf(app, reports, { strict: true });
+export function withPaidGuard(
+  app: ClaimsApp,
+  reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>,
+  options: { timeoutMs?: number } = {},
+): Promise<PaidDays> {
+  return paidDaysOf(app, reports, { ...options, strict: true });
 }
 
 /** The words of a chatters' write refused on a paid day (409 `day_paid`). */
@@ -1096,15 +1101,21 @@ export async function refreshHomeOf(app: ClaimsApp, occurredAt: Date | null, now
 }
 
 /**
- * A take still asked on one report (made by it, or of its person — one written before takes settled at once, or one
- * the pass has not met yet): settled the moment a board is read, not at the next pass. The pass stays the backstop.
+ * The takes still asked (one the ledger could not answer for, one the pass has not met yet): settled when a deadline of
+ * the reports is looked at (workboard/deadlines.ts), not at the next pass. `only` — one report's: made by it, or of its
+ * person; none — everyone's. The ledger gets 5 s here, and a take that fails waits, never the ones after it. The pass
+ * stays the backstop.
  */
-export async function settleAskedTakes(app: Pick<AppContext, "db" | "logger">, input: { handinId: number; userIds: readonly number[] }, now: Date): Promise<number> {
+export async function settleAskedTakes(app: Pick<AppContext, "db" | "logger">, only: { handinId: number; userIds: readonly number[] } | null, now: Date): Promise<number> {
   let settled = 0;
   for (const claim of await listSaleClaims(app.db, { states: ["asked"] })) {
-    const ours = claim.claimantHandinId === input.handinId || (claim.sideUserId !== null && input.userIds.includes(claim.sideUserId));
+    const ours = only === null || claim.claimantHandinId === only.handinId || (claim.sideUserId !== null && only.userIds.includes(claim.sideUserId));
     if (!ours || !takeSettles(claim)) continue;
-    if ((await settleTake(app, claim, now)) === "settled") settled += 1;
+    const outcome = await settleTake(app, claim, now, { timeoutMs: LEDGER_DEADLINE_TIMEOUT_MS }).catch((error: unknown) => {
+      app.logger.warn({ claimId: claim.id, err: error instanceof Error ? error.message : String(error) }, "sale claims: a take was not settled; the next look will");
+      return null;
+    });
+    if (outcome === "settled") settled += 1;
   }
   return settled;
 }
@@ -1270,8 +1281,8 @@ function sideReportOf(holding: readonly CurrentReport[], sideIds: readonly numbe
  * a take's: strictly, as «Спор» asks (`withPaidGuard`), so a ledger that cannot say refuses it with the same 503
  * `ledger_unavailable`, never lets a take write into a day that may be paid.
  */
-export async function paidDaysOfSale(app: ClaimsApp, transactionId: number): Promise<ReadonlyMap<number, boolean | null>> {
-  return withPaidGuard(app, await listCurrentReportsOfSales(app.db, [transactionId]));
+export async function paidDaysOfSale(app: ClaimsApp, transactionId: number, options: { timeoutMs?: number } = {}): Promise<ReadonlyMap<number, boolean | null>> {
+  return withPaidGuard(app, await listCurrentReportsOfSales(app.db, [transactionId]), options);
 }
 
 /** Who a person's own press on the board is, for the versions it makes. */
@@ -1568,18 +1579,23 @@ export async function afterTakeSettled(app: ClaimsApp, made: readonly MadeVersio
  * who said it in its own turn, the paid days read first. A sale of the pot is never settled between two chatters: the
  * owner's. The outcome; null — answered or moved meanwhile.
  */
-async function settleTake(app: Pick<AppContext, "db" | "logger">, claim: SaleClaimRow, now: Date): Promise<"settled" | "decider" | null> {
+async function settleTake(
+  app: Pick<AppContext, "db" | "logger">,
+  claim: SaleClaimRow,
+  now: Date,
+  options: { timeoutMs?: number } = {},
+): Promise<"settled" | "decider" | null> {
   const { db } = app;
   if (claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
   if (await isPotSale(db, claim.transactionId, now)) {
     const moved = await updateSaleClaim(db, claim.id, { state: "owner", escalatedAt: now, escalatedWhy: "no_side" }, now, { ifState: "asked" });
     return moved ? "decider" : null;
   }
-  // A ledger that cannot say leaves the take asked — counted for nobody yet — until a pass or a read of the board that
-  // can; the rest of the pass goes on.
+  // A ledger that cannot say leaves the take asked — counted for nobody yet — until a look (workboard/deadlines.ts) or a
+  // pass that can; the rest goes on.
   let paid: ReadonlyMap<number, boolean | null>;
   try {
-    paid = await paidDaysOfSale(app as ClaimsApp, claim.transactionId);
+    paid = await paidDaysOfSale(app as ClaimsApp, claim.transactionId, options);
   } catch (error) {
     if (!(error instanceof ServiceUnavailableError)) throw error;
     app.logger.warn({ claimId: claim.id, err: error.message }, "sale claims: the ledger did not say whether the days are paid; the take waits");

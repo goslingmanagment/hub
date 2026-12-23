@@ -52,6 +52,30 @@ export async function listCheckingHandins(db: Database, input: { limit: number }
   return result.rows.map((row) => ({ handinId: num(row.id), shiftId: num(row.shift_id), phaseAt: nullableDate(row.phase_at) ?? new Date(0) }));
 }
 
+/**
+ * What may be due on the reports right now, in one read (workboard/deadlines.ts asks it every few seconds): the reports
+ * in `checking`, those in `confirm` whose open candidate the person signed, and whether a take is still asked of a
+ * colleague. A gone shift's report (dropped, merged) waits for the owner: never named. Oldest first.
+ */
+export async function listReportDeadlines(db: Database): Promise<{ checking: Array<{ handinId: number; shiftId: number }>; signedShiftIds: number[]; takesAsked: boolean }> {
+  const result = await db.execute<Row>(sql`
+    select h.phase, h.id, h.shift_id, h.phase_at from shift_handins h
+    join shifts s on s.id = h.shift_id and s.state not in ('dropped', 'merged')
+    where h.phase = 'checking' or (h.phase = 'confirm' and exists (
+      select 1 from shift_handin_candidates c
+      where c.handin_id = h.id and c.signed_at is not null and c.superseded_at is null and c.confirmed_at is null))
+    union all
+    select 'take', null, null, null
+    where exists (select 1 from sale_claims where state = 'asked' and kind = 'claim' and side_user_id is not null)
+    order by phase_at nulls first, id`);
+  const of = (phase: string) => result.rows.filter((row) => row.phase === phase);
+  return {
+    checking: of("checking").map((row) => ({ handinId: num(row.id), shiftId: num(row.shift_id) })),
+    signedShiftIds: of("confirm").map((row) => num(row.shift_id)),
+    takesAsked: of("take").length > 0,
+  };
+}
+
 /** Reports waiting for the person's «Подтверждаю» (their matter), oldest first. */
 export async function listConfirmHandins(db: Database): Promise<Array<{ handinId: number; shiftId: number; userId: number; phaseAt: Date }>> {
   const result = await db.execute<Row>(sql`
@@ -272,12 +296,15 @@ export async function listCandidatesAwaitingCheck(
   return result.rows.map((row) => ({ ...candidateOf(row), shiftId: num(row.shift_id), userId: num(row.user_id) }));
 }
 
-/** Hub's check of a candidate's pages (the reconciliation's result); `done` — every page has its answer. */
+/**
+ * Hub's check of a candidate's pages (the reconciliation's result); `done` — every page has its answer. A finished check
+ * stays: two processes may look at one candidate at once, and the slower one's older look never reopens it.
+ */
 export async function setCandidateHubCheck(db: Database, input: { candidateId: number; pages: readonly CandidateHubPage[]; done: boolean; at: Date }): Promise<void> {
   await db.execute(sql`
     update shift_handin_candidates set hub_check = ${JSON.stringify(input.pages)}::jsonb,
       hub_checked_at = ${input.done ? input.at.toISOString() : null}::timestamptz
-    where id = ${input.candidateId}`);
+    where id = ${input.candidateId} and hub_checked_at is null`);
 }
 
 /** Gengar answered: clean («замечаний нет») or with proposals. Once only: false — already answered. */

@@ -7,11 +7,13 @@ import {
   SCHEDULER_STANDBY_RETRY_MS,
   acquireSchedulerLeadership,
 } from "./services/scheduler-leader.ts";
+import { startReportDeadlines } from "./workboard/deadlines.ts";
 
 // The scheduler role. Exactly one active scheduler (session
 // advisory lock) registers every cron schedule and runs pg-boss's timekeeper
-// (cron firing). Workers and the api run with `schedule: false`, so losing
-// the scheduler stalls CRON only — queued/live work keeps flowing — until the
+// (cron firing), and the clock of the shift reports (workboard/deadlines.ts).
+// Workers and the api run with `schedule: false`, so losing the scheduler
+// stalls CRON and that clock only — queued/live work keeps flowing — until the
 // standby (or Docker's restart) takes the lock.
 
 export async function runSchedulerRuntime() {
@@ -51,6 +53,7 @@ export async function runSchedulerRuntime() {
   });
   await boss.start();
   await registerAllSchedules(boss, app.logger);
+  const deadlines = startReportDeadlines(app);
   app.logger.info("Scheduler online: schedules registered, timekeeper running");
 
   const heartbeat = startRuntimeHeartbeat(app, "scheduler", {
@@ -75,6 +78,7 @@ export async function runSchedulerRuntime() {
     process.removeListener("SIGTERM", shutdown);
     stopped = true;
     await heartbeat.stop().catch(() => undefined);
+    await deadlines.stop().catch(() => undefined);
     await boss.stop({ close: true, timeout: 15_000 }).catch(() => undefined);
     await leadership.release().catch(() => undefined);
     process.exit(0);

@@ -9,7 +9,9 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import type { HandinAgentActor, HandinPersonActor } from "../apps/runtime/src/services/shift-report-draft.ts";
-import { handInShiftReport, readShiftReportBoard, runShiftReportBoardPass } from "../apps/runtime/src/services/shift-report-board.ts";
+import { readShiftReport } from "../apps/runtime/src/services/shift-handins.ts";
+import { handInShiftReport, runShiftReportBoardPass } from "../apps/runtime/src/services/shift-report-board.ts";
+import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
@@ -187,7 +189,7 @@ describe("«Сдать смену» as the person's signature", () => {
     expect((await stored(shift)).version!.version).toBe(version!.version);
   });
 
-  it("counts a signed hand-in when Gengar is silent for 10 minutes, on the board's read, with no «Подтверждаю»", async (context) => {
+  it("counts a signed hand-in when Gengar is silent for 10 minutes, at its deadline, with no «Подтверждаю» and no read", async (context) => {
     if (!testDb) return context.skip();
     // From here on Gengar reviews mia-1: a hand-in waits for his answer, 10 minutes at most.
     await insertReviewerAgentKey(testDb.db, {
@@ -199,12 +201,17 @@ describe("«Сдать смену» as the person's signature", () => {
     const handed = await handIn("anna", shift, draft.totals);
     expect(handed.phase).toBe("checking");
     expect(handed.candidate?.signed).toBe(true);
-    // Eleven minutes later, no pass in between: the read moves it to «Подтвердите» and the signature counts it.
+    // Eleven minutes later, no pass in between: the deadline moves it to «Подтвердите» and the signature counts it.
     const later = new Date(Date.now() + 11 * 60_000);
-    // A preview cannot advance the report or count the signature, even after the timer.
-    expect((await readShiftReportBoard(app, { ...actorOf("anna"), preview: true }, shift, later)).board?.phase).toBe("checking");
-    const counted = (await readShiftReportBoard(app, actorOf("anna"), shift, later)).board!;
+    // A read cannot advance the report or count the signature, even after the timer.
+    expect((await readShiftReport(app, actorOf("anna"), shift, later)).board?.phase).toBe("checking");
+    expect((await stored(shift)).handin.phase).toBe("checking");
+    expect(await runReportDeadlines(app, later, { shiftId: shift })).toEqual({ moved: 1, settled: 0, signed: 1 });
+    const counted = (await readShiftReport(app, actorOf("anna"), shift, later)).board!;
     expect(counted.phase).toBe("counted");
+    // Once: looked at again, by its own report and by the whole look, nothing more is due.
+    expect(await runReportDeadlines(app, later, { shiftId: shift })).toEqual({ moved: 0, settled: 0, signed: 0 });
+    expect(await runReportDeadlines(app, later)).toEqual({ moved: 0, settled: 0, signed: 0 });
     const { handin, version, events } = await stored(shift);
     expect(Number(version!.total_mills)).toBe(draft.totals.nowMills);
     expect(events.find((one) => one.event === "shift_report.submitted")?.changes).toMatchObject({ signedAtHandIn: true });

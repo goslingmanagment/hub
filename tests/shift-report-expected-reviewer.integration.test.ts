@@ -23,6 +23,7 @@ import { checkReportNow, moveWhenDue } from "../apps/runtime/src/services/shift-
 import { readShiftReport, type HandinPersonActor } from "../apps/runtime/src/services/shift-handins.ts";
 import { handInShiftReport } from "../apps/runtime/src/services/shift-report-board.ts";
 import { pageCatalog } from "../apps/runtime/src/services/shift-report-draft.ts";
+import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
@@ -256,6 +257,7 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
     await revokeAgentKey(testDb.db, { id: alpha.agentKeyId });
     const twoMinLater = new Date(handedAt.getTime() + 2 * 60_000);
     expect(await moveWhenDue(app.db, { shiftId: shiftRevoked }, twoMinLater)).toBe(false);
+    expect(await runReportDeadlines(app, twoMinLater, { shiftId: shiftRevoked })).toEqual({ moved: 0, settled: 0, signed: 0 });
     const boardWhileChecking = (await readShiftReport(app, annaActor(), shiftRevoked, twoMinLater)).board!;
     expect(boardWhileChecking.phase).toBe("checking");
     expect(boardWhileChecking.candidate?.gengar.state).toBe("reading");
@@ -263,6 +265,7 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
 
     // Once the 10-minute timeout elapses, it moves to `confirm` with `gengar: "silent"` (still never `"idle"`).
     const elevenMinLater = new Date(handedAt.getTime() + 11 * 60_000);
+    expect(await runReportDeadlines(app, elevenMinLater, { shiftId: shiftRevoked })).toEqual({ moved: 1, settled: 0, signed: 0 });
     const boardTimedOut = (await readShiftReport(app, annaActor(), shiftRevoked, elevenMinLater)).board!;
     expect(boardTimedOut.phase).toBe("confirm");
     expect(boardTimedOut.candidate?.gengar.state).toBe("silent");
@@ -290,6 +293,7 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
 
     // Revoking the old key leaves the phase in `checking`; the new rotated key sees and answers the candidate seamlessly.
     await revokeAgentKey(testDb.db, { id: alpha2.agentKeyId });
+    expect(await runReportDeadlines(app, new Date(), { shiftId: shiftRotated })).toMatchObject({ moved: 0 });
     expect((await readShiftReport(app, annaActor(), shiftRotated)).board?.phase).toBe("checking");
     const rotChecks = agentShiftReportChecksResponseSchema.parse((await asBearer(replaced.token, "GET", "/api/v1/agent/shift-reports/checks")).json());
     expect(rotChecks.checks.map((one) => one.candidateId)).toContain(candRot);
@@ -514,7 +518,11 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
 
     const handinId = Number((await q("select id from shift_handins where shift_id = $1", [shift])).rows[0].id);
     const catalog = await pageCatalog(app.db);
-    expect(await checkReportNow(app, { handinId, shiftId: shift, catalog }, new Date(handedAt.getTime() + 20_000))).toBe(true);
+    // The deadlines' loop, a write on the board and the pass may check it at the same moment: it is re-made once.
+    const looked = await Promise.all([1, 2, 3].map(() => checkReportNow(app, { handinId, shiftId: shift, catalog }, new Date(handedAt.getTime() + 20_000))));
+    expect(looked).toContain(true);
+    expect((await q("select number, superseded_at is null as open from shift_handin_candidates where handin_id = $1 order by number", [handinId])).rows)
+      .toEqual([{ number: 1, open: false }, { number: 2, open: true }]);
 
     const firstAfter = await candidateRow(firstCandId);
     expect(firstAfter.supersededBy).not.toBeNull();

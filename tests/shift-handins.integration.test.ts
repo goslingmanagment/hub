@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { agentShiftReportChecksResponseSchema, agentShiftReportsFeedResponseSchema, saleDisputeResponseSchema, shiftReportConfirmResponseSchema, shiftReportResponseSchema } from "@agency_hub_core/contracts";
 import {
   assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinCandidate, insertHandinVersion, insertOffPlatform,
-  openMatter, setHandinPhase, syncShiftRows, type Database, type HandinVersionLine, type HandinVersionOffPlatform,
+  listReportDeadlines, openMatter, setHandinPhase, syncShiftRows, type Database, type HandinVersionLine, type HandinVersionOffPlatform,
 } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
@@ -20,6 +20,7 @@ import { readHandinVersionPosts } from "../apps/runtime/src/services/shift-handi
 import { confirmShiftReport } from "../apps/runtime/src/services/shift-report-board.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import type { HandinPersonActor } from "../apps/runtime/src/services/shift-report-draft.ts";
+import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { listenOnLoopback } from "./helpers/network.ts";
@@ -833,11 +834,15 @@ describe("the shift report: who reads, who writes", () => {
 
   it("reads a gone shift's report as stored, nothing due on it; an old link of a merged shift still leads to the shift that remains", async (context) => {
     if (!testDb) return context.skip();
-    // Counted, then a hand-in from «Правка» checked for 20 minutes: a living shift's read would move it to «Подтвердите».
+    // Counted, then a hand-in from «Правка» checked for 20 minutes: a living shift's deadline would move it to «Подтвердите».
     const gone = await goneShift();
     const version = await goneCounted(gone, [goneLine(await goneSale("tx-gone-stored", 6_500), 6_500)]);
     await goneCandidate(gone, 20 * 60_000);
+    const listed = async () => (await listReportDeadlines(app.db)).checking.some((one) => one.shiftId === gone);
+    expect(await listed()).toBe(true);
     await testDb.pool.query("update shifts set state = 'dropped' where id = $1", [gone]);
+    expect(await listed()).toBe(false);
+    expect(await runReportDeadlines(app, new Date(), { shiftId: gone })).toEqual({ moved: 0, settled: 0, signed: 0 });
     const read = await readAs("anna", gone);
     expect(read).toMatchObject({ canEdit: false, latest: { version }, gone: { state: "dropped", version } });
     expect((await goneRow(gone))?.phase).toBe("checking");

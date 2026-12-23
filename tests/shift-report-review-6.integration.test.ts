@@ -10,6 +10,7 @@ import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { readShiftReport, type HandinPersonActor } from "../apps/runtime/src/services/shift-handins.ts";
 import { confirmShiftReport } from "../apps/runtime/src/services/shift-report-board.ts";
+import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
@@ -18,7 +19,7 @@ import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./help
 // The board «Отчёт», the final review's third reader. (3) A question from the draft on a sale «стык смен, решит
 // владелец» makes it nobody's until it is decided: it never counts for the one who asked meanwhile. (4) Two people who
 // take the same sale from a third are never both given the whole of it: one settlement per sale. (5) «Генгар молчит 10
-// минут» holds: the report moves to «Подтвердите» when it is due, on read and on «Подтверждаю». (6) «Не согласен» with
+// минут» holds: the report moves to «Подтвердите» when it is due, by its deadline and on «Подтверждаю». (6) «Не согласен» with
 // Gengar's card reaches whoever decides the sale, and the sale waits meanwhile. (7) Who decides, and who decided, is
 // each sale's own. Money: required.
 //
@@ -215,7 +216,7 @@ describe("the board «Отчёт», the final review's third reader", () => {
     expect(states.filter((state) => state === "agreed")).toHaveLength(1);
   });
 
-  it("moves the report to «Подтвердите» when Gengar's 10 minutes are up, on read and on «Подтверждаю» (5)", async (context) => {
+  it("moves the report to «Подтвердите» when Gengar's 10 minutes are up, by its deadline and on «Подтверждаю» (5)", async (context) => {
     if (!testDb) return context.skip();
     await insertReviewerAgentKey(testDb.db, {
       name: "review6-gengar", token: REVIEWER, pageIds: [pageOne], createdBy: users.boss!,
@@ -227,7 +228,8 @@ describe("the board «Отчёт», the final review's third reader", () => {
     const candidateId = shiftReportResponseSchema.parse(handed.json()).board!.candidate!.id;
     expect(shiftReportResponseSchema.parse(handed.json()).board?.phase).toBe("checking");
     const later = new Date(Date.now() + 11 * 60_000);
-    // Read eleven minutes later, no pass in between: the board says «Подтвердите» and «Подтверждаю» goes through.
+    // Eleven minutes later, no pass in between: the board says «Подтвердите» and «Подтверждаю» goes through.
+    expect(await runReportDeadlines(app, later, { shiftId: shift })).toMatchObject({ moved: 1, signed: 0 });
     expect((await readShiftReport(app, actorOf("anna"), shift, later)).board?.phase).toBe("confirm");
     const answer = await confirmShiftReport(app, actorOf("anna"), { shiftId: shift, candidateId }, { now: new Date(later.getTime() + 1_000) });
     expect(answer.refused).toBeNull();
