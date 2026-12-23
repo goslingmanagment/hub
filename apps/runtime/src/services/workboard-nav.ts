@@ -2,6 +2,7 @@ import type { WorkboardNavResponse } from "@agency_hub_core/contracts";
 import { hasShiftRows } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { principalKeyOf } from "./analytics-budget.ts";
 import { isNarrowPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { pulsePages } from "./fan-pulse.ts";
 import { fanSources } from "./fan-sources.ts";
@@ -9,27 +10,33 @@ import { readLearnPages } from "./learn-pages.ts";
 import { readMattersWaiting } from "./matters.ts";
 import { readAccountStart } from "./people/start.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
+import { remembered, screenKeep } from "./read-memo.ts";
 import { readScreensRule } from "./sale-rule-screens.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { ledPagesFor } from "./teams.ts";
 
 /**
  * Workboard's menu in one read (`workboardNav`): what its frame asked six addresses for. Nothing is decided here — every
- * part is the service of its own screen, read for the same principal.
+ * part is the service of its own screen, read for the same principal. Each tab asks for it: the api remembers it for a few
+ * seconds under everything the reader is (`principalKeyOf`: the login, role, session's kind, realm and pages).
  */
-export async function readWorkboardNav(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
+export function readWorkboardNav(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
+  return remembered(app, `workboardNav|${principalKeyOf(principal)}`, screenKeep("matters", "customs", "people"), () => navOf(app, principal));
+}
+
+async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
   const narrow = isNarrowPrincipal(principal);
   // «Источники» and «Пульс» are a full live session's (services/fan-sources.ts); anyone else is refused there.
   const fans = !narrow && !isTestPrincipal(principal);
   const liveOwner = fans && principal.user.role === "owner";
-  const [start, learn, sources, pulse, waiting, rule, logins] = await Promise.all([
+  const [start, learn, sources, pulse, waiting, rule, hasOwnShifts] = await Promise.all([
     readAccountStart(app, principal),
     readLearnPages(app, principal),
     fans ? fanSources(app, principal) : null,
     fans ? pulsePages(app, principal) : null,
     waitingCount(app, principal),
     readScreensRule(app.db),
-    loginsOfPersonOf(app.db, principal.user.id),
+    loginsOfPersonOf(app.db, principal.user.id).then((logins) => hasShiftRows(app.db, logins.userIds)),
   ]);
   return {
     ownName: start.person?.displayName ?? start.username,
@@ -40,7 +47,7 @@ export async function readWorkboardNav(app: AppContext, principal: HumanAuthPrin
     waitingCount: waiting,
     ruleFrom: rule?.from ?? null,
     ofapiEnabled: liveOwner ? Boolean(app.config.ofapiApiKey) : null,
-    hasOwnShifts: await hasShiftRows(app.db, logins.userIds),
+    hasOwnShifts,
   };
 }
 

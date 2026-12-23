@@ -8,13 +8,15 @@ import {
   type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
 
-import { analyticsAppOf, laneOfDays } from "../../services/analytics-budget.ts";
+import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../../services/auth.ts";
 import { previewChatters } from "../../services/workboard-preview.ts";
 import { homeView, saveHomeView } from "../../services/workboard-home.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
+import { screenKeep } from "../../services/read-memo.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
+import { readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
@@ -23,8 +25,7 @@ import { analyticsRead } from "../analytics-read.ts";
  * Workboard «Сегодня» and the person's own shifts with their reports (products package W): the caller's own, any
  * cookie session (the narrow one too); the team part of «Сегодня» only for whoever leads a team. Beside them the live
  * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Only the layout and goal are writable. The reads of
- * shifts run through the api's statistics budget (modules/analytics-read.ts); «Сегодня» and the live numbers do
- * not.
+ * shifts and «Сегодня» run through the api's statistics budget (modules/analytics-read.ts); the live numbers do not.
  */
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -61,8 +62,12 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query },
-      (app) => readAccountShiftJournal(app, principal, request.query));
+    // The rows carry the person's drafts («черновик $…»), which change under their hands: such a journal is never kept.
+    const drafts = await readsOwnDrafts(appContext.db, principal);
+    return analyticsRead(appContext, reply, {
+      op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query,
+      ...(drafts ? {} : { keep: screenKeep("sales", "shifts", "sent", "report", "people") }),
+    }, (app) => readAccountShiftJournal(app, principal, request.query));
   });
 
   // «Сейчас на смене» of «Мои смены»: the shift going on, polled each minute; never kept by a cache on the way.
@@ -83,13 +88,14 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     return readAccountShiftLive(appContext, principal);
   });
 
-  // «Сегодня» reads what is going on now from the shared recent read (recent-work.ts) in tens of milliseconds: on the
-  // read-only pool, never waiting behind the heavy reads' two turns.
-  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request): Promise<WorkboardTodayResponse> => {
+  // «Сегодня» reads what is going on now from the shared recent read (recent-work.ts) in tens of milliseconds: a turn of
+  // the fast lane, never behind the heavy reads'.
+  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request, reply): Promise<WorkboardTodayResponse> => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return readWorkboardToday(analyticsAppOf(appContext), principal);
+    return analyticsRead(appContext, reply, { op: "workboardToday", lane: "fast", principal, keep: screenKeep("shifts", "report", "customs", "people") },
+      (app) => readWorkboardToday(app, principal));
   });
 
   server.get("/api/v1/team/newcomers", { schema: routeSchemas.teamNewcomers }, async (request, reply): Promise<TeamNewcomersResponse> => {

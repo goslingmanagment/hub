@@ -158,7 +158,7 @@ export default tseslint.config(
       "no-restricted-imports": ["error", {
         paths: coreRestrictedPaths,
         patterns: [moduleDoorPattern, {
-          group: ["**/read-memo.ts"],
+          group: ["**/read-memo.ts", "**/homes-now.ts"],
           message: "A money write never reads the api's memory: compute from the database.",
         }],
       }],
