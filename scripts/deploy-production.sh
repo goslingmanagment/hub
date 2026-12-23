@@ -1882,8 +1882,12 @@ ARG RETAIN_NOW
 RUN --mount=type=bind,from=running,source=/app/apps,target=/tmp/running --mount=type=bind,source=retain-workboard-assets.mjs,target=/tmp/retain-workboard-assets.mjs NODE_DISABLE_COMPILE_CACHE=1 node /tmp/retain-workboard-assets.mjs /tmp/running/workboard /app/apps/workboard "\$RETAIN_NOW"
 EOF
   log "Keeping the Workboard assets of replaced builds in ${IMAGE_CANDIDATE_TAG}"
+  local remote_ctx
+  remote_ctx="$(mktemp -u /tmp/hub-retain-assets-XXXXXX)"
+  local remote_ctx_escaped
+  remote_ctx_escaped="$(printf '%q' "$remote_ctx")"
   tar -C "$context" -cf - . | ssh "${SSH_ARGS[@]}" "$REMOTE" \
-    "bash -lc $(printf '%q' "set -euo pipefail; docker build --progress=plain --platform=$(printf '%q' "$BUILD_PLATFORM") --build-arg RETAIN_NOW=$(date +%s) -t $(printf '%q' "$IMAGE_CANDIDATE_TAG") -")" \
+    "bash -lc $(printf '%q' "set -euo pipefail; trap 'rm -rf ${remote_ctx_escaped}' EXIT; mkdir -p ${remote_ctx_escaped}; tar -xf - -C ${remote_ctx_escaped}; docker build --progress=plain --platform=$(printf '%q' "$BUILD_PLATFORM") --build-arg RETAIN_NOW=$(date +%s) -t $(printf '%q' "$IMAGE_CANDIDATE_TAG") ${remote_ctx_escaped}")" \
     || return 1
 }
 
