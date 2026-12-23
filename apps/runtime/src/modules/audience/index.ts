@@ -4,10 +4,14 @@ import {
   findPlatformFan,
   listFanPageContexts,
 } from "@agency_hub_core/db";
+import { fanSourceListBuilder, fanSourcesBuilder } from "@agency_hub_core/shared";
+import type { FastifyRequest } from "fastify";
 
 import { pageScopeFor, platformRollupScopeFor } from "../../api/request-auth.ts";
 import {
   canAccessPage,
+  requireSessionUser,
+  type HumanAuthPrincipal,
 } from "../../services/auth.ts";
 import { ForbiddenError, NotFoundError } from "../../services/errors.ts";
 import {
@@ -22,12 +26,14 @@ import { chargebackRiskForFanRef } from "../../services/chargeback-risk.ts";
 import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
-import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
+import { storedSourceTexts } from "../../services/fan-source-rows.ts";
+import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView, type SourceKeep } from "../../services/fan-sources.ts";
 import { pulseHistory, pulseList, pulsePageFor, pulsePreviews, readFanPulsePaged, setPulseDate } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
 import { pulseKeep, sourceKeep } from "../kept.ts";
 import { readPulseDirectory } from "../pulse-directory.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
+import { fromRows, servedFromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 // Audience module (target §6.1): fans, subscriptions, follows, fan notes.
@@ -83,26 +89,45 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
       (app) => pulseHistory(app, page, member, before));
   });
 
+  // The rows are for people alone: a device's token is refused as before, not answered with nothing.
+  const sessionOf = async (request: FastifyRequest) => {
+    const principal = await requirePrincipal(request);
+    requireSessionUser(principal);
+    return principal;
+  };
+  const sourceKeepFor = async (principal: HumanAuthPrincipal): Promise<SourceKeep> => ({
+    ...await sourceKeep(appContext),
+    stored: await servedFromRows(appContext, principal) ? async (page) => (await storedSourceTexts(appContext.db, [page])).get(page) : undefined,
+  });
+
   server.get("/api/v1/fan-sources", { schema: routeSchemas.fanSources }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSources(appContext, await requirePrincipal(request));
+    const principal = await sessionOf(request);
+    return fromRows(appContext, principal, fanSourcesBuilder, {}, () => fanSources(appContext, principal));
   });
 
   server.get("/api/v1/fan-sources/:binding", { schema: routeSchemas.fanSourceList }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceList(appContext, await requirePrincipal(request), Number(request.params.binding), { keep: await sourceKeep(appContext) });
+    const principal = await sessionOf(request);
+    const binding = Number(request.params.binding);
+    const board = await fromRows(appContext, principal, fanSourceListBuilder, { binding },
+      async () => fanSourceList(appContext, principal, binding, { keep: await sourceKeepFor(principal) }));
+    if (board === null) throw new NotFoundError("No such source");
+    return board;
   });
 
   server.get("/api/v1/fan-sources/:binding/members/:member", { schema: routeSchemas.fanSourceHistory }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceHistory(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member),
-      { keep: await sourceKeep(appContext) });
+    const principal = await sessionOf(request);
+    return fanSourceHistory(appContext, principal, Number(request.params.binding), Number(request.params.member),
+      { keep: await sourceKeepFor(principal) });
   });
 
   server.put("/api/v1/fan-sources/:binding/members/:member/hold", { schema: routeSchemas.fanSourceHold }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return fanSourceHold(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member), request.body,
-      { keep: await sourceKeep(appContext) });
+    const principal = await sessionOf(request);
+    return fanSourceHold(appContext, principal, Number(request.params.binding), Number(request.params.member), request.body,
+      { keep: await sourceKeepFor(principal) });
   });
 
   server.put("/api/v1/fan-sources/:binding/view", { schema: routeSchemas.fanSourceSaveView }, async (request, reply) => {

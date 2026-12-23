@@ -79,7 +79,7 @@ export function wbLostBetween(before: WbViewer, after: WbViewer): WbRevoked[] {
   return [
     ...(pages.size > 0 ? [{ pages: [...pages] }] : []),
     ...(users.size > 0 ? [{ users: [...users] }] : []),
-    ...(bindings === null || bindings.length > 0 ? [{ kinds: ["source", "sourceFan"] satisfies WbKindName[] }] : []),
+    ...(bindings === null || bindings.length > 0 ? [{ kinds: ["source", "sourceFan", "sourceSync", "sourceView"] satisfies WbKindName[] }] : []),
   ];
 }
 

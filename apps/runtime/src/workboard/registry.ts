@@ -15,6 +15,12 @@ import { potKind } from "./kinds/pot.ts";
 import { questionKind } from "./kinds/question.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
+import { sourceKind } from "./kinds/source.ts";
+import { sourceFanKind } from "./kinds/sourceFan.ts";
+import { sourceHealthKind } from "./kinds/sourceHealth.ts";
+import { sourceSyncKind } from "./kinds/sourceSync.ts";
+import { sourceTextsKind } from "./kinds/sourceTexts.ts";
+import { sourceViewKind } from "./kinds/sourceView.ts";
 
 /** The kinds as they are, or an error that names every one that cannot be: checked once, when the process loads them. */
 export function wbRegistry(kinds: readonly WbKind[]): readonly WbKind[] {
@@ -66,4 +72,10 @@ export const WB_KINDS = wbRegistry([
   heldSendKind,
   matterKind,
   saleKind,
+  sourceKind,
+  sourceFanKind,
+  sourceHealthKind,
+  sourceSyncKind,
+  sourceTextsKind,
+  sourceViewKind,
 ]);

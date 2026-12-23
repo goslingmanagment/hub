@@ -43,8 +43,14 @@ const kindServicesMessage = "A kind of Workboard's rows imports nothing of servi
 // else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
 const kindServices = [
   "client-held-send-item.ts",
+  "client-online-rules.ts",
   "custom-orders/docs.ts",
   "custom-orders/leaders.ts",
+  "fan-source-review.ts",
+  "fan-source-rows.ts",
+  "fan-source-sync.ts",
+  "fan-source-work.ts",
+  "in-conversation-rules.ts",
   "matter-kinds.ts",
   "owner-money-tasks.ts",
   "page-workers.ts",

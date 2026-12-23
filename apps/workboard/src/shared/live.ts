@@ -79,8 +79,8 @@ const SALES_TABS_EVERY = 3 * MINUTE;
 
 /**
  * Every read the channel wakes. A read that is not here lives by its own timer: what the channel does not watch (notes,
- * settings, «Обучение»), a review and «Источники» with their own quick polls, the ledger's payout calculation (its answer
- * must not change under the person who copies it).
+ * settings, «Обучение»), a review and a chat open in «Источники» with their own quick polls, the ledger's payout calculation
+ * (its answer must not change under the person who copies it).
  */
 export const TOPIC_RULES: readonly TopicRule[] = [
   { key: ["me"], topics: ["people"] },
@@ -132,6 +132,7 @@ export const TOPIC_RULES: readonly TopicRule[] = [
   { key: ["fanPulsePages"], topics: ["pulse"], every: 30 * SECOND },
   { key: ["fanPulseList"], topics: ["pulse", "sent"], every: 30 * SECOND },
   { key: ["fanSources"], topics: ["pulse", "sent"], every: MINUTE },
+  { key: ["fanSourceList"], topics: ["pulse", "sent"], every: 10 * SECOND },
 ];
 
 const startsWith = (key: QueryKey, start: QueryKey) => start.every((part, index) => key[index] === part);

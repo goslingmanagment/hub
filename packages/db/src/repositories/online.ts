@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import { inLast30BusinessDates } from "../business-day.ts";
 import type { Database } from "../client.ts";
@@ -78,6 +78,84 @@ export interface OnlineCandidateQuery {
 const toDate = (value: Date | string | null): Date | null => (value === null ? null : new Date(value));
 
 /**
+ * What was done to reach the fans of `seen` (`fan_id`, of this page), as the parts of a `with`: the newest attributed send,
+ * «Онлайн»'s marks and sends, a fan queue's, an outreach's.
+ */
+function reachOf(page: number): SQL {
+  return sql`
+    attributed as (
+      select s.fan_id, max(a.observed_at) as last_attr_at
+      from seen s
+      join fans f on f.id = s.fan_id
+      join client_send_attributions a on a.page_id = ${page} and a.fan_ref = f.platform_user_id
+      group by s.fan_id
+    ),
+    window_rows as (
+      select o.fan_id,
+        max(o.attempted_at) filter (where o.action = 'sent') as last_sent_at,
+        (array_agg(o.action order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark,
+        (array_agg(o.attempted_at order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark_at,
+        (array_agg(o.user_id order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark_user_id
+      from online_attempts o
+      join seen s on s.fan_id = o.fan_id
+      where o.page_id = ${page}
+      group by o.fan_id
+    ),
+    queue_sent as (
+      -- A send from a fan queue closes the fan for the same three weeks as one from the window.
+      select i.fan_id, max(i.done_at) as at
+      from fan_queue_items i
+      join seen s on s.fan_id = i.fan_id
+      where i.page_id = ${page} and i.state = 'sent'
+      group by i.fan_id
+    ),
+    outreach_sent as (
+      -- So does an outreach's send that went, may have, or is on its way (0346): its moment, else its click.
+      select s.fan_id, max(coalesce(o.sent_at, o.clicked_at)) as at
+      from seen s
+      join fans f on f.id = s.fan_id
+      join client_outreach_fans o on o.page_id = ${page} and o.fan_ref = f.platform_user_id
+      where o.send_state in ('sending', 'sent', 'uncertain')
+      group by s.fan_id
+    )`;
+}
+const lastSentAt = sql`greatest(wr.last_sent_at, qs.at, os.at)`;
+
+/** Whether a fan can be written to, and when it was last tried: the part of `OnlineCandidateRow` that `closedTo` and a traffic source's work read. */
+export type FanReachRow = Pick<OnlineCandidateRow, "fanId" | "contactability" | "probeResolved" | "isSubscriber" | "lastAttributionAt" | "lastSentAttemptAt">
+  & { mark: Pick<NonNullable<OnlineCandidateRow["mark"]>, "action"> | null };
+
+/** The page's fans of this list, each who is not deleted. */
+export async function listFanReach(db: Database, input: { pageId: number; fanIds: readonly number[] }): Promise<FanReachRow[]> {
+  const page = input.pageId;
+  const result = await db.execute<{
+    fan_id: string | number; account_contactability: string | null; account_probe_resolved: boolean | null; is_subscriber: boolean | null;
+    last_attr_at: Date | string | null; last_sent_at: Date | string | null; mark: string | null;
+  }>(sql`
+    with seen as (
+      select pf.fan_id, pf.account_contactability, pf.account_probe_resolved, pf.is_subscriber
+      from page_fans pf join fans f on f.id = pf.fan_id and f.deleted_detected_at is null
+      where pf.platform_account_id = ${page} and pf.fan_id = any(${sql.param(input.fanIds.map(String))}::bigint[])
+    ),
+    ${reachOf(page)}
+    select s.*, ca.last_attr_at, ${lastSentAt} as last_sent_at, wr.mark
+    from seen s
+    left join attributed ca on ca.fan_id = s.fan_id
+    left join window_rows wr on wr.fan_id = s.fan_id
+    left join queue_sent qs on qs.fan_id = s.fan_id
+    left join outreach_sent os on os.fan_id = s.fan_id`);
+  return result.rows.map((row) => ({
+    fanId: Number(row.fan_id),
+    contactability: row.account_contactability,
+    probeResolved: row.account_probe_resolved,
+    isSubscriber: row.is_subscriber === true,
+    lastAttributionAt: toDate(row.last_attr_at),
+    lastSentAttemptAt: toDate(row.last_sent_at),
+    mark: row.mark === "dismissed" || row.mark === "restored" ? { action: row.mark } : null,
+  }));
+}
+
+/**
  * The page's fans seen online within `minutes` (and the ones online now by
  * `onlineRefs`), newest activity first, at most `limit`, each with the facts of
  * the decision. Reads only the fans in the window: the presence index first,
@@ -147,41 +225,7 @@ export async function listOnlineCandidates(db: Database, input: OnlineCandidateQ
       where d.platform_account_id = ${page} and ${inLast30BusinessDates(sql`d.business_date`, input.now)}
       group by d.fan_id
     ),
-    attributed as (
-      select s.fan_id, max(a.observed_at) as last_attr_at
-      from seen s
-      join fans f on f.id = s.fan_id
-      join client_send_attributions a on a.page_id = ${page} and a.fan_ref = f.platform_user_id
-      group by s.fan_id
-    ),
-    window_rows as (
-      select o.fan_id,
-        max(o.attempted_at) filter (where o.action = 'sent') as last_sent_at,
-        (array_agg(o.action order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark,
-        (array_agg(o.attempted_at order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark_at,
-        (array_agg(o.user_id order by o.attempted_at desc, o.id desc) filter (where o.action in ('dismissed', 'restored')))[1] as mark_user_id
-      from online_attempts o
-      join seen s on s.fan_id = o.fan_id
-      where o.page_id = ${page}
-      group by o.fan_id
-    ),
-    queue_sent as (
-      -- A send from a fan queue closes the fan for the same three weeks as one from the window.
-      select i.fan_id, max(i.done_at) as at
-      from fan_queue_items i
-      join seen s on s.fan_id = i.fan_id
-      where i.page_id = ${page} and i.state = 'sent'
-      group by i.fan_id
-    ),
-    outreach_sent as (
-      -- So does an outreach's send that went, may have, or is on its way (0346): its moment, else its click.
-      select s.fan_id, max(coalesce(o.sent_at, o.clicked_at)) as at
-      from seen s
-      join fans f on f.id = s.fan_id
-      join client_outreach_fans o on o.page_id = ${page} and o.fan_ref = f.platform_user_id
-      where o.send_state in ('sending', 'sent', 'uncertain')
-      group by s.fan_id
-    )
+    ${reachOf(page)}
     select s.fan_id, f.platform_user_id as fan_ref, th.conversation_ref, f.username, f.display_name, s.page_alias,
       s.seen_at, s.seen_source, s.account_contactability, s.account_probe_resolved, s.is_subscriber,
       coalesce(l.gross_amount_mills, 0)::bigint as gross, coalesce(sp.gross30, 0)::bigint as gross30,
@@ -195,7 +239,7 @@ export async function listOnlineCandidates(db: Database, input: OnlineCandidateQ
       coalesce(counted.n, 0) as message_count,
       sb.started_at, sb.ends_at, sb.auto_renew,
       ca.last_attr_at,
-      greatest(wr.last_sent_at, qs.at, os.at) as last_sent_at, wr.mark, wr.mark_at, u.username as mark_user, personal.last_personal_at as personal_at,
+      ${lastSentAt} as last_sent_at, wr.mark, wr.mark_at, u.username as mark_user, personal.last_personal_at as personal_at,
       l.last_transaction_at as last_tx, s.follower_since, s.is_follower, s.subscription_expires_at, s.public_found
     from seen s
     join fans f on f.id = s.fan_id

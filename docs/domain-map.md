@@ -70,6 +70,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     reader may take are the builders' (`packages/shared/src/custom-order-rules.ts`), so midnight changes no row. «Сверено» is read
     once a minute from `wb_v_system_routines` (0507). Who may be named the taker (`customOrderTakers`) and the list of changes
     (`customOrderChanges`) are read the old way.
+  - `source`, `sourceFan`, `sourceView` — «Источники»: the reviewed traffic sources, their members, a reader's stars and notes;
+    `fanSources` and `fanSourceList` are made of them, the hold and the history are still read from the tables. A member's row
+    is nobody's: who wrote today, who talks to them now and who took them are logins, and `forViewer` gives the reader their
+    side of it. Looked at by timer, through the views of 0508: `sourceSync` (the walks, the ChatSpace tab, who was seen online),
+    `sourceTexts` (the page's mass texts, hourly: which messages are evidence, and with them a row's `version`, so in `serve` the
+    hold and the history take these and not their own count), `sourceHealth` (whether a page's messages reach Hub: live, delayed
+    or stopped, and since when; no screen shows it yet).
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
     In `off` and `shadow` the doors below answer 404 and the screens read as before; back and forth takes no deploy.
   - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
