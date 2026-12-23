@@ -3,6 +3,7 @@ import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_
 import { millsFromDollars } from "@agency_hub_core/shared";
 import { calibratePulse, peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { contactReport } from "../apps/runtime/src/services/fan-pulse-report.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { collections, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { confirmed, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
@@ -45,7 +46,7 @@ describe("Pulse conversation decisions", () => {
 
   it("does not lose an earlier question in the same turn and catches a prompt without punctuation", () => {
     expect(row([team(1), fan(0.8, "When is your next stream?"), fan(0.7, "Thanks!")])).toMatchObject({ lane: "answer", shift: true });
-    expect(row([...regular, team(6, "Tell me about your plans")])).toMatchObject({ reason: "question", lane: "check" });
+    expect(row([...regular, team(6.99, "Tell me about your plans")])).toMatchObject({ reason: "question", lane: "check" });
     expect(row([...regular, team(6, "Ready?"), team(5.99, "Was it fun?")])).toMatchObject({ reason: "repeat", attempts: 1 });
   });
 
@@ -111,10 +112,10 @@ describe("Pulse conversation decisions", () => {
   });
 
   it("expires a topic after a day and never reuses it with different evidence", () => {
-    const events = [...regular, team(6)];
-    const fresh = { ...reviewed, at: at(0.25) / 1000 };
+    const events = [...regular, team(6.9)];
+    const fresh = { ...reviewed, outgoing: at(6.9) / 1000, at: at(0.25) / 1000 };
     expect(row(events, { assessment: fresh }).verifiedTopic).toBe(true);
-    expect(row(events, { assessment: reviewed }).verifiedTopic).toBe(false);
+    expect(row(events, { assessment: { ...fresh, at: at(2) / 1000 } }).verifiedTopic).toBe(false);
     expect(row([...events, fan(0.1)], { assessment: fresh }).verifiedTopic).toBe(false);
     expect(row(events, { assessment: fresh, custom: true }).verifiedTopic).toBe(false);
   });
@@ -138,7 +139,7 @@ describe("fundraiser links are separate from personal dialogue", () => {
     const after = row([...previous, campaign(1)], { ...task, assessment: reviewed });
     expect(after).toMatchObject({
       lane: "wait", shift: false, reason: "fundraiser", reconnect: false, nextCheck: iso(at(1) + 7 * DAY), lastOut: before.lastOut,
-      author: "Agent", lastByMe: before.lastByMe, attempts: 1, personalMessages: 1, personalQuestions: 0, lastQuestion: null, reviewAt: before.reviewAt,
+      author: "Agent", lastByMe: before.lastByMe, attempts: 1, personalMessages: 1, personalQuestions: 0, lastQuestion: null, reviewAt: null,
       dispatch: "post", fundraiser: { at: iso(at(1)), by: "Staff", afterDialogue: true, similarTask: false },
       review: { checkpoint: { first: "quiet", team: null, fundraiser: iso(at(1)) } },
     });
@@ -203,20 +204,20 @@ describe("fundraiser links are separate from personal dialogue", () => {
     expect(row([...regular, compliment, team(5, "Hello again")], sub).reason).toBe("repeat");
     expect(row([...regular, compliment, team(5, "Thank you for your support")], sub).reason).toBe("renewal");
     expect(row([...regular, compliment, team(5, "Thank you for your support"), campaign(1)], { ...sub, ...task }))
-      .toMatchObject({ reason: "fundraiser", window: "renewal", reconnect: false });
+      .toMatchObject({ reason: "renewal", window: "renewal", reconnect: false, nextCheck: iso(at(5) + 14 * DAY) });
   });
 
   it("finds the fan's own topic but keeps repeated attempts, sparse reactions and spending limits out of contact", () => {
     const story = [...regular, fan(6, "I am taking a trip"), team(5.9), fan(5.5, "Haha")];
     expect(row(story)).toMatchObject({ lane: "personal", reason: "checkIn", topicAt: iso(at(6)), topic: "travel" });
-    const topic = [...regular, fan(6, "I adopted a dog"), team(5.5, "how are you?")];
+    const topic = [...regular, fan(6, "I adopted a dog"), team(5.8, "how are you?")];
     expect(row(topic)).toMatchObject({ lane: "personal", reason: "followUp", topic: "pet" });
     expect(row([...topic, campaign(1)], task)).toMatchObject({ lane: "wait", reason: "fundraiser", topic: "pet" });
-    expect(row([...topic, team(5.49, "Hello?"), campaign(1)], task).reason).toBe("repeat");
+    expect(row([...topic, team(5.79, "Hello?"), campaign(1)], task)).toMatchObject({ reason: "fundraiser", shift: false });
     expect(row([fan(10, "😄"), team(9, "https://klipy.com/gifs/test"), campaign(1)], task))
       .toMatchObject({ lane: "wait", reason: "reader" });
     expect(row([...regular, fan(6, "I adopted a dog"), fan(5.9, "I can't spend"), team(5.8), campaign(1)], task))
-      .toMatchObject({ lane: "check", reason: "budgetTopic", caution: "budget" });
+      .toMatchObject({ lane: "hold", reason: "budget", caution: "budget", reconnect: false });
     expect(row([...topic, fan(2, "Next time we talk I'll tell you"), team(1.9), campaign(1)], task))
       .toMatchObject({ lane: "wait", reason: "fanPromise" });
   });
@@ -237,7 +238,7 @@ describe("fundraiser links are separate from personal dialogue", () => {
 
   it("grounds the next angle in a fan's own earlier story and ignores the salutation and the closing reaction", () => {
     const story = [...regular, fan(6, "I have a few days in Lisbon this month"), team(5.9), fan(5.5, "haha")];
-    const suggested = row(story);
+    const suggested = pulseRow(account, talk(story), now + 2 * DAY);
     expect(suggested).toMatchObject({ lane: "personal", reason: "checkIn", cue: "shortTrip", topicAt: iso(at(6)), verifiedTopic: false });
     expect(readyToWrite(suggested)).toBe(true);
     expect(row([...story, campaign(1)], task)).toMatchObject({ lane: "wait", cue: null, reconnect: false });
@@ -307,12 +308,14 @@ describe("Returning from a pause", () => {
     const events = [...regular, team(6.99, "Which game are you playing?"), fan(6.98, "Old Forest"),
       fan(3, "Hope you had a great day"), team(2.99, "How was yours?")];
     const paused = row(events, modest);
-    expect(paused).toMatchObject({ lane: "hold", shift: false, nextCheck: iso(at(2.99) + 4 * DAY) });
+    expect(paused).toMatchObject({ lane: "hold", shift: false, nextCheck: iso(at(2.99) + 5 * DAY) });
     const due = Date.parse(paused.nextCheck!);
     const returned = pulseRow(modest, talk(events), due);
-    expect(returned).toMatchObject({ shift: true, reconnect: true, cue: "game", reason: "followUp", topicAt: iso(at(6.98)) });
+    expect(returned).toMatchObject({ shift: true, reconnect: false, cue: "game", reason: "followUp", topicAt: iso(at(6.98)) });
     const groups = collections([returned], new Map([[markKey(paused), "later"]]), iso(due));
-    expect(groups.reconnect.rows).toEqual([returned]);
+    expect(groups.reconnect.rows).toEqual([]);
+    expect(groups.risk.rows).toEqual([returned]);
+    expect(pulseRow(modest, talk(events), due + 2 * DAY)).toMatchObject({ reconnect: true, contact: { stage: "priority" } });
     expect(groups.shift.rows).toEqual([returned]);
     expect(groups.pause.rows).toEqual([]);
     expect(pulseRow(modest, talk([...events, line(due, "in", "Did you see it?")]), due))
@@ -324,12 +327,12 @@ describe("Returning from a pause", () => {
   it("brings back an actual attempt for review even if the fan passes 60 days, and waits after two attempts", () => {
     const late = [fan(57), team(56.9), team(2, "Hello again?")];
     const paused = row(late, modest);
-    expect(paused.nextCheck).toBe(iso(at(2) + 7 * DAY));
+    expect(paused.nextCheck).toBe(iso(at(2) + 30 * DAY));
     expect(pulseRow(modest, talk(late), Date.parse(paused.nextCheck!)))
       .toMatchObject({ shift: true, lane: "check", reason: "repeat", reconnect: false });
     const tried = row([...late, team(0.5)], modest);
-    expect(tried).toMatchObject({ lane: "hold", nextCheck: null, shift: false, reconnect: false });
-    expect(resumeOn(tried)).toBeTruthy();
+    expect(tried).toMatchObject({ lane: "hold", nextCheck: iso(at(0.5) + 60 * DAY), shift: false, reconnect: false });
+    expect(resumeOn(tried)).toBeNull();
   });
 
   it("keeps the scheduled day anchored as once active fans fall out of the rolling month", () => {
@@ -372,22 +375,24 @@ describe("Returning from a pause", () => {
     expect(row([...plan, fan(0.1, "How are you?")])).toMatchObject({ lane: "answer", reminder: null });
   });
 
-  it("only suggests a new conversation with a traceable, unused subject", () => {
+  it("retains a traceable subject on the fifth day and raises the priority on the seventh", () => {
     const meal = [...regular, fan(6, "What is for dinner?"), team(5.99, "Some soup")];
-    expect(row(meal)).toMatchObject({ cue: "holidayMeal", topicAt: iso(at(6)), reconnect: true });
+    expect(row(meal)).toMatchObject({ cue: "holidayMeal", topicAt: iso(at(6)), reconnect: false });
+    expect(pulseRow(account, talk(meal), now + 2 * DAY)).toMatchObject({ cue: "holidayMeal", reconnect: true });
     const asked = row([...meal, team(5.98, "What about you?")]);
     expect(asked.reconnect).toBe(false);
     expect(collections([asked], new Map(), iso(now)).check.rows).toEqual([asked]);
     const lesson = [...regular, fan(6, "Can you teach me a phrase?"), team(5.99, "Sure, hola is hello")];
-    expect(row(lesson)).toMatchObject({ cue: "language", reconnect: true });
+    expect(pulseRow(account, talk(lesson), now + 2 * DAY)).toMatchObject({ cue: "language", reconnect: true });
     expect(row([...lesson, team(5.98, "Ready for another phrase?")]).reconnect).toBe(false);
   });
 
   it("does not suppress a normal conversation after a thanked contribution or use it alone as a reason", () => {
     const paid = { ...modest, lastTip: new Date(at(6)), lastPaid: new Date(at(6)), payments: [[at(6), "tip", gross(10), true] as PulsePayment] };
     const thanks = [...regular, team(5.999, "Thank you for the support")];
-    const continued = [...thanks, fan(5, "I am getting ready for my holidays"), team(4.99)];
-    expect(row(continued, paid)).toMatchObject({ reason: "afterSupport", cue: "holidayPlans", reconnect: true });
+    const continued = [...thanks, fan(5.1, "I am getting ready for my holidays"), team(5)];
+    expect(row(continued, paid)).toMatchObject({ reason: "afterSupport", cue: "holidayPlans", reconnect: false });
+    expect(pulseRow(paid, talk(continued), now + 2 * DAY)).toMatchObject({ reason: "afterSupport", reconnect: true });
     expect(row(thanks, paid)).toMatchObject({ reason: "support", reconnect: false });
     expect(row(continued.filter((e) => e !== thanks.at(-1)), paid)).toMatchObject({ reason: "contribution", reconnect: false });
     expect(row([...continued, team(2), team(0.5)], paid).reconnect).toBe(false);
@@ -402,6 +407,114 @@ describe("Returning from a pause", () => {
     expect(row([team(1), fan(0.3, "What did you cook?"), fan(0.1, "Never mind, goodnight")]).reason).toBe("boundary");
     expect(row([team(1), fan(0.1, "How much to order one?")]).reason).toBe("waiting");
     expect(row([team(1), fan(0.1, "How much to meet in person?")]).reason).toBe("consent");
+  });
+});
+
+describe("Contact dates on a shared shift", () => {
+  const events = [10, 9, 8, 7].map((n) => fan(n, "Thanks"));
+  const atTime = (time: number, lines = events, changes: Partial<PulseAccount> = {}) =>
+    pulseRow({ ...account, ...changes }, talk(lines), time);
+
+  it("uses full days, keeps the pre-pause activity and brings a read row back at the higher priority", () => {
+    const fifth = at(7) + 5 * DAY;
+    const early = atTime(fifth - 1);
+    expect(early).toMatchObject({ shift: false, reconnect: false, nextCheck: iso(fifth), contact: { stage: "waiting", days: 4 } });
+    expect(collections([early], new Map(), iso(fifth - 1)).risk.rows).toHaveLength(0);
+    const watch = atTime(fifth);
+    expect(watch).toMatchObject({ shift: true, needsAttention: false, signal: "soon", contact: { stage: "watch" } });
+    expect(atTime(now - 1).version).toBe(watch.version);
+    const high = atTime(now);
+    expect(high).toMatchObject({ shift: true, needsAttention: true, signal: "fade", contact: { stage: "priority" } });
+    expect(high.priority).toBeGreaterThan(watch.priority);
+    expect(collections([high], new Map([[markKey(watch), "seen"]]), iso(now)).shift.rows).toEqual([high]);
+    expect(atTime(now + 23 * DAY).contact).toMatchObject({ group: "active", days: 4, stage: "priority" });
+  });
+
+  it("suppresses duplicate prompts for all viewers, even with a campaign, a local mark or a planned topic", () => {
+    const lines = [...events, team(0.5), team(0.49), line(at(0.1), "bulk", "Happy weekend")];
+    const due = at(0.49) + 7 * DAY;
+    const paused = row(lines, { teamDate: { revision: 1, schedule: { day: "2026-04-04", purpose: "topic" } } });
+    expect(paused).toMatchObject({ shift: false, reconnect: false, lastOut: iso(at(0.49)), author: "Agent", lastByMe: null,
+      contact: { stage: "waiting", attempts: 1 }, nextCheck: iso(due) });
+    const lists = collections([paused], new Map(), iso(now));
+    expect(lists.pause.rows).toEqual([paused]);
+    expect([...lists.shift.rows, ...lists.risk.rows, ...lists.reconnect.rows, ...lists.soon.rows]).toHaveLength(0);
+    expect(atTime(due - 1, lines).shift).toBe(false);
+    expect(atTime(due, lines)).toMatchObject({ shift: true, reason: "repeat", contact: { stage: "priority" } });
+    const second = [...lines, line(due, "out", "Welcome back")];
+    expect(atTime(due, second)).toMatchObject({ shift: false, nextCheck: iso(due + 14 * DAY), contact: { attempts: 2 } });
+    expect(row([...lines, fan(0, "Are you here?")])).toMatchObject({ shift: true, lane: "answer" });
+    expect(row([...lines, fan(0, "Thanks")]).contact).toMatchObject({ attempts: 0, stage: "waiting" });
+  });
+
+  it("keeps the first payment, sparse contacts, same-day bursts and old history separate", () => {
+    const fresh = { firstPaid: new Date(at(6)) };
+    expect(row(events, fresh)).toMatchObject({ shift: false, nextCheck: iso(now + DAY), contact: { group: "new" } });
+    expect(row([team(10), team(9), team(8)], fresh).contact).toMatchObject({ group: "new", attempts: 0, interval: 7 });
+    expect(row([team(2)], { firstPaid: new Date(at(40)) }).contact)
+      .toMatchObject({ group: "rare", attempts: 1, interval: 30 });
+    const burst = [7.03, 7.02, 7.01, 7].map((n) => fan(n, "Thanks"));
+    expect(row(burst)).toMatchObject({ shift: false, nextCheck: iso(now + 7 * DAY), contact: { group: "rare", days: 1 } });
+    const old = pulseRow({ ...account, olderIn: new Date(at(200)), olderOut: { at: new Date(at(190)), author: "Team" } }, undefined, now);
+    expect(old).toMatchObject({ shift: false, lane: "check", lastOut: iso(at(190)), author: "Team", contact: { stage: "backlog" } });
+    expect(row([line(at(3), "bulk", "Announcement")], fresh)).toMatchObject({ lastOut: null, nextCheck: iso(now + DAY) });
+  });
+
+  it("can schedule an archive check on an aligned OnlyFans tail, never personal outreach through a hole", () => {
+    const partial = { platform: "onlyfans", accountContactability: "contactable", history: "unverified", head: new Date(at(7)) };
+    const manual = row(events, partial);
+    expect(manual).toMatchObject({ shift: true, partial: true, lane: "check", reason: "history", reconnect: false,
+      contact: { stage: "priority" } });
+    expect(row([...events, team(2)], { ...partial, head: new Date(at(2)) }))
+      .toMatchObject({ lane: "hold", shift: false, nextCheck: iso(at(2) + 7 * DAY) });
+    expect(row(events, { ...partial, head: new Date(at(1)) }).contact).toBeUndefined();
+    expect(row(events, { ...partial, incomplete: true }).contact).toBeUndefined();
+    expect(row(events, { ...partial, accountContactability: "blocked" }).reason).toBe("access");
+    expect(row([...events, fan(6, "Please don't contact me")], { ...partial, head: new Date(at(6)) }).reason).toBe("boundary");
+  });
+
+  it("applies the 12-hour guard to a new series and backs off to 60 days without dropping it", () => {
+    const first = [...events, team(6.5)];
+    expect(row([...events, line(at(6.5) - 1, "out", "One more thing")]).contact?.attempts).toBe(0);
+    expect(row(first)).toMatchObject({ shift: false, nextCheck: iso(at(6.5) + 7 * DAY) });
+    const quiet = [...first];
+    let last = at(6.5);
+    for (const days of [7, 14, 30, 60, 60]) {
+      const due = last + days * DAY;
+      const waiting = atTime(due - 1, quiet);
+      expect(waiting).toMatchObject({ nextCheck: iso(due), shift: false, contact: { interval: days, stage: "waiting" } });
+      expect(atTime(due, quiet).lane).toBe("check");
+      quiet.push(line(due, "out", "How is the new job?"));
+      last = due;
+    }
+  });
+
+  it("counts unique spenders once per page and separates unsigned, pending and completed attempts", () => {
+    const lines = [fan(24), team(23.9), line(at(21), "bulk", "A post"), team(20), team(19.98), fan(19), fan(18.9),
+      team(14), fan(11), campaign(9), team(7), team(1)];
+    lines.at(-1)![2] = null;
+    const person = { ...account, firstPaid: new Date(at(30)) };
+    const report = contactReport([person], new Map([["33", talk(lines)]]), [row(lines)], now);
+    expect(report.total).toEqual({ fans: 1, attempts: 4, replies: 2, returned: 1, pending: 1 });
+    expect(report.team.find((s) => !s.name)).toMatchObject({ attempts: 1, replies: 0, pending: 1 });
+    expect(report.team.find((s) => s.name === "Agent")).toMatchObject({ attempts: 3, replies: 2, returned: 1 });
+    const recent = { ...person, firstPaid: new Date(at(6)) };
+    expect(contactReport([recent], new Map([["33", talk(lines)]]), [row(lines)], now).total.attempts).toBe(1);
+    expect(contactReport([{ ...person, history: "unverified" }], new Map([["33", talk(lines)]]), [row(lines)], now).eligible).toBe(0);
+  });
+
+  it("honours a newer personal send visible on another page without changing this chat's turn", () => {
+    const otherContact = { at: iso(at(2)), author: "Peer", pageLabel: "second" };
+    const recent = row([...events, team(6.9)], { elsewhere: true, otherContact });
+    expect(recent).toMatchObject({ shift: false, lane: "hold", reason: "elsewhere", lastOut: iso(at(6.9)), author: "Agent",
+      otherContact, contact: { stage: "waiting", attempts: 1 }, nextCheck: iso(at(2) + 7 * DAY) });
+    const replied = row([...events, team(6.9), fan(0, "Where are you?")], { elsewhere: true, otherContact });
+    expect(replied.shift).toBe(true);
+    expect(replied.otherContact).toBeUndefined();
+    const latest = row([...events, team(0.1)], { elsewhere: true, otherContact });
+    expect(latest.otherContact).toBeUndefined();
+    expect(latest).toMatchObject({ shift: false, lastOut: iso(at(0.1)), contact: { stage: "waiting" } });
+    expect(latest.nextCheck).toBeTruthy();
   });
 });
 
@@ -506,7 +619,7 @@ describe("Pulse baselines and coverage", () => {
   });
 
   it("keeps all eligible rows filterable, including a whale outside the first thirty", () => {
-    const rows = Array.from({ length: 43 }, (_, i) => row([...regular, team(6)], { member: i + 1, gross: gross(i === 42 ? 600 : 250) }));
+    const rows = Array.from({ length: 43 }, (_, i) => row([...regular, team(6.99)], { member: i + 1, gross: gross(i === 42 ? 600 : 250) }));
     const marks = new Map<string, Mark>([[markKey(rows[0]!), "seen"], [markKey(rows[1]!), "later"]]);
     const all = collections(rows, marks, iso(now));
     expect(all.shift.rows.length).toBe(41);

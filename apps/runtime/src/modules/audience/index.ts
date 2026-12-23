@@ -47,15 +47,16 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     const principal = await requirePrincipal(request);
     const { page, user, related } = await pulsePageFor(appContext, principal, request.params.pageLabel);
     const keep = await pulseKeep(appContext);
+    const report = principal.kind === undefined && principal.user.role === "owner";
     const { queue, limit, cursor } = request.query;
     // A queue in parts; asked for nothing in particular — everyone at once, as the page was always read.
     if (queue !== undefined || limit !== undefined || cursor !== undefined) {
       return analyticsRead(appContext, reply, {
-        op: "fanPulsePart", lane: "heavy", principal, pageScope: related, query: { page: page.id, queue, limit, cursor },
-      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep }));
+        op: "fanPulsePart", lane: "heavy", principal, pageScope: related, query: { page: page.id, queue, limit, cursor, report },
+      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep, report }));
     }
-    return analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id } },
-      (app) => pulseList(app, page, user, related, { keep }));
+    return analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id, report } },
+      (app) => pulseList(app, page, user, related, { keep, report }));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel/previews", { schema: routeSchemas.fanPulsePreviews }, async (request, reply) => {

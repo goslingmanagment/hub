@@ -19,8 +19,9 @@ function example(page: string, now: Date) {
   const rows = demoFans(page).slice(0, 94).map((fan, i): FanPulseRow => {
     const member = i + 1;
     const lane = i > 87 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
-    const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : 84 + 23 * (i % 16);
-    const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lag - 2);
+    const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
+      : i === 0 ? 146 : i === 2 ? 195 : 132 + 23 * (i % 16);
+    const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [6, 9, 14, 16, 24].includes(i) ? at(15 + i) : null;
@@ -71,6 +72,24 @@ function example(page: string, now: Date) {
     };
   });
   for (const row of rows) {
+    row.signal = row.lane === "archive" ? "missing" : "stable";
+    row.reviewAt = null;
+    if (!row.reminder && !row.fundraiser && ["hold", "wait", "return", "personal"].includes(row.lane)) {
+      const sent = row.lastOut!;
+      const retry = row.lane === "hold";
+      const other = retry && row.member === 17;
+      if (other) row.otherContact = { pageLabel: "demo-2", at: at(24), author: row.author };
+      const since = row.otherContact?.at ?? sent;
+      const elapsed = (now.getTime() - Date.parse(since)) / 86_400_000;
+      const interval = other ? 14 : retry ? 7 : 5;
+      const stage = elapsed < interval ? "waiting" : elapsed < 7 ? "watch" : "priority";
+      row.contact = { stage, group: "active", days: 6, attempts: other ? 2 : retry ? 1 : 0, since, interval };
+      row.nextCheck = row.reviewAt = new Date(Date.parse(since) + interval * 86_400_000).toISOString();
+      row.signal = stage === "priority" ? "fade" : stage === "watch" ? "soon" : "stable";
+      row.needsAttention = stage === "priority";
+      row.priority = (stage === "priority" ? 760 : stage === "watch" ? 540 : 100) - row.member;
+      row.reconnect = stage !== "waiting";
+    }
     const teamDate = teamDates.get(page + "/" + row.member);
     if (!teamDate) continue;
     row.teamDate = teamDate;
@@ -80,6 +99,10 @@ function example(page: string, now: Date) {
       row.shift = row.nextCheck <= iso(now);
       row.lane = row.shift ? "check" : "wait";
       row.reason = "teamDate";
+      row.contact = undefined;
+      row.signal = "stable";
+      row.reviewAt = null;
+      row.needsAttention = row.shift;
       row.reconnect = false;
       row.cue = null;
     }
@@ -99,7 +122,7 @@ function queuesOf(rows: readonly FanPulseRow[], now: number): Record<FanPulseQue
     shift: seen.filter((r) => r.shift), reconnect: seen.filter((r) => r.reconnect), risk, answer: lane("answer"), return: lane("return"), personal: lane("personal"),
     check: seen.filter((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
     all: seen, soon: seen.filter((r) => r.signal === "soon"), whales: seen.filter(whale),
-    whaleRisk: risk.filter(whale), afterGoal: risk.filter((r) => whale(r) && !!r.fundraiser?.afterDialogue),
+    whaleRisk: risk.filter(whale), afterGoal: seen.filter((r) => whale(r) && r.hasChat && r.signal !== "missing" && !!r.fundraiser?.afterDialogue),
     cohort: rows.filter((r) => !!r.review?.checkpoint), reviewed: rows.filter((r) => !!r.review?.checkpoint?.outcome),
     important: seen.filter((r) => r.important), written: seen.filter((r) => !!r.lastByMe),
     planned: seen.filter((r) => !!r.teamDate?.schedule),
@@ -183,7 +206,17 @@ export const fanPulseHandlers: DemoHandlers = {
         quiet: members - 30 + index * 4, paid: 8 - index, replied: 18 - index * 2, earlier: members - 20 + index * 2,
         earlierFirst: 10 - index, later: 20 - index * 2, laterFirst: 6 - index };
     }));
-    const calibration = { from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1,
+    const reach = request.role === "owner" ? {
+      from: date(30), eligible: 82, priority: rows.filter((r) => r.contact?.stage === "priority").length,
+      waiting: rows.filter((r) => r.contact?.stage === "waiting").length, backlog: 0, archiveChecks: 0,
+      total: { fans: 30, attempts: 43, replies: 21, returned: 18, pending: 4 },
+      team: [
+        { name: "Лев", fans: 16, attempts: 19, replies: 10, returned: 9, pending: 1 },
+        { name: "Майя", fans: 17, attempts: 22, replies: 11, returned: 10, pending: 2 },
+        { name: null, fans: 2, attempts: 2, replies: 0, returned: 0, pending: 1 },
+      ],
+    } : undefined;
+    const calibration = { reach, from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1,
       restarts: { sparse: { attempts: 13, replies: 4, members: 11 }, occasional: { attempts: 18, replies: 8, members: 16 }, frequent: total } };
     const [queue, limit, cursor] = ["queue", "limit", "cursor"].map((name) => queryString(request, name));
     if (queue === undefined && limit === undefined && cursor === undefined) {

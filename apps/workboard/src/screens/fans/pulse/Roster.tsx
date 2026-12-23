@@ -5,7 +5,7 @@ import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/
 import { kernel } from "@/shared/hub";
 import { day, usd, when } from "../sources/model.js";
 import {
-  action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, whale,
+  action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, teamContact, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
 import "./roster.css";
@@ -66,16 +66,24 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
 }) {
   const name = shortName(r, mask);
   const canRead = !mask && r.hasChat;
-  const by = mask ? "Команда" : r.author ?? "Страница";
+  const team = teamContact(r, mask);
+  const sent = team.at ? elapsed(asOf, team.at) : "Нет личных";
+  const teamTitle = !team.at ? sent : [team.name, team.page, when(team.at) + " МСК"].filter(Boolean).join(" · ");
   const status = frozen && r.review?.checkpoint ? ({
     fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных",
   })[r.review.checkpoint.first] : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
   const cue = !mask && r.cue && cues[r.cue];
   const changed = typeof message === "object" && (message.conversation !== r.conversation ||
     message.kind !== "mass" && message.at > asOf);
+  const contact = !frozen && !changed ? r.contact : undefined;
   const label = changed ? "Сверить чат" : action(r);
+  const timing = contact && (contact.stage === "waiting" ? "До " + when(r.nextCheck)
+    : contact.stage === "backlog" ? "90+ д без реплик и оплат"
+    : r.reason === "history" ? "История неполная"
+    : contact.attempts ? "Повторно · " + elapsed(asOf, contact.since)
+    : "Тишина " + elapsed(asOf, contact.since));
   const context = changed ? "Есть изменения" : frozen ? status
-    : r.reminder ? when(r.reminder.due)
+    : timing ? timing : r.reminder ? when(r.reminder.due)
     : r.teamDate?.schedule ? "Команда · " + day(r.teamDate.schedule.day)
     : onPause(r) ? resumeOn(r) ?? when(r.nextCheck)
     : cue ? cue.title : r.verifiedTopic ? "Тема проверена"
@@ -87,7 +95,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     : r.nextCheck ? "Писал " + r.metrics.active28 + " д из 28" : status;
   const seen = selected === "seen" ? "Снять отметку" : "Просмотрел";
   const later = selected === "later" ? "Вернуть" : "Отложить";
-  return <tr data-current={current || undefined} data-lane={r.lane} onClick={() => open(r)}>
+  return <tr data-current={current || undefined} data-lane={r.lane} data-contact={contact?.stage} onClick={() => open(r)}>
     <td>
       <button className="fp-person fp-name" aria-current={current} aria-haspopup="dialog"
         title={canRead ? "Открыть чат" : "Открыть информацию о фане"}>
@@ -96,6 +104,8 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
           <b>{name}</b>
           <small className="fp-sub">{r.subscribed ? "Подписан" : "Без подписки"}</small>
           <small className="fp-compact">{usd(r.grossMills)}{whale(r) && " ◆"}</small>
+          <small className="fp-mini-fan" title={when(r.lastIn)}>Фан · {elapsed(asOf, r.lastIn)}</small>
+          <small className="fp-mini-team" title={teamTitle}>{team.at ? team.name + " · " + sent : sent}</small>
         </span>
       </button>
     </td>
@@ -112,15 +122,14 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     <td className="fp-activity" title={"Входящих за 14 дней · " + r.daily.reduce((sum, n) => sum + n, 0)}>
       <ActivityBars row={r} />
     </td>
-    <td className="fp-team" title={when(r.lastOut)}>
-      <b>{r.lastOut ? by : "—"}</b>
-      <small>{r.lastOut ? elapsed(asOf, r.lastOut) : "Нет личных"}</small>
+    <td className="fp-team" title={teamTitle}>
+      <b>{team.at ? team.name : "—"}</b>
+      <small>{sent}{team.page && " · " + team.page}</small>
     </td>
     <td className="fp-seen" title={when(r.seenAt)}>{elapsed(asOf, r.seenAt)}</td>
     <td className="fp-action">
       <b className="fp-lane" title={changed ? label : lanes[r.lane] + " · " + label}>{label}</b>
-      <small className="fp-why-line" title={cue && !changed && !frozen ? cue.next : context}>{context}</small>
-      <small className="fp-compact">{r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Нет входящих"}</small>
+      <small className="fp-why-line" title={timing ? (contact?.stage === "waiting" ? context + " МСК" : context) : cue && !changed && !frozen ? cue.next : context}>{context}</small>
     </td>
     <td className="fp-quick">
       <div onClick={(event) => event.stopPropagation()}>
@@ -210,9 +219,9 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
       {heading("spend30", "За 30 дней")}
       {heading("last", "Писал фан")}
       <th scope="col" className="fp-activity" title="Входящие за 14 дней">14 дней</th>
-      <th scope="col" className="fp-team">Команда</th>
+      <th scope="col" className="fp-team" title="Последнее личное сообщение команды. Время по Москве">Команда</th>
       {heading("seen", "Был в сети")}
-      <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Что и почему"}</th>
+      <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Статус"}</th>
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
     {groups.map(({ start, batch }) => (

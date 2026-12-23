@@ -9,7 +9,7 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
+import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
 import { historyQuery, pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
@@ -54,13 +54,17 @@ function Breakdown({ row: r, board }: Context) {
     <dl>
       <dt>Медиана паузы</dt><dd>{r.median ? r.median + " д" : "Мало истории"}</dd>
       <dt>С последней реплики</dt><dd>{elapsed(board.asOf, r.lastIn)}</dd>
-      <dt>Проверка от $250</dt><dd>{when(r.reviewAt)}</dd>
+      {r.contact && <>
+        <dt>Дни фана до паузы</dt><dd>{r.contact.days} из 14</dd>
+        <dt>Начало паузы</dt><dd>{when(r.contact.since)}</dd>
+        <dt>Попытки без ответа</dt><dd>{r.contact.attempts}</dd>
+        <dt>Интервал проверки</dt><dd>{r.contact.interval} д</dd>
+      </>}
+      {r.nextCheck && <><dt>Срок проверки, МСК</dt><dd>{when(r.nextCheck)}</dd></>}
       <dt>Дни общения за 28 дн.</dt><dd>{m.active28}</dd>
       <dt>Дней в расчёте ритма</dt><dd>{m.days}</dd>
       <dt>Верхняя четверть пауз от</dt><dd>{m.upper ? m.upper + " д" : "—"}</dd>
       <dt>Характер ритма</dt><dd>{!r.median ? "Мало данных" : m.regular ? "Ровный" : "Неровный"}</dd>
-      <dt>Ранний / обычный / бережный</dt><dd>{r.median ? [m.earlyDays, m.baseDays, m.careDays].join(" / ") + " д" : "—"}</dd>
-      <dt>Порог по ритму</dt><dd>{r.median ? m.contactDays + " д" : "—"}</dd>
       <dt>Сам начинал беседу по неделям</dt><dd>{m.starts.join(" → ")}</dd>
       <dt>Привычное время, МСК</dt><dd>{m.hour === null ? "Нет окна" : hours(m.hour) + "–" + hours(m.hour + 4)}</dd>
       {m.hour !== null && <><dt>Сам начинал в это время</dt><dd>{m.hourHits} из {m.startDays} дн.</dd></>}
@@ -77,11 +81,12 @@ function Breakdown({ row: r, board }: Context) {
       <dt>Статус</dt><dd>{accountLabel[r.account]}</dd>
       <dt>Проверка аккаунта</dt><dd>{when(r.checkedAt)}</dd>
     </dl>
-    <p>Риск отмечаем после трёх суток тишины, если пауза длиннее обычной. Для трат от $250 проверяем с 48 часов, учитывая ритм фана и последний ответ команды.</p>
+    <p>Активный фан писал хотя бы в 4 из 14 дней до паузы. Через 5 полных суток тишины подсвечиваем чат, через 7 повышаем приоритет. Если пауза началась в первые 30 дней с первой оплаты, первая проверка через 7 дней. Для редких контактов — через 14 дней.</p>
+    <p>Личные сообщения команды после 12 часов тишины считаем отдельной попыткой. От последней реплики серии ждём 7, 14, 30 и затем по 60 дней. Для редких контактов — 30 и затем по 60 дней. Ответ фана сбрасывает счётчик.</p>
     <p>Начало беседы считаем после шести часов тишины, по одному разу за день. Три полные недели показаны от старой к новой. Часы подсказываем, когда в одно окно попало не меньше половины начал за восемь и более дней.</p>
     <p>Для ритма покупок берём до 120 дней от последней покупки или чаевых. Нужно хотя бы четыре дня покупок за последние 60 дней. Продления в ритм не входят.</p>
     <p>Учитываем личные сообщения за 175 дней на этой странице, без массовых рассылок, автоматических приветствий и ссылок на сборы.
-      После ссылки отделяем новую инициативу команды от той же беседы интервалом в шесть часов. На вопрос фана можно ответить сразу.
+      Даты последних реплик ищем и в более старом архиве. Учитываем более позднюю личную отправку на другой доступной странице этой же модели и площадки. На вопрос фана можно ответить сразу.
       {r.partial && " Есть ограничения в глубине истории. Последние реплики проверяются отдельно."}</p>
   </div>;
 }
@@ -110,7 +115,7 @@ function Past({ row: r, mask }: Context) {
         <dt>Фан</dt><dd>{when(cut.fan)}</dd>
         <dt>{mask ? "Команда" : cut.author ?? "Команда"}</dt><dd>{when(cut.team)}</dd>
       </dl>
-      <p>{inRadar(r) ? "Остаётся в риске" : "Сейчас вне группы риска"}. Порядок реплик не определяет, кому засчитать возврат.</p>
+      <p>{inRadar(r) ? "Срок проверки наступил" : "Сейчас вне списка «По сроку»"}. Порядок реплик не определяет, кому засчитать возврат.</p>
     </> : <p>{disposition[check.disposition]}</p>}
     <small>{check.changed ? "После разбора появились изменения. Решение выше учитывает текущие данные."
       : check.expired ? "Разбор старше суток. Сверьте тему заново." : "Новых событий после проверки нет."}</small>
@@ -148,6 +153,29 @@ function ResponseHistory({ row: r, board }: Context) {
   </details>;
 }
 
+function ContactSummary({ row, board, mask }: Context) {
+  const c = row.contact;
+  if (!c) return null;
+  const team = teamContact(row, mask);
+  const sentLast = team.at && (!row.lastIn || team.at > row.lastIn);
+  const reason = c.stage === "backlog" ? "Фан не писал и не платил 90 дней или дольше."
+    : c.attempts ? "Попыток без ответа · " + c.attempts + ". Интервал до следующей проверки · " + c.interval + " д."
+    : c.group === "active" ? "До паузы фан писал в " + c.days + " из 14 дней."
+    : c.group === "new" ? "Пауза началась в первый месяц после первой оплаты. Первая проверка через 7 дней."
+    : "Редкий контакт. Первая проверка через 14 дней.";
+  return <>
+    {row.reason === "history" && <p><b>История неполная.</b> Срок рассчитан по видимым сообщениям. Сверьте переписку на площадке до контакта.</p>}
+    <p>{reason}</p>
+    <p>Тишина · {elapsed(board.asOf, c.since)}{row.median ? ". Обычно фан пишет с интервалом " + row.median + " д." : "."}</p>
+    {sentLast && <p><b>{team.name}{team.page && " · " + team.page}</b> · {when(team.at)} МСК</p>}
+    {c.stage === "waiting" ? <p>До срока повторно писать не нужно. Если фан ответит, продолжайте разговор.</p>
+      : c.stage === "watch" ? <p>Если тишина продолжится, приоритет повысится {when(new Date(Date.parse(c.since) + 7 * 86_400_000).toISOString())} МСК.</p>
+      : <p>Прочитайте последние сообщения и решите, уместно ли возобновить разговор.</p>}
+    {["unknown", "support", "budget", "ourOffer", "withdrawn", "reader", "fanPromise", "renewal", "stale"].includes(row.reason)
+      && <p>{reasons[row.reason]}</p>}
+  </>;
+}
+
 function Summary(props: Context & Conversation & { open: (id: string) => void }) {
   const { row: r, board: b, mask, open, messages, newer } = props;
   const m = r.metrics;
@@ -170,13 +198,15 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
   }
   return <div className="fp-facts">
     {newer ? <div role="status" className="fp-reason">В чате есть новые сообщения. Обновляем очередь…</div>
-    : <section className="fp-reason" data-lane={r.lane}>
-      <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
+    : <section className="fp-reason" data-lane={r.lane} data-contact={r.contact?.stage}>
+      <strong>{action(r)} <small>{!r.contact && lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
+      <ContactSummary {...props} />
       {weekend ? <p>Мы предложили вернуться к разговору в выходные. Проверьте, осталась ли договорённость в силе.</p>
       : r.reminder ? <p>{r.reminder.kind === "request"
         ? "Фан просил связаться с ним " : "Фан упомянул день выплаты "} <b>{day(r.reminder.due)}</b>.
         {r.reminder.kind === "payday" && " Это не подтверждение заказа."} Проверьте договорённость в переписке.</p>
-      : cue ? <>
+      : cue ? <details className="fp-response">
+        <summary>Тема из переписки · {cue.title}</summary>
         <p className="fp-suggestion">{cue.next}</p>
         {r.reason === "afterSupport" && <p>{reasons.afterSupport}</p>}
         {r.reason === "followUp" && <p>{previous?.text
@@ -184,15 +214,15 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
           : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
         {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
         {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
-      </> : <p>{reasons[r.reason]}</p>}
-      {r.reconnect && <p>Фан молчит {elapsed(b.asOf, r.lastIn)}{r.median ? ", обычно " + r.median + " д" : ""}.
+      </details> : !r.contact && <p>{reasons[r.reason]}</p>}
+      {r.reconnect && !r.contact && <p>Фан молчит {elapsed(b.asOf, r.lastIn)}{r.median ? ", обычно " + r.median + " д" : ""}.
         Писал в {m.active28} из последних 28 дней.</p>}
-      {!mask && (r.reminder || cue) && (source?.text
+      {!mask && (r.reminder || cue && !r.contact) && (source?.text
         ? <button className="fp-quote fp-source" title="Показать в переписке" onClick={() => open(source.id)}>
           <b>{weekend ? "Мы" : "Фан"} · {when(sourceAt)}</b>{source.text}</button>
         : <p>{weekend ? "Наша реплика" : "Реплика фана"} · {when(sourceAt)} МСК. Сверьте её в истории.</p>)}
       {trigger && <p><b>{trigger}</b></p>}
-      {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
+      {r.reason === "repeat" && !r.contact && <p>После последней реплики фана · личных сообщений {r.personalMessages},
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
       {r.lane === "check" && (r.dispatch === "sent" || r.dispatch === "pending") && <p>Сначала сверьте диалог с заданием.</p>}
@@ -220,15 +250,17 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
     <strong>Последний контакт <small>МСК</small></strong>
     <dl>
       <dt>Фан</dt><dd>{moment("fan", r.lastIn)}</dd>
-      <dt>{mask ? "Команда" : r.author ?? "Со страницы"}{r.lastByMe && r.lastByMe === r.lastOut && " · вы"}</dt><dd>{moment("us", r.lastOut)}</dd>
+      {r.otherContact && <><dt>{mask ? "Другая страница" : (r.otherContact.author || "Без подписи") + " · " + r.otherContact.pageLabel}</dt>
+        <dd>{when(r.otherContact.at)}</dd></>}
+      <dt>{mask || !r.lastOut ? "Команда" : r.author || "Без подписи"}{r.lastByMe && r.lastByMe === r.lastOut && " · вы"}</dt><dd>{moment("us", r.lastOut)}</dd>
       {r.lastByMe && r.lastByMe !== r.lastOut && <><dt>Я писал лично</dt><dd>{moment("us", r.lastByMe)}</dd></>}
       {m.pendingSince && m.pendingSince !== r.lastIn && <><dt>Начало последнего хода фана</dt><dd>{moment("fan", m.pendingSince)}</dd></>}
       {r.lastQuestion && <><dt>Вопрос без ответа</dt><dd>{moment("us", r.lastQuestion)}</dd></>}
-      <dt>Пауза{r.median ? " / обычно" : ""}</dt><dd>{elapsed(b.asOf, r.lastIn)}{r.median ? " / " + r.median + " д" : ""}</dd>
+      <dt>Фан молчит{r.median ? " / обычно" : ""}</dt><dd>{elapsed(b.asOf, r.lastIn)}{r.median ? " / " + r.median + " д" : ""}</dd>
       {m.hour !== null && !cue && <><dt>Чаще начинает разговор</dt><dd>{hours(m.hour)}–{hours(m.hour + 4)}</dd></>}
     </dl>
     <Fundraiser {...props} />
-    {m.declining && <p>Фан стал реже начинать разговор сам · {m.starts.join(" → ")} дней за три полные недели.</p>}
+    {m.declining && r.contact?.stage !== "waiting" && <p>Фан стал реже начинать разговор сам · {m.starts.join(" → ")} дней за три полные недели.</p>}
     {r.lastTip && Date.parse(b.asOf) - Date.parse(r.lastTip) <= 30 * 86_400_000 && <p className="fp-support">Чаевые {m.lastTipMills !== null ? usd(m.lastTipMills) : ""} · {when(r.lastTip)}.
       {r.acknowledged ? " Благодарность в чате · " + when(r.acknowledgedAt) + "."
         : r.tipReplyAt ? " После чаевых команда ответила · " + when(r.tipReplyAt) + ". Сверьте, за что были чаевые."
@@ -244,7 +276,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
       <dt>Последняя оплата</dt><dd>{when(r.lastPaid)}</dd>
       {r.lastTip && <><dt>Чаевые</dt><dd>{when(r.lastTip)}</dd></>}
     </dl>
-    <strong>{r.recentReturn ? "Вернулся после паузы" : signalLabel[r.signal]}</strong>
+    <strong>{r.recentReturn ? "Вернулся после паузы" : r.contact ? "Входящие фана" : signalLabel[r.signal]}</strong>
     <div className="fp-rhythm"><ActivityBars row={r} /><div><b>{r.daily.reduce((sum, n) => sum + n, 0)}</b> входящих за 14 дней</div></div>
     <p>{r.median ? "Обычно пишет с интервалом " + r.median + " д. " : ""}
       {r.lastIn ? "Сейчас прошло " + elapsed(b.asOf, r.lastIn) + "." : "Свежих входящих нет."}</p>

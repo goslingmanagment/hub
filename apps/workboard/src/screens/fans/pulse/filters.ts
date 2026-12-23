@@ -1,5 +1,5 @@
 import { millsToDollarsNumber, spenderTierOf } from "@agency_hub_core/shared";
-import { action, cues, lanes, markKey, paymentWatch, readyToWrite, risk, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
+import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
   amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
@@ -52,16 +52,18 @@ export function matches(r: Row, key: string, masked: boolean) {
   const link = key.match(/\/(?:messages|my\/chats\/chat)\/(\d+)(?:[/?#]|$)/u);
   if (link) return r.conversation === link[1];
   const query = key.replace(/^@/, "");
-  return [r.name, r.handle, r.ref, r.conversation, r.author, r.queue?.name, r.queue?.by,
+  return [r.name, r.handle, r.ref, r.conversation, r.author, r.otherContact?.author, r.otherContact?.pageLabel, r.queue?.name, r.queue?.by,
     r.topic && subject[r.topic], r.cue && cues[r.cue].title, action(r), titles[r.reason], lanes[r.lane]].some((s) => s?.toLowerCase().includes(query));
 }
 
 // One signal per row, assigned by Hub. Refining the group never changes its suggested action.
 const radar = [
   ["Все", () => true],
-  ["Угасают", risk],
-  ["Ранние", (r: Row) => r.signal === "soon"],
-  ["По оплатам", paymentWatch],
+  ["В приоритете", (r: Row) => r.contact?.stage === "priority"],
+  ["5–6 дней", (r: Row) => r.contact?.stage === "watch"],
+  ["Новые", (r: Row) => r.contact?.group === "new"],
+  ["Редкие", (r: Row) => r.contact?.group === "rare"],
+  ["Повторно", (r: Row) => !!r.contact?.attempts],
 ] as const;
 const roster = [
   ["Все", () => true],
@@ -89,17 +91,20 @@ const changes = [
 const shift = [
   ["Все", () => true],
   ["Сначала", (r: Row) => r.needsAttention],
-  ["Пора написать", (r: Row) => r.reconnect],
+  ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
+  ["Приоритет 7+ д", (r: Row) => r.contact?.stage === "priority"],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
   ["Киты", whale],
 ] as const;
 const paused = [
   ["Все", () => true],
+  ["Уже писали", (r: Row) => !!r.otherContact || !!r.lastOut && (!r.lastIn || r.lastOut > r.lastIn)],
   ["С датой", (r: Row) => !!r.nextCheck],
   ["Ждём события", (r: Row) => !r.nextCheck],
 ] as const;
 const checks = [
   ["Все", () => true],
+  ["Давние 90+ д", (r: Row) => r.contact?.stage === "backlog"],
   ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],
   ["Нужна тема", (r: Row) => !r.reconnect && (r.lane === "return" || r.lane === "personal")],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],

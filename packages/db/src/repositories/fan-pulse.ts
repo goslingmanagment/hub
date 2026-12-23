@@ -1,6 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import type { FanAccountStateFacts } from "./fan-account-state.ts";
+import { MESSAGE_ARCHIVE_PROJECTION } from "./message-archive.ts";
+import { OFAPI_CAPTURE_PROOF_POLICY_VERSION } from "./ofapi-capture.ts";
 import { AWAITING_MASS_MIN_CHATS, clockHourTextBurstSql } from "./spender-stats.ts";
 
 export type PulsePage = {
@@ -70,7 +72,7 @@ export type PulsePayment = [at: number, kind: string, gross: string, support: bo
 export type PulseMember = {
   member: number; ref: string; name: string; handle: string | null; platform: string; rank: number; total: number;
   legacy: boolean; service: boolean; award: boolean; gross: string;
-  lastPaid: Date | null; lastTip: Date | null; payments?: PulsePayment[]; priorGross?: string;
+  firstPaid?: Date | null; lastPaid: Date | null; lastTip: Date | null; payments?: PulsePayment[]; priorGross?: string;
 };
 
 /** What the team and the platform say of a fan right now, for one viewer (`pulseOperations`): always read live. */
@@ -83,6 +85,8 @@ export type PulseOperation = FanAccountStateFacts & {
   teamDate?: { revision: number; schedule: { day: string; purpose: "request" | "promise" | "topic" } | null } | null;
   /** The last reported send to the fan on the page within 48 hours, anyone's. */
   lastSend?: Date | null;
+  /** A verified send on another page of the viewer, never its body. */
+  otherContact?: { at: string; author: string | null; pageLabel: string } | null;
 };
 
 /** The fan's last finished task and what of it the chat confirms (`pulseTasks`). */
@@ -92,7 +96,9 @@ export type PulseTask = {
   similarPostAt?: Date | null;
 };
 
-export type PulseAccount = PulseMember & PulseOperation & PulseTask & { olderIn?: Date | null; paidDays?: number[] };
+export type PulseAccount = PulseMember & PulseOperation & PulseTask & {
+  olderIn?: Date | null; olderOut?: { at: Date | string; author: string | null } | null; paidDays?: number[];
+};
 
 /** The bounds of the calibration's five closed weeks, unix ms, ascending: week i (5 the oldest, 1 the latest) is
  *  [bounds[5 - i], bounds[6 - i]). */
@@ -101,7 +107,7 @@ export type PeerWeekBounds = readonly [number, number, number, number, number, n
 /** The other pages of the same model and platform a fan's activity may be looked up on: `other_pages`. */
 export function pulseOtherPagesSql(page: number, others: readonly number[]): SQL {
   return sql`other_pages as materialized (
-      select p.id from pages p join pages here on here.id=${page} and here.model_id=p.model_id and here.platform=p.platform
+      select p.id,p.label from pages p join pages here on here.id=${page} and here.model_id=p.model_id and here.platform=p.platform
       where p.id=any(${sql.param([...others])}::bigint[]) and ${active}
     )`;
 }
@@ -135,7 +141,7 @@ function postRef(platform: SQL, body: SQL) {
     then substring(${body} from '(?i)https?://(?:www[.])?onlyfans[.]com/([0-9]+)(?![a-z0-9_-])') end`;
 }
 
-function isFundraiser(page: number, platform: SQL, body: SQL) {
+function isFundraiser(page: number | SQL, platform: SQL, body: SQL) {
   return sql`${body} ~* 'https?://' and exists (
     select from creator_posts g where g.account_id=${page} and g.platform=${platform} and g.tip_goal_ref is not null
       and g.platform_post_id=${postRef(platform, body)}
@@ -180,11 +186,12 @@ export async function pulseMembers(db: Pick<Database, "execute">, page: number):
     select r.fan_id::int as member,r.ref,coalesce(nullif(r.display_name,''),r.handle,r.ref) as name,r.handle,
       r.legacy,r.rank,r.total,r.gross::text,r.service,r.platform,
       ${onlyPrizes(sql`r.platform`, sql`r.gross`)} as award,
-      pay.last_paid as "lastPaid", pay.last_tip as "lastTip", coalesce(pay.history,'[]') as payments,
+      pay.first_paid as "firstPaid", pay.last_paid as "lastPaid", pay.last_tip as "lastTip", coalesce(pay.history,'[]') as payments,
       coalesce(pay.older,0)::text as "priorGross"
     from ranked r
     left join lateral (
       select ${prizeColumns},
+        min(occurred_at) filter(where canonical_type<>'other' and transaction_state in ('posted','pending')) as first_paid,
         max(occurred_at) filter(where canonical_type<>'other' and transaction_state in ('posted','pending')) as last_paid,
         max(occurred_at) filter(where canonical_type='tip' and transaction_state in ('posted','pending')) as last_tip,
         sum(gross_amount_mills) filter(where occurred_at<now()-interval '181 days'
@@ -224,9 +231,27 @@ export async function pulseThreads(db: Pick<Database, "execute">, page: number, 
   return result.rows;
 }
 
-/** What is going on with these fans of the page now, for one viewer. The only other-page signal is a reason to pause on
- * another directly authorized page of the same model. No other page's identity, amounts, tasks or conversation leave the
- * query. Nothing here may be kept between reads: it is the viewer's own, or a colleague's turn. */
+/** One sender and time only, using the same exclusions as a chat line. Never guess an author from the shift. */
+function lastTeam(page: SQL, platform: SQL, conversation: SQL, ref: SQL, range: SQL) {
+  return sql`(
+    select m.occurred_at,pe.display_name as author
+    from message_archive m
+    left join client_send_attributions a on a.page_id=m.account_id and a.platform=m.platform
+      and a.platform_message_id=m.message_ref and a.fan_ref=${ref}
+    left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
+    where m.account_id=${page} and m.platform=${platform} and m.conversation_ref=${conversation} and m.is_sent_by_me
+      and ${range} and m.deleted_at is null and not coalesce(m.content_pending,false) and coalesce(m.message_type,1)<>2
+      and not coalesce((${isFundraiser(page, sql`m.platform`, sql`m.text_plain`)}),false)
+      and (a.user_id is not null or not exists(select 1 from page_automated_messages t
+        where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain))
+      and ${clockHourTextBurstSql("m", AWAITING_MASS_MIN_CHATS)}<${AWAITING_MASS_MIN_CHATS}
+    order by m.occurred_at desc nulls last,m.id desc limit 1
+  )`;
+}
+
+/** What is going on with these fans of the page now, for one viewer. Other-page evidence is confined to
+ * directly authorized pages of the same model and platform. Only the participating page label, author and time of a
+ * verified personal send can accompany the conflict flag. None of these facts may be cached between viewers. */
 export async function pulseOperations(
   db: Pick<Database, "execute">, page: number,
   input: { user: number; related: readonly number[]; weeks: PeerWeekBounds; members: readonly number[] },
@@ -246,7 +271,16 @@ export async function pulseOperations(
       pf.account_probe_resolved as "accountProbeResolved",pf.account_contactability as "accountContactability",
       c.public_checked_at as "publicCheckedAt",c.public_found as "publicFound",
       coalesce(pf.is_subscriber,false) as subscribed,pf.external_presence_at as seen,
-      c.conversation,c.is_visible as visible,c.history_state as history,c.last_message_at as head,
+      c.conversation,c.is_visible as visible,c.last_message_at as head,
+      -- The same per-platform proof as client-coverage.ts. The thread chain only covers Fansly.
+      case when c.platform<>'onlyfans' then c.history_state::text
+        when exists(select from ofapi_message_coverage proof left join projection_seq_watermarks wm
+          on wm.projection=${MESSAGE_ARCHIVE_PROJECTION} and wm.account_id=proof.page_id
+          where proof.page_id=${page} and proof.chat_id=c.conversation and proof.revoked_at is null
+            and proof.proof_policy_version=${OFAPI_CAPTURE_PROOF_POLICY_VERSION}
+            and proof.classification='continuous_history'
+            and coalesce(wm.high_seq,0)>=proof.required_serving_high_water) then 'complete'
+        else 'unverified' end as history,
       (select jsonb_build_object('revision',d.revision,'schedule',case when d.review_day is not null then
           jsonb_build_object('day',to_char(d.review_day,'YYYY-MM-DD'),'purpose',d.purpose) end)
         from fan_pulse_dates d where d.page_id=${page} and d.thread_id=c.thread and d.fan_id=c.fan_id
@@ -286,6 +320,13 @@ export async function pulseOperations(
         where i.page_id=${page} and i.fan_id=c.fan_id and i.state in ('pending','leased') and q.status not in ('done','cancelled')
         order by i.id desc limit 1) as queue,
       ${pulsePeerMaskSql(sql`c.fan_id`, weeks)} as "peerMask",
+      (select jsonb_build_object('at',m.occurred_at,'author',m.author,'pageLabel',p.label)
+        from other_pages p join page_dm_threads d on d.platform_account_id=p.id and d.fan_id=c.fan_id and d.is_visible
+        cross join lateral ${lastTeam(sql`p.id`, sql`c.platform`, sql`d.platform_conversation_id`, sql`c.ref`,
+          sql`m.occurred_at>now()-interval '60 days' and m.occurred_at<=now()
+            and (d.last_fan_message_at is null or m.occurred_at>d.last_fan_message_at)`)} m
+        where d.last_message_at>now()-interval '60 days'
+        order by m.occurred_at desc,p.id limit 1) as "otherContact",
       exists(select 1 from other_pages p where
         exists(select 1 from page_dm_threads d where d.platform_account_id=p.id and d.fan_id=c.fan_id
           and d.last_fan_message_at>now()-interval '7 days')
@@ -381,6 +422,19 @@ export async function pulseBursts(db: Pick<Database, "execute">, page: number, f
       ${to ? sql`and b.occurred_at<${to.toISOString()}::timestamptz` : sql``}
       and b.deleted_at is null and coalesce(b.message_type,1)<>2
     group by 1,2,3 having count(distinct b.conversation_ref)>=${AWAITING_MASS_MIN_CHATS}`);
+  return result.rows;
+}
+
+/** Fill the other side of a quiet conversation even when the last personal send predates the tail. */
+export async function pulseOlderOutgoing(db: Pick<Database, "execute">, page: number, conversations: readonly string[]) {
+  if (!conversations.length) return [];
+  const result = await db.execute<{ conversation: string; at: Date; author: string | null }>(sql`
+    select d.platform_conversation_id as conversation, m.occurred_at as at, m.author
+    from pages p join page_dm_threads d on d.platform_account_id=p.id
+      join fans f on f.id=d.fan_id and f.platform=p.platform
+      cross join lateral ${lastTeam(sql`p.id`, sql`p.platform`, sql`d.platform_conversation_id`, sql`f.platform_user_id`,
+        sql`m.occurred_at<now()-make_interval(days=>${PULSE_TALK_DAYS})`)} m
+    where p.id=${page} and ${active} and d.platform_conversation_id=any(${sql.param([...conversations])}::text[])`);
   return result.rows;
 }
 

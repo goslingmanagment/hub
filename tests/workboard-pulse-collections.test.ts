@@ -33,7 +33,7 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
   return {
     shift: { label: "На смену", rows: focus },
     reconnect: { label: "Пора написать", rows: current.filter((r) => r.reconnect) },
-    risk: { label: "Риск потери", rows: current.filter(inRadar) },
+    risk: { label: "По сроку", rows: current.filter(inRadar) },
     answer: { label: "Ответить", rows: current.filter((r) => r.lane === "answer") },
     return: { label: "Вернуть", rows: current.filter((r) => r.lane === "return") },
     personal: { label: "Личное", rows: current.filter((r) => r.lane === "personal") },
@@ -42,7 +42,7 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
     soon: { label: "На подходе", rows: current.filter((r) => r.signal === "soon") },
     whales: { label: "Киты от $600", rows: current.filter(whale) },
     whaleRisk: { label: "Киты в риске", rows: current.filter((r) => whale(r) && inRadar(r)) },
-    afterGoal: { label: "Киты после сбора", rows: current.filter((r) => whale(r) && inRadar(r) && r.fundraiser?.afterDialogue) },
+    afterGoal: { label: "Киты после сбора", rows: current.filter((r) => whale(r) && r.hasChat && r.signal !== "missing" && r.fundraiser?.afterDialogue) },
     cohort: { label: "Исходная группа", rows: frozen },
     reviewed: { label: "Ручной разбор", rows: frozen.filter((r) => r.review?.checkpoint?.outcome) },
     important: { label: "От $250", rows: current.filter((r) => r.important) },

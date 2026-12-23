@@ -33,7 +33,7 @@ export const accountLabel = {
   seen: "Виден на странице", unknown: "Ещё не проверен",
 };
 export const signalLabel = {
-  fade: "Реже обычного", lost: "Долгая пауза", soon: "На подходе", pay: "Пауза в оплатах",
+  fade: "В приоритете", lost: "Долгая пауза", soon: "Пауза 5–6 дней", pay: "Пауза в оплатах",
   quiet: "Тихий подписчик", start: "Новый контакт", few: "Мало истории", stable: "В своём ритме",
   archive: "Более 60 дней", never: "Нет входящих", missing: "Нет доступа",
 };
@@ -52,12 +52,12 @@ export const reasons: Record<Row["reason"], string> = {
   order: "Есть незакрытый кастом или вопрос по нему. Сверить статус заказа.",
   chargeback: "Есть возврат или оспоренный платёж. Сначала проверить его статус.",
   elsewhere: "На другой доступной странице есть недавняя активность или задание. Сверить действия команды.",
-  repeat: "Мы уже пытались продолжить разговор. Не повторяйте обращение.",
+  repeat: "Команда уже писала. Сверьте переписку и срок следующей проверки.",
   question: "В чате остался вопрос от команды. Не повторять его до ответа.",
   paid: "Был недавний платёж. Не добавлять ещё одно предложение.",
   tip: "Есть свежие чаевые. Явной благодарности в последних репликах не нашли. Проверьте историю, прежде чем благодарить. Без нового предложения.",
   waiting: "В последнем ходе фана есть вопрос или просьба. Ответьте по существу перед любым другим предложением.",
-  rhythm: "Пауза вышла за обычный ритм. Перечитать последний обмен и проверить, осталась ли открытая тема.",
+  rhythm: "Прошёл срок проверки. Сверьте последние реплики и решите, стоит ли возобновить разговор.",
   recent: "Контакт был недавно или обычный интервал ещё не прошёл. Дать время на ответ.",
   low: "Пока нет трёх интервалов между днями общения. Сравнение будет доступно позже.",
   inactive: "Нет недавних входящих. Диалог оставлен в истории.",
@@ -96,7 +96,7 @@ export const reasons: Record<Row["reason"], string> = {
   reader: "Активность есть в подписке или покупках. Личного диалога в последнее время мало. Наблюдайте за новыми входящими.",
   complete: "После прошлого разбора общение уже продолжилось. Напоминать про старую тему не нужно.",
   stale: "В прошлый раз решили подождать. Проверьте контекст заново, прежде чем менять решение.",
-  noTopic: "Пауза дольше трёх недель. Убедитесь, что есть актуальная тема и полная история. Без повода не писать.",
+  noTopic: "Проверьте историю и доступ к чату. Решите, уместно ли сейчас связаться с фаном.",
   reminder: "Фан назвал дату. Сверьте, о чём договорились, и что произошло с тех пор.",
   afterSupport: "За взнос уже поблагодарили, затем фан продолжил разговор. Вернитесь только к личной теме, без нового предложения.",
   missedReply: "Фан оставил сообщение больше недели назад. В личном чате нет нашего ответа. Перед ответом проверьте, осталась ли тема актуальной.",
@@ -157,7 +157,24 @@ export const titles: Record<Row["reason"], string> = {
   reminder: "Сверить дату", afterSupport: "Личная тема", missedReply: "Без ответа", revisit: "Сверить тему",
   teamDate: "По плану команды",
 };
+export function teamContact(r: Row, mask: boolean) {
+  const other = r.otherContact;
+  const author = other ? other.author : r.author;
+  const at = other?.at ?? r.lastOut;
+  return { at, name: mask ? "Команда" : author || "Без подписи", page: mask ? null : other?.pageLabel };
+}
+
 export function action(r: Row) {
+  const c = r.contact;
+  if (c?.stage === "waiting") {
+    if (r.otherContact || (r.lastOut && (!r.lastIn || r.lastOut > r.lastIn))) return "Уже писали";
+    return "Пока рано";
+  }
+  if (r.reason === "history") return titles.history;
+  if (c?.stage === "priority") return "В приоритете";
+  if (c?.stage === "watch") return "На заметку";
+  if (c?.stage === "backlog") return "Давний чат";
+  if (c && (r.reason === "noTopic" || r.reason === "rhythm" || r.reason === "oldTurn")) return "Срок подошёл";
   if (r.lane === "check" && r.fundraiser?.similarTask) return "Сверить отправку";
   if (r.reconnect) return "Пора написать";
   if (r.reason === "teamDate") return onPause(r) ? "Назначено" : "Пора проверить";
@@ -220,7 +237,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
   const g = {
     shift: group("На смену"),
     reconnect: group("Пора написать"),
-    risk: group("Риск потери"),
+    risk: group("По сроку"),
     answer: group("Ответить"),
     return: group("Вернуть"),
     personal: group("Личное"),
@@ -271,7 +288,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     if (whale(r)) {
       g.whales.rows.push(r);
       if (radar) g.whaleRisk.rows.push(r);
-      if (radar && r.fundraiser?.afterDialogue) g.afterGoal.rows.push(r);
+      if (r.hasChat && r.signal !== "missing" && r.fundraiser?.afterDialogue) g.afterGoal.rows.push(r);
     }
     if (r.important) g.important.rows.push(r);
     if (r.lastByMe) g.written.rows.push(r);
