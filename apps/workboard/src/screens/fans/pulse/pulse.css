@@ -49,8 +49,15 @@
 }
 .fp-columns { padding-block: 6px 10px; font-size: 13px; color: var(--ui-text-3); border-bottom: 1px solid var(--ui-line); }
 .fp-person { position: relative; border-bottom: 1px solid var(--ui-line-soft); min-height: 70px; color: var(--ui-text-2); }
+.fp-row { position: relative; }
+.fp-show-review {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 40px; display: grid; place-items: center;
+  color: var(--ui-text-3); border-radius: 8px;
+}
+.fp-show-review:hover { background: var(--ui-hover); color: var(--ui-text); }
 .fp-person:hover { background: var(--ui-hover-soft); }
-.fp-person[aria-pressed=true] { box-shadow: inset 3px 0 0 var(--ui-accent); background: var(--wb-wash); }
+.fp-person[aria-current=true] { box-shadow: inset 3px 0 0 var(--ui-accent); background: var(--wb-wash); }
 .fp-person :is(b,small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fp-person b { font-size: 13px; font-weight: 500; color: var(--ui-text); }
 .fp-person > span:first-child b { font-size: 14px; font-weight: 600; }
@@ -60,7 +67,7 @@
 .fp-person[data-lane="answer"] span:nth-child(4) b { color: var(--ui-good); }
 .fp-person[data-lane="personal"] span:nth-child(4) b { color: var(--wb-purple); }
 .fp-person > svg { justify-self: end; color: var(--ui-text-3); }
-.fp-person svg[aria-label] { color: var(--ui-good); }
+.fp-row svg[aria-label] { color: var(--ui-good); }
 .fp-bars { display: flex; align-items: flex-end; gap: 2px; height: 24px; }
 .fp-bars i { flex: 1; border-radius: 2px; background: var(--ui-accent); }
 .fp-bars i[data-empty] { background: var(--ui-line-strong); }
@@ -78,9 +85,14 @@
 .fp-title h2, .fp-title span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fp-title span { display: block; font-size: 13px; color: var(--ui-text-3); }
 .fp-title a { flex: none; }
-.fp-tabs { gap: 18px; padding-inline: 20px; border-bottom: 1px solid var(--ui-line); }
+.fp-tabs { gap: 18px; align-items: flex-end; padding-inline: 20px; border-bottom: 1px solid var(--ui-line); }
 .fp-tabs button { font-size: 14px; color: var(--ui-text-3); gap: 5px; font-weight: 500; padding-bottom: 10px; border-bottom: 2px solid transparent; }
 .fp-tabs [aria-pressed=true] { color: var(--ui-accent); border-bottom-color: var(--ui-accent); }
+.fp-tabs .fp-open-chat {
+  margin: 0 0 8px auto; padding: 6px 11px; border: 0; border-radius: 8px;
+  color: var(--ui-accent); background: var(--ui-accent-soft); white-space: nowrap;
+}
+.fp-tabs .fp-open-chat:hover:enabled { box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
 .fp-scroll { display: flex; flex-direction: column; }
 .fp-facts { padding: 18px 20px; display: grid; gap: 12px; font-size: 14px; line-height: 1.5; }
 .fp-facts strong { justify-content: space-between; margin-top: 6px; font-size: 15px; color: var(--ui-text); }
@@ -102,13 +114,6 @@
 .fp-rhythm b { color: var(--ui-text); }
 .fp-gaps { display: flex; flex-wrap: wrap; gap: 4px; }
 .fp-gaps span { padding: 4px 8px; background: var(--ui-bg); border-radius: 6px; font-size: 13px; }
-.fp-messages { padding: 12px 18px; overflow-anchor: none; }
-.fp-messages time { display: block; text-align: center; color: var(--ui-text-3); font-size: 13px; margin: 12px 0; }
-.fp-messages article { width: fit-content; max-width: 90%; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 12px 12px 12px 2px; margin-top: 6px; background: var(--ui-bg); }
-.fp-messages [data-mine] { margin-left: auto; background: var(--ui-accent-soft); border-radius: 12px 12px 2px; }
-.fp-messages :is(header,footer) { display: flex; gap: 10px; justify-content: space-between; color: var(--ui-text-2); font-size: 13px; }
-.fp-messages header { margin-bottom: 4px; }
-.fp-messages footer { margin-top: 4px; }
 .fp-marks { padding: 12px 18px; border-top: 1px solid var(--ui-line); display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
 .fp-marks button { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; font-size: 14px; height: 36px; border-radius: 9px; border: 1px solid var(--ui-line); }
 .fp-marks button:hover { background: var(--ui-hover); }
@@ -148,7 +153,6 @@
   .fp-tools { padding: 10px; }
   .fp-tools label, .fp-tools select { height: 42px; }
   .fp-tools input { font-size: 16px; }
-  .fp-messages article { font-size: 15px; }
   .fp-tabs { gap: 12px; }
 }
 

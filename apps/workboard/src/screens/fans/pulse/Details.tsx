@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, EyeOff, MessageCircle, ShieldCheck } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { useFocusScope } from "@agency_hub_core/ui";
+import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import { Modal, useFocusScope } from "@agency_hub_core/ui";
 import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
-import { clock, day, usd, when } from "../sources/model.js";
+import { usd, when } from "../sources/model.js";
+import { Transcript } from "./Transcript.js";
 import { accountLabel, action, cues, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
 import { pageKey } from "./pageData.js";
 
@@ -30,75 +31,43 @@ function useConversation({ board, row, user, mask }: Context, visible: boolean) 
     initialPageParam: null as string | null, getNextPageParam: (last) => last.before,
     retry: false, gcTime: 0, staleTime: 30_000, refetchOnWindowFocus: "always",
   });
-  const latest = history.data?.pages[0]?.messages;
-  const newer = !mask && !!latest?.some((m) => m.kind !== "mass" && m.at > board.asOf);
+  const pages = !mask && row.hasChat && !history.isError && !history.isPaused ? history.data?.pages : undefined;
+  const messages = useMemo(() => pages?.slice().reverse().flatMap((p) => p.messages), [pages]);
+  const newer = !!pages?.[0]?.messages.some((m) => m.kind !== "mass" && m.at > board.asOf);
   useEffect(() => {
     if (newer) void client.invalidateQueries({ queryKey: pageKey(user, pageLabel) }, { cancelRefetch: false });
   }, [newer, client, user, pageLabel]);
-  return { history, newer };
+  return { history, messages, newer };
 }
 type Conversation = ReturnType<typeof useConversation>;
 
-function History({ row, history, preview }: Context & Conversation & { preview?: () => void }) {
-  const reader = useRef<HTMLDivElement>(null);
-  const position = useRef<number | null>(null);
-  const pages = history.data?.pages;
-  useLayoutEffect(() => {
-    const box = reader.current;
-    if (!box || !pages) return;
-    if (position.current !== null || box.scrollTop === 0 && pages.length === 1) {
-      box.scrollTop = box.scrollHeight - (position.current ?? 0);
-      position.current = null;
-    }
-  }, [pages]);
+type OpenChat = (messageId?: string) => void;
+
+function History({ row, history, messages, preview, message }: Conversation & { row: Row; preview?: OpenChat; message?: string }) {
   if (history.isError || history.isPaused) return <div className="fp-blank" role="status">Не удалось подтвердить доступ к переписке
     <button onClick={() => void history.refetch()}>Проверить ещё раз</button></div>;
-  if (!pages) return <div className="fp-blank">Загружаем историю…</div>;
-  const messages = [...pages].reverse().flatMap((p) => p.messages);
+  if (!messages) return <div className="fp-blank" role="status">Загружаем историю…</div>;
   if (!messages.length) return <div className="fp-blank">Сохранённых сообщений нет</div>;
   if (preview) {
     const direct = messages.filter((m) => m.kind === "fan" || m.kind === "us" || m.kind === "tip");
     const tail = direct.slice(-3);
     const source = !row.cue && row.shift && row.topicAt && row.topic && showTopic(row)
       ? direct.find((m) => m.kind === "fan" && m.at === row.topicAt) : null;
+    const lines = source && !tail.includes(source) ? [source, ...tail] : tail;
     return <div className="fp-preview">
-      <strong>Личный разговор <button onClick={preview}>Вся история →</button></strong>
-      {source && row.topic && !tail.includes(source) && <article className="fp-topic">
-        <header><b>{subject[row.topic]} · фан</b><time>{when(source.at)}</time></header>
-        <p>{source.text}</p>
-      </article>}
-      {!tail.length && <p>В последних сообщениях нет личных реплик.</p>}
-      {tail.map((m) => <article key={m.id} data-team={m.kind === "us" || undefined} className={m === source ? "fp-topic" : undefined}>
-        <header><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}
+      <strong>Личный разговор <button aria-haspopup="dialog" onClick={() => preview()}>Вся история →</button></strong>
+      {!lines.length && <p>В последних сообщениях нет личных реплик.</p>}
+      {lines.map((m) => <button key={m.id} className="fp-excerpt" aria-haspopup="dialog" title="Показать в чате"
+        onClick={() => preview(m.id)} data-team={m.kind === "us" || undefined} data-topic={m === source || undefined}>
+        <span><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}
           {m === source && row.topic && " · " + subject[row.topic]}</b>
-          <time>{when(m.at)}</time></header>
-        <p>{m.text || (m.media ? "Вложений · " + m.media : "Без текста")}</p>
-      </article>)}
+          <time>{when(m.at)}</time></span>
+        <span>{m.text || (m.media ? "Вложений · " + m.media : "Без текста")}</span>
+      </button>)}
     </div>;
   }
-  return <div className="fp-messages" ref={reader} tabIndex={0} aria-label="Переписка">
-    {history.hasNextPage && <button className="fp-earlier" disabled={history.isFetching} onClick={() => {
-      const box = reader.current;
-      if (box) position.current = box.scrollHeight - box.scrollTop;
-      void history.fetchNextPage();
-    }}>{history.isFetchingNextPage ? "Загрузка…" : "Показать более ранние"}</button>}
-    {messages.map((m, i) => {
-      const mine = m.kind === "us" || m.kind === "mass" || m.kind === "fundraiser";
-      const from = m.kind === "mass" ? "Рассылка" : m.kind === "fundraiser" ? "Сбор · " + (m.sender ?? "Страница")
-        : mine ? m.sender ?? "Страница" : m.kind === "tip" ? "Чаевые" : row.name;
-      const hidden = m.kind === "deleted" || m.kind === "pending";
-      return <div key={m.id}>
-        {(i === 0 || day(m.at) !== day(messages[i - 1]!.at)) && <time>{day(m.at)} · МСК</time>}
-        {hidden ? <time>{m.kind === "deleted" ? "Удалено" : "Сообщение ещё загружается"} · {clock(m.at)}</time>
-          : <article data-mine={mine || undefined}>
-            <header><b>{from}</b><span>{clock(m.at)}</span></header>
-            {m.text || (!m.media && "Без текста")}
-            {(m.media > 0 || !!m.priceMills) && <footer>{[m.media ? "Вложений · " + m.media : null,
-              m.priceMills ? usd(m.priceMills) : null].filter(Boolean).join(" · ")}</footer>}
-          </article>}
-      </div>;
-    })}
-  </div>;
+  return <Transcript name={row.name} messages={messages} target={message} hasMore={history.hasNextPage}
+    busy={history.isFetching} loadingMore={history.isFetchingNextPage} loadMore={() => void history.fetchNextPage()} />;
 }
 
 const hours = (n: number) => String(n % 24).padStart(2, "0") + ":00";
@@ -191,15 +160,15 @@ function Fundraiser({ row, mask }: Context) {
   </section>;
 }
 
-function Summary(props: Context & Conversation & { open: () => void }) {
-  const { row: r, board: b, mask, open, history, newer } = props;
+function Summary(props: Context & Conversation & { open: OpenChat }) {
+  const { row: r, board: b, mask, open, messages, newer } = props;
   const m = r.metrics;
-  const cue = !mask && r.cue ? cues[r.cue] : null;
+  const cue = !mask && r.hasChat && r.cue ? cues[r.cue] : null;
   // The list carries no chat text. Quote only a unique line in the open, authorized thread.
-  const messages = cue && !history.isError && !history.isPaused ? history.data?.pages.flatMap((p) => p.messages) : null;
   const lineAt = (kind: "fan" | "us", at: string | null) => {
+    if (!cue || !at) return null;
     const matches = messages?.filter((line) => line.kind === kind && line.at === at);
-    return matches?.length === 1 ? matches[0]?.text : null;
+    return matches?.length === 1 && matches[0]?.text ? matches[0] : null;
   };
   const source = lineAt("fan", r.topicAt);
   const previous = lineAt("us", r.lastQuestion);
@@ -210,11 +179,12 @@ function Summary(props: Context & Conversation & { open: () => void }) {
       {cue ? <>
         <p className="fp-suggestion">{cue.next}</p>
         {r.reason === "followUp" && <p>{previous
-          ? <>Прошлый вопрос без ответа<q>{previous}</q></>
+          ? <>Прошлый вопрос без ответа<button className="fp-quote" aria-haspopup="dialog" onClick={() => open(previous.id)}><q>{previous.text}</q></button></>
           : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
         {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
         {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
-        {source && <blockquote><b>Фан · {when(r.topicAt)}</b>{source}</blockquote>}
+        {source && <button className="fp-quote fp-source" aria-haspopup="dialog" onClick={() => open(source.id)}>
+          <b>Фан · {when(r.topicAt)}</b>{source.text}</button>}
       </> : <p>{reasons[r.reason]}</p>}
       {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
@@ -271,24 +241,24 @@ function Summary(props: Context & Conversation & { open: () => void }) {
   </div>;
 }
 
-const tabs = { review: "Разбор", history: "История", facts: "Расчёт" };
+const tabs = { review: "Разбор", facts: "Расчёт" };
 export type DetailTab = keyof typeof tabs;
 export function Details(props: Context & {
   tab: DetailTab; choose: (value: DetailTab) => void;
+  chat: boolean; message: string | undefined; openChat: OpenChat; closeChat: () => void;
   mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: number) => void;
   index: number; count: number; overlay: boolean;
 }) {
   const { row, mask, board, step, close, index, count, mark, setMark, overlay } = props;
   const panel = useRef<HTMLElement>(null);
-  useFocusScope(panel, overlay);
-  const { tab, choose } = props;
-  const history = tab === "history";
-  const active = history && !row.hasChat ? "review" : tab;
-  const conversation = useConversation(props, active !== "facts");
-  const { pageLabel, platform } = board.page;
-  return <aside ref={panel} className="fp-details" aria-label="Карточка спендера"
-    role={overlay ? "dialog" : undefined} aria-modal={overlay || undefined} tabIndex={overlay ? -1 : undefined}
-    onKeyDown={(e) => { if (overlay && e.key === "Escape") close(); }}>
+  const { tab, choose, chat, openChat, closeChat, message } = props;
+  const panelOpen = overlay && !chat;
+  useFocusScope(panel, panelOpen);
+  const conversation = useConversation(props, chat || tab === "review");
+  const { pageLabel, platform, account } = board.page;
+  const card = <aside ref={panel} className="fp-details" aria-label="Карточка спендера"
+    role={panelOpen ? "dialog" : undefined} aria-modal={panelOpen || undefined} tabIndex={panelOpen ? -1 : undefined}
+    onKeyDown={(e) => { if (panelOpen && e.key === "Escape") close(); }}>
     <div className="fp-prev">
       <button onClick={close}><ArrowLeft size={16}/>К списку</button>
       {overlay && <small>{pageLabel}</small>}
@@ -304,13 +274,15 @@ export function Details(props: Context & {
       <div><b>{usd(row.grossMills)}</b><span>За всё время</span></div>
     </div>
     <div className="fp-tabs" role="group" aria-label="Разделы карточки">
-      {(Object.keys(tabs) as DetailTab[]).map((key) => <button key={key} aria-pressed={key === active}
-        disabled={key === "history" && !row.hasChat} onClick={() => choose(key)}>
-        {key === "history" && <MessageCircle size={15}/>}{tabs[key]}</button>)}
+      {(Object.keys(tabs) as DetailTab[]).map((key) => <button key={key} aria-pressed={key === tab}
+        onClick={() => choose(key)}>{tabs[key]}</button>)}
+      <button className="fp-open-chat" disabled={mask || !row.hasChat} aria-haspopup="dialog" onClick={() => openChat()}
+        title={mask ? "Текст скрыт" : !row.hasChat ? "Нет переписки" : undefined}>
+        <MessageCircle size={16}/>Открыть чат
+      </button>
     </div>
-    <div className="fp-scroll" key={row.member + active}>
-      {active === "history" ? mask ? <div className="fp-blank"><EyeOff size={20}/>Текст скрыт</div> : <History {...props} {...conversation}/>
-        : active === "facts" ? <Breakdown {...props}/> : <Summary {...props} {...conversation} open={() => choose("history")}/>}
+    <div className="fp-scroll" key={row.member + tab}>
+      {tab === "facts" ? <Breakdown {...props}/> : <Summary {...props} {...conversation} open={openChat}/>}
     </div>
     <div className="fp-marks">
       <button className="wb-hot" onClick={() => setMark("seen")} aria-pressed={mark === "seen"}>
@@ -319,4 +291,19 @@ export function Details(props: Context & {
       <small>Только в этой вкладке · {lastIsFan(row) ? "последним писал фан" : "без отправки сообщений"}</small>
     </div>
   </aside>;
+  return <>
+    {card}
+    {chat && <Modal className="fp-chat" size="wide" onClose={closeChat} closeLabel="Закрыть чат" title={
+      <span className="fp-name">
+        <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{row.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>
+        <span><span className="ui-sr-only">Чат с </span><strong>{row.name}</strong>
+          <small>{row.handle && "@" + row.handle + " · "}Страница @{account}</small></span>
+      </span>
+    }>
+      <History key={row.member} row={row} {...conversation} message={message} />
+      <div className="fp-chat-foot"><LockKeyhole size={14} />Только чтение · МСК
+        {row.partial && <span>Часть истории может отсутствовать</span>}
+      </div>
+    </Modal>}
+  </>;
 }

@@ -1,0 +1,70 @@
+html:has(.fp-chat) { overflow: hidden; }
+.fp-chat {
+  height: min(86dvh, 960px);
+  min-width: 0;
+  color: var(--ui-text);
+}
+.fp-chat .ui-modal__head {
+  align-items: center;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.fp-chat .ui-modal__head .ui-btn { margin: 0 -6px 0 0; }
+.fp-chat .ui-modal__title, .fp-chat .fp-name > span { min-width: 0; }
+.fp-chat .ui-modal__title { padding: 0; }
+.fp-chat .fp-name { gap: 12px; }
+.fp-chat .fp-face { width: 42px; height: 42px; font-size: 17px; }
+.fp-chat .fp-name :is(strong,small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fp-chat .fp-name strong { font-size: 18px; font-weight: 630; line-height: 1.4; }
+.fp-chat .fp-name small { font-size: 13px; font-weight: 450; line-height: 1.5; color: var(--ui-text-3); }
+.fp-chat .ui-modal__body { padding: 0; gap: 0; overflow: hidden; }
+.fp-chat .fp-blank { flex: 1; background: var(--ui-bg); }
+.fp-chat-foot {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 11px 22px; border-top: 1px solid var(--ui-line); color: var(--ui-text-3); font-size: 13px;
+}
+.fp-chat-foot span { margin-left: auto; color: var(--ui-warn-text); }
+.fp-thread { position: relative; display: flex; flex: 1; min-height: 0; background: var(--ui-bg); }
+.fp-messages {
+  position: relative; padding: 0 24px 24px; min-width: 0; overflow-anchor: none;
+  font-size: 15px; line-height: 1.5; outline-offset: -2px;
+}
+.fp-day, .fp-event { text-align: center; font-size: 13px; color: var(--ui-text-3); margin: 14px 0; }
+.fp-day {
+  display: flex; align-items: center; gap: 14px; font-weight: 520;
+  position: sticky; top: 0; padding: 9px 0; margin: 0; background: var(--ui-bg);
+}
+.fp-messages > div + div { margin-top: 10px; }
+.fp-day::before, .fp-day::after { content: ""; height: 1px; background: var(--ui-line); flex: 1; }
+.fp-messages article {
+  width: fit-content; max-width: min(78%, 62ch); margin-top: 9px; padding: 9px 14px 11px;
+  border-radius: 15px 15px 15px 4px; background: var(--ui-surface); box-shadow: var(--wb-control-shadow);
+  overflow-wrap: anywhere;
+}
+.fp-messages [data-mine] { margin-left: auto; background: var(--ui-accent-soft); border-radius: 15px 15px 4px; }
+.fp-messages [data-excerpt] article { outline: 2px solid var(--wb-ring); outline-offset: 2px; }
+.fp-messages article p { white-space: pre-wrap; }
+.fp-messages header, .fp-messages footer { display: flex; gap: 14px; align-items: baseline; color: var(--ui-text-2); font-size: 13px; }
+.fp-messages header { justify-content: space-between; margin-bottom: 2px; }
+.fp-messages header b { color: var(--wb-blue); font-weight: 610; }
+.fp-messages [data-mine] header b { color: var(--ui-accent); }
+.fp-messages time { flex: none; font-size: 12px; color: var(--ui-text-3); }
+.fp-messages footer { margin-top: 4px; flex-wrap: wrap; row-gap: 4px; }
+.fp-messages footer span { display: flex; align-items: center; gap: 4px; }
+.fp-messages footer b { color: var(--ui-good-text); font-weight: 590; }
+.fp-thread .fp-latest {
+  position: absolute; right: 16px; bottom: 14px; border-radius: 50%;
+  background: var(--ui-raised); box-shadow: var(--ui-shadow-float);
+}
+@media (max-width: 600px), (max-height: 500px) {
+  .ui-modal-backdrop:has(.fp-chat) { padding: 0; }
+  .fp-chat {
+    height: 100dvh; max-height: 100dvh; max-width: none; border-radius: 0;
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .fp-chat .ui-modal__head { padding: 12px 16px; }
+  .fp-chat .ui-modal__head .ui-btn { width: 40px; height: 40px; }
+  .fp-messages { padding: 0 12px 16px; }
+  .fp-messages article { max-width: 89%; padding: 8px 12px 10px; }
+  .fp-chat-foot { padding: 10px 14px; font-size: 12px; }
+}
