@@ -236,10 +236,8 @@ function afterFundraiser(w: Window, action: Decision): Decision {
 
 /** A team date schedules a check, never permission to write. A new question or a
  * stronger warning wins. An unanswered reminder stays on the team until reviewed. */
-function teamCheck(a: PulseAccount, w: Window, action: Decision): Decision {
-  const plan = a.teamDate?.schedule;
-  if (!plan || w.blocked || action.lane === "answer" || action.needsAttention) return action;
-  const due = Date.parse(plan.day + "T00:00:00+03:00");
+function teamCheck(due: number, w: Window, action: Decision): Decision {
+  if (!due || w.blocked || action.lane === "answer" || action.needsAttention) return action;
   if (action.reason === "reminder" && ms(action.nextCheck) <= due) return action;
   const caution = action.lane === "check" && !action.window || action.lane === "hold" && !action.nextCheck
     || w.context.caution || w.fundraiser?.afterDialogue || action.reason === "ourOffer" || action.reason === "repeat";
@@ -327,7 +325,8 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     ...measured, context, blocked, behind, incoming, outgoing, now, age, gross, early, paid, tip, signal: group, saved, dispatch,
     fundraiser, goalTask, reminder: !blocked && !behind && age <= 45 ? pulseReminder(events, now, ms(metrics.lastPurchase)) : null,
   };
-  const result = teamCheck(a, w, afterFundraiser(w, decision(a, w)));
+  const teamDue = a.teamDate?.schedule ? Date.parse(a.teamDate.schedule.day + "T00:00:00+03:00") : 0;
+  const result = teamCheck(teamDue, w, afterFundraiser(w, decision(a, w)));
   // Keep the full dated backlog in Review. Give each ordinary check a week on shift.
   // A missed reply, a requested day and a live conversation never age out this way.
   if (result.lane === "check" && result.window && result.reason !== "promise" && result.nextCheck
@@ -356,6 +355,8 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     member, gross, account, incoming, outgoing, paid, tip, task, queue, group, action, saved?.review, support,
     events.filter((e) => e[1] !== "bulk").slice(-20), gaps, context.caution, context.sessions, context.acknowledged,
     a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop, cue, reconnect, reminder, a.teamDate,
+    // Even when the same urgent answer still leads, a new due date must outlive a local reading mark.
+    teamDue > 0 && teamDue <= now,
   ])).digest("hex").slice(0, 20);
   return {
     member, ref, name, handle, conversation: a.conversation, verifiedTopic, version, queue, subscribed, account, seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,

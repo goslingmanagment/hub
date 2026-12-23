@@ -288,7 +288,12 @@ describe("Returning from a pause", () => {
     const groups = collections([returned], new Map([[markKey(paused), "later"]]), iso(due));
     expect(groups.planned.rows).toEqual([returned]);
     expect(groups.shift.rows).toEqual([returned]);
-    expect(row([...story, fan(0.1, "Can we talk now?")], scheduled)).toMatchObject({ lane: "answer", shift: true });
+    const newQuestion = [...story, fan(0.1, "Can we talk now?")];
+    const urgent = row(newQuestion, scheduled);
+    expect(urgent).toMatchObject({ lane: "answer", shift: true });
+    const stillWaiting = pulseRow(scheduled, talk(newQuestion), due);
+    expect(stillWaiting.lane).toBe("answer");
+    expect(collections([stillWaiting], new Map([[markKey(urgent), "seen"]]), iso(due)).shift.rows).toEqual([stillWaiting]);
     expect(pulseRow(scheduled, talk([...story, fan(0.1, "Do not message me again")]), due))
       .toMatchObject({ reason: "boundary", reconnect: false });
     expect(pulseRow({ ...scheduled, incomplete: true }, talk(story), due))
