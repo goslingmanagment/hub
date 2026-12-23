@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveResponse, type WorkboardLiveTopic } from "@agency_hub_core/contracts";
+import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveQuery, type WorkboardLiveResponse, type WorkboardLiveTopic } from "@agency_hub_core/contracts";
 import { readLiveFingerprint, type LiveRow, type LiveSource } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -375,12 +375,17 @@ export async function readWorkboardLive(
   app: AppContext,
   live: WorkboardLive,
   principal: HumanAuthPrincipal,
-  query: { since?: string | undefined; wait: number; open?: number | undefined },
+  query: WorkboardLiveQuery,
   signal: AbortSignal,
 ): Promise<WorkboardLiveResponse> {
   if (!await loadEffectiveConfigField(app.db, app.config, "workboardLive")) throw new NotFoundError("Not found");
   // The browser's own figure of its first numbers: one line of the log, nobody named.
   if (query.open !== undefined) app.logger.info({ openMs: query.open }, "Workboard opened");
+  // The first number may be a side read. Keep time to the actual shift rows separate, only for live chatters.
+  if (query.journal !== undefined && query.journalMs !== undefined && principal.authMethod === "session"
+    && principal.user.role === "chatter" && principal.previewOwnerId === undefined && realmOf(principal) === "live") {
+    app.logger.info({ journal: query.journal, journalMs: query.journalMs }, "Workboard chatter journal painted");
+  }
   return live.ask({
     viewer: await liveViewerOf(app, principal),
     session: principal.deviceTokenId !== undefined ? `token:${principal.deviceTokenId}` : `session:${principal.authSessionId ?? `user:${principal.user.id}`}`,

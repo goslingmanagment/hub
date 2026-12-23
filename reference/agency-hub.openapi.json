@@ -538194,6 +538194,28 @@
             "in": "query",
             "name": "open",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "today"
+              ]
+            },
+            "in": "query",
+            "name": "journal",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600000
+            },
+            "in": "query",
+            "name": "journalMs",
+            "required": false
           }
         ],
         "security": [

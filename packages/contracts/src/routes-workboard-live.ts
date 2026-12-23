@@ -25,13 +25,19 @@ export const WORKBOARD_LIVE_TOPICS = ["sales", "shifts", "sent", "pulse", "custo
 /** The longest wait, seconds. A hidden tab's; a visible one waits 10, the extension's frame does not wait (0). */
 export const WORKBOARD_LIVE_MAX_WAIT_SECONDS = 25;
 
-export const workboardLiveQuerySchema = z.object({
+const liveQuery = z.object({
   /** The cursor of the last answer; absent — the first request: answered at once, nothing changed. */
   since: z.string().max(400).optional(),
   /** Seconds to wait for a change; 0 — answer now. */
   wait: z.coerce.number().int().min(0).max(WORKBOARD_LIVE_MAX_WAIT_SECONDS).default(0),
   /** The first request of a page: milliseconds from the navigation to the first numbers, for one line of the log. */
   open: z.coerce.number().int().min(0).max(600_000).optional(),
+});
+
+export const workboardLiveQuerySchema = liveQuery.extend({
+  /** One visible page load, after the person's shift rows (or their empty state) were drawn. Never an address or an id. */
+  journal: z.enum(["mine", "today"]).optional(),
+  journalMs: z.coerce.number().int().min(0).max(600_000).optional(),
 });
 
 export const workboardLiveResponseSchema = z.object({
@@ -90,7 +96,7 @@ export const workboardLiveRouteSchemas = {
     summary: "Which of the reader's Workboard topics changed: the extension's «Отчёт» and «Кастомы»",
     description: "`workboardLive` under the address the released extension may call; any session or the chat extension's device token. "
       + `The extension asks with \`wait=0\`. ${LIVE}`,
-    querystring: workboardLiveQuerySchema,
+    querystring: liveQuery,
     response: { 200: workboardLiveResponseSchema, ...liveErrors },
   },
   workboardNav: {

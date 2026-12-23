@@ -2,6 +2,7 @@ import type { Query } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { consumeBootLive } from "@/shared/bootFetch";
 import { kernel, queryClient } from "@/shared/hub";
+import { takeJournalPaint } from "@/shared/journalPaint";
 import { createBuildWatch, createTopicRefresher, isScreenRead, reloadForBuild, setLiveActive, setStaleBuild, startLivePoll, useStaleBuild } from "@/shared/live";
 
 // Of the page load, whichever screens come and go: the figure of its first numbers (said once) and the build it met first.
@@ -51,7 +52,8 @@ export function useLiveBridge(screenKey: string): void {
     const stopNumbers = watchFirstNumbers();
     const stopPoll = startLivePoll({
       ask: async (query, signal) => {
-        const answer = await kernel.workboardLive({ query }, { signal });
+        const paint = takeJournalPaint();
+        const answer = await kernel.workboardLive({ query: paint ? { ...query, ...paint } : query }, { signal });
         if (query.open !== undefined) openMs = undefined;
         return answer;
       },

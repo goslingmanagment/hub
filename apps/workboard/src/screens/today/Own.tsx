@@ -7,6 +7,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Keep } from "@/shared/Keep";
+import { useJournalPaint } from "@/shared/journalPaint";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
@@ -191,6 +192,7 @@ function ShiftNotes() {
 /** The new personal home puts a small working row ahead of the historical charts. */
 export function PersonalWork({ days }: { days: Days }) {
   const shifts = useTodayShifts();
+  useJournalPaint("today", shifts.data !== undefined && !shifts.isPlaceholderData);
   const today = moscowToday();
   const { list, matters, personal } = useMyMatters(false);
   const waits = useLastSeen("inbox", list.isPending ? null
