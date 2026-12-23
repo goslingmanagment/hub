@@ -83,6 +83,11 @@ type Context = WaitingContext;
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
 const number = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
+/** The attempt a held send's matter speaks of. */
+export function heldAttemptOf(matter: Matter): string {
+  return text(matter.evidence.attemptId) ?? matter.object?.id ?? "";
+}
+
 /** A message in Telegram (a question, a post): another site, a new tab. */
 function TelegramLink({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -169,7 +174,7 @@ function lineOf(matter: Matter, context: Context): Line {
       };
     }
     case "send.held": {
-      const attemptId = text(evidence.attemptId) ?? matter.object?.id ?? "";
+      const attemptId = heldAttemptOf(matter);
       const send = context.held(attemptId);
       const purpose = text(evidence.purpose);
       const sentBy = text(evidence.sentBy);

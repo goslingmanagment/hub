@@ -19,6 +19,7 @@ import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
 import { ChargebackDecisionList } from "./ChargebackDecisionCard";
+import { dropMatters } from "./answered";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
 import { lineLink, titleLink } from "./links";
 import { ClaimAnswer } from "./MyMatters";
@@ -100,7 +101,10 @@ export function WaitingScreen() {
   });
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["matters"] }),
+    onSuccess: (_answer, id) => {
+      dropMatters(queryClient, ({ kind, evidence }) => kind === "chargeback.review" && evidence.eventId === id);
+      void queryClient.invalidateQueries({ queryKey: ["matters"] });
+    },
     onError: (error) => {
       const status = hubErrorStatus(error);
       toast.error(status === 409 ? "По этому чарджбэку нужно выбрать «Вычесть» или «На агентство»." : "Не удалось отметить возврат.");

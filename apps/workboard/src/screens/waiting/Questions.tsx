@@ -310,14 +310,16 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
     onError: () => toast.error("Не получилось. Попробуйте ещё раз"),
   });
 
+  // An answer is given once: recorded, the buttons stay off for as long as the window takes to close.
+  const answered = answer.isPending || answer.isSuccess;
   let actions = <Button variant="ghost" onClick={onClose}>Закрыть</Button>;
   // A swap is decided before its hours (Hub refuses «Можно» once they began, Moscow time).
   const swapBegun = question?.swap ? Date.parse(`${question.swap.date}T${question.swap.start}:00+03:00`) <= Date.now() : false;
   if (question?.canAnswer && !narrow) {
     actions = (
       <>
-        <Button variant="secondary" loading={answer.isPending && answer.variables === "no"} disabled={answer.isPending} onClick={() => answer.mutate("no")}>Нельзя</Button>
-        <Button variant="primary" loading={answer.isPending && answer.variables === "yes"} disabled={answer.isPending || swapBegun} onClick={() => answer.mutate("yes")}>Можно</Button>
+        <Button variant="secondary" loading={answer.isPending && answer.variables === "no"} disabled={answered} onClick={() => answer.mutate("no")}>Нельзя</Button>
+        <Button variant="primary" loading={answer.isPending && answer.variables === "yes"} disabled={answered || swapBegun} onClick={() => answer.mutate("yes")}>Можно</Button>
       </>
     );
   } else if (question?.swap?.canRevoke) {

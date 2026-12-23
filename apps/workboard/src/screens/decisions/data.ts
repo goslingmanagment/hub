@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { ClientSendCustodyListItem, ClientSendCustodyResolveBody, KernelOperationResponse } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
+import { dropMatters } from "../waiting/answered";
 
 /**
  * A held send's resolve — its data (the window is HeldSends.tsx; «Ждут вас»,
@@ -21,7 +22,7 @@ const MINUTE = 60_000;
 // ── fan names ────────────────────────────────────────────────────────────────
 
 // The list's own types (packages/ui waiting/WaitingList.tsx): what a line needs of a fan.
-import type { FanRefOnPage, KnownFan } from "@agency_hub_core/ui/waiting/WaitingList";
+import { heldAttemptOf, type FanRefOnPage, type KnownFan } from "@agency_hub_core/ui/waiting/WaitingList";
 export type { FanRefOnPage, KnownFan };
 
 const fanKey = (fan: FanRefOnPage) => `${fan.pageLabel}\u0000${fan.fanRef}`;
@@ -80,6 +81,8 @@ export function useResolveHeldSend() {
     meta: { suppressGlobalError: true },
     mutationFn: (input: { pageLabel: string; attemptId: string; body: ClientSendCustodyResolveBody }) =>
       kernel.clientSendCustodyResolve({ params: { pageLabel: input.pageLabel, attemptId: input.attemptId }, body: input.body }),
+    // Its line goes at once. The matters are not read again here: Hub takes the send off them in its next pass, a minute later.
+    onSuccess: (_answer, { attemptId }) => dropMatters(qc, (matter) => matter.kind === "send.held" && heldAttemptOf(matter) === attemptId),
     onSettled: () => qc.invalidateQueries({ predicate: isQueueKey }),
   });
 }

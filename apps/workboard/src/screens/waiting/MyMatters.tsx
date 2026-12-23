@@ -9,6 +9,7 @@ import { useLivePollInterval } from "@/shared/live";
 import { kernel } from "@/shared/hub";
 import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
+import { dropMatters } from "./answered";
 import { rowLink, titleLink } from "./links";
 
 /**
@@ -36,15 +37,18 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
     mutationFn: (word: "agree" | "disagree") => kernel.saleClaimAnswer({ params: { claimId }, body: { answer: word, note: null } }),
     onSuccess: (_saved, word) => {
       toast.success(word === "agree" ? "Записано" : "Записано: вы не согласны");
+      dropMatters(client, (matter) => matter.kind === CLAIM_KIND && matter.evidence.claimId === claimId);
       void client.invalidateQueries({ queryKey: ["matters"] });
       void client.invalidateQueries({ queryKey: ["report"] });
     },
     // A failure is said once, by the common words (shared/hub.ts `writeFailed`): never a second toast of its own.
   });
+  // An answer is given once: recorded, the two stay off for as long as the line is still here.
+  const off = answer.isPending || answer.isSuccess || previewId !== null;
   return (
     <span className="wt-answer">
-      <Button size="sm" disabled={answer.isPending || previewId !== null} onClick={() => answer.mutate("agree")}>Понятно</Button>
-      <Button size="sm" disabled={answer.isPending || previewId !== null} onClick={() => answer.mutate("disagree")}>Не согласен</Button>
+      <Button size="sm" disabled={off} onClick={() => answer.mutate("agree")}>Понятно</Button>
+      <Button size="sm" disabled={off} onClick={() => answer.mutate("disagree")}>Не согласен</Button>
     </span>
   );
 }

@@ -7,6 +7,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { kernel, writeFailed } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
+import { dropMatters } from "./answered";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
 /**
@@ -31,7 +32,8 @@ const plural = (count: number, one: string, few: string, many: string) => `${cou
 
 function useDone(onClose: () => void) {
   const queryClient = useQueryClient();
-  return () => {
+  return (answered: Parameters<typeof dropMatters>[1]) => {
+    dropMatters(queryClient, answered);
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
     void queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
     onClose();
@@ -133,9 +135,13 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       toast.success(answer.versions.length > 0
         ? `Решение записано: ${plural(answer.versions.length, "отчёт получил", "отчёта получили", "отчётов получили")} новую версию`
         : "Решение записано");
-      done();
+      const saleId = transactionId ?? read.data?.sale?.transactionId ?? null;
+      done(({ kind, evidence, object }) => (kind === "sale.dispute" || kind === "sale.pot_offer")
+        && ((saleId !== null && evidence.transactionId === saleId) || (claimId !== null && object?.id === String(claimId))));
     },
   });
+  // A decision is given once: recorded, its buttons stay off for as long as the window takes to close.
+  const off = decide.isPending || decide.isSuccess;
   const data = read.data;
   const nameOf = (userId: number) => data?.parties.find((one) => one.userId === userId)?.name ?? "";
   // The case is open while a question of it waits (a dispute or an appeal over a chatters' move or Gengar's verdict that
@@ -203,7 +209,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
               <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
               <div className="wt-outcomes">
                 {gengar !== null && (
-                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables?.key === gengar.key} disabled={decide.isPending}
+                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables?.key === gengar.key} disabled={off}
                     onClick={() => decide.mutate(gengar)} className="wt-outcome">
                     <span className="wt-outcome__label">{gengar.label}</span>
                     <span className="wt-outcome__gives">{gengar.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
@@ -215,7 +221,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                     size="md"
                     variant={one.outcome === "nobody" || one.outcome === "dismiss" ? "ghost" : "secondary"}
                     loading={decide.isPending && decide.variables === one}
-                    disabled={decide.isPending}
+                    disabled={off}
                     onClick={() => decide.mutate(one)}
                     className="wt-outcome"
                   >
@@ -231,7 +237,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                 <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
               )}
               {data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") && (
-                <SplitCard key={splitReset} data={data} pending={decide.isPending} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
+                <SplitCard key={splitReset} data={data} pending={off} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
                   onDecide={(one) => decide.mutate(one)} />
               )}
               <p className="wt-modal__hint">
@@ -363,7 +369,8 @@ function SplitCard({ data, pending, pendingKey, onDecide }: {
 
 type PendingReport = OffPlatformPendingResponse["reports"][number];
 
-function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line: PendingReport["lines"][number]; onDone: () => void }) {
+/** `onDone` ends when the lines are read again: until then the decided one is still here, its buttons off. */
+function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line: PendingReport["lines"][number]; onDone: () => Promise<void> }) {
   const [page, setPage] = useState(report.pages[0] ?? "");
   const decide = useMutation({
     mutationFn: (decision: "confirm" | "reject") => kernel.offPlatformDecide({
@@ -372,7 +379,7 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
     }),
     onSuccess: (answer) => {
       toast.success(answer.state === "confirmed" ? `Подтверждено: ${formatMills(line.amountMills)} в сумме ${page}` : "Отклонено: в итог не входит");
-      onDone();
+      return onDone();
     },
   });
   return (
@@ -399,11 +406,10 @@ export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClos
   const queryClient = useQueryClient();
   const read = useQuery({ queryKey: ["sale-claims", "off-platform", shiftId], queryFn: ({ signal }) => kernel.offPlatformPending({ query: { shiftId } }, { signal }) });
   const report = read.data?.reports[0];
-  const refresh = () => {
+  const refresh = async () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    void read.refetch().then((answer) => {
-      if ((answer.data?.reports.length ?? 0) === 0) onClose();
-    });
+    const answer = await read.refetch();
+    if ((answer.data?.reports.length ?? 0) === 0) onClose();
   };
   return (
     <Modal title="Мимо площадки" size="form" onClose={onClose}>
@@ -432,10 +438,10 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
     queryKey: ["sale-claims", "nobody", week ?? "all"],
     queryFn: ({ signal }) => kernel.saleNobody({ query: week ? { week } : {} }, { signal }),
   });
+  // Ends when the list is read again (its key is under the claims'): until then the decided sale is still in it, the buttons off.
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    void queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
-    void read.refetch();
+    return queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
   };
   const give = useMutation({
     meta: { suppressGlobalError: true },
@@ -445,7 +451,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       if (reason === "already_decided" || reason === "not_nobody") {
         toast.error("Эта продажа уже решена: список обновлён");
-        refresh();
+        void refresh();
       } else {
         writeFailed(error);
       }
@@ -458,7 +464,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
             ? `Отдано ${vars.name}: добавлено в открытый черновик`
             : `Отдано ${vars.name}: ждёт следующего отчёта`,
       );
-      refresh();
+      return refresh();
     },
   });
   const keep = useMutation({
@@ -469,20 +475,17 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       if (reason === "already_decided") {
         toast.error("Часть продаж уже решена: список обновлён");
-        refresh();
+        void refresh();
       } else {
         writeFailed(error);
       }
     },
     onSuccess: (answer, vars) => {
       toast.success(`Оставлены ничьими: ${answer.kept}`);
-      if (vars.all) {
-        void queryClient.invalidateQueries({ queryKey: ["matters"] });
-        void queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
-        onClose();
-      } else {
-        refresh();
-      }
+      const reread = refresh();
+      if (!vars.all) return reread;
+      onClose();
+      return undefined;
     },
   });
   const data = read.data;
@@ -624,7 +627,8 @@ export function UnlinkedModal({ onClose }: { onClose: () => void }) {
     onSuccess: () => {
       toast.success("Привязано: решение встало на продажу");
       void queryClient.invalidateQueries({ queryKey: ["matters"] });
-      void read.refetch();
+      // The answer lasts until the list is read again: the tied decision is still in it, its buttons off.
+      return read.refetch();
     },
   });
   return (
@@ -653,7 +657,7 @@ export function UnlinkedModal({ onClose }: { onClose: () => void }) {
                         <span className="wt-sale__kind">{kindWord(sale.kind)}</span>
                       </span>
                       <Money mills={sale.netMills} />
-                      <Button size="sm" variant="secondary" loading={link.isPending && link.variables?.transactionId === sale.transactionId}
+                      <Button size="sm" variant="secondary" loading={link.isPending && link.variables?.transactionId === sale.transactionId} disabled={link.isPending}
                         onClick={() => link.mutate({ decisionId: decision.id, transactionId: sale.transactionId })}>Это она</Button>
                     </li>
                   ))}

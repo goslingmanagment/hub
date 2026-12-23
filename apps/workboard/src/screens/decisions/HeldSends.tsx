@@ -74,7 +74,8 @@ export function ResolveSendModal({ item, serverNow, platform, fan, onClose }: {
   const form = resolveForm(draft);
   const greeting = greeted(item);
   const gone = failure?.gone === true;
-  const pending = resolve.isPending;
+  // Recorded, it stays so for as long as the window takes to close: one resolve, never a second.
+  const pending = resolve.isPending || resolve.isSuccess;
   const dirty = draft.outcome !== null || draft.note.trim() !== "" || draft.platformMessageId.trim() !== "";
   const close = () => {
     if (pending) return;
@@ -87,7 +88,6 @@ export function ResolveSendModal({ item, serverNow, platform, fan, onClose }: {
     resolve.mutate({ pageLabel: item.pageLabel, attemptId: item.attemptId, body: form.body }, {
       onSuccess: () => {
         toast.success(form.body?.outcome === "sent" ? "Записано: сообщение ушло" : "Записано: сообщение не ушло");
-        resolve.reset();
         onClose();
       },
       onError: (error) => setFailure(resolveFailure(error, draft)),
