@@ -3,7 +3,7 @@ import { SHIFT_REPORT_QUICK_WORDS, SHIFT_REPORT_TAKE_REASONS } from "@agency_hub
 import { GengarCard } from "./GengarCard";
 import { Ico } from "./icons";
 import {
-  canGame, deciderOf, giveChips, giveInput, giveTarget, isDraftWord, myPercentOf, noteOf, previewMills, roundedToCent, usd, whyFormOf, type Row,
+  canGame, deciderOf, giveChips, giveInput, giveTarget, isDraftWord, myPercentOf, previewMills, roundedToCent, usd, whyFormOf, type Row,
 } from "./model";
 import { focusRow, type AskOpen, type BoardApi, type GiveOpen } from "./useBoard";
 import { stripsOf, type StripAct } from "./words";
@@ -38,7 +38,7 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
     if (api.disputeOpen === row.key) parts.push(<DisputeForm api={api} row={row} key="dispute" />);
     if (api.appealOpen === row.key && row.game !== undefined) parts.push(<AppealForm api={api} row={row} key="appeal" />);
   }
-  const note = noteOf(row);
+  const note = api.noteShown(row);
   if (api.edit === row.key) parts.push(<NoteForm api={api} key="note" />);
   else if (note !== null) parts.push(<NoteLine api={api} row={row} note={note} key="note" />);
   return parts.length > 0 ? <div className="ux">{parts}</div> : null;
@@ -323,8 +323,8 @@ function NoteForm({ api }: { api: BoardApi }) {
   );
 }
 
-/** A row's saved comment: the person's, someone else's (named), or Gengar's; a press edits it. */
-function NoteLine({ api, row, note }: { api: BoardApi; row: Row; note: NonNullable<ReturnType<typeof noteOf>> }) {
+/** A row's comment: the person's (just written too, its save on the way), someone else's (named), or Gengar's; a press edits it. */
+function NoteLine({ api, row, note }: { api: BoardApi; row: Row; note: NonNullable<ReturnType<BoardApi["noteShown"]>> }) {
   const body = (
     <>
       <Ico name="note" size={15} />

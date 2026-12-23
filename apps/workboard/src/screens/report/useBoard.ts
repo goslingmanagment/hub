@@ -20,6 +20,7 @@ import {
   isDraftWord,
   keyOfTransaction,
   lineOfGame,
+  noteOf,
   oldWayOwn,
   pickOf,
   rowByKey,
@@ -53,6 +54,8 @@ export interface AskOpen { key: string; choice: Choice; initial: string; preview
 export interface GiveOpen { key: string; toUserId: number | null }
 /** The toast's one press («Отменить» a move just made, «Открыть» a shift), alive while the toast is; `undo` — ⌘Z too. */
 export interface ToastAct { label: string; run: () => void; undo?: boolean }
+/** A sale's comment the board does not have yet; `over`: the board on screen when Hub took it, null while it is on its way. */
+interface HeldNote { text: string; over: Board | null }
 /** What floats over the board besides the «чья» menu: «Ещё», its two windows, the keys. */
 export type Panel = "more" | "off" | "find" | "keys" | null;
 
@@ -101,6 +104,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** The sale whose comment is being written; its text is the field's (`noteDraft`). */
   const [edit, setEdit] = useState<string | null>(null);
   const noteDraft = useRef("");
+  /** The comments just saved, by row: each stands in its row until the board that has it comes. */
+  const [heldNotes, setHeldNotes] = useState<ReadonlyMap<string, HeldNote>>(() => new Map());
   /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
   const [give, setGive] = useState<GiveOpen | null>(null);
   const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
@@ -344,6 +349,17 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   }, [board, menu, menuRow, own, preview]);
 
   // ── comments ──
+  /** The text of a comment the board does not have yet; null: the board says what the row's comment is. */
+  const heldNoteOf = useCallback((key: string): string | null => {
+    const held = heldNotes.get(key);
+    return held !== undefined && (held.over === null || held.over === board) ? held.text : null;
+  }, [heldNotes, board]);
+  /** The comment a row shows: the one just saved (an empty one is none), else the board's. */
+  const noteShown = (row: Row): ReturnType<typeof noteOf> => {
+    const held = heldNoteOf(row.key);
+    if (held === null) return noteOf(row);
+    return held === "" ? null : { text: held, by: null };
+  };
   /**
    * Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. True —
    * Hub has every comment saved on this board: this one, and any still on its way (Enter closed it a moment ago); a save
@@ -361,10 +377,22 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     if (!row || row.transactionId === null) return noteSaves.settled();
     const typed = noteDraft.current;
     const text = typed.trim();
-    const was = row.note?.by === "person" ? row.note.text : "";
-    const agent = agentNote(row);
+    const shown = heldNoteOf(open);
+    const was = shown ?? (row.note?.by === "person" ? row.note.text : "");
+    const agent = shown === null ? agentNote(row) : null;
     if (text === was || (was === "" && agent !== null && text === agent)) return noteSaves.settled();
+    const held: HeldNote = { text, over: null };
+    setHeldNotes((all) => new Map(all).set(open, held));
     void noteSaves.track(runWith(sendNote, { op: "line", transactionId: row.transactionId, body: { note: text === "" ? null : text } }).then((ok) => {
+      // Saved: the text stands over this board, the next one has it. Not saved: Hub's comment stands again.
+      const over = boardRef.current;
+      setHeldNotes((all) => {
+        if (all.get(open) !== held) return all;
+        const next = new Map(all);
+        if (ok) next.set(open, { text, over });
+        else next.delete(open);
+        return next;
+      });
       if (!ok && editRef.current === null && rowByKey(boardRef.current, open)?.canNote === true) {
         noteDraft.current = typed;
         setEdit(open);
@@ -372,7 +400,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       return ok;
     }));
     return noteSaves.settled();
-  }, [board, runWith, sendNote, noteSaves]);
+  }, [board, runWith, sendNote, noteSaves, heldNoteOf]);
   const openNote = useCallback((key: string, draft?: string) => {
     const row = rowByKey(board, key);
     if (!row) return;
@@ -384,9 +412,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setAsk(null);
     setMenu(null);
     setSelected(key);
-    noteDraft.current = draft ?? row.note?.text ?? agentNote(row) ?? "";
+    noteDraft.current = draft ?? heldNoteOf(key) ?? row.note?.text ?? agentNote(row) ?? "";
     setEdit(key);
-  }, [board, commitNote]);
+  }, [board, commitNote, heldNoteOf]);
   const cancelNote = useCallback(() => {
     const open = editRef.current;
     setEdit(null);
@@ -756,7 +784,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
 
   return {
     board, report, host, own, preview, editing, pending: write.isPending, seenMills, mainRef,
-    menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, beforeOpen, setBeforeOpen,
+    menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, noteShown, cancelNote, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
     commitNote, openNote, unask, apply, tick, sendAsk, answer, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
