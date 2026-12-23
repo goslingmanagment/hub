@@ -70,7 +70,7 @@ export class WbDaySteps {
     const marks = all.filter((mark) => mark.day === day && mark.at <= now);
     const old = Date.parse(`${day}T00:00:00+03:00`) < now.getTime() - 2 * DAY_MS;
     try {
-      const { written, retracted, changesAt } = await this.refresh(db, day, this.now);
+      const { written, retracted, changesAt } = await this.refresh(db, day, this.now, { asProjector: true });
       await finishWbDay(db, { day, marks, alarmAt: changesAt });
       this.notBefore.delete(day);
       this.failing.delete(day);

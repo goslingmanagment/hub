@@ -31,7 +31,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     asks for them, and `day-loop.ts` computes them beside it, a day at a time, by `refreshSaleHomesForDay` into `sale_homes`.
     In shadow: the days are still queued by hand and the worker's passes go on; `wb_audit` says `missed_mark` when they knew
     of a day the marks did not. A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
-    fails without it) and its columns under `wb_track` (the refresh reads as `wb_projector` up to its first write).
+    fails without it) and its columns under `wb_track` (the loop reads as `wb_projector` up to the first write).
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how

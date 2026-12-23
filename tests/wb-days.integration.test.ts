@@ -180,7 +180,7 @@ async function asked(): Promise<{ now: string[]; later: string[] }> {
   const of = (some: typeof marks) => [...new Set(some.map((mark) => mark.day))].sort();
   return { now: of(marks.filter((mark) => mark.at <= NOW)), later: of(marks.filter((mark) => mark.at > NOW && !mark.alarm)) };
 }
-const refresh = (day: string) => refreshSaleHomesForDay(app.db, day, NOW);
+const refresh = (day: string) => refreshSaleHomesForDay(app.db, day, NOW, { asProjector: true });
 const audit = () => q<{ kind: string; key: string | null; what: string; detail: string | null }>("select kind, key, what, detail from wb_audit order by id");
 const homeOf = async (transaction: number) => (await q<{ home: string; reason: string; who: string | null; day: string }>(
   `select home, reason, shares -> 0 ->> 'userId' as who, to_char(occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day from sale_homes where transaction_id = $1`, [transaction]))[0];
@@ -212,7 +212,7 @@ describe("the days of sales by their marks", () => {
         const tx = raw as unknown as typeof app.db;
         await tx.execute(sql.raw(`revoke select on ${tables.join(", ")} from wb_projector`));
         for (const day of DAYS) {
-          await refreshSaleHomesForDay(tx, day, NOW).catch((error: unknown) => {
+          await refreshSaleHomesForDay(tx, day, NOW, { asProjector: true }).catch((error: unknown) => {
             const said = /permission denied for table (\w+)/.exec(String((error as { cause?: unknown }).cause ?? error));
             if (said === null) throw error;
             refused.add(said[1]!);

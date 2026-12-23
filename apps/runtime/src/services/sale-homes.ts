@@ -553,14 +553,16 @@ const NOTHING_TO_REFRESH: DayRefresh = { sales: 0, written: 0, retracted: 0, cha
  * the day's queued `generation` (if any), recomputes all homes in the day's window, upserts changed rows, retracts
  * vanished sales in that window, and deletes `sale_home_refresh_due` strictly `WHERE day = $1 AND generation = $2`.
  * Used by Workboard's days (workboard/day-loop.ts), the 5-min due pass, hourly job, nightly sweep, manual CLI refresh, and
- * post-decision refreshes. Everything up to the first write is read as `wb_projector`, so an input that leaves no mark
- * fails here (4.7 of the instant Workboard's spec): track it in a migration, and give it its days (workboard/day-inputs.ts).
+ * post-decision refreshes. The first of them reads everything up to the first write as `wb_projector`, so an input that
+ * leaves no mark fails there (4.7 of the instant Workboard's spec): track it in a migration, and give it its days
+ * (workboard/day-inputs.ts). The others read as the application: a refusal would take a person's decision down with it.
  */
 export async function refreshSaleHomesForDay(
   db: Database,
   day: string,
   now?: Date | (() => Date),
   options?: { /** Test seam: runs after reading inputs & generation, before writing/completing. */ afterRead?: () => Promise<void>; deferPots?: boolean;
+    /** Read as the projector: what nobody tracks is refused. */ asProjector?: boolean;
     /** Other homes were written: runs in the same transaction, before the pots. */ onWritten?: (tx: Database, result: { written: number; retracted: number; now: Date }) => Promise<void> },
 ): Promise<DayRefresh> {
   if (day < moscowDayOf(SALE_RULE.since)) return NOTHING_TO_REFRESH;
@@ -574,7 +576,8 @@ export async function refreshSaleHomesForDay(
     const effectiveNow = typeof now === "function" ? now() : now ?? new Date();
     const dayEnd = new Date(Math.min(effectiveNow.getTime(), dayStart.getTime() + DAY_MS));
     if (!(dayStart.getTime() < dayEnd.getTime())) return NOTHING_TO_REFRESH;
-    const { generation, rows, pageIds, changesAt } = await readAsProjector(tx, () => read(tx, effectiveNow, dayEnd));
+    const inputs = () => read(tx, effectiveNow, dayEnd);
+    const { generation, rows, pageIds, changesAt } = await (options?.asProjector ? readAsProjector(tx, inputs) : inputs());
     const written = await upsertSaleHomes(tx, rows, effectiveNow);
     const retracted = await deleteVanishedSaleHomesInWindow(tx, {
       from: dayStart,
