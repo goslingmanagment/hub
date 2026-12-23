@@ -3,8 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import type { Database } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { isOwnWrite } from "../apps/runtime/src/api/own-writes.ts";
-import { ReadMemo, remembered, type MemoApp, type MemoGuard, type MemoLimits, type RememberOptions } from "../apps/runtime/src/services/read-memo.ts";
+import { ownWriteDrops } from "../apps/runtime/src/api/own-writes.ts";
+import { beginAgentRequest } from "../apps/runtime/src/modules/agent-read/index.ts";
+import type { AgentAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import {
+  MEMO_SUMMARY_EVERY_MS, ReadMemo, remembered,
+  type MemoApp, type MemoDrop, type MemoGuard, type MemoLimits, type MemoSummary, type RememberOptions,
+} from "../apps/runtime/src/services/read-memo.ts";
+import {
+  isReadOnlyRequest, markReadOnlyRequest, newRequestTiming, serverTimingHeader, timedPhase, withRequestTiming,
+} from "../apps/runtime/src/services/server-timing.ts";
 
 // The api's memory of Workboard's reads: it never gives an answer made before a change it heard of, never keeps one
 // whose computation began before it, and gives nothing at all while an erasure is open.
@@ -120,6 +128,57 @@ describe("the api's memory of reads", () => {
     expect([memo.size, memo.estimatedBytes]).toEqual([0, 0]);
   });
 
+  it("leaves a newer answer to whoever asks with an older tag", async () => {
+    const { memo, app } = memoOfTest();
+    await remembered(app, "k", KEEP, async () => "before");
+    const older = `${memo.generationOf(KEEP.drops)}@e1`;
+    memo.bump(["sales"]);
+    await remembered(app, "k", KEEP, async () => "after");
+    // A computation that began before the change looks again: the answer is not of its tag, and not its to drop.
+    expect(memo.get("k", older)).toBeNull();
+    expect(await remembered(app, "k", KEEP, async () => "computed again")).toBe("after");
+  });
+
+  it("forgets what nobody is given any more: an older generation's, an older erasure stamp's, what is too old", async () => {
+    const { state, memo, app } = memoOfTest();
+    const custom = { ...KEEP, drops: ["customs"] } satisfies RememberOptions<unknown>;
+    await remembered(app, "sale", KEEP, async () => "sale");
+    await remembered(app, "custom", custom, async () => "custom");
+    expect([memo.needsTicks(), memo.size]).toEqual([true, 2]);
+    memo.bump(["sales"]);
+    expect([memo.needsTicks(), memo.size]).toEqual([true, 1]);
+    expect(await remembered(app, "custom", custom, async () => "anew")).toBe("custom");
+    // Computed after the change, it is of the present generation: it stays.
+    await remembered(app, "sale", KEEP, async () => "sale again");
+    expect([memo.needsTicks(), memo.size]).toEqual([true, 2]);
+    memo.bumpAll();
+    expect([memo.needsTicks(), memo.size, memo.estimatedBytes]).toEqual([false, 0, 0]);
+    await remembered(app, "sale", KEEP, async () => "sale");
+    state.at += KEEP.serveMs;
+    expect([memo.needsTicks(), memo.size]).toEqual([false, 0]);
+  });
+
+  it("tells what it did once a minute, by operation, naming nobody", async () => {
+    const { state, memo, app } = memoOfTest({ maxEntries: 1, maxBytes: 100_000, maxEntryBytes: 1_000 });
+    const told: MemoSummary[] = [];
+    memo.onSummary = (summary) => told.push(summary);
+    const ask = (key: string, value = "v") => remembered(app, key, KEEP, async () => value);
+    await ask("teamShiftSales\u0000user:7:owner|query={}");
+    await ask("teamShiftSales\u0000user:7:owner|query={}");
+    await ask("pulse:core:12");
+    await ask("homes|2026-12-23|open", "x".repeat(2_000));
+    expect(told).toEqual([]);
+    state.at += MEMO_SUMMARY_EVERY_MS;
+    await ask("work72|live");
+    expect(told).toEqual([{
+      ops: { teamShiftSales: { hits: 1, misses: 1, evictions: 1 }, "pulse:core": { misses: 1 }, homes: { misses: 1, oversize: 1 }, work: { misses: 1 } },
+      // The one kept is too old by now: forgotten as the counts are told.
+      entries: 0, bytes: 0,
+    }]);
+    await ask("work72|live");
+    expect(told).toHaveLength(1);
+  });
+
   it("never remembers a failure", async () => {
     const { state, app, failed } = memoOfTest();
     await expect(remembered(app, "k", KEEP, async () => { throw new Error("boom"); })).rejects.toThrow("boom");
@@ -132,15 +191,45 @@ describe("the api's memory of reads", () => {
 });
 
 describe("a write of the api itself", () => {
-  it("is every successful change of a person's or an agent's; not a machine's stream, not a read by POST", () => {
-    const write = (method: string, url: string, statusCode = 200) => isOwnWrite({ method, url, statusCode });
-    expect(write("POST", "/api/v1/sale-claims")).toBe(true);
-    expect(write("PUT", "/api/v1/shift-reports/5/lines/7?x=1", 201)).toBe(true);
-    expect(write("DELETE", "/api/v1/custom-orders/1", 204)).toBe(true);
-    expect(write("GET", "/api/v1/workboard/nav")).toBe(false);
-    expect(write("POST", "/api/v1/sale-claims", 409)).toBe(false);
-    expect(write("POST", "/api/v1/client/activity")).toBe(false);
-    expect(write("POST", "/api/v1/team/shift-review/search")).toBe(false);
+  const answered = (method: string, url: string, { statusCode = 200, readOnly = false, routeUrl }: { statusCode?: number; readOnly?: boolean; routeUrl?: string } = {}) =>
+    ownWriteDrops({ method, url, statusCode, readOnly, routeUrl });
+
+  it("drops everything on every successful change of a person's or an agent's, a route nobody named too", () => {
+    expect(answered("POST", "/api/v1/sale-claims")).toBe("all");
+    expect(answered("PUT", "/api/v1/shift-reports/5/lines/7?x=1", { statusCode: 201 })).toBe("all");
+    expect(answered("DELETE", "/api/v1/custom-orders/1", { statusCode: 204 })).toBe("all");
+    expect(answered("POST", "/api/v1/agent/sale-decisions")).toBe("all");
+    expect(answered("PATCH", "/api/v1/of-tomorrow/:id")).toBe("all");
+  });
+
+  it("drops nothing on a read, a refusal, a machine's stream and a generation", () => {
+    expect(answered("GET", "/api/v1/workboard/nav")).toBe("none");
+    expect(answered("POST", "/api/v1/sale-claims", { statusCode: 409 })).toBe("none");
+    expect(answered("PUT", "/api/v1/agent/system/routines", { statusCode: 403 })).toBe("none");
+    expect(answered("POST", "/api/v1/agent/team/sales", { readOnly: true })).toBe("none");
+    expect(answered("POST", "/api/v1/team/shift-review/search")).toBe("none");
+    for (const url of ["/api/v1/client/activity", "/api/v1/ai/features/reply"]) expect(answered("POST", url), url).toBe("none");
+  });
+
+  it("drops what waits and the customs board alone when a reporter sends its routines or copies", () => {
+    for (const url of ["/api/v1/agent/system/routines", "/api/v1/agent/system/copies"]) {
+      expect(answered("PUT", url, { routeUrl: url }), url).toEqual(["customs", "matters"]);
+      expect(answered("POST", url), url).toBe("all");
+    }
+  });
+
+  it("is not an agent's operation that may only read", async () => {
+    const readOnlyAfter = (options: Omit<Parameters<typeof beginAgentRequest>[2], "operation">) => withRequestTiming(newRequestTiming(), async () => {
+      const principal = { kind: "agent", agentKeyId: 1, pageIds: [1], capabilities: ["read:team", "read:money", "write:customs", "introspect:agent_keys"] } as unknown as AgentAuthPrincipal;
+      // No database here: what is tested is said before the first query.
+      await expect(beginAgentRequest({ db: {} } as AppContext, principal, { operation: "test", ...options })).rejects.toThrow();
+      return isReadOnlyRequest();
+    });
+    expect(await readOnlyAfter({ requiredCapabilities: ["read:team", "read:money"] })).toBe(true);
+    expect(await readOnlyAfter({ requiredCapabilities: ["introspect:agent_keys"] })).toBe(true);
+    expect(await readOnlyAfter({ requiredCapabilities: ["write:customs", "read:money"] })).toBe(false);
+    expect(await readOnlyAfter({ requiredCapabilities: [] })).toBe(false);
+    expect(await readOnlyAfter({})).toBe(false);
   });
 
   it("drops the memory before its own answer leaves", async () => {
@@ -151,17 +240,38 @@ describe("a write of the api itself", () => {
       logger: { child() { return this; }, info() {}, warn() {}, error() {}, debug() {}, trace() {}, fatal() {}, level: "silent" },
       db: {}, pool: {}, memo, close: async () => undefined,
     } as unknown as AppContext);
-    const generations: string[] = [memo.generationOf(["sales"])];
+    const generationsNow = () => (["sales", "customs"] satisfies MemoDrop[]).map((drop) => memo.generationOf([drop]));
+    const generations = [generationsNow()];
     // Answered before the handler: what is tested is the way out (a public address: nobody is signed in here).
-    server.addHook("onRequest", async (_request, reply) => reply.type("application/json").send('{"ok":true}'));
+    server.addHook("onRequest", async (request, reply) => {
+      if (request.headers["x-test-reads"] !== undefined) markReadOnlyRequest();
+      return reply.type("application/json").send('{"ok":true}');
+    });
     // A hook added later runs after the server's own: the answer has not left yet.
-    server.addHook("onSend", async (_request, _reply, payload) => { generations.push(memo.generationOf(["sales"])); return payload; });
+    server.addHook("onSend", async (_request, _reply, payload) => { generations.push(generationsNow()); return payload; });
     const read = await server.inject({ method: "GET", url: "/api/v1/workboard/nav" });
     expect(read.headers["server-timing"]).toMatch(/^total;dur=/);
-    expect(generations[1]).toBe(generations[0]);
+    expect(generations[1]).toEqual(generations[0]);
+    const asked = await server.inject({ method: "POST", url: "/api/v1/auth/links/inspect", payload: {}, headers: { "x-test-reads": "1" } });
+    expect(asked.statusCode, asked.body).toBe(200);
+    expect(generations[2]).toEqual(generations[0]);
     const written = await server.inject({ method: "POST", url: "/api/v1/auth/links/inspect", payload: {} });
     expect(written.statusCode, written.body).toBe(200);
-    expect(generations[2]).not.toBe(generations[0]);
+    expect(generations[3]![0]).not.toBe(generations[0]![0]);
+    expect(generations[3]![1]).not.toBe(generations[0]![1]);
     await server.close();
+  });
+});
+
+describe("the parts of a read in `Server-Timing`", () => {
+  it("add up by name on the request that read them, a failed one too, and are nothing outside a request", async () => {
+    const timing = newRequestTiming();
+    await withRequestTiming(timing, async () => {
+      expect(await timedPhase("sales", async () => "rows")).toBe("rows");
+      await timedPhase("sales", async () => "earlier");
+      await expect(timedPhase("homes", async () => { throw new Error("away"); })).rejects.toThrow("away");
+    });
+    expect(await timedPhase("book", async () => 1)).toBe(1);
+    expect(serverTimingHeader(timing)).toMatch(/^total;dur=[\d.]+, sales;dur=[\d.]+, homes;dur=[\d.]+$/);
   });
 });

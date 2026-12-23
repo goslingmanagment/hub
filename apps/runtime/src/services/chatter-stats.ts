@@ -25,9 +25,11 @@ import {
 import { addUtcDays } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { principalKeyOf } from "./analytics-budget.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { readReplyDelayCounts } from "./automated-texts.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
+import { remembered, watchedKeep } from "./read-memo.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
@@ -866,6 +868,35 @@ export async function readAccountChatterStats(app: AppContext, principal: AuthPr
 /** The caller's own statistics without the PPV and reply comparisons (`computeChatterStatsCore`): the journal's. */
 export async function readAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsCore> {
   return computeChatterStatsCore(app.db, await accountStatsInput(app, principal, input));
+}
+
+/** The core is made of Hub's own tables alone: no draft and nothing of the ledger's is in it. */
+const ACCOUNT_STATS_KEEP = watchedKeep(5 * 60_000, "sales", "shifts", "sent", "report", "people");
+
+/**
+ * What the caller's own core depends on: who asks (`principalKeyOf`: the login, the session's kind, the realm, the pages
+ * given now), every login of the person, the pages it reads and which of them name their fans, where the closed work
+ * comes from, and the window — by its days and today's Moscow day, never by the moment asked. Pure.
+ */
+export function accountStatsKey(principal: AuthPrincipal, input: ChatterStatsInput): string {
+  const byNumber = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
+  return `accountStats|${principalKeyOf(principal)}|${JSON.stringify([
+    input.userId, input.username, input.realm ?? "live",
+    byNumber(input.userIds ?? []),
+    [...input.pages].sort((a, b) => a.pageId - b.pageId).map((page) => [page.pageId, page.label, page.platform]),
+    input.detailPageIds == null ? "all" : byNumber(input.detailPageIds),
+    input.book === true, input.days, input.until ?? null, moscowDayOf(input.now.getTime()),
+  ])}`;
+}
+
+/**
+ * `readAccountChatterStatsCore` through the api's memory (read-memo.ts), for the journal: the slow part of it, the same
+ * whether the person's drafts and the ledger's reports beside it have changed or not. Who asks and which pages they have
+ * is read anew every time; only the count behind that is kept.
+ */
+export async function readKeptAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsCore> {
+  const asked = await accountStatsInput(app, principal, input);
+  return remembered(app, accountStatsKey(principal, asked), ACCOUNT_STATS_KEEP, () => computeChatterStatsCore(app.db, asked));
 }
 
 /** What the caller's own statistics read: every login of their person, their pages and the ones of the window. */

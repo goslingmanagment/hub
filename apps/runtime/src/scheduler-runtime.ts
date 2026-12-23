@@ -33,6 +33,8 @@ export async function runSchedulerRuntime() {
 
   const boss = new PgBoss({
     connectionString: app.config.databaseUrl,
+    // The timekeeper's own short queries: two connections, not pg's ten, which `poolLifetime` below would keep open idle.
+    max: 2,
     // Leader-only timekeeper: this is THE instance that fires cron.
     schedule: true,
     // S7: job deletion only happens on a maintenance pass, so the effective

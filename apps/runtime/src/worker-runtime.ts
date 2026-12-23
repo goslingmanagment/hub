@@ -10,6 +10,9 @@ export async function runWorkerRuntime() {
   const app = await createAppContext({ processRole: "worker" });
   const boss = new PgBoss({
     connectionString: app.config.databaseUrl,
+    // Short queries of its own (fetch, complete, maintenance): the jobs' work runs on the app's pool. Four connections,
+    // not pg's ten, which `poolLifetime` below would keep open idle.
+    max: 4,
     // Cron registration + firing belong to the scheduler role.
     schedule: false,
     // S7: job deletion only happens on a maintenance pass, so the effective
