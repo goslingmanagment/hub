@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
+import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
 import type { MenuItem } from "@agency_hub_core/ui/screens";
 import { queryTarget, usePrefetch, type PrefetchTarget } from "@/shared/prefetch";
 import { teamPeopleQuery } from "@agency_hub_core/ui/people";
@@ -11,6 +12,7 @@ import { shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { periodOfAddress } from "@/shared/usePeriod";
 import { MAX_DAYS, readWindow, salesWindowKey } from "@/screens/sales/window";
 import { previewId } from "./edition.js";
+import { fetchScreen } from "./screenCode.js";
 
 /**
  * The main read of a menu's screen, under the very key the screen asks with: the period of the address (or the tab's
@@ -54,17 +56,24 @@ const periodNow = (carried: URLSearchParams, today: string) => {
   return resolvePeriod(periodOfAddress(carried, today), today);
 };
 
-/** The handlers of the menu's links. «Глазами чаттера» reads nothing ahead. */
+/** The handlers of the menu's links: the screen's main read under the pointer, its code with the press or the focus. */
 export function useNavPrefetch(carried: string, team: boolean, current: string | null) {
   const prefetch = usePrefetch();
   const today = moscowToday();
   return useMemo(() => {
     const params = new URLSearchParams(carried);
-    const intents = new Map<string, ReturnType<typeof prefetch>>();
+    const intents = new Map<string, Partial<LinkIntent>>();
     return (item: MenuItem) => {
+      // «Глазами чаттера» reads nothing ahead.
       if (previewId !== null || item.app !== "workboard" || item.id === current) return undefined;
-      if (!intents.has(item.id)) intents.set(item.id, prefetch(navTarget(item, params, { team }, today)));
-      return intents.get(item.id);
+      let intent = intents.get(item.id);
+      if (intent === undefined) {
+        const read = prefetch(navTarget(item, params, { team }, today));
+        const code = () => void fetchScreen(item.to);
+        intent = { ...read, onPointerDown: code, onFocus: () => { read?.onFocus(); code(); } };
+        intents.set(item.id, intent);
+      }
+      return intent;
     };
   }, [prefetch, carried, team, current, today]);
 }

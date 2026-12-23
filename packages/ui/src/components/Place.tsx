@@ -114,7 +114,7 @@ export interface PlaceSidebarProps {
   /** An item's address with what it carries (place.ts `carriedHref` for the other app's items). */
   hrefOf: (item: MenuItem) => string;
   /** What an item's link listens to besides the click (a read made ahead under the pointer). */
-  intentOf?: (item: MenuItem) => LinkIntent | undefined;
+  intentOf?: (item: MenuItem) => Partial<LinkIntent> | undefined;
   counts: Partial<Record<MenuCount, MenuCountView | null>>;
   /** Read-only previews have no account actions. */
   account: PlaceAccount | null;
@@ -130,7 +130,7 @@ function PlaceLink({ here, app, href, className, current, label, title, intent, 
   current?: boolean;
   label?: string;
   title?: string;
-  intent?: LinkIntent | undefined;
+  intent?: Partial<LinkIntent> | undefined;
   children: ReactNode;
 }) {
   const aria = { title, "aria-current": current ? ("page" as const) : undefined, "aria-label": label };

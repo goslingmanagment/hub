@@ -6,8 +6,10 @@ import { boardHome } from "@/shared/start";
 import type { Part } from "@/shared/part";
 import { CHATTER, TEAM, knownViewer, useMe, viewerComing, type Viewer } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
+import { loadAhead } from "./lostChunk.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
+import { keepCode, withReads } from "./screenCode.js";
 import { FrameOutline, ScreenFallback, Shell } from "./Shell.js";
 
 import { readWaitingAhead } from "../screens/waiting/ahead.js";
@@ -35,7 +37,8 @@ let router: ReturnType<typeof createBrowserRouter> | null = null;
  */
 async function withParts<T>(Component: T, parts: (viewer: Viewer) => Pick<Part<never>, "load">[]) {
   const viewer = router?.state.initialized ? knownViewer() : null;
-  if (viewer !== null) await Promise.allSettled(parts(viewer).map((one) => one.load()));
+  // One that does not come the screen asks for again when it draws it.
+  if (viewer !== null) await Promise.all(parts(viewer).map((one) => loadAhead(one.load)));
   return { Component };
 }
 
@@ -146,10 +149,10 @@ const everyoneScreens: RouteObject[] = [
   { path: "today", lazy: () => import("../screens/today/index.js").then((m) => withParts(m.TodayScreen, m.todayParts)) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's
   // list behind the lead boundary (screens/waiting/entry.tsx), anyone else their own.
-  { path: "waiting", lazy: () => {
-    void viewerComing().then(openWaitingAhead);
-    return import("../screens/waiting/entry.js").then((m) => withParts(m.WaitingEntry, m.waitingParts));
-  } },
+  { path: "waiting", lazy: withReads(
+    () => import("../screens/waiting/entry.js").then((m) => withParts(m.WaitingEntry, m.waitingParts)),
+    () => void viewerComing().then(openWaitingAhead),
+  ) },
   // «Смены» and «Разбор смены» (products package T): the team's, a chatter's too — Hub cuts every read to the viewer's
   // teams (services/teams.ts); a chatter reaches them from «Смены» → «Команда».
   // One «Смены» (products package W): a chatter's «Мои» (their shifts with their reports; `/my/shifts` leads here) and
@@ -211,7 +214,7 @@ const everyoneScreens: RouteObject[] = [
  * A group of screens behind its guard. While the code of a page just opened is on its way, its placeholder stands in the
  * group's place: the frame and the sign-in around it are drawn, and `me` is asked, without waiting for the screen.
  */
-const behind = (gate: ReactNode, children: RouteObject[]): RouteObject => ({ HydrateFallback: ScreenFallback, element: gate, children });
+const behind = (gate: ReactNode, children: RouteObject[]): RouteObject => ({ HydrateFallback: ScreenFallback, element: gate, children: keepCode(children) });
 
 /**
  * Every address, each group behind its role guard (RoleGate): a screen of the

@@ -15,6 +15,7 @@ import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { useLiveBridge } from "./useLiveBridge.js";
 import { useNavPrefetch } from "./navPrefetch.js";
+import { useScreensAhead } from "./screenCode.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
 import { PRODUCT_BASE, studio, previewId, routerBase } from "./edition.js";
@@ -97,6 +98,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
   const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
   const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", lit);
+  useScreensAhead([...menu.upper, ...menu.lower]);
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
