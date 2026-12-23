@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { Button, Skeleton, Spinner } from "@agency_hub_core/ui";
+import { Button, Spinner } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { Freshness } from "@/shared/Freshness";
@@ -177,7 +177,8 @@ export default function StudioSales({
         usual={model?.norms ?? NO_NORMS}
         page={page ?? ""}
         full={!home}
-        empty={empty ?? (model ? undefined : <Skeleton height={442} radius={16} />)}
+        empty={empty}
+        waiting={!model && !empty}
         previous={previous}
         stale={before}
         next={span(asked.from, asked.to)}

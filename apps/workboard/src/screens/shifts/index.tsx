@@ -125,7 +125,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   };
 
   let body;
-  if (!sales.data && sales.isError) {
+  // Asked again after a failure, by hand or by the minute: the words of the failure stay until an answer comes.
+  if (!sales.data && (sales.isError || sales.errorUpdateCount > 0)) {
     body = <ErrorState onRetry={refresh} retrying={sales.isFetching} />;
   } else if (empty && beforeCounting) {
     const thisWeek = withPeriod(new URLSearchParams(location.search), currentWeek(today)).toString();

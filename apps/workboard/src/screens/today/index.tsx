@@ -44,7 +44,8 @@ export function TodayScreen() {
         {studio && !team && <PersonalWork days={days} />}
         {studio && (
           <Keep name={team ? "today/sales" : "today/numbers"}>
-            <PartPlace fallback={<Skeleton height={560} radius={16} />}>
+            {/* A first visit knows no height: the board under the sales waits below the window, where they will put it. */}
+            <PartPlace fallback={<Skeleton height={team ? "100vh" : 560} radius={16} />}>
               {leadsTeam && team ? <TeamSales home /> : <Personal days={days} />}
             </PartPlace>
           </Keep>
