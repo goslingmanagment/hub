@@ -23,6 +23,7 @@ import type { WbSourceHealthDoc } from "./kinds/sourceHealth.ts";
 import type { WbSourceSyncDoc } from "./kinds/sourceSync.ts";
 import type { WbSourceViewDoc } from "./kinds/sourceView.ts";
 import type { WbWorkDoc } from "./kinds/work.ts";
+import type { WbReportDoc } from "./kinds/report.ts";
 import type { WbKindName } from "./types.ts";
 
 /** What each kind puts on the wire: the type `forViewer` returns, the only one a builder or a screen reads. A new kind adds its line. */
@@ -54,6 +55,7 @@ export interface WbWireDocs {
   pulsePage: WbPulsePageDoc;
   shiftQuality: WbShiftQualityDoc;
   work: WbWorkDoc;
+  report: WbReportDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

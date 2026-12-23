@@ -475,7 +475,7 @@ function decidesGone(principal: HumanAuthPrincipal): boolean {
   return principal.authMethod === "session" && principal.user.role === "owner";
 }
 /** The same reader on the board (`handinActorOf`: a cookie session is the `workboard` door). */
-const actorDecidesGone = (actor: HandinActor) => actor.kind === "person" && actor.role === "owner" && actor.door === "workboard";
+export const actorDecidesGone = (actor: HandinActor) => actor.kind === "person" && actor.role === "owner" && actor.door === "workboard";
 
 /**
  * A merged shift's report still to move (`moveToMerged`): the shift it joined has no report of its own, so the minute pass
@@ -790,32 +790,40 @@ export async function syncGoneMatters(app: CheckApp, now: Date): Promise<number>
 }
 
 /**
- * A report read on a gone shift's board (read-only): what the owner decides on it. Only the owner's full session decides,
- * and only its read asks the ledger whether the day is paid (not strictly: a ledger away is «не известно»), for the
- * person stored on the report; anyone else reads that it waits. A merge still to move (`moving`) is nobody's word.
- * Null — the shift is there, or its report has no version.
+ * A report read on a gone shift's board (read-only): what the owner decides on it. `decides` — the one who decides reads
+ * it (`actorDecidesGone`): they alone are told of the sales counted twice, and of the day paid: here as the report
+ * recorded it, the ledger's own word is `goneDayPaid`. Anyone else reads that it waits (`goneFor`). A merge still to move
+ * (`moving`) is nobody's word. Null — the shift is there, or its report has no version.
  */
-export async function goneReportView(
-  app: CheckApp,
-  input: { actor: HandinActor; subject: Subject; handin: HandinRow | null; latest: HandinVersionRow | null },
+export async function readGoneReport(
+  db: Database,
+  input: { subject: Subject; handin: HandinRow | null; latest: HandinVersionRow | null; decides: boolean },
 ): Promise<ShiftReportGone | null> {
   const { shift } = input.subject;
   const { handin, latest } = input;
   if ((shift.state !== "dropped" && shift.state !== "merged") || handin === null || latest === null) return null;
-  const counts = versionCountsMoney(latest);
-  const kept = handin.goneKeptVersion === latest.version;
-  const base = { state: shift.state, version: latest.version, counts, kept };
+  const waits = {
+    state: shift.state, version: latest.version, counts: versionCountsMoney(latest), kept: handin.goneKeptVersion === latest.version,
+    canDecide: false, overlapSales: 0, dayPaid: null,
+  };
   // Moving only while the pass will move it (`goneHandinSettles`: what it selects): a merged report it never touches
   // (counting nothing, in «Учтён») is not «переносится».
-  if (await mergeMovePending(app.db, shift)) {
-    return { ...base, canDecide: false, overlapSales: 0, dayPaid: null, ...(goneHandinSettles(handin, latest) ? { moving: true } : {}) };
-  }
-  if (!actorDecidesGone(input.actor)) return { ...base, canDecide: false, overlapSales: 0, dayPaid: null };
-  const overlapSales = await overlapOfGone(app.db, { state: shift.state, handin });
-  const dayPaid = latest.dayPaid === true ? true
-    : counts && !kept ? await ledgerDayPaid(app, { personCode: await reportPersonCode(app.db, handin), reportDate: versionReportDate(latest, handin) })
-      : null;
-  return { ...base, canDecide: true, overlapSales, dayPaid };
+  if (await mergeMovePending(db, shift)) return goneHandinSettles(handin, latest) ? { ...waits, moving: true } : waits;
+  if (!input.decides) return waits;
+  return { ...waits, canDecide: true, overlapSales: await overlapOfGone(db, { state: shift.state, handin }), dayPaid: latest.dayPaid === true ? true : null };
+}
+
+/** The same for one who does not decide. Pure. */
+export const goneFor = (gone: ShiftReportGone | null, decides: boolean): ShiftReportGone | null =>
+  (gone === null || decides ? gone : { ...gone, canDecide: false, overlapSales: 0, dayPaid: null });
+
+/**
+ * Whether the ledger paid the day of a gone report that waits for the owner: asked for the person stored on the report,
+ * by the read of the one who decides, while there is something to decide; not strictly (a ledger away is «не известно»).
+ */
+export async function goneDayPaid(app: CheckApp, gone: ShiftReportGone, report: { handin: HandinRow; latest: HandinVersionRow }): Promise<boolean | null> {
+  if (gone.dayPaid === true || !gone.canDecide || !gone.counts || gone.kept) return gone.dayPaid;
+  return ledgerDayPaid(app, { personCode: await reportPersonCode(app.db, report.handin), reportDate: versionReportDate(report.latest, report.handin) });
 }
 
 /**

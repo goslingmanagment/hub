@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { compareWindow, decideGoneReport, goneReportView, pageCheckState } from "../apps/runtime/src/services/shift-handin-check.ts";
+import { actorDecidesGone, compareWindow, decideGoneReport, pageCheckState, readGoneReport } from "../apps/runtime/src/services/shift-handin-check.ts";
 import type { HandinActor, Subject } from "../apps/runtime/src/services/shift-report-draft.ts";
 import { feedLineOf } from "../apps/runtime/src/services/shift-handins.ts";
 import { confirmedLines } from "../apps/runtime/src/services/shift-report-phases.ts";
@@ -114,8 +114,8 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
   const agent: HandinActor = { kind: "agent", agentKeyId: 3, keyName: "gengar", pageIds: [1], telegramUserId: 1, sourceRef: null };
 
   it("is none while the shift is there, or the report has no version", async () => {
-    expect(await goneReportView(app, { actor: chatter, subject: subject("closed"), handin: handin(null), latest: version() })).toBeNull();
-    expect(await goneReportView(app, { actor: chatter, subject: subject("dropped"), handin: handin(null), latest: null })).toBeNull();
+    expect(await readGoneReport(app.db, { decides: actorDecidesGone(chatter), subject: subject("closed"), handin: handin(null), latest: version() })).toBeNull();
+    expect(await readGoneReport(app.db, { decides: actorDecidesGone(chatter), subject: subject("dropped"), handin: handin(null), latest: null })).toBeNull();
   });
 
   /** A database that answers only «the shift it joined has a report of its own» (or none): what a merged shift asks. */
@@ -126,24 +126,24 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
 
   it("tells the person and an agent that it waits, never the overlap or the paid day, and asks the ledger nothing for it", async () => {
     for (const actor of [chatter, agent]) {
-      expect(await goneReportView(joined(true), { actor, subject: subject("merged"), handin: handin(null), latest: version() }))
+      expect(await readGoneReport(joined(true).db, { decides: actorDecidesGone(actor), subject: subject("merged"), handin: handin(null), latest: version() }))
         .toEqual({ state: "merged", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
-      expect(await goneReportView(app, { actor, subject: subject("dropped"), handin: handin(null), latest: version() }))
+      expect(await readGoneReport(app.db, { decides: actorDecidesGone(actor), subject: subject("dropped"), handin: handin(null), latest: version() }))
         .toEqual({ state: "dropped", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
     }
     // Kept in force by the owner; cancelled (a version with nothing).
-    expect(await goneReportView(app, { actor: chatter, subject: subject("dropped"), handin: handin(2), latest: version() }))
+    expect(await readGoneReport(app.db, { decides: actorDecidesGone(chatter), subject: subject("dropped"), handin: handin(2), latest: version() }))
       .toMatchObject({ state: "dropped", counts: true, kept: true, canDecide: false });
-    expect(await goneReportView(app, { actor: chatter, subject: subject("dropped"), handin: handin(null), latest: version({ version: 3, totalMills: 0, lines: [] }) }))
+    expect(await readGoneReport(app.db, { decides: actorDecidesGone(chatter), subject: subject("dropped"), handin: handin(null), latest: version({ version: 3, totalMills: 0, lines: [] }) }))
       .toMatchObject({ version: 3, counts: false, kept: false });
   });
 
   it("is nobody's word while a merge still moves the report to a shift with none of its own, the owner's either", async () => {
     const owner: HandinActor = { kind: "person", userId: 1, role: "owner", pageIds: [], door: "workboard" };
-    expect(await goneReportView(joined(false), { actor: owner, subject: subject("merged"), handin: handin(null), latest: version() }))
+    expect(await readGoneReport(joined(false).db, { decides: actorDecidesGone(owner), subject: subject("merged"), handin: handin(null), latest: version() }))
       .toEqual({ state: "merged", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null, moving: true });
     // A report that counts nothing, in «Учтён»: the pass never moves it, so it is never «переносится».
-    expect(await goneReportView(joined(false), { actor: owner, subject: subject("merged"), handin: handin(null, 3), latest: version({ version: 3, totalMills: 0, lines: [] }) }))
+    expect(await readGoneReport(joined(false).db, { decides: actorDecidesGone(owner), subject: subject("merged"), handin: handin(null, 3), latest: version({ version: 3, totalMills: 0, lines: [] }) }))
       .toEqual({ state: "merged", version: 3, counts: false, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
   });
 
@@ -156,7 +156,7 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
     }
     // The owner's own device token reads the board as the owner and is still not the one who decides there.
     const device: HandinActor = { kind: "person", userId: 1, role: "owner", pageIds: [], door: "extension" };
-    expect(await goneReportView(app, { actor: device, subject: subject("dropped"), handin: handin(null), latest: version() }))
+    expect(await readGoneReport(app.db, { decides: actorDecidesGone(device), subject: subject("dropped"), handin: handin(null), latest: version() }))
       .toMatchObject({ canDecide: false, overlapSales: 0, dayPaid: null });
   });
 });

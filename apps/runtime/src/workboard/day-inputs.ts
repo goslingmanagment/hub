@@ -84,7 +84,7 @@ async function daysIn(db: WbRead, query: SQL): Promise<string[]> {
  * The marks that say a row is new, gone or moved. An update that kept the mark's columns leaves one mark, one that moved
  * the row two (`wb_track`): the old place and the new.
  */
-function placed(marks: readonly WbMark[]): WbMark[] {
+export function placed(marks: readonly WbMark[]): WbMark[] {
   const placeOf = (mark: WbMark) => JSON.stringify([mark.pageId, mark.userId, mark.ref, mark.ref2, mark.at]);
   const places = new Map<number | null, Set<string>>();
   for (const mark of marks) places.set(mark.rowId, (places.get(mark.rowId) ?? new Set()).add(placeOf(mark)));

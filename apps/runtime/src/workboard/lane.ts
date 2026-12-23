@@ -231,8 +231,16 @@ export class WbLaneSteps {
         whole = true;
         continue;
       }
-      if (input.table !== undefined) await lead(oldestOf(own.map((mark) => mark.markedAt)), (inner) => input.keysOf(own, inner, now));
-      else if (input.rows !== undefined) await lead(since.get(input.rows), (inner) => input.keysOf(below, inner, now));
+      if (input.table !== undefined) {
+        await lead(oldestOf(own.map((mark) => mark.markedAt)), async (inner) => {
+          const found = await input.keysOf(own, inner, now);
+          const { later } = input;
+          if (later !== undefined) {
+            await markWbKeys(inner, { lane: this.lane, kind: kind.kind, keys: await later.keysOf(own, inner, now), at: new Date(now.getTime() + later.ms), once: true });
+          }
+          return found;
+        });
+      } else if (input.rows !== undefined) await lead(since.get(input.rows), (inner) => input.keysOf(below, inner, now));
     }
     if (due.length > 0) await lead(undefined, async (inner) => (await kind.dueKeys?.(due, inner, now)) ?? []);
     if (whole) await this.rebuild(db, kind);

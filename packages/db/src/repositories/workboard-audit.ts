@@ -96,7 +96,7 @@ export interface WbQueue {
   /** Rows the projector asked itself for: a rebuild, a repair, the rest of a long list. */
   asked: number;
   askedSince: Date | null;
-  /** Rows that failed and are tried again later. */
+  /** Rows asked for later: they failed, or only look around at what changed. */
   putOff: number;
 }
 

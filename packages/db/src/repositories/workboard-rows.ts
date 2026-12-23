@@ -83,13 +83,18 @@ export async function readWbKeyMarks(db: Database, lane: WbLane, now: Date, limi
   return result.rows.map((row) => ({ id: BigInt(row.id), kind: row.kind, key: row.key }));
 }
 
-/** Asks for these rows of a kind: a rebuild, a repair, the rest of a list too long for one step. `at` — not before. */
-export async function markWbKeys(db: Database, input: { lane: WbLane; kind: string; keys: readonly string[]; at: Date }): Promise<void> {
+/**
+ * Asks for these rows of a kind: a rebuild, a repair, the rest of a list too long for one step. `at` — not before. `once` —
+ * but for the rows asked for by then already.
+ */
+export async function markWbKeys(db: Database, input: { lane: WbLane; kind: string; keys: readonly string[]; at: Date; once?: boolean }): Promise<void> {
   if (input.keys.length === 0) return;
+  const waits = sql`where not exists (select 1 from wb_dirty d
+    where d.lane = ${input.lane} and d.src = ${WB_KEY_MARK} and d.ref = ${input.kind} and d.ref2 = k.key and d.marked_at <= ${iso(input.at)}::timestamptz)`;
   await db.execute(sql`
     insert into wb_dirty (lane, src, op, ref, ref2, marked_at)
     select ${input.lane}, ${WB_KEY_MARK}, 'U', ${input.kind}::text, k.key, ${iso(input.at)}::timestamptz
-      from unnest(${sql.param([...input.keys])}::text[]) as k(key)`);
+      from unnest(${sql.param([...new Set(input.keys)])}::text[]) as k(key) ${input.once === true ? waits : sql``}`);
 }
 
 /**

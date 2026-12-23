@@ -31,10 +31,11 @@ import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { saleKindOf } from "./sale-kinds.ts";
 import { modelComment } from "./shift-handin-rules.ts";
-import { ownDraftTotals, reportSeenBy } from "./shift-handins.ts";
+import { ownDraftTotals } from "./shift-handins.ts";
 import { boardOn, hubOf, phaseOf } from "./shift-report-board-view.ts";
 import { modelsOfPages, pageCatalog, reportDateOf, shiftPageLabels, type PageCatalog } from "./shift-report-draft.ts";
 import { gengarState } from "./shift-report-phases.ts";
+import { reportSeenBy } from "./shift-report-read.ts";
 import { teamShiftSalesRead, type ShiftMoney } from "./team-shift-sales.ts";
 import { requireTeamReader } from "./teams.ts";
 

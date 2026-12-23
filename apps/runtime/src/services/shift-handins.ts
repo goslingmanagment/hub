@@ -1,17 +1,12 @@
 import type {
   AgentShiftReportsFeedResponse,
-  ShiftReportLineFacts,
-  ShiftReportBody,
   ShiftReportClaimableResponse,
   ShiftReportDoor,
-  ShiftReportLine,
   ShiftReportLineBody,
   ShiftReportOffPlatformBody,
   ShiftReportResponse,
   ShiftReportsListResponse,
-  ShiftThresholdLeft,
 } from "@agency_hub_core/contracts";
-import { shiftThresholdLeft } from "@agency_hub_core/contracts";
 import {
   closeMatter,
   findHandinByShift,
@@ -30,7 +25,6 @@ import {
   listHandinAgentKeyNames,
   listHandinColleagues,
   listHandinMarks,
-  listHandinPostCopies,
   listHandinsCopiedModels,
   listHandinNames,
   listHandinPeopleOfUsers,
@@ -66,34 +60,26 @@ import {
   type Database,
   type HandinPerson,
   type HandinRow,
-  type HandinSaleFan,
   type HandinSaleRow,
   type HandinShift,
   type HandinVersionLine,
-  type HandinVersionMadeFor,
-  type HandinVersionOffPlatform,
-  type HandinVersionRow,
   type UpdatedDeliveryRow,
 } from "@agency_hub_core/db";
-import { formatUsdFromMills, moscowDayOfMs } from "@agency_hub_core/shared";
+import { draftsOfList, formatUsdFromMills, moscowDayOfMs, reportAt } from "@agency_hub_core/shared";
 
 import type { AgentAuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
-import { ledgerGet } from "./ledger-payouts.ts";
-import { parseLedgerReportDays } from "./ledger-reports.ts";
 import { saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
-import { afterTakeSettled, countsOrDisputes, paidDaysOfSale, refuseUnaskedReports, wordTakenBackWithin, type MadeVersion, claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, type SettleBy } from "./sale-claims.ts";
+import { afterTakeSettled, countsOrDisputes, paidDaysOfSale, refuseUnaskedReports, wordTakenBackWithin, type MadeVersion, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, saleFinalized, undoMove } from "./sale-moves.ts";
-import { readPeopleWork } from "./chatter-shifts.ts";
-import { goneReportView, syncCheckMatters } from "./shift-handin-check.ts";
-import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
-import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
+import { actorDecidesGone, syncCheckMatters } from "./shift-handin-check.ts";
+import { arrivingShares, boardOn, ownShiftsForBoard, phaseOf } from "./shift-report-board-view.ts";
+import { mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
 import {
   commentText,
   dayWords,
-  postTexts,
   reasonWords,
   statementAllowed,
   type Statement,
@@ -106,15 +92,11 @@ import {
   handinAgentActorOf,
   handinFor,
   ledgerStatementOf,
-  lineDetails,
   modelsOfPages,
   notFound,
   offPlatformOfRows,
   pageCatalog,
   pageModelOf,
-  postPagesOf,
-  reportDateOf,
-  ruleWordsOfLine,
   shiftPageLabels,
   subjectOf,
   versionReportDate,
@@ -128,7 +110,11 @@ import {
   type PageCatalog,
   type Subject,
 } from "./shift-report-draft.ts";
-import { together } from "./together.ts";
+import { withLiveParts } from "./shift-report-live.ts";
+import {
+  bodyOf, modelPostsOf, offPlatformWire, postsOfList, provisionalOf, readReportFacts, reportFor, shiftListItemOf, shiftWireOf, versionSummary,
+  type ReportFacts, type ReportReader, type ViewContext,
+} from "./shift-report-read.ts";
 
 // The draft core's names the other services import from here (they live in shift-report-draft.ts).
 export {
@@ -158,209 +144,6 @@ export {
 
 const DAY_MS = 86_400_000;
 
-// ── Views ────────────────────────────────────────────────────────────────────
-
-interface ViewContext {
-  /** The draft's facts of each line; empty for a version. */
-  details: Map<number, ShiftReportLineFacts>;
-  catalog: PageCatalog;
-  names: Map<number, string>;
-  fans: Map<number, HandinSaleFan>;
-}
-
-function wireLine(line: HandinVersionLine, context: ViewContext): ShiftReportLine | null {
-  if (line.transactionId === null || line.pageLabel === null) return null;
-  const toName = line.rule.toUserId === null ? null : context.names.get(line.rule.toUserId) ?? null;
-  return {
-    transactionId: line.transactionId,
-    group: line.group,
-    pageLabel: line.pageLabel,
-    platform: context.catalog.info.get(line.pageLabel)?.platform ?? "fansly",
-    kind: line.kind,
-    occurredAt: line.occurredAt ?? new Date(0).toISOString(),
-    netMills: line.netMills,
-    fan: context.fans.get(line.transactionId) ?? { fanRef: null, name: null, username: null, alias: null },
-    rule: {
-      home: line.rule.home,
-      reason: line.rule.reason,
-      words: ruleWordsOfLine(line, context.names),
-      toUserId: line.rule.toUserId,
-      toName,
-      shareMills: line.rule.shareMills,
-    },
-    statement: ledgerStatementOf(line.statement),
-    shareWithUserId: line.shareWithUserId,
-    shareWithName: line.shareWithUserId === null ? null : context.names.get(line.shareWithUserId) ?? null,
-    note: line.note,
-    amountMills: line.amountMills,
-    claimedMills: line.claimedMills ?? null,
-    added: line.added,
-    disputed: line.disputed,
-    alreadyIn: line.alreadyIn,
-    facts: context.details.get(line.transactionId) ?? null,
-  };
-}
-
-function offPlatformWire(row: HandinVersionOffPlatform) {
-  return {
-    id: row.id, amountMills: row.amountMills, fromWhom: row.fromWhom, whatFor: row.whatFor,
-    state: row.state === "withdrawn" ? "rejected" as const : row.state, pageLabel: row.pageLabel ?? null,
-  };
-}
-
-/**
- * What a reader may see of a report (a draft or a version): the lines and pages of their pages, «мимо площадки» only
- * uncut, and the sums made of exactly that. The one projection of rights the body, its totals, the versions' history
- * and the list of shifts read (review R2-c). `cutTo` null — the whole report.
- */
-function projectionOf(input: {
-  lines: readonly HandinVersionLine[];
-  offPlatform: readonly HandinVersionOffPlatform[];
-  shiftPages: readonly string[];
-  cutTo: Set<string> | null;
-}) {
-  const cut = input.cutTo;
-  // A cut reader (a colleague, a team lead) never sees a nobody's sale the report only lies near (H8): it counts $0.
-  const lines = cut === null ? input.lines : input.lines.filter((line) => line.pageLabel !== null && cut.has(line.pageLabel) && !nobodysNearLine(line));
-  const pages = cut === null ? input.shiftPages : input.shiftPages.filter((page) => cut.has(page));
-  // A colleague reads the report's sales, not what the person says came past the platform: nor its sums.
-  const offPlatform = cut === null ? input.offPlatform : [];
-  return { lines, pages, offPlatform, sums: reportSums(lines, pages, offPlatform), cut: cut !== null && pages.length < input.shiftPages.length };
-}
-
-/**
- * A handed-in report (a version, or a candidate the board checks) as the reader may see it: whole — its stored total and
- * pages; cut — its projection's (`projectionOf`). The total `shiftReportsList` and the version history show, and every
- * report of «Смены → Отчёты» (team-shift-reports.ts).
- */
-export function reportSeenBy(report: Pick<HandinVersionRow, "totalMills" | "pages" | "lines" | "offPlatform">, cutTo: Set<string> | null) {
-  if (cutTo === null) return { totalMills: report.totalMills, pages: report.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), lines: report.lines, cut: false };
-  const seen = projectionOf({ lines: report.lines, offPlatform: report.offPlatform, shiftPages: report.pages.map((page) => page.pageLabel), cutTo });
-  return { totalMills: seen.sums.totalMills, pages: seen.sums.pages, lines: seen.lines, cut: seen.cut };
-}
-
-/** A version's total as the reader may see it: the stored one whole, else its projection's. */
-function versionTotalFor(version: HandinVersionRow, cutTo: Set<string> | null): number {
-  return reportSeenBy(version, cutTo).totalMills;
-}
-
-function bodyOf(input: {
-  source: "draft" | "version";
-  version: HandinVersionRow | null;
-  subject: Pick<Subject, "shift">;
-  lines: readonly HandinVersionLine[];
-  offPlatform: readonly HandinVersionOffPlatform[];
-  comment: string;
-  modelComments: Readonly<Record<string, string>>;
-  shiftPages: readonly string[];
-  cutTo: Set<string> | null;
-  computedAt: Date;
-  context: ViewContext;
-  /** A gone shift's version: a reader of the whole report reads the sums it stored (`reportSeenBy`), never made again. */
-  storedSums?: boolean;
-}): ShiftReportBody {
-  const seen = projectionOf(input);
-  const sums = input.storedSums === true && input.version !== null && input.cutTo === null
-    ? { pages: input.version.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: input.version.totalMills }
-    : seen.sums;
-  // The models of the posts the report makes (a draft's as a hand-in now would make them), cut to the reader's pages.
-  const whole = input.version ?? { pages: reportSums(input.lines, input.shiftPages, input.offPlatform).pages, lines: [...input.lines] };
-  const comments = commentsOf({ ...whole, comment: input.comment, modelComments: input.modelComments }, input.subject, input.context.catalog, input.cutTo);
-  return {
-    source: input.source,
-    version: input.version?.version ?? null,
-    submittedAt: input.version?.submittedAt.toISOString() ?? null,
-    door: input.version?.door ?? null,
-    lines: seen.lines.map((line) => wireLine(line, input.context)).filter((line): line is ShiftReportLine => line !== null),
-    offPlatform: seen.offPlatform.map(offPlatformWire),
-    comment: input.comment,
-    comments,
-    pages: sums.pages.map((page) => ({ ...page, platform: input.context.catalog.info.get(page.pageLabel)?.platform ?? "fansly" })),
-    totalMills: sums.totalMills,
-    cut: seen.cut,
-    computedAt: input.computedAt.toISOString(),
-  };
-}
-
-/** Why the system made a version, in plain words: «согласие: Алекс», «решение владельца: пополам». */
-export function madeForWords(madeFor: HandinVersionMadeFor | null, actorName: string | null): string | null {
-  if (madeFor === null) return null;
-  if (madeFor.kind === "off_platform") return madeFor.decision === "confirmed" ? "владелец подтвердил «мимо площадки»" : "владелец отклонил «мимо площадки»";
-  if (madeFor.kind === "decision" && madeFor.decisionId === null) {
-    return madeFor.outcome === "merged" ? "смена слита с другой" : madeFor.outcome === "moved" ? "отчёт перенесён в объединённую смену" : "смена отменена";
-  }
-  if (madeFor.kind === "decision") return madeFor.outcome === "cancelled" ? "решение о продаже отменено" : madeFor.outcome === "said" ? "решение о продаже, записанное со слов" : "решение владельца о продаже";
-  switch (madeFor.outcome) {
-    case "agreed": return `согласие${actorName ? `: ${actorName}` : " второй стороны"}`;
-    case "taken": return `записано по слову${actorName ? `: ${actorName}` : " коллеги"}`;
-    case "first":
-    case "second": return "решение владельца по спору о продаже";
-    case "half": return "решение владельца: пополам";
-    case "nobody": return "решение владельца: никому";
-    case "pot": return "решение владельца: в общак";
-    case "rule": return "решение: по правилу";
-    case "withdrawn": return "запись продажи отменена: по правилу";
-    case "disputed": return "спор о продаже: до решения по правилу";
-    default: return null;
-  }
-}
-
-/**
- * A version in the history, as the reader may see it (the body's projection, review R2-c): a cut reader gets the total
- * of their pages, and why the system made it only when it is a sale of theirs (never «мимо площадки»).
- */
-function versionSummary(version: HandinVersionRow, names: Map<number, string>, keyNames: Map<number, string>, cutTo: Set<string> | null) {
-  const actor = version.agentKeyId !== null
-    ? `${keyNames.get(version.agentKeyId) ?? "агент"}, со слов`
-    : names.get(version.actorUserId ?? -1) ?? "";
-  const why = version.madeFor;
-  const madeFor = cutTo === null || why === null ? why
-    : why.kind !== "off_platform" && version.lines.some((line) => line.transactionId === why.transactionId && line.pageLabel !== null && cutTo.has(line.pageLabel))
-      ? why
-      : null;
-  return {
-    version: version.version,
-    submittedAt: version.submittedAt.toISOString(),
-    door: version.door,
-    by: actor,
-    totalMills: versionTotalFor(version, cutTo),
-    madeFor: madeForWords(madeFor, version.agentKeyId !== null ? null : names.get(version.actorUserId ?? -1) ?? null),
-  };
-}
-
-/** The newest version as today's posts in «Отчётность». */
-function postsOf(version: HandinVersionRow, subject: Subject, handin: HandinRow, context: ViewContext): ShiftReportResponse["posts"] {
-  return modelPostsOf(version, subject, handin, context).map((post) => ({ modelSlug: post.modelSlug, modelName: post.modelName, text: post.text }));
-}
-
-/** The version's posts, one per model, with the model's slug (the copy to «Отчётность» goes by it). */
-export function modelPostsOf(version: HandinVersionRow, subject: Pick<Subject, "shift" | "person">, handin: Pick<HandinRow, "reportDate">, context: Pick<ViewContext, "catalog" | "names" | "fans">) {
-  const tag = subject.person?.reportTag ?? `#${subject.person?.code ?? context.names.get(subject.shift.userId) ?? "чаттер"}`;
-  return postTexts({
-    reportDate: versionReportDate(version, handin),
-    tag,
-    pages: postPagesOf(version, subject).map((page) => {
-      const info = context.catalog.info.get(page.pageLabel);
-      return { pageLabel: page.pageLabel, platform: info?.platform ?? "fansly", ...pageModelOf(context.catalog, page.pageLabel), amountMills: page.amountMills };
-    }),
-    lines: version.lines.flatMap((line) => (line.transactionId === null ? [] : [{
-      pageLabel: line.pageLabel,
-      platform: line.pageLabel === null ? "fansly" : context.catalog.info.get(line.pageLabel)?.platform ?? "fansly",
-      kind: line.kind,
-      amountMills: line.amountMills,
-      claimedMills: line.claimedMills ?? null,
-      fan: context.fans.get(line.transactionId) ?? { fanRef: null, name: null, username: null },
-      note: line.note,
-    }])),
-    comment: version.comment,
-    modelComments: version.modelComments,
-    offPlatform: version.offPlatform.filter((line) => line.state === "pending" || line.state === "confirmed"),
-    // «Отчёт № N» last, as the board's post has it. No «не в смене» lines: a page the shift did not hold is never among the
-    // post's accounts (review 12.11 round 2, (8)).
-    number: version.version,
-  });
-}
-
 /**
  * The posts of a handed-in version as «Скопировать пост» gives them, one per model with its slug: the text the
  * server's copy to «Отчётность» sends (people-messages, package S). Null — the shift or the version is gone.
@@ -388,188 +171,47 @@ export async function readHandinVersionPosts(
 
 // ── Reads ────────────────────────────────────────────────────────────────────
 
+/** How the actor reads the subject's report; one who may not is refused. */
+async function readerOf(db: Database, actor: HandinActor, subject: Subject, catalog: PageCatalog): Promise<ReportReader> {
+  const access = accessOf(actor, subject, catalog);
+  if (actor.kind === "agent") return { ...access, kind: "agent", userIds: subject.userIds, decides: false, decidesGone: false };
+  const logins = access.access === "own" ? subject.userIds : (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId];
+  return { ...access, kind: "person", userIds: logins, decides: actor.role === "owner" || actor.role === "team_lead", decidesGone: actorDecidesGone(actor) };
+}
+
 /**
  * A shift and its report as the reader may see it, as they stand: nothing is written here, whoever reads. What is due on
  * a report (its move to «Подтвердите», a take still asked, the signature) is workboard/deadlines.ts's: the scheduler
- * looks every 3 s, and a write on the board does it for its own report before it answers with this read. Who may read
- * and the report's row come first, one after another; then the reads that do not need one another go in waves of at most
- * four (`together`: in turn inside a transaction), each asked under its own condition, and the claims only once the view
- * says which lines are seen.
+ * looks every 3 s, and a write on the board does it for its own report before it answers with this read. Hub's tables
+ * alone: what the ledger and the pages' browsers add is `readSubject`'s.
  */
-export async function readSubject(app: HandinApp, actor: HandinActor, subject: Subject, now: Date, options: { withPost?: boolean } = {}): Promise<ShiftReportResponse> {
+export async function readReportAt(app: HandinApp, actor: HandinActor, subject: Subject, now: Date): Promise<{ report: ShiftReportResponse; catalog: PageCatalog; reader: ReportReader; facts: ReportFacts }> {
   const { db } = app;
   const catalog = await pageCatalog(db);
-  const access = accessOf(actor, subject, catalog);
-  // A gone shift's report (`subjectOf`, `allowGoneWithReport`) is read as it was counted: nothing is due on it, no draft
-  // is computed, nothing on the board is the reader's to press; it waits for the owner (`gone`).
-  const goneShift = subject.shift.state === "dropped" || subject.shift.state === "merged";
-  const handin = await findHandinByShift(db, subject.shift.id);
-  const own = access.access === "own";
-  const shiftPages = subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel);
-
-  // The first wave: the report's own rows. The marks are of a draft: the person's own is always wanted, another reader's
-  // only once the versions say nothing is handed in.
-  const [versions, ownMarks, offPlatformRows, [postCopies, arbiterMinutes]] = await together(db, [
-    async () => (handin === null ? [] : listHandinVersions(db, handin.id)),
-    async () => (handin === null || goneShift || !own ? [] : listHandinMarks(db, handin.id)),
-    async () => (handin === null ? [] : listOffPlatform(db, handin.id)),
-    async () => [handin === null ? [] : await listHandinPostCopies(db, handin.id), await saleArbiterMinutesNow(app)] as const,
-  ]);
-  const latest = versions.at(-1) ?? null;
-
-  // The person's draft: their own reading, a team lead's and the owner's before anything is handed in.
-  const wantsDraft = !goneShift && (own || (latest === null && access.draftPreview));
-  const marks = handin === null || !wantsDraft || own ? ownMarks : await listHandinMarks(db, handin.id);
-  const agentGrant = actor.kind === "agent" ? { allowedPageIds: new Set(actor.pageIds) } : undefined;
-  const facts = wantsDraft ? await draftFacts(db, subject, handin, catalog, now, marks, [], agentGrant) : null;
-  const draft = facts === null ? null : draftLines(facts, marks);
-  const offPlatform = offPlatformOfRows(offPlatformRows, catalog.labelOf);
-
-  const lineIds = [...(draft ?? []), ...(latest?.lines ?? [])].flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
-  const nameIds = [
-    subject.shift.userId,
-    ...[...(draft ?? []), ...(latest?.lines ?? [])].flatMap((line) => [line.rule.toUserId, line.rule.senderUserId, line.shareWithUserId]),
-    ...versions.map((version) => version.actorUserId),
-  ].filter((id): id is number => id !== null);
-  // The second wave: what the lines and versions name. The colleagues are the person's own reading, the reader's logins
-  // another person's: never both.
-  const [[names, keyNames], fans, details, colleagues, readerPerson] = await together(db, [
-    async () => [
-      await listHandinNames(db, nameIds),
-      await listHandinAgentKeyNames(db, versions.flatMap((version) => (version.agentKeyId === null ? [] : [version.agentKeyId]))),
-    ] as const,
-    () => listHandinSaleFans(db, lineIds),
-    async () => (facts === null ? new Map<number, ShiftReportLineFacts>() : lineDetails(db, subject, facts, catalog)),
-    async () => (own && subject.enabled && !goneShift
-      ? listHandinColleagues(db, {
-        pageIds: shiftPages.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined),
-        exceptUserIds: subject.userIds,
-      })
-      : []),
-    async () => (own || actor.kind !== "person" ? null : findHandinPersonOfUser(db, actor.userId)),
-  ]);
-  const context: ViewContext = { details, catalog, names, fans };
-  const posts = own && !goneShift && latest !== null && handin !== null ? postsOf(latest, subject, handin, context) : [];
-
-  let view: ShiftReportBody | null = null;
-  if (wantsDraft) {
-    view = bodyOf({
-      source: "draft", version: null, subject, lines: draft ?? [], offPlatform, comment: handin?.comment ?? "", modelComments: handin?.modelComments ?? {},
-      shiftPages, cutTo: access.cutTo, computedAt: now, context,
-    });
-  } else if (latest !== null) {
-    view = bodyOf({
-      source: "version", version: latest, subject, lines: latest.lines, offPlatform: latest.offPlatform.map((line) => ({ ...line })),
-      comment: latest.comment, modelComments: latest.modelComments, shiftPages: latest.pages.map((page) => page.pageLabel), cutTo: access.cutTo,
-      computedAt: latest.submittedAt, context, storedSums: goneShift,
-    });
-  }
-
-  let afterSubmission: ShiftReportResponse["afterSubmission"] = null;
-  if (own && latest !== null && draft !== null) {
-    // Held as the board holds it (`holdsSale`): a $0 line with nothing on it holds nothing.
-    const held = new Set(latest.lines.filter(holdsSale).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId])));
-    const fresh = draft.filter((line) => line.group === "mine" && line.amountMills > 0 && line.transactionId !== null && !held.has(line.transactionId));
-    if (fresh.length > 0) afterSubmission = { count: fresh.length, mills: fresh.reduce((sum, line) => sum + line.amountMills, 0) };
-  }
-
-  // The claims of the report's sales (package G): someone's claim of the person's sale, the person's own, answered here.
-  // Another reader's are of the lines they see (review 2026-12, R11): never of a sale the view hides from them. A claim
-  // they are no side of (by every login of theirs) says neither its people, nor its why, nor the decision — unless they
-  // decide (the owner, a team lead): the sale's people's (S-5).
-  const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
-  const reader = own || actor.kind !== "person" ? null
-    : { userIds: readerPerson?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
-  // The third wave: the claims of the lines seen, and what is asked beside the board (the ledger's answers are waited for
-  // with no lock held, as before).
-  const [reportClaims, postSeen, gone, provisional] = await together(db, [
-    () => claimsOfReport(db, {
-      shiftId: subject.shift.id,
-      handinId: handin?.id ?? null,
-      userIds: subject.userIds,
-      lineIds: [...new Set(seenIds)],
-      own,
-      readerUserId: actor.kind === "person" ? actor.userId : subject.shift.userId,
-      cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
-      reader,
-    }),
-    // Asked only once the post was copied: before that there is nothing for the ledger to have seen.
-    async () => (options.withPost === true && own && !goneShift && latest !== null && handin?.postCopiedAt != null
-      ? postSeenOf(app, subject, versionReportDate(latest, handin)) : null),
-    () => goneReportView(app, { actor, subject, handin, latest }),
+  const reader = await readerOf(db, actor, subject, catalog);
+  const own = reader.access === "own";
+  const facts = await readReportFacts(db, {
+    subject, catalog, now,
+    reads: { own, preview: reader.draftPreview, decidesGone: reader.decidesGone },
+    arbiterMinutes: () => saleArbiterMinutesNow(app),
     // Told, never a hold: a computation that fails leaves it out (logged), the board reads on.
-    async () => (own && subject.shift.state === "going"
-      ? provisionalOf(app, subject, now).catch((error: unknown) => {
-        app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
-        return null;
-      })
-      : null),
-  ]);
-  // A gone shift's report waits for the owner: no claim on it is the reader's to answer.
-  const claims = goneShift ? reportClaims.map((claim) => ({ ...claim, canAnswer: false })) : reportClaims;
-  // A reader cut to their pages reads a gone shift's own pages only (its board and sums are cut the same).
-  const shiftWire = shiftWireOf(subject, handin, names);
-  const cutTo = access.cutTo;
-  const shift = goneShift && cutTo !== null ? { ...shiftWire, pages: shiftWire.pages.filter((label) => cutTo.has(label)) } : shiftWire;
-
-  return {
-    shift,
-    access: access.access,
-    enabled: subject.enabled,
-    canEdit: own && subject.enabled && !goneShift,
-    state: handin?.state ?? "open",
-    latest: latest === null ? null : versionSummary(latest, names, keyNames, access.cutTo),
-    versions: [...versions].reverse().map((version) => versionSummary(version, names, keyNames, access.cutTo)),
-    view,
-    afterSubmission,
-    posts,
-    colleagues,
-    claims,
-    boardShift: boardOn(subject),
-    board: await readBoard({
-      db, subject, catalog, cutTo: access.cutTo, draftPreview: access.draftPreview, handin, versions, draft, now,
-      posts: posts.map((post) => ({ modelSlug: post.modelSlug, modelName: post.modelName })),
-      postCopies,
-      postSeen,
-      actor: { access: access.access, kind: actor.kind, enabled: subject.enabled && !goneShift },
-      arbiterMinutes,
+    provisional: () => provisionalOf(db, subject, now).catch((error: unknown) => {
+      app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
+      return null;
     }),
-    gone,
-    provisional,
-    serverNow: now.toISOString(),
-  };
-}
-
-/**
- * The person's own shift still going, as it would stand were it closed now (chatter-shifts.ts `ifClosedNow`): what it
- * lacks to be counted as a shift. Told on the board, never a hold on «Сдать смену». Null — nothing lacks, or the work
- * going on now is not this row's.
- */
-async function provisionalOf(app: HandinApp, subject: Subject, now: Date): Promise<ShiftThresholdLeft | null> {
-  const people = await readPeopleWork(app.db, {
-    from: new Date(subject.shift.startedAt.getTime() - DAY_MS), to: now, now, pages: "all", userId: subject.shift.userId,
+    ...(actor.kind === "agent" ? { allowedPageIds: new Set(actor.pageIds) } : {}),
   });
-  // The going work is this row's only when they overlap: a row not yet closed by the sync is not the work begun after it.
-  const from = subject.shift.startedAt.getTime();
-  const to = Math.max(subject.shift.endedAt.getTime(), from);
-  const going = people.get(subject.shift.userId)?.work
-    .find((work) => work.kind === "shift" && work.ongoing && work.startedAt <= to && work.endedAt >= from) ?? null;
-  return going === null ? null : shiftThresholdLeft(going.ifClosedNow);
+  const still = reportFor(facts, reader);
+  const board = still.report.board;
+  const shifts = own && board !== null && board.preview !== true
+    ? await ownShiftsForBoard(db, { userIds: subject.userIds, since: subject.person?.submitsShiftSince ?? null, shiftId: subject.shift.id, now }) : null;
+  return { report: reportAt(still, shifts, now), catalog, reader, facts };
 }
 
-/** The shift as a report's answer names it. Pure. */
-function shiftWireOf(subject: Subject, handin: HandinRow | null, names: ReadonlyMap<number, string>): ShiftReportResponse["shift"] {
-  return {
-    id: subject.shift.id,
-    userId: subject.shift.userId,
-    personName: subject.person?.displayName ?? names.get(subject.shift.userId) ?? "",
-    ongoing: subject.shift.state === "going",
-    startedAt: subject.shift.startedAt.toISOString(),
-    endedAt: subject.shift.endedAt.toISOString(),
-    workedMinutes: subject.shift.workedMinutes,
-    reportDate: reportDateOf(subject.shift, handin),
-    pages: shiftPageLabels(subject.shift),
-  };
+/** `readReportAt`, with what the ledger and the pages' browsers say of it now. */
+export async function readSubject(app: HandinApp, actor: HandinActor, subject: Subject, now: Date, options: { withPost?: boolean } = {}): Promise<ShiftReportResponse> {
+  const { report, catalog, reader, facts } = await readReportAt(app, actor, subject, now);
+  return withLiveParts(app, report, { subject, catalog, cutTo: reader.cutTo, handin: facts.handin, latest: facts.versions.at(-1) ?? null }, now, options);
 }
 
 /** `shiftReport`: a shift and its report as the reader may see it (the board's own read asks whether the ledger has seen the post). */
@@ -584,20 +226,6 @@ export async function readShiftReport(app: HandinApp, actor: HandinActor, shiftI
     if (moved.shift.id !== subject.shift.id) return readSubject(app, actor, moved, now, { withPost: true });
   }
   return response;
-}
-
-/**
- * Whether the ledger has seen the post of the person's report day: its report days (`/v1/report-days`, the read «Мои
- * смены» makes) list a post of that day. Null — not known (the ledger away, not connected, or another person's rows).
- */
-async function postSeenOf(app: HandinApp, subject: Subject, reportDate: string): Promise<boolean | null> {
-  try {
-    const body = await ledgerGet(app, "/v1/report-days", { from: reportDate, to: reportDate, hub_user_id: String(subject.shift.userId) }, { client: "shift-report-board" });
-    const days = parseLedgerReportDays(app, body).filter((day) => day.report_date === reportDate && (subject.person === null || day.person === subject.person.code));
-    return days.some((day) => day.posted_at !== null || day.post_id !== null);
-  } catch {
-    return null;
-  }
 }
 
 /** The shift an agent means: by id, else the person's latest; the person by Telegram id or code. */
@@ -631,9 +259,6 @@ export async function readAgentShiftReport(app: HandinApp, principal: AgentAuthP
   return readSubject(app, actor, subject, now);
 }
 
-/** How many open drafts `shiftReportsList` computes for their total. */
-const LIST_DRAFTS_MAX = 7;
-
 /**
  * The person's OWN shifts not handed in yet, begun since their switch: each one's draft total now, the one number «Мои
  * смены» shows until the hand-in («предварительно») — the newest few; an older one shows none rather than slow the
@@ -646,12 +271,8 @@ export async function ownDraftTotals(
   const drafts = new Map<number, number>();
   const { person, userIds, handins, catalog, now } = input;
   if (person.submitsShiftSince === null) return drafts;
-  const since = person.submitsShiftSince.getTime();
-  const open = input.shifts
-    .filter((shift) => shift.startedAt.getTime() >= since && handins.get(shift.id)?.state !== "submitted")
-    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
-    .slice(0, LIST_DRAFTS_MAX);
-  for (const shift of open) {
+  const listed = input.shifts.map((shift) => ({ shift, startedAt: shift.startedAt.toISOString(), state: handins.get(shift.id)?.state ?? ("open" as const) }));
+  for (const { shift } of draftsOfList(listed, person.submitsShiftSince)) {
     const subject: Subject = { shift, person, userIds, enabled: true };
     const handin = handins.get(shift.id) ?? null;
     const marks = handin === null ? [] : await listHandinMarks(db, handin.id);
@@ -662,6 +283,14 @@ export async function ownDraftTotals(
   return drafts;
 }
 
+/** The window a list of shifts is asked for; one it refuses is told so. */
+export function listedDaysOf(query: { from: string; to: string }): { from: Date; to: Date } {
+  const from = new Date(`${query.from}T00:00:00+03:00`);
+  const to = new Date(Date.parse(`${query.to}T00:00:00+03:00`) + DAY_MS);
+  if (!(to > from) || to.getTime() - from.getTime() > 62 * DAY_MS) throw new BadRequestError("from..to must be 1 to 62 Moscow days");
+  return { from, to };
+}
+
 /** `shiftReportsList`: a person's shifts of a window with their report's state. */
 export async function listShiftReports(
   app: HandinApp,
@@ -670,9 +299,7 @@ export async function listShiftReports(
   now: Date = new Date(),
 ): Promise<ShiftReportsListResponse> {
   const { db } = app;
-  const fromAt = new Date(`${query.from}T00:00:00+03:00`);
-  const toAt = new Date(Date.parse(`${query.to}T00:00:00+03:00`) + DAY_MS);
-  if (!(toAt > fromAt) || toAt.getTime() - fromAt.getTime() > 62 * DAY_MS) throw new BadRequestError("from..to must be 1 to 62 Moscow days");
+  const window = listedDaysOf(query);
   const userId = query.userId ?? actor.userId;
   const person = (await listHandinPeopleOfUsers(db, [userId])).get(userId) ?? null;
   const userIds = [...new Set([userId, ...(person?.userIds ?? [])])];
@@ -685,7 +312,7 @@ export async function listShiftReports(
   if (!own && actor.role !== "owner") {
     cutTo = new Set(actor.pageIds.map((id) => catalog.labelOf.get(id)).filter((label): label is string => label !== undefined));
   }
-  const shifts = (await listHandinShifts(db, { userIds, from: fromAt, to: toAt }))
+  const shifts = (await listHandinShifts(db, { userIds, ...window }))
     .filter((shift) => cutTo === null || shift.pages.some((page) => cutTo!.has(page.pageLabel)));
   const handins = await listHandinsOfShifts(db, shifts.map((shift) => shift.id));
   const versions = await listCurrentHandinVersions(db, [...handins.values()].map((handin) => handin.id));
@@ -697,47 +324,13 @@ export async function listShiftReports(
     shifts: shifts.map((shift) => {
       const handin = handins.get(shift.id) ?? null;
       const version = handin === null ? null : versions.get(handin.id) ?? null;
-      const item = shiftListItemOf(shift, handin, version, person, cutTo);
-      // Own counted board report: each model's post copied or not; a shift of two models is copied when both are.
-      const posts = own && item.phase === "counted" && handin !== null && version !== null
-        ? postsCopiedOf(version, shift, catalog, copiedModels.get(handin.id) ?? [], handin.postCopiedAt !== null)
-        : null;
       return {
-        ...item,
-        postCopied: posts === null ? null : posts.copied >= posts.total,
-        posts,
+        ...shiftListItemOf(shift, handin, version, person, cutTo),
+        ...postsOfList({ shift, person }, handin, version, catalog, handin === null ? [] : copiedModels.get(handin.id) ?? [], own),
         draftTotalMills: drafts.get(shift.id) ?? null,
       };
     }),
     serverNow: now.toISOString(),
-  };
-}
-
-/**
- * How many of a version's posts (one per model, `postPagesOf`) are copied, of how many. A report copied before the copy
- * of each model was kept (0427: none kept, the report's own mark set) counts every post copied. Pure.
- */
-function postsCopiedOf(version: HandinVersionRow, shift: HandinShift, catalog: PageCatalog, copied: readonly string[], copiedBefore: boolean): { copied: number; total: number } {
-  const models = modelsOfPages(catalog, postPagesOf(version, { shift }).map((page) => page.pageLabel)).map((model) => model.slug);
-  return { copied: copied.length === 0 && copiedBefore ? models.length : models.filter((slug) => copied.includes(slug)).length, total: models.length };
-}
-
-/** A shift of a list with its stored report: the newest version's number and total (cut to the reader's pages). Pure. */
-function shiftListItemOf(shift: HandinShift, handin: HandinRow | null, version: HandinVersionRow | null, person: HandinPerson | null, cutTo: Set<string> | null) {
-  return {
-    // The board's phase, read as the board reads it (shift-report-board-view.ts): «Мои смены» names the next step by it.
-    phase: boardOn({ person, shift }) ? phaseOf(handin) : null,
-    shiftId: shift.id,
-    userId: shift.userId,
-    startedAt: shift.startedAt.toISOString(),
-    endedAt: shift.endedAt.toISOString(),
-    ongoing: shift.state === "going",
-    reportDate: reportDateOf(shift, handin),
-    pages: shiftPageLabels(shift),
-    state: handin?.state ?? ("open" as const),
-    version: version?.version ?? null,
-    submittedAt: version?.submittedAt.toISOString() ?? null,
-    totalMills: version === null ? null : versionTotalFor(version, cutTo),
   };
 }
 

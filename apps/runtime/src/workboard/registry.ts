@@ -20,6 +20,7 @@ import { presenceKind } from "./kinds/presence.ts";
 import { pulseKind } from "./kinds/pulse.ts";
 import { pulsePageKind } from "./kinds/pulsePage.ts";
 import { questionKind } from "./kinds/question.ts";
+import { reportKind } from "./kinds/report.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { shiftQualityKind } from "./kinds/shiftQuality.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
@@ -80,6 +81,7 @@ export const WB_KINDS = wbRegistry([
   questionKind,
   heldSendKind,
   matterKind,
+  reportKind,
   saleKind,
   sourceKind,
   sourceFanKind,

@@ -2790,63 +2790,83 @@ async function claimWires(db: Database, claims: readonly SaleClaimRow[]): Promis
   });
 }
 
+/** A shift report, as its claims are looked for: the sales are of the lines its reader sees. */
+interface ReportOfClaims {
+  shiftId: number;
+  handinId: number | null;
+  userIds: readonly number[];
+  lineIds: ReadonlySet<number>;
+}
+
+/** Incoming — of a sale of the person on this shift: by the side's shift, or a line of the report. */
+const comesTo = (claim: SaleClaimRow, report: ReportOfClaims) => claim.sideUserId !== null && report.userIds.includes(claim.sideUserId)
+  && (claim.sideShiftId === report.shiftId || (claim.transactionId !== null && report.lineIds.has(claim.transactionId)));
 /**
- * The claims of a shift report (`shiftReport.claims`): incoming — someone claims a sale of the person on this shift (by
- * the side's shift, or a line of the report); outgoing — the report's own; for another reader, those of the pages they
- * may open (the owner every one).
+ * Outgoing — the report's own: a word of its version or its draft; or a dispute of the board (`move`, no report of the
+ * claimant) the person opened on a sale of this report.
  */
-export async function claimsOfReport(
-  db: Database,
-  input: {
-    shiftId: number; handinId: number | null; userIds: readonly number[]; lineIds: readonly number[]; own: boolean; readerUserId: number; cutToPageIds: ReadonlySet<number> | null;
+const goesFrom = (claim: SaleClaimRow, report: ReportOfClaims) => (report.handinId !== null && claim.claimantHandinId === report.handinId)
+  || (claim.origin === "move" && claim.claimantUserId !== null && report.userIds.includes(claim.claimantUserId)
+    && claim.transactionId !== null && report.lineIds.has(claim.transactionId));
+
+/** The claims of a report for whoever reads it: `claimsOfReport` cuts them for one reader. */
+export interface ReportClaims {
+  rows: SaleClaimRow[];
+  wires: Map<number, SaleClaim>;
+  /** The sales claimed that no line of the report has. */
+  sales: Map<number, HandinSaleRow>;
+}
+
+/** `lineIds` — every line anyone reads in the report. */
+export async function readReportClaims(db: Database, input: { shiftId: number; handinId: number | null; userIds: readonly number[]; lineIds: readonly number[] }): Promise<ReportClaims> {
+  const report = { ...input, lineIds: new Set(input.lineIds) };
+  const ofSales = input.lineIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: input.lineIds });
+  const ofSide = await listSaleClaims(db, { sideUserIds: input.userIds });
+  const byId = new Map<number, SaleClaimRow>();
+  for (const claim of [...ofSales, ...ofSide]) {
+    if (claim.state !== "withdrawn" && (comesTo(claim, report) || goesFrom(claim, report))) byId.set(claim.id, claim);
+  }
+  const rows = [...byId.values()].sort((a, b) => a.claimedAt.getTime() - b.claimedAt.getTime() || a.id - b.id);
+  const wires = new Map((await claimWires(db, rows)).map((wire) => [wire.id, wire]));
+  const missing = rows.flatMap((claim) => (claim.transactionId !== null && !report.lineIds.has(claim.transactionId) ? [claim.transactionId] : []));
+  return { rows, wires, sales: new Map((await listHandinSalesByIds(db, missing)).map((sale) => [sale.transactionId, sale])) };
+}
+
+/**
+ * The claims of a shift report (`shiftReport.claims`): incoming (`comesTo`), outgoing (`goesFrom`); for another reader,
+ * those of the pages they may open (the owner every one). Pure.
+ */
+export function claimsOfReport(
+  claims: ReportClaims,
+  input: Omit<ReportOfClaims, "lineIds"> & {
+    lineIds: readonly number[]; own: boolean; cutToPageIds: ReadonlySet<number> | null;
     /**
      * Another reader (review 2026-12, R11): only the claims of the lines they see (`lineIds`), and one they are no side
      * of says neither its people nor its why nor the decision unless they decide (`decides`). Null — the person's own.
      */
-    reader?: { userIds: readonly number[]; decides: boolean } | null;
+    reader: { userIds: readonly number[]; decides: boolean } | null;
   },
-): Promise<ShiftReportClaim[]> {
-  const ofSales = input.lineIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: input.lineIds });
-  const ofSide = await listSaleClaims(db, { sideUserIds: input.userIds });
-  const byId = new Map<number, SaleClaimRow>();
-  const seen = new Set(input.lineIds);
-  for (const claim of [...ofSales, ...ofSide]) {
-    if (claim.state === "withdrawn") continue;
-    // Another reader: a sale the view hides from them has no claim either.
-    if (!input.own && claim.transactionId !== null && !seen.has(claim.transactionId)) continue;
-    const incoming = claim.sideUserId !== null && input.userIds.includes(claim.sideUserId)
-      && (claim.sideShiftId === input.shiftId || (claim.transactionId !== null && input.lineIds.includes(claim.transactionId)));
-    // The report's own: a word of its version or its draft; or a dispute of the board (`move`, no report of the claimant)
-    // the person opened on a sale of this report.
-    const outgoing = (input.handinId !== null && claim.claimantHandinId === input.handinId)
-      || (claim.origin === "move" && claim.claimantUserId !== null && input.userIds.includes(claim.claimantUserId)
-        && claim.transactionId !== null && input.lineIds.includes(claim.transactionId));
-    if (!incoming && !outgoing) continue;
-    if (input.cutToPageIds !== null && (claim.pageId === null || !input.cutToPageIds.has(claim.pageId))) continue;
-    byId.set(claim.id, claim);
-  }
-  const claims = [...byId.values()].sort((a, b) => a.claimedAt.getTime() - b.claimedAt.getTime() || a.id - b.id);
-  const wires = await claimWires(db, claims);
-  const lines = new Set(input.lineIds);
-  const missing = claims.filter((claim) => claim.transactionId !== null && !lines.has(claim.transactionId)).map((claim) => claim.transactionId!);
-  const sales = new Map((await listHandinSalesByIds(db, missing)).map((sale) => [sale.transactionId, sale]));
+): ShiftReportClaim[] {
+  const report = { ...input, lineIds: new Set(input.lineIds) };
   const { reader } = input;
-  return claims.map((claim, at) => {
+  return claims.rows.flatMap((claim) => {
+    // Another reader: a sale the view hides from them has no claim either.
+    if (!input.own && claim.transactionId !== null && !report.lineIds.has(claim.transactionId)) return [];
+    if (!comesTo(claim, report) && !goesFrom(claim, report)) return [];
+    if (input.cutToPageIds !== null && (claim.pageId === null || !input.cutToPageIds.has(claim.pageId))) return [];
     const incoming = claim.sideUserId !== null && input.userIds.includes(claim.sideUserId);
-    const sale = claim.transactionId === null ? undefined : sales.get(claim.transactionId);
+    const sale = claim.transactionId === null ? undefined : claims.sales.get(claim.transactionId);
+    const wire = claims.wires.get(claim.id)!;
     // A reader who is no side of it and does not decide it (S-5): the claim's kind, word and state, nothing of its people.
-    const party = reader == null || reader.decides || [claim.claimantUserId, claim.sideUserId].some((id) => id !== null && reader.userIds.includes(id));
-    const wire = party ? wires[at]! : {
-      ...wires[at]!, claimant: null, side: null, note: null, answerNote: null, escalatedWhy: null, arbiterUntil: null, decision: null,
-    };
-    return {
-      ...wire,
+    const party = reader === null || reader.decides || [claim.claimantUserId, claim.sideUserId].some((id) => id !== null && reader.userIds.includes(id));
+    return [{
+      ...(party ? wire : { ...wire, claimant: null, side: null, note: null, answerNote: null, escalatedWhy: null, arbiterUntil: null, decision: null }),
       direction: incoming ? "incoming" as const
         : claim.claimantHandinId === input.handinId || (claim.origin === "move" && claim.claimantUserId !== null && input.userIds.includes(claim.claimantUserId))
           ? "outgoing" as const : "other" as const,
-      canAnswer: input.own && incoming && input.userIds.includes(input.readerUserId) && answerable(claim),
+      canAnswer: input.own && incoming && answerable(claim),
       sale: sale === undefined ? null : { kind: sale.kind, occurredAt: sale.occurredAt.toISOString(), netMills: sale.netMills, fan: sale.fan },
-    };
+    }];
   });
 }
 

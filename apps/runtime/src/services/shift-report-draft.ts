@@ -10,13 +10,13 @@ import {
   listHandinMarks,
   listHandinNames,
   listHandinOtherReports,
+  listHandinPages,
   listHandinRenewals,
   listHandinSaleFans,
   listHandinSaleKinds,
   listHandinSalesByIds,
   listHandinShifts,
   listHandinsOfShifts,
-  listMatterPageLabels,
   listPersonWorkingPageRows,
   listRecipientOpenShifts,
   listReportedSales,
@@ -25,7 +25,6 @@ import {
   listSaleFacts,
   listSaleHomes,
   listSalesMessagedByUsers,
-  listVisiblePages,
   versionReportDate,
   type Database,
   type HandinDoor,
@@ -143,15 +142,17 @@ export interface Subject {
  * refuses it before it could reach the shift it joined: dropped — 404; merged — 409 `shift_gone`.
  */
 export async function subjectOf(db: Database, shiftId: number, options: { allowGoneWithReport?: boolean } = {}): Promise<Subject> {
+  const subject = await readSubjectOf(db, shiftId);
+  const gone = subject !== null && options.allowGoneWithReport !== true ? subject.shift.state : null;
+  if (subject === null || gone === "dropped") throw new NotFoundError("No such shift");
+  if (gone === "merged") throw new ConflictError("This shift was merged into another: its own report waits for the owner", { reason: "shift_gone" });
+  return subject;
+}
+
+/** `subjectOf` for a read, a gone shift with a report of its own too; null — there is none. */
+export async function readSubjectOf(db: Database, shiftId: number): Promise<Subject | null> {
   const shift = await findHandinShift(db, shiftId, { keepOwnReport: true });
-  if (shift === null) throw new NotFoundError("No such shift");
-  if (shift.state === "dropped" || shift.state === "merged") {
-    const withReport = shift.ownReport === true;
-    if (!withReport || (shift.state === "dropped" && options.allowGoneWithReport !== true)) throw new NotFoundError("No such shift");
-    if (options.allowGoneWithReport !== true) {
-      throw new ConflictError("This shift was merged into another: its own report waits for the owner", { reason: "shift_gone" });
-    }
-  }
+  if (shift === null || ((shift.state === "dropped" || shift.state === "merged") && shift.ownReport !== true)) return null;
   const person = await findHandinPersonOfUser(db, shift.userId);
   const userIds = [...new Set([shift.userId, ...(person?.userIds ?? [])])];
   return { shift, person, userIds, enabled: person?.submitsShiftSince != null };
@@ -164,14 +165,13 @@ export interface PageCatalog {
   info: Map<string, { platform: string; modelSlug: string; modelName: string }>;
 }
 
+/** The catalog only names pages: who may read which is `accessOf`'s. */
 export async function pageCatalog(db: Database): Promise<PageCatalog> {
-  const labels = await listMatterPageLabels(db);
-  // The catalog only names pages: who may read which is `accessOf`'s.
-  const visible = await listVisiblePages(db);
+  const pages = await listHandinPages(db);
   return {
-    idOf: labels.idOf,
-    labelOf: labels.labelOf,
-    info: new Map(visible.map((page) => [page.label, { platform: page.platform, modelSlug: page.modelSlug ?? page.label, modelName: page.modelName ?? page.label }])),
+    idOf: new Map(pages.map((page) => [page.label, page.id])),
+    labelOf: new Map(pages.map((page) => [page.id, page.label])),
+    info: new Map(pages.filter((page) => page.active).map(({ label, platform, modelSlug, modelName }) => [label, { platform, modelSlug, modelName }])),
   };
 }
 
@@ -210,20 +210,33 @@ export function commentsOf(
   return modelsOfPages(catalog, pages).map((model) => ({ modelSlug: model.slug, modelName: model.name, comment: modelComment(report, model.slug) }));
 }
 
-/** How the reader may see the subject: own, the owner's, a reader on shared pages (cut to them), or not at all. */
-export function accessOf(actor: HandinActor, subject: Subject, catalog: PageCatalog): { access: "own" | "read"; cutTo: Set<string> | null; draftPreview: boolean } {
+/** How a reader sees a report: whole or cut to their pages (`cutTo`), before anything is handed in or not. */
+export interface ReportAccess {
+  access: "own" | "read";
+  cutTo: Set<string> | null;
+  draftPreview: boolean;
+}
+
+/** How a person may see the subject: own, the owner's, a reader on shared pages (cut to them), or not at all (null). `pageIds` — the pages their login was given. Pure. */
+export function personAccess(reader: { userId: number; role: string; pageIds: Iterable<number> }, subject: Pick<Subject, "shift" | "userIds">, catalog: Pick<PageCatalog, "labelOf">): ReportAccess | null {
+  if (subject.userIds.includes(reader.userId)) return { access: "own", cutTo: null, draftPreview: false };
+  if (reader.role === "owner") return { access: "read", cutTo: null, draftPreview: true };
+  const mine = new Set([...reader.pageIds].flatMap((id) => catalog.labelOf.get(id) ?? []));
+  if (!shiftPageLabels(subject.shift).some((label) => mine.has(label))) return null;
+  return { access: "read", cutTo: mine, draftPreview: reader.role === "team_lead" };
+}
+
+/** `personAccess`, or an agent's: an agent writes for the person. One who may not see it is refused. */
+export function accessOf(actor: HandinActor, subject: Subject, catalog: PageCatalog): ReportAccess {
   if (actor.kind === "agent") {
-    // An agent writes for the person: every page of the shift must be of its grant.
+    // Every page of the shift must be of its grant.
     const granted = new Set(actor.pageIds);
     if (!shiftPageLabels(subject.shift).every((label) => granted.has(catalog.idOf.get(label) ?? -1))) throw notFound();
     return { access: "own", cutTo: null, draftPreview: false };
   }
-  if (subject.userIds.includes(actor.userId)) return { access: "own", cutTo: null, draftPreview: false };
-  if (actor.role === "owner") return { access: "read", cutTo: null, draftPreview: true };
-  const mine = new Set(actor.pageIds.map((id) => catalog.labelOf.get(id)).filter((label): label is string => label !== undefined));
-  const shared = shiftPageLabels(subject.shift).filter((label) => mine.has(label));
-  if (shared.length === 0) throw new ForbiddenError("This shift is on pages you do not work");
-  return { access: "read", cutTo: mine, draftPreview: actor.role === "team_lead" };
+  const access = personAccess(actor, subject, catalog);
+  if (access === null) throw new ForbiddenError("This shift is on pages you do not work");
+  return access;
 }
 
 /** The writer must be the person, switched on; an agent's sender must be the person's Telegram id. */

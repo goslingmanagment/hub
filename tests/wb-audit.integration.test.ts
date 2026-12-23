@@ -218,6 +218,26 @@ describe("Workboard's auditor", () => {
     expect((await kindState()).verified).toBe(true);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("leaves alone a row that only looks around at a change, taken or not, until its time comes", async () => {
+    const models = nameKind.inputs[0] as Extract<WbKind["inputs"][number], { table: string }>;
+    const around: WbKind = { ...nameKind, inputs: [{ ...models, keysOf: async () => [], later: { ms: 5 * MINUTE, keysOf: models.keysOf } }] };
+    const { auditor, settle, start, audit } = hub([around]);
+    await start();
+    await audit();
+    later(61 * MINUTE);
+    await q("update models set name = 'Ada' where id = 1");
+    await q("update wb_dirty set marked_at = $1", [now]);
+    await auditor.portion();
+    later(61 * MINUTE);
+    await q("update wb_dirty set marked_at = $1", [now]);
+    await settle();
+    await auditor.portion();
+    expect(await mistakes()).toEqual([]);
+    later(5 * MINUTE);
+    await settle();
+    expect((await q("select doc->>'name' as name from wb_rows where key = '1'"))[0]).toEqual({ name: "Ada" });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("leaves what a row reads by a timer until the row's moment, unless that is far off, and nothing else of the row", async () => {
     let dueInMs = 5 * MINUTE;
     const timed: WbKind = {

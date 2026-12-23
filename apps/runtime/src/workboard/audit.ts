@@ -195,7 +195,7 @@ export class WbAuditor {
   /** The next slice of the pass, and its end. The milliseconds it only waited. */
   private async advance(kind: WbKind, pass: Pass): Promise<number> {
     const { db } = this.options.app;
-    const keys = pass.keys.slice(pass.at, pass.at + SLICE[kind.lane]);
+    const keys = pass.keys.slice(pass.at, pass.at + Math.min(SLICE[kind.lane], kind.atOnce ?? Infinity));
     let waited = 0;
     const suspects = await this.look(kind, keys);
     if (suspects.size > 0) {
@@ -272,7 +272,7 @@ export class WbAuditor {
       if (input.table === undefined || own.length === 0) continue;
       if (own.some((mark) => mark.op === "T")) return all;
       try {
-        for (const key of await inSavepoint(db, (inner) => input.keysOf(own, inner, now))) coming.add(key);
+        for (const key of await inSavepoint(db, async (inner) => [...await input.keysOf(own, inner, now), ...await input.later?.keysOf(own, inner, now) ?? []])) coming.add(key);
       } catch (error) {
         if (!isRowsFault(error)) throw error;
         return all;
