@@ -1,9 +1,9 @@
 /**
- * OnlyFans through the vendor (OnlyFans API): links, Smart Links, media,
- * typed exports, profile visitors and account actions of the two OnlyFans
- * pages. Collection stopped two days before the request (2026-11-01 in
- * reality), so everything here is what Hub kept until then: full, a few days
- * old, and honest about the stop.
+ * OnlyFans through the vendor (OnlyFans API): links, media, typed exports,
+ * profile visitors and account actions of the two OnlyFans pages. Collection
+ * stopped two days before the request (2026-11-01 in reality), so everything
+ * here is what Hub kept until then: full, a few days old, and honest about
+ * the stop.
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 
@@ -16,8 +16,6 @@ import { trafficSourceLinks } from "./traffic-sources.ts";
 type OfLinks = KernelOperationResponse<"ofLinksGet">;
 type OfLink = OfLinks["links"][number];
 type OfLinksPage = OfLinks["pages"][number];
-type Marketing = KernelOperationResponse<"ofapiMarketingGet">;
-type Resource = Marketing["resources"][number];
 type Media = KernelOperationResponse<"ofapiMediaGet">;
 type Job = KernelOperationResponse<"ofapiTypedExportList">["jobs"][number];
 type VisitorDay = KernelOperationResponse<"ofapiProfileVisitorsGet">["days"][number];
@@ -219,120 +217,6 @@ export function ofLinks(now: Date, pageId: number | undefined): OfLinks {
     staleAfterHours: 12,
     pages: OF_PAGES.map((page) => linksPage(now, page, links.filter((link) => link.pageId === page.id))),
     links: pageId === undefined ? links : links.filter((link) => link.pageId === pageId),
-  };
-}
-
-// --- Smart Links ---------------------------------------------------------------
-
-const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-function ulid(seed: string): string {
-  const random = rng(`ulid:${seed}`);
-  return `01J${Array.from({ length: 23 }, () => ULID_ALPHABET[Math.floor(random() * 32)]).join("")}`;
-}
-
-function resource(base: Pick<Resource, "pageId" | "kind" | "id" | "name" | "observedAt"> & Partial<Resource>): Resource {
-  return {
-    nativeAccountRef: null, shared: false, parentId: null, linkType: null, platform: null, platformPixelId: null,
-    publicUrl: null, httpMethod: null, status: null, destination: null, clicks: null, conversions: null, subscribers: null,
-    spenders: null, revenueMills: null, revenueBasis: "unspecified", cost: null, tags: [], eventNames: {}, conversionTypes: [],
-    scope: null, linkIds: [], templateVariables: [], headerNames: [], hasBodyTemplate: false,
-    ...base,
-  };
-}
-
-export function ofapiMarketing(now: Date): Marketing {
-  const [mia, vip] = OF_PAGES;
-  if (!mia || !vip) throw new Error("demo: OnlyFans pages missing");
-  const observed = iso(new Date(lastRun(now) - HOUR_MS));
-  const linkA = ulid("smart:mia:reddit");
-  const linkB = ulid("smart:mia:x");
-  const linkC = ulid("smart:vip:trial");
-  const resources: Resource[] = [
-    resource({
-      pageId: mia.id, nativeAccountRef: ofAccountId(mia), kind: "smart_link", id: linkA, name: "Reddit · октябрьская кампания", observedAt: observed,
-      linkType: "tracking_link", publicUrl: "https://sl.demo-links.invalid/mia-reddit", status: "active",
-      clicks: 4182, conversions: 391, subscribers: 236, spenders: 61, revenueMills: String(mills(2874.4)), revenueBasis: "net",
-      cost: { inputMode: "cpc", inputValue: "0.09", currency: "USD", unit: "per_click", source: "provider_campaign_configuration" },
-      tags: ["reddit", "october"],
-    }),
-    resource({
-      pageId: mia.id, nativeAccountRef: ofAccountId(mia), kind: "smart_link", id: linkB, name: "X · реклама у партнёров", observedAt: observed,
-      linkType: "tracking_link", publicUrl: "https://sl.demo-links.invalid/mia-x", status: "active",
-      clicks: 1265, conversions: 88, subscribers: 54, spenders: 12, revenueMills: String(mills(612.75)), revenueBasis: "net",
-      tags: ["x"],
-    }),
-    resource({
-      pageId: vip.id, nativeAccountRef: ofAccountId(vip), kind: "smart_link", id: linkC, name: "VIP · пробные 7 дней", observedAt: observed,
-      linkType: "free_trial", publicUrl: "https://sl.demo-links.invalid/mia-vip-trial", status: "active",
-      clicks: 702, conversions: 140, subscribers: 97, spenders: 21, revenueMills: String(mills(1190.2)), revenueBasis: "net",
-    }),
-    resource({
-      pageId: mia.id, nativeAccountRef: ofAccountId(mia), kind: "pixel", id: "5512", parentId: linkA, name: "Meta · основной пиксель", observedAt: observed,
-      platform: "meta", platformPixelId: "8812045519034", status: "active",
-      eventNames: { event_click: "ViewContent", event_new_subscriber: "Subscribe", event_first_transaction: "Purchase" },
-    }),
-    resource({
-      pageId: mia.id, nativeAccountRef: ofAccountId(mia), kind: "pixel", id: "5513", parentId: linkB, name: null, observedAt: observed,
-      platform: "creatortraffic", platformPixelId: null, status: "paused",
-    }),
-    resource({
-      pageId: null, kind: "postback", id: "17", shared: true, name: null, observedAt: observed,
-      httpMethod: "POST", destination: "https://track.demo-agency.invalid/of/postback", scope: "global",
-      conversionTypes: ["new_subscriber", "new_transaction"], templateVariables: ["{click_id}", "{amount}", "{smart_link_id}"],
-      headerNames: ["Authorization"], hasBodyTemplate: true,
-    }),
-  ];
-  const stop = ofStop(now).getTime();
-  const daily = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(stop - (7 - index) * DAY_MS);
-    const random = rng(`smart-daily:${isoDay(day)}`);
-    const clicks = intBetween(random, 110, 240);
-    const subscribers = Math.round(clicks * between(random, 0.05, 0.08));
-    return {
-      period: "daily" as const, timestamp: isoDay(day), clicks, subscribers, spenders: Math.max(1, Math.round(subscribers * 0.25)),
-      revenueMills: String(mills(Math.round(subscribers * between(random, 9, 15) * 100) / 100)), revenueBasis: "net" as const, attributionOnly: true as const,
-    };
-  });
-  const fans = demoFans(mia.label).slice(5, 13);
-  const conversions = fans.map((fan, index) => ({
-    period: "row" as const, occurredAt: iso(new Date(stop - (index * 7 + 3) * HOUR_MS)), fanId: fan.platformUserId, username: fan.username,
-    conversionType: index % 3 === 0 ? "new_transaction" : "new_subscriber", country: fan.country,
-    isBot: false, isDuplicate: index === 4, organic: index === 6, previouslySubscribed: index === 2,
-    subscribedUsingPromo: false, currentSubscriptionFromSmartLink: index !== 6,
-    amountNetMills: index % 3 === 0 ? String(mills(pick(rng(`conv:${index}`), [9.99, 14.99, 24.0]))) : null,
-    attributionOnly: true as const,
-  }));
-  const intent = (id: string, action: string, state: string, at: number, preview: Partial<Marketing["intents"][number]["preview"]>, extra: Partial<Marketing["intents"][number]> = {}): Marketing["intents"][number] => ({
-    id: demoUuid(`mkt:${id}`), action, state, errorCode: null, remoteId: null, accountingState: "complete", projectionState: "complete",
-    createdAt: iso(new Date(at)), responseObservationId: state === "prepared" ? null : 90_000 + id.length * 13,
-    preview: {
-      pageId: mia.id, pageLabel: mia.label, accountId: ofAccountId(mia), values: [], destination: null, templateVariables: [], headerNames: [],
-      targetId: null, changedFields: [], conversionTypes: [], scope: null, affectedLinkIds: [], affectedLinksComplete: true,
-      effect: "", externalTest: false, estimatedCredits: 1, ...preview,
-    },
-    ...extra,
-  });
-  return {
-    resources,
-    analytics: [
-      {
-        pageId: mia.id, operation: "ofapi_read_smart_link_stats", linkId: linkA, observedAt: observed,
-        window: { from: isoDay(new Date(stop - 7 * DAY_MS)), to: isoDay(new Date(stop - DAY_MS)) }, requestedRevenueBasis: "net",
-        coverage: { state: "complete", reason: null }, rows: daily,
-      },
-      {
-        pageId: mia.id, operation: "ofapi_read_smart_link_conversions", linkId: linkA, observedAt: observed,
-        window: { from: isoDay(new Date(stop - 3 * DAY_MS)), to: isoDay(new Date(stop - DAY_MS)) }, requestedRevenueBasis: null,
-        coverage: { state: "partial", reason: "max_calls_reached" }, rows: conversions,
-      },
-    ],
-    intents: [
-      intent("pixel-test", "pixel_test", "rejected", stop - 30 * HOUR_MS, { targetId: "5513", effect: "Отправит тестовое событие «Новая подписка» в CreatorTraffic", externalTest: true }, { errorCode: "pixel_test_unsupported" }),
-      intent("tags", "tags_add", "succeeded", stop - 4 * DAY_MS, { targetId: linkA, values: [{ field: "tags", value: ["reddit", "october"] }], effect: "Добавит 2 тега к Smart Link «Reddit · октябрьская кампания»" }, { remoteId: linkA }),
-      intent("create", "smart_link_create", "succeeded", stop - 9 * DAY_MS, { values: [{ field: "name", value: "X · реклама у партнёров" }, { field: "link_type", value: "tracking_link" }], effect: "Создаст Smart Link на странице mia-of" }, { remoteId: linkB }),
-    ],
-    attributionWindowHours: 6,
-    revenueIsAdditive: false,
   };
 }
 

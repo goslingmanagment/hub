@@ -704,12 +704,6 @@ export async function countBrowserProfileSendsSince(db: Database, input: { profi
   return Number(result.rows[0]?.n ?? 0);
 }
 
-/** A route hold an answer put on the profile (a 429, a 5xx naming its own
- *  deadline), as its send's completion records it in `outcome_detail`. */
-export function browserProfileRouteHoldDetail(holdMs: number): string {
-  return `route_hold_ms=${Math.max(0, Math.ceil(holdMs))}`;
-}
-
 /**
  * The profile's route clocks' journal read (Astra's review of PR 16, item
  * 4), as `readRouteJournal` reads a page's: per operation, the newest send
@@ -719,8 +713,8 @@ export function browserProfileRouteHoldDetail(holdMs: number): string {
  * (an unknown outcome consumes budget); only what never went
  * (`aborted_before_send`) does not count. And per operation, the latest end
  * of a route hold an answer put on it within `holdsWithinMs`
- * (`browserProfileRouteHoldDetail`): a new link (a restart) is held as the
- * one before was.
+ * (`route_hold_ms=<ms>` in `outcome_detail`): a new link (a restart) is held
+ * as the one before was.
  */
 export async function readBrowserProfileRouteJournal(
   db: Database,

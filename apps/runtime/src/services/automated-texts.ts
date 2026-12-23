@@ -57,12 +57,7 @@ const SENT_TEXTS_TTL_MS = 5 * 60_000;
 const SENT_TEXTS_MAX = 128;
 
 interface SentTextsEntry { until: number; texts: Promise<string[]> }
-let sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
-
-/** Forgets every read kept (`readAutomatedSentTexts`): a test that rewrites a window it read already. */
-export function clearAutomatedSentTextsCache(): void {
-  sentTextsCache = new WeakMap();
-}
+const sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
 
 /** The realm of the pages read (realm.ts): "all" is the live agency's; pages of the test team, the test realm. */
 async function realmOfPages(db: Database, pages: "all" | readonly number[]): Promise<"live" | "test"> {

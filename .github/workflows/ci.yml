@@ -423,7 +423,7 @@ jobs:
   # creator, or under a name only one file uses. tests/db-isolation-policy.test.ts
   # enforces both.
   # Sharding is by resolved FILE, so it is applied to the
-  # :db half directly; `test:prerequisites` is a compound `A && B` and trailing
+  # :db half directly; `test:sync-critical` is a compound `A && B` and trailing
   # args would land only on B.
   #
   # The files are packed by measured duration, not split by count: the root

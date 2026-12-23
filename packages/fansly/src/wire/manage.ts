@@ -40,8 +40,6 @@ export const FANSLY_MANAGED_TRIGGERS = [0, 3, 15] as const;
 export type FanslyManagedTrigger = (typeof FANSLY_MANAGED_TRIGGERS)[number];
 /** A profile tag's content type (the contract §2.3): a tag of the account itself. */
 export const FANSLY_PROFILE_TAG_CONTENT_TYPE = 12000;
-/** A pin's move (the contract §2.7): 1 — up, 2 — down. */
-export const FANSLY_PIN_DIRECTION = { up: 1, down: 2 } as const;
 
 /** An id of a Fansly object in a path or a body: digits only (a snowflake). */
 export const FANSLY_ID = /^[0-9]{1,30}$/;

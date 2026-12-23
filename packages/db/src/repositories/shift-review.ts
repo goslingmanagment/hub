@@ -15,7 +15,9 @@ import { broadcastCtesSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBou
 // `burstMinChats` chats of the page or more in its clock hour, or a broadcast
 // with names (`broadcastCtesSql`: one file set at one price from one sender to
 // `burstMinChats` chats within an hour, but for a message with a live answer).
-// A Hi greeting sent by the button never is (`hiGreetingSql`).
+// A Hi greeting (`composed_with` 'hi': sent with the button, from the page's
+// set to a new fan) never is and counts towards none, though the set's texts
+// repeat by design: it is the chatter's own work (owner, 2026-11-08).
 //
 // A reported send (client_send_attributions) the archive does not hold is
 // taken from the page's socket (dm_live_messages, Fansly) when the socket saw
@@ -142,7 +144,7 @@ export async function listShiftReviewMessages(
         a.composed_with is not distinct from 'hi' as hi,
         coalesce(a.priced, false) as priced_hint, a.user_id as author_id, a.observed_at as reported_at
       from message_archive m
-      -- The reported send of a page message, joined once: its author, whether it was a Hi greeting (hiGreetingSql) and priced.
+      -- The reported send of a page message, joined once: its author, whether it was a Hi greeting and priced.
       left join client_send_attributions a
         on m.is_sent_by_me and a.page_id = m.account_id and a.platform = m.platform and a.platform_message_id = m.message_ref
       where m.account_id = any(${pages}) and m.conversation_ref is not null

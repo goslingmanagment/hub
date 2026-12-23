@@ -2,8 +2,7 @@ import { FANSLY_WS_MAX_FRAME_BYTES, wsJson, wsObject } from "./fansly-ws-capture
 
 /** Candidate wire types. Enabling each type still requires the live corpus;
  * knowing how to extract an address does not certify provider semantics. */
-export const FANSLY_WS_HINT_TYPES = ["message_created", "group_created"] as const;
-export type FanslyWsHintType = typeof FANSLY_WS_HINT_TYPES[number];
+export type FanslyWsHintType = "message_created" | "group_created";
 export type FanslyWsHint = {
   type: FanslyWsHintType;
   groupRef: string;

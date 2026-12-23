@@ -63,9 +63,6 @@ export const SYNC_WAITING_REASONS = [
 ] as const;
 export type SyncWaitingReason = (typeof SYNC_WAITING_REASONS)[number];
 
-/** Caps of the merged demand (`sync_work_merge_demand`, 0228). */
-export const SYNC_WORK_DEMAND_ID_CAP = 200;
-export const SYNC_WORK_DEMAND_REASON_CAP = 20;
 /** Cap of a batch work's merged subject ids (`params.ids`, `mergeParamIds`):
  *  ten `/account?ids=` batches. Ids past it are dropped; their producer asks
  *  again on its next read. */

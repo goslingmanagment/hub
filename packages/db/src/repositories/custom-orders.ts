@@ -200,8 +200,6 @@ const ORDER_SELECT = sql`
     where o.given_message_ref is not null and gpg.model_id = p.model_id
     limit 1) giver on true`;
 
-export const CUSTOM_ORDER_ENDED_STATES: readonly CustomOrderStateRow[] = ["given", "closed", "cancelled"];
-
 /**
  * Only an unresolved payment reversal keeps a given order on the live board. Match `customOrderBurnsOf`
  * even when the original sale no longer counts. All other given orders belong in «Отдано, ждём слово фана».

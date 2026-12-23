@@ -1,6 +1,6 @@
 // WP-F3 catalog writers (migration 0136).
 //
-// The house shape, with one addition and one measurement.
+// The house shape, with one addition.
 //
 // THE SHAPE (unchanged from `fansly-stats.ts`): guarded upsert returning
 // `applied`; the newer OBSERVATION wins with `source_account_seq` as the
@@ -21,12 +21,6 @@
 // but a row that disappears and comes back UNCHANGED emits no event at all,
 // because its content hash is the one it had before. Only the roster can
 // un-mark it. Without that, "gone" would be a tombstone rather than a state.
-//
-// THE MEASUREMENT — `countPageUniqueCreatorMedia` is the offer census;
-// `countCreatorVaultUniqueMembers` is the raw-file union observed in the vault;
-// `sumCreatorVaultAlbumItemCounts` is the explicitly non-unique served sum.
-// They are related diagnostics, not interchangeable denominators: one raw file
-// can back several offers.
 
 import { sql } from "drizzle-orm";
 
@@ -695,77 +689,7 @@ export async function reconcileCatalogGiftCodePresence(
   return { marked: marked.rowCount ?? 0, cleared: cleared.rowCount ?? 0 };
 }
 
-// ── M, and the number M is NOT ───────────────────────────────────────────────
-
-/**
- * **M** — the media denominator WP-F4's whole lane is sized against.
- *
- * `count(distinct media_offer_ref)` over `creator_media`. The DISTINCT is
- * redundant against the table's own unique key and is written anyway, because
- * this number leaves the system as a named output and the query that produces
- * it should say what it means without the reader having to go and check a
- * constraint.
- */
-export async function countPageUniqueCreatorMedia(
-  db: Database,
-  pageId: number,
-): Promise<number> {
-  const result = await db.execute(sql`
-    select count(distinct media_offer_ref)::bigint as "count"
-      from creator_media
-     where page_id = ${pageId}
-  `);
-  const row = (result.rows?.[0] ?? {}) as { count?: unknown };
-  return Number(row.count ?? 0);
-}
-
-/**
- * The count of DISTINCT raw media files the creator vault's membership names.
- * It is overlap-aware across albums, but it is not the offer census: one raw
- * file can back several rows in `creator_media`.
- *
- * The user vault is excluded by `vault_kind`: it holds the account's PURCHASES
- * from other creators, and counting them would inflate the page's own
- * inventory by the size of its shopping history.
- */
-export async function countCreatorVaultUniqueMembers(
-  db: Database,
-  pageId: number,
-): Promise<number> {
-  const result = await db.execute(sql`
-    select count(distinct media_ref)::bigint as "count"
-      from creator_vault_album_members
-     where page_id = ${pageId}
-       and vault_kind = 'creator'
-  `);
-  const row = (result.rows?.[0] ?? {}) as { count?: unknown };
-  return Number(row.count ?? 0);
-}
-
-/**
- * Σ `item_count` over the creator vault — reported ONLY as explicitly
- * NON-UNIQUE membership.
- *
- * It double-counts by construction: the system albums (type 38000 / 5000 /
- * 1000) are views over the same media, and the live capture proves it — Σ was
- * 16 939 over 27 albums while 38000 (7 574 items) and 5000 (3 154 items) shared
- * one `last_item_ref`. This function exists so the two numbers can be reported
- * SIDE BY SIDE with their difference visible, which is the only honest way to
- * publish either.
- */
-export async function sumCreatorVaultAlbumItemCounts(
-  db: Database,
-  pageId: number,
-): Promise<number> {
-  const result = await db.execute(sql`
-    select coalesce(sum(item_count), 0)::bigint as "total"
-      from creator_vault_albums
-     where page_id = ${pageId}
-       and vault_kind = 'creator'
-  `);
-  const row = (result.rows?.[0] ?? {}) as { total?: unknown };
-  return Number(row.total ?? 0);
-}
+// ── The vault media hydration queue ─────────────────────────────────────────
 
 /**
  * The hydration queue for the optional media-offer ids some membership shapes

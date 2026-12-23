@@ -1170,27 +1170,7 @@ export async function findOffPlatformWithReport(
   };
 }
 
-// ── Days whose shifts are all handed in ──────────────────────────────────────
-
-/**
- * The Moscow report days in [from, to] where every closed shift of a person with the switch «сдаёт смену в системе» on
- * since before it began is handed in, and at least one such shift exists.
- */
-export async function listDaysHandedIn(db: Database, input: { from: string; to: string }): Promise<string[]> {
-  const result = await db.execute<Row>(sql`
-    select to_char(s.report_date, 'YYYY-MM-DD') as day
-    from shifts s
-    join person_logins l on l.user_id = s.user_id
-    -- The live agency's days (0414): a test shift never takes a real day out of the complete ones.
-    join people p on p.id = l.person_id and p.kind = 'human' and not p.is_test
-    join person_rights r on r.person_id = p.id and r."right" = 'submits_shift' and s.started_at >= r.granted_at
-    left join shift_handins h on h.shift_id = s.id
-    where s.state = 'closed' and s.report_date between ${input.from}::date and ${input.to}::date
-    group by s.report_date
-    having bool_and(h.state is not distinct from 'submitted')
-    order by s.report_date`);
-  return result.rows.map((row) => String(row.day));
-}
+// ── Unowned sales ────────────────────────────────────────────────────────────
 
 /** All unowned (`nobody` / `decide`) sales in `realm` from `since`, regardless of week close, newest first. */
 export async function listOpenUnownedSales(
@@ -1206,27 +1186,6 @@ export async function listOpenUnownedSales(
       ${input.transactionIds === undefined ? sql`` : sql`and h.transaction_id = any(${ids(input.transactionIds)})`}
       and h.occurred_at >= ${input.since.toISOString()}::timestamptz
     order by h.occurred_at desc, h.transaction_id desc`);
-  return result.rows.map((row) => ({
-    transactionId: num(row.transaction_id),
-    pageId: num(row.page_id),
-    occurredAt: date(row.occurred_at),
-    netMills: num(row.net_mills),
-    home: String(row.home),
-    reason: String(row.reason),
-    day: String(row.day),
-  }));
-}
-
-/** The sales of the Moscow days whose home is nobody's or the owner's to decide, as `sale_homes` keeps them. */
-export async function listUnownedSales(db: Database, input: { days: readonly string[] }): Promise<Array<{ transactionId: number; pageId: number; occurredAt: Date; netMills: number; home: string; reason: string; day: string }>> {
-  if (input.days.length === 0) return [];
-  const result = await db.execute<Row>(sql`
-    select h.transaction_id, h.page_id, h.occurred_at, h.net_mills, h.home, h.reason,
-      to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day
-    from sale_homes h
-    where h.home in ('nobody', 'decide') and ${livePageSql(sql`h.page_id`)}
-      and to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') = any(${sql.param([...input.days])}::text[])
-    order by h.occurred_at, h.transaction_id`);
   return result.rows.map((row) => ({
     transactionId: num(row.transaction_id),
     pageId: num(row.page_id),

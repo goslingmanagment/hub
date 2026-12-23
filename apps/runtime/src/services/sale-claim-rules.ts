@@ -446,11 +446,6 @@ function kindNominative(kind: string): string {
   }
 }
 
-/** The owner's weekly line: «Ничьи продажи за неделю с 10 нояб. по 16 нояб.: 7 на $212.00». */
-export function nobodyWeekTitle(input: { count: number; mills: number; from: string; to: string }): string {
-  return `Ничьи продажи за неделю с ${dayWords(input.from)} по ${dayWords(input.to)}: ${input.count} на ${money(input.mills)}`;
-}
-
 /** The owner's matter of a report's «мимо площадки»: «Мимо площадки: Алекс, 11 нояб., 2 на $150.00». */
 export function offPlatformTitle(input: { person: string; reportDate: string; count: number; mills: number }): string {
   return `Мимо площадки: ${input.person}, ${dayWords(input.reportDate)}, ${input.count === 1 ? money(input.mills) : `${input.count} на ${money(input.mills)}`}`;
