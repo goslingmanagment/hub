@@ -15,6 +15,7 @@ const row = (over: Partial<Parameters<typeof inConversationOf>[0][number]>) => (
   lastSentAt: at(0),
   heardSince: true,
   openNow: true,
+  openBeatAt: null,
   ...over,
 });
 

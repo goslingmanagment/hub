@@ -16,6 +16,7 @@ export const WB_KIND_LANES = {
   waitingOrders: "work", question: "work", heldSend: "work",
   moneyTask: "work", ledgerPay: "work", ledgerReport: "work", ledgerQuestion: "work", guide: "work",
   sourceHealth: "chat", presence: "chat", pulse: "chat", pulsePage: "chat", sourceFan: "chat", source: "chat",
+  sourceSync: "chat", sourceView: "chat", sourceTexts: "chat",
 } as const satisfies Record<string, WbLane>;
 
 export type WbKindName = keyof typeof WB_KIND_LANES;

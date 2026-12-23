@@ -17,8 +17,11 @@ const TOPICS_OF: Readonly<Record<WbKindName, readonly WorkboardLiveTopic[]>> = {
   custom: ["customs"], customBoard: ["customs"], customDetail: ["customs"], finding: ["customs"],
   matter: ["matters"], matterCheck: ["matters"], waitingOrders: ["matters"], question: ["matters"], heldSend: ["matters"], ledgerQuestion: ["matters"],
   pulse: ["pulse"], pulsePage: ["pulse"], sourceFan: ["pulse"], source: ["pulse"],
-  // The ledger's answers are its own; a stopped page and a fan's presence change no read.
-  ledgerPay: [], ledgerReport: [], sourceHealth: [], presence: [],
+  // The ledger's answers are its own; a stopped page, a fan's presence, the walks of a source and the reader's own marks on
+  // it change no read.
+  ledgerPay: [], ledgerReport: [], sourceHealth: [], presence: [], sourceSync: [], sourceView: [],
+  // On no wire.
+  sourceTexts: [],
 };
 
 export function topicsOf(changes: readonly WireChange[] | "all"): readonly WorkboardLiveTopic[] {

@@ -2,7 +2,7 @@ import {
   CLIENT_ONLINE_REASONS,
   type ClientOnlineItem,
 } from "@agency_hub_core/contracts";
-import type { OnlineCandidateRow } from "@agency_hub_core/db";
+import type { FanReachRow, OnlineCandidateRow } from "@agency_hub_core/db";
 import { plainLatinSpelling } from "@agency_hub_core/shared";
 
 /**
@@ -111,13 +111,20 @@ function actOf(reason: OnlineDecision["reason"], row: OnlineCandidateRow): Onlin
   }
 }
 
+/** Whoever is not written to whatever there is to say: «Не предлагать», and a fan the platform says cannot be written to. */
+export function closedTo(row: Pick<FanReachRow, "contactability" | "probeResolved" | "mark">): "dismissed" | "unreachable" | null {
+  if (row.mark?.action === "dismissed") return "dismissed";
+  return (row.contactability !== null && UNREACHABLE.has(row.contactability)) || row.probeResolved === false ? "unreachable" : null;
+}
+
 export function decideOnline(row: OnlineCandidateRow, context: { now: Date; others: OthersTalking | null }): OnlineDecision {
   const now = context.now.getTime();
   const { reason, reasonAt } = reasonOf(row, now);
   const act = actOf(reason, row);
   const aside = (kind: NonNullable<OnlineDecision["aside"]>, at: Date | null, by: string | null = null): OnlineDecision => ({ reason, reasonAt, act, aside: kind, asideAt: at, asideBy: by });
-  if (row.mark?.action === "dismissed") return aside("dismissed", row.mark.at, row.mark.by);
-  if ((row.contactability !== null && UNREACHABLE.has(row.contactability)) || row.probeResolved === false) return aside("unreachable", null);
+  const closed = closedTo(row);
+  if (closed === "dismissed") return aside("dismissed", row.mark!.at, row.mark!.by);
+  if (closed === "unreachable") return aside("unreachable", null);
   if (context.others !== null) return aside("in_conversation", context.others.lastSentAt, context.others.names.join(", "));
   if (reason !== "waiting" && reason !== "none") {
     if (after(row.answeredAt, now - ONLINE_RULES.wroteRecentlyHours * HOUR)) return aside("wrote_recently", row.answeredAt);

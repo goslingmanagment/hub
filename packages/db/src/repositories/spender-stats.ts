@@ -246,6 +246,34 @@ export function clockHourTextBurstSql(alias: string, minChats: number): SQL {
   )`;
 }
 
+/**
+ * The chats whose messages may have become mass ones, or stopped being them, when `changed` messages of these page hours
+ * came, went or were edited: the ones that got a text and price which that many chats more or fewer take past `minChats`
+ * (`clockHourTextBurstSql`). What a message said before is not asked: more chats than needed, never fewer.
+ */
+export async function listBurstEdgeChats(
+  db: Database, input: { hours: readonly { pageId: number; at: Date; changed: number }[]; minChats: number },
+): Promise<{ pageId: number; conversationRef: string }[]> {
+  if (input.hours.length === 0) return [];
+  const result = await db.execute<{ page_id: string | number; conversation_ref: string }>(sql`
+    select distinct h.page_id, unnest(g.chats) as conversation_ref
+    from (
+      select u.page_id, date_trunc('hour', u.at) as hour, sum(u.changed) as changed
+      from unnest(${sql.param(input.hours.map((one) => String(one.pageId)))}::bigint[],
+        ${sql.param(input.hours.map((one) => one.at.toISOString()))}::timestamptz[],
+        ${sql.param(input.hours.map((one) => one.changed))}::int[]) as u(page_id, at, changed)
+      group by 1, 2
+    ) h
+    cross join lateral (
+      select array_agg(distinct b.conversation_ref) as chats
+      from message_archive b
+      where b.account_id = h.page_id and b.is_sent_by_me and b.occurred_at >= h.hour and b.occurred_at < h.hour + interval '1 hour'
+      group by coalesce(b.text_plain, ''), coalesce(b.price_mills, 0)
+      having count(distinct b.conversation_ref) between ${input.minChats} - h.changed and ${input.minChats} - 1 + h.changed
+    ) g`);
+  return result.rows.map((row) => ({ pageId: Number(row.page_id), conversationRef: row.conversation_ref }));
+}
+
 export interface AwaitingScope {
   pageId: number;
   /** Every fan who wrote in the last AWAITING_PERSONAL_WINDOW_DAYS, not only payers. */

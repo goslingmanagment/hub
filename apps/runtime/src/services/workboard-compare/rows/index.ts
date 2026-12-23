@@ -9,6 +9,8 @@ import { customFindingsListCheck } from "./customFindingsList.ts";
 import { customOrderCheck } from "./customOrder.ts";
 import { customOrdersBoardCheck } from "./customOrdersBoard.ts";
 import { customOrdersDoneCheck } from "./customOrdersDone.ts";
+import { fanSourceListCheck } from "./fanSourceList.ts";
+import { fanSourcesCheck } from "./fanSources.ts";
 import { pagesCheck } from "./pages.ts";
 import { potDetailCheck } from "./potDetail.ts";
 import { potsListCheck } from "./potsList.ts";
@@ -32,6 +34,8 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   customOrderCheck,
   customOrdersBoardCheck,
   customOrdersDoneCheck,
+  fanSourceListCheck,
+  fanSourcesCheck,
   pagesCheck,
   potDetailCheck,
   potsListCheck,

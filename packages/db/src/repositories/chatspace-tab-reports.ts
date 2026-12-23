@@ -76,8 +76,15 @@ export async function latestChatspaceTabReport(db: Database, userId: number): Pr
     reportedAt: new Date(row.reported_at),
     extensionVersion: row.extension_version,
     route: row.route,
-    accounts: Array.isArray(row.accounts) ? (row.accounts as ChatspaceTabAccount[]) : [],
-    socket: row.socket !== null && typeof row.socket === "object" ? (row.socket as ChatspaceTabSocket) : null,
+    ...tabFacts(row.accounts, row.socket),
+  };
+}
+
+/** The two JSON columns of a report as they are read. */
+export function tabFacts(accounts: unknown, socket: unknown): Pick<ChatspaceTabReport, "accounts" | "socket"> {
+  return {
+    accounts: Array.isArray(accounts) ? (accounts as ChatspaceTabAccount[]) : [],
+    socket: socket !== null && typeof socket === "object" ? (socket as ChatspaceTabSocket) : null,
   };
 }
 

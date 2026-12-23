@@ -68,7 +68,7 @@ describe("what a reader lost", () => {
     expect(wbLostBetween(viewer(), viewer({ chatPages: new Set() }))).toEqual([{ pages: [10] }]);
     expect(wbLostBetween(viewer(), viewer({ assignedPages: new Set() }))).toEqual([{ pages: [10] }]);
     expect(wbLostBetween(viewer(), viewer({ reportUsers: new Set([2]), ownLogins: new Set([2]) }))).toEqual([{ users: [3] }]);
-    expect(wbLostBetween(viewer({ sourceBindings: new Set([30]) }), viewer())).toEqual([{ kinds: ["source", "sourceFan"] }]);
+    expect(wbLostBetween(viewer({ sourceBindings: new Set([30]) }), viewer())).toEqual([{ kinds: ["source", "sourceFan", "sourceSync", "sourceView"] }]);
     const everything = [{ kinds: expect.arrayContaining(["page"]) as unknown }];
     expect(wbLostBetween(OWNER, viewer({ userId: 1 }))).toEqual(everything);
     expect(wbLostBetween(viewer({ customsPages: null }), viewer())).toEqual(everything);

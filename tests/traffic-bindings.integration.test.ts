@@ -323,7 +323,7 @@ describe("two writers at once (П9.6)", () => {
     const results = await Promise.all(readers.map((reader) => write(reader.id, 0, "open")));
     expect(results.filter((n) => n === 1)).toHaveLength(1);
     const win = readers[results.indexOf(1)]!.id, other = readers.find((r) => r.id !== win)!.id;
-    const [r] = await sourceMembers(db, source!, [], member);
+    const [r] = await sourceMembers(db, source!, [], { now: new Date(), members: [member] });
     expect(r?.hold).toMatchObject({ user: win, revision: 1, action: "open" });
     expect(await write(other, 1, "open")).toBeUndefined();
     expect(await write(other, 1, "release")).toBeUndefined();

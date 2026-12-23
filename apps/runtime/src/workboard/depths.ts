@@ -12,9 +12,9 @@ const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
   shift: "days", shiftQuality: "days", dayPage: "days", report: "days", reportNote: "days", sale: "days",
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
-  pulsePage: "whole", source: "whole", pulse: "asked", sourceFan: "asked",
-  // The shifts are made of it; no screen shows it.
-  work: "asked",
+  pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
+  // Other rows are made of them; no screen shows them.
+  work: "asked", sourceTexts: "asked",
 };
 
 const DAYS = 31;

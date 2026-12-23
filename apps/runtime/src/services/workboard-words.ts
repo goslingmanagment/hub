@@ -12,7 +12,7 @@ const WORDS: Readonly<Record<string, string>> = {
   pot: "общаки", matter: "дела", matterCheck: "проверка дел", waitingOrders: "кастомы к выдаче", question: "вопросы", heldSend: "зависшие отправки", moneyTask: "денежные вопросы",
   ledgerPay: "выплаты ledger", ledgerReport: "отчёты ledger", ledgerQuestion: "вопросы ledger", guide: "план недели",
   sourceHealth: "сбор страниц", presence: "кто онлайн", pulse: "«Реактивация»", pulsePage: "«Реактивация», итоги страниц",
-  sourceFan: "фаны источников", source: "источники",
+  sourceFan: "фаны источников", source: "источники", sourceView: "пометки в источниках", sourceSync: "свежесть источников", sourceTexts: "рассылки источников",
   [WB_CATALOG]: "метки таблиц", day: "продажи по дням",
 } satisfies Record<WbKindName | typeof WB_CATALOG | typeof WB_DAY_KIND, string>;
 
