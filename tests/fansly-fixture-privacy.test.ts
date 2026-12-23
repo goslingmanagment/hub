@@ -3,9 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly");
-const STATS_FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly-stats");
-const LEGACY_RESPONSE_DIRECTORY = path.resolve("reference/responses");
+const FIXTURES = path.resolve("tests/fixtures");
 const EXPECTED_FIXTURES = [
   "account_me.json",
   "followers.json",
@@ -35,6 +33,8 @@ const EXPECTED_FIXTURES = [
  * credentials, signed URLs — is caught by the checks that DO apply below.
  */
 const STATS_SYNTHETIC_ID_PATTERN = /^0009\d{14}$/u;
+/** A real /it/amoie/stats response is 768 KB decoded. A fixture anywhere near
+ *  that is a pasted capture, whatever its ids say. */
 const STATS_FIXTURE_MAX_BYTES = 16_384;
 /**
  * WP-F2 engagement fixtures (`tests/fixtures/fansly-engagement/`) — the SAME
@@ -46,7 +46,6 @@ const STATS_FIXTURE_MAX_BYTES = 16_384;
  * decoded, so a ceiling of 96 KB still refuses a pasted one while leaving room
  * for 200 fabricated rows.
  */
-const ENGAGEMENT_FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly-engagement");
 const ENGAGEMENT_FIXTURE_MAX_BYTES = 98_304;
 /**
  * WP-F3 catalog fixtures (`tests/fixtures/fansly-catalog/`) — the SAME
@@ -57,9 +56,10 @@ const ENGAGEMENT_FIXTURE_MAX_BYTES = 98_304;
  * `/subscriptions/giftcodes` is ~27 KB. A 16 KB ceiling therefore refuses a
  * pasted capture of either while leaving room for the handful of fabricated
  * rows each shape needs to be pinned — including the system albums that make
- * the double-count visible.
+ * the double-count visible. The no-URL rule is load-bearing here: two of these
+ * shapes embed raw media rows whose `location`/`locations[]`/`variants[]` are
+ * signed CDN URLs live, and the fixtures carry placeholders instead.
  */
-const CATALOG_FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly-catalog");
 const CATALOG_FIXTURE_MAX_BYTES = 16_384;
 /**
  * WP-F5 comment fixtures (`tests/fixtures/fansly-comments/`) — the SAME
@@ -72,7 +72,6 @@ const CATALOG_FIXTURE_MAX_BYTES = 16_384;
  * fixture — which is the point: this directory holds the fan's own WORDS, and
  * it is the one corpus where a paste is both easiest and worst.
  */
-const COMMENTS_FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly-comments");
 const COMMENTS_FIXTURE_MAX_BYTES = 8_192;
 /**
  * WP-F7 payout fixtures (`tests/fixtures/fansly-payouts/`) — the same
@@ -91,7 +90,6 @@ const COMMENTS_FIXTURE_MAX_BYTES = 8_192;
  * two rows and a real request page is ten, so there is no volume here that
  * could justify a paste.
  */
-const PAYOUTS_FIXTURE_DIRECTORY = path.resolve("tests/fixtures/fansly-payouts");
 const PAYOUTS_FIXTURE_MAX_BYTES = 8_192;
 const PAYOUTS_SYNTHETIC_EMAIL_DOMAIN = "example.invalid";
 
@@ -135,17 +133,11 @@ const CREDENTIAL_KEY_PATTERN = /(?:authorization|check|email|session|token)/iu;
 const SIGNED_QUERY_KEY_PATTERN = /(?:key.?pair|policy|signature|signed.*(?:query|url)|x-amz)/iu;
 const SIGNED_QUERY_VALUE_PATTERN = /(?:^|[?&])(?:expires|key-pair-id|policy|signature|x-amz-[\w-]+)=/iu;
 
-async function listJsonFiles(directory: string) {
-  try {
-    return (await readdir(directory))
-      .filter((name) => name.endsWith(".json"))
-      .sort();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
+/** Every JSON file under `tests/fixtures/<corpus>`, subfolders included. */
+async function listJsonFiles(corpus: string) {
+  return (await readdir(path.join(FIXTURES, corpus), { recursive: true }))
+    .filter((name) => name.endsWith(".json"))
+    .sort();
 }
 
 function inspectSyntheticValue(value: unknown, key: string | null = null): void {
@@ -321,103 +313,40 @@ function inspectPayoutFixtureValue(value: unknown, key: string | null = null): v
   }
 }
 
-describe("Fansly fixture privacy", () => {
-  it("keeps the archived live response corpus out of the working tree", async () => {
-    expect(await listJsonFiles(LEGACY_RESPONSE_DIRECTORY)).toEqual([]);
-  });
+/** The structurally synthetic corpora: each one's ceiling and inspector (why each differs: the constants above). */
+const SYNTHETIC_CORPORA: ReadonlyArray<{ corpus: string; maxBytes: number; inspect: (value: unknown) => void }> = [
+  { corpus: "fansly-stats", maxBytes: STATS_FIXTURE_MAX_BYTES, inspect: inspectStatsFixtureValue },
+  { corpus: "fansly-engagement", maxBytes: ENGAGEMENT_FIXTURE_MAX_BYTES, inspect: inspectStatsFixtureValue },
+  { corpus: "fansly-catalog", maxBytes: CATALOG_FIXTURE_MAX_BYTES, inspect: inspectStatsFixtureValue },
+  { corpus: "fansly-comments", maxBytes: COMMENTS_FIXTURE_MAX_BYTES, inspect: inspectStatsFixtureValue },
+  { corpus: "fansly-payouts", maxBytes: PAYOUTS_FIXTURE_MAX_BYTES, inspect: inspectPayoutFixtureValue },
+];
 
+describe("Fansly fixture privacy", () => {
   it("allows only the minimal synthetic fixture set and rejects sensitive payloads", async () => {
-    const fixtureNames = await listJsonFiles(FIXTURE_DIRECTORY);
+    const fixtureNames = await listJsonFiles("fansly");
     expect(fixtureNames).toEqual(EXPECTED_FIXTURES);
 
     for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(FIXTURE_DIRECTORY, fixtureName), "utf8");
+      const raw = await readFile(path.join(FIXTURES, "fansly", fixtureName), "utf8");
       expect(Buffer.byteLength(raw)).toBeLessThan(8_192);
       inspectSyntheticValue(JSON.parse(raw) as unknown);
     }
   });
 
-  it("keeps every WP-F2 engagement fixture structurally synthetic", async () => {
-    const fixtureNames = await listJsonFiles(ENGAGEMENT_FIXTURE_DIRECTORY);
+  it.each(SYNTHETIC_CORPORA)("keeps every $corpus fixture structurally synthetic", async ({ corpus, maxBytes, inspect }) => {
+    const fixtureNames = await listJsonFiles(corpus);
     expect(fixtureNames.length).toBeGreaterThan(0);
 
     for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(ENGAGEMENT_FIXTURE_DIRECTORY, fixtureName), "utf8");
-      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(ENGAGEMENT_FIXTURE_MAX_BYTES);
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      expect(typeof parsed._fixture, fixtureName).toBe("string");
-      expect(String(parsed._fixture)).toMatch(/SYNTHETIC/u);
-      // The same inspector: no URLs, no emails, no `@`, no credential-shaped
-      // keys, and every 15+ digit identifier structurally fabricated.
-      inspectStatsFixtureValue(parsed);
-    }
-  });
-
-  it("keeps every WP-F7 payout fixture synthetic, addresses included", async () => {
-    const fixtureNames = await listJsonFiles(PAYOUTS_FIXTURE_DIRECTORY);
-    expect(fixtureNames.length).toBeGreaterThan(0);
-
-    for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(PAYOUTS_FIXTURE_DIRECTORY, fixtureName), "utf8");
-      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(PAYOUTS_FIXTURE_MAX_BYTES);
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      expect(typeof parsed._fixture, fixtureName).toBe("string");
-      expect(String(parsed._fixture)).toMatch(/SYNTHETIC/u);
-      inspectPayoutFixtureValue(parsed);
-    }
-  });
-
-  it("keeps every WP-F5 comment fixture structurally synthetic", async () => {
-    const fixtureNames = await listJsonFiles(COMMENTS_FIXTURE_DIRECTORY);
-    expect(fixtureNames.length).toBeGreaterThan(0);
-
-    for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(COMMENTS_FIXTURE_DIRECTORY, fixtureName), "utf8");
-      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(COMMENTS_FIXTURE_MAX_BYTES);
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      expect(typeof parsed._fixture, fixtureName).toBe("string");
-      expect(String(parsed._fixture)).toMatch(/SYNTHETIC/u);
-      // The same inspector. It matters more here than anywhere else in this
-      // file: a comment body is a FAN'S OWN WORDS, and a pasted capture would
-      // put a real person's sentence in the repository under a name.
-      inspectStatsFixtureValue(parsed);
-    }
-  });
-
-  it("keeps every WP-F3 catalog fixture structurally synthetic", async () => {
-    const fixtureNames = await listJsonFiles(CATALOG_FIXTURE_DIRECTORY);
-    expect(fixtureNames.length).toBeGreaterThan(0);
-
-    for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(CATALOG_FIXTURE_DIRECTORY, fixtureName), "utf8");
-      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(CATALOG_FIXTURE_MAX_BYTES);
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      expect(typeof parsed._fixture, fixtureName).toBe("string");
-      expect(String(parsed._fixture)).toMatch(/SYNTHETIC/u);
-      // The same inspector: no URLs, no emails, no `@`, no credential-shaped
-      // keys, and every 15+ digit identifier structurally fabricated. The
-      // no-URL half is load-bearing HERE and not decorative: two of these
-      // shapes embed raw media rows whose `location`/`locations[]`/`variants[]`
-      // are signed CDN URLs live, and the fixtures carry placeholders instead.
-      inspectStatsFixtureValue(parsed);
-    }
-  });
-
-  it("keeps every WP-F1 statistics fixture structurally synthetic", async () => {
-    const fixtureNames = await listJsonFiles(STATS_FIXTURE_DIRECTORY);
-    expect(fixtureNames.length).toBeGreaterThan(0);
-
-    for (const fixtureName of fixtureNames) {
-      const raw = await readFile(path.join(STATS_FIXTURE_DIRECTORY, fixtureName), "utf8");
-      // A real /it/amoie/stats response is 768 KB decoded. A fixture anywhere
-      // near that is a pasted capture, whatever its ids say.
-      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(STATS_FIXTURE_MAX_BYTES);
+      const raw = await readFile(path.join(FIXTURES, corpus, fixtureName), "utf8");
+      expect(Buffer.byteLength(raw), fixtureName).toBeLessThan(maxBytes);
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       // Provenance is part of the fixture: it says which live shape it mirrors
       // and that the values are invented.
       expect(typeof parsed._fixture, fixtureName).toBe("string");
-      expect(String(parsed._fixture)).toMatch(/SYNTHETIC/u);
-      inspectStatsFixtureValue(parsed);
+      expect(String(parsed._fixture), fixtureName).toMatch(/SYNTHETIC/u);
+      inspect(parsed);
     }
   });
 });

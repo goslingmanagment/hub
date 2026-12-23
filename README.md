@@ -28,7 +28,7 @@ Production data has no copy since 2026-11-17: the owner turned off the daily cop
 - `.env.production.example`: canonical production environment template
 - `docker-compose.production.yml`: production stack with `postgres`, `api`, `scheduler`, and `worker`
 - `scripts/deploy.sh`: the one-command deploy of `origin/main` (a throwaway worktree, the main CI gate, `deploy-production.sh --mode dist-only`, a log file, a short summary)
-- `scripts/deploy-production.sh`: local build or verified registry pull + remote verification
+- `scripts/deploy-production.sh`: image build + remote verification
 
 ## First Production Deploy
 
@@ -202,50 +202,19 @@ validation and the Docker build.
 
 `--mode auto` is available only as an explicit opt-in. In auto mode, if the full build fails before the remote release is modified, the script can fall back to a dist-only overlay build from the clean full image published by the latest successful full deploy for the same dependency checksum. The running production and rollback images are never used as dist bases, so repeated dist-only releases do not accumulate previous artifact layers.
 
-Dist-only mode requires that checksum-keyed clean full image to exist on the remote host. Bootstrap it with a full deploy whenever the tag is absent or the dependency checksum changes. The compatibility override is reserved for a manually retained clean full image that predates dependency labels; it does not permit falling back to the running production image:
-
-```bash
-scripts/deploy-production.sh --mode dist-only --allow-unlabeled-dist-base \
-  user@server --verify-url https://YOUR_DOMAIN
-```
+Dist-only mode requires that checksum-keyed clean full image to exist on the remote host. Bootstrap it with a full deploy whenever the tag is absent or the dependency checksum changes.
 
 Use the default `--mode full` when runtime dependencies, Dockerfile structure, Playwright/system dependencies, or package installation behavior changes.
 
 What the script does:
 
-- obtains a per-run candidate by local full build, verified dist-only overlay, or immutable GHCR digest pull
+- obtains a per-run candidate by full build or verified dist-only overlay
 - builds each dist-only image as the clean full image plus one four-layer dashboard/runtime/database/migrations artifact overlay
 - streams a locally built image to the remote host with `docker load`
 - syncs release files into `/opt/agency-hub` by default
 - by default verifies that PostgreSQL and shared Compose infrastructure are unchanged, then recreates `api worker scheduler` and, once the API is healthy (startup migrations done), the Fansly Sync Engine's `sync` container on its own, so the old engine keeps running through the migrations; `--recreate-scope stack` explicitly restores whole-stack recreation for infrastructure updates
 - verifies `/api/v1/health`, worker, scheduler and sync container health, running image labels, `/api/v1/health/sync`, and same-origin dashboard delivery at `/login`
 - if verification fails after the stack is recreated, rolls back to the previous remote image when one was captured and `schema_migrations` did not change during the failed deploy, then prints `docker compose ps` plus recent `postgres`, `api`, `worker`, and `sync` logs automatically
-
-### Deploy a prebuilt image (pull mode)
-
-CI builds the runtime image and runs its Chromium, native-library and startup
-smoke checks, but it no longer publishes images: production images are built
-on the server (`--mode full` or `dist-only`). Pull mode needs an image that
-someone published to GHCR manually, by immutable digest, from the exact commit
-being deployed.
-
-Check out that exact commit in a clean working copy (including no untracked
-release inputs), authenticate the VPS to GHCR with package-read access once,
-and use the digest of that manually published image:
-
-```bash
-scripts/deploy-production.sh --mode pull \
-  --pull-image ghcr.io/goslingmanagment/hub/runtime@sha256:<64-hex-digest> \
-  user@server --verify-url https://YOUR_DOMAIN
-```
-
-Replace the digest placeholder; a mutable tag is refused. Pull mode does not
-need a local Docker daemon or build. Before any service is stopped, it verifies
-Linux/amd64, source revision and the shared dependency checksum against the
-local checkout. Release files and the production-pinned CLI come from that
-same checkout. A pulled image does not need or publish a dist-only clean base.
-The existing migration, lifecycle, rollback and health gates still apply;
-publishing an image does not authorize a production deployment.
 
 `--recreate-scope apps` is the default for **all** build modes. It refuses an
 absent/unhealthy PostgreSQL container, a changed PostgreSQL service/image or

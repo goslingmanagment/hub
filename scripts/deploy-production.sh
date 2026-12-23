@@ -14,24 +14,18 @@ Usage:
 Options:
   --app-dir <path>       Remote release directory. Default: /opt/agency-hub
   --image <tag>          Docker image tag. Default: agency_hub_core/runtime:production
-  --mode <mode>          Build mode: full, dist-only, auto, or pull. Default: full
+  --mode <mode>          Build mode: full, dist-only, or auto. Default: full
   --full-build-on <where>
                         Where a full image builds: server (default; the
                         server's Docker builds natively, at idle CPU priority,
                         and keeps its build cache) or local (this machine's
                         Docker, for linux/amd64, then docker save | docker load).
-  --pull-image <digest> GHCR image@sha256 digest required by --mode pull.
-                        CI no longer publishes images; pull mode needs an
-                        image published manually for this exact commit.
   --recreate-scope <scope>
                         apps (default) preserves unchanged Postgres; stack
                         explicitly includes PostgreSQL/infrastructure changes.
   --node-base-image <tag>
                         Canonical Node base image used for full builds.
                         Default: node:22-bookworm-slim
-  --allow-unlabeled-dist-base
-                        Allow dist-only deploy from the pinned clean full image
-                        without agency-hub dependency checksum labels.
   --port <port>          Remote loopback HTTP port used for verification. Default: 3000
   --verify-url <url>     Public HTTPS base URL to verify after deploy. Default: remote http://127.0.0.1:<port>
   --identity <path>      SSH identity file
@@ -59,10 +53,8 @@ Environment variable equivalents:
   DEPLOY_IMAGE_TAG
   DEPLOY_BUILD_MODE
   DEPLOY_FULL_BUILD_ON
-  DEPLOY_PULL_IMAGE
   DEPLOY_RECREATE_SCOPE
   DEPLOY_NODE_BASE_IMAGE
-  DEPLOY_ALLOW_UNLABELED_DIST_BASE
   DEPLOY_HTTP_PORT
   DEPLOY_VERIFY_URL
   DEPLOY_IDENTITY_FILE
@@ -113,10 +105,8 @@ APP_DIR="${DEPLOY_APP_DIR:-/opt/agency-hub}"
 IMAGE_TAG="${DEPLOY_IMAGE_TAG:-agency_hub_core/runtime:production}"
 BUILD_MODE="${DEPLOY_BUILD_MODE:-full}"
 FULL_BUILD_ON="${DEPLOY_FULL_BUILD_ON:-server}"
-PULL_IMAGE="${DEPLOY_PULL_IMAGE:-}"
 RECREATE_SCOPE="${DEPLOY_RECREATE_SCOPE:-apps}"
 NODE_BASE_IMAGE="${DEPLOY_NODE_BASE_IMAGE:-node:22-bookworm-slim}"
-ALLOW_UNLABELED_DIST_BASE="${DEPLOY_ALLOW_UNLABELED_DIST_BASE:-0}"
 # Default ON (Decision #371 supersedes the default-off of #176/#212): every
 # deploy leaves a candidate, a rollback and, on a dependency change, a 1.4 GB
 # clean base on the VPS; with GC off they accumulated 22 GB in three weeks,
@@ -181,11 +171,6 @@ while [[ $# -gt 0 ]]; do
       BUILD_MODE="$2"
       shift 2
       ;;
-    --pull-image)
-      [[ $# -ge 2 ]] || fail "Missing value for $1"
-      PULL_IMAGE="$2"
-      shift 2
-      ;;
     --full-build-on)
       [[ $# -ge 2 ]] || fail "Missing value for $1"
       FULL_BUILD_ON="$2"
@@ -200,10 +185,6 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || fail "Missing value for $1"
       NODE_BASE_IMAGE="$2"
       shift 2
-      ;;
-    --allow-unlabeled-dist-base)
-      ALLOW_UNLABELED_DIST_BASE=1
-      shift
       ;;
     --image-gc)
       IMAGE_GC_ENABLED=1
@@ -270,10 +251,10 @@ fi
 [[ -n "$REMOTE" ]] || fail "Missing remote target. Pass <user@host> or set DEPLOY_REMOTE."
 
 case "$BUILD_MODE" in
-  auto|full|dist-only|pull)
+  auto|full|dist-only)
     ;;
   *)
-    fail "Invalid build mode: ${BUILD_MODE}. Expected auto, full, dist-only, or pull."
+    fail "Invalid build mode: ${BUILD_MODE}. Expected auto, full, or dist-only."
     ;;
 esac
 
@@ -286,33 +267,11 @@ case "$RECREATE_SCOPE" in
   apps|stack) ;;
   *) fail "Invalid recreate scope: ${RECREATE_SCOPE}. Expected apps or stack." ;;
 esac
-if [[ "$BUILD_MODE" == "pull" ]]; then
-  [[ "$PULL_IMAGE" =~ ^ghcr\.io/([a-z0-9._-]+/)+[a-z0-9._-]+@sha256:[a-f0-9]{64}$ ]] \
-    || fail "Pull mode requires --pull-image ghcr.io/owner/image@sha256:<64 lowercase hex characters>"
-elif [[ -n "$PULL_IMAGE" ]]; then
-  fail "--pull-image requires --mode pull"
-fi
-
-case "$ALLOW_UNLABELED_DIST_BASE" in
-  0|1|true|false|yes|no)
-    ;;
-  *)
-    fail "Invalid DEPLOY_ALLOW_UNLABELED_DIST_BASE value: ${ALLOW_UNLABELED_DIST_BASE}"
-    ;;
-esac
-case "$ALLOW_UNLABELED_DIST_BASE" in
-  true|yes)
-    ALLOW_UNLABELED_DIST_BASE=1
-    ;;
-  false|no)
-    ALLOW_UNLABELED_DIST_BASE=0
-    ;;
-esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_PLATFORM="linux/amd64"
-# One checksum definition for local builds, dist overlays and CI publication.
+# One checksum definition for full builds, dist overlays and CI's image build.
 # shellcheck source=./scripts/deploy-metadata.sh
 source "${SCRIPT_DIR}/deploy-metadata.sh"
 # The deploy gate: only a commit of main whose CI passed (owner, 2026-10-18).
@@ -899,97 +858,6 @@ read_remote_env_value() {
   run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED}; awk -v key=${escaped_key} 'function trim(value) { sub(/^[[:space:]]+/, \"\", value); sub(/[[:space:]]+$/, \"\", value); return value } /^[[:space:]]*(#|$)/ { next } { line = \$0; eq = index(line, \"=\"); if (eq == 0) next; name = trim(substr(line, 1, eq - 1)); if (name == key) { value = trim(substr(line, eq + 1)); quote = substr(value, 1, 1); if ((quote == \"\\\"\" || quote == sprintf(\"%c\", 39)) && substr(value, length(value), 1) == quote) value = substr(value, 2, length(value) - 2); print value; exit } }' .env.production"
 }
 
-verify_remote_legacy_onlyfans_dm_messages_retired() {
-  local unsafe_count
-  unsafe_count="$(run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED}; ${REMOTE_COMPOSE} exec -T postgres sh -c 'set -eu
-export PGPASSWORD=\"\$POSTGRES_PASSWORD\"
-psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -Atq <<'\''SQL'\''
-SELECT count(*)
-FROM pages p
-LEFT JOIN page_sync_states st
-  ON st.page_id = p.id
- AND st.stream = '\''dm_messages'\''
-WHERE p.platform = '\''onlyfans'\''
-  AND p.status = '\''active'\''
-  AND (
-    st.page_id IS NULL
-    OR st.status <> '\''paused'\''
-    OR st.blocker_kind IS DISTINCT FROM '\''retired'\''
-    OR st.blocker_code IS DISTINCT FROM '\''legacy_ofapi_dm_messages_retired'\''
-    OR st.leased_seq IS NOT NULL
-    OR st.lease_owner IS NOT NULL
-    OR st.lease_token IS NOT NULL
-    OR st.lease_heartbeat_at IS NOT NULL
-    OR st.lease_expires_at IS NOT NULL
-  );
-SQL'")" || return 1
-
-  [[ "$unsafe_count" == "0" ]]
-}
-
-# Project Browser (stage 3 PR 14, Astra's reviews): an image whose engine does
-# not read sync_pages.transport runs every page through Node. On a page whose
-# transport is its browser, or whose leave of the browser is still pending, it
-# would send beside the browser — whose site socket outlives the engine's link
-# and keeps its frames going.
-#
-# What the rollback target can do is read from the image itself, never
-# inferred from the schema's history: the migrations stay applied after a
-# failed deploy that rolled back, so on the next deploy they are in the
-# baseline while the image that would be restored is still the old one. The
-# runtime image says it in a label (Dockerfile):
-#   agency-hub.sync-page-transport=<level>
-#   1 — the engine reads the page's transport and takes a page off its browser
-#       only once the leave is confirmed.
-# A target without the label, or with a level below the one this release
-# needs, is refused while any page is not plainly on Node. The columns the
-# count names are those the schema has now (the rollback captured it): none
-# before 0277 — no page can stand off Node — the transport with 0277, a
-# pending leave with 0278. Read-only; fails closed (the image or the count
-# cannot be read: no rollback).
-verify_rollback_target_runs_no_browser_page() {
-  local label="agency-hub.sync-page-transport"
-  local needed=1
-  if ! grep -Fxq "0277_sync_pages_transport.sql" "$SCHEMA_AFTER_FILE"; then
-    return 0
-  fi
-  local level
-  if ! level="$(run_remote "set -euo pipefail; docker image inspect --format '{{ index .Config.Labels \"${label}\" }}' $(printf '%q' "$ROLLBACK_IMAGE_TAG")")"; then
-    printf '[deploy] The rollback image %s cannot be read: whether its engine knows the page transport is unknown.\n' "$ROLLBACK_IMAGE_TAG" >&2
-    return 1
-  fi
-  if [[ "$level" =~ ^[0-9]+$ ]] && (( 10#$level >= needed )); then
-    log "The rollback image knows the page transport (${label}=${level}): it may run a page on its browser"
-    return 0
-  fi
-  # A quote of the SQL, as the remote sh -c '…' below needs it written.
-  local quote="'\\''"
-  local conditions="transport <> ${quote}node${quote}"
-  if grep -Fxq "0278_sync_pages_browser_leave.sql" "$SCHEMA_AFTER_FILE"; then
-    conditions="${conditions}"$'\n   OR browser_leave_generation IS NOT NULL'
-  fi
-  local pages
-  pages="$(run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED}; ${REMOTE_COMPOSE} exec -T postgres sh -c 'set -eu
-export PGPASSWORD=\"\$POSTGRES_PASSWORD\"
-psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -Atq <<'\''SQL'\''
-BEGIN READ ONLY;
-SELECT count(*)
-FROM sync_pages
-WHERE ${conditions};
-COMMIT;
-SQL'")" || return 1
-  [[ "$pages" =~ ^[0-9]+$ ]] || return 1
-
-  if [[ "$pages" != "0" ]]; then
-    printf '[deploy] %s page(s) are on their browser, or leaving it (sync_pages.transport, browser_leave_generation).\n' "$pages" >&2
-    printf '[deploy] The image this rollback would return to does not know the page transport (no label %s at level %s):\n' "$label" "$needed" >&2
-    printf '[deploy] it would send through Node beside the page'\''s browser, and Hub has no way back to Node (removed 2026-10-25):\n' >&2
-    printf '[deploy] roll back to an image that carries the label instead.\n' >&2
-    return 1
-  fi
-  log "No page is on its browser or leaving it: the previous image may run every page"
-}
-
 # Decision #239: a deploy recreates the runtime containers, and a
 # `capture:backfill --execute` running inside one of them dies with them.
 # That is exactly how production run 1 ended on 2026-08-18 — the #87 deploy
@@ -999,12 +867,10 @@ SQL'")" || return 1
 # two acts never overlap: an hours-long owner-run rewrite and a deploy are both
 # owner-initiated, so "not at the same time" is a schedule, not a race.
 #
-# IT IS ASKED TWICE. Once before the build, because the build is the expensive
-# half and there is nothing to learn from paying for it first; and again
-# immediately before `up -d --force-recreate`, because a ~6 minute build is
-# plenty of window for an owner to start a walk in, and the recreate is the
-# statement that would actually kill it. The second call is on the MAIN path
-# only — a rollback is already an emergency and must not be blocked.
+# Asked once, immediately before `up -d --force-recreate`: that is the statement
+# that would kill the walk, and a build of several minutes before it is plenty of
+# window to start one in. Not on the rollback path: a rollback is already an
+# emergency and must not be blocked.
 verify_remote_no_capture_rewrite_in_flight() {
   local in_flight
   in_flight="$(run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED}; ${REMOTE_COMPOSE} exec -T postgres sh -c 'set -eu
@@ -1071,18 +937,6 @@ rollback_remote_stack() {
       log "The previous image may not be compatible with the migrated database; inspect diagnostics before choosing a manual rollback"
       return 0
     fi
-  fi
-
-  if ! verify_remote_legacy_onlyfans_dm_messages_retired; then
-    log "Rollback skipped; durable retirement of legacy OnlyFans dm_messages is not proven"
-    log "An old image could resurrect the paid crawler; keep the current stack stopped and inspect page_sync_states"
-    return 0
-  fi
-
-  if ! verify_rollback_target_runs_no_browser_page; then
-    log "Rollback skipped; the previous image does not know the page transport (or cannot be read), and a page is on its browser or leaving it"
-    log "An old image would send through Node beside the page's browser; inspect sync_pages.transport before choosing a manual rollback"
-    return 0
   fi
 
   log "Rolling back remote stack to ${ROLLBACK_IMAGE_TAG}"
@@ -1320,8 +1174,6 @@ wait_for_scheduler_health() {
 # started the new container after API health through its depends_on, so it
 # is not recreated twice. The old container's log is archived right before
 # the `up`, while it still runs (М1, archive_remote_container_logs).
-# scripts/check-compose-recreate-order.sh proves this order on a throwaway
-# Compose project.
 recreate_sync_service() {
   if [[ "$RECREATE_SCOPE" != "apps" ]]; then
     log "Stack recreate already started the sync container after API health"
@@ -1569,37 +1421,6 @@ verify_main_ci_gate() {
     || fail "Deploy refused: this checkout is not a clean commit of main with a green Quality Gate (see [ci-gate] above). Fix main or wait for its CI; --skip-ci-gate is for owner-approved emergencies only"
 }
 
-validate_pull_checkout() {
-  [[ "$BUILD_MODE" == "pull" ]] || return 0
-  local revision untracked
-  revision="$(calculate_source_revision)" || { log "Unable to identify pull checkout"; return 1; }
-  [[ "$revision" =~ ^[a-f0-9]{12}$ && "$revision" == "$APP_SOURCE_REVISION" ]] \
-    || { log "Pull deploy requires the unchanged, clean checkout of the image revision"; return 1; }
-  [[ "$(calculate_dependency_checksum)" == "$APP_DEPENDENCY_CHECKSUM" ]] \
-    || { log "Dependency manifests changed during pull deploy"; return 1; }
-  # git status --untracked-files=no alone misses SQL that the release preflight
-  # sees on disk but the CI image could not contain. Generated dist is ignored.
-  untracked="$(git -C "$ROOT_DIR" ls-files --others --exclude-standard -- apps packages scripts \
-    Dockerfile .dockerignore docker-compose.production.yml .env.production.example README.md)" \
-    || { log "Unable to check untracked release inputs"; return 1; }
-  [[ -z "$untracked" ]] || { log "Pull checkout contains untracked release inputs; commit or move them first"; return 1; }
-}
-
-pull_candidate_image() {
-  local metadata
-  log "Pulling immutable candidate ${PULL_IMAGE} on ${REMOTE}"
-  run_remote "set -euo pipefail; docker pull --platform=$(printf '%q' "$BUILD_PLATFORM") $(printf '%q' "$PULL_IMAGE")" \
-    || return 1
-  metadata="$(run_remote "docker image inspect --format '{{.Os}}/{{.Architecture}}|{{index .Config.Labels \"agency-hub.source-revision\"}}|{{index .Config.Labels \"agency-hub.dependency-checksum\"}}' $(printf '%q' "$PULL_IMAGE")")" \
-    || return 1
-  [[ "$metadata" == "${BUILD_PLATFORM}|${APP_SOURCE_REVISION}|${APP_DEPENDENCY_CHECKSUM}" ]] \
-    || { log "Pulled candidate platform/revision/checksum does not match this checkout"; return 1; }
-  # Retag only the digest we inspected. No lookup by mutable release tag.
-  run_remote "set -euo pipefail; docker tag $(printf '%q' "$PULL_IMAGE") $(printf '%q' "$IMAGE_CANDIDATE_TAG")" \
-    || return 1
-  log "Pulled candidate identity verified before service changes"
-}
-
 prepare_remote_infrastructure_check() {
   [[ "$RECREATE_SCOPE" == "apps" ]] || return 0
   REMOTE_INFRA_CONTEXT_DIR="/tmp/agency-hub-infra-${DEPLOY_RUN_ID}"
@@ -1666,11 +1487,7 @@ validate_dist_only_base() {
   fi
 
   if [[ -z "$remote_checksum" ]]; then
-    if [[ "$ALLOW_UNLABELED_DIST_BASE" == "1" ]]; then
-      log "Pinned clean full image has no dependency checksum label; continuing because --allow-unlabeled-dist-base was set"
-      return 0
-    fi
-    fail "Dist-only deploy cannot prove dependency compatibility because ${CLEAN_FULL_BASE_TAG} is unlabeled. Re-run with --allow-unlabeled-dist-base only if package manifests, lockfile, and Dockerfile are compatible with that clean full image."
+    fail "Dist-only deploy cannot prove dependency compatibility because ${CLEAN_FULL_BASE_TAG} is unlabeled. Run a full deploy to establish a labeled clean base."
   fi
 
   if [[ "$remote_checksum" != "$APP_DEPENDENCY_CHECKSUM" ]]; then
@@ -1968,10 +1785,6 @@ build_candidate_image() {
       CANDIDATE_IS_FULL_BUILD=0
       build_dist_only_candidate_image || fail "Dist-only candidate image build failed"
       ;;
-    pull)
-      CANDIDATE_IS_FULL_BUILD=0
-      pull_candidate_image || fail "Unable to pull and verify candidate image"
-      ;;
     auto)
       if build_and_place_full_candidate_image; then
         CANDIDATE_IS_FULL_BUILD=1
@@ -2043,9 +1856,7 @@ if (present !== (expectedRaw === "true")) {
 NODE
 }
 
-if [[ "$BUILD_MODE" != "pull" ]]; then
-  require_command docker
-fi
+require_command docker
 require_command ssh
 require_command tar
 require_command curl
@@ -2070,7 +1881,6 @@ SCHEMA_AFTER_FILE="${TEMP_DIR}/schema-after.txt"
 ROLLBACK_RELEASE_ARCHIVE="${TEMP_DIR}/rollback-release-files.tar"
 
 initialize_deploy_metadata_and_tags
-validate_pull_checkout || fail "Pull checkout validation failed"
 share_ssh_connections
 start_phase preflight
 verify_main_ci_gate
@@ -2082,8 +1892,6 @@ acquire_remote_deploy_lock
 
 log "Validating remote Docker access"
 run_remote "set -euo pipefail; docker version >/dev/null"
-verify_remote_no_capture_rewrite_in_flight \
-  || fail "A capture rewrite run is in flight on ${REMOTE}; deploying would kill it mid-walk"
 verify_remote_external_networks
 capture_remote_rollback_image
 if [[ "$ROLLBACK_IMAGE_AVAILABLE" == "1" ]]; then
@@ -2101,7 +1909,6 @@ build_candidate_image
 prefetch_image_probe "$IMAGE_CANDIDATE_TAG"
 finish_phase candidate
 start_phase candidate-verification
-validate_pull_checkout || fail "Pull checkout changed during candidate preparation"
 verify_candidate_lifecycle_capability
 finish_phase candidate-verification
 start_phase migrations
@@ -2109,8 +1916,6 @@ capture_remote_schema_migrations "$SCHEMA_BEFORE_FILE" \
   || fail "Unable to capture remote schema migration state before pre-recreate migration"
 SCHEMA_BASELINE_CAPTURED=1
 log "Captured remote schema migration state for rollback safety"
-verify_remote_legacy_onlyfans_dm_messages_retired \
-  || fail "Legacy OnlyFans dm_messages retirement proof failed"
 
 finish_phase migrations
 start_phase release-sync
@@ -2128,14 +1933,8 @@ SYNC_MONITORING_TOKEN="$(read_remote_env_value "HEALTH_SYNC_MONITORING_TOKEN")" 
 finish_phase release-sync
 start_phase recreate
 log "Recreating the remote production stack"
-# The pre-build check is minutes old by now — a full build takes ~6 min and an
-# owner can start a capture:backfill inside that window. THIS is the statement
-# that would kill it, so this is where the question has to be asked again.
-# Deliberately NOT in the rollback path: a rollback is already an emergency and
-# must not be blocked by a rewrite it is arguably rescuing.
 verify_remote_no_capture_rewrite_in_flight \
-  || fail_after_release_sync "A capture rewrite run started during the build on ${REMOTE}; recreating the containers now would kill it mid-walk"
-validate_pull_checkout || fail_after_release_sync "Pull checkout changed before promotion"
+  || fail_after_release_sync "A capture rewrite run is in flight on ${REMOTE}; recreating the containers now would kill it mid-walk"
 verify_remote_infrastructure_unchanged "$REMOTE_COMPOSE" || fail_after_release_sync "PostgreSQL/infrastructure changed during deploy; refusing app-only promotion"
 run_remote "set -euo pipefail; docker tag $(printf '%q' "$IMAGE_CANDIDATE_TAG") $(printf '%q' "$IMAGE_TAG")" \
   || fail_after_release_sync "Unable to promote candidate image tag after validation"

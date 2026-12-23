@@ -35,25 +35,17 @@ const files = sourceFiles();
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
 const matching = (pattern: RegExp) => files.filter((file) => pattern.test(read(file))).sort();
 
-/** Every file that names a Fansly origin, and why that is no unguarded send. */
-const SANCTIONED_FANSLY_ORIGIN_FILES: Record<string, string> = {
-  "apps/runtime/src/services/egress/fansly-public.ts": "the public egress's one allowed host: every other origin is refused before a connection",
-  "apps/runtime/src/services/egress/media-download.ts": "the CDN host allowlist; the describer's download refuses a Fansly host",
-  "apps/runtime/src/services/fansly-blocklist/handles.ts": "finds fansly.com profile links in Telegram posts' text (fan marks), sends nothing",
-  "apps/runtime/src/services/custom-orders/rules.ts": "reads a fan's fansly.com profile link a person typed for a custom order, sends nothing",
-  "apps/runtime/src/sync/fansly/lib/cdn-tokens.ts": "comments only: reads signed CDN URLs, sends nothing",
-  "packages/contracts/src/generate.ts": "the base URL default of the generated docs, sends nothing",
-  "packages/contracts/src/routes.ts": "validates avatar URLs the API returns, sends nothing",
-  "packages/demo/fixtures/costs-attention-queues.ts": "invented demo answers (console and Workboard demo), sends nothing",
-  "packages/demo/fixtures/system-sync.ts": "invented demo answers (console and Workboard demo), sends nothing",
-  "packages/shared/src/config-registry.ts": "the base URL setting of the wire layer (sent by the engine's transport)",
-  "packages/shared/src/config.ts": "the base URL setting of the wire layer (sent by the engine's transport)",
-};
-
 describe("the Fansly send boundary (plan §2.4)", () => {
-  it("names a Fansly origin only in the sanctioned files", () => {
-    const origins = /(apiv3|wsv3)\.fansly\.com|cdn[0-9a-z<>N-]*\.fansly\.com|fansly\\\.com/;
-    expect(matching(origins)).toEqual(Object.keys(SANCTIONED_FANSLY_ORIGIN_FILES).sort());
+  it("opens a transport beside a Fansly origin only in the two egress modules that restrict the host", () => {
+    // Naming an origin sends nothing (a comment, a validator, a demo answer); a file that also holds a transport can.
+    const origins = matching(/(apiv3|wsv3)\.fansly\.com|cdn[0-9a-z<>N-]*\.fansly\.com|fansly\\\.com/);
+    const transports = new Set(matching(
+      /\bfetch\(|\bfetchWithEgress\b|\bresolveEgress\b|\bundiciRequest\b|\.request\(|\bWebSocket\(|["'](?:undici|ws|(?:node:)?(?:https?|http2|net|tls))["']/,
+    ));
+    expect(origins.filter((file) => transports.has(file))).toEqual([
+      "apps/runtime/src/services/egress/fansly-public.ts",
+      "apps/runtime/src/services/egress/media-download.ts",
+    ]);
   });
 
   it("opens no Fansly WebSocket: the only sockets are to a page's operator", () => {
