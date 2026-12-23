@@ -113,6 +113,10 @@
 .console-kit .fan-screen > .wb-tabs + * {
   margin-top: 0;
 }
+/* A header drawn beside the screen («Ушли», a list with no page yet): its tabs stand where every other list's do. */
+.console-kit > .wb-meta + .wb-tabs {
+  margin-top: 0;
+}
 .console-kit > .wb-tabs + *,
 .console-kit > .wb-meta + :not(.wb-tabs) {
   margin-top: 24px;
