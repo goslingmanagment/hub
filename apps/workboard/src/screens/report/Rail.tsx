@@ -156,7 +156,7 @@ function CheckClock({ madeAt }: { madeAt: string }) {
   return (
     <>
       <div className="prog" role="progressbar" aria-label="Проверка" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(time.part * 100)}>
-        <i style={{ width: `${time.part * 100}%` }} />
+        <i style={{ transform: `translateX(${(time.part - 1) * 100}%)` }} />
       </div>
       <div className="timer"><span>{time.elapsed}</span><span>до {time.limit}</span></div>
     </>
