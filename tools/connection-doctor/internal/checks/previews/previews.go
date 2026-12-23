@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connection-doctor/internal/checks/network"
@@ -23,11 +24,10 @@ import (
 const (
 	group = "previews"
 
-	// Traffic bounds the suite: 10 connections of at most 96 KiB, each repeated
-	// once, plus the control downloads.
+	// Traffic bounds the main check of the suite: seriesOptions.left counts it down.
 	Traffic = 3 << 20
 	// Limit bounds its duration.
-	Limit = 60 * time.Second
+	Limit = 80 * time.Second
 
 	slowLimit = 8 * time.Second
 )
@@ -49,6 +49,7 @@ func spec(typ, title string, timeout time.Duration, t ...targets.ID) engine.Spec
 type dnsData struct {
 	Addresses
 	Picks []Pick
+	Dead  []netip.Addr // IPv6 addresses that did not even open a connection
 }
 
 func dns(extra []netip.Addr) engine.Check {
@@ -57,7 +58,7 @@ func dns(extra []netip.Addr) engine.Check {
 			d                       Addresses
 			sysErr, hintErr, dohErr error
 			parts                   []engine.Result
-			wg                      sync.WaitGroup
+			wg                      engine.Group
 			systemPools             []string
 			chat                    = targets.Get(targets.Chat)
 			src                     = func(status, summary string, addrs []netip.Addr) engine.Result {
@@ -127,10 +128,9 @@ func dns(extra []netip.Addr) engine.Check {
 			parts = append(parts, r)
 		}
 		data := dnsData{Addresses: d}
-		var dead []netip.Addr
-		data.Picks, dead = reachable(ctx, env, d.choose(extra...))
-		if len(dead) > 0 {
-			parts = append(parts, src(wire.StatusInfo, "IPv6 не отвечает, браузер возьмёт IPv4", dead))
+		data.Picks, data.Dead = reachable(ctx, env, d.choose(extra...))
+		if len(data.Dead) > 0 {
+			parts = append(parts, src(wire.StatusInfo, "IPv6 не отвечает, браузер возьмёт IPv4", data.Dead))
 		}
 		status := wire.StatusOK
 		if len(data.Picks) == 0 {
@@ -144,7 +144,7 @@ func dns(extra []netip.Addr) engine.Check {
 // fall back to IPv4 within a fraction of a second, so nobody notices them.
 func reachable(ctx context.Context, env *engine.Env, in []Pick) (ok []Pick, dead []netip.Addr) {
 	alive := make([]bool, len(in))
-	var wg sync.WaitGroup
+	var wg engine.Group
 	for i, p := range in {
 		if alive[i] = p.Addr.Is4(); alive[i] {
 			continue
@@ -205,10 +205,10 @@ func pools(in []netip.Addr) string {
 func perPick(env *engine.Env, f func(Pick) engine.Result) []engine.Result {
 	d, _ := engine.Dep[dnsData](env, "prev.dns")
 	out := make([]engine.Result, len(d.Picks))
-	var wg sync.WaitGroup
+	var wg engine.Group
 	for i, p := range d.Picks {
 		wg.Go(func() {
-			out[i] = f(p)
+			out[i] = engine.Guard(func() engine.Result { return f(p) })
 			out[i].Target = targets.Previews
 			out[i].Fields = append([]engine.Field{engine.IP("address", "Адрес", p.Addr), engine.Text("pool", "Набор", string(p.Pool)), engine.Bool("system", "Из системного DNS", p.System)}, out[i].Fields...)
 		})
@@ -439,12 +439,14 @@ type eofData struct {
 	H2, H1 []Attempt
 }
 
+// twice repeats a broken download on a new connection. Twenty seconds of bytes that
+// were not enough for a preview need no second proof.
 func twice(ctx context.Context, n *netx.Stack, host string, p Pick, o seriesOptions) Attempt {
 	a := Attempt{Pick: p}
 	for range 2 {
 		s := download(ctx, n, host, p.Addr, o)
 		a.Tries = append(a.Tries, s)
-		if !s.Broken() {
+		if !s.Broken() || s.Outcome == OutcomeTimeout || ctx.Err() != nil {
 			break
 		}
 	}
@@ -464,16 +466,20 @@ func eof() engine.Check {
 			}
 		}
 		data.H1 = make([]Attempt, len(onePerPool))
-		var wg sync.WaitGroup
+		var (
+			wg   engine.Group
+			left atomic.Int64
+		)
+		left.Store(Traffic)
 		for i, p := range d.Picks {
-			wg.Go(func() { data.H2[i] = twice(ctx, env.Net, host.Host, p, seriesOptions{}) })
+			wg.Go(func() { data.H2[i] = twice(ctx, env.Net, host.Host, p, seriesOptions{left: &left}) })
 		}
 		for i, p := range onePerPool {
-			wg.Go(func() { data.H1[i] = twice(ctx, env.Net, host.Host, p, seriesOptions{http1: true}) })
+			wg.Go(func() { data.H1[i] = twice(ctx, env.Net, host.Host, p, seriesOptions{http1: true, left: &left}) })
 		}
 		wg.Wait()
 		var parts []engine.Result
-		for _, a := range slices.Concat(data.H2, data.H1) {
+		for _, a := range data.all() {
 			r := seriesResult(a)
 			r.Target = targets.Previews
 			parts = append(parts, r)
@@ -482,10 +488,15 @@ func eof() engine.Check {
 	}}
 }
 
+var protoNames = map[string]string{"h2": "HTTP/2", "http/1.1": "HTTP/1.1"}
+
+// label names the way of an attempt: the pool and the protocol.
+func (a Attempt) label() string { return fmt.Sprintf("%s, %s", a.Pool, protoNames[a.last().Proto]) }
+
 // seriesResult is the report row of one address and protocol.
 func seriesResult(a Attempt) engine.Result {
-	s := a.last()
-	if len(a.Tries) > 1 && !s.Broken() {
+	s, last := a.last(), a.last()
+	if len(a.Tries) > 1 && !last.Broken() {
 		s = a.Tries[0] // it failed once: show how
 	}
 	r := engine.Result{Status: wire.StatusOK, Fields: []engine.Field{
@@ -496,7 +507,7 @@ func seriesResult(a Attempt) engine.Result {
 		engine.Millis("ttfb", "До первого байта", s.TTFB), engine.Millis("total", "Всего", s.Total),
 		engine.Bool("same_connection", "Одно соединение", s.SameConn), engine.Number("attempts", "Попыток", int64(len(a.Tries))),
 	}}
-	label := fmt.Sprintf("%s, %s: ", a.Pool, map[string]string{"h2": "HTTP/2", "http/1.1": "HTTP/1.1"}[s.Proto])
+	label := a.label() + ": "
 	if s.OK() {
 		r.Summary = fmt.Sprintf("%s%d КБ за %d мс", label, s.Body/1000, s.Total.Milliseconds())
 		if s.Total > slowLimit {
@@ -513,15 +524,21 @@ func seriesResult(a Attempt) engine.Result {
 		r.Status, r.Summary = wire.StatusFail, label+"соединение оборвалось между файлами"
 	case OutcomeNoAnswer:
 		r.Status, r.Summary = wire.StatusFail, label+"нет ответа"
-	case OutcomeSlow:
-		r.Status, r.Summary = wire.StatusWarn, fmt.Sprintf("%sслишком медленно, %d Б за %d с", label, s.Body, int(s.Total.Seconds()))
+	case OutcomeTimeout:
+		r.Status, r.Summary = wire.StatusFail, fmt.Sprintf("%sза %d с дошло только %d Б из %d", label, int(s.Total.Seconds()), s.Body, s.Expected)
 	case OutcomeNoAsset:
 		r.Status, r.Summary = wire.StatusUnknown, label+"проверочный файл недоступен"
+	case OutcomeTooBig:
+		r.Status, r.Summary = wire.StatusUnknown, label+"проверочный файл вырос больше предела трафика, не скачиваю"
 	default:
 		r.Status, r.Summary = wire.StatusUnknown, label+"проверка не закончена"
 	}
-	if len(a.Tries) > 1 && !a.last().Broken() {
+	switch {
+	case s == last:
+	case last.OK():
 		r.Status, r.Summary = wire.StatusWarn, r.Summary+", со второй попытки дошло"
+	default: // the second attempt was stopped or had nothing to download
+		r.Status, r.Summary = wire.StatusWarn, r.Summary+", повторить не удалось"
 	}
 	return softV6noAnswer(a, r)
 }
@@ -533,52 +550,55 @@ func softV6noAnswer(a Attempt, r engine.Result) engine.Result {
 	return r
 }
 
-// broken returns the first attempt that failed twice, system addresses first.
-func (d eofData) broken() (Attempt, bool) {
+func (d eofData) all() []Attempt { return slices.Concat(d.H2, d.H1) }
+
+// failed lists what is surely broken, system addresses first.
+func (d eofData) failed() []Attempt {
+	var out []Attempt
 	for _, sys := range []bool{true, false} {
-		for _, a := range slices.Concat(d.H2, d.H1) {
-			if a.System == sys && len(a.Tries) == 2 && a.last().Broken() && (a.Addr.Is4() || a.last().Outcome != OutcomeNoAnswer) {
-				return a, true
+		for _, a := range d.all() {
+			if s := stateOf(a); a.System == sys && (s == Broken || s == Silent) && (a.Addr.Is4() || a.last().Outcome != OutcomeNoAnswer) {
+				out = append(out, a)
 			}
 		}
 	}
-	return Attempt{}, false
+	return out
 }
 
 type controlData struct {
-	Chat   *Series // other name, same address and protocol
-	FBuddy *Series // other name, other address
+	Chat   Attempt  // other name, same address and protocol
+	FBuddy *Attempt // other name, other address
 	Ours   network.VolumeState
 	Alive  bool // anything outside the preview host answered
 }
 
 func control() engine.Check {
-	s := spec("prev.control", "Другие имена на том же пути", 20*time.Second, targets.Chat, targets.FBuddy, targets.DiagCom)
-	s.Needs, s.Alone, s.Traffic = []string{"prev.eof"}, true, 400<<10
+	s := spec("prev.control", "Другие имена на том же пути", seriesLimit+3*time.Second, targets.Chat, targets.FBuddy, targets.DiagCom)
+	s.Needs, s.Alone, s.Traffic = []string{"prev.eof"}, true, 4*seriesBytes+128<<10
 	return engine.Func{S: s, F: func(ctx context.Context, env *engine.Env) engine.Result {
 		d, _ := engine.Dep[eofData](env, "prev.eof")
-		bad, ok := d.broken()
-		if !ok {
+		failed := d.failed()
+		if len(failed) == 0 {
 			return engine.Skip("Не понадобилась: обрыва нет")
 		}
+		bad := failed[0]
 		var (
 			data  controlData
-			wg    sync.WaitGroup
+			wg    engine.Group
 			parts = make([]engine.Result, 3)
 			o     = seriesOptions{http1: bad.last().Proto == "http/1.1"}
 		)
 		wg.Go(func() {
-			p := Pick{Addr: bad.Addr, Pool: bad.Pool}
-			data.Chat = download(ctx, env.Net, targets.Get(targets.Chat).Host, p.Addr, o)
-			parts[0] = seriesResult(Attempt{p, []*Series{data.Chat}})
+			data.Chat = twice(ctx, env.Net, targets.Get(targets.Chat).Host, Pick{Addr: bad.Addr, Pool: bad.Pool}, o)
+			parts[0] = seriesResult(data.Chat)
 			parts[0].Target, parts[0].Summary = targets.Chat, "ChatSpace на том же адресе, "+parts[0].Summary
 		})
 		wg.Go(func() {
 			parts[1] = engine.Skip("FBuddy: адрес не найден")
 			if a, err := env.Net.Resolve(ctx, "ip4", targets.Get(targets.FBuddy).Host); err == nil && len(a) > 0 {
-				p := Pick{Addr: a[0], Pool: targets.PoolOf(a[0]), System: true}
-				data.FBuddy = download(ctx, env.Net, targets.Get(targets.FBuddy).Host, p.Addr, o)
-				parts[1] = seriesResult(Attempt{p, []*Series{data.FBuddy}})
+				f := twice(ctx, env.Net, targets.Get(targets.FBuddy).Host, Pick{Addr: a[0], Pool: targets.PoolOf(a[0]), System: true}, o)
+				data.FBuddy = &f
+				parts[1] = seriesResult(f)
 				parts[1].Summary = "FBuddy, " + parts[1].Summary
 			}
 			parts[1].Target = targets.FBuddy
@@ -595,7 +615,7 @@ func control() engine.Check {
 			parts[2].Summary = "64 КБ с нашего сервера. " + parts[2].Summary
 		})
 		wg.Wait()
-		data.Alive = data.Ours != network.VolumeUnknown || data.Chat.Outcome != OutcomeNoAnswer || data.FBuddy != nil && data.FBuddy.Outcome != OutcomeNoAnswer
+		data.Alive = data.Ours != network.VolumeUnknown || data.Chat.last().Outcome != OutcomeNoAnswer || data.FBuddy != nil && data.FBuddy.last().Outcome != OutcomeNoAnswer
 		return engine.FromParts(parts, data)
 	}}
 }
@@ -608,7 +628,7 @@ func matrix() engine.Check {
 	return engine.Func{S: s, F: func(ctx context.Context, env *engine.Env) engine.Result {
 		d, _ := engine.Dep[dnsData](env, "prev.dns")
 		e, _ := engine.Dep[eofData](env, "prev.eof")
-		if _, bad := e.broken(); !bad {
+		if len(e.failed()) == 0 {
 			return engine.Skip("Не понадобилась: обрыва нет")
 		}
 		var try *Pick
@@ -627,26 +647,4 @@ func matrix() engine.Check {
 		r.Data = s
 		return r
 	}}
-}
-
-// LightResult is the quick probe of the session watchdog.
-type LightResult struct {
-	Series *Series
-	Pools  string // changes when DNS switches to other addresses
-	Err    error
-}
-
-// Light downloads 77 KB over one HTTP/2 connection to the first system address.
-func Light(ctx context.Context, n *netx.Stack) LightResult {
-	a, err := n.Resolve(ctx, "ip4", host.Host)
-	if err != nil || len(a) == 0 {
-		return LightResult{Err: errors.Join(errors.New("no address"), err)}
-	}
-	return LightResult{Series: download(ctx, n, host.Host, a[0], seriesOptions{}), Pools: pools(a)}
-}
-
-// SystemAddrs lists the addresses a finished suite connected to.
-func SystemAddrs(done []engine.Done) []netip.Addr {
-	d, _ := engine.Find[dnsData](done, "prev.dns")
-	return d.System
 }

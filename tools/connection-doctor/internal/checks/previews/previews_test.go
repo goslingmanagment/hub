@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,6 +81,18 @@ func TestSuiteVerdicts(t *testing.T) {
 		{"handshake never answered", []netip.Addr{classic}, nil, func(b *testbed.Bed) { b.Rule = volumeFilter(testbed.Path{Silent: true}) }, []string{"preview_blocked", "preview_sni_keyed"}},
 		{"first plan gone", []netip.Addr{good}, nil, func(b *testbed.Bed) { b.Missing[svg.path] = true }, []string{"preview_ok"}},
 		{"only the small file left", []netip.Addr{good}, nil, func(b *testbed.Bed) { b.Missing[css.path] = true }, []string{"preview_ok"}},
+		{"every big download is cut", []netip.Addr{classic}, nil, func(b *testbed.Bed) {
+			b.Rule = func(netip.Addr, string) testbed.Path { return testbed.Path{CutAfter: cut} }
+		}, []string{"downloads_cut"}},
+		{"most of Cloudflare, ChatSpace is spared", []netip.Addr{classic}, nil, func(b *testbed.Bed) {
+			b.Rule = func(dst netip.Addr, sni string) testbed.Path {
+				if targets.PoolOf(dst) == targets.PoolClassic && sni != targets.Get(targets.Chat).Host {
+					return testbed.Path{CutAfter: cut}
+				}
+				return testbed.Path{}
+			}
+		}, []string{"preview_cut", "cloudflare_mostly_cut"}},
+		{"the system finds no address, the spare one is fine", nil, []netip.Addr{classic}, nil, []string{"preview_unknown"}},
 		{"test files gone", []netip.Addr{good}, nil, func(b *testbed.Bed) {
 			b.Missing[svg.path], b.Missing[css.path], b.Missing[maincs.path] = true, true, true
 		}, []string{"preview_unknown"}},
@@ -140,7 +154,7 @@ func TestSeriesCountsBothBodyAndSocket(t *testing.T) {
 	b, env := bed(t, classic)
 	b.Rule = volumeFilter(testbed.Path{CutAfter: 16 << 10})
 	for _, http1 := range []bool{false, true} {
-		s := download(context.Background(), env.Net, preview, classic, seriesOptions{http1})
+		s := download(context.Background(), env.Net, preview, classic, seriesOptions{http1: http1})
 		if s.Outcome != OutcomeCut || s.Stage != "body" || s.Class != "timeout" || s.Expected != 77431 || !s.SameConn {
 			t.Errorf("http1=%v: %+v", http1, s)
 		}
@@ -159,11 +173,89 @@ func TestSeriesCountsBothBodyAndSocket(t *testing.T) {
 
 func TestLight(t *testing.T) {
 	b, env := bed(t, classic)
-	if r := Light(context.Background(), env.Net); r.Err != nil || !r.Series.OK() || r.Pools != "cf_classic" {
+	if r := Light(context.Background(), env, Ask{}); r.Err != nil || !r.OK() || r.Pools != "cf_classic" || len(r.Tries) != 1 {
 		t.Errorf("healthy: %+v", r)
 	}
 	b.Set(func(b *testbed.Bed) { b.Rule = volumeFilter(testbed.Path{CutAfter: 16 << 10}) })
-	if r := Light(context.Background(), env.Net); !r.Series.Broken() {
-		t.Errorf("cut: %+v", r.Series)
+	if r := Light(context.Background(), env, Ask{}); !r.Broken() || r.OK() || r.Trouble().Paths[0].Addr != classic {
+		t.Errorf("cut: %+v", r.Tries)
+	}
+	if v := Light(context.Background(), env, Ask{Twice: true}).Verdict(); v.Code != "preview_cut" || v.Status != wire.StatusFail {
+		t.Errorf("cut twice: %+v", v)
+	}
+}
+
+// The report of 23.12: the spare pool is cut over HTTP/2 only. The probe of an open
+// episode has to go there, whatever the first address of the system does.
+func TestTroubleIsProbedWhereItIs(t *testing.T) {
+	b, env := bed(t, good)
+	env.Platform.(*platform.Fake).Hints = []netip.Addr{classic}
+	b.Rule = volumeFilter(testbed.Path{CutAfter: 16 << 10, HTTP1Whole: true})
+	done, vs := run(t, env)
+	if vs[0].Code != "preview_unstable" {
+		t.Fatalf("verdict %v", codes(vs))
+	}
+	trouble := TroubleOf(done)
+	if len(trouble.Paths) != 1 || trouble.Paths[0].Addr != classic || trouble.Paths[0].HTTP1 {
+		t.Fatalf("trouble %+v", trouble)
+	}
+	if r := Light(context.Background(), env, Ask{Trouble: trouble}); !r.Broken() || len(r.Gone) != 0 {
+		t.Errorf("still cut: %+v", r)
+	}
+	// On an ordinary day the spare pool gets its turn too.
+	if r := Light(context.Background(), env, Ask{}); !r.Broken() || len(r.Tries) != 2 {
+		t.Errorf("the spare pool is not looked at: %+v", r)
+	}
+	// DNS stops naming the pool: nothing is known about it from then on.
+	env.Platform.(*platform.Fake).Hints = nil
+	r := Light(context.Background(), env, Ask{Trouble: trouble})
+	if !r.OK() || !slices.Equal(r.Gone, []targets.Pool{targets.PoolClassic}) {
+		t.Errorf("gone: %+v", r)
+	}
+	done, _ = run(t, env)
+	if gone, all := trouble.Checked(done); !all || !slices.Equal(gone, []targets.Pool{targets.PoolClassic}) {
+		t.Errorf("gone %v, everything else checked %v", gone, all)
+	}
+	// A resolver that keeps silent has not taken the address away.
+	env.Platform.(*platform.Fake).HintsErr = context.DeadlineExceeded
+	if r := Light(context.Background(), env, Ask{Trouble: trouble}); len(r.Gone) != 0 || r.Addrs()[0] != classic {
+		t.Errorf("a silent resolver: %+v", r)
+	}
+}
+
+func TestSeriesStaysWithinTheLimit(t *testing.T) {
+	_, env := bed(t, good)
+	var left atomic.Int64
+	left.Store(60 << 10)
+	s := download(context.Background(), env.Net, preview, good, seriesOptions{left: &left})
+	if s.Outcome != OutcomeTooBig || s.Body > 60<<10 || stateOf(Attempt{Tries: []*Series{s}}) != Untested {
+		t.Errorf("%+v", s)
+	}
+	if (seriesOptions{}).take(seriesBytes+1, 0) || (seriesOptions{}).take(1, seriesBytes) || !(seriesOptions{}).take(seriesBytes, 0) {
+		t.Error("the limit of one connection")
+	}
+}
+
+func TestStoppedIsNeitherCutNorPassed(t *testing.T) {
+	s := func(o Outcome, body int64) *Series {
+		return &Series{Proto: "h2", Outcome: o, Body: body, Expected: 77431, Total: seriesLimit}
+	}
+	for _, c := range []struct {
+		name   string
+		tries  []*Series
+		state  State
+		status string
+		text   string
+	}{
+		{"time ran out with bytes still coming", []*Series{s(OutcomeTimeout, 16000)}, Broken, wire.StatusFail, "дошло только 16000 Б"},
+		{"stopped after a cut", []*Series{s(OutcomeCut, 8192), s(OutcomeStopped, 0)}, Once, wire.StatusWarn, "повторить не удалось"},
+		{"passed after a cut", []*Series{s(OutcomeCut, 8192), s(OutcomeOK, 77431)}, Flaky, wire.StatusWarn, "со второй попытки дошло"},
+		{"stopped at once", []*Series{s(OutcomeStopped, 100)}, Untested, wire.StatusUnknown, "не закончена"},
+		{"slow, but whole", []*Series{s(OutcomeOK, 77431)}, Slow, wire.StatusWarn, "77 КБ"},
+	} {
+		a := Attempt{Pick: Pick{Addr: good, Pool: targets.Pool8x}, Tries: c.tries}
+		if r := seriesResult(a); stateOf(a) != c.state || r.Status != c.status || !strings.Contains(r.Summary, c.text) {
+			t.Errorf("%s: state %d, %s %q", c.name, stateOf(a), r.Status, r.Summary)
+		}
 	}
 }

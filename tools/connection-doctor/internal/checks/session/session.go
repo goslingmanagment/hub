@@ -5,7 +5,9 @@ package session
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +46,7 @@ type Session struct {
 	state    State
 	netEvent chan struct{}
 	pools    string
+	trouble  previews.Trouble // of the open preview episode
 }
 
 func New(env *engine.Env, t Timing, heavy *sync.Mutex, emit func(engine.Report), onState func(State)) *Session {
@@ -68,9 +71,16 @@ func (s *Session) inOutage() bool {
 
 // Run watches until ctx is done. baseline takes the first network and preview
 // snapshots of the preset.
-func (s *Session) Run(ctx context.Context, baseline bool) {
-	s.update(func(st *State) { st.Since = time.Now() })
-	var wg sync.WaitGroup
+func (s *Session) Run(ctx context.Context, baseline bool) { s.RunUntil(ctx, nil, baseline) }
+
+// RunUntil also ends when leave is closed, but not in the middle of an episode: its
+// end is worth more than leaving on time. Two watches must not run at once.
+func (s *Session) RunUntil(ctx context.Context, leave <-chan struct{}, baseline bool) {
+	s.update(func(st *State) { *st = State{Since: time.Now()} })
+	s.setTrouble(previews.Trouble{})
+	eyes, blind := context.WithCancel(ctx)
+	defer blind()
+	var wg, duty sync.WaitGroup
 	w := &Watcher{Env: s.Env, Poll: s.Timing.Poll, OnEvent: func(kind, text string) {
 		s.timeline.Add(time.Now(), kind, text)
 		select {
@@ -78,10 +88,28 @@ func (s *Session) Run(ctx context.Context, baseline bool) {
 		default:
 		}
 	}}
-	wg.Go(func() { w.Run(ctx) })
-	wg.Go(func() { s.watchHub(ctx) })
-	wg.Go(func() { s.watchPreviews(ctx, baseline) })
+	wg.Go(func() { w.Run(eyes) })
+	duty.Go(func() { s.watchHub(ctx, leave) })
+	duty.Go(func() { s.watchPreviews(ctx, leave, baseline) })
+	duty.Wait()
+	blind()
 	wg.Wait()
+	if ctx.Err() == nil {
+		s.update(func(st *State) { *st = State{} })
+	}
+}
+
+// until is ctx that also ends with leave.
+func until(ctx context.Context, leave <-chan struct{}) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-leave:
+			cancel()
+		case <-out.Done():
+		}
+	}()
+	return out, cancel
 }
 
 // --- Hub ---
@@ -96,6 +124,7 @@ type episode struct {
 	sitesAt  time.Time
 	gap      bool // the computer slept during the outage
 	events   []engine.Event
+	silent   bool // over the daily limit: the window shows it, no report goes out
 
 	// Snapshots run beside the probes, one at a time: a snapshot takes up to
 	// 20 seconds, and waiting for it would blur the end of the outage.
@@ -112,7 +141,7 @@ func (s *Session) probe(ctx context.Context) Probe {
 	return p
 }
 
-func (s *Session) watchHub(ctx context.Context) {
+func (s *Session) watchHub(ctx context.Context, leave <-chan struct{}) {
 	m := &Machine{T: s.Timing}
 	var (
 		gap engine.GapDetector
@@ -157,8 +186,19 @@ func (s *Session) watchHub(ctx context.Context) {
 		}
 		// A snapshot may take a while; its time must not look like sleep.
 		gap.Tick(time.Now())
-		if !sleep(ctx, m.Next()) {
+		door := leave
+		if ep != nil {
+			door = nil
+		}
+		t := time.NewTimer(m.Next())
+		select {
+		case <-ctx.Done():
+			t.Stop()
 			return
+		case <-door:
+			t.Stop()
+			return
+		case <-t.C:
 		}
 	}
 }
@@ -264,15 +304,12 @@ func (s *Session) FaultNow(ctx context.Context) engine.Report {
 	start := time.Now()
 	s.timeline.Add(start, "fault_now", "Нажата кнопка «Сбой сейчас»")
 	done := engine.Run(ctx, s.Env, network.Checks(), engine.Options{Outage: true})
-	vs := network.Verdicts(done)
-	light := s.light(ctx)
-	switch {
-	case light.Err != nil:
-	case light.Series.Broken():
-		vs = append(vs, engine.Verdict{Code: "preview_cut", Status: wire.StatusFail, Title: "Превью обрываются", Detail: fmt.Sprintf("Доходит %d КБ из %d", light.Series.Body/1000, light.Series.Expected/1000)})
-	case light.Series.OK():
-		vs = append(vs, engine.Verdict{Code: "preview_ok", Status: wire.StatusOK, Title: "Превью грузятся до конца", Detail: "Проверен один адрес системы"})
-	}
+	// Another check may be moving megabytes for minutes. The fault is now.
+	release := s.lockSoon(5 * time.Second)
+	light := previews.Light(ctx, s.Env, previews.Ask{Trouble: s.troubled(), Twice: true})
+	release()
+	done = append(done, light.Done())
+	vs := engine.BySeverity(append(network.Verdicts(done), light.Verdict()))
 	return engine.Report{
 		Suite: "session", Trigger: wire.TriggerFault, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(),
 		Done: done, Verdicts: vs, Snapshots: []wire.Snapshot{network.Snapshot("now", "Сейчас", start, done)}, Events: s.timeline.Since(start.Add(-s.Timing.Ring)),
@@ -281,30 +318,56 @@ func (s *Session) FaultNow(ctx context.Context) engine.Report {
 
 // --- Previews ---
 
-func (s *Session) light(ctx context.Context) previews.LightResult {
+func (s *Session) light(ctx context.Context, o previews.Ask) previews.LightResult {
 	s.Heavy.Lock()
 	defer s.Heavy.Unlock()
-	return previews.Light(ctx, s.Env.Net)
+	return previews.Light(ctx, s.Env, o)
 }
 
-func (s *Session) previewSuite(ctx context.Context) ([]engine.Done, []engine.Verdict) {
+// lockSoon waits for the other volume checks, but not longer than d.
+func (s *Session) lockSoon(d time.Duration) (release func()) {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if s.Heavy.TryLock() {
+			return s.Heavy.Unlock
+		}
+	}
+	return func() {}
+}
+
+func (s *Session) troubled() previews.Trouble {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.trouble
+}
+
+func (s *Session) setTrouble(t previews.Trouble) {
+	s.mu.Lock()
+	s.trouble = t
+	s.mu.Unlock()
+}
+
+// previewSuite is the whole matrix. extra are addresses it must not leave out.
+func (s *Session) previewSuite(ctx context.Context, extra ...netip.Addr) ([]engine.Done, []engine.Verdict) {
 	s.Heavy.Lock()
 	defer s.Heavy.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, previews.Limit)
 	defer cancel()
-	done := engine.Run(cctx, s.Env, previews.Checks(), engine.Options{})
+	done := engine.Run(cctx, s.Env, previews.Checks(extra...), engine.Options{})
 	return done, previews.Verdicts(done)
 }
 
-func (s *Session) watchPreviews(ctx context.Context, baseline bool) {
+func (s *Session) watchPreviews(ctx context.Context, leave <-chan struct{}, baseline bool) {
 	var (
 		w     = &previewWatch{limit: maxPreviewEpisodes}
 		ep    *episode
 		start = time.Now()
 	)
+	// Outside an episode a check gives way at once.
+	free, cancel := until(ctx, leave)
+	defer cancel()
 	if baseline {
-		done, vs := s.previewSuite(ctx)
-		if ctx.Err() != nil {
+		done, vs := s.previewSuite(free)
+		if free.Err() != nil {
 			return
 		}
 		s.note(vs)
@@ -315,27 +378,29 @@ func (s *Session) watchPreviews(ctx context.Context, baseline bool) {
 			s.Emit(engine.Report{Suite: "previews", Trigger: wire.TriggerPreset, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(), Done: done, Verdicts: vs})
 		}
 		start = time.Now()
-		net := engine.Run(ctx, s.Env, network.Checks(), engine.Options{Outage: s.inOutage()})
-		if ctx.Err() != nil {
-			return
+		net := engine.Run(free, s.Env, network.Checks(), engine.Options{Outage: s.inOutage()})
+		if free.Err() == nil {
+			s.Emit(engine.Report{Suite: "network", Trigger: wire.TriggerPreset, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(), Done: net,
+				Verdicts: network.Verdicts(net), Snapshots: []wire.Snapshot{network.Snapshot("now", "При запуске", start, net)}})
 		}
-		s.Emit(engine.Report{Suite: "network", Trigger: wire.TriggerPreset, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(), Done: net,
-			Verdicts: network.Verdicts(net), Snapshots: []wire.Snapshot{network.Snapshot("now", "При запуске", start, net)}})
 	}
-	for {
-		pause := s.Timing.Previews
+	for turn := 0; ; turn++ {
+		pause, work, door := s.Timing.Previews, free, leave
 		if w.open {
-			pause = s.Timing.PreviewsBad
+			pause, work, door = s.Timing.PreviewsBad, ctx, nil
 		}
 		t := time.NewTimer(pause)
 		select {
 		case <-ctx.Done():
 			t.Stop()
 			return
+		case <-door:
+			t.Stop()
+			return
 		case <-t.C:
 		case <-s.netEvent:
 			t.Stop()
-			if !sleep(ctx, s.Timing.Settle) {
+			if !sleep(work, s.Timing.Settle) {
 				return
 			}
 			s.drain()
@@ -344,8 +409,8 @@ func (s *Session) watchPreviews(ctx context.Context, baseline bool) {
 			continue // the network itself is down: previews have nothing to add
 		}
 		at := time.Now()
-		r := s.light(ctx)
-		if ctx.Err() != nil {
+		r := s.light(work, previews.Ask{Trouble: s.troubled(), Turn: turn})
+		if work.Err() != nil {
 			return
 		}
 		if r.Pools != "" && r.Pools != s.pools {
@@ -357,13 +422,17 @@ func (s *Session) watchPreviews(ctx context.Context, baseline bool) {
 		if r.Err != nil {
 			continue
 		}
-		switch w.feed(r.Series.OK(), r.Series.Broken()) {
+		switch w.feed(at, r.OK(), r.Broken()) {
 		case Opened:
 			if w.exhausted(at) {
+				// No more reports today, but the window keeps telling the truth.
+				if ep = s.openSilently(work, r); ep != nil {
+					w.begin()
+				}
 				continue
 			}
-			done, vs := s.previewSuite(ctx)
-			if ctx.Err() != nil || s.inOutage() {
+			done, vs := s.previewSuite(work, r.Addrs()...)
+			if work.Err() != nil || s.inOutage() {
 				continue
 			}
 			s.note(vs)
@@ -372,7 +441,34 @@ func (s *Session) watchPreviews(ctx context.Context, baseline bool) {
 				w.opened(at)
 			}
 		case Closed:
-			s.closePreviews(ep, at)
+			// The quick probe has seen a few downloads. Only the whole matrix can say
+			// that the trouble is over, and its numbers go into the report.
+			var (
+				done []engine.Done
+				vs   []engine.Verdict
+				gone = r.Gone
+			)
+			if !ep.silent {
+				done, vs = s.previewSuite(work, r.Addrs()...)
+				if work.Err() != nil {
+					return
+				}
+				var all bool
+				gone, all = s.troubled().Checked(done)
+				switch {
+				case s.inOutage(): // it spoiled the check
+					w.open = true
+					continue
+				case !all || !previews.Whole(vs):
+					if confirmed(vs) {
+						s.setTrouble(s.troubled().Join(previews.TroubleOf(done)))
+						s.note(vs)
+					}
+					w.reopen()
+					continue
+				}
+			}
+			s.closePreviews(ep, w.since, done, vs, gone)
 			ep = nil
 		}
 	}
@@ -396,14 +492,60 @@ func confirmed(vs []engine.Verdict) bool {
 
 func (s *Session) openPreviews(at time.Time, done []engine.Done, vs []engine.Verdict) *episode {
 	ep := &episode{id: wire.NewEpisodeID(), started: at, done: done, verdicts: vs}
+	s.setTrouble(previews.TroubleOf(done))
 	s.timeline.Add(at, "previews_broken", vs[0].Title)
 	ep.events = s.timeline.Since(at.Add(-s.Timing.Ring))
 	s.Emit(engine.Report{Suite: "previews", Trigger: wire.TriggerAuto, EpisodeID: ep.id, Phase: wire.PhaseOpen, StartedAt: at, Done: done, Verdicts: vs, Events: ep.events})
 	return ep
 }
 
-func (s *Session) closePreviews(ep *episode, at time.Time) {
-	s.timeline.Add(at, "previews_ok", "Превью снова грузятся до конца")
+// openSilently repeats the broken download instead of the whole matrix. It returns
+// nil when the second attempt passed.
+func (s *Session) openSilently(ctx context.Context, r previews.LightResult) *episode {
+	at := time.Now()
+	r = s.light(ctx, previews.Ask{Trouble: r.Trouble(), Twice: true})
+	if v := r.Verdict(); ctx.Err() == nil && v.Status == wire.StatusFail {
+		s.setTrouble(r.Trouble())
+		s.timeline.Add(at, "previews_broken", v.Title)
+		s.note([]engine.Verdict{v})
+		return &episode{started: at, silent: true}
+	}
+	return nil
+}
+
+// closePreviews ends an episode with what was measured after it: done, vs. gone are
+// the pools that broke and are not in DNS any more, so nobody knows how they do.
+func (s *Session) closePreviews(ep *episode, at time.Time, done []engine.Done, vs []engine.Verdict, gone []targets.Pool) {
+	s.setTrouble(previews.Trouble{})
+	end := engine.Verdict{Code: "preview_ok", Status: wire.StatusOK, Title: "Превью снова грузятся до конца"}
+	if len(vs) > 0 {
+		end = vs[0]
+		if end.Status == wire.StatusOK {
+			end.Title = "Превью снова грузятся до конца"
+		}
+		end.Detail = "Полная проверка после обрыва. " + end.Detail
+	}
+	s.update(func(st *State) { st.Previews, st.Broken = end.Title, false })
+	kind, text := "previews_ok", end.Title
+	out := make([]engine.Verdict, 0, len(ep.verdicts)+2)
+	for _, v := range ep.verdicts {
+		// What it followed from was measured before: these checks say otherwise now.
+		v.Detail, v.Checks = "В начале обрыва. "+v.Detail, nil
+		out = append(out, v)
+	}
+	if len(gone) > 0 {
+		names := make([]string, len(gone))
+		for i, p := range gone {
+			names[i] = string(p)
+		}
+		kind, text = "previews_path_gone", "Адреса, на которых рвались превью, пропали из DNS: "+strings.Join(names, ", ")
+		out = append(out, engine.NewVerdict("preview_path_gone", wire.StatusWarn, "Условия изменились: сломанный адрес пропал из DNS",
+			"DNS больше не выдаёт набор "+strings.Join(names, ", ")+". Починился ли он, неизвестно, а оставшиеся адреса целы", "prev.dns"))
+	}
+	s.timeline.Add(at, kind, text)
+	if ep.silent {
+		return
+	}
 	// The timeline has forgotten the middle by now: join the beginning and the end.
 	events := slices.Clone(ep.events)
 	for _, e := range s.timeline.Since(at.Add(-s.Timing.Ring)) {
@@ -411,20 +553,34 @@ func (s *Session) closePreviews(ep *episode, at time.Time) {
 			events = append(events, e)
 		}
 	}
-	s.update(func(st *State) { st.Previews, st.Broken = "Превью грузятся до конца", false })
-	s.Emit(engine.Report{Suite: "previews", Trigger: wire.TriggerAuto, EpisodeID: ep.id, Phase: wire.PhaseClosed, StartedAt: ep.started, EndedAt: at, Done: ep.done, Verdicts: ep.verdicts, Events: events})
+	r := engine.Report{
+		Suite: "previews", Trigger: wire.TriggerAuto, EpisodeID: ep.id, Phase: wire.PhaseClosed, StartedAt: ep.started, EndedAt: at,
+		Done: done, Verdicts: append(out, end), Events: events,
+		Snapshots: []wire.Snapshot{previews.Snapshot("start", "Превью в начале обрыва", ep.started, ep.done), previews.Snapshot("end", "Превью после обрыва", time.Now(), done)},
+	}
+	if ch := network.Diff(ep.done, done); len(ch) > 0 {
+		r.Diffs = []wire.Diff{{From: "start", To: "end", Changes: ch}}
+	}
+	s.Emit(r)
 }
 
-// previewWatch opens an episode on a broken download and closes it after two
-// good ones in a row.
+// previewWatch opens an episode on a broken download and wants several good probes in
+// a row before it asks for the final check.
 type previewWatch struct {
 	open  bool
 	limit int
 	good  int
+	need  int
+	since time.Time // the first of the good ones
 	days  []time.Time
 }
 
-func (w *previewWatch) feed(ok, broken bool) Action {
+const (
+	goodProbes    = 2
+	maxGoodProbes = 16
+)
+
+func (w *previewWatch) feed(at time.Time, ok, broken bool) Action {
 	if !w.open {
 		if broken {
 			return Opened
@@ -435,7 +591,10 @@ func (w *previewWatch) feed(ok, broken bool) Action {
 	case broken:
 		w.good = 0
 	case ok:
-		if w.good++; w.good >= 2 {
+		if w.good++; w.good == 1 {
+			w.since = at
+		}
+		if w.good >= w.need {
 			w.open, w.good = false, 0
 			return Closed
 		}
@@ -443,9 +602,17 @@ func (w *previewWatch) feed(ok, broken bool) Action {
 	return Nothing
 }
 
+func (w *previewWatch) begin() { w.open, w.good, w.need = true, 0, goodProbes }
+
 func (w *previewWatch) opened(now time.Time) {
-	w.open, w.good = true, 0
+	w.begin()
 	w.days = append(w.days, now)
+}
+
+// reopen goes on with the same episode: the final check has not seen the end. Every
+// next one waits twice as long, because the whole matrix is up to 3 MB.
+func (w *previewWatch) reopen() {
+	w.open, w.need = true, min(2*w.need, maxGoodProbes)
 }
 
 // exhausted limits the number of episodes in any 24 hours.

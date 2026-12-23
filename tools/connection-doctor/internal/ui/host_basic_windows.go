@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"runtime"
 	"sync/atomic"
@@ -29,6 +30,8 @@ const (
 	idCode
 	idPaste
 	idUpdate
+	idReports
+	idTunnel
 )
 
 // basic is the only window of v0.1 and the fallback of later versions: standard
@@ -46,6 +49,8 @@ type basic struct {
 	label  uintptr // caption of the code field
 
 	json    bool   // the text box shows the report instead of the journal
+	picked  string // ID of the report a person has chosen or opened; empty: the newest
+	onShow  string // ID of the one the buttons work with, as of the last refresh
 	shown   string // text now in the box
 	flash   string // short confirmation instead of the note
 	flashTo time.Time
@@ -153,12 +158,14 @@ func (w *basic) create() bool {
 	w.status = w.child("STATIC", "", ssNoPrefix, 0)
 	button(idCheck, "Проверить сейчас")
 	button(idFault, "Сбой сейчас")
+	button(idTunnel, "")
 	button(idVPN, w.app.View().WizardButton())
 	button(idMore, "Другие проверки")
 	w.note = w.child("STATIC", "", ssNoPrefix, 0)
 	w.body = w.child("EDIT", "", wsTabStop|wsBorder|wsVScroll|esMultiline|esReadOnly|esAutoVScroll, 0)
 	send(w.body, emSetLimitText, 0, 0)
 	w.sent = w.child("STATIC", "", ssNoPrefix|ssEndEllipsis, 0)
+	button(idReports, reportsButton(app.View{}))
 	button(idJSON, "Показать JSON")
 	button(idCopy, "Скопировать")
 	button(idSave, "Сохранить .json")
@@ -258,10 +265,30 @@ func (w *basic) layout() {
 	}
 	move(w.status, m, y, right-m, w.px(48))
 	y += w.px(48) + gap
-	row(m, y, idCheck, idFault, idVPN, idMore)
+	v := w.app.View()
+	visible := func(id int, on bool) {
+		show := uintptr(swHide)
+		if on {
+			show = swShow
+		}
+		procShowWindow.Call(w.ctl[id], show)
+	}
+	// The narrowest window has room for four buttons.
+	offer := v.TunnelButton() != ""
+	visible(idTunnel, offer)
+	visible(idMore, !offer)
+	if offer {
+		row(m, y, idCheck, idFault, idTunnel, idVPN)
+	} else {
+		row(m, y, idCheck, idFault, idVPN, idMore)
+	}
 	y += rowH + w.px(12)
-	move(w.note, m, y, right-m, lineH)
-	y += lineH + w.px(4)
+	noteH := lineH
+	if w.json {
+		noteH = 3 * lineH
+	}
+	move(w.note, m, y, right-m, noteH)
+	y += noteH + w.px(4)
 
 	yButtons := bottom - rowH
 	yCode := yButtons - rowH - gap
@@ -284,12 +311,18 @@ func (w *basic) layout() {
 	}
 	move(w.body, m, y, right-m, ySent-gap-y)
 	move(w.sent, m, ySent, right-m, lineH)
-	row(m, yButtons, idJSON, idCopy, idSave, idUpdate)
-	show := uintptr(swHide)
-	if w.app.View().UpdateVersion != "" {
-		show = swShow
+	row(m, yButtons, idReports, idJSON, idCopy, idSave, idUpdate)
+	visible(idUpdate, v.UpdateVersion != "")
+}
+
+func reportsButton(v app.View) string { return fmt.Sprintf("Отчёты: %d", len(v.Reports)) }
+
+// report is the one the buttons work with: chosen, or else the newest.
+func (w *basic) report(v app.View) (app.Kept, bool) {
+	if k, ok := v.Report(w.picked); ok {
+		return k, true
 	}
-	procShowWindow.Call(w.ctl[idUpdate], show)
+	return v.Latest()
 }
 
 // refresh copies the state of the app into the controls.
@@ -301,20 +334,28 @@ func (w *basic) refresh() {
 	setText(w.sent, v.DeliveryLine())
 	relayout := setText(w.ctl[idVPN], v.WizardButton())
 	relayout = setText(w.ctl[idUpdate], v.UpdateButton()) || relayout
+	relayout = setText(w.ctl[idTunnel], v.TunnelButton()) || relayout
+	relayout = setText(w.ctl[idReports], reportsButton(v)) || relayout
 	visible, _, _ := procIsWindowVisible.Call(w.ctl[idCode])
 	if relayout || v.AsksForCode() != (visible != 0) {
 		w.layout()
 	}
 	w.enable(idCheck, v.Busy == "")
-	w.enable(idFault, v.Busy == "")
+	w.enable(idFault, !v.Fault)
 	w.enable(idMore, v.Busy == "")
-	w.enable(idVPN, v.Busy == "" || v.WizardButton() != (app.View{}).WizardButton())
-	for _, id := range []int{idJSON, idCopy, idSave} {
-		w.enable(id, len(v.JSON) > 0)
+	w.enable(idVPN, v.Busy == "" || v.AsksToGoOn())
+	k, some := w.report(v)
+	w.onShow = k.ID
+	for _, id := range []int{idReports, idJSON, idCopy, idSave} {
+		w.enable(id, some)
 	}
 	note, text := "Что нашлось", v.Journal()
 	if w.json {
-		note, text = app.About, string(v.JSON)
+		note, text = k.Title()+"\r\n"+k.Where(), string(k.JSON)
+		if last, _ := v.Latest(); last.ID != k.ID {
+			note += ". Есть отчёт новее, он в списке"
+		}
+		note += "\r\n" + app.About
 	}
 	if time.Now().Before(w.flashTo) {
 		note = w.flash
@@ -354,27 +395,32 @@ func (w *basic) command(id int, event uint16) {
 		w.app.FaultNow()
 	case idVPN:
 		w.app.CompareVPN()
+	case idTunnel:
+		w.app.TryTunnel()
+	case idReports:
+		w.pick(v)
 	case idMore:
 		w.more()
 	case idJSON:
-		w.json = !w.json
-		caption := "Показать JSON"
-		if w.json {
-			caption = "Показать журнал"
+		if !w.json { // the next report must not replace the one being read
+			w.picked = w.onShow
 		}
-		setText(w.ctl[idJSON], caption)
-		w.setBodyFont()
-		w.layout()
-		w.refresh()
-		send(w.body, emLineScroll, 0, ^uintptr(1<<30)+1)
+		w.showJSON(!w.json)
 	case idCopy:
-		if setClipboard(w.hwnd, string(v.JSON)) {
+		// What was on the screen at the click, not what has come since.
+		if k, ok := v.Report(w.onShow); !ok {
+			w.say(app.NoReport)
+		} else if setClipboard(w.hwnd, string(k.JSON)) {
 			w.say(app.Copied)
 		} else {
 			w.say(app.CopyFailed)
 		}
 	case idSave:
-		w.save(v.JSON)
+		if k, ok := v.Report(w.onShow); ok {
+			w.save(k)
+		} else {
+			w.say(app.NoReport)
+		}
 	case idUpdate:
 		if openURL(v.UpdateURL) != nil {
 			w.say(app.OpenFailed)
@@ -395,6 +441,41 @@ func (w *basic) command(id int, event uint16) {
 			w.useCode(true)
 		}
 	}
+}
+
+func (w *basic) showJSON(on bool) {
+	w.json = on
+	caption := "Показать JSON"
+	if on {
+		caption = "Показать журнал"
+	}
+	setText(w.ctl[idJSON], caption)
+	w.setBodyFont()
+	w.layout()
+	w.refresh()
+	send(w.body, emLineScroll, 0, ^uintptr(1<<30)+1)
+}
+
+// pick lists the reports of this window, the newest on top, and shows the chosen one.
+func (w *basic) pick(v app.View) {
+	n := len(v.Reports)
+	lines := []string{"Всегда самый новый"}
+	for i := n - 1; i >= 0; i-- {
+		mark := ""
+		if v.Reports[i].ID == w.onShow {
+			mark = "▸ "
+		}
+		lines = append(lines, mark+v.Reports[i].Title()+". "+v.Reports[i].Where())
+	}
+	switch i := choose(w.hwnd, w.ctl[idReports], lines, func(int) bool { return true }); {
+	case i == 0:
+		w.picked = ""
+	case i > 0 && i <= n:
+		w.picked = v.Reports[n-i].ID
+	default:
+		return
+	}
+	w.showJSON(true)
 }
 
 // more offers the suites that run only when somebody asks for them.
@@ -424,16 +505,16 @@ func (w *basic) useCode(complain bool) {
 	}
 }
 
-func (w *basic) save(report []byte) {
+func (w *basic) save(k app.Kept) {
 	name := make([]uint16, 1024)
-	copy(name, windows.StringToUTF16(app.FileName(time.Now())))
+	copy(name, windows.StringToUTF16(k.FileName()))
 	filter := append(windows.StringToUTF16("JSON"), append(windows.StringToUTF16("*.json"), 0)...)
 	o := openFileName{Owner: w.hwnd, Filter: &filter[0], File: &name[0], MaxFile: uint32(len(name)), DefExt: utf16("json"), Flags: ofnOverwritePrompt | ofnPathMustExist | ofnNoChangeDir | ofnExplorer}
 	o.Size = uint32(unsafe.Sizeof(o))
 	if ok, _, _ := procGetSaveFileName.Call(uintptr(unsafe.Pointer(&o))); ok == 0 {
 		return
 	}
-	if err := os.WriteFile(windows.UTF16ToString(name), report, 0o600); err != nil {
+	if err := os.WriteFile(windows.UTF16ToString(name), k.JSON, 0o600); err != nil {
 		messageBox(w.hwnd, app.SaveFailed, windows.MB_ICONERROR)
 		return
 	}
@@ -484,14 +565,14 @@ func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmGetMinMaxInfo:
 		i := *(**minMaxInfo)(unsafe.Pointer(&lParam))
-		i.MinTrack = point{w.px(660), w.px(420)}
+		i.MinTrack = point{w.px(700), w.px(420)}
 		return 0
 	case wmCtlColorStatic:
 		procSetBkMode.Call(wParam, transparent)
 		b, _, _ := procGetSysColorBrush.Call(colorWindow)
 		return b
 	case wmClose:
-		if w.app.Unsent() && !ask(hwnd, app.CloseQuestion) {
+		if w.app.Unsent() && !ask(hwnd, w.app.CloseQuestion()) {
 			return 0
 		}
 		procDestroyWindow.Call(hwnd)

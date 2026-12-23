@@ -240,14 +240,7 @@ func runOne(ctx context.Context, env *Env, c Check, o Options) Result {
 	cctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
 	ch := make(chan Result, 1)
-	go func() {
-		defer func() {
-			if p := recover(); p != nil {
-				ch <- Result{Status: wire.StatusUnknown, Summary: "Проверка не сработала", Err: &CheckError{Class: "panic", Stage: "run", Code: fmt.Sprint(p)}}
-			}
-		}()
-		ch <- c.Run(cctx, env)
-	}()
+	go func() { ch <- Guard(func() Result { return c.Run(cctx, env) }) }()
 	select {
 	case r := <-ch:
 		return r
@@ -262,14 +255,59 @@ func runOne(ctx context.Context, env *Env, c Check, o Options) Result {
 	}
 }
 
-// Each runs f for every target at once and keeps the order.
-func Each[T any](ids []targets.ID, f func(targets.Target) T) []T {
-	out := make([]T, len(ids))
-	var wg sync.WaitGroup
-	for i, id := range ids {
-		wg.Go(func() { out[i] = f(targets.Get(id)) })
+// Guard turns a panic of f into a row of the report. A panic in any goroutine
+// would otherwise close the window together with the watch.
+func Guard(f func() Result) (r Result) {
+	defer func() {
+		if p := recover(); p != nil {
+			r = Result{Status: wire.StatusUnknown, Summary: "Проверка не сработала", Err: &CheckError{Class: "panic", Stage: "run", Code: fmt.Sprint(p)}}
+		}
+	}()
+	return f()
+}
+
+// Group runs the parts of one check at once. A panic in a part comes out of Wait,
+// in the goroutine of the check itself, where Guard catches it.
+type Group struct {
+	wg    sync.WaitGroup
+	mu    sync.Mutex
+	fault any
+}
+
+func (g *Group) Go(f func()) {
+	g.wg.Go(func() {
+		defer func() {
+			if p := recover(); p != nil {
+				g.mu.Lock()
+				g.fault = p
+				g.mu.Unlock()
+			}
+		}()
+		f()
+	})
+}
+
+func (g *Group) Wait() {
+	g.wg.Wait()
+	if g.fault != nil {
+		panic(g.fault)
 	}
-	wg.Wait()
+}
+
+// Each runs f for every target at once and keeps the order. A part that panics
+// spoils its own row and no other.
+func Each(ids []targets.ID, f func(targets.Target) Result) []Result {
+	out := make([]Result, len(ids))
+	var g Group
+	for i, id := range ids {
+		g.Go(func() {
+			out[i] = Guard(func() Result { return f(targets.Get(id)) })
+			if out[i].Target == "" {
+				out[i].Target = id
+			}
+		})
+	}
+	g.Wait()
 	return out
 }
 

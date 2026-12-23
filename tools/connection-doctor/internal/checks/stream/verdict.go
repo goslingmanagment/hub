@@ -2,6 +2,7 @@ package stream
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"connection-doctor/internal/engine"
@@ -90,6 +91,10 @@ func Judge(f Facts) []engine.Verdict {
 	cut, shaky = quiet("stream.hold_long", "почти две минуты")
 	patience(f.HoldLong, cut, shaky)
 	patience(f.RuLong, func(p *Patience) {
+		if p.Broken < 2 {
+			add("ru_long_cut", wire.StatusWarn, "Соединение с Hub оборвалось", "Одно соединение прервалось через "+about(p.After)+". "+noSecond(p.Second), "stream.ru_long")
+			return
+		}
 		detail := "Два соединения подряд оборвались, второе через " + about(p.After)
 		if f.Drip != nil && f.Drip.State == Fine {
 			detail += ". На запасном адресе поток дошёл целиком, значит дело в имени gosling-agency.ru"
@@ -143,6 +148,7 @@ func Judge(f Facts) []engine.Verdict {
 			add("jitter_high", wire.StatusWarn, "Отклик скачет", fmt.Sprintf("Обычно %d мс, а худшие запросы %d мс", p.P(50).Milliseconds(), p.P(95).Milliseconds()), "stream.jitter")
 		}
 	}
+	passed, missed := steps(f)
 	all := []string{"stream.jitter", "stream.drip", "stream.hold", "stream.hold_long", "stream.ru_long", "stream.down", "stream.up_voice"}
 	switch {
 	case len(out) > 0:
@@ -151,10 +157,38 @@ func Judge(f Facts) []engine.Verdict {
 		add("stream_unknown", wire.StatusUnknown, "Поток не проверен", "Запасные адреса не ответили или заняты, вывода нет", all...)
 	case tested == 0:
 		add("stream_unknown", wire.StatusUnknown, "Поток не проверен", "Данных для вывода не хватило", all...)
+	case len(missed) > 0:
+		add("stream_partial", wire.StatusUnknown, "Поток проверен не полностью", "Прошли: "+strings.Join(passed, ", ")+". Не проверены: "+strings.Join(missed, ", "), all...)
 	default:
 		add("stream_ok", wire.StatusOK, "Длинные ответы и передача в порядке", fineText(f), all...)
 	}
 	return out
+}
+
+// steps lists what has passed and what was not measured: our server was busy, a name
+// did not answer, or the check was stopped. Only the steps of the started suite count.
+func steps(f Facts) (passed, missed []string) {
+	add := func(name string, ok bool) {
+		if ok {
+			passed = append(passed, name)
+		} else {
+			missed = append(missed, name)
+		}
+	}
+	quiet := func(p *Patience) bool { return p != nil && p.State == Fine }
+	moved := func(t *Transfer) bool { return t != nil && t.State == Fine }
+	if f.HoldLong != nil {
+		add("почти две минуты тишины", quiet(f.HoldLong))
+	}
+	if f.HoldLong == nil || f.Drip != nil || f.Hold != nil {
+		add("поток на 20 секунд", quiet(f.Drip))
+		add("минута тишины", quiet(f.Hold))
+		add("одно соединение с Hub 20 секунд", quiet(f.RuLong))
+		add("загрузка 8 МБ", moved(f.Down))
+		add("отправка 2 МБ", moved(f.Up))
+		add("ровность отклика", f.Pings != nil && f.Pings.Sent > 0)
+	}
+	return passed, missed
 }
 
 // spareSilent: the .ru check alone does not prove that streams work.

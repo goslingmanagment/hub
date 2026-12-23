@@ -149,6 +149,11 @@ func loadPings(ctx context.Context, env *engine.Env, host string, t Timing) (sto
 	warm = ask(ctx, l, targets.PathPing, netx.FetchOptions{}, 2*t.Ping)
 	out := make(chan Pings, 1)
 	go func() {
+		defer func() {
+			if recover() != nil { // no pings is a smaller loss than the whole window
+				out <- Pings{}
+			}
+		}()
 		if !warm.OK() {
 			out <- Pings{}
 			return

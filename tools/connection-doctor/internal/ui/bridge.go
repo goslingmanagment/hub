@@ -38,14 +38,24 @@ type State struct {
 	Status       string   `json:"status"`
 	Tone         string   `json:"tone"` // idle | work | ok | fail
 	Busy         bool     `json:"busy"`
+	Fault        bool     `json:"fault"`    // "it hangs now" is being recorded; it works beside a busy window
 	Step         int      `json:"step"`     // of the VPN comparison, 0 when there is none
 	StepWait     bool     `json:"stepWait"` // it waits for the VPN, the button takes the second step
 	WizardButton string   `json:"wizardButton"`
+	TunnelButton string   `json:"tunnelButton"` // the comparison offers to try our VPN; the other button skips it
 	Extras       []Choice `json:"extras"`
 	Delivery     string   `json:"delivery"`
 	Journal      []Entry  `json:"journal"` // the newest first
-	Report       int      `json:"report"`  // number of the last report, 0 before the first one
+	Reports      []Ready  `json:"reports"` // of this window, the newest first
 	Update       string   `json:"update"`  // offers a newer version, or is empty
+}
+
+// Ready is a line of the list of reports.
+type Ready struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Where  string `json:"where"` // what became of it
+	SHA256 string `json:"sha256"`
 }
 
 type Choice struct {
@@ -60,9 +70,10 @@ type Entry struct {
 	Lines []string `json:"lines"`
 }
 
-// Report is the last report, byte for byte as it is sent.
+// Report is one report, byte for byte as it is sent. Source is empty when the list
+// does not hold it any more.
 type Report struct {
-	Number int    `json:"number"`
+	ID     string `json:"id"`
 	Source string `json:"source"`
 }
 
@@ -94,12 +105,12 @@ func (b *Bridge) State() State {
 	v := b.app.View()
 	s := State{
 		Version: v.Version, Subject: v.Subject, Preset: v.PresetTitle(), Ticket: v.Ticket, AsksForCode: v.AsksForCode(),
-		Status: v.Status(time.Now()), Tone: tone(v), Busy: v.Busy != "", WizardButton: v.WizardButton(),
-		Delivery: v.DeliveryLine(), Report: v.Reports, Update: v.UpdateLine(),
-		Extras: []Choice{}, Journal: []Entry{},
+		Status: v.Status(time.Now()), Tone: tone(v), Busy: v.Busy != "", Fault: v.Fault, WizardButton: v.WizardButton(), TunnelButton: v.TunnelButton(),
+		Delivery: v.DeliveryLine(), Update: v.UpdateLine(),
+		Extras: []Choice{}, Journal: []Entry{}, Reports: []Ready{},
 	}
 	switch v.Wizard {
-	case abdiff.StageBefore, abdiff.StageProbe:
+	case abdiff.StageBefore, abdiff.StageOffer, abdiff.StageProbe:
 		s.Step = 1
 	case abdiff.StageWait, abdiff.StageRemind:
 		s.Step, s.StepWait = 1, true
@@ -112,6 +123,10 @@ func (b *Bridge) State() State {
 	for i := len(v.Lines) - 1; i >= 0; i-- {
 		s.Journal = append(s.Journal, Entry{At: v.Lines[i].At.Format("15:04"), Lines: v.Lines[i].Text})
 	}
+	for i := len(v.Reports) - 1; i >= 0; i-- {
+		k := v.Reports[i]
+		s.Reports = append(s.Reports, Ready{ID: k.ID, Title: k.Title(), Where: k.Where(), SHA256: k.SHA256})
+	}
 	return s
 }
 
@@ -119,7 +134,7 @@ func tone(v app.View) string {
 	switch {
 	case !v.Watch.Outage.IsZero():
 		return "fail"
-	case v.Busy != "":
+	case v.Busy != "", v.Fault:
 		return "work"
 	case !v.Watch.Since.IsZero():
 		return "ok"
@@ -127,14 +142,17 @@ func tone(v app.View) string {
 	return "idle"
 }
 
-func (b *Bridge) Report() Report {
-	v := b.app.View()
-	return Report{Number: v.Reports, Source: string(v.JSON)}
+// Report, CopyJSON and SaveJSON take the ID of a line of the list: the next report may
+// come between a look at the screen and a click.
+func (b *Bridge) Report(id string) Report {
+	k, _ := b.app.View().Report(id)
+	return Report{ID: id, Source: string(k.JSON)}
 }
 
 func (b *Bridge) Check()      { b.app.CheckNow() }
 func (b *Bridge) Fault()      { b.app.FaultNow() }
 func (b *Bridge) CompareVPN() { b.app.CompareVPN() }
+func (b *Bridge) TryTunnel()  { b.app.TryTunnel() }
 
 // RunExtra starts a check from the menu. A check with a question starts only when
 // the page says it was answered with yes; otherwise the question comes back.
@@ -159,16 +177,24 @@ func (b *Bridge) UseCode(text string) string {
 // PasteCode does the same with the clipboard. The page never sees its contents.
 func (b *Bridge) PasteCode() string { return b.UseCode(b.shell.Clipboard()) }
 
-// Copy and Save return the words to show, empty when there is nothing to say.
-func (b *Bridge) Copy() string {
-	if b.shell.Copy(string(b.app.View().JSON)) {
+// CopyJSON and SaveJSON return the words to show, empty when there is nothing to say.
+func (b *Bridge) CopyJSON(id string) string {
+	k, ok := b.app.View().Report(id)
+	switch {
+	case !ok:
+		return app.NoReport
+	case b.shell.Copy(string(k.JSON)):
 		return app.Copied
 	}
 	return app.CopyFailed
 }
 
-func (b *Bridge) Save() string {
-	switch saved, err := b.shell.Save(app.FileName(time.Now()), b.app.View().JSON); {
+func (b *Bridge) SaveJSON(id string) string {
+	k, ok := b.app.View().Report(id)
+	if !ok {
+		return app.NoReport
+	}
+	switch saved, err := b.shell.Save(k.FileName(), k.JSON); {
 	case err != nil:
 		return app.SaveFailed
 	case saved:

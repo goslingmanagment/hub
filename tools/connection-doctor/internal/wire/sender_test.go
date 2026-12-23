@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +27,7 @@ type hub struct {
 	mu     sync.Mutex
 	status []int // answers in turn, the last one repeats
 	retry  string
+	answer func(body []byte) string // of the server, for the body it got
 	seen   []*http.Request
 	hosts  []string
 	bodies [][]byte
@@ -45,6 +49,9 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", "https://example.com/")
 	}
 	w.WriteHeader(st)
+	if h.answer != nil {
+		io.WriteString(w, h.answer(b))
+	}
 }
 
 type rig struct {
@@ -154,7 +161,7 @@ func TestAnswers(t *testing.T) {
 		left   int
 	}{
 		{http.StatusOK, wire.DeliverySent, 0},
-		{http.StatusConflict, wire.DeliverySent, 0},
+		{http.StatusConflict, wire.DeliveryRejected, 0},
 		{http.StatusBadRequest, wire.DeliveryRejected, 0},
 		{http.StatusRequestEntityTooLarge, wire.DeliveryRejected, 0},
 		{http.StatusUnauthorized, wire.DeliveryRevoked, 2},
@@ -191,14 +198,14 @@ func TestSession(t *testing.T) {
 		if q.URL.Path != targets.PathSession || q.Method != http.MethodPost {
 			t.Errorf("%s %s", q.Method, q.URL.Path)
 		}
-		io.WriteString(w, `{"serverTime":"`+wire.Stamp(time.Now().Add(-40*time.Second))+`","subject":{"kind":"user","name":"Макс"},"preset":"vpn","suites":["network"],"edgeIPv4":"203.0.113.9","chatgooseSeen":null,"vpnNodes":[],"reportsLeft":200,"expiresAt":"2026-12-30T00:00:00.000Z"}`)
+		io.WriteString(w, `{"serverTime":"`+wire.Stamp(time.Now().Add(-40*time.Second))+`","subject":{"kind":"user","name":"Сотрудник"},"preset":"vpn","suites":["network"],"edgeIPv4":"203.0.113.9","chatgooseSeen":null,"vpnNodes":[],"reportsLeft":200,"expiresAt":"2026-12-30T00:00:00.000Z"}`)
 	})
 	s, err := r.sender.Client.OpenSession(context.Background(), ticket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	off, ok := s.ClockOffset()
-	if s.SubjectName() != "Макс" || s.Preset != "vpn" || s.EdgeIPv4 != "203.0.113.9" || !ok || (off+40*time.Second).Abs() > 2*time.Second {
+	if s.SubjectName() != "Сотрудник" || s.Preset != "vpn" || s.EdgeIPv4 != "203.0.113.9" || !ok || (off+40*time.Second).Abs() > 2*time.Second {
 		t.Errorf("session %+v, offset %v", s, off)
 	}
 }
@@ -214,5 +221,150 @@ func TestRetryDelays(t *testing.T) {
 	r.put(t, wire.PhaseManual)
 	if got := wire.Delays(r.sender, 2); got[0] != 90*time.Second || got[1] != 90*time.Second {
 		t.Errorf("Retry-After ignored: %v", got)
+	}
+}
+
+func refusal(code string) func([]byte) string {
+	return func([]byte) string { return `{"error":"` + code + `","message":"x","statusCode":429}` }
+}
+
+// 409 is "another report of this phase is kept". Only the same hash means that these
+// very bytes are there, and a receipt with another hash means that they are not.
+func TestReceiptNamesTheBytes(t *testing.T) {
+	same := func(b []byte) string { return `{"reportSha256":"` + wire.SHA256(b) + `"}` }
+	other := func([]byte) string { return `{"reportSha256":"` + wire.SHA256([]byte("x")) + `"}` }
+	for _, c := range []struct {
+		status int
+		answer func([]byte) string
+		want   wire.Delivery
+	}{
+		{http.StatusCreated, same, wire.DeliverySent}, {http.StatusOK, same, wire.DeliverySent}, {http.StatusConflict, same, wire.DeliverySent},
+		{http.StatusOK, other, wire.DeliveryRejected}, {http.StatusConflict, other, wire.DeliveryRejected}, {http.StatusConflict, refusal("conflict"), wire.DeliveryRejected},
+	} {
+		r := newRig(t, c.status)
+		r.answer = c.answer
+		r.put(t, wire.PhaseManual)
+		r.run(t, c.want)
+	}
+}
+
+// A spent ticket never comes back: every report gets one try, and then it is quiet.
+func TestSpentTicketStopsTheRetries(t *testing.T) {
+	r := newRig(t, http.StatusTooManyRequests)
+	r.answer = refusal("diag_ticket_spent")
+	told := map[wire.Delivery]int{}
+	r.sender.OnReport = func(_ wire.Entry, d wire.Delivery) { told[d]++ }
+	r.put(t, wire.PhaseManual)
+	r.put(t, wire.PhaseManual)
+	for i, d := range wire.Delays(r.sender, 5) {
+		if d < time.Hour {
+			t.Errorf("round %d: again in %v", i, d)
+		}
+	}
+	if len(r.seen) != 2 || told[wire.DeliverySpent] != 2 || r.sender.State().State != wire.DeliverySpent {
+		t.Errorf("%d requests, %v, %+v", len(r.seen), told, r.sender.State())
+	}
+	// A new ticket does not take the old named reports over.
+	r.sender.Ticket = func() string { return "CGD-A1B2-ZZZZ-ZZZZ" }
+	wire.Delays(r.sender, 1)
+	if len(r.seen) != 2 || len(r.box.Pending(wire.TicketHash(ticket))) != 2 || r.sender.State().State != wire.DeliveryIdle {
+		t.Errorf("%d requests, %+v", len(r.seen), r.sender.State())
+	}
+}
+
+func TestDailyLimitIsOnlyAPause(t *testing.T) {
+	r := newRig(t, http.StatusTooManyRequests)
+	r.answer = refusal("diag_ticket_daily_limit")
+	r.put(t, wire.PhaseManual)
+	got := wire.Delays(r.sender, 3)
+	if s := r.sender.State(); !slices.Equal(got, []time.Duration{15 * time.Minute, 15 * time.Minute, 15 * time.Minute}) || s.State != wire.DeliveryRetry || !s.Daily || s.Pending != 1 {
+		t.Errorf("pauses %v, %+v", got, s)
+	}
+}
+
+// The next round must not wipe the refusal off the window.
+func TestRefusalIsRemembered(t *testing.T) {
+	r := newRig(t, http.StatusBadRequest, http.StatusCreated)
+	r.put(t, wire.PhaseManual)
+	wire.Delays(r.sender, 1)
+	r.put(t, wire.PhaseManual)
+	wire.Delays(r.sender, 3)
+	if s := r.sender.State(); s.Rejected != 1 || s.SentAt.IsZero() || s.Pending != 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// Kick makes a report due at once after a lost link, but not before the time Hub named.
+func TestKick(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(*rig)
+		again bool
+	}{
+		{"the link is back", func(r *rig) {
+			r.bed.Set(func(b *testbed.Bed) {
+				b.Rule = func(netip.Addr, string) testbed.Path { return testbed.Path{Refuse: true} }
+			})
+		}, true},
+		{"Hub asked to wait", func(r *rig) { r.status, r.retry = []int{http.StatusTooManyRequests}, "60" }, false},
+	} {
+		r := newRig(t, http.StatusCreated)
+		c.setup(r)
+		r.put(t, wire.PhaseManual)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { r.sender.Run(ctx); close(done) }()
+		for s := range r.states {
+			if s.State == wire.DeliveryRetry {
+				break
+			}
+		}
+		r.bed.Set(func(b *testbed.Bed) { b.Rule = nil })
+		r.mu.Lock()
+		r.status, r.retry = []int{http.StatusCreated}, ""
+		r.mu.Unlock()
+		start := time.Now()
+		r.sender.Kick()
+		sent := false
+		for deadline := time.After(2 * time.Second); !sent; {
+			select {
+			case s := <-r.states:
+				sent = s.State == wire.DeliverySent
+				continue
+			case <-deadline:
+			}
+			break
+		}
+		if sent != c.again {
+			t.Errorf("%s: sent %v after %v", c.name, sent, time.Since(start))
+		}
+		cancel()
+		<-done
+	}
+}
+
+// A full or closed disk does not stand between a report and Hub.
+func TestDiskRefusesTheReport(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(file, nil, 0o600)
+	for _, dir := range []string{"", filepath.Join(file, "pending")} {
+		r := newRig(t, http.StatusCreated)
+		box := wire.NewOutbox(dir)
+		r.sender.Box = box
+		start := time.Now()
+		env := &wire.Envelope{SchemaVersion: 1, Suite: "network", Preset: "outage", Trigger: "button", Run: wire.Run{EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: wire.Stamp(start)},
+			App: wire.App{Name: "ChatGoose Doctor", Version: "0.1.0", UI: "win32", Platform: "windows"}, Clock: wire.Clock{Status: "ok"}, Verdicts: []wire.Verdict{{Code: "healthy", Status: "ok"}}}
+		body, err := wire.SanitizeAndValidate(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := wire.TicketHash(ticket)
+		if err := box.Put(hash, env, body); !errors.Is(err, wire.ErrNotStored) || !box.OnlyInMemory(hash) || len(box.Pending(hash)) != 1 {
+			t.Fatalf("%q: %v", dir, err)
+		}
+		r.run(t, wire.DeliverySent)
+		if !bytes.Equal(r.bodies[0], body) || len(box.Pending(hash)) != 0 || box.OnlyInMemory(hash) {
+			t.Errorf("%q: the report is still in the queue", dir)
+		}
 	}
 }

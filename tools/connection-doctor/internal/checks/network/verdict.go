@@ -96,8 +96,8 @@ func factsOf(done []engine.Done) Facts {
 // Verdicts reads the finished network suite.
 func Verdicts(done []engine.Done) []engine.Verdict { return Judge(factsOf(done)) }
 
-// HubHealthy says whether Hub was fully reachable.
-func HubHealthy(done []engine.Done) bool { return Judge(factsOf(done))[0].Status == wire.StatusOK }
+// HubAnswers says whether Hub sent an answer over the network, whatever its status.
+func HubAnswers(done []engine.Done) Tri { return factsOf(done).HTTP }
 
 // Judge picks the first matching row and adds what is true alongside it.
 func Judge(f Facts) []engine.Verdict {
@@ -119,7 +119,7 @@ func primary(f Facts) engine.Verdict {
 		return engine.NewVerdict("local_filter", wire.StatusFail, "Соединение запрещено на этом компьютере", "Windows или защитная программа не пускает Doctor в сеть", "net.tcp", "net.http")
 	case !hubUp && !f.Diag && f.Neutral != Yes && f.Controls > 0 && f.ControlsUp == 0:
 		return engine.NewVerdict("all_down", wire.StatusFail, "Нет интернета", "Не отвечают ни Hub, ни другие сайты", "net.http", "net.controls")
-	case hubUp && f.Big != No && f.Small != No && f.Out3k != No && f.In64k != VolumeCut && f.APIStatus >= 0 && f.APIStatus < 500:
+	case hubUp && f.Big != No && f.Small != No && f.Out3k != No && f.In64k != VolumeCut && f.In64k != VolumeSlow && f.APIStatus >= 0 && f.APIStatus < 500:
 		text := "Проходят и мелкие, и большие пакеты"
 		if !f.Diag {
 			text += ". Запасные адреса не отвечают"

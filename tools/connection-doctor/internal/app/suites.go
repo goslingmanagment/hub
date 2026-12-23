@@ -58,7 +58,7 @@ var presets = map[string]preset{
 	"chatter":    {suites: []string{SuiteNetwork, SuitePreviews, SuiteStream, SuiteEcosystem}, watch: true},
 	"onboarding": {suites: []string{SuiteOnboarding}}, // a guest needs one answer, not a watch
 	"contentops": {suites: []string{SuiteNetwork, SuiteContentOps, SuiteEcosystem}},
-	"vpn":        {suites: []string{SuiteABVPN}},
+	"vpn":        {suites: []string{SuiteABVPN}}, // it offers the probe of our VPN and starts it only after a click
 }
 
 // PresetSuites lists the suites of a preset; ok is false for an unknown one.
@@ -110,7 +110,7 @@ func (a *App) suite(ctx context.Context, id, trigger string) []byte {
 	if id == SuiteVPNProbe {
 		return a.probeVPN(ctx, trigger)
 	}
-	r := engine.Report{Suite: id, Trigger: trigger, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: time.Now()}
+	r := engine.Report{Suite: id, Preset: a.presetNow(), Trigger: trigger, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: time.Now()}
 	if id == SuiteStreamLong {
 		r.Suite = SuiteStream
 	}
@@ -135,6 +135,13 @@ func (a *App) suite(ctx context.Context, id, trigger string) []byte {
 	}
 	r.EndedAt = time.Now()
 	return a.Publish(r)
+}
+
+// presetNow is taken when a suite starts: a code pasted in the middle must not rename it.
+func (a *App) presetNow() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.preset
 }
 
 func (a *App) runPart(ctx context.Context, p part) []engine.Done {

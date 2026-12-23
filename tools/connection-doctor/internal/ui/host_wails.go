@@ -189,7 +189,7 @@ func (w *web) mayClose() bool {
 }
 
 func (w *web) askToClose() {
-	d := w.wails.Dialog.Question().SetTitle("ChatGoose Doctor").SetMessage(app.CloseQuestion).AttachToWindow(w.window)
+	d := w.wails.Dialog.Question().SetTitle("ChatGoose Doctor").SetMessage(w.app.CloseQuestion()).AttachToWindow(w.window)
 	yes := d.AddButton("Закрыть").OnClick(func() {
 		w.closing.Store(true)
 		go w.wails.Quit()

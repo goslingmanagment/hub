@@ -36,7 +36,9 @@ const (
 )
 
 // choose takes up to four IPv4 and two IPv6 addresses. The system pool comes
-// first, but a spare address from another source always gets a place.
+// first, but a spare address from another source always gets a place. extra are
+// the addresses of an earlier run: they come before their equals, and half as many
+// places are added for them.
 func (a Addresses) choose(extra ...netip.Addr) []Pick {
 	spare := slices.Concat(extra, a.HTTPS, a.DoH)
 	var out []Pick
@@ -44,11 +46,20 @@ func (a Addresses) choose(extra ...netip.Addr) []Pick {
 		v4    bool
 		limit int
 	}{{true, maxV4}, {false, maxV6}} {
+		if slices.ContainsFunc(extra, func(x netip.Addr) bool { return x.Is4() == fam.v4 }) {
+			fam.limit += fam.limit / 2
+		}
 		sys := byPool(a.System, nil, fam.v4)
 		alt := byPool(spare, a.System, fam.v4)
 		// Spare addresses of a pool the system did not name are the interesting ones.
 		slices.SortStableFunc(alt, func(x, y netip.Addr) int { return known(sys, x) - known(sys, y) })
+		for _, l := range [][]netip.Addr{sys, alt} {
+			slices.SortStableFunc(l, func(x, y netip.Addr) int { return later(extra, x) - later(extra, y) })
+		}
 		nAlt := min(len(alt), max(fam.limit/2, fam.limit-len(sys)))
+		if again := len(slices.DeleteFunc(slices.Clone(alt), func(x netip.Addr) bool { return !slices.Contains(extra, x) })); again > nAlt {
+			nAlt = max(nAlt, min(again, fam.limit-min(len(sys), 1)))
+		}
 		nSys := min(len(sys), fam.limit-nAlt)
 		for _, x := range sys[:nSys] {
 			out = append(out, Pick{x, targets.PoolOf(x), true})
@@ -65,6 +76,13 @@ func known(sys []netip.Addr, a netip.Addr) int {
 		return 1
 	}
 	return 0
+}
+
+func later(extra []netip.Addr, a netip.Addr) int {
+	if slices.Contains(extra, a) {
+		return 0
+	}
+	return 1
 }
 
 // byPool removes repeats and other families, then interleaves the pools.
@@ -94,19 +112,34 @@ func byPool(in, except []netip.Addr, v4 bool) []netip.Addr {
 	return out
 }
 
-// systemAddrs returns the IPv4 and IPv6 answers of the system resolver.
-func systemAddrs(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, error) {
+// bothFamilies returns the IPv4 and IPv6 answers of the system resolver. The error is
+// that of IPv4, even when there are IPv6 addresses.
+func bothFamilies(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, error) {
 	v4, err := n.Resolve(ctx, "ip4", host)
 	v6, _ := n.Resolve(ctx, "ip6", host)
-	out := slices.Concat(v4, v6)
+	return slices.Concat(v4, v6), err
+}
+
+// systemAddrs is content with either family.
+func systemAddrs(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, error) {
+	out, err := bothFamilies(ctx, n, host)
 	if len(out) > 0 {
 		err = nil
 	}
 	return out, err
 }
 
-// lookupDoH asks the resolver built into Firefox.
+// lookupDoH asks the resolver built into Firefox and is content with either family.
 func lookupDoH(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, error) {
+	out, err := askDoH(ctx, n, host)
+	if len(out) > 0 {
+		err = nil
+	}
+	return out, err
+}
+
+// askDoH reports an error when one of its two questions was left without an answer.
+func askDoH(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, error) {
 	var (
 		out  []netip.Addr
 		last error
@@ -134,9 +167,6 @@ func lookupDoH(ctx context.Context, n *netx.Stack, host string) ([]netip.Addr, e
 				out = append(out, a.Unmap())
 			}
 		}
-	}
-	if len(out) > 0 {
-		last = nil
 	}
 	return out, last
 }

@@ -23,30 +23,42 @@ const (
 
 // Side is one step of the comparison.
 type Side struct {
-	VPN      bool
+	VPN      bool // traffic leaves through a VPN; an adapter that carries nothing does not count
 	Hub      Health
+	Ailing   bool // Hub answered, but with an error of its own
 	Previews Health
 	Split    bool   // with the VPN on, Hub and the sites leave through different adapters
 	State    string // adapters, routes and exit address
 }
 
+// hubHealth is about the way to Hub. A server that answers with an error has been
+// reached, and a VPN has nothing to do with it.
+func hubHealth(done []engine.Done) (h Health, ailing bool) {
+	switch network.Verdicts(done)[0].Code {
+	case "healthy":
+		return Good, false
+	case "api_5xx":
+		return Good, true
+	case "local_filter", "all_down", "dns_ru", "name_ru", "ip_or_route", "big_packets_or_zapret", "volume_cut":
+		return Bad, false
+	}
+	if network.HubAnswers(done) == network.No {
+		return Bad, false
+	}
+	return Unknown, false // a part of the probes failed: too little to blame anybody
+}
+
 func sideOf(done []engine.Done) Side {
 	s := Side{VPN: network.VPNOn(done)}
-	switch network.Verdicts(done)[0].Status {
-	case wire.StatusOK:
-		s.Hub = Good
-	case wire.StatusFail, wire.StatusWarn:
-		s.Hub = Bad
-	}
+	s.Hub, s.Ailing = hubHealth(done)
 	switch p := previews.Verdicts(done); {
-	case previews.IsCut(p):
+	case previews.IsCut(p) && p[0].Status == wire.StatusFail:
 		s.Previews = Bad
-	case p[0].Status != wire.StatusUnknown:
+	case previews.Whole(p):
 		s.Previews = Good
 	}
 	var key []string
 	for _, a := range network.Adapters(done) {
-		s.VPN = s.VPN || a.VPN
 		key = append(key, a.Label())
 	}
 	slices.Sort(key)
@@ -65,14 +77,25 @@ func sideOf(done []engine.Done) Side {
 // Judge compares the steps. The order in which the VPN was switched does not
 // matter. lost: Hub dropped during the two minutes after the second step.
 func Judge(a, b Side, lost bool) []engine.Verdict {
+	out := judge(a, b, lost)
+	if a.Ailing || b.Ailing {
+		out = append(out, engine.NewVerdict("hub_error_during_test", wire.StatusWarn, "Hub отвечал ошибкой во время сравнения", "Это сбой на сервере, а не в сети. VPN здесь ни при чём", "net.api"))
+	}
+	return out
+}
+
+func judge(a, b Side, lost bool) []engine.Verdict {
 	if a.State == b.State {
 		return []engine.Verdict{engine.NewVerdict("vpn_not_seen", wire.StatusWarn, "VPN не заметен", "Между шагами не изменились ни адаптеры, ни маршруты, ни внешний адрес", "net.adapters", "net.route")}
 	}
 	if lost {
 		b.Hub = Bad
 	}
+	if a.VPN == b.VPN {
+		return []engine.Verdict{notSwitched(a, b)}
+	}
 	on, off := b, a
-	if a.VPN && !b.VPN {
+	if a.VPN {
 		on, off = a, b
 	}
 	hubBreaks, hubFixed := on.Hub == Bad && off.Hub == Good, on.Hub == Good && off.Hub == Bad
@@ -110,9 +133,11 @@ func Judge(a, b Side, lost bool) []engine.Verdict {
 		case len(both) > 0:
 			out = append(out, engine.NewVerdict("both_bad", wire.StatusFail, "VPN ничего не меняет", fmt.Sprintf("И с VPN, и без него не работает %s", strings.Join(both, " и ")), "net.http", "prev.eof"))
 		case on.Hub == Unknown || off.Hub == Unknown:
-			out = append(out, engine.NewVerdict("vpn_unknown", wire.StatusUnknown, "Сравнить не удалось", "Одна из проверок не закончилась", "net.http"))
+			out = append(out, engine.NewVerdict("vpn_unknown", wire.StatusUnknown, "Сравнить не удалось", "Одна из проверок Hub не закончилась", "net.http"))
+		case on.Previews == Unknown || off.Previews == Unknown:
+			out = append(out, engine.NewVerdict("vpn_previews_unknown", wire.StatusUnknown, "Hub работает и с VPN, и без него, а превью сравнить не удалось", "Загрузка превью не проверена "+unknownSide(on, off), "net.http", "prev.eof"))
 		default:
-			out = append(out, engine.NewVerdict("vpn_ok", wire.StatusOK, "VPN не мешает", "Hub и превью работают и с VPN, и без него", "net.http", "prev.eof"))
+			out = append(out, engine.NewVerdict("vpn_ok", wire.StatusOK, "VPN не мешает", "Hub и превью доступны и с VPN, и без него", "net.http", "prev.eof"))
 		}
 	}
 	if on.Split {
@@ -123,4 +148,27 @@ func Judge(a, b Side, lost bool) []engine.Verdict {
 		out = append(out, engine.NewVerdict("vpn_split_route", status, "Через VPN идёт только часть сайтов", "Hub и площадки выходят в интернет через разные адаптеры", "net.route"))
 	}
 	return out
+}
+
+func unknownSide(on, off Side) string {
+	switch {
+	case on.Previews != Unknown:
+		return "без VPN"
+	case off.Previews != Unknown:
+		return "с VPN"
+	}
+	return "ни с VPN, ни без него"
+}
+
+// notSwitched: the network is another one now, but not because the VPN came up or
+// went away. Whatever changed, the VPN gets neither blame nor thanks.
+func notSwitched(a, b Side) engine.Verdict {
+	why := "Ни в одном из шагов трафик не шёл через VPN"
+	if a.VPN {
+		why = "В обоих шагах трафик шёл через VPN"
+	}
+	word := map[Health]string{Unknown: "не проверено", Good: "работает", Bad: "не работает"}
+	detail := fmt.Sprintf("%s, а сеть за это время изменилась. Связь с Hub: %s, затем %s. Превью: %s, затем %s",
+		why, word[a.Hub], word[b.Hub], word[a.Previews], word[b.Previews])
+	return engine.NewVerdict("vpn_not_switched", wire.StatusWarn, "Переключение VPN не подтвердилось", detail, "net.route", "net.adapters", "net.http", "prev.eof")
 }

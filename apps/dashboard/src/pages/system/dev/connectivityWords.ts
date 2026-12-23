@@ -32,9 +32,9 @@ export const PHASE_WORDS: Readonly<Record<ConnectivityReportHead["phase"], strin
 };
 
 export const CORRELATION_WORDS: Readonly<Record<ConnectivityCorrelationState, { label: string; why: string }>> = {
-  browser_only: { label: "только в браузере", why: "В ту же минуту ChatGoose Doctor на этом компьютере проверил связь, и она была хорошей: сбой был в самом браузере." },
-  both: { label: "и в браузере, и в Doctor", why: "В ту же минуту сбой увидели обе программы: дело не в браузере, а в связи компьютера." },
-  possible: { label: "возможно связано", why: "Отчёт другой программы есть рядом по времени, но часы компьютера неточные или Doctor не смог проверить связь. Точно сказать нельзя." },
+  browser_only: { label: "только в браузере", why: "В ту же минуту ChatGoose Doctor проверил то же самое, и всё было хорошо: сбой был в самом браузере." },
+  both: { label: "и в браузере, и в Doctor", why: "В ту же минуту один и тот же сбой увидели обе программы: дело не в браузере, а в связи компьютера." },
+  possible: { label: "возможно связано", why: "Отчёт другой программы есть рядом по времени, но он о другом или с другого компьютера, часы неточные или проверка не закончилась. Точно сказать нельзя." },
   no_doctor_data: { label: "нет данных от Doctor", why: "ChatGoose Doctor в эту минуту не проверял связь: был ли сбой только в браузере, неизвестно." },
 };
 
@@ -55,6 +55,11 @@ const SUITE_WORDS: Readonly<Record<string, string>> = {
   contentops: "ContentOps",
   ab_vpn: "С VPN и без",
   vpnprobe: "Проба VPN",
+  firefox: "Настройки Firefox",
+  onboarding: "Компьютер новичка",
+  ext_outage: "Обрыв Hub в расширении",
+  ext_previews: "Превью в расширении",
+  ext_check: "Проверка из расширения",
 };
 
 export function suiteWord(suite: string): string {
@@ -63,10 +68,10 @@ export function suiteWord(suite: string): string {
 
 export const PRESET_WORDS: Readonly<Record<DiagPreset, { label: string; why: string }>> = {
   outage: { label: "Обрывы связи", why: "Превью, сеть и сторож обрывов: программу держат открытой, и она ловит обрыв." },
-  chatter: { label: "Чаттер", why: "Сеть, превью, поток событий и сайты агентства." },
-  onboarding: { label: "Новичок", why: "То же, что для чаттера: проверить компьютер до первой смены." },
+  chatter: { label: "Чаттер", why: "Сеть, превью, поток событий и сайты агентства, потом сторож обрывов, пока открыто окно." },
+  onboarding: { label: "Новичок", why: "Сеть, превью, поток событий и сайты агентства одним отчётом: готов ли компьютер к первой смене." },
   contentops: { label: "ContentOps", why: "Сеть, ContentOps и сайты агентства." },
-  vpn: { label: "VPN", why: "Сравнить связь с VPN и без него и проверить узлы VPN." },
+  vpn: { label: "VPN", why: "Сравнить связь с VPN и без него. Узлы VPN программа проверит, только если человек сам нажмёт кнопку." },
 };
 
 export function presetWord(preset: string): string {
@@ -75,8 +80,12 @@ export function presetWord(preset: string): string {
 
 export const TICKET_ORIGIN_WORDS = { cli: "с сервера", console: "в консоли", chatgoose: "из расширения" } as const;
 
+/** After this long without its end an outage is not «still going»: the window was closed, or the end never got through. */
+const OPEN_IS_NEWS_MS = 60 * 60 * 1000;
+
 /** «1 мин 30 с» is for the report itself; the list needs the size of the outage. An open one has no length yet. */
-export function lastedWord(head: Pick<ConnectivityReportHead, "durationSec" | "phase">): string {
+export function lastedWord(head: Pick<ConnectivityReportHead, "durationSec" | "phase" | "startedAt">, now: number = Date.now()): string {
   if (head.phase === "manual") return "—";
-  return head.durationSec === null ? "ещё идёт" : formatSeconds(head.durationSec);
+  if (head.durationSec !== null) return formatSeconds(head.durationSec);
+  return now - Date.parse(head.startedAt) > OPEN_IS_NEWS_MS ? "конец неизвестен" : "ещё идёт";
 }

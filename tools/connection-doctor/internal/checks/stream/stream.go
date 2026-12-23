@@ -145,12 +145,14 @@ func row(id targets.ID, s State, f *netx.Fetch, summary string, fields ...engine
 type Patience struct {
 	State  State
 	After  time.Duration // when it broke, or how long it took
-	Broken int           // over how many names it broke
+	Broken int           // over how many names it broke; for .ru, how many connections in a row
+	Second State         // for .ru: how the second connection did, when the first one broke
 }
 
 // onSpares repeats a broken measurement over the second name. Broken over both
-// is a fault of the path; broken over one is only a warning.
-func onSpares(ctx context.Context, env *engine.Env, t Timing, measure func(targets.Target) (State, *netx.Fetch, engine.Result)) engine.Result {
+// is a fault of the path; broken over one is only a warning. measure also gets how
+// long a tiny answer over a new connection has just taken.
+func onSpares(ctx context.Context, env *engine.Env, t Timing, measure func(targets.Target, time.Duration) (State, *netx.Fetch, engine.Result)) engine.Result {
 	var (
 		parts []engine.Result
 		out   Patience
@@ -159,7 +161,7 @@ func onSpares(ctx context.Context, env *engine.Env, t Timing, measure func(targe
 		to := targets.Get(id)
 		s, f, r := Silent, knock(ctx, env, to.Host, t), engine.Result{}
 		if f.Reached() {
-			s, f, r = measure(to)
+			s, f, r = measure(to, f.Total)
 		} else {
 			r = row(id, s, f, to.Title+": "+sameWords(s))
 		}
@@ -192,18 +194,18 @@ func knock(ctx context.Context, env *engine.Env, host string, t Timing) *netx.Fe
 
 func drip(t Timing) engine.Check {
 	return engine.Func{S: spec("stream.drip", "Поток на 20 секунд", 2*(t.DripIdle+30*time.Second), 48<<10, spares...), F: func(ctx context.Context, env *engine.Env) engine.Result {
-		return onSpares(ctx, env, t, func(to targets.Target) (State, *netx.Fetch, engine.Result) {
+		return onSpares(ctx, env, t, func(to targets.Target, tiny time.Duration) (State, *netx.Fetch, engine.Result) {
 			var (
-				last time.Time
+				// The wait for the first event counts too: an antivirus may hold the whole
+				// stream back and hand it over in one piece at the end.
+				last = time.Now().Add(tiny)
 				gap  time.Duration
 			)
 			f := env.Net.Get(ctx, to.Host, targets.PathDrip, netx.FetchOptions{
 				Idle: t.DripIdle, KeepBody: 64 << 10, Header: http.Header{"Accept": {"text/event-stream"}},
 				OnBody: func([]byte) {
 					now := time.Now()
-					if !last.IsZero() {
-						gap = max(gap, now.Sub(last))
-					}
+					gap = max(gap, now.Sub(last))
 					last = now
 				},
 			})
@@ -243,7 +245,7 @@ func holdLong(t Timing) engine.Check {
 // single byte, the way a thinking AI does.
 func silence(t Timing, path string, least, limit time.Duration) func(context.Context, *engine.Env) engine.Result {
 	return func(ctx context.Context, env *engine.Env) engine.Result {
-		return onSpares(ctx, env, t, func(to targets.Target) (State, *netx.Fetch, engine.Result) {
+		return onSpares(ctx, env, t, func(to targets.Target, _ time.Duration) (State, *netx.Fetch, engine.Result) {
 			cctx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			f := env.Net.Get(cctx, to.Host, path, netx.FetchOptions{Idle: limit})
@@ -271,14 +273,19 @@ func silence(t Timing, path string, least, limit time.Duration) func(context.Con
 func ruLong(t Timing) engine.Check {
 	return engine.Func{S: spec("stream.ru_long", "Одно соединение с Hub 20 секунд", 2*(ruRequests*t.RuGap+15*time.Second), 256<<10, targets.Hub), F: func(ctx context.Context, env *engine.Env) engine.Result {
 		first := ruSeries(ctx, env, t)
-		s := first
+		s, data := first, Patience{}
 		if first.state == Cut {
-			if s = ruSeries(ctx, env, t); s.state == Fine {
+			second := ruSeries(ctx, env, t)
+			data.Broken, data.Second = 1, second.state
+			switch second.state {
+			case Fine:
+				s = second
 				s.state = Shaky
-			} else if s.state != Cut {
-				s = first
+			case Cut:
+				s, data.Broken = second, 2
 			}
 		}
+		data.State, data.After = s.state, s.took
 		text := map[State]string{
 			Fine:     fmt.Sprintf("%d запросов подряд прошли по одному соединению", s.done),
 			Shaky:    fmt.Sprintf("Первое соединение оборвалось на %d-м запросе, второе выдержало все", first.done+1),
@@ -286,7 +293,11 @@ func ruLong(t Timing) engine.Check {
 			Silent:   "Hub не отвечает",
 			Untested: "Сервер сам закрыл соединение, вывода нет",
 		}[s.state]
-		r := engine.Result{Status: s.state.status(), Summary: text, Data: Patience{State: s.state, After: s.took}, Fields: []engine.Field{
+		status := s.state.status()
+		if s.state == Cut && data.Broken < 2 {
+			status, text = wire.StatusWarn, fmt.Sprintf("Соединение оборвалось на %d-м запросе, через %s. %s", s.done+1, seconds(s.took), noSecond(data.Second))
+		}
+		r := engine.Result{Status: status, Summary: text, Data: data, Fields: []engine.Field{
 			engine.Number("requests", "Запросов", int64(s.done)), engine.Millis("lived", "Соединение жило", s.took), engine.Bool("same_conn", "Одно соединение", s.state == Fine),
 		}}
 		if s.err != nil {
@@ -294,6 +305,14 @@ func ruLong(t Timing) engine.Check {
 		}
 		return r
 	}}
+}
+
+// noSecond says why one broken connection has no confirmation.
+func noSecond(s State) string {
+	if s == Silent {
+		return "Второе не открылось"
+	}
+	return "Второй раз проверить не удалось"
 }
 
 type series struct {
@@ -317,6 +336,8 @@ func ruSeries(ctx context.Context, env *engine.Env, t Timing) series {
 		f := l.Do(ctx, targets.PathRobots, netx.FetchOptions{})
 		s.took = time.Since(start)
 		switch {
+		case ctx.Err() != nil: // stopped by us, not broken
+			s.state = Untested
 		case f.Moved && closing: // the server had said so itself
 			s.state = Untested
 		case f.Moved, f.Err != nil && i > 0:

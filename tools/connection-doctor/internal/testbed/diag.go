@@ -16,13 +16,14 @@ import (
 // Diag plays the static probes of our nginx: agency-site/deploy/server-nginx.sh.
 // The times are short here.
 type Diag struct {
-	Drip     time.Duration // the whole stream
-	Hold     time.Duration
-	HoldLong time.Duration
-	Blob     time.Duration // slows the 8 MiB file down to this time
-	Sink     time.Duration // delay before the answer
-	Busy     bool          // 429 to everything heavy
-	Next     http.Handler
+	Drip       time.Duration // the whole stream
+	DripAtOnce bool          // not a byte until the end, then everything
+	Hold       time.Duration
+	HoldLong   time.Duration
+	Blob       time.Duration // slows the 8 MiB file down to this time
+	Sink       time.Duration // delay before the answer
+	Busy       bool          // 429 to everything heavy
+	Next       http.Handler
 }
 
 func (d *Diag) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,10 +40,13 @@ func (d *Diag) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		const size = 512
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Content-Length", strconv.Itoa(40*size))
+		if d.DripAtOnce && !wait(r, d.Drip) {
+			return
+		}
 		for i := range 40 {
 			fmt.Fprintf(w, "%-510s\n\n", fmt.Sprintf("id: %d\ndata: %d ", i+1, i+1))
 			w.(http.Flusher).Flush()
-			if !wait(r, d.Drip/40) {
+			if !d.DripAtOnce && !wait(r, d.Drip/40) {
 				return
 			}
 		}

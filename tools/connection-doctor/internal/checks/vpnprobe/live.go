@@ -62,11 +62,12 @@ func Run(ctx context.Context, c Config) engine.Report {
 		vs    []engine.Verdict
 	)
 	for _, n := range s.VPNProbes {
+		var real *Prod // the modes of one server share the real VPN: ask about it once
 		for _, mode := range n.Modes {
 			if ctx.Err() != nil {
 				break
 			}
-			p := &probe{c: &c, f: Facts{Node: n.Node, Mode: mode, Underlay: UnderlayUnknown}}
+			p := &probe{c: &c, f: Facts{Node: n.Node, Mode: mode, Underlay: UnderlayUnknown}, known: real != nil}
 			done = append(done, engine.Run(ctx, c.Env, p.checks(), engine.Options{})...)
 			p.close()
 			if p.verdict.Code == "" { // stopped before the last row
@@ -74,9 +75,12 @@ func Run(ctx context.Context, c Config) engine.Report {
 				p.verdict = Judge(p.f)
 			}
 			vs = append(vs, p.verdict)
-			if v, ok := JudgeProd(p.f); ok {
-				vs = append(vs, v)
+			if p.f.Prod != nil {
+				real = p.f.Prod
 			}
+		}
+		if v, ok := JudgeProd(Facts{Node: n.Node, Prod: real}); ok {
+			vs = append(vs, v)
 		}
 	}
 	if len(vs) == 0 {
@@ -91,6 +95,7 @@ type probe struct {
 	f       Facts
 	verdict engine.Verdict
 	version string
+	known   bool // the server has already told about the real VPN
 
 	mu     sync.Mutex
 	grant  *awg.Grant
@@ -120,7 +125,7 @@ func (p *probe) checks() []engine.Check {
 	check := func(typ, group, title string, timeout time.Duration, f func(context.Context, *engine.Env) engine.Result) engine.Check {
 		return engine.Func{S: spec(typ, group, name+title, timeout), F: f}
 	}
-	return []engine.Check{
+	list := []engine.Check{
 		check("vpn.key", Suite, "временный ключ", 50*time.Second, p.key),
 		check("vpn.underlay", Suite, "дорога до сервера", 15*time.Second, p.underlay),
 		check("vpn.handshake", Suite, "рукопожатие", t.Warmup+10*time.Second, p.handshake),
@@ -130,6 +135,10 @@ func (p *probe) checks() []engine.Check {
 		check("vpn.prod", Suite, "рабочий VPN на том же сервере", t.Transfer, p.prod),
 		check("vpn.probe", "vpn", "итог", 5*time.Second, p.summary),
 	}
+	if p.known {
+		list = slices.DeleteFunc(list, func(c engine.Check) bool { return c.Spec().Type == "vpn.prod" })
+	}
+	return list
 }
 
 var refusals = map[int]string{
@@ -284,7 +293,7 @@ func (p *probe) echo(ctx context.Context, _ *engine.Env) engine.Result {
 	p.c.say("VPN " + p.f.Node + " подключился, полминуты слежу за ним")
 	var (
 		rtt [pings]time.Duration // zero means no answer
-		wg  sync.WaitGroup
+		wg  engine.Group
 	)
 	t := time.NewTicker(p.c.Timing.Every)
 	defer t.Stop()
@@ -352,8 +361,12 @@ func (p *probe) mtu(ctx context.Context, _ *engine.Env) engine.Result {
 	r := engine.Result{Status: wire.StatusOK, Summary: fmt.Sprintf("Проходят пакеты до %d байт", big+28), Fields: []engine.Field{
 		engine.Bool("small", fmt.Sprintf("%d байт", small+28), p.f.SmallFits), engine.Bool("big", fmt.Sprintf("%d байт", big+28), p.f.BigFits),
 	}}
-	if !p.f.BigFits {
+	switch {
+	case p.f.BigFits:
+	case p.f.SmallFits:
 		r.Status, r.Summary = wire.StatusFail, "Полные пакеты не проходят"
+	default:
+		r.Status, r.Summary = wire.StatusFail, fmt.Sprintf("Не проходят ни полные пакеты, ни %d байт", small+28)
 	}
 	return r
 }
@@ -429,7 +442,11 @@ func (p *probe) prod(ctx context.Context, _ *engine.Env) engine.Result {
 		engine.Bool("listening", "Слушает порт", a.Listening), engine.Bool("fresh", "Есть свежие подключения", a.Fresh), engine.Number("recent", "Подключались недавно", int64(a.RecentCount)),
 	}}
 	if v, ok := JudgeProd(p.f); ok {
-		r.Status, r.Summary = v.Status, v.Detail
+		if r.Summary = v.Detail; v.Status != wire.StatusOK {
+			r.Status = v.Status
+		} else {
+			r.Status = wire.StatusInfo
+		}
 	}
 	return r
 }

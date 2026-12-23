@@ -593,7 +593,8 @@ type VolumeState int
 const (
 	VolumeUnknown VolumeState = iota
 	VolumeOK
-	VolumeCut // stopped before 64 KiB on two new connections in a row
+	VolumeCut  // stopped before 64 KiB on two new connections in a row
+	VolumeSlow // bytes kept coming, but 64 KiB did not fit into the time of the check
 )
 
 type VolumeData struct {
@@ -635,6 +636,8 @@ func Volume(ctx context.Context, n *netx.Stack, host, path string) (VolumeState,
 		switch {
 		case f.OK() && f.Bytes >= volume:
 			return VolumeOK, f
+		case f.Stage == netx.StageBody && f.Bytes < volume && errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return VolumeSlow, f
 		case f.Stage == netx.StageBody && f.Bytes < volume:
 			continue
 		}
@@ -694,12 +697,12 @@ func hops() engine.Check {
 		var (
 			list [maxHops]platform.Hop
 			errs [maxHops]error
-			wg   sync.WaitGroup
+			all  engine.Group
 		)
 		for i := range list {
-			wg.Go(func() { list[i], errs[i] = env.Platform.Hop(ctx, a, i+1) })
+			all.Go(func() { list[i], errs[i] = env.Platform.Hop(ctx, a, i+1) })
 		}
-		wg.Wait()
+		all.Wait()
 		r := engine.Result{Status: wire.StatusInfo}
 		seen, arrived := 0, 0
 		for i, h := range list {

@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"flag"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,9 +88,14 @@ func TestReportShownIsReportSent(t *testing.T) {
 	a, h, _ := newApp(t, ticket)
 	eventually(t, "session", func() bool { return a.View().Subject == "Тест" })
 	a.CheckNow()
-	eventually(t, "two reports", func() bool { return h.count() == 2 && a.View().Busy == "" })
-	if !bytes.Equal(h.bodies[1], a.View().JSON) {
-		t.Error("Hub got other bytes than the window shows")
+	eventually(t, "two reports", func() bool {
+		v := a.View()
+		return h.count() == 2 && v.Busy == "" && !slices.ContainsFunc(v.Reports, func(k Kept) bool { return k.Delivery != wire.DeliverySent })
+	})
+	for i, k := range a.View().Reports {
+		if !bytes.Equal(h.bodies[i], k.JSON) || k.SHA256 != wire.SHA256(h.bodies[i]) || k.Delivery != wire.DeliverySent {
+			t.Errorf("Hub got other bytes than the window shows: %s, %s", k.Suite, k.Delivery)
+		}
 	}
 	var env wire.Envelope
 	json.Unmarshal(h.bodies[0], &env)
@@ -123,6 +131,11 @@ func quick(b *testbed.Bed, a *App, next http.Handler) {
 		DripMin: 20 * s, DripIdle: 30 * s, HoldMin: 30 * s, HoldMax: 90 * s, LongMin: 50 * s, LongMax: 100 * s,
 		RuGap: s, Ping: 30 * s, PingGap: s / 2, LoadGap: s / 2, Down: 500 * s, Up: 500 * s,
 	}
+}
+
+func latest(a *App) Kept {
+	k, _ := a.View().Latest()
+	return k
 }
 
 func suitesOf(a *App) string {
@@ -236,13 +249,23 @@ func TestExtras(t *testing.T) {
 		}
 	}
 	a.RunExtra(SuiteEcosystem)
-	eventually(t, "the report", func() bool { return bytes.Contains(a.View().JSON, []byte("chatgoose_outdated")) && a.View().Busy == "" })
+	eventually(t, "the report", func() bool {
+		return bytes.Contains(latest(a).JSON, []byte("chatgoose_outdated")) && a.View().Busy == ""
+	})
 }
 
-// TestVPNPreset: the probe of our servers comes before the switch and has its own
-// report. Here Hub refuses to give a key, which must not stop the comparison.
+// TestVPNPreset: a link with the VPN preset compares, and asks Hub for no key of our
+// servers until somebody presses the button. Here Hub refuses to give one, which must
+// not stop the comparison.
 func TestVPNPreset(t *testing.T) {
+	for name, click := range map[string]bool{"the tunnel is tried": true, "skipped": false} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); vpnPreset(t, click) })
+	}
+}
+
+func vpnPreset(t *testing.T, click bool) {
 	b := everything(t)
+	var keys atomic.Int32
 	a := New(Config{Version: "1.2.0", UI: "headless", Ticket: ticket, Platform: goodComputer(t.TempDir()), Net: b.Stack()})
 	h := &reports{}
 	hub := ourServices("vpn")
@@ -251,6 +274,7 @@ func TestVPNPreset(t *testing.T) {
 		case targets.PathReports:
 			h.ServeHTTP(w, r)
 		case targets.PathVPNProbe:
+			keys.Add(1)
 			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			hub.ServeHTTP(w, r)
@@ -260,18 +284,36 @@ func TestVPNPreset(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); a.Wait() })
 	a.Start(ctx, true)
-	eventually(t, "the second step", func() bool { return a.View().Wizard == abdiff.StageWait })
-	a.CompareVPN()
-	want := []string{SuiteVPNProbe, SuiteABVPN}
-	if !vpnprobe.Built {
-		want = want[1:]
+	want := []string{SuiteABVPN}
+	if vpnprobe.Built {
+		eventually(t, "the offer", func() bool { return a.View().Wizard == abdiff.StageOffer })
+		if a.View().TunnelButton() == "" || !a.View().AsksToGoOn() {
+			t.Error("no button for the offer")
+		}
+		time.Sleep(100 * time.Millisecond)
+		if n := keys.Load(); n != 0 {
+			t.Fatalf("%d keys asked for without a click", n)
+		}
+		if click {
+			want = []string{SuiteVPNProbe, SuiteABVPN}
+			a.TryTunnel()
+		} else {
+			a.CompareVPN()
+		}
 	}
+	eventually(t, "the second step", func() bool { return a.View().Wizard == abdiff.StageWait })
+	time.Sleep(20 * time.Millisecond) // a double click on "skip" is not a step
+	a.CompareVPN()
 	eventually(t, "the reports", func() bool { return h.count() == len(want) })
+	if n := keys.Load(); (n > 0) != (click && vpnprobe.Built) {
+		t.Errorf("%d keys asked for", n)
+	}
 	for i, body := range h.bodies {
 		var env wire.Envelope
 		json.Unmarshal(body, &env)
-		if env.Suite != want[i] || env.Preset != "vpn" {
-			t.Errorf("report %d: %s, preset %s", i, env.Suite, env.Preset)
+		trigger := map[string]string{SuiteABVPN: wire.TriggerPreset, SuiteVPNProbe: wire.TriggerButton}[env.Suite]
+		if env.Suite != want[i] || env.Preset != "vpn" || env.Trigger != trigger {
+			t.Errorf("report %d: %s, preset %s, started by %s", i, env.Suite, env.Preset, env.Trigger)
 		}
 		if env.Suite == SuiteVPNProbe && (env.Verdicts[0].Code != vpnprobe.CodeUnknown || env.Verdicts[0].Status != wire.StatusUnknown) {
 			t.Errorf("%+v", env.Verdicts)
@@ -340,5 +382,195 @@ func TestSamples(t *testing.T) {
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("samples: %v", names)
+	}
+}
+
+// Two reports come within seconds of each other: previews/open and then network/manual.
+// Both stay in the list with their own bytes.
+func TestEveryReportOfTheWindowStays(t *testing.T) {
+	a := New(Config{Version: "1.4.0", UI: "headless", Platform: goodComputer(t.TempDir()), Net: everything(t).Stack()})
+	report := func(suite, phase, code, status string) []byte {
+		return a.Publish(engine.Report{Suite: suite, Trigger: wire.TriggerAuto, EpisodeID: wire.NewEpisodeID(), Phase: phase, StartedAt: time.Now(),
+			Verdicts: []engine.Verdict{engine.NewVerdict(code, status, code, "")}})
+	}
+	bodies := [][]byte{report(SuitePreviews, wire.PhaseOpen, "preview_cut", wire.StatusFail), report(SuiteNetwork, wire.PhaseManual, "healthy", wire.StatusOK)}
+	v := a.View()
+	if len(v.Reports) != 2 || latest(a).Suite != SuiteNetwork {
+		t.Fatalf("%+v", v.Reports)
+	}
+	for i, k := range v.Reports {
+		got, ok := a.View().Report(k.ID)
+		if !ok || !bytes.Equal(got.JSON, bodies[i]) || got.SHA256 != wire.SHA256(bodies[i]) || got.Delivery != wire.DeliveryNoTicket {
+			t.Errorf("%s: %+v", k.ID, got)
+		}
+	}
+	if k := v.Reports[0]; k.Phase != wire.PhaseOpen || k.Status != wire.StatusFail || k.Verdict != "preview_cut" || !strings.HasPrefix(k.ID, k.EpisodeID) {
+		t.Errorf("%+v", k)
+	}
+	for range keptMax {
+		report(SuiteNetwork, wire.PhaseManual, "healthy", wire.StatusOK)
+	}
+	if v := a.View(); len(v.Reports) != keptMax {
+		t.Errorf("%d reports in memory", len(v.Reports))
+	} else if _, ok := v.Report(v.Reports[0].ID); !ok {
+		t.Error("the list and the search disagree")
+	}
+}
+
+// What an earlier window left in the queue goes out now, so it must be in sight. And a
+// report that Hub refuses stays in the list after its file is gone.
+func TestQueuedAndRefusedReportsAreInTheList(t *testing.T) {
+	b := everything(t)
+	var refuse atomic.Bool
+	hub := ourServices("outage")
+	b.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == targets.PathReports && refuse.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		hub.ServeHTTP(w, r)
+	})
+	sys := goodComputer(t.TempDir())
+	old := New(Config{Version: "1.4.0", UI: "headless", Ticket: ticket, Platform: sys, Net: b.Stack()})
+	env := old.sample(t)
+	if err := wire.NewOutbox(filepath.Join(sys.Dir, "pending")).Put(wire.TicketHash(ticket), env.env, env.body); err != nil {
+		t.Fatal(err)
+	}
+	refuse.Store(true)
+	a := New(Config{Version: "1.4.0", UI: "headless", Ticket: ticket, Platform: sys, Net: b.Stack()})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); a.Wait() })
+	a.Start(ctx, false)
+	eventually(t, "the refusal", func() bool { return latest(a).Delivery == wire.DeliveryRejected })
+	if !bytes.Equal(latest(a).JSON, env.body) || a.Unsent() {
+		t.Error("the refused report is gone")
+	}
+	refuse.Store(false)
+	a.RunExtra(SuiteEcosystem)
+	eventually(t, "the next one goes out", func() bool { return len(a.View().Reports) == 2 && latest(a).Delivery == wire.DeliverySent })
+	eventually(t, "the line about both", func() bool {
+		line := a.View().DeliveryLine()
+		return strings.Contains(line, "Hub не принял отчётов: 1") && strings.Contains(line, "Отправлено")
+	})
+}
+
+func (a *App) sample(t *testing.T) held {
+	r := engine.Report{Suite: SuiteNetwork, Preset: "outage", Trigger: wire.TriggerButton, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: time.Now(),
+		App: engine.AppInfo(a.Version, a.UI, a.Env.Platform.Info()), Verdicts: []engine.Verdict{engine.NewVerdict("healthy", wire.StatusOK, "Связь с Hub в порядке", "")}}
+	env := r.Envelope()
+	body, err := wire.SanitizeAndValidate(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held{env, body}
+}
+
+// On a Mac the code is always pasted, when the watch is already on. The newcomer still
+// gets the answer, and ContentOps its suites.
+func TestPastedCodeStartsItsPreset(t *testing.T) {
+	for name, want := range map[string]string{
+		"onboarding": "onboarding",
+		"contentops": "network contentops ecosystem",
+		"outage":     "previews network",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := everything(t)
+			a := New(Config{Version: "1.4.0", UI: "headless", Platform: goodComputer(t.TempDir()), Net: b.Stack()})
+			quick(b, a, ourServices(name))
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(func() { cancel(); a.Wait() })
+			a.Start(ctx, true)
+			eventually(t, "the watch by default", func() bool { return !a.View().Watch.Since.IsZero() })
+			if !a.UseTicket(ticket) { // the bare code: only Hub knows the preset
+				t.Fatal("the code is refused")
+			}
+			mine := func() string {
+				var out []string
+				for _, k := range a.View().Reports {
+					var env wire.Envelope
+					json.Unmarshal(k.JSON, &env)
+					if env.Preset == name && env.Trigger == wire.TriggerPreset {
+						out = append(out, k.Suite)
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			eventually(t, "the suites", func() bool { return mine() == want && a.View().Busy == "" })
+			if on := !a.View().Watch.Since.IsZero(); on != (name == "outage") {
+				t.Errorf("on duty: %v", on)
+			}
+			// Here ChatGoose is a version behind, so the answer comes with a note.
+			if name == "onboarding" && !bytes.Contains(latest(a).JSON, []byte(`"`+codeNotes+`"`)) {
+				t.Error("no answer for the newcomer")
+			}
+			// The same code again changes nothing.
+			n := len(a.View().Reports)
+			a.UseTicket(ticket)
+			time.Sleep(300 * time.Millisecond)
+			if a.View().Busy != "" || len(a.View().Reports) != n {
+				t.Error("the preset has started twice")
+			}
+		})
+	}
+}
+
+// "It hangs now" is pressed in the middle of a long check. It is not lost and does not
+// wait for the end.
+func TestFaultNowDuringAnotherCheck(t *testing.T) {
+	b := everything(t)
+	a := New(Config{Version: "1.4.0", UI: "headless", Platform: goodComputer(t.TempDir()), Net: b.Stack()})
+	quick(b, a, ourServices("outage"))
+	b.Set(func(b *testbed.Bed) { b.Handler.(*testbed.Diag).HoldLong = 30 * time.Second })
+	a.flow.LongMax = time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); a.Wait() })
+	a.Start(ctx, false)
+	a.RunExtra(SuiteStreamLong)
+	eventually(t, "the long check", func() bool { return a.View().Busy != "" })
+	a.FaultNow()
+	a.FaultNow() // the second press adds nothing
+	eventually(t, "the record", func() bool { return len(a.View().Reports) > 0 && !a.View().Fault })
+	var env wire.Envelope
+	json.Unmarshal(latest(a).JSON, &env)
+	if env.Trigger != wire.TriggerFault || a.View().Busy == "" || len(a.View().Reports) != 1 {
+		t.Errorf("%s, busy %q, %d reports", env.Trigger, a.View().Busy, len(a.View().Reports))
+	}
+}
+
+// routes-connectivity.ts of Hub lists the reports of every preset for the console and
+// the command line. Both lists live in this repository, so they are compared here.
+func TestPresetsMatchHub(t *testing.T) {
+	src, err := os.ReadFile("../../../../packages/contracts/src/routes-connectivity.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := regexp.MustCompile(`(?s)DIAG_PRESET_SUITES = \{(.*?)\n\}`).FindSubmatch(src)
+	if table == nil {
+		t.Fatal("no DIAG_PRESET_SUITES")
+	}
+	hub := map[string][]string{}
+	for _, m := range regexp.MustCompile(`(\w+): \[([^\]]*)\]`).FindAllStringSubmatch(string(table[1]), -1) {
+		for _, s := range strings.Split(m[2], ",") {
+			hub[m[1]] = append(hub[m[1]], strings.Trim(strings.TrimSpace(s), `"`))
+		}
+	}
+	doctor := map[string][]string{}
+	for name, p := range presets {
+		for _, s := range p.suites {
+			if s == SuiteSession { // it begins with two reports of its own
+				doctor[name] = append(doctor[name], SuitePreviews, SuiteNetwork)
+			}
+			doctor[name] = append(doctor[name], s)
+			if s == SuiteABVPN { // offered in the middle of the comparison
+				doctor[name] = append(doctor[name], SuiteVPNProbe)
+			}
+		}
+		if p.watch {
+			doctor[name] = append(doctor[name], SuiteSession)
+		}
+	}
+	if !maps.EqualFunc(hub, doctor, slices.Equal) {
+		t.Errorf("Hub says %v, Doctor does %v", hub, doctor)
 	}
 }

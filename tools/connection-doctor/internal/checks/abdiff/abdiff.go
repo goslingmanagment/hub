@@ -36,7 +36,8 @@ type Stage string
 
 const (
 	StageBefore Stage = "before"
-	StageProbe  Stage = "probe"  // our servers are tried before anything is switched
+	StageOffer  Stage = "offer"  // the user may have our servers tried, or skip it
+	StageProbe  Stage = "probe"  // they are being tried, before anything is switched
 	StageWait   Stage = "wait"   // the user switches the VPN now
 	StageRemind Stage = "remind" // nothing has changed for a while
 	StageAfter  Stage = "after"
@@ -47,12 +48,18 @@ type Wizard struct {
 	Env    *engine.Env
 	Timing Timing
 	Heavy  *sync.Mutex
-	// Next starts the second step by hand.
+	// Next skips the offer of the probe, and then starts the second step by hand.
 	Next <-chan struct{}
-	// Probe tries our VPN servers past the VPN of the computer. It runs in the first
-	// step only: from inside the VPN it would prove nothing. False: nothing was tried.
-	Probe   func(context.Context) bool
-	OnStage func(Stage)
+	// Probe tries our VPN servers past the VPN of the computer. It runs before the
+	// switch only: from inside the VPN it would prove nothing. False: nothing was tried.
+	Probe func(context.Context) bool
+	// ProbeNow is the button that starts Probe. Nothing else ever does.
+	ProbeNow <-chan struct{}
+	// CanProbe says whether there is anything to offer. Without it nothing is offered.
+	CanProbe func() bool
+	OnStage  func(Stage)
+	// Trigger says who started the comparison: a button or the preset of a link.
+	Trigger string
 	// Unattended goes on without a change after Remind instead of waiting for the button.
 	Unattended bool
 
@@ -77,33 +84,33 @@ func (w *Wizard) Run(ctx context.Context) (engine.Report, bool) {
 	if ctx.Err() != nil {
 		return engine.Report{}, false
 	}
-	if w.Probe != nil {
-		w.stage(StageProbe)
-		tried := w.Probe(ctx)
-		if ctx.Err() != nil {
-			return engine.Report{}, false
-		}
-		if tried {
-			w.event("vpn_probe", "Перед переключением испробованы наши VPN, итог в отдельном отчёте")
-		}
-	}
-	w.stage(StageWait)
 	if !w.waitForChange(ctx, network.ExitIP(a)) {
 		return engine.Report{}, false
 	}
 	w.stage(StageAfter)
 	bAt := time.Now()
-	b := w.measure(ctx, "after", previews.SystemAddrs(a))
+	b := w.measure(ctx, "after", previews.TestedAddrs(a))
 	if ctx.Err() != nil {
 		return engine.Report{}, false
+	}
+	onlyA, onlyB := previews.Unmatched(a, b)
+	if len(onlyA) > 0 {
+		w.event("paths_unmatched", "Превью: эти адреса проверены только до переключения: "+strings.Join(onlyA, ", "))
+	}
+	if len(onlyB) > 0 {
+		w.event("paths_unmatched", "Превью: эти адреса проверены только после переключения: "+strings.Join(onlyB, ", "))
 	}
 	w.stage(StagePost)
 	lost := w.postWatch(ctx)
 	if ctx.Err() != nil {
 		return engine.Report{}, false
 	}
+	trigger := w.Trigger
+	if trigger == "" {
+		trigger = wire.TriggerButton
+	}
 	return engine.Report{
-		Suite: "ab_vpn", Trigger: wire.TriggerButton, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(),
+		Suite: "ab_vpn", Trigger: trigger, EpisodeID: wire.NewEpisodeID(), Phase: wire.PhaseManual, StartedAt: start, EndedAt: time.Now(),
 		Done: slices.Concat(a, b), Verdicts: Judge(sideOf(a), sideOf(b), lost),
 		Snapshots: []wire.Snapshot{network.Snapshot("before", "До", start, a), network.Snapshot("after", "После", bAt, b)},
 		Diffs:     []wire.Diff{{From: "before", To: "after", Changes: network.Diff(a, b)}},
@@ -141,6 +148,8 @@ func (w *Wizard) signature(addrs []netip.Addr) string {
 	return strings.Join(out, "|")
 }
 
+// waitForChange offers the probe first, when there is one, and then waits for the
+// VPN. Switching the VPN at once is an answer to the offer too.
 func (w *Wizard) waitForChange(ctx context.Context, exit netip.Addr) bool {
 	var addrs []netip.Addr
 	for _, id := range []targets.ID{targets.Hub, targets.Previews, targets.Chat} {
@@ -156,13 +165,40 @@ func (w *Wizard) waitForChange(ctx context.Context, exit netip.Addr) bool {
 		began    = time.Now()
 		askedAt  = time.Now()
 		t        = time.NewTicker(w.Timing.Poll)
+		offer    <-chan struct{}
 	)
 	defer t.Stop()
+	wait := func() {
+		offer, began = nil, time.Now()
+		w.stage(StageWait)
+	}
+	var skipped time.Time
+	if w.Probe != nil && !w.Unattended && w.CanProbe != nil && w.CanProbe() {
+		offer = w.ProbeNow
+		w.stage(StageOffer)
+	} else {
+		wait()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return false
+		case <-offer:
+			w.stage(StageProbe)
+			if w.Probe(ctx) {
+				w.event("vpn_probe", "Перед переключением испробованы наши VPN, итог в отдельном отчёте")
+			}
+			wait()
+			continue
 		case <-w.Next:
+			if offer != nil {
+				skipped = time.Now()
+				wait()
+				continue
+			}
+			if time.Since(skipped) < w.Timing.Poll {
+				continue // a double click on "skip" must not start the second step
+			}
 			w.event("manual_step", "Второй шаг запущен кнопкой")
 			return true
 		case <-t.C:
@@ -172,18 +208,24 @@ func (w *Wizard) waitForChange(ctx context.Context, exit netip.Addr) bool {
 			last = sig
 			w.event("network_changed", "Изменились адаптеры или маршруты")
 			since = now
+			if offer != nil {
+				wait()
+			}
 		}
 		if since.IsZero() && exit.IsValid() && now.Sub(askedAt) >= w.Timing.ExitEvery {
 			askedAt = now
 			if ip := w.askExit(ctx); ip.IsValid() && ip != exit {
 				w.event("exit_changed", "Сменился внешний адрес")
 				since = now
+				if offer != nil {
+					wait()
+				}
 			}
 		}
 		if !since.IsZero() && now.Sub(since) >= w.Timing.Settle {
 			return true
 		}
-		if since.IsZero() && !reminded && now.Sub(began) >= w.Timing.Remind {
+		if offer == nil && since.IsZero() && !reminded && now.Sub(began) >= w.Timing.Remind {
 			reminded = true
 			w.stage(StageRemind)
 			if w.Unattended {
