@@ -29,7 +29,6 @@ import {
   type PersonProposal,
   type PersonProposalChange,
   type PersonScheduleInput,
-  type PersonScheduleSlot,
   type TeamPeopleResponse,
 } from "@agency_hub_core/contracts";
 import {
@@ -96,11 +95,14 @@ import type { AppContext } from "../../bootstrap.ts";
 import { createInvite } from "../account-links.ts";
 import { recordAudit, requireOwner, requireSessionUser, withAuditTransaction, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { findModelBySlug, grantTeamRole } from "@agency_hub_core/db";
-import { pagesOfModels, personOfLogin, readModelsOf, teamFactsFor, teamsOfPerson } from "../teams.ts";
+import { colleaguesOf, personOfLogin, teamFactsFor, teamsOfPerson } from "../teams.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { addDays, moscowDayStart } from "@agency_hub_core/look";
 import { weekdayOfDay } from "../schedule-slots.ts";
+import { loginState, slotTime, slotView, slotsNow } from "./person-rules.ts";
 import { readStartForOwner } from "./start.ts";
+
+export { slotTime };
 
 type Db = AppContext["db"];
 
@@ -110,12 +112,6 @@ type Db = AppContext["db"];
 export function slotMinute(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
   return (hours ?? 0) * 60 + (minutes ?? 0);
-}
-
-/** Minute of the day → `HH:MM`; 1440 → `24:00`. */
-export function slotTime(minute: number): string {
-  const hours = Math.floor(minute / 60);
-  return `${String(hours).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
 /** How long a slot lasts, minutes (it may end the next day). */
@@ -129,41 +125,9 @@ export function dayBefore(value: string): string {
   return new Date(Date.UTC(year!, month! - 1, day! - 1)).toISOString().slice(0, 10);
 }
 
-function loginState(login: Pick<PersonLoginRow, "hasPassword" | "disabledAt" | "deletedAt">): PersonLogin["state"] {
-  if (login.deletedAt) return "deleted";
-  if (login.disabledAt) return "disabled";
-  return login.hasPassword ? "active" : "invited";
-}
-
 function keyState(key: Pick<PersonAgentKeyRow, "expiresAt" | "revokedAt">, now: Date): "active" | "expired" | "revoked" {
   if (key.revokedAt) return "revoked";
   return key.expiresAt.getTime() <= now.getTime() ? "expired" : "active";
-}
-
-function slotView(slot: PersonScheduleSlotRow): PersonScheduleSlot {
-  return {
-    id: slot.id,
-    personId: slot.personId,
-    pageId: slot.pageId,
-    pageLabel: slot.pageLabel,
-    startMinute: slot.startMinute,
-    endMinute: slot.endMinute,
-    start: slotTime(slot.startMinute),
-    end: slotTime(slot.endMinute),
-    weekdays: (slot.weekdays as PersonScheduleSlot["weekdays"]) ?? null,
-    validFrom: slot.validFrom,
-    validTo: slot.validTo,
-  };
-}
-
-/** The slot holding on `today`, else the next one to begin; slots come oldest first. */
-export function currentSlot<T extends { validFrom: string | null; validTo: string | null }>(slots: readonly T[], today: string): T | null {
-  let holding: T | null = null;
-  for (const slot of slots) {
-    if ((slot.validFrom === null || slot.validFrom <= today) && (slot.validTo === null || slot.validTo >= today)) holding = slot;
-  }
-  if (holding) return holding;
-  return slots.find((slot) => slot.validFrom !== null && slot.validFrom > today) ?? null;
 }
 
 function termViews(terms: readonly PersonPayTermRow[]): PersonPayTerm[] {
@@ -230,17 +194,6 @@ function loginView(login: PersonLoginRow): PersonLogin {
     state: loginState(login),
     lastSeenAt: login.lastSeenAt?.toISOString() ?? null,
   };
-}
-
-/** The person's line for every page, and each page's own line, as they hold on `today`. */
-function slotsNow(slots: readonly PersonScheduleSlotRow[], today: string) {
-  const general = currentSlot(slots.filter((slot) => slot.pageId === null), today);
-  const pageIds = [...new Set(slots.flatMap((slot) => (slot.pageId === null ? [] : [slot.pageId])))];
-  const pages = pageIds.flatMap((pageId) => {
-    const slot = currentSlot(slots.filter((one) => one.pageId === pageId), today);
-    return slot ? [slot] : [];
-  });
-  return { general, pages };
 }
 
 function personView(row: PersonRow, parts: PeopleParts, now: Date): Person {
@@ -339,9 +292,7 @@ export async function readTeamPeople(app: Pick<AppContext, "db">, principal: Hum
     // login was last used, notes or proposals.
     const facts = await teamFactsFor(app, principal);
     const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
-    const pages = new Set(pagesOfModels(facts, readModelsOf(teams)));
-    const members = new Set(facts.working.filter((row) => pages.has(row.pageId)).map((row) => row.personId));
-    if (teams.personId !== null) members.add(teams.personId);
+    const members = colleaguesOf(facts, teams);
     return {
       people: rows.filter((row) => members.has(row.id)).map((row) => teamPersonView(personView(row, parts, now), { leads: teams.lead.length > 0 })),
       unlinkedLogins: [],

@@ -113,8 +113,9 @@ function personOf(row: Row): PersonRow {
   };
 }
 
-export async function listPersonRows(db: Database): Promise<PersonRow[]> {
-  const result = await db.execute<Row>(sql`select ${PERSON_COLUMNS} from people p order by p.display_name, p.code`);
+export async function listPersonRows(db: Database, personIds?: readonly number[]): Promise<PersonRow[]> {
+  const where = personIds === undefined ? sql`` : sql`where p.id = any(${ids(personIds)})`;
+  const result = await db.execute<Row>(sql`select ${PERSON_COLUMNS} from people p ${where} order by p.display_name, p.code`);
   return result.rows.map(personOf);
 }
 
@@ -253,11 +254,12 @@ export interface PersonLoginRow {
 }
 
 /** A login's latest use: its device tokens' last use and its web sessions' last request (live or ended). */
-const LAST_SEEN = sql`greatest(
-  (select max(d.last_used_at) from device_tokens d where d.user_id = u.id),
-  (select max(s.last_seen_at) from auth_sessions s where s.user_id = u.id)) as last_seen_at`;
+const LAST_SEEN = sql`(select s.seen_at from wb_v_login_seen s where s.user_id = u.id) as last_seen_at`;
 
-function loginOf(row: Row): PersonLoginRow {
+/** A person's login without what moves by itself: its last use, its row's time. */
+export type PersonLoginStateRow = Omit<PersonLoginRow, "updatedAt" | "lastSeenAt">;
+
+function loginStateOf(row: Row): PersonLoginStateRow {
   return {
     personId: Number(row.person_id ?? 0),
     userId: Number(row.user_id),
@@ -266,15 +268,35 @@ function loginOf(row: Row): PersonLoginRow {
     hasPassword: row.has_password === true,
     disabledAt: nullableDate(row.disabled_at),
     deletedAt: nullableDate(row.deleted_at),
-    updatedAt: date(row.updated_at),
-    lastSeenAt: nullableDate(row.last_seen_at),
   };
+}
+
+function loginOf(row: Row): PersonLoginRow {
+  return { ...loginStateOf(row), updatedAt: date(row.updated_at), lastSeenAt: nullableDate(row.last_seen_at) };
+}
+
+/** The people's logins in `listPersonLoginRows`' order. */
+export async function listPersonLoginStates(db: Database, personIds: readonly number[]): Promise<PersonLoginStateRow[]> {
+  const result = await db.execute<Row>(sql`
+    select l.person_id, u.id as user_id, u.username, u.role, u.has_password, u.disabled_at, u.deleted_at
+      from person_logins l join users u on u.id = l.user_id
+     where l.person_id = any(${ids(personIds)})
+     order by l.person_id, u.id`);
+  return result.rows.map(loginStateOf);
+}
+
+/** When these people's logins were last used; one never used has no row. */
+export async function listPersonLoginsSeen(db: Database, personIds: readonly number[]): Promise<{ userId: number; seenAt: Date }[]> {
+  const result = await db.execute<Row>(sql`
+    select s.user_id, s.seen_at from person_logins l join wb_v_login_seen s on s.user_id = l.user_id
+     where l.person_id = any(${ids(personIds)}) and s.seen_at is not null`);
+  return result.rows.map((row) => ({ userId: Number(row.user_id), seenAt: date(row.seen_at) }));
 }
 
 export async function listPersonLoginRows(db: Database, personIds?: readonly number[]): Promise<PersonLoginRow[]> {
   const where = personIds === undefined ? sql`` : sql`where l.person_id = any(${ids(personIds)})`;
   const result = await db.execute<Row>(sql`
-    select l.person_id, u.id as user_id, u.username, u.role, (u.password_hash is not null) as has_password, u.disabled_at,
+    select l.person_id, u.id as user_id, u.username, u.role, u.has_password, u.disabled_at,
            u.deleted_at, u.updated_at, ${LAST_SEEN}
       from person_logins l join users u on u.id = l.user_id
       ${where}
@@ -300,7 +322,7 @@ export async function listPersonLoginLinks(db: Database, personIds?: readonly nu
 /** Hub logins no person holds (person id 0). */
 export async function listUnlinkedLoginRows(db: Database): Promise<PersonLoginRow[]> {
   const result = await db.execute<Row>(sql`
-    select null::bigint as person_id, u.id as user_id, u.username, u.role, (u.password_hash is not null) as has_password,
+    select null::bigint as person_id, u.id as user_id, u.username, u.role, u.has_password,
            u.disabled_at, u.deleted_at, u.updated_at, ${LAST_SEEN}
       from users u
      where not exists (select 1 from person_logins l where l.user_id = u.id)
@@ -1084,7 +1106,7 @@ export interface PeopleCatalogUser {
 
 export async function listPeopleCatalogUsers(db: Database): Promise<PeopleCatalogUser[]> {
   const result = await db.execute<Row>(sql`
-    select u.id, u.username, u.role, (u.password_hash is not null) as has_password, u.disabled_at, u.deleted_at,
+    select u.id, u.username, u.role, u.has_password, u.disabled_at, u.deleted_at,
            coalesce(array_agg(pg.label order by pg.label) filter (where pg.label is not null), '{}') as page_labels
       from users u
       left join user_page_assignments a on a.user_id = u.id

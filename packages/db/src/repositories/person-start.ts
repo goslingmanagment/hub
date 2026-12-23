@@ -24,15 +24,15 @@ export interface PersonStartDeviceRow {
   /** What the client called itself: «Firefox · Windows · ChatGoose». */
   label: string;
   createdAt: Date;
-  /** Not revoked and not expired now. */
-  active: boolean;
+  expiresAt: Date;
+  revokedAt: Date | null;
 }
 
 /** Every device sign-in of the logins, oldest first. */
 export async function listPersonStartDevices(db: Database, userIds: readonly number[]): Promise<PersonStartDeviceRow[]> {
   if (userIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select d.user_id, d.label, d.created_at, (d.revoked_at is null and d.expires_at > now()) as active
+    select d.user_id, d.label, d.created_at, d.expires_at, d.revoked_at
       from device_tokens d
      where d.user_id = any(${ids(userIds)})
      order by d.created_at, d.id`);
@@ -40,7 +40,8 @@ export async function listPersonStartDevices(db: Database, userIds: readonly num
     userId: Number(row.user_id),
     label: String(row.label ?? ""),
     createdAt: date(row.created_at),
-    active: row.active === true,
+    expiresAt: date(row.expires_at),
+    revokedAt: row.revoked_at === null ? null : date(row.revoked_at),
   }));
 }
 
@@ -108,6 +109,14 @@ export async function listPersonInvitesUsed(db: Database, userIds: readonly numb
      where l.user_id = any(${ids(userIds)}) and l.kind = 'invite' and l.used_at is not null
      group by l.user_id`);
   return result.rows.map((row) => ({ userId: Number(row.user_id), usedAt: date(row.used_at) }));
+}
+
+/** Who wrote where their payouts go, and since when it stands: never what is written. */
+export async function listPersonPayoutWritten(db: Database, personIds: readonly number[]): Promise<{ personId: number; writtenAt: Date }[]> {
+  if (personIds.length === 0) return [];
+  const result = await db.execute<Row>(sql`
+    select person_id, written_at from person_payout_details where person_id = any(${ids(personIds)}) and written_at is not null`);
+  return result.rows.map((row) => ({ personId: Number(row.person_id), writtenAt: date(row.written_at) }));
 }
 
 export interface PersonPayoutDetailsRow {

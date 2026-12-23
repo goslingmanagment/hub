@@ -1,0 +1,163 @@
+import {
+  listPersonCodes, listPersonLoginStates, listPersonLoginsSeen, listPersonRightRows, listPersonRows, listPersonScheduleSlotRows,
+  listPersonWorkingPageRows, loadTeamFacts, type PersonLoginStateRow, type PersonRow, type PersonScheduleSlotRow,
+  type PersonWorkingPageRow, type TeamFacts, type WbMark,
+} from "@agency_hub_core/db";
+import { probeDue, toBusinessDate, type WbPersonDoc, type WbPersonOwn } from "@agency_hub_core/shared";
+import { sql } from "drizzle-orm";
+
+import { loginState, slotView, slotsNow } from "../../services/people/person-rules.ts";
+import { EMPTY_FACTS, loadStartFacts, personStart, personStartTurns, type StartFacts } from "../../services/people/start-rules.ts";
+import { colleaguesOf, teamRolesOf, teamsOfPerson } from "../../services/team-rules.ts";
+import type { WbKind, WbTableInput } from "../kind.ts";
+import type { WbRead } from "../read.ts";
+
+/** The whole row: every login's name, and everybody's `own`. `forViewer` gives them to whom they belong. */
+export type PersonDoc = WbPersonDoc & { own: WbPersonOwn };
+/** Login → the beginning of the quarter of an hour it was last used in. */
+export interface PersonOwnerDoc { seen: Record<string, string> }
+
+/** A use of a login moves with every request: the rows learn of it four times an hour, all of them at once. */
+const SEEN_STEP_MS = 15 * 60_000;
+const stepOf = (at: Date) => Math.floor(at.getTime() / SEEN_STEP_MS) * SEEN_STEP_MS;
+
+/**
+ * Everyone of the registry, those who left too. A row says who a person is to their team; `own` is what they alone read of
+ * themselves («Начало», the records of their teams). Of money, contacts, keys and the owner's notes there is nothing: Hub
+ * «Люди» shows them, and reads the registry itself.
+ *
+ * Who is in whose team, who leads it and what each is called stands in many rows, and there are a few dozen of them: what
+ * changes that computes them all.
+ */
+export const personKind: WbKind<PersonDoc, PersonOwnerDoc | null> = {
+  kind: "person",
+  lane: "work",
+  stage: 2,
+  schema: 1,
+  inputs: [
+    ...["people", "person_logins", "person_working_pages", "team_roles", "users", "pages", "models"]
+      .map((table): WbTableInput => ({ table, keysOf: (_marks, db) => everyone(db) })),
+    ...["person_schedule_slots", "person_schedule_leaves", "person_rights", "person_payout_details"]
+      .map((table): WbTableInput => ({ table, keysOf: async (marks) => marks.map((mark) => String(mark.rowId)) })),
+    ...["account_links", "user_page_assignments", "device_tokens"]
+      .map((table): WbTableInput => ({ table, keysOf: ofLogins })),
+    { table: "chatter_activity_minutes", coalesceMs: 20_000, keysOf: ofFirstMinutes },
+    { view: "wb_v_login_seen" },
+  ],
+  allKeys: (db) => everyone(db),
+  async compute(db, keys, now) {
+    const ids = keys.map(Number);
+    const people = await listPersonRows(db, ids);
+    const teams = await loadTeamFacts(db);
+    const codes = await listPersonCodes(db, teams.people.map((person) => person.personId));
+    const starts = await loadStartFacts(db, people);
+    const logins = byPerson(await listPersonLoginStates(db, ids));
+    const pages = byPerson(await listPersonWorkingPageRows(db, ids));
+    const slots = byPerson(await listPersonScheduleSlotRows(db, ids));
+    const rights = byPerson(await listPersonRightRows(db, ids));
+    const seen = new Map((await listPersonLoginsSeen(db, ids)).map((login) => [login.userId, login.seenAt]));
+    const readers = readersOf(teams);
+
+    return people.map((person) => {
+      const { id } = person;
+      const own = logins.get(id) ?? [];
+      const facts: PersonFacts = {
+        person, logins: own, pages: pages.get(id) ?? [], slots: slots.get(id) ?? [], start: starts.get(id) ?? EMPTY_FACTS,
+        submitsShift: (rights.get(id) ?? []).some((right) => right.right === "submits_shift"),
+        teams: teamRolesOf(teams, teamsOfPerson(teams, id), false, codes),
+      };
+      return {
+        key: String(id), pageId: null, userId: null, day: null,
+        doc: personDocAt(facts, now),
+        ownerDoc: {
+          seen: Object.fromEntries(own.flatMap(({ userId }) => {
+            const at = seen.get(userId);
+            return at === undefined ? [] : [[String(userId), new Date(stepOf(at)).toISOString()]];
+          })),
+        },
+        audience: { owner: true, persons: [id, ...readers.get(id) ?? []] },
+        dueAt: personDueAt(facts, now),
+      };
+    });
+  },
+  forViewer({ key, doc: { own, ...doc }, ownerDoc }, viewer) {
+    const self = viewer.personId === Number(key);
+    const named = self || viewer.owner || viewer.ledPages.size > 0;
+    const wire: WbPersonDoc = {
+      ...doc,
+      logins: doc.logins.map((login) => {
+        const seenAt = ownerDoc?.seen[String(login.userId)];
+        return { ...login, username: named ? login.username : "", ...(seenAt === undefined ? {} : { seenAt }) };
+      }),
+      ...(self ? { own } : {}),
+    };
+    return wire;
+  },
+};
+
+/** What a row is made of, the moment aside. */
+export interface PersonFacts {
+  person: PersonRow;
+  logins: PersonLoginStateRow[];
+  pages: PersonWorkingPageRow[];
+  slots: PersonScheduleSlotRow[];
+  start: StartFacts;
+  submitsShift: boolean;
+  teams: WbPersonOwn["teams"];
+}
+
+export function personDocAt({ person, logins, pages, slots, start, submitsShift, teams }: PersonFacts, now: Date): PersonDoc {
+  const line = slotsNow(slots, toBusinessDate(now));
+  return {
+    code: person.code, displayName: person.displayName, kind: person.kind, role: person.role, state: person.state,
+    leftOn: person.leftOn, origin: person.origin, createdAt: person.createdAt.toISOString(), updatedAt: person.updatedAt.toISOString(),
+    logins: logins.map((login) => ({ userId: login.userId, username: login.username, role: login.role, state: loginState(login) })),
+    workingPages: pages.map(({ label, platform, modelSlug, modelName }) => ({ pageLabel: label, platform, modelSlug, modelName })),
+    schedule: line.general === null ? null : slotView(line.general),
+    pageSchedules: line.pages.map(slotView),
+    own: { start: personStart(person, start, now), payoutWrittenAt: start.payoutWrittenAt?.toISOString() ?? null, submitsShift, teams },
+  };
+}
+
+/** The end of the quarter of an hour, or a moment before it. A schedule turns at a Moscow midnight, and that is one too. */
+export const personDueAt = (facts: PersonFacts, now: Date): Date =>
+  probeDue((at) => personDocAt(facts, at), now, stepOf(now) + SEEN_STEP_MS - now.getTime(), personStartTurns(facts.person, facts.start, now));
+
+async function everyone(db: WbRead): Promise<string[]> {
+  const result = await db.execute<{ key: string }>(sql`select id::text as key from people`);
+  return result.rows.map((row) => row.key);
+}
+
+/** The people behind the logins of the marks. */
+async function ofLogins(marks: readonly WbMark[], db: WbRead): Promise<string[]> {
+  const logins = [...new Set(marks.map((mark) => String(mark.userId)))];
+  const result = await db.execute<{ key: string }>(sql`
+    select distinct person_id::text as key from person_logins where user_id = any(${sql.param(logins)}::bigint[])`);
+  return result.rows.map((row) => row.key);
+}
+
+/** Of the minutes of work a row knows the first one alone: a minute after it changes nothing, and they all are but one. */
+async function ofFirstMinutes(marks: readonly WbMark[], db: WbRead): Promise<string[]> {
+  const result = await db.execute<{ key: string }>(sql`
+    select distinct r.key
+      from unnest(${sql.param(marks.map((mark) => String(mark.userId)))}::bigint[], ${sql.param(marks.map((mark) => mark.at!.toISOString()))}::timestamptz[]) as m(user_id, at)
+      join person_logins l on l.user_id = m.user_id
+      join wb_rows r on r.kind = 'person' and r.key = l.person_id::text
+     where coalesce((r.doc #>> '{own,start,firstActivity,at}')::timestamptz >= m.at, true)`);
+  return result.rows.map((row) => row.key);
+}
+
+/** Person → who reads them as their team (`colleaguesOf`, the other way round). */
+function readersOf(facts: TeamFacts): Map<number, number[]> {
+  const readers = new Map<number, number[]>();
+  for (const { personId } of facts.people) {
+    for (const other of colleaguesOf(facts, teamsOfPerson(facts, personId))) readers.set(other, [...readers.get(other) ?? [], personId]);
+  }
+  return readers;
+}
+
+function byPerson<T extends { personId: number }>(rows: readonly T[]): Map<number, T[]> {
+  const people = new Map<number, T[]>();
+  for (const row of rows) people.set(row.personId, [...people.get(row.personId) ?? [], row]);
+  return people;
+}

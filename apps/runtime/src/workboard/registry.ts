@@ -2,6 +2,7 @@ import { WB_KIND_LANES } from "@agency_hub_core/shared";
 
 import type { WbComputed, WbKind } from "./kind.ts";
 import { pageKind } from "./kinds/page.ts";
+import { personKind } from "./kinds/person.ts";
 
 /** The kinds as they are, or an error that names every one that cannot be: checked once, when the process loads them. */
 export function wbRegistry(kinds: readonly WbKind[]): readonly WbKind[] {
@@ -40,4 +41,5 @@ export function assertComputed(kind: WbKind, keys: readonly string[], rows: read
 /** The kinds the projector computes. */
 export const WB_KINDS = wbRegistry([
   pageKind,
+  personKind,
 ]);

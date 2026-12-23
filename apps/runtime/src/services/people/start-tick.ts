@@ -5,7 +5,7 @@ import type { AppContext } from "../../bootstrap.ts";
 import { reconcileKindMatters } from "../matters.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "../sync-queue.ts";
 import { teamFactsFor } from "../teams.ts";
-import { isNewcomerRow, loadStartFacts, personStart } from "./start.ts";
+import { isNewcomerRow, loadStartFacts, personStart } from "./start-rules.ts";
 
 /**
  * «Начало», the owner's side (package J), every ten minutes: the matters of
