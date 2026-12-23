@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+
+import type { WbChangedRow } from "@agency_hub_core/db";
+import {
+  parseWbNeed, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed, type WbViewer,
+} from "@agency_hub_core/shared";
+
+import { narrowNeeds, tierNeeds } from "../apps/runtime/src/workboard/depths.ts";
+import { wbLostBetween, wbRightsOf } from "../apps/runtime/src/workboard/reader.ts";
+import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
+
+// What the stream of Workboard's rows says to whom, and how the parts are named; the door itself is wb-stream.integration.
+
+const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
+  userId: 2, role: "chatter", ownLogins: new Set([2, 3]), personId: 20, owner: false, pages: new Set([10, 11]), assignedPages: new Set([10]), chatPages: new Set([10]),
+  customsPages: new Set([10, 11]), reportUsers: new Set([2, 3]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map(), ...input,
+});
+const OWNER = viewer({ userId: 1, role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
+
+const row = (input: Partial<WbChangedRow> = {}): WbChangedRow => ({
+  kind: "page", key: "10", pageId: 10, userId: null, day: null, rev: 7, lane: "work", deleted: false, gone: null, audience: { pages: [10] },
+  doc: { model: {} }, ownerDoc: null, ...input,
+});
+/** «Whoever saw it before may not any longer»: the audience it had, and the one it has now. */
+const gone = (before: number[], now: number[] | null): WbChangedRow =>
+  ({ ...row({ key: "page:10", audience: { pages: before }, doc: null }), kind: "gone" as WbKindName, gone: { kind: "page", key: "10", audience: now === null ? null : { pages: now } } });
+
+const DEL = { k: "page", i: "10", r: 7, del: 1 };
+
+describe("what a changed row is to a reader", () => {
+  const all = new Set<WbKindName>(["page"]);
+  const told = (changed: WbChangedRow, one: WbViewer, only: readonly WbNeed[] | null = null, kinds = all) => changeFor(changed, { viewer: one, only }, kinds);
+
+  it("the row itself for whoever sees it, nothing for anybody else, a deletion for whoever saw it", () => {
+    expect(told(row(), viewer())).toMatchObject({ k: "page", i: "10", r: 7, x: {} });
+    expect(told(row({ audience: { pages: [12] } }), viewer())).toBeNull();
+    expect(told(row({ deleted: true }), viewer())).toEqual(DEL);
+    expect(told(row({ deleted: true, audience: { pages: [12] } }), viewer())).toBeNull();
+    // A kind that is not served now: its rows are not there for anyone.
+    expect(told(row(), OWNER, null, new Set())).toBeNull();
+  });
+
+  it("a row that left for another reader is taken from those who lost it alone, and its key is told to nobody else", () => {
+    expect(told(gone([10], [12]), viewer())).toEqual(DEL);
+    expect(told(gone([10], [10, 12]), viewer())).toBeNull();
+    expect(told(gone([13], [12]), viewer())).toBeNull();
+    expect(told(gone([10], [12]), OWNER)).toBeNull();
+    // Deleted since: whoever saw it before it narrowed hears of it here, the others by its own tombstone.
+    expect(told(gone([10], null), viewer())).toEqual(DEL);
+  });
+
+  it("beside a chat only the parts given there, and a row that left them is gone", () => {
+    expect(told(row(), viewer(), [{ kind: "sale" }])).toBeNull();
+    expect(told(row(), viewer(), [{ kind: "page", keys: ["11"] }])).toBeNull();
+    expect(told(row(), viewer(), [{ kind: "page", keys: ["10"] }])).toMatchObject({ x: {} });
+    const lately: WbNeed[] = [{ kind: "page", users: [2], days: { from: "2026-12-20", to: "2026-12-24" } }];
+    expect(told(row({ userId: 2, day: "2026-12-24" }), viewer(), lately)).toMatchObject({ x: {} });
+    expect(told(row({ userId: 2, day: "2026-12-19" }), viewer(), lately)).toEqual(DEL);
+    expect(told(row({ userId: 4, day: "2026-12-24" }), viewer(), lately)).toEqual(DEL);
+  });
+});
+
+describe("what a reader lost", () => {
+  it("is named when it can be, and everything when it cannot", () => {
+    expect(wbLostBetween(viewer(), viewer({ pages: new Set([10, 11, 12]), reportUsers: new Set([2, 3, 4]) }))).toEqual([]);
+    expect(wbLostBetween(viewer(), viewer({ pages: new Set([10]), customsPages: new Set([10]) }))).toEqual([{ pages: [11] }]);
+    // The page stays, its conversations do not: rather too much than too little.
+    expect(wbLostBetween(viewer(), viewer({ chatPages: new Set() }))).toEqual([{ pages: [10] }]);
+    expect(wbLostBetween(viewer(), viewer({ assignedPages: new Set() }))).toEqual([{ pages: [10] }]);
+    expect(wbLostBetween(viewer(), viewer({ reportUsers: new Set([2]), ownLogins: new Set([2]) }))).toEqual([{ users: [3] }]);
+    expect(wbLostBetween(viewer({ sourceBindings: new Set([30]) }), viewer())).toEqual([{ kinds: ["source", "sourceFan"] }]);
+    const everything = [{ kinds: expect.arrayContaining(["page"]) as unknown }];
+    expect(wbLostBetween(OWNER, viewer({ userId: 1 }))).toEqual(everything);
+    expect(wbLostBetween(viewer({ customsPages: null }), viewer())).toEqual(everything);
+    expect(wbLostBetween(viewer({ ledPages: new Set([10]) }), viewer())).toEqual(everything);
+    expect(wbLostBetween(viewer(), viewer({ personId: null }))).toEqual(everything);
+  });
+
+  it("changes the print of the rights, and so does a kind that is served now", () => {
+    const print = wbRightsOf(viewer(), ["page"]);
+    expect(wbRightsOf(viewer({ pages: new Set([11, 10]) }), ["page"])).toBe(print);
+    expect(new Set([print, wbRightsOf(viewer({ pages: new Set([10]) }), ["page"]), wbRightsOf(viewer(), ["page", "sale"])]).size).toBe(3);
+  });
+});
+
+describe("the parts", () => {
+  const NOW = new Date("2026-12-24T21:30:00Z"); // The 25th in Moscow.
+  const serving = (filledFrom: string) => ({ filledFrom });
+  const kinds = new Map((Object.keys(WB_KIND_LANES) as WbKindName[]).map((kind) => [kind, serving(kind === "sale" ? "2026-12-10" : "2026-09-01")]));
+
+  it("a tab holds from the start cover a month without a hole, two for whoever leads", () => {
+    const whole = (one: WbViewer) => {
+      const set = new WbRowSet();
+      set.load(tierNeeds(one, kinds, NOW), []);
+      return (kind: WbKindName, from: string, to = "2026-12-31") => set.read(kind, { days: { from, to } }) !== null;
+    };
+    const [hers, his] = [whole(viewer()), whole(viewer({ ledPages: new Set([10]) }))];
+    expect([hers("shift", "2026-11-25"), hers("shift", "2026-11-24")]).toEqual([true, false]);
+    expect([his("shift", "2026-10-25"), his("shift", "2026-10-24")]).toEqual([true, false]);
+    // No further back than its rows go, or the part would be one Hub does not have.
+    expect([hers("sale", "2026-12-10"), hers("sale", "2026-12-09")]).toEqual([true, false]);
+    expect(tierNeeds(viewer(), new Map([["sale", serving("2026-12-24")]]), NOW)).toEqual([{ kind: "sale", days: { from: "2026-12-24", to: "9999-12-31" } }]);
+  });
+
+  it("beside a chat are the person's own days and the open page's", () => {
+    const needs = narrowNeeds(viewer(), { pageId: 12, fanId: 77 }, NOW);
+    expect(needs).toContainEqual({ kind: "shift", users: [2, 3], days: { from: "2026-12-23", to: "9999-12-31" } });
+    expect(needs).toContainEqual({ kind: "custom", pages: [10, 12] });
+    expect(needs).toContainEqual({ kind: "pulse", keys: ["12:77"] });
+  });
+
+  it("are named in an address and read back the same", () => {
+    const needs: WbNeed[] = [
+      { kind: "page" }, { kind: "sale", days: { from: "2026-12-01", to: "9999-12-31" }, pages: [3, 7] }, { kind: "shift", users: [] },
+      { kind: "report", keys: ["812", "a:b", "2:2026-12-22T10:05", "x;y=1,2&%"] },
+    ];
+    expect(needs.map((need) => parseWbNeed(wbNeedText(need)))).toEqual(needs);
+    for (const bad of ["", "nonsense", "page;", "page;x=1", "page;pages=a", "page;pages=1;pages=2", "page;keys=,", "page;kind=sale", "sale;days=2026-12-31..2026-12-01", "sale;days=2026-02-30..2026-03-01", "constructor"]) {
+      expect(parseWbNeed(bad), bad).toBeNull();
+    }
+  });
+
+  it("go in as many requests as the address holds, each key once", () => {
+    const keys = Array.from({ length: 900 }, (_, index) => `${index}:2026-12-22T10:05`);
+    const queries = wbNeedQueries([{ kind: "shift", keys }, { kind: "page" }]);
+    expect(queries.length).toBeGreaterThan(1);
+    for (const texts of queries) expect(new URLSearchParams(texts.map((text) => ["need", text])).toString().length).toBeLessThan(WB_NEEDS_TEXT_MAX * 1.2);
+    const asked = queries.flat().map((text) => parseWbNeed(text)!);
+    expect(asked.flatMap((need) => need.keys ?? [])).toEqual(keys);
+    expect(asked).toContainEqual({ kind: "page" });
+  });
+});

@@ -16,7 +16,8 @@ const BASE = "/workboard";
 
 export const WORKBOARD_BOOT_LIVE = "/api/v1/workboard/live?wait=0";
 export const WORKBOARD_BOOT_ME = "/api/v1/auth/me";
-const NAV = "/api/v1/workboard/nav";
+export const WORKBOARD_BOOT_NAV = "/api/v1/workboard/nav";
+const NAV = WORKBOARD_BOOT_NAV;
 
 /** The longest window of the shift and sales reads (contracts: CHATTER_STATS_MAX_DAYS, TEAM_SALES_MAX_DAYS). */
 const READ_MAX_DAYS = 31;
@@ -94,7 +95,7 @@ function mondayOf(day: string): string {
 }
 
 /** The address's period, both days included, and how many days the shift reads ask for (`parsePeriod` + `shiftsWindow`). */
-function periodOf(search: URLSearchParams, today: string): { from: string; to: string; days: number } {
+export function workboardPeriodOf(search: URLSearchParams, today: string): { from: string; to: string; days: number } {
   const week = (monday: string) => ({ from: monday, to: addDays(monday, 6), days: 7 });
   const named = search.get("week") ?? "";
   if (isValidBusinessDateString(named)) return week(mondayOf(named) > today ? mondayOf(today) : mondayOf(named));
@@ -118,7 +119,7 @@ const pageOf = (search: URLSearchParams): Record<string, string> => {
 };
 
 const shiftDays = ({ search }: WorkboardBootAddress, today: string) => {
-  const { days, to } = periodOf(search, today);
+  const { days, to } = workboardPeriodOf(search, today);
   return { days, until: to };
 };
 
@@ -146,7 +147,7 @@ function pulseReads(search: URLSearchParams): string[] {
 
 /** «Что продаёт»: the period's days as far back as Hub reads (`readWindow`, screens/sales/window.ts). */
 function salesReads({ search }: WorkboardBootAddress, today: string, tab: "ppv" | "replies"): string[] {
-  const period = periodOf(search, today);
+  const period = workboardPeriodOf(search, today);
   const from = addDays(today, 1 - Math.min(diffBusinessDays(period.from, today), READ_MAX_DAYS));
   const to = period.to < today ? period.to : today;
   return to < from ? [] : [read(`/api/v1/team/sales/${tab}`, { from, to })];
@@ -273,7 +274,7 @@ const SCREENS: readonly BootScreen[] = [
     at: /^\/team$/,
     chunks: [screen("team/TeamScreen")],
     plan({ address: { search }, viewer, today }) {
-      const { from, to } = periodOf(search, today);
+      const { from, to } = workboardPeriodOf(search, today);
       const summary = viewer.leads && diffBusinessDays(from, to) <= READ_MAX_DAYS;
       return { reads: summary ? [NAV, read("/api/v1/team/people-summary", { from, to, ...pageOf(search) })] : [NAV], chunks: [] };
     },

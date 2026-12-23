@@ -11,7 +11,7 @@ import { ForbiddenError } from "./errors.ts";
  * Page, team, person and money grants are checked again by the ordinary policies and handlers as the selected chatter.
  */
 const reads: ReadonlySet<string> = new Set([
-  "me", "accountStart", "workboardNav", "workboardLive", "workboardToday", "accountHomePreferences", "mattersWaiting", "mattersList", "accountPay", "accountPots",
+  "me", "accountStart", "workboardNav", "workboardLive", "workboardRows", "workboardStream", "workboardToday", "accountHomePreferences", "mattersWaiting", "mattersList", "accountPay", "accountPots",
   "accountShifts", "accountShiftJournal", "accountCurrentShift", "accountShiftLive", "accountShiftNumbers",
   "shiftReport", "shiftReportsList", "shiftReportCurrent", "shiftReportLive", "shiftReportClaimable", "shiftReportNotes", "saleChain",
   "customOrdersBoard", "customOrdersDone", "customOrder", "customOrderTakers", "customFindingsList",

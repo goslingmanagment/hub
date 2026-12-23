@@ -5,6 +5,7 @@ import { PassThrough } from "node:stream";
 import {
   WORKBOARD_BOOT_LIVE,
   WORKBOARD_BOOT_ME,
+  WORKBOARD_BOOT_NAV,
   workboardBootAddress,
   workboardBootChunks,
   workboardBootFirst,
@@ -13,16 +14,26 @@ import {
   workboardFrameChunks,
   type WorkboardBootAddress,
 } from "@agency_hub_core/shared";
+import { WORKBOARD_SNAPSHOT_ID } from "@agency_hub_core/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { ApiServer } from "../modules/context.ts";
 import { replyAbortSignal } from "../services/analytics-budget.ts";
+import { authenticateSessionToken, SESSION_COOKIE_NAME, type HumanAuthPrincipal } from "../services/auth.ts";
+import { contentManagerRefusal } from "../services/content-manager-operations.ts";
 import { loadEffectiveConfigField } from "../services/effective-config.ts";
+import { workboardRowsMode } from "../workboard/mode.ts";
+import { wbReaderOf } from "../workboard/reader.ts";
+import { servedFromRows } from "../workboard/rows-read.ts";
+import { readSnapshotRows } from "../workboard/snapshot.ts";
 import { internalRequestHeaders } from "./internal-request.ts";
 
 /**
- * Workboard's page. With the live switch `workboardBoot` on, a signed-in person's page is a stream: the page itself at
+ * Workboard's page. Whoever is served from the rows (`workboardRows`) gets it with one snapshot of them inside
+ * (`WorkboardSnapshot`): the page as it is at once, then everything its first screen is made of, then the code that draws it.
+ *
+ * Anyone else, until the old reads go: with the live switch `workboardBoot` on, a signed-in person's page is a stream: the page itself at
  * once, so the browser loads its code while Hub reads, then the first answers of the screen (packages/shared
  * workboard-boot.ts), each as it comes: `<script>__wb(url, status, body)</script>`. The client's `fetch` takes them
  * (apps/workboard/src/shared/bootFetch.ts); one that did not come it asks for itself, so nothing here can break the page.
@@ -34,7 +45,10 @@ import { internalRequestHeaders } from "./internal-request.ts";
 /** All the reads together; what is not ready by then the tab asks for itself, and joins the read still going. */
 const BOOT_MS = 1_500;
 const PARALLEL_READS = 4;
+/** The snapshot, from the request to its end; what is later than this the tab asks for itself. */
+const SNAPSHOT_MS = 400;
 const MARK = "<!--wb-boot-->";
+const ENTRY = /<script type="module"[^>]*\ssrc="([^"]+)"[^>]*><\/script>/;
 
 interface ManifestChunk {
   file: string;
@@ -109,17 +123,96 @@ export async function sendWorkboardFrame(path: string, reply: FastifyReply, dist
   return reply.type("text/html; charset=utf-8").send(page.head + links + page.body + page.tail);
 }
 
+/** Who opened the page, when their answers are made of rows; `nobody` — of no one who is signed in. Null — as before the rows. */
+async function rowsReaderOf(app: AppContext, request: FastifyRequest): Promise<HumanAuthPrincipal | "nobody" | null> {
+  const mode = await workboardRowsMode(app);
+  if (mode === "off" || mode === "shadow") return null;
+  const token = request.cookies[SESSION_COOKIE_NAME];
+  const principal = token === undefined ? null : await authenticateSessionToken(app, token);
+  if (principal === null) return mode === "serve" ? "nobody" : null;
+  return await servedFromRows(app, principal) && contentManagerRefusal("workboardRows", principal) === null ? principal : null;
+}
+
+/**
+ * The page with its snapshot, as one document: the head and the empty page go at once, so the browser has the code on its way
+ * while the rows are read; the entry script comes last, so it always finds them. The snapshot not there in time: the page ends
+ * without it.
+ */
+function sendWithSnapshot(input: {
+  server: Pick<ApiServer, "inject">; app: AppContext; request: FastifyRequest; reply: FastifyReply; page: Page;
+  address: WorkboardBootAddress; principal: HumanAuthPrincipal | "nobody"; build: string; startedAt: number;
+}): FastifyReply {
+  const { server, app, request, reply, page, address, principal, build, startedAt } = input;
+  const out = new PassThrough();
+  // The tab closed: Fastify destroys the stream, and nothing more is written to it.
+  out.on("error", () => undefined);
+  const write = (text: string) => {
+    if (out.writable) out.write(text);
+  };
+  const preloaded = new Set<string>();
+  const entry = ENTRY.exec(page.body);
+  const [before, after] = entry === null ? [page.body, ""] : [page.body.slice(0, entry.index), page.body.slice(entry.index)];
+  const code = entry === null ? "" : `<link rel="modulepreload" crossorigin href="${entry[1]!}">`;
+  reply.headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no" });
+  write(`${page.head}${code}${linksOf(page, workboardBootChunks(address), preloaded)}${before}`);
+  void fill();
+  return reply.send(out);
+
+  async function fill() {
+    const closed = replyAbortSignal(reply);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => { timer = setTimeout(resolve, Math.max(0, startedAt + SNAPSHOT_MS - Date.now()), "late"); });
+    const snapshot = await Promise.race([snapshotText(closed.signal), late]).catch((err: unknown) => {
+      if (!closed.signal.aborted) request.log.warn({ err }, "Workboard's page: no snapshot");
+      return null;
+    });
+    clearTimeout(timer);
+    closed.dispose();
+    if (snapshot === "late") request.log.info("Workboard's page: the snapshot was late");
+    else if (snapshot !== null) write(`${snapshot.links}<script type="application/json" id="${WORKBOARD_SNAPSHOT_ID}">${scriptLiteral(snapshot.json)}</script>\n`);
+    if (out.writable) out.end(after + page.tail);
+  }
+
+  /** `me` and the menu are the routes' own answers, letter for letter; the rows are read for the same person. */
+  async function snapshotText(signal: AbortSignal): Promise<{ json: string; links: string } | null> {
+    const nobody = { json: JSON.stringify({ v: 1, me: null, build }), links: "" };
+    if (principal === "nobody") return nobody;
+    const headers = headersOf(request);
+    const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
+    const now = new Date();
+    const [me, nav, rows] = await Promise.all([
+      ask(WORKBOARD_BOOT_ME), ask(WORKBOARD_BOOT_NAV),
+      wbReaderOf(app, principal, { scope: "all" }).then((reader) => readSnapshotRows(app, reader, address, build, now)),
+    ]);
+    if (me.statusCode === 401) return nobody;
+    if (me.statusCode !== 200 || nav.statusCode !== 200) return null;
+    const { chunks } = workboardBootPlan(address, workboardBootViewer(me.json()), now.getTime());
+    return {
+      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${JSON.stringify(rows).slice(1)}`,
+      links: linksOf(page, chunks, preloaded),
+    };
+  }
+}
+
 export async function sendWorkboardDocument(
   server: Pick<ApiServer, "inject">,
-  app: Pick<AppContext, "db" | "config">,
+  app: AppContext,
   request: FastifyRequest,
   reply: FastifyReply,
   dist: string,
+  build: string,
 ): Promise<FastifyReply> {
+  const startedAt = Date.now();
   const address = bootable(request);
+  const built = address === null ? null : await pageOf(dist);
+  if (address !== null && built !== null) {
+    // The database away: the plain page, which says so itself.
+    const principal = await rowsReaderOf(app, request).catch(() => null);
+    if (principal !== null) return sendWithSnapshot({ server, app, request, reply, page: built, address, principal, build, startedAt });
+  }
   // The switch unread (the database away): the plain page, which says so itself.
   const on = address !== null && await loadEffectiveConfigField(app.db, app.config, "workboardBoot").catch(() => false);
-  const page = on ? await pageOf(dist) : null;
+  const page = on ? built : null;
   if (address === null || page === null) return reply.sendFile("index.html", dist);
 
   const out = new PassThrough();

@@ -1,0 +1,167 @@
+import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
+import {
+  packViewer, parseWbCursor, parseWbNeed, visible, wbNeedText, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState,
+} from "@agency_hub_core/shared";
+
+import type { AppContext } from "../bootstrap.ts";
+import { BadRequestError } from "../services/errors.ts";
+import { tierNeeds } from "./depths.ts";
+import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
+import { wbRightsOf, type WbReader } from "./reader.ts";
+import { filled, inWbSnapshot } from "./rows-read.ts";
+import { wbKindOf, wireOf } from "./wire.ts";
+
+/** Rows by the parts a reader names, in answers of a bearable size: what is left is asked for by the answer's own word. */
+
+export interface WbLimits {
+  rows: number;
+  bytes: number;
+}
+
+const PORTION: WbLimits = { rows: 2_000, bytes: 1_000_000 };
+/** Whether the reader sees a row is known by its audience alone; the documents are read for the rows they see. */
+const LOOKED_AT_ONCE = 5_000;
+const READ_AT_ONCE = 500;
+
+/** The first part goes on after this key. */
+interface Rest {
+  needs: readonly WbNeed[];
+  after: string | null;
+}
+
+interface Portion extends Pick<WbRowsState, "rows" | "sets" | "absent"> {
+  rest: Rest | null;
+  /** So many of the rows are of the parts that are here whole; the others are the beginning of the next one. */
+  whole: number;
+}
+
+export async function readPortion(tx: Database, { viewer }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION): Promise<Portion> {
+  const portion: Portion = { rows: [], sets: [], absent: [], rest: null, whole: 0 };
+  const given = new Set<string>();
+  let bytes = 0;
+
+  /** The rows of these keys, in their order. The last one that went in; null — all of them did. */
+  const give = async (need: WbNeed, keys: readonly string[]): Promise<{ stoppedAfter: string | null } | null> => {
+    let last: string | null = null;
+    for (let from = 0; from < keys.length; from += READ_AT_ONCE) {
+      const slice = keys.slice(from, from + READ_AT_ONCE);
+      const stored = new Map((await readWbRows(tx, [{ kind: need.kind, keys: slice }])).map((row) => [row.key, row]));
+      for (const key of slice) {
+        const row = stored.get(key);
+        const wire = row === undefined || given.has(`${need.kind}:${key}`) ? null : wireOf(row, viewer);
+        if (wire !== null) {
+          const size = Buffer.byteLength(JSON.stringify(wire));
+          if (portion.rows.length > 0 && (portion.rows.length >= limits.rows || bytes + size > limits.bytes)) return { stoppedAfter: last };
+          bytes += size;
+          portion.rows.push(wire);
+          given.add(`${need.kind}:${key}`);
+        }
+        last = key;
+      }
+    }
+    return null;
+  };
+
+  for (const [at, need] of asked.needs.entries()) {
+    const later = asked.needs.slice(at + 1);
+    if (!filled(moment.kinds, need)) {
+      portion.absent.push(need);
+      continue;
+    }
+    if (need.keys !== undefined) {
+      const keys = [...new Set(need.keys)].sort();
+      const seen = new Set((await readWbKeys(tx, { ...need, keys }, null, keys.length)).filter((row) => visible(row.audience, viewer)).map((row) => row.key));
+      const cut = await give(need, keys.filter((key) => seen.has(key)));
+      const done = cut === null ? keys : keys.filter((key) => cut.stoppedAfter !== null && key <= cut.stoppedAfter);
+      // One not found of a kind that starts on some day may be of a day before: the old read knows.
+      const known = wbKindOf(need.kind)?.since === undefined ? done : done.filter((key) => seen.has(key));
+      const unknown = done.filter((key) => !known.includes(key));
+      if (known.length > 0) portion.sets.push({ ...need, keys: known });
+      if (unknown.length > 0) portion.absent.push({ ...need, keys: unknown });
+      portion.whole = portion.rows.length;
+      if (cut === null) continue;
+      portion.rest = { needs: [{ ...need, keys: keys.slice(done.length) }, ...later], after: null };
+      return portion;
+    }
+    let after = at === 0 ? asked.after : null;
+    for (;;) {
+      const looked = await readWbKeys(tx, need, after, LOOKED_AT_ONCE);
+      const cut = await give(need, looked.filter((row) => visible(row.audience, viewer)).map((row) => row.key));
+      if (cut !== null) {
+        portion.rest = { needs: [need, ...later], after: cut.stoppedAfter ?? after };
+        return portion;
+      }
+      if (looked.length < LOOKED_AT_ONCE) break;
+      after = looked.at(-1)!.key;
+    }
+    portion.sets.push(need);
+    portion.whole = portion.rows.length;
+  }
+  return portion;
+}
+
+export function wbRowsState(moment: WbMoment, reader: WbReader, build: string, now: Date, portion: Pick<Portion, "rows" | "sets" | "absent">): WbRowsState {
+  return {
+    schema: WB_SCHEMA, build, epoch: moment.epoch, cursor: moment.cursor, now: now.toISOString(),
+    viewer: packViewer(reader.viewer), rights: wbRightsOf(reader.viewer, moment.kinds.keys()),
+    rows: portion.rows, sets: portion.sets, absent: portion.absent, health: moment.health,
+  };
+}
+
+/** What stands in `more`: the parts left, and where the walk began — the stream goes on from there. */
+interface More {
+  needs: string[];
+  after: string | null;
+  epoch: string;
+  cursor: WbCursor;
+}
+
+export interface WbRowsAsk {
+  tier?: "1" | undefined;
+  need?: string | readonly string[] | undefined;
+  more?: string | undefined;
+}
+
+export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, ask: WbRowsAsk, build: string, now: Date): Promise<WbRowsAnswer> {
+  const more = ask.more === undefined ? null : moreOf(ask.more);
+  const named = needsOf(more?.needs ?? (ask.need === undefined ? [] : [ask.need].flat()));
+  if (reader.only === null && ask.tier === undefined && named.length === 0) throw new BadRequestError("Which rows: tier, need or more");
+  return inWbSnapshot(app.db, async (tx) => {
+    const moment = await readWbMoment(tx);
+    const started = more?.epoch === moment.epoch ? more.cursor : moment.cursor;
+    // The word in `more` is the reader's to change: beside a chat it names nothing that was not given there.
+    const allowed = reader.only === null ? null : new Set(reader.only.map(wbNeedText));
+    const needs = more === null
+      ? reader.only ?? [...(ask.tier === undefined ? [] : tierNeeds(reader.viewer, moment.kinds, now)), ...named]
+      : named.filter((need) => allowed?.has(wbNeedText(need)) ?? true);
+    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after: more?.after ?? null });
+    return {
+      ...wbRowsState(moment, reader, build, now, portion),
+      cursor: started,
+      more: rest === null ? null : moreText({ needs: rest.needs.map(wbNeedText), after: rest.after, epoch: moment.epoch, cursor: started }),
+    };
+  });
+}
+
+function needsOf(texts: readonly string[]): WbNeed[] {
+  if (texts.reduce((sum, text) => sum + text.length, 0) > WB_NEEDS_TEXT_MAX) throw new BadRequestError("Too many parts for one request");
+  return texts.map((text) => {
+    const need = parseWbNeed(text);
+    if (need === null) throw new BadRequestError(`Not a part of the rows: ${text.slice(0, 80)}`);
+    return need;
+  });
+}
+
+const moreText = (more: More) => Buffer.from(JSON.stringify(more)).toString("base64url");
+
+function moreOf(text: string): More {
+  try {
+    const { needs, after, epoch, cursor } = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as More;
+    if (needs.every((need) => typeof need === "string") && (after === null || typeof after === "string") && typeof epoch === "string" && parseWbCursor(cursor) !== null) {
+      return { needs, after, epoch, cursor };
+    }
+  } catch {
+    // Said below.
+  }
+  throw new BadRequestError("Not the rest of an answer");
+}

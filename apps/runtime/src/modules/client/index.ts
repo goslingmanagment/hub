@@ -91,7 +91,7 @@ export async function registerClientRoutes(server: ApiServer, ctx: ApiModuleCont
   registerAccountReportsRoutes(server, ctx);
   registerWorkboardTodayRoutes(server, ctx);
   registerWorkboardLiveRoutes(server, ctx);
-  registerWorkboardRowRoutes(server);
+  registerWorkboardRowRoutes(server, ctx);
   registerAccountPayRoutes(server, ctx);
   registerAccountPotsRoutes(server, ctx);
   registerShiftReportNotesRoutes(server, ctx);

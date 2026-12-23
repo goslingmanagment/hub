@@ -19,7 +19,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
   screen asks; `api/own-writes.ts` drops the memory after a write. The memory does not hear the ledger change: give its answers
   a lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
-- **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are the ground of the next way to read; nothing serves them yet. A write to a
+- **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are the next way to read, served to nobody until the switch says so. A write to a
   table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
   (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
   rows of `wb_rows`, each lane under its own growing revision. What a row is made of is a kind (`kind.ts`, one file each in
@@ -60,6 +60,19 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
+    In `off` and `shadow` the doors below answer 404 and the screens read as before; back and forth takes no deploy.
+  - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
+    of one moment, cut to the reader; `/workboard/stream` — what changed after their cursor, SSE or one JSON answer of the same
+    events; the page itself comes with the rows of its first screen (`api/workboard-document.ts`). `workboard/reader.ts` says
+    whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what goes with one
+    chat (`scope=narrow`), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
+    `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.
+  - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
+    of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
+    row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told to
+    forget it (`revoke`) and asks for the rows anew.
+  - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
+    changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in. No handler does anything for it.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
     they are cut into scopes that put any period together. Every body is of one moment, `readWbLedgerHealth` says of which.

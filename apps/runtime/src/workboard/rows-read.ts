@@ -20,7 +20,7 @@ export async function loadWireRows(db: Database, viewer: WbViewer, needs: readon
 }
 
 /** The part of a kind is computed whole, by this release's shape. */
-function filled(states: ReadonlyMap<string, WbKindState>, need: WbNeed): boolean {
+export function filled(states: ReadonlyMap<string, WbKindState>, need: WbNeed): boolean {
   const kind = wbKindOf(need.kind);
   const state = states.get(need.kind);
   if (kind === undefined || state === undefined || state.schema !== kind.schema || state.filledFrom === null) return false;

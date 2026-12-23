@@ -1,0 +1,412 @@
+import { readWbChanges, type Database, type WbChangedRow } from "@agency_hub_core/db";
+import {
+  parseWbCursor, visible, wbCursorOf, type WbCursor, type WbEvent, type WbKindName, type WbLane, type WbNeed, type WbResyncWhy, type WireChange,
+} from "@agency_hub_core/shared";
+
+import type { AppContext } from "../bootstrap.ts";
+import { ServiceUnavailableError } from "../services/errors.ts";
+import { startPgListener, type PgListener } from "../services/pg-listen.ts";
+import { workboardQueues } from "./health.ts";
+import { readWbMoment, WB_SCHEMA, type WbMoment, type WbRevs } from "./moment.ts";
+import { wbLostBetween, wbRightsOf, type WbReader } from "./reader.ts";
+import { WB_KINDS } from "./registry.ts";
+import { inWbSnapshot } from "./rows-read.ts";
+import { wireOf } from "./wire.ts";
+
+/**
+ * What changes in Workboard's rows, told to everybody who listens. One for the process: one connection hears `wb_rows`
+ * (a lane has a new revision), one read takes everything after the last one, and each reader gets of it what is theirs.
+ *
+ * Nothing is lost and nothing is told twice: a notification only says «look»; the rows and the revisions they go up to are
+ * of one snapshot, a reader's cursor moves with every frame, and one who joins is caught up by the same reads, in the same
+ * order, as the others. A notification that never came costs the time to the next beat: every five seconds the database is
+ * looked at anyway.
+ *
+ * A database that does not answer ends nobody's stream: the beats go on and say how long nothing is known.
+ */
+
+export const WB_BEAT_MS = 5_000;
+/** So often a listener's sign-in, rights and the switch are asked for again, whatever happened. */
+export const WB_CHECK_MS = 60_000;
+export const WB_LISTENERS_PER_SESSION = 4;
+export const WB_LISTENERS = 200;
+/** More than this to catch up with, in rows or in one frame's letters, comes sooner as rows asked for anew. */
+const CHANGES_MAX = 5_000;
+const FRAME_MAX = 500_000;
+const FAILED_AGAIN_MS = 1_000;
+/** How far behind the lanes are is looked at once a beat, however often they move. */
+const LAG_KEEP_MS = WB_BEAT_MS - 1_000;
+/** A beat waits this long for the look at the database it goes with. */
+const BEAT_WAITS_MS = 1_000;
+/** A lane whose writer said nothing for so long stands; it says so every five seconds. */
+const LANE_STANDS_MS = 15_000;
+/** Rights that nobody could look at for so long are not believed any more. */
+const UNCHECKED_MAX_MS = 3 * WB_CHECK_MS;
+const CHECKS_AT_ONCE = 4;
+/** People and pages change by several rows at once. */
+const CHECKS_GATHER_MS = 500;
+const RESTART_RETRY_MS = 1_000;
+
+export interface WbListenerAsk {
+  /** Whose streams are counted together: the session or the device token. */
+  session: string;
+  /** The logins whose sign-ins hold it up. */
+  logins: readonly number[];
+  reader: WbReader;
+  from: { cursor?: string | undefined; epoch?: string | undefined; rights?: string | undefined; schema?: number | undefined; build?: string | undefined };
+  /** Takes the first word and leaves: not counted. */
+  brief: boolean;
+  /** Who this is now. `refused` — they may still be signed in, and have no rows. */
+  check: () => Promise<WbReader | "refused" | "signed_out">;
+  tell: (event: WbEvent) => void;
+  /** Nothing more will be told. */
+  end: () => void;
+}
+
+/** What of a moment is told to everybody: its changes are changes for all. */
+interface Known {
+  moment: WbMoment;
+  kinds: string;
+  health: string;
+}
+
+interface Listener {
+  ask: WbListenerAsk;
+  /** Null — not greeted yet. */
+  revs: WbRevs | null;
+  /** The epoch, the kinds and the health they were told of last. */
+  epoch: string;
+  kinds: string;
+  health: string;
+  checkedAt: number;
+  checking: boolean;
+  checkAgain: boolean;
+  open: boolean;
+  greeted: () => void;
+  failed: (error: Error) => void;
+}
+
+const LANES = ["chat", "work"] as const satisfies readonly WbLane[];
+export interface WorkboardFeedOptions {
+  db: Database;
+  /** Empty — nobody notifies (the contract's generator, some tests): the looks by time are all there is. */
+  connectionString: string;
+  build: string;
+  logger: Pick<AppContext["logger"], "warn" | "info" | "error">;
+}
+
+export class WorkboardFeed {
+  readonly build: string;
+  private readonly listeners = new Set<Listener>();
+  private ear: Promise<PgListener> | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private retry: NodeJS.Timeout | null = null;
+  private checksSoon: NodeJS.Timeout | null = null;
+  private looking: Promise<void> | null = null;
+  private lookAgain = false;
+  /** How far each lane was behind when that was last seen. */
+  private lag: { at: number; ms: Record<WbLane, number> } = { at: 0, ms: { chat: 0, work: 0 } };
+  private failing = false;
+  private drained = false;
+  private readonly waiting = new Set<() => void>();
+
+  constructor(private readonly options: WorkboardFeedOptions) {
+    this.build = options.build;
+  }
+
+  get size(): number {
+    return this.listeners.size;
+  }
+
+  /** Whether one more may stay and listen. */
+  hasRoom(session: string): boolean {
+    const counted = [...this.listeners].filter((one) => !one.ask.brief);
+    return !this.drained && counted.length < WB_LISTENERS && counted.filter((one) => one.ask.session === session).length < WB_LISTENERS_PER_SESSION;
+  }
+
+  /** Resolves when the first word is said, to the way to leave. Refused (503) when the database does not answer. */
+  async join(ask: WbListenerAsk): Promise<() => void> {
+    let listener!: Listener;
+    const greeted = new Promise<void>((resolve, reject) => {
+      listener = {
+        ask, revs: null, epoch: "", kinds: "", health: "", checkedAt: Date.now(), checking: false, checkAgain: false, open: true, greeted: resolve, failed: reject,
+      };
+    });
+    if (this.drained) {
+      ask.tell({ t: "bye", retryMs: RESTART_RETRY_MS });
+      ask.end();
+      return () => undefined;
+    }
+    this.listeners.add(listener);
+    this.start();
+    void this.look();
+    await greeted;
+    return () => { this.close(listener, false); };
+  }
+
+  /** What a beat says to a reader who came this far. */
+  beat(cursor: WbCursor): Extract<WbEvent, { t: "beat" }> {
+    const now = Date.now();
+    // Not looked at for longer than a beat takes: since then nothing is known.
+    const unknown = now - this.lag.at > WB_BEAT_MS ? now - this.lag.at : 0;
+    return { t: "beat", cursor, now: new Date(now).toISOString(), dirtyMs: { chat: this.lag.ms.chat + unknown, work: this.lag.ms.work + unknown } };
+  }
+
+  /** Until a lane has a new revision, or for so long. */
+  changed(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(limit);
+        this.waiting.delete(done);
+        resolve();
+      };
+      const limit = setTimeout(done, ms);
+      this.waiting.add(done);
+    });
+  }
+
+  /** The process is leaving: everybody is told to come back, and nobody joins any more. */
+  async drain(): Promise<void> {
+    this.drained = true;
+    for (const timer of [this.timer, this.retry, this.checksSoon]) if (timer !== null) clearTimeout(timer);
+    this.timer = this.retry = this.checksSoon = null;
+    for (const listener of [...this.listeners]) this.last(listener, { t: "bye", retryMs: RESTART_RETRY_MS });
+    for (const done of [...this.waiting]) done();
+    const ear = this.ear;
+    this.ear = null;
+    await (await ear)?.close();
+  }
+
+  private start(): void {
+    if (this.ear === null && this.options.connectionString !== "") {
+      this.ear = startPgListener({
+        connectionString: this.options.connectionString,
+        applicationName: "agency-hub-workboard-stream",
+        channels: {
+          wb_rows: () => {
+            for (const done of [...this.waiting]) done();
+            void this.look();
+          },
+          // A sign-in ended or was cut short.
+          wb_viewer: (login) => { for (const one of this.listeners) if (one.ask.logins.includes(Number(login))) void this.check(one); },
+        },
+        // Whatever was said while nobody listened.
+        onListening: () => {
+          void this.look();
+          void this.checkAll(this.listeners);
+        },
+        logger: this.options.logger,
+      });
+    }
+    this.timer ??= setInterval(() => { void this.tick(); }, WB_BEAT_MS).unref();
+  }
+
+  private async tick(): Promise<void> {
+    if (this.listeners.size === 0) {
+      clearInterval(this.timer!);
+      this.timer = null;
+      return;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.look(), new Promise((resolve) => { timer = setTimeout(resolve, BEAT_WAITS_MS); })]);
+    clearTimeout(timer);
+    for (const listener of [...this.listeners]) if (listener.revs !== null) this.tell(listener, this.beat(wbCursorOf(listener.revs)));
+    const before = Date.now() - WB_CHECK_MS;
+    void this.checkAll([...this.listeners].filter((one) => one.checkedAt <= before));
+  }
+
+  /** The database is looked at: one look at a time, and one more for whoever asked during it. */
+  private look(): Promise<void> {
+    this.lookAgain = true;
+    this.looking ??= (async () => {
+      while (this.lookAgain && !this.drained) {
+        this.lookAgain = false;
+        await this.read();
+      }
+      this.looking = null;
+    })();
+    return this.looking;
+  }
+
+  private async read(): Promise<void> {
+    const listeners = [...this.listeners];
+    if (listeners.length === 0) return;
+    const lagWanted = Date.now() - this.lag.at >= LAG_KEEP_MS;
+    try {
+      const seen = await inWbSnapshot(this.options.db, async (tx) => {
+        const moment = await readWbMoment(tx);
+        const starts = new Map(listeners.map((listener) => [listener, listener.revs ?? startOf(listener.ask, moment, this.build)] as const));
+        const queues = lagWanted ? await workboardQueues(tx, WB_KINDS, new Date()) : null;
+        return { moment, starts, queues, changes: await changesAfter(tx, [...starts.values()], moment.revs) };
+      });
+      if (this.failing) this.options.logger.info("Workboard's stream: the database answers again");
+      this.failing = false;
+      if (seen.queues !== null) this.lag = { at: Date.now(), ms: lagOf(seen.moment, seen.queues) };
+      const known: Known = { moment: seen.moment, kinds: [...seen.moment.kinds.keys()].sort().join(","), health: JSON.stringify(seen.moment.health) };
+      for (const [listener, start] of seen.starts) this.serve(listener, known, start, seen.changes);
+      // Whose rights those are is made of them.
+      const people = [...seen.changes.values()].some((rows) => rows?.some((row) => row.kind === "person" || row.kind === "page") === true);
+      if (people) this.checksSoon ??= setTimeout(() => { this.checksSoon = null; void this.checkAll(this.listeners); }, CHECKS_GATHER_MS).unref();
+    } catch (error) {
+      if (!this.failing) this.options.logger.warn({ err: error }, "Workboard's stream: the rows are not read, trying again");
+      this.failing = true;
+      for (const listener of listeners.filter((one) => one.revs === null && one.open)) {
+        this.close(listener, false);
+        listener.failed(new ServiceUnavailableError("What changed is not known right now", { reason: "live_unavailable" }));
+      }
+      if (this.listeners.size > 0 && !this.drained) this.retry ??= setTimeout(() => { this.retry = null; void this.look(); }, FAILED_AGAIN_MS).unref();
+    }
+  }
+
+  /** One reader's part of what was read. */
+  private serve(listener: Listener, { moment, kinds, health }: Known, start: WbRevs | WbEvent, changes: ReadonlyMap<WbCursor, readonly WbChangedRow[] | null>): void {
+    if (!listener.open) return;
+    try {
+      const { ask } = listener;
+      if (listener.revs === null) {
+        const from = "t" in start ? moment.revs : start;
+        this.tell(listener, {
+          t: "hello", epoch: moment.epoch, cursor: wbCursorOf(from), build: this.build, schema: WB_SCHEMA, now: new Date().toISOString(), health: moment.health,
+        });
+        Object.assign(listener, { revs: from, epoch: moment.epoch, kinds, health });
+        if ("t" in start) return this.last(listener, start);
+        if (ask.from.build !== undefined && ask.from.build !== this.build) this.tell(listener, { t: "upgrade", build: this.build, compatible: true });
+      }
+      if (listener.epoch !== moment.epoch) return this.last(listener, resync("epoch"));
+      if (listener.kinds !== kinds) return this.last(listener, resync("kinds"));
+      if (listener.health !== health) {
+        this.tell(listener, { t: "state", health: moment.health });
+        listener.health = health;
+      }
+      const prev = wbCursorOf(listener.revs!);
+      if (prev === moment.cursor) return;
+      const rows = changes.get(prev);
+      if (rows == null) return this.last(listener, resync("too_many"));
+      const told = rows.flatMap((row) => changeFor(row, ask.reader, moment.kinds) ?? []);
+      if (told.length > 50 && JSON.stringify(told).length > FRAME_MAX) return this.last(listener, resync("too_many"));
+      const at = new Date(Math.max(...LANES.map((lane) => moment.lanes[lane].appliedAt.getTime()))).toISOString();
+      listener.revs = moment.revs;
+      this.tell(listener, { t: "rows", prev, cursor: moment.cursor, changes: told, at });
+    } catch (error) {
+      // What cannot be put together for one reader is not silence for them, nor a failure for the rest.
+      this.options.logger.error({ err: error }, "Workboard's stream: a frame could not be made");
+      this.last(listener, resync("lost"));
+    } finally {
+      listener.greeted();
+    }
+  }
+
+  private tell(listener: Listener, event: WbEvent): void {
+    if (listener.open) listener.ask.tell(event);
+  }
+
+  /** The last word to a reader. */
+  private last(listener: Listener, event: WbEvent): void {
+    this.tell(listener, event);
+    this.close(listener, true);
+  }
+
+  private close(listener: Listener, ended: boolean): void {
+    if (!listener.open) return;
+    listener.open = false;
+    this.listeners.delete(listener);
+    if (!ended) return;
+    listener.ask.end();
+    listener.greeted();
+  }
+
+  private async checkAll(listeners: Iterable<Listener>): Promise<void> {
+    const queue = [...listeners];
+    await Promise.all(Array.from({ length: CHECKS_AT_ONCE }, async () => {
+      for (let one = queue.shift(); one !== undefined; one = queue.shift()) await this.check(one);
+    }));
+  }
+
+  /** Who the listener is now, and what of the rows is theirs. */
+  private async check(listener: Listener): Promise<void> {
+    listener.checkAgain = true;
+    if (listener.checking) return;
+    listener.checking = true;
+    try {
+      while (listener.checkAgain && listener.open) {
+        listener.checkAgain = false;
+        const now = await listener.ask.check();
+        listener.checkedAt = Date.now();
+        if (listener.open) this.judge(listener, now);
+      }
+    } catch (error) {
+      this.options.logger.warn({ err: error }, "Workboard's stream: a reader's rights are not read");
+      if (Date.now() - listener.checkedAt > UNCHECKED_MAX_MS) this.last(listener, resync("rights"));
+    } finally {
+      listener.checking = false;
+    }
+  }
+
+  private judge(listener: Listener, now: Awaited<ReturnType<WbListenerAsk["check"]>>): void {
+    if (now === "signed_out") return this.last(listener, { t: "revoke", what: "all" });
+    if (now === "refused") return this.last(listener, resync("rights"));
+    const before = listener.ask.reader.viewer;
+    if (wbRightsOf(before, []) === wbRightsOf(now.viewer, [])) return;
+    for (const what of wbLostBetween(before, now.viewer)) this.tell(listener, { t: "revoke", what });
+    this.last(listener, resync("rights"));
+  }
+}
+
+const resync = (why: WbResyncWhy): WbEvent => ({ t: "resync", why });
+
+/** Where a reader who came goes on from; an event — what they hold is not to be gone on from. */
+function startOf({ from, reader }: WbListenerAsk, moment: WbMoment, build: string): WbRevs | WbEvent {
+  if (from.schema !== undefined && from.schema !== WB_SCHEMA) return { t: "upgrade", build, compatible: false };
+  if (from.cursor === undefined) return moment.revs;
+  const revs = parseWbCursor(from.cursor);
+  if (revs === null || from.epoch !== moment.epoch || LANES.some((lane) => revs[lane] > moment.revs[lane])) return resync("epoch");
+  if (from.rights !== undefined && from.rights !== wbRightsOf(reader.viewer, moment.kinds.keys())) return resync("rights");
+  if (LANES.some((lane) => revs[lane] < moment.lanes[lane].floorRev)) return resync("floor");
+  return revs;
+}
+
+/** By the marks the data made: the rows a lane asks of itself are right as they stand. */
+function lagOf(moment: WbMoment, queues: Awaited<ReturnType<typeof workboardQueues>>): Record<WbLane, number> {
+  const now = Date.now();
+  const of = (lane: WbLane) => {
+    const silent = now - moment.lanes[lane].beatAt.getTime();
+    return Math.max(0, now - (queues[lane].marksSince?.getTime() ?? now), silent > LANE_STANDS_MS ? silent : 0);
+  };
+  return { chat: of("chat"), work: of("work") };
+}
+
+/** What changed after each of these places, by the place's cursor; null — too much. One read for all of them. */
+async function changesAfter(tx: Database, starts: readonly (WbRevs | WbEvent)[], now: WbRevs): Promise<Map<WbCursor, WbChangedRow[] | null>> {
+  const places = new Map(starts.flatMap((start) => ("t" in start || LANES.every((lane) => start[lane] === now[lane]) ? [] : [[wbCursorOf(start), start] as const])));
+  const changes = new Map<WbCursor, WbChangedRow[] | null>();
+  const read = async (some: readonly (readonly [WbCursor, WbRevs])[]) => {
+    const least = (lane: WbLane) => Math.min(...some.map(([, revs]) => revs[lane]));
+    const rows = await readWbChanges(tx, { chat: least("chat"), work: least("work") }, CHANGES_MAX);
+    if (rows === null && some.length > 1) {
+      // One who slept for long costs the others nothing.
+      for (const one of some) await read([one]);
+      return;
+    }
+    for (const [cursor, revs] of some) changes.set(cursor, rows?.filter((row) => row.rev > revs[row.lane]) ?? null);
+  };
+  if (places.size > 0) await read([...places]);
+  return changes;
+}
+
+/** What a changed row is to this reader; null — nothing. */
+export function changeFor(row: WbChangedRow, { viewer, only }: WbReader, kinds: { has(kind: WbKindName): boolean }): WireChange | null {
+  const { kind, key } = row.gone ?? row;
+  if (!kinds.has(kind)) return null;
+  const parts = only?.filter((need) => need.kind === kind && need.keys?.includes(key) !== false);
+  if (parts?.length === 0) return null;
+  const gone = { k: kind, i: key, r: row.rev, del: 1 } as const;
+  if (row.gone !== null) return visible(row.audience, viewer) && !(row.gone.audience !== null && visible(row.gone.audience, viewer)) ? gone : null;
+  if (row.deleted) return visible(row.audience, viewer) ? gone : null;
+  // Of the parts they are given it may have left just now.
+  return parts === undefined || parts.some((need) => holds(need, row)) ? wireOf(row, viewer) : visible(row.audience, viewer) ? gone : null;
+}
+
+const holds = ({ pages, users, days }: WbNeed, row: WbChangedRow): boolean =>
+  (pages === undefined || (row.pageId !== null && pages.includes(row.pageId)))
+  && (users === undefined || (row.userId !== null && users.includes(row.userId)))
+  && (days === undefined || (row.day !== null && row.day >= days.from && row.day <= days.to));
