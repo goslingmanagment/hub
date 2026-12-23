@@ -28,10 +28,10 @@ export interface ScreenHeaderProps {
   actions?: ReactNode;
   /**
    * Under the title, left: one sentence of purpose, or facts of a deep screen. Defaults to the period's dates;
-   * `null`: no line under the title (unless «Обновлено …» stands there).
+   * `null`: no line under the title (unless «Обновлено …» stands there, or will: `updatedAt`).
    */
   meta?: ReactNode;
-  /** `dataUpdatedAt` of the screen's main read. */
+  /** `dataUpdatedAt` of the screen's main read; 0 while it is read for the first time: the line's place is there already. */
   updatedAt?: number;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -98,7 +98,7 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
           </div>
         </div>
       </header>
-      {(under !== null || Boolean(updatedAt)) && (
+      {(under !== null || updatedAt !== undefined) && (
         <div className="wb-meta">
           <div className="wb-meta__left">{under}</div>
           <Freshness updatedAt={updatedAt} {...(onRefresh ? { onRefresh } : {})} refreshing={refreshing ?? false} stale={stale} />
