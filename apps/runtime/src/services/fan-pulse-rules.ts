@@ -279,10 +279,12 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   const { gaps, median, metrics, support, payMedian, restarts, answered } = measured;
   // A chat tip can precede its financial record. Don't borrow the amount of an older payment.
   if (tip > ms(a.lastTip) + 60_000) metrics.lastTipMills = null;
-  const peer = a.otherContact;
-  const otherContact = !blocked && peer && ms(peer.at) > Math.max(incoming, outgoing) && ms(peer.at) <= now
-    ? { ...peer, at: new Date(peer.at).toISOString() } : undefined;
-  const clock = contactClock(inputs, incoming, context.sent, ms(a.firstPaid), otherContact, ms(earlier?.at));
+  // Keep the last known attempt on a sibling page in the sequence even if
+  // someone here wrote again later. Display only the most recent sender.
+  const peer = !blocked && a.otherContact && ms(a.otherContact.at) > incoming && ms(a.otherContact.at) <= now
+    ? a.otherContact : undefined;
+  const otherContact = peer && ms(peer.at) > outgoing ? { ...peer, at: new Date(peer.at).toISOString() } : undefined;
+  const clock = contactClock(inputs, incoming, context.sent, ms(a.firstPaid), peer, ms(earlier?.at));
   const timing = contactStatus(clock, now, Math.max(incoming, paid));
   const daily = new Array<number>(14).fill(0);
   for (const t of inputs) {

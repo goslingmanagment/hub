@@ -513,8 +513,10 @@ describe("Contact dates on a shared shift", () => {
     expect(replied.otherContact).toBeUndefined();
     const latest = row([...events, team(0.1)], { elsewhere: true, otherContact });
     expect(latest.otherContact).toBeUndefined();
-    expect(latest).toMatchObject({ shift: false, lastOut: iso(at(0.1)), contact: { stage: "waiting" } });
-    expect(latest.nextCheck).toBeTruthy();
+    expect(latest).toMatchObject({ shift: false, lastOut: iso(at(0.1)), author: "Agent", nextCheck: iso(at(0.1) + 14 * DAY),
+      contact: { stage: "waiting", attempts: 2 } });
+    expect(row([...events, team(1.95)], { otherContact })).toMatchObject({ nextCheck: iso(at(1.95) + 7 * DAY),
+      contact: { attempts: 1 } });
   });
 });
 
