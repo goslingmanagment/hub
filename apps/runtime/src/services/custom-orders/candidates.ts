@@ -10,7 +10,7 @@ import {
 
 import type { AppContext } from "../../bootstrap.ts";
 import type { AgentCustomScope } from "./agent.ts";
-import { customTierOverridesNow } from "./switch.ts";
+import { customTierOverridesNow } from "./tier-overrides.ts";
 
 /**
  * Заказ кастома, the reader's candidates (customs facts spec §8): Hub never guesses a custom from the stream of tips, it

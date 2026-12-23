@@ -3,8 +3,8 @@
  * the given and closed, the findings of a custom with no order and what changed by itself, over invented orders of the
  * demo agency, kept in memory with their writes. The cookie `hub-demo-customs` picks how many orders there are (0, the
  * default set — every fact combination, burning, on hold, sent and not bought, no deadline, overdue — or 60);
- * `hub-demo-customs-as=lead` makes the chatter the lead («ведёт кастомы»); `hub-demo-customs-facts=off` shows the
- * column board as before the facts; `hub-demo-customs-stale=1` makes the reader late. Nothing here is real.
+ * `hub-demo-customs-as=lead` makes the chatter the lead («ведёт кастомы»); `hub-demo-customs-stale=1` makes the reader
+ * late. Nothing here is real.
  */
 import {
   CUSTOM_STATE_WORDS,
@@ -36,7 +36,6 @@ import {
   type CustomPaidWord,
   type CustomSelfChange,
   type CustomViewer,
-  type KernelOperationResponse,
 } from "@agency_hub_core/contracts";
 
 import { demoError, type DemoHandlers, type DemoRequest } from "../core.ts";
@@ -264,7 +263,6 @@ function seedOrders(count: number, now: number): DemoOrder[] {
 }
 
 const stores = new Map<string, DemoOrder[]>();
-const dismissed = new Set<string>();
 const DEFAULT_SIZE = SCENARIOS.length;
 
 function sizeOf(request: DemoRequest): number {
@@ -289,7 +287,6 @@ function viewerOf(request: DemoRequest): CustomViewer {
   return { userId: user.id, role: request.role, pageIds, lead: request.role === "chatter" && request.cookie?.("hub-demo-customs-as") === "lead" };
 }
 
-const factsOnOf = (request: DemoRequest) => request.cookie?.("hub-demo-customs-facts") !== "off";
 const pageIdOf = (label: string | null) => (label === null ? null : DEMO_DATA_PAGES.find((page) => page.label === label)?.id ?? null);
 const TEAM_LEAD = () => demoUserByRole("team_lead").name;
 
@@ -413,10 +410,10 @@ function wire(order: DemoOrder, now: number): CustomOrder {
 /** A given order something still stands against (it burns): the board lists it with the live ones, as Hub does. */
 const givenStands = (order: DemoOrder, now: number) => order.state === "given" && wire(order, now).burning;
 
-/** An order on the board's lists: without its card while the facts screen is on. */
-function boardWire(order: DemoOrder, viewer: CustomViewer, now: number, withCard: boolean): CustomBoardOrder {
+/** An order on the board's lists: without its card. */
+function boardWire(order: DemoOrder, viewer: CustomViewer, now: number): CustomBoardOrder {
   const { card, ...rest } = wire(order, now);
-  return { ...rest, ...(withCard ? { card } : { quickActions: quickStepsFor(viewer, rightsOf(order)) }), volume: card.duration ?? null };
+  return { ...rest, quickActions: quickStepsFor(viewer, rightsOf(order)), volume: card.duration ?? null };
 }
 
 function visible(viewer: CustomViewer, order: DemoOrder): boolean {
@@ -466,31 +463,6 @@ function findOrder(request: DemoRequest): DemoOrder | undefined {
   const id = parseCustomOrderCode(request.params.code ?? "");
   const order = storeOf(request).find((one) => one.id === id);
   return order && visible(viewerOf(request), order) ? order : undefined;
-}
-
-function lookalikes(request: DemoRequest): KernelOperationResponse<"customOrdersBoard">["lookalikes"] {
-  if (sizeOf(request) === 0) return [];
-  const now = request.now.getTime();
-  const viewer = viewerOf(request);
-  const seeds = [
-    { ref: "6100000001", page: "mia-1", kind: "tier" as const, detail: "Golden Circle (free custom video every month)", gross: 100_000, at: now - 5 * HOUR },
-    { ref: "6100000002", page: "nova-1", kind: "tip_note" as const, detail: "for my custom vid", gross: 60_000, at: now - 26 * HOUR },
-    { ref: "6100000003", page: "mia-2", kind: "tier" as const, detail: "Inner Room (free custom photo set)", gross: 50_000, at: now - 31 * HOUR },
-    { ref: "6100000004", page: "ivy-2", kind: "tip_note" as const, detail: "custom pls, the one we talked about", gross: 80_000, at: now - 50 * HOUR },
-    { ref: "6100000005", page: "mia-3", kind: "tier" as const, detail: "Velvet Pass (free custom clip or sexting)", gross: 100_000, at: now - 70 * HOUR },
-  ].slice(0, sizeOf(request) === 60 ? 5 : 2);
-  return seeds
-    .filter((seed) => !dismissed.has(seed.ref) && !storeOf(request).some((order) => order.payments.some((payment) => payment.ref === seed.ref)))
-    .filter((seed) => viewer.role === "owner" || viewer.lead || viewer.pageIds.includes(pageIdOf(seed.page) ?? -1))
-    .map((seed) => {
-      const fan = demoFans(seed.page)[3]!;
-      const profile = demoFanProfile(fan);
-      return {
-        transactionRef: seed.ref, pageLabel: seed.page,
-        fan: { platform: "fansly", fanRef: fan.platformUserId, username: profile.username, displayName: profile.displayName },
-        kind: seed.kind, detail: seed.detail, grossMills: seed.gross, at: isoAt(seed.at),
-      };
-    });
 }
 
 // ── Findings: a custom with no order ────────────────────────────────────────
@@ -720,26 +692,23 @@ export const wbCustomsHandlers: DemoHandlers = {
   customOrdersBoard: (request) => {
     const viewer = viewerOf(request);
     const now = request.now.getTime();
-    const factsOn = factsOnOf(request);
     const page = typeof request.query.pageLabel === "string" ? request.query.pageLabel : null;
     const mine = storeOf(request).filter((order) => visible(viewer, order)).filter((order) => page === null || order.page === page || order.page === null);
     const orders = mine
-      .filter((order) => (factsOn
-        // The live ones, and a given one that still burns (a sale taken back): as Hub lists them.
-        ? !["given", "closed", "cancelled"].includes(order.state) || givenStands(order, now)
-        : order.state !== "cancelled" && !((order.state === "given" || order.state === "closed") && (order.givenAt ?? 0) < now - 7 * DAY)))
+      // The live ones, and a given one that still burns (a sale taken back): as Hub lists them.
+      .filter((order) => !["given", "closed", "cancelled"].includes(order.state) || givenStands(order, now))
       .sort((left, right) => left.stateAt - right.stateAt);
-    const findings = factsOn ? openFindings(request) : [];
-    const dismissedByAgent = factsOn ? agentDismissed(request) : [];
-    const changes = factsOn ? selfChanges(request) : [];
+    const findings = openFindings(request);
+    const dismissedByAgent = agentDismissed(request);
+    const changes = selfChanges(request);
     const fans = [...new Set(findings.map((finding) => finding.fan?.username ?? finding.fan?.displayName).filter((name): name is string => typeof name === "string"))];
     return {
       viewer: { lead: viewer.lead || viewer.role !== "chatter", owner: viewer.role === "owner", name: demoUserByRole(request.role).name, userId: demoUserByRole(request.role).id },
       leads: [{ model: "Mia Hart", check: "Марта", shoot: "Вера" }, { model: "Ivy Rose", check: "Марта", shoot: "Марта" }],
-      factsOn,
-      orders: orders.map((order) => boardWire(order, viewer, now, !factsOn)),
+      factsOn: true,
+      orders: orders.map((order) => boardWire(order, viewer, now)),
       capped: false,
-      lookalikes: factsOn ? [] : lookalikes(request).filter((sale) => page === null || sale.pageLabel === page),
+      lookalikes: [],
       // The reader checked twelve minutes ago, the nightly pass nine hours ago; with no orders, never (stale). The cookie
       // `hub-demo-customs-stale=1` makes it three hours late.
       verified: sizeOf(request) === 0
@@ -752,12 +721,10 @@ export const wbCustomsHandlers: DemoHandlers = {
         agentDismissed: dismissedByAgent.length,
       },
       changes: { count: changes.length, newest: changes[0] ?? null },
-      done: factsOn
-        ? {
-          given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).length,
-          closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - 30 * DAY).length,
-        }
-        : { given: 0, closed: 0 },
+      done: {
+        given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).length,
+        closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - 30 * DAY).length,
+      },
       serverNow: request.now.toISOString(),
     };
   },
@@ -767,8 +734,8 @@ export const wbCustomsHandlers: DemoHandlers = {
     const days = Number(request.query.days ?? 30) || 30;
     const mine = storeOf(request).filter((order) => visible(viewer, order)).sort((left, right) => right.stateAt - left.stateAt);
     return {
-      given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).map((order) => boardWire(order, viewer, now, false)),
-      closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - days * DAY).map((order) => boardWire(order, viewer, now, false)),
+      given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).map((order) => boardWire(order, viewer, now)),
+      closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - days * DAY).map((order) => boardWire(order, viewer, now)),
       capped: false,
       serverNow: request.now.toISOString(),
     };
@@ -786,19 +753,16 @@ export const wbCustomsHandlers: DemoHandlers = {
     return act(request, order, request.body as CustomOrderActionBody);
   },
   customOrderCreate: (request) => {
-    const body = request.body as { transactionRef?: string; pageLabel?: string; fan?: string; card: CustomOrderCard; priceMills?: number; acceptedBy?: string };
-    const sale = lookalikes(request).find((one) => one.transactionRef === body.transactionRef);
-    if (body.transactionRef !== undefined && !sale) return demoError(404, "Not Found", "Продажа не найдена");
-    const pageLabel = sale?.pageLabel ?? body.pageLabel ?? MAIN_PAGES[0]!.label;
+    const body = request.body as { pageLabel?: string; fan?: string; card: CustomOrderCard; priceMills?: number; acceptedBy?: string };
+    const pageLabel = body.pageLabel ?? MAIN_PAGES[0]!.label;
     const store = storeOf(request);
     const now = request.now.getTime();
     const user = demoUserByRole(request.role);
     const order: DemoOrder = {
-      id: 101 + store.length + 1000, page: pageLabel, fanRef: sale?.fan?.fanRef ?? null, buyer: sale ? null : body.fan ?? null, card: body.card, deadlineOn: null,
-      state: sale ? "paid" : "recorded", stateAt: now, stateNote: null, acceptedBy: body.acceptedBy ?? defaultTakerOf(pageLabel, user.username), onShift: null,
+      id: 101 + store.length + 1000, page: pageLabel, fanRef: null, buyer: body.fan ?? null, card: body.card, deadlineOn: null,
+      state: "recorded", stateAt: now, stateNote: null, acceptedBy: body.acceptedBy ?? defaultTakerOf(pageLabel, user.username), onShift: null,
       origin: "workboard", createdAt: now,
-      payments: sale ? [{ ref: sale.transactionRef, kind: sale.kind === "tier" ? "subscription" : "tip", gross: sale.grossMills, at: Date.parse(sale.at), note: sale.kind === "tip_note" ? sale.detail : null }] : [],
-      givenAt: null, refs: [], partsDone: [], messages: [],
+      payments: [], givenAt: null, refs: [], partsDone: [], messages: [],
       history: [{ at: isoAt(now), event: "custom_order.recorded", actor: user.name, onBehalfOf: null, door: "workboard", changes: {} }],
       priceMills: body.priceMills ?? null, deadlineDefault: false, paidWord: null, holdReason: null, issue: null, fanAskedAt: null, sentAt: null, reversed: false,
     };
@@ -809,9 +773,5 @@ export const wbCustomsHandlers: DemoHandlers = {
     const page = typeof request.query.pageLabel === "string" ? request.query.pageLabel : null;
     const user = demoUserByRole(request.role);
     return { takers: takersOf(page), suggested: defaultTakerOf(page, user.username) };
-  },
-  customSaleDismiss: (request) => {
-    dismissed.add(request.params.transactionRef ?? "");
-    return { dismissed: true };
   },
 };

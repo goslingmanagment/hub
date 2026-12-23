@@ -379,7 +379,6 @@ export const kernelOperations = {
   customOrderTakers: { method: "GET", path: "/api/v1/custom-orders/takers" },
   customOrdersBoard: { method: "GET", path: "/api/v1/custom-orders" },
   customOrdersDone: { method: "GET", path: "/api/v1/custom-orders/done" },
-  customSaleDismiss: { method: "POST", path: "/api/v1/custom-orders/sales/:transactionRef/dismiss" },
   diagReportSubmit: { method: "POST", path: "/api/v1/diag/reports" },
   diagSession: { method: "POST", path: "/api/v1/diag/session" },
   diagVpnProbe: { method: "POST", path: "/api/v1/diag/vpn-probe" },

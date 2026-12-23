@@ -28,8 +28,6 @@ import {
   customOrdersDoneResponseSchema,
   customOrderTakersQuerySchema,
   customOrderTakersResponseSchema,
-  customSaleDismissResponseSchema,
-  customSaleParamsSchema,
 } from "./custom-orders.ts";
 import { errorResponseSchema } from "./primitives.ts";
 
@@ -55,7 +53,7 @@ const agentErrors = {
 export const customOrderRouteSchemas = {
   customOrdersBoard: {
     auth: { kind: "any" }, tags: ["admin"],
-    summary: "The board «Кастомы»: open custom orders by step, the given of the last week, and sales that look like a custom with no order",
+    summary: "The board «Кастомы»: the live custom orders, and the counts of the findings, the last day's changes, the given and the closed",
     description: "Database only. The lead (the right «ведёт кастомы») and the owner see every order; a team lead and a chatter the orders "
       + "of the pages they reach. An order of no known page is the lead's, the owner's and the team leads'." + FRAME_TOKEN,
     querystring: customOrdersBoardQuerySchema,
@@ -130,12 +128,6 @@ export const customOrderRouteSchemas = {
     body: customOrderCreateBodySchema,
     response: { 200: customOrderDetailResponseSchema, ...sessionErrors },
   },
-  customSaleDismiss: {
-    auth: { kind: "any-session" }, tags: ["admin"],
-    summary: "«Не кастом»: a sale the custom check pointed at is not a custom; its matter closes",
-    params: customSaleParamsSchema,
-    response: { 200: customSaleDismissResponseSchema, ...sessionErrors },
-  },
   agentCustomStatuses: {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Live custom statuses or one by code on granted pages (read:work_status, plus read:money for payment and urgency)",
@@ -205,7 +197,7 @@ export const customOrderRouteSchemas = {
   },
   agentCustomCards: {
     auth: { kind: "agentKey" }, tags: ["agent"],
-    summary: "Report the Telegram cards no order has: each becomes the lead's matter until a card is attached (needs write:customs)",
+    summary: "Report the Telegram cards no order has: each becomes an open finding until it is attached to an order or a person resolves it (needs write:customs)",
     body: agentCustomCardsBodySchema,
     response: { 200: agentCustomCardsResponseSchema, ...agentErrors },
   },

@@ -30,9 +30,8 @@ export const CUSTOM_ORDER_ORIGINS = ["extension", "agent", "workboard", "import"
 export const CUSTOM_ORDER_CHECK_KINDS = [
   "custom.not_at_model", "custom.checked_not_at_model", "custom.overdue", "custom.overdue_owner", "custom.shot_not_given", "custom.give_on_shift",
   "custom.unrecorded", "custom.card_without_order",
-  // Behind the switch `customsFacts` (customs facts spec C1, C3): the owner's line of the paid cards two days not at the
-  // model; a custom with no order (`custom_findings`) a day open, for the check's leader; the owner's line of those three
-  // days open. `custom.unrecorded` and `custom.card_without_order` are retired into findings when the switch goes on.
+  // Customs facts spec C1, C3: the owner's line of the paid cards two days not at the model; a custom with no order
+  // (`custom_findings`) a day open, for the check's leader.
   "custom.not_at_model_owner", "custom.finding", "custom.findings_owner",
   // A sale that paid the order was taken back (a chargeback or a refund, 0454) and the owner has said nothing of the
   // payment: the owner's, whatever the amount, while the board's rule says «конфликт оплаты» (custom-order-rules.ts),
@@ -428,13 +427,11 @@ export const customOrdersBoardQuerySchema = z.object({
   pageLabel: z.string().trim().min(1).max(120).optional(),
 }).strict();
 
-/**
- * An order on the board's lists: the order without its card document while the facts screen is on (`factsOn`: the
- * order's page has it), with the card's volume line alone; with the switch off, the card as before.
- */
+/** An order on the board's lists: without its card document (the order's own read has it), the card's volume line alone. */
 export const customBoardOrderSchema = customOrderSchema.omit({ card: true }).extend({
+  /** Never sent; the field stays so the contract's shape does not change. */
   card: customOrderCardSchema.optional(),
-  /** The viewer's allowed quick steps on this version. Absent on the old column board and older servers. */
+  /** The viewer's allowed quick steps on this version. Absent on older servers. */
   quickActions: z.array(z.enum(CUSTOM_QUICK_ACTIONS)).optional(),
   /** The card's «Длительность» («6 минут», «10 фото»); null — the card names none. */
   volume: z.string().nullable(),
@@ -500,16 +497,12 @@ export const customOrdersBoardResponseSchema = z.object({
    * — nobody leads it: the owner.
    */
   leads: z.array(z.object({ model: z.string(), check: z.string().nullable(), shoot: z.string().nullable() })),
-  /**
-   * The facts screen is on (the live switch `customsFacts`): `orders` are the live orders alone, without their card;
-   * the given and closed are read by `customOrdersDone`. Off: the open orders and the given and closed of the last 7
-   * days, with their card, as before.
-   */
+  /** Always true: the field stays for the released clients' contract. */
   factsOn: z.boolean(),
-  /** The oldest step first. */
+  /** The live orders alone, the oldest step first; the given and closed are read by `customOrdersDone`. */
   orders: z.array(customBoardOrderSchema),
   capped: z.boolean(),
-  /** Sales that look like a custom with no order (the viewer's chats; the lead and the owner every page's). Empty while `factsOn`: the findings are. */
+  /** Always empty (a sale that looks like a custom with no order is a finding): the field stays for the released clients' contract. */
   lookalikes: z.array(customLookalikeSaleSchema),
   /**
    * How fresh the board is (customs facts spec §9), from «Система → Состояние»: the last good pass of the reader
@@ -519,15 +512,14 @@ export const customOrdersBoardResponseSchema = z.object({
   verified: customVerifiedSchema,
   /**
    * The open findings the viewer resolves (`customFindingsList`): how many, their money, the first fans' names; and how
-   * many of the last two weeks an agent dismissed (a person may bring one back). Zero while the switch is
-   * off.
+   * many of the last two weeks an agent dismissed (a person may bring one back).
    */
   findings: z.object({
     open: z.number().int().nonnegative(), amountMills: mills, fans: z.array(z.string()), agentDismissed: z.number().int().nonnegative(),
   }),
   /** The last 24 hours' steps by the system's or an agent's door on the viewer's orders (`customOrderChanges`): how many, the newest. */
   changes: z.object({ count: z.number().int().nonnegative(), newest: customSelfChangeSchema.nullable() }),
-  /** How many are given and wait for the fan's word, and closed in the last 30 days (`customOrdersDone`); zero while off. */
+  /** How many are given and wait for the fan's word, and closed in the last 30 days (`customOrdersDone`). */
   done: z.object({ given: z.number().int().nonnegative(), closed: z.number().int().nonnegative() }),
   serverNow: isoTimestamp,
 });
@@ -700,9 +692,6 @@ export const customOrderTakersResponseSchema = z.object({
   suggested: z.string().nullable(),
 });
 export type CustomOrderTakersResponse = z.infer<typeof customOrderTakersResponseSchema>;
-
-export const customSaleParamsSchema = z.object({ transactionRef: ref });
-export const customSaleDismissResponseSchema = z.object({ dismissed: z.boolean() });
 
 // ── Findings: a custom with no order (customs facts spec §8) ────────────────
 
@@ -1132,7 +1121,7 @@ export const agentCustomOrderResponseSchema = z.object({
   }).optional(),
 });
 
-/** The reader of the models' groups: the cards it found that no order has, for the lead. */
+/** The reader of the models' groups: the cards it found that no order has, each an open finding. */
 export const agentCustomCardsBodySchema = z.object({
   cards: z.array(z.object({
     telegramRef: telegramRefInputSchema,
@@ -1141,14 +1130,16 @@ export const agentCustomCardsBodySchema = z.object({
     /** Where: «<the model's group> / Customs». */
     where: z.string().trim().min(1).max(120).optional(),
   }).strict()).max(500),
-  /** The list is every unmatched card the reader sees now: the ones not in it are gone (their matters close). */
+  /** The list is every unmatched card the reader sees now. Decides nothing: a finding whose card is not in it stays open. */
   complete: z.boolean().default(false),
 }).strict();
 
 export const agentCustomCardsResponseSchema = z.object({
-  /** The cards that do belong to an order: no matter for them. */
+  /** The cards that do belong to an order: no finding for them. */
   matched: z.array(z.object({ telegramRef: z.string(), code: z.string() })),
+  /** How many new findings were written. */
   opened: z.number().int().nonnegative(),
+  /** Always 0. */
   closed: z.number().int().nonnegative(),
 });
 
@@ -1262,7 +1253,6 @@ export type CustomFindingsListResponse = z.infer<typeof customFindingsListRespon
 export type CustomOrderChangesResponse = z.infer<typeof customOrderChangesResponseSchema>;
 export type CustomOrderDetailResponse = z.infer<typeof customOrderDetailResponseSchema>;
 export type CustomOrderCreateBody = z.infer<typeof customOrderCreateBodySchema>;
-export type CustomLookalikeSale = z.infer<typeof customLookalikeSaleSchema>;
 export type CustomOrderPayment = z.infer<typeof customOrderPaymentSchema>;
 export type CustomOrderMessage = z.infer<typeof customOrderMessageSchema>;
 export type AgentCustomOrder = z.infer<typeof agentCustomOrderSchema>;

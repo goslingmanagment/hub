@@ -12,7 +12,6 @@ export {
   buyerLinkOf,
   cardOf,
   customOrderFactsOf,
-  deadlinePassed,
   DELIVERY_MOVES_FROM,
   dottedDay,
   dueLeftDaysOf,

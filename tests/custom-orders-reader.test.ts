@@ -16,7 +16,7 @@ const repo = vi.hoisted(() => ({
   listPersonFans: vi.fn(), customReaderChat: vi.fn(), customReaderHistory: vi.fn(),
 }));
 vi.mock("@agency_hub_core/db", async (original) => ({ ...await original<object>(), ...repo }));
-vi.mock("../apps/runtime/src/services/custom-orders/switch.ts", () => ({ customTierOverridesNow: () => [] }));
+vi.mock("../apps/runtime/src/services/custom-orders/tier-overrides.ts", () => ({ customTierOverridesNow: () => [] }));
 
 const at = new Date("2026-11-01T10:00:00Z");
 const now = new Date("2026-11-09T10:00:00Z");

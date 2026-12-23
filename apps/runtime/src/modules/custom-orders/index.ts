@@ -5,7 +5,6 @@ import {
   actOnCustomOrder,
   urgencyOfRow,
   createCustomOrderOnBoard,
-  dismissCustomLookalike,
   factsOfRow,
   readCustomOrder,
   readCustomOrderTakers,
@@ -97,11 +96,6 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
   server.post("/api/v1/custom-orders/:code", { schema: routeSchemas.customOrderAct }, async (request) => {
     const principal = await requirePrincipal(request);
     return actOnCustomOrder(appContext, principal, { code: request.params.code, body: request.body });
-  });
-
-  server.post("/api/v1/custom-orders/sales/:transactionRef/dismiss", { schema: routeSchemas.customSaleDismiss }, async (request) => {
-    const principal = await requirePrincipal(request);
-    return dismissCustomLookalike(appContext, principal, request.params.transactionRef);
   });
 
   // A custom with no order (customs facts spec §8): resolved by the check's leader of its page, the customs lead, the owner.

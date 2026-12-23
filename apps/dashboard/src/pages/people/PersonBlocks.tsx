@@ -187,10 +187,6 @@ const RIGHT_SWITCHES: ReadonlyArray<{ right: RegistryPerson["rights"][number]["r
   // own customs lead is the team record «Ведёт кастомы команды» (TeamRoles.tsx).
   { right: "customs_lead", kind: "human", label: "Кастомы без страницы", hint: "Ведёт заказы кастомов, у которых не известна страница: проверка и отдача в съёмку.", on: "ведёт кастомы без страницы", off: "больше не ведёт кастомы без страницы", held: "Ведёт кастомы без страницы." },
   {
-    right: "records_customs", kind: "human", label: "Записывает кастомы в системе", hint: "Получает дела по кастомам: «отдайте фану», продажа похожа на кастом без заказа.",
-    on: "записывает кастомы в системе", off: "больше не получает дела по кастомам", held: "Записывает кастомы в системе.",
-  },
-  {
     // The «Отчёт» board (package R): the person hands their shift in on the board (shifts begun after the switch).
     right: "submits_shift", kind: "human", label: "Сдаёт смену доской", hint: "Кнопка «Отчёт» в ChatGoose: смена сдаётся доской и подтверждается после проверки. Для смен, начатых после включения.",
     on: "сдаёт смену доской", off: "больше не сдаёт смену доской", held: "Сдаёт смену доской.",

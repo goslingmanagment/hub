@@ -14,17 +14,15 @@ import "./customs.css";
 // The screens come beside the port's handshake and the board's first answer: the frame itself is a few kilobytes and
 // says «Открываем…» at once. A file that does not come reloads nothing yet: the screen asks for it again when it is drawn.
 const loadFacts = () => import("./facts");
-const loadBoard = () => import("./index");
+const loadRecord = () => import("./index");
 const CustomsFactsScreen = part(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
-const CustomsBoardScreen = part(() => loadBoard().then((module) => ({ default: module.CustomsBoardScreen })));
-const RecordFromSaleModal = part(() => loadBoard().then((module) => ({ default: module.RecordFromSaleModal })));
+const RecordFromSaleModal = part(() => loadRecord().then((module) => ({ default: module.RecordFromSaleModal })));
 const ahead = (load: () => Promise<unknown>) => void loadAhead(load);
 
 /**
  * `/frame/custom?page=<page>&fan=<fan ref>&name=<fan's name>`: «Записать кастом» in the extension's frame over the site
- * (products package R5): the board's own form with the page and the fan filled in by the fan panel. Its requests go
- * over the extension's port; recorded, it says `done` with the order's code (the fan panel shows the order at once);
- * closed, `collapse`.
+ * (products package R5), with the page and the fan filled in by the fan panel. Its requests go over the extension's port;
+ * recorded, it says `done` with the order's code (the fan panel shows the order at once); closed, `collapse`.
  */
 export function FrameCustomScreen() {
   const [search] = useSearchParams();
@@ -32,7 +30,7 @@ export function FrameCustomScreen() {
   const page = search.get("page") ?? "";
   const fan = search.get("fan") ?? "";
   const name = search.get("name");
-  useEffect(() => ahead(loadBoard), []);
+  useEffect(() => ahead(loadRecord), []);
   return (
     <FrameGate link={link} title="Записать кастом">
       {(transport) => (
@@ -42,7 +40,6 @@ export function FrameCustomScreen() {
               page={page}
               fan={fan}
               {...(name === null || name === "" ? {} : { fanName: name })}
-              fixedPage
               onRecorded={(code) => transport.post({ t: "done", screen: "custom", code })}
               onClose={() => transport.post({ t: "collapse" })}
             />
@@ -111,8 +108,8 @@ function useQuietWhileFolded(transport: PortTransport) {
 }
 
 /**
- * «Кастомы» in the frame by the live switch `customsFacts`, as entry.tsx (the board's answer carries `factsOn`): on, the
- * facts screen; off, the column board as it was. Either with the port's way to fold it away.
+ * «Кастомы» in the frame, with the port's way to fold it away. Before the board's first answer the frame draws the header
+ * itself, so «Свернуть» is there while the board loads or fails.
  */
 function FramedCustoms({ transport }: { transport: PortTransport }) {
   const collapse = useCallback(() => transport.post({ t: "collapse" }), [transport]);
@@ -123,9 +120,7 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   return (
     <main className="wb-main cus-frame-main">
       <PartPlace fallback={<FrameWaiting collapse={collapse} />}>
-        {!board.data ? <FrameWaiting collapse={collapse} />
-          : board.data.factsOn ? <CustomsFactsScreen frame={frame} />
-          : <CustomsBoardScreen frame={frame} />}
+        {board.data ? <CustomsFactsScreen frame={frame} /> : <FrameWaiting collapse={collapse} />}
       </PartPlace>
     </main>
   );

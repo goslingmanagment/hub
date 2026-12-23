@@ -33,7 +33,6 @@ import {
   answerCustomOrderRevisions,
   bumpCustomOrder,
   closeCustomOrderRevisions,
-  dismissCustomSale,
   findCustomOrder,
   findCustomOrderLastHandMove,
   findCustomOrderLinkDoor,
@@ -48,7 +47,6 @@ import {
   insertCustomOrderEvent,
   isCustomOrderEvent,
   listCustomDeliverySuggestions,
-  listCustomLookalikeSales,
   listCustomModelPageIds,
   listCustomOrderActorNames,
   listCustomOrderEvidenceOwners,
@@ -72,7 +70,6 @@ import {
   retractCustomOrderDeliveries,
   setCustomOrderStateNote,
   updateCustomOrderFields,
-  type CustomLookalikeRow,
   type CustomOrderMessageResult,
   type CustomOrderMessageRow,
   type CustomOrderRoundRow,
@@ -112,7 +109,6 @@ import {
   type CustomPart,
   type CustomViewer,
 } from "./rules.ts";
-import { waitingCustomSaleIds } from "./readers.ts";
 import { customMoveOf, customStepLeader, ledPhasesOf, type CustomLeader } from "./leaders.ts";
 import { personOfLogin, teamFactsFor, teamPagesFor } from "../teams.ts";
 
@@ -131,7 +127,6 @@ type CustomApp = Pick<AppContext, "db">;
 
 /** How long a sale is offered as a payment, and how many. */
 export const CUSTOM_PAYMENT_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 /** Who did a step and through which door (object_events). */
 export interface CustomActor {
@@ -376,14 +371,6 @@ const paymentWire = (sale: CustomOrderSaleRow): CustomOrderPayment => ({
 });
 
 // ── The board ───────────────────────────────────────────────────────────────
-
-/** The sales that look like a custom with no order that `viewer` should see: the lead and the owner every page's, a team lead their pages', a chatter the chats they led. */
-export function lookalikesFor(viewer: CustomViewer, given: readonly CustomLookalikeRow[]): CustomLookalikeRow[] {
-  const rows = given.filter((row) => seesOrder({ ...viewer, lead: true }, row));
-  if (viewer.lead || viewer.role === "owner") return [...rows];
-  if (viewer.role === "team_lead") return rows.filter((row) => viewer.pageIds.includes(row.pageId));
-  return rows.filter((row) => row.ledByUserIds.includes(viewer.userId) && viewer.pageIds.includes(row.pageId));
-}
 
 /**
  * «Сверено N минут назад» (customs facts spec §9): the last success of the reader's two routines in «Система →
@@ -1597,10 +1584,9 @@ export async function createCustomOrderOnBoard(
     if (sale === null || !seesOrder(viewer, { pageId: sale.pageId }) || !worksOnPage(viewer, sale.pageId)) throw new NotFoundError("The sale was not found");
     pageId = sale.pageId;
     fanId = sale.fanId;
-    // A sale of the fan no order took, of the last month — or, whatever its day, one a matter «похоже на кастом без
-    // заказа» still waits about (an order that holds it already refuses the payment below).
+    // A sale of the fan no order took, of the last month.
     const offered = await boardPaymentCandidatesOf(app.db, { pageId, fanId }, now, 200);
-    if (!offered.some((one) => one.transactionId === sale.transactionId) && !(await waitingCustomSaleIds(app.db)).includes(sale.transactionId)) {
+    if (!offered.some((one) => one.transactionId === sale.transactionId)) {
       throw notSuggested("The sale pays another order already");
     }
     payment = sale.transactionId;
@@ -1626,16 +1612,4 @@ export async function createCustomOrderOnBoard(
     ...(body.priceMills === undefined ? {} : { priceMills: body.priceMills, personFields: ["priceMills"] }),
   });
   return answerFor(door, await detailOf(app, viewer, (await findCustomOrder(app.db, id))!, now));
-}
-
-/** `customSaleDismiss`: «Не кастом» — by the person who led the chat, the lead, a team lead of the page or the owner. */
-export async function dismissCustomLookalike(app: CustomApp, principal: AuthPrincipal, transactionRef: string, now: Date = new Date()): Promise<{ dismissed: boolean }> {
-  requireSessionUser(principal);
-  const viewer = await customViewerOf(app, principal);
-  const transactionId = Number(transactionRef);
-  const rows = await listCustomLookalikeSales(app.db, { from: new Date(now.getTime() - 60 * DAY_MS), to: now, limit: 1000, alsoIds: await waitingCustomSaleIds(app.db) });
-  // «Не кастом» is a write: by the pages the person works, not the team's read cut.
-  const row = lookalikesFor({ ...viewer, pageIds: viewer.workPageIds ?? viewer.pageIds }, rows).find((one) => one.transactionId === transactionId);
-  if (row === undefined) throw new NotFoundError("The sale was not found");
-  return { dismissed: await dismissCustomSale(app.db, { transactionId, userId: principal.user.id }) };
 }

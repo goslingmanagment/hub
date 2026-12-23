@@ -8,8 +8,8 @@ import { testPageSql } from "./realm.ts";
 // order has — a sale (a tip whose note says custom), a line of a shift report marked «кастом», a card the reader found
 // in a Telegram place, what the reader read in a fan's chat. `(source, ref)` names it once: a dismissed one never comes
 // back. A tier that includes a custom is no finding by itself (the owner, 2026-11-22: only a fan who asked for one): its
-// holders are the reader's candidates. Hub's checks pass writes these (behind the switch `customsFacts`); people and the
-// agent resolve them. A sale's finding is known by Hub's id of the sale.
+// holders are the reader's candidates. Hub's checks pass writes these; people and the agent resolve them. A sale's
+// finding is known by Hub's id of the sale.
 
 type Row = Record<string, unknown>;
 const num = (value: unknown) => (value === null || value === undefined ? null : Number(value));
@@ -183,32 +183,6 @@ export async function insertShiftReportCustomFindings(db: Database, input: { sin
   return result.rowCount ?? 0;
 }
 
-/**
- * Sales a matter «похоже на кастом без заказа» waited about, written as open findings (`sale`) from the time each matter
- * was opened, so their escalation does not start again. A sale no longer in the hub keeps the matter's page and day.
- */
-export async function insertCustomFindingsOfSales(
-  db: Database,
-  rows: ReadonlyArray<{ transactionId: number; pageId: number | null; at: Date | null; createdAt: Date }>,
-): Promise<number> {
-  if (rows.length === 0) return 0;
-  const result = await db.execute(sql`
-    insert into custom_findings (source, ref, page_id, fan_id, amount_mills, quote, happened_at, created_at)
-    select 'sale', x.id::text, coalesce(t.platform_account_id, x.page_id), t.fan_id, ${amountOf},
-      ${quoteOf(sql`case when t.canonical_type = 'tip' then ${TIP_NOTE}
-        when t.canonical_type = 'subscription' then (select ps.subscription_tier_name from page_subscriptions ps
-          where ps.platform_account_id = t.platform_account_id and ps.subscription_tier_id = ${SALE_TIER} limit 1) end`)},
-      coalesce(t.occurred_at, x.at, x.created_at), x.created_at
-    from unnest(${ids(rows.map((row) => row.transactionId))}, ${sql.param(rows.map((row) => (row.pageId === null ? null : String(row.pageId))))}::bigint[],
-      ${times(rows.map((row) => row.at))}, ${times(rows.map((row) => row.createdAt))}) as x(id, page_id, at, created_at)
-    left join transactions t on t.id = x.id
-    left join pages p on p.id = t.platform_account_id
-    left join fans f on f.id = t.fan_id
-    where x.page_id is null or exists (select 1 from pages xp where xp.id = x.page_id)
-    on conflict do nothing`);
-  return result.rowCount ?? 0;
-}
-
 /** Cards of a Telegram place no order has, written as open findings of that place (`model_group` | `work_chat`). */
 export async function insertCustomCardFindings(
   db: Database,
@@ -221,33 +195,6 @@ export async function insertCustomCardFindings(
     from unnest(${texts(rows.map((row) => row.source))}, ${texts(rows.map((row) => row.telegramRef))},
       ${times(rows.map((row) => row.postedAt))}, ${times(rows.map((row) => row.createdAt))}) as x(source, ref, posted_at, created_at)
     on conflict (source, ref) do nothing`);
-  return result.rowCount ?? 0;
-}
-
-/** Which of these `(source, ref)` have a finding (any status), as `source:ref`. */
-export async function listCustomFindingKeys(db: Database, keys: ReadonlyArray<{ source: string; ref: string }>): Promise<Set<string>> {
-  if (keys.length === 0) return new Set();
-  const result = await db.execute<Row>(sql`
-    select x.source, x.ref from custom_findings f
-    join unnest(${texts(keys.map((key) => key.source))}, ${texts(keys.map((key) => key.ref))}) as x(source, ref)
-      on x.ref = f.ref and (x.source = f.source or (x.source = 'sale' and f.source = 'shift_report'))`);
-  return new Set(result.rows.map((row) => `${String(row.source)}:${String(row.ref)}`));
-}
-
-/**
- * «Не кастом» marks of the board before findings (custom_sale_dismissals, kept and no longer written by the new
- * screen) as dismissed findings of their sale; an open finding of such a sale is dismissed by it. Answers how many.
- */
-export async function copyCustomSaleDismissals(db: Database): Promise<number> {
-  const result = await db.execute(sql`
-    insert into custom_findings (source, ref, page_id, fan_id, amount_mills, happened_at, status, dismiss_reason, resolved_by_user_id, resolved_at, created_at)
-    select 'sale', d.transaction_id::text, t.platform_account_id, t.fan_id, ${amountOf}, coalesce(t.occurred_at, d.dismissed_at),
-      'dismissed', 'not_custom', d.user_id, d.dismissed_at, d.dismissed_at
-    from custom_sale_dismissals d left join transactions t on t.id = d.transaction_id
-    where not exists (select 1 from custom_findings cf where cf.source = 'shift_report' and cf.ref = d.transaction_id::text)
-    on conflict (source, ref) do update set status = 'dismissed', dismiss_reason = 'not_custom',
-      resolved_by_user_id = excluded.resolved_by_user_id, resolved_by_agent_key_id = null, resolved_at = excluded.resolved_at
-    where custom_findings.status = 'open'`);
   return result.rowCount ?? 0;
 }
 

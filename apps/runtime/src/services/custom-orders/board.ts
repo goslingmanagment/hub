@@ -14,7 +14,6 @@ import {
   findPageSummaryByLabel,
   listAgentDismissedCustomFindings,
   listBoardCustomFindings,
-  listCustomLookalikeSales,
   listCustomOrderActorNames,
   listCustomOrders,
   listCustomOrdersByIds,
@@ -32,26 +31,20 @@ import { NotFoundError } from "../errors.ts";
 import { personOfLogin } from "../teams.ts";
 import { FINDINGS_LOOK_BACK_DAYS, findingWire, mayResolveFinding } from "./findings.ts";
 import {
-  customLeaderContext, customsVerifiedOf, customViewerOf, lookalikesFor, orderWire, requireBoardReader, type CustomLeaderContext, type CustomOnShift,
+  customLeaderContext, customsVerifiedOf, customViewerOf, orderWire, requireBoardReader, type CustomLeaderContext, type CustomOnShift,
 } from "./index.ts";
 import { boardLeads } from "./leaders.ts";
-import { waitingCustomSaleIds } from "./readers.ts";
 import { leadsSteps, seesOrder, stepsFor, type CustomViewer } from "./rules.ts";
-import { customsFactsOn } from "./switch.ts";
 
 /**
- * Workboard «Кастомы»: the board's reads. With the live switch `customsFacts` off, the board as it was — the open
- * orders and the given and closed of the last week, with their card, and the sales that look like a custom. On, the
- * facts screen (customs facts spec §13): the live orders alone, without their card document, and at the top the counts
- * of the open findings the viewer resolves and of the last 24 hours' steps the system and the agents took on the
- * viewer's orders; the given, the closed, the findings and the changes are their own reads, made when their block is
- * opened. The realm is in each query; the visibility is the board's one rule (`seesOrder`). Database only.
+ * Workboard «Кастомы»: the board's reads (customs facts spec §13): the live orders alone, without their card document,
+ * and at the top the counts of the open findings the viewer resolves and of the last 24 hours' steps the system and the
+ * agents took on the viewer's orders; the given, the closed, the findings and the changes are their own reads, made when
+ * their block is opened. The realm is in each query; the visibility is the board's one rule (`seesOrder`). Database only.
  */
 
-type BoardApp = Pick<AppContext, "db" | "config">;
+type BoardApp = Pick<AppContext, "db">;
 
-/** The old board shows the given and closed orders of the last week. */
-const DONE_DAYS = 7;
 const BOARD_LIMIT = 500;
 const DAY_MS = 86_400_000;
 /** «Закрыто за месяц». */
@@ -73,12 +66,12 @@ async function boardScope(app: BoardApp, viewer: CustomViewer, pageLabel: string
   return { pageId, pageIds, unknownPage: everything || viewer.role === "team_lead", realm };
 }
 
-/** An order on the board's lists: without the card document on the facts screen (its volume line alone). */
+/** An order on the board's lists: without the card document, its volume line alone. */
 export function boardOrderWire(
-  row: CustomOrderRow, viewer: CustomViewer, now: Date, leaders: CustomLeaderContext | null, withCard: boolean, onShift?: CustomOnShift,
+  row: CustomOrderRow, viewer: CustomViewer, now: Date, leaders: CustomLeaderContext | null, onShift?: CustomOnShift,
 ): CustomBoardOrder {
   const { card, ...order } = orderWire(row, now, leaders, onShift);
-  return { ...order, ...(withCard ? { card } : { quickActions: quickStepsFor(viewer, row) }), volume: card.duration ?? null };
+  return { ...order, quickActions: quickStepsFor(viewer, row), volume: card.duration ?? null };
 }
 
 /** The viewer as the people registry names them, else their login. */
@@ -186,48 +179,30 @@ export async function customOrdersBoardAs(
 ): Promise<CustomOrdersBoardResponse> {
   const viewer = await customViewerOf(app, principal);
   const scope = await boardScope(app, viewer, query.pageLabel);
-  const factsOn = await customsFactsOn(app);
-  const [rows, lookalikes, leaders, onShift, verified] = await Promise.all([
-    listCustomOrders(app.db, { ...scope, doneSince: new Date(now.getTime() - DONE_DAYS * DAY_MS), live: factsOn, limit: BOARD_LIMIT + 1 }),
-    // The last week's, and the older ones a matter still waits about: «Записать» or «Не кастом» closes it here. The
-    // facts screen has the findings instead.
-    factsOn
-      ? Promise.resolve([])
-      : listCustomLookalikeSales(app.db, { from: new Date(now.getTime() - DONE_DAYS * DAY_MS), to: now, limit: 200, alsoIds: await waitingCustomSaleIds(app.db) }),
+  const [rows, leaders, onShift, verified] = await Promise.all([
+    listCustomOrders(app.db, { ...scope, limit: BOARD_LIMIT + 1 }),
     customLeaderContext(app, principal),
     // Whose move a shot order is: whoever is on shift on the fan's page now (slice 3, leaders.ts `customMoveOf`).
     listOnShiftUsersByPage(app.db, now),
     // «Сверено N минут назад»: the reader's routines in «Система → Состояние».
     customsVerifiedOf(app, now),
   ]);
-  const [findings, dismissed, changes, done] = factsOn
-    ? await Promise.all([
-      findingsFor(app, viewer),
-      agentDismissedFor(app, viewer, now),
-      selfChangesFor(app, viewer, now),
-      countCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - CLOSED_DAYS * DAY_MS) }),
-    ])
-    : [[], [], [], { given: 0, closed: 0 }] as const;
+  const [findings, dismissed, changes, done] = await Promise.all([
+    findingsFor(app, viewer),
+    agentDismissedFor(app, viewer, now),
+    selfChangesFor(app, viewer, now),
+    countCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - CLOSED_DAYS * DAY_MS) }),
+  ]);
   const visible = rows.filter((row) => seesOrder(viewer, row));
   const fans = [...new Set(findings.map((row) => row.fanDisplayName ?? row.fanUsername).filter((name): name is string => name !== null))];
   return {
     viewer: { lead: leadsSteps(viewer), owner: viewer.role === "owner", name: viewerName(leaders, principal), userId: principal.user.id },
     // The header by the one rule, for the models of the pages the viewer sees, of their realm (never a global right).
     leads: boardLeads(leaders.facts, scope.pageIds, viewer.realm?.test === true),
-    factsOn,
-    orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, !factsOn, onShift)),
+    factsOn: true,
+    orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, onShift)),
     capped: visible.length > BOARD_LIMIT,
-    lookalikes: lookalikesFor(viewer, lookalikes)
-      .filter((row) => scope.pageId === null || row.pageId === scope.pageId)
-      .map((row) => ({
-        transactionRef: String(row.transactionId),
-        pageLabel: row.pageLabel,
-        fan: row.fanRef === null ? null : { platform: row.platform, fanRef: row.fanRef, username: row.fanUsername, displayName: row.fanDisplayName },
-        kind: row.kind,
-        detail: row.detail,
-        grossMills: row.grossMills,
-        at: row.at.toISOString(),
-      })),
+    lookalikes: [],
     findings: {
       open: findings.length,
       amountMills: findings.reduce((sum, row) => sum + (row.amountMills ?? 0), 0),
@@ -256,7 +231,7 @@ export async function readCustomOrdersDone(
     customLeaderContext(app, principal),
   ]);
   const visible = rows.filter((row) => seesOrder(viewer, row)).slice(0, BOARD_LIMIT);
-  const wire = (row: CustomOrderRow) => boardOrderWire(row, viewer, now, leaders, false);
+  const wire = (row: CustomOrderRow) => boardOrderWire(row, viewer, now, leaders);
   return {
     given: visible.filter((row) => row.state === "given").map(wire),
     closed: visible.filter((row) => row.state === "closed").map(wire),

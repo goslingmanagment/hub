@@ -3,9 +3,9 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { ppvBoughtSql, seenMessageSql } from "./shift-sql.ts";
 
-// Заказ кастома, what the checks pass reads and writes by itself (customs facts spec §6, §7, behind the switch
-// `customsFacts`): the order's finished files and the messages that carried them to the fan, the sent-and-not-opened
-// mark, the system's default deadline. Raw SQL over the tables of 0399/0436 and the media plane (0130, 0136, 0148).
+// Заказ кастома, what the checks pass reads and writes by itself (customs facts spec §6, §7): the order's
+// finished files and the messages that carried them to the fan, the sent-and-not-opened mark, the system's default
+// deadline. Raw SQL over the tables of 0399/0436 and the media plane (0130, 0136, 0148).
 // Every change of an order is the service's with its history event (services/custom-orders/deliveries.ts).
 
 type Row = Record<string, unknown>;

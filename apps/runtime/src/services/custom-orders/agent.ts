@@ -44,9 +44,8 @@ import {
   type CustomActor, type CustomEventResult, type CustomLeaderContext, type CustomMessageInput, type CustomOnShift, type CustomStep,
   type CustomTakerResult,
 } from "./index.ts";
-import { actOnCustomFindingAs } from "./findings.ts";
+import { actOnCustomFindingAs, reportCardFindings } from "./findings.ts";
 import { seesOrder } from "./rules.ts";
-import { reportUnmatchedCards } from "./checks.ts";
 import { giveByMessage, linkDeliveryPurchases } from "./deliveries.ts";
 import { checkFanAskedMessage, checkGivenMessage, checkNamedSales, deliveryPurchasesOf, modelPagesOf } from "./evidence.ts";
 import { dottedDay, fanInputOf, moscowDay, parseCardText, STEP_FROM } from "./rules.ts";
@@ -675,11 +674,12 @@ export async function agentCustomEvents(app: AgentApp, scope: AgentCustomScope, 
 }
 
 /**
- * The cards no order has: the ones that do belong to an order are answered, the rest become the lead's findings (or
- * matters, with the switch off). A card names no page — it is the live agency's: the test realm's key hears only its
- * own orders' cards and writes nothing for the rest.
+ * The cards no order has: the ones that do belong to an order are answered, the rest become findings of the models'
+ * groups; an attached card's finding is linked to its order by the checks pass, and a card no longer reported stays open:
+ * a person resolves it. A card names no page — it is the live agency's: the test realm's key hears only its own orders'
+ * cards and writes nothing for the rest.
  */
-export async function agentReportCustomCards(app: Pick<AppContext, "db" | "logger" | "config">, scope: AgentCustomScope, body: AgentCustomCardsBody, now: Date = new Date()) {
+export async function agentReportCustomCards(app: AgentApp, scope: AgentCustomScope, body: AgentCustomCardsBody, now: Date = new Date()) {
   const cards = body.cards.map((card) => ({ ...card, telegramRef: parseTelegramRef(card.telegramRef)! }));
   const owners = await listCustomOrderCardOwners(app.db, cards.map((card) => card.telegramRef));
   // A card's order is named only when it is the key's (its pages, its realm); one of another's is answered as neither.
@@ -687,6 +687,5 @@ export async function agentReportCustomCards(app: Pick<AppContext, "db" | "logge
   const matched = [...owners].filter(([, orderId]) => own.has(orderId)).map(([telegramRef, orderId]) => ({ telegramRef, code: `K-${orderId}` }));
   if (isTestAgent(scope.principal)) return { matched, opened: 0, closed: 0 };
   const unmatched = cards.filter((card) => !owners.has(card.telegramRef));
-  const { opened, closed } = await reportUnmatchedCards(app, { cards: unmatched, complete: body.complete, agentKeyId: scope.principal.agentKeyId }, now);
-  return { matched, opened, closed };
+  return { matched, opened: await reportCardFindings(app, unmatched, now), closed: 0 };
 }
