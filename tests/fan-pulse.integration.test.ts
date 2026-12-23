@@ -142,8 +142,8 @@ it("gives a page in parts and counts as its list has it, an old task on the rows
     await pool.query(`insert into page_dm_threads (platform_account_id,fan_id,platform_conversation_id,partner_platform_user_id,last_message_at,is_visible,history_state)
       values ($1,$2,$3,$4,now()-interval '3 days',true,'complete'),($5,$2,$6,$4,now()-interval '5 minutes',true,'complete')`, [here, fan, `37${ref}`, ref, other, `38${ref}`]);
     await pool.query(`insert into message_archive (account_id,platform,conversation_ref,message_ref,sender_role,is_sent_by_me,occurred_at,text_plain)
-      values ($1,'fansly',$2,$3,'fan',false,now()-interval '4 days','hello there'),($1,'fansly',$2,$4,'model',true,now()-interval '3 days','How was your day?'),
-        ($5,'fansly',$6,$7,'model',true,now()-interval '5 minutes','on the other page')`, [here, `37${ref}`, `47${ref}`, `48${ref}`, other, `38${ref}`, `49${ref}`]);
+      values ($1,'fansly',$2,$3,'fan',false,now()-interval '4 days','hello there'),($1,'fansly',$2,$4,'model',true,now()-interval '3 days',$8),
+        ($5,'fansly',$6,$7,'model',true,now()-interval '5 minutes',$9)`, [here, `37${ref}`, `47${ref}`, `48${ref}`, other, `38${ref}`, `49${ref}`, `How was your day, fan ${i}?`, `on the other page ${i}`]);
     await pool.query(`insert into client_send_attributions (platform,page_id,platform_message_id,fan_ref,conversation_ref,user_id,source,priced,with_media,observed_at,observation_id)
       values ('fansly',$1,$2,$3,$4,$5,'fansly-extension',false,false,now()-interval '3 days',8),('fansly',$6,$7,$3,$8,$9,'fansly-extension',false,false,now()-interval '5 minutes',9)`,
     [here, `48${ref}`, ref, `37${ref}`, mine, other, `49${ref}`, `38${ref}`, theirs]);
