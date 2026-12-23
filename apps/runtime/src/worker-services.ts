@@ -518,7 +518,7 @@ export async function startWorkerServices(
     });
     return detail === null ? undefined : { detail };
   });
-  // The shift book against the live count (shift-book-check.ts): the switch `teamShiftsFromTable` waits for zero.
+  // The shift book against the live count (shift-book-check.ts).
   await boss.work(SHIFT_BOOK_CHECK_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftBookCheck(app));
   await boss.work(SALE_HOMES_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     await runSaleHomesTick(app);

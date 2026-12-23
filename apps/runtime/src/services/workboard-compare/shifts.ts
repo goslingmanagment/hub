@@ -7,7 +7,7 @@ import { exceptAll, type CompareResult } from "./index.ts";
 /**
  * `workboard:compare`'s `shifts`: everyone's work of a window live from the minutes (`readPeopleWork`) and through the
  * shift book (`readWholeWorkBook`), the whole team's and one login's alone (`userIds`), piece by piece
- * (`firstWorkDifference`). The switch `teamShiftsFromTable` is not asked: the check is what it waits for.
+ * (`firstWorkDifference`).
  *
  * The windows: the asked days whole up to now — every login of it read alone too — and a week from each of those days, at
  * an hour that moves from day to day: where a read's start cuts a shift is where the book may err (shift-book.ts, THE

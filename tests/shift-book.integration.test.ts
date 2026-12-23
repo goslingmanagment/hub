@@ -25,10 +25,10 @@ import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // The shift book (0469, shift-book.ts): the shift-rows job keeps everyone's closed work as it computes it, and the
-// team's reads take their old days from it with the owner's switch on — the same answer to the byte as computed live:
-// «Смены», «Команда»'s list and a card, the numbers. A fact of an old day changed late marks the day, and the day is
-// computed live; the owner's fill writes only the book (no shift moves, no trace, no landing); a hole of the job starts
-// the book anew, a stop marks its days; the test team's reads never take the book.
+// team's reads take their old days from it — the same answer to the byte as computed live: «Смены», «Команда»'s list and
+// a card, the numbers. A fact of an old day changed late marks the day, and the day is computed live; the owner's fill
+// writes only the book (no shift moves, no trace, no landing); a hole of the job starts the book anew, a stop marks its
+// days; the test team's reads never take the book.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -100,8 +100,6 @@ async function person(code: string, userIds: readonly number[]) {
   });
   for (const userId of userIds) await insertPersonLogin(app.db, { personId: row.id, userId, linkedByUserId: null });
 }
-
-const setSwitch = (on: boolean) => { (app.config as { teamShiftsFromTable?: boolean }).teamShiftsFromTable = on; };
 
 /** An answer without the moments it was read at (a window's end is now). */
 function stable(value: unknown, path = ""): unknown {
@@ -191,7 +189,6 @@ describe("the shift book", () => {
   }, 240_000);
 
   afterAll(async () => {
-    setSwitch(false);
     await server?.close();
     await testDb?.stop();
   });
@@ -232,14 +229,21 @@ describe("the shift book", () => {
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("answers the team's screens the same with the switch on and off", async (context) => {
+  it("answers the team's screens as the live count does", async (context) => {
     if (!testDb || !server) return context.skip();
-    setSwitch(false);
-    const off = await screens();
-    setSwitch(true);
-    const on = await screens();
-    setSwitch(false);
-    on.forEach((answer, at) => expect(JSON.stringify(answer), `screen ${at}`).toBe(JSON.stringify(off[at])));
+    const fromBook = await screens();
+    // Without its coverage the book holds nothing: every screen is computed live.
+    const coverage = (await q("delete from shift_book_coverage returning realm, covered_from, covered_to, work_revision")).rows;
+    try {
+      expect((await bookWindows([7]))[0]!.pieces).toBeNull();
+      const live = await screens();
+      fromBook.forEach((answer, at) => expect(JSON.stringify(answer), `screen ${at}`).toBe(JSON.stringify(live[at])));
+    } finally {
+      for (const row of coverage) {
+        await q("insert into shift_book_coverage (realm, covered_from, covered_to, work_revision) values ($1, $2, $3, $4)",
+          [row.realm, row.covered_from, row.covered_to, row.work_revision]);
+      }
+    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("marks a late send's day of its login, and that day is computed live", async (context) => {
@@ -290,7 +294,7 @@ describe("the shift book", () => {
       expect(testLive.scoped.has(users.a)).toBe(true);
       expect(firstWorkDifference(testLive.scoped, testBook.scoped)).toBeNull();
       expect(firstWorkDifference(testLive.everyone, testBook.everyone)).toBeNull();
-      // The switch off, the live agency's read is live too.
+      // Not asked for the book, the live agency's read is live too.
       const off = await readPeopleWorkBookViews(db(), { ...input, realm: "live" }, { book: false });
       expect(firstWorkDifference(liveLive.scoped, off.scoped)).toBeNull();
     } finally {

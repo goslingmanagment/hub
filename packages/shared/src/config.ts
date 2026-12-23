@@ -122,12 +122,6 @@ const envSchema = z.object({
   TELEGRAM_REPORT_HOUR: optionalTelegramHourSchema,
   // Hub's Telegram messages in Russian (alerts, the daily report, the digest): the owner's live switch, off = English.
   TELEGRAM_RUSSIAN: booleanSchema.default(false),
-  // The team's shift numbers from the stored table (`shift_numbers`, products package N): the owner's live switch,
-  // off = computed live as before.
-  TEAM_NUMBERS_FROM_TABLE: booleanSchema.default(false),
-  // The team's closed shifts from the shift book (`shifts.work`, `chatter_visits`, 0469): the owner's live switch,
-  // off = computed live from the minutes as before.
-  TEAM_SHIFTS_FROM_TABLE: booleanSchema.default(false),
   // Workboard's speed (lean plan 2026-12-23): each its own live switch, all off until turned on.
   WORKBOARD_MEMO: booleanSchema.default(false),
   WORKBOARD_LIVE: booleanSchema.default(false),
@@ -627,10 +621,6 @@ export interface AppConfig {
   telegramReportHourUtc: number;
   /** Hub's Telegram messages in Russian (`TELEGRAM_RUSSIAN`, live): the same facts, recipients and schedule. */
   telegramRussian?: boolean;
-  /** The team's shift numbers from the stored table (`TEAM_NUMBERS_FROM_TABLE`, live); off — computed live. */
-  teamNumbersFromTable?: boolean;
-  /** The team's closed shifts and look-ins from the shift book (`TEAM_SHIFTS_FROM_TABLE`, live); off — computed live. */
-  teamShiftsFromTable?: boolean;
   /** The api's memory of Workboard's reads (`WORKBOARD_MEMO`, live; services/read-memo.ts); off — every read computes. */
   workboardMemo?: boolean;
   /** Workboard's live door, a long-poll of what changed (`WORKBOARD_LIVE`, live; services/workboard-live.ts); off — 404. */
@@ -1115,8 +1105,6 @@ export function loadConfig(
     telegramEnabled,
     telegramReportHourUtc: parsed.TELEGRAM_REPORT_HOUR ?? 9,
     telegramRussian: parsed.TELEGRAM_RUSSIAN,
-    teamNumbersFromTable: parsed.TEAM_NUMBERS_FROM_TABLE,
-    teamShiftsFromTable: parsed.TEAM_SHIFTS_FROM_TABLE,
     workboardMemo: parsed.WORKBOARD_MEMO,
     workboardLive: parsed.WORKBOARD_LIVE,
     workboardBoot: parsed.WORKBOARD_BOOT,

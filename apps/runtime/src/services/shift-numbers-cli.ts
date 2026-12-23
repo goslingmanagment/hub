@@ -49,7 +49,7 @@ export async function checkShiftNumbersReadOnly(url: string, input: { days: numb
     const from = new Date(now.getTime() - days * DAY_MS);
     const store = input.memory ? memoryStore() : tableStore(app.db);
 
-    // Before: the team's read of the window counted live, as with the switch off.
+    // The team's read of the window counted live.
     const liveStart = Date.now();
     const found = await teamShiftJobs(app, { from, to: now, now, scope: "all" });
     const liveRows = await shiftRowsOf(app, found, { fromTable: false });
@@ -63,7 +63,7 @@ export async function checkShiftNumbersReadOnly(url: string, input: { days: numb
       fillMs = Date.now() - fillStart;
     }
 
-    // After: the same read from the rows (the switch on): only going shifts and shifts without a fresh row are counted.
+    // The same read from the rows: only going shifts and shifts without a fresh row are counted.
     const tableStart = Date.now();
     const again = await teamShiftJobs(app, { from, to: now, now: new Date(), scope: "all" });
     const tableRows = await shiftRowsOf(app, again, { fromTable: true, store });

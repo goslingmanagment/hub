@@ -17,7 +17,6 @@ import { readTeamLedgerReportsWithBreakdowns } from "./ledger-team-reports.ts";
 import { REPORTS_AFTER_DAYS, REPORTS_BEFORE_DAYS, pairReportLines, type PairLine, type PairSale } from "./report-line-pairs.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { readPeopleLogins, readScreensRule, type PeopleLogins, type ScreensRule } from "./sale-rule-screens.ts";
-import { shiftsFromBook } from "./shift-book.ts";
 import { shiftSalesWindow, teamShiftSalesRead } from "./team-shift-sales.ts";
 
 /**
@@ -40,10 +39,10 @@ import { shiftSalesWindow, teamShiftSalesRead } from "./team-shift-sales.ts";
  * a late sale is paid in a later report, a night's report may be dated a day off the shift); and, the mirror of it,
  * the person's sales by the rule from 8 days before the shown days to 2 after — else a «долёт» of last week in
  * Monday's report would read as money «по словам». The shifts and their sales are `teamShiftSalesRead`'s, the very
- * computation «Смены» shows, for everyone at once (their old closed work from the shift book, when the owner's switch says
- * so): a person's own answer is cut from it, so the owner and the chatter read one note of one day. A person's own days
- * are read over every page, not the ones they work now: a page taken from them keeps its shifts and its reports. The
- * ledger and Hub are read side by side.
+ * computation «Смены» shows, for everyone at once (the live agency's old closed work from the shift book): a person's own
+ * answer is cut from it, so the owner and the chatter read one note of one day. A person's own days are read over every
+ * page, not the ones they work now: a page taken from them keeps its shifts and its reports. The ledger and Hub are read
+ * side by side.
  *
  * WHO READS. The owner everyone's days; anyone else their own person's (`readsEveryone`). A person is every login of
  * theirs (the people registry). Computed here because the lines of other people's reports and the references of the
@@ -258,8 +257,8 @@ export interface NoteFacts {
 /**
  * The facts behind the notes of the Moscow days [from, to], on `pages`: the ledger's reports of the days around them and
  * everyone's ruled shifts with their sales, read side by side (the ledger away is its 503, whatever Hub's read says).
- * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's. `book` — the live agency's read with
- * the owner's switch on: the old closed work from the shift book. `db` is never a transaction's: a ledger call waits.
+ * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's. `book` — the live agency's
+ * read: the old closed work from the shift book. `db` is never a transaction's: a ledger call waits.
  */
 export async function readNoteFacts(
   app: NotesApp,
@@ -362,7 +361,7 @@ export async function readShiftReportNotes(
 
   const userId = principal.user.id;
   const facts = await readNoteFacts(app, {
-    from, to, pages, rule, now, book: realmOf(principal) === "live" && await shiftsFromBook(app), ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
+    from, to, pages, rule, now, book: realmOf(principal) === "live", ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
   }, options.fetchImpl ? { fetchImpl: options.fetchImpl } : {});
   const notes = personDayNotes({ ...facts, from, to, ...(everyone ? {} : { only: userId }) }).map(shiftReportNoteOf);
   return { from, to, ruleFrom: rule.from, notes, serverNow: now.toISOString() };

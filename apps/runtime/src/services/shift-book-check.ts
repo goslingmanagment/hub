@@ -24,7 +24,7 @@ import { shiftSalesReadRange, teamShiftSalesRead } from "./team-shift-sales.ts";
 
 /**
  * The shift book's two tools (shift-book.ts): the owner's one-off fill of the days before the job kept it, and the
- * check that the book's read is the live read to the byte, which the switch `teamShiftsFromTable` waits for.
+ * check that the book's read is the live read to the byte.
  *
  * - `fillShiftBook` (`cli shift-book:fill --from <day>`, the owner's word): the days from `from` to where the job's
  *   coverage begins, a week at a time. Each piece is computed live as every screen computes it (`readWholeWork`, a day

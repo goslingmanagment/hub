@@ -7,7 +7,6 @@ import { addDays, mondayOf, moscowDayStart, moscowToday, shiftReportDay } from "
 
 import type { AppContext } from "../bootstrap.ts";
 import { ruleSlotsOf, slotOccurrencesOf } from "./schedule-slots.ts";
-import { shiftsFromBook } from "./shift-book.ts";
 import { teamShiftSalesRead } from "./team-shift-sales.ts";
 import { guideSlots, weeklyGuide } from "./weekly-guide.ts";
 
@@ -84,7 +83,7 @@ export async function refreshWeeklyGuides(app: Pick<AppContext, "db" | "config">
   const pages = [...new Set(changed.flatMap((item) => [...item.pageIds]))];
   // The shifts service returns both the requested three weeks AND its preceding three weeks.
   const read = await teamShiftSalesRead(app.db, {
-    days: 21, until: addDays(monday, -1), now, pages: "all", book: await shiftsFromBook(app),
+    days: 21, until: addDays(monday, -1), now, pages: "all", book: true,
   });
   const traffic = await weeklyGuideTraffic(app.db, pages, new Date(moscowDayStart(addDays(monday, -43))), new Date(moscowDayStart(monday)));
   for (const { id, users, plan, roster, prior } of changed) {

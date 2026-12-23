@@ -42,12 +42,11 @@ import {
   cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readWholeWork, type ComputedWork, type PersonWork, type WholeWork,
 } from "./chatter-shifts.ts";
 import { openingsHashOf } from "./automated-texts.ts";
-import { loadEffectiveConfigField } from "./effective-config.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
 import { remembered, type MemoApp, type MemoKeep } from "./read-memo.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";
-import { readPeopleWorkBookOfLogins, readPeopleWorkBookViews, readWholeWorkBook, shiftsFromBook } from "./shift-book.ts";
+import { readPeopleWorkBookOfLogins, readPeopleWorkBookViews, readWholeWorkBook } from "./shift-book.ts";
 import { storedRowsFor, type ShiftNumbersStore } from "./shift-numbers.ts";
 import { BadRequestError } from "./errors.ts";
 import {
@@ -402,8 +401,8 @@ export async function teamShiftJobs(
      */
     holds?: ((shift: ComputedWork) => boolean) | undefined;
     /**
-     * A read of the live agency (`realm`) with the owner's switch on (`teamShiftsFromTable`): the old closed work from the
-     * shift book. The screens' reads pass it; the job that stores the numbers and its check compute from the minutes.
+     * A read of the live agency (`realm`): the old closed work from the shift book. The screens' reads pass it; the job
+     * that stores the numbers and its check compute from the minutes.
      */
     fromBook?: boolean | undefined;
     /** Everyone's whole work around this very window (`readWorkAroundShifts`), read already: several reads of one answer share it. */
@@ -547,7 +546,7 @@ export function readLiveJobNumbers(app: MemoApp, realm: "live" | "test", job: Sh
 
 /**
  * Each shift's numbers: with `fromTable`, a closed shift's stored row when it is of this shift as it is now
- * (`storedRowsFor`), else — a going shift, a shift with no fresh row, the switch off — counted live as before.
+ * (`storedRowsFor`), else — a going shift, a shift with no fresh row — counted live.
  * `liveFallback: false` leaves a shift without a stored row out (null): the team's average reads only the table.
  */
 export async function shiftRowsOf(
@@ -558,11 +557,6 @@ export async function shiftRowsOf(
   const stored = options.fromTable ? await storedRowsFor(app, found, options.store) : new Map<ShiftJob, ShiftNumbersRow>();
   const live = options.liveFallback ?? true;
   return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readLiveJobNumbers(app, found.realm, job, found.openings) : null));
-}
-
-/** Whether the owner's switch reads the team's closed shifts from the stored table (`teamNumbersFromTable`, live). */
-export async function numbersFromTable(app: Pick<AppContext, "db" | "config">): Promise<boolean> {
-  return (await loadEffectiveConfigField(app.db, app.config, "teamNumbersFromTable")) === true;
 }
 
 type NumbersEntry = TeamChatterNumbersResponse["chatters"][number];
@@ -631,11 +625,9 @@ export async function readTeamChatterNumbers(
   // One person: every login of theirs (person-logins.ts), on the viewer's pages.
   const userIds = input.userId === undefined ? undefined : (await loginsOfPersonOf(app.db, input.userId)).userIds;
   const realm = isTestPrincipal(principal) ? "test" : "live";
-  // The live agency's: the old closed work from the shift book when the owner's switch says so.
-  const fromBook = realm === "live" && await shiftsFromBook(app);
-  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds, realm, fromBook });
+  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds, realm, fromBook: realm === "live" });
   if (found.jobs.length === 0) return { from: from.toISOString(), to: to.toISOString(), chatters: [], serverNow: now.toISOString() };
-  const rows = await shiftRowsOf(app, found, { fromTable: await numbersFromTable(app) });
+  const rows = await shiftRowsOf(app, found, { fromTable: true });
   const chatters = await chattersByPerson(app, found.jobs, rows.map((row) => row!));
   return { from: from.toISOString(), to: to.toISOString(), chatters, serverNow: now.toISOString() };
 }
