@@ -11,7 +11,7 @@ import { saleQuestionsQuery } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
 import { Keep } from "@/shared/Keep";
 import { useLivePollInterval } from "@/shared/live";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { mattersListQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";

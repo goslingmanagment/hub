@@ -50,7 +50,7 @@ export function Evidence({ transcript, message, shiftStart, position, onStep, on
   onClose: () => void;
 }) {
   const mine = message.mine!;
-  const origin = originOf(message);
+  const origin = originOf(mine);
   const sent = plainText(message.text);
   const ai = mine.aiText === null ? null : plainAiText(plainText(mine.aiText));
   const diff = ai !== null && sent !== "" ? wordDiff(sent, ai) : null;
@@ -61,18 +61,17 @@ export function Evidence({ transcript, message, shiftStart, position, onStep, on
   const answeredText = answered ? plainText(answered.text) : "";
 
   // Where the words came from: the chatter's draft (Fix, a command) or the AI's text — only when it differs from what went out.
-  const key = origin?.key ?? "none";
-  const source = (key === "fix" || key === "ai-command") && draft !== null
-    ? { label: key === "fix" ? "Черновик" : "Команда", body: draft, quiet: true }
-    : ai !== null && (added || dropped) && key !== "none"
-      ? { label: key === "own" ? "Ближайший текст ИИ" : `Текст ИИ · ${featureWord(mine.aiFeature)}`, body: diff ? <Diffed parts={diff.ai} kind="dropped" /> : ai, quiet: false }
+  const source = (origin === "fix" || origin === "ai-command") && draft !== null
+    ? { label: origin === "fix" ? "Черновик" : "Команда", body: draft, quiet: true }
+    : ai !== null && (added || dropped) && origin !== "none"
+      ? { label: origin === "own" ? "Ближайший текст ИИ" : `Текст ИИ · ${featureWord(mine.aiFeature)}`, body: diff ? <Diffed parts={diff.ai} kind="dropped" /> : ai, quiet: false }
       : null;
   const outBody: ReactNode = sent === "" ? (message.media > 0 ? "без текста" : "пусто") : diff && added ? <Diffed parts={diff.sent} kind="added" /> : sent;
 
   // The facts the title does not already say: the button (unless Fix said it), the edits, how much matched (unless all),
   // a wait past the norm, the repeats and the marks.
   const facts: ReactNode[] = [];
-  if (!(key === "fix" && mine.composedWith === "fix")) facts.push(<span key="button">{buttonWord(mine)}</span>);
+  if (!(origin === "fix" && mine.composedWith === "fix")) facts.push(<span key="button">{buttonWord(mine)}</span>);
   if (mine.edited === true) facts.push(<span key="edited">правили после вставки</span>);
   if (mine.aiShare !== null && mine.aiShare < 1) facts.push(<span key="share">совпало {formatPercent(mine.aiShare * 100)}</span>);
   if (mine.replySeconds !== null && mine.replySeconds > REPLY_NORM_SECONDS) facts.push(<span key="wait" className="review-evidence__warm">ждал {waitText(mine.replySeconds)}</span>);
@@ -84,7 +83,7 @@ export function Evidence({ transcript, message, shiftStart, position, onStep, on
   return (
     <SidePanel
       className="review-evidence-panel"
-      title={<Tooltip content={verdict} align="start" side="bottom"><span>{origin ? ORIGIN_TITLES[origin.key] : "Откуда текст"}</span></Tooltip>}
+      title={<Tooltip content={verdict} align="start" side="bottom"><span>{ORIGIN_TITLES[origin]}</span></Tooltip>}
       actions={(
         <span className="review-evidence__nav">
           <IconButton icon={ChevronUp} label="Предыдущее сообщение чаттера — ↑ или K" size="sm" onClick={() => onStep(-1)} disabled={position.index <= 0} />

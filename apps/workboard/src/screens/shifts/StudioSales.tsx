@@ -157,7 +157,6 @@ export default function StudioSales({
     ...s,
     personName: s.username,
     rowKey: people.get(s.key) ?? String(s.userId),
-    pages: s.pages.map((p) => p.pageLabel),
     note: notes.get(s.key),
   })) ?? [], [model, notes, people]);
   // Label the exact buckets used to sum the cells, including any short first week.

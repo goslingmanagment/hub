@@ -1,4 +1,4 @@
-import { PRODUCT_BASE, routerBase } from "@/app/edition";
+import { PRODUCT_BASE, routerBase } from "@/app/document";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Link, useLocation, type To } from "react-router";
@@ -17,7 +17,7 @@ import { useMe } from "./useMe";
  * → the profile of 19–25 Oct», never of this week).
  */
 
-/** In-board links and bookmarks land on the same tab as the menu, within this edition's router. */
+/** In-board links and bookmarks land on the same tab as the menu, within this document's router. */
 export function useSectionPath(id: "shifts" | "money"): string {
   const { role } = useMe();
   const section = screenById(id);

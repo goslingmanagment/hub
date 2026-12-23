@@ -90,7 +90,7 @@ describe("the addresses of the first reads", () => {
       kernel.workboardToday(), kernel.teamShiftSales({ query: { days: 7, until: "2026-12-23", with: "numbers" } }),
       kernel.mattersList({ query: { state: "open", limit: 500 } }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
     ])];
-    for (const path of ["", "/", "/today", "/beta/today"]) {
+    for (const path of ["", "/", "/today"]) {
       expect(readsOf(path, CHATTER)).toEqual(own);
       expect(readsOf(path, OWNER)).toEqual(team);
     }
@@ -148,7 +148,7 @@ describe("the addresses of the first reads", () => {
   it("begin with the live cursor only where Workboard's frame takes it", () => {
     const first = (path: string) => workboardBootFirst(workboardBootAddress(`/workboard${path}`)!);
     for (const path of ["/", "/shifts", "/shifts/reports", "/reports"]) expect(first(path), path).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
-    for (const path of ["/report", "/report/", "/report/812?sale=9", "/beta/report"]) expect(first(path), path).toEqual(["/api/v1/auth/me"]);
+    for (const path of ["/report", "/report/", "/report/812?sale=9"]) expect(first(path), path).toEqual(["/api/v1/auth/me"]);
   });
 
   it("never reach the ledger's pay", () => {
@@ -162,9 +162,9 @@ describe("the addresses of the first reads", () => {
   });
 });
 
-it("leaves the plain page to frames, the classic board, previews, specimens and assets", () => {
-  for (const url of ["/workboard/frame/report", "/workboard/frame/other?x=1", "/workboard/classic", "/workboard/classic/shifts", "/workboard/preview/1", "/workboard/preview",
-    "/workboard/Preview/1/today", "/workboard/beta/preview/1", "/workboard/__specimen", "/workboard/assets/x.js", "/workboardx", "/shifts"]) {
+it("leaves the plain page to frames, previews, specimens and assets", () => {
+  for (const url of ["/workboard/frame/report", "/workboard/frame/other?x=1", "/workboard/preview/1", "/workboard/preview",
+    "/workboard/Preview/1/today", "/workboard/__specimen", "/workboard/assets/x.js", "/workboardx", "/shifts"]) {
     expect(workboardBootAddress(url), url).toBeNull();
   }
   expect(workboardBootAddress("/workboard/previews")?.path).toBe("/previews");

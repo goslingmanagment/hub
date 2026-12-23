@@ -4,7 +4,7 @@ import { CommandPalette } from "@agency_hub_core/ui/components/Palette";
 import { groupCommands, screenCommands, searchCommands, themeCommands, type Command } from "@agency_hub_core/ui/palette";
 import { addressApp } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
-import { previewId, PRODUCT_BASE } from "./edition.js";
+import { previewId, PRODUCT_BASE } from "./document.js";
 
 /**
  * Workboard's search (Ctrl/⌘K, the frame's field): the same window as Hub's —

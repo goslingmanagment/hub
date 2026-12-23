@@ -1,5 +1,5 @@
 import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";

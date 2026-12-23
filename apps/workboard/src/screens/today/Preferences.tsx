@@ -4,7 +4,7 @@ import { Button, Modal, toast } from "@agency_hub_core/ui";
 import { displayedDifferenceMills, millsFromDollars, millsToDollarsNumber, millsToNumber } from "@agency_hub_core/shared";
 import type { WeeklyGuide, WorkboardHomePreferences } from "@agency_hub_core/contracts";
 import { Head } from "@/studio/ui";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { display, keys, metrics, type Stats, type Values } from "./personalMetrics";
 import { GuideBody } from "./WeeklyGuide";
 import type { HomePreferences } from "./usePreferences";

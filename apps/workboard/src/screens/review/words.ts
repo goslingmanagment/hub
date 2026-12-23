@@ -5,73 +5,33 @@ import type { ReviewMessage } from "./data.js";
 import { aiButton, aiUnedited, isHi } from "@agency_hub_core/ui/shiftReview";
 
 /**
- * The screen's words for a message: where its text came from, who wrote it,
- * and the word-by-word difference between what was sent and the AI's text. Plain
- * Russian; the button's name is in the evidence column, where it is a fact.
+ * The evidence's words for a message: where its text came from, and the
+ * word-by-word difference between what was sent and the AI's text. Plain
+ * Russian.
  */
 
 type Mine = NonNullable<ReviewMessage["mine"]>;
 
 /**
- * The origin of the chatter's text: the evidence's title (`ORIGIN_TITLES`) and
- * the bubble's edge (`edgeOf`).
+ * The origin of the chatter's text: the evidence's title (`ORIGIN_TITLES`).
  *
  * `own` is what Hub could NOT tie to an AI text of the chat — not proof that the
  * chatter wrote it (the AI may have been outside Hub): its word is the neutral
- * «ИИ не найден» everywhere (spec r3, E2), and the evidence says on what basis.
+ * «ИИ не найден» (spec r3, E2), and the evidence says on what basis.
  */
-export type OriginKey = "ai-raw" | "ai-edited" | "ai-hi" | "ai-command" | "fix" | "own" | "none";
-
-export interface Origin {
-  key: OriginKey;
-  /** In words: «ИИ без правки, вставлен вручную». */
-  label: string;
-  /** The same without how it got into the composer: «ИИ без правки». */
-  short: string;
-}
-
-/** The one word for a text Hub found no AI text for: under the bubble, in the evidence, in the facts' hint (M9). */
-export const OWN_WORDS = "ИИ не найден";
+type OriginKey = "ai-raw" | "ai-edited" | "ai-hi" | "ai-command" | "fix" | "own" | "none";
 
 /** Texts of this many words or fewer are not the AI's unless an AI button put them there (the server's rule). */
 const SHORT_WORDS = 3;
 
-export function originOf(message: ReviewMessage): Origin | null {
-  const mine = message.mine;
-  if (mine === null) return null;
-  const one = (key: OriginKey, label: string): Origin => ({ key, label, short: label });
-  if (mine.origin === null) return one("none", message.text.trim() !== "" ? "без слов" : "без текста");
-  if (mine.origin === "own") return one("own", OWN_WORDS);
-  if (mine.origin === "fix") return one("fix", mine.fixExpanded ? "свой черновик, ИИ дописал" : "свой черновик, ИИ поправил");
-  if (isHi(mine)) return one("ai-hi", "приветствие ИИ");
-  if (mine.aiFeature === "improve-draft") return one("ai-command", "ИИ по команде");
-  const byHand = mine.composedWith === "hand" ? ", вставлен вручную" : "";
+export function originOf(mine: Mine): OriginKey {
+  if (mine.origin === null) return "none";
+  if (mine.origin === "own") return "own";
+  if (mine.origin === "fix") return "fix";
+  if (isHi(mine)) return "ai-hi";
+  if (mine.aiFeature === "improve-draft") return "ai-command";
   // The same rule as the shift's «ИИ без правки» share (D1).
-  return aiUnedited(mine)
-    ? { key: "ai-raw", label: `ИИ без правки${byHand}`, short: "ИИ без правки" }
-    : { key: "ai-edited", label: `ИИ с правкой${byHand}`, short: "ИИ с правкой" };
-}
-
-/**
- * The bubble's edge in the conversation: the AI's text as it came, the AI's text
- * edited, the chatter's own draft through Fix; none where Hub found no AI text
- * or there are no words. A Hi greeting is the AI's text as it came; a command
- * («скажи…») steered the AI, so it reads as edited.
- */
-export type Edge = "raw" | "edited" | "fix";
-
-export function edgeOf(message: ReviewMessage): Edge | null {
-  const origin = originOf(message);
-  if (origin === null) return null;
-  switch (origin.key) {
-    case "ai-raw": return "raw";
-    case "ai-hi": return aiUnedited(message.mine!) ? "raw" : "edited";
-    case "ai-edited":
-    case "ai-command": return "edited";
-    case "fix": return "fix";
-    case "own":
-    case "none": return null;
-  }
+  return aiUnedited(mine) ? "ai-raw" : "ai-edited";
 }
 
 /** The evidence's title: the kind of origin, short. */
@@ -81,7 +41,7 @@ export const ORIGIN_TITLES: Record<OriginKey, string> = {
   "ai-hi": "Приветствие ИИ",
   "ai-command": "ИИ по команде",
   fix: "ИИ поправил черновик",
-  own: OWN_WORDS,
+  own: "ИИ не найден",
   none: "Сообщение без слов",
 };
 
@@ -157,17 +117,6 @@ export function originSentence(message: ReviewMessage): string {
 
 /** Under the verdict of «ИИ не найден»: what it does not prove (E2). */
 export const OWN_CAVEAT = "Это не доказывает, что текст свой: его могли взять у ИИ вне Hub.";
-
-/** Who wrote a page message that is not the reviewed chatter's own in the shift. */
-export function authorOf(message: ReviewMessage, username: string): string | null {
-  if (message.side === "fan") return null;
-  if (message.mass) return "рассылка";
-  if (message.by === "other") return `коллега ${message.byName ?? ""}`.trim();
-  if (message.by === "none") return "автор не записан";
-  if (message.by === "auto") return "автосообщение";
-  if (message.by === "me" && !message.inShift) return `${username}, до смены`;
-  return null;
-}
 
 export function plainText(text: string): string {
   return normalizeDmMessageText(text);

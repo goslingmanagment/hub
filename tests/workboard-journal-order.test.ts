@@ -11,7 +11,7 @@ it("restores both directions of the sales order after leaving the journal for a 
   expect(journalOrder(reversed, false)).toEqual({ sort: "sales", ascending: true });
 });
 
-it("keeps classic bookmarks usable and never selects a hidden column on the personal home", () => {
+it("keeps old bookmarks usable and never selects a hidden column on the personal home", () => {
   const team = journalOrder(new URLSearchParams("sort=perHour&dir=desc"), false);
   expect(team.sort).toBe("hour");
   const names = new URLSearchParams(changeOrder(team, "person"));

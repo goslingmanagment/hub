@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_HOME_PREFERENCES, type WorkboardHomePreferences, type WorkboardHomeView } from "@agency_hub_core/contracts";
 import { toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import { legacyHome } from "./legacyHome";

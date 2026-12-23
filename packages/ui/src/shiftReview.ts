@@ -23,7 +23,7 @@ import {
 } from "@agency_hub_core/contracts";
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "./shiftReply.js";
 
-export { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS, waitText } from "./shiftReply.js";
+export { REPLY_NORM_SECONDS, waitText } from "./shiftReply.js";
 
 /**
  * The rules of «Разбор смены» (Workboard): what a
@@ -46,15 +46,11 @@ export { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS, waitText } from "./shiftReply.j
 
 const MINUTE_MS = 60_000;
 /** The pace is the messages of the last this many minutes. */
-export const PACE_WINDOW_MINUTES = 10;
+const PACE_WINDOW_MINUTES = 10;
 /** The reply time is the median of the replies of the last this many minutes. */
-export const REPLY_WINDOW_MINUTES = 30;
-/** The median's line is drawn from this many replies in its window: one or two replies are not a pace. */
-export const REPLY_LINE_MIN_REPLIES = 5;
+const REPLY_WINDOW_MINUTES = 30;
 /** Minutes without a word from the extension, this many at most between two it reported, count as open: a lost beat. */
 const ACTIVITY_HOLE_MINUTES = 2;
-/** A click on the pulse picks this many minutes on each side. */
-export const PICK_MINUTES = 10;
 
 export type ActivityState = "input" | "open" | "closed";
 
@@ -71,8 +67,6 @@ export interface PulseMinute {
   paceHi: number;
   /** The median reply of the last REPLY_WINDOW_MINUTES, seconds; null — no reply then. Replies to fans from past shifts are apart. */
   replyMedianSeconds: number | null;
-  /** The same in minutes, for the chart; null under REPLY_LINE_MIN_REPLIES replies. */
-  replyMedian: number | null;
   /** Replies in that window. */
   replies: number;
   /** Replies in that window to fans waiting since before the shift: their wait counts from its start, so off the median. */
@@ -99,12 +93,7 @@ export interface MyMessage {
 }
 
 /** The other side could see the message (`shiftReviewSeen`). */
-export const seen = shiftReviewSeen;
-
-/** How long after it was sent the message was deleted, seconds; null — not deleted. */
-export function deletedAfterSeconds(message: Pick<ShiftReviewMessage, "at" | "deletedAt">): number | null {
-  return message.deletedAt === undefined ? null : Math.max(0, (Date.parse(message.deletedAt) - Date.parse(message.at)) / 1000);
-}
+const seen = shiftReviewSeen;
 
 /** The chatter's messages of the shift the fans could see. */
 export function myMessages(data: TeamShiftReviewResponse): MyMessage[] {
@@ -139,27 +128,18 @@ export type ReviewWait = ShiftReviewWait;
 /** The shift's waits and whose each is (`shiftReviewWaits`). */
 export const reviewWaits = shiftReviewWaits;
 
-/** A long wait whose fan went quiet and wrote again: «молчал 5 ч, снова написал в 10:33, ответ через 4 мин». */
-export interface FanReturn {
-  quietSeconds: number;
-  at: number;
-  /**
-   * From the fan's return to the answer. Within REPLY_NORM_SECONDS the silence
-   * explains the long wait; past it the fan waited after coming back too.
-   */
-  answerSeconds: number;
-}
-
 /**
  * A long answered wait whose fan went quiet and came back: a «goodnight», then
- * a «good morning» answered in minutes. Said beside the wait, which still
- * counts from its start (the owner, 2026-11-08: the wait is not cut at the
- * silence, so a fan asked about a custom and ignored for hours stays seen). A
- * fan who kept writing all the while did not come back: they waited.
+ * a «good morning» answered in minutes. From the return to the answer, seconds:
+ * within REPLY_NORM_SECONDS the silence explains the long wait, past it the fan
+ * waited after coming back too. The wait still counts from its start (the
+ * owner, 2026-11-08: it is not cut at the silence, so a fan asked about a
+ * custom and ignored for hours stays seen). null: no such wait. A fan who kept
+ * writing all the while did not come back: they waited.
  */
-export function fanReturnOf(wait: ReviewWait): FanReturn | null {
+export function answeredAfterReturn(wait: ReviewWait): number | null {
   if (wait.by === null || wait.fanBack === null || wait.seconds <= REPLY_NORM_SECONDS) return null;
-  return { quietSeconds: wait.fanBack.quietSeconds, at: wait.fanBack.at, answerSeconds: (wait.to - wait.fanBack.at) / 1000 };
+  return (wait.to - wait.fanBack.at) / 1000;
 }
 
 /**
@@ -169,7 +149,7 @@ export function fanReturnOf(wait: ReviewWait): FanReturn | null {
  * at it. Only a short message counts so, and only all of it: «ok i will wait»,
  * «goodnight, text me tomorrow» and anything asked are not a goodbye.
  */
-export type FanLastKind = "farewell" | "thanks" | "emoji" | "media" | "question" | "other";
+type FanLastKind = "farewell" | "thanks" | "emoji" | "media" | "question" | "other";
 
 /** A goodbye anywhere in a short message: «Goodnight ma'am, sleep well 🫶», «talk to you tomorrow». */
 const FAREWELL_RE = new RegExp([
@@ -328,7 +308,6 @@ export function pulseOf(data: TeamShiftReviewResponse, waits: readonly ReviewWai
       pace,
       paceHi,
       replyMedianSeconds: middle,
-      replyMedian: middle === null || recent.length < REPLY_LINE_MIN_REPLIES ? null : Math.round((middle / 60) * 10) / 10,
       replies: recent.length,
       tailReplies: tailAt.slice(windowFrom, minute + 1).reduce((sum, one) => sum + one, 0),
       waiting,
@@ -341,17 +320,6 @@ export function pulseOf(data: TeamShiftReviewResponse, waits: readonly ReviewWai
     });
   }
   return out;
-}
-
-/** Stretches of the same activity, for the strip under the pace. */
-export function activityRuns(pulse: readonly PulseMinute[]): Array<{ from: number; to: number; state: ActivityState }> {
-  const runs: Array<{ from: number; to: number; state: ActivityState }> = [];
-  for (const minute of pulse) {
-    const last = runs.at(-1);
-    if (last && last.state === minute.activity && last.to === minute.at) last.to = minute.at + MINUTE_MS;
-    else runs.push({ from: minute.at, to: minute.at + MINUTE_MS, state: minute.activity });
-  }
-  return runs;
 }
 
 export interface Silence {
@@ -461,17 +429,13 @@ export function salesByOrigin(data: TeamShiftReviewResponse): SalesByOrigin {
 export interface ShiftTotals {
   messages: number;
   massMessages: number;
-  /** Chats the chatter wrote in, and of them where the fan did not write in the shift. */
+  /** Chats the chatter wrote in. */
   chats: number;
-  chatsFanSilent: number;
   replies: number;
   replyMedianSeconds: number | null;
   repliesWithinFast: number;
-  repliesWithinNorm: number;
   /** Replies to silent tails from past shifts (`inherited && !fanWrote`): excluded from the reply median. */
   tailReplies: number;
-  /** Replies to fans who had been waiting since before the shift; their wait counts from its start. */
-  repliesToInherited: number;
   /** The chatter's fans who wrote in the shift (or began waiting in it) and got no answer before its end. */
   unanswered: number;
   /** Of them, waiting since before the shift too; and who began waiting in the last REPLY_NORM_SECONDS of it. */
@@ -502,7 +466,6 @@ export interface ShiftTotals {
   ppvBoughtAveragePriceMills: number | null;
   /** «Брошенные PPV»: not bought, an hour or more before the end, nobody followed up (`shiftPpvWithoutFollowUp`). */
   abandonedPpv: number;
-  perHour: number | null;
 }
 
 export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage[], summaries: readonly ChatSummary[], waits: readonly ReviewWait[]): ShiftTotals {
@@ -511,7 +474,6 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
   const personal = mine.filter((one) => !one.message.mass);
   const delays = counts.replyDelays;
   const end = Date.parse(data.shift.endedAt);
-  const inheritedAnswers = new Set(waits.filter((wait) => wait.inherited && wait.by === "me").map((wait) => `${wait.chat}|${wait.to}`));
   const origin = { ai: 0, hi: 0, copied: 0, fix: 0, own: 0, none: 0 };
   let unedited = 0;
   for (const one of personal) {
@@ -526,18 +488,14 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
   const colleagueSummaries = summaries.filter((summary) => summary.kind === "colleague");
   const colleagueKeys = new Set(colleagueSummaries.map((summary) => summary.chat.key));
   const theirOpen = waits.filter((wait) => !wait.his && wait.by === null && (!wait.inherited || wait.fanWrote));
-  const minutes = data.shift.workedMinutes;
   return {
     messages: counts.messages,
     massMessages: counts.massMessages,
     chats: summaries.filter((summary) => summary.mine > 0).length,
-    chatsFanSilent: summaries.filter((summary) => summary.mine > 0 && summary.fan === 0).length,
     replies: delays.length,
     replyMedianSeconds: median(delays),
     repliesWithinFast: delays.filter((delay) => delay <= REPLY_FAST_SECONDS).length,
-    repliesWithinNorm: delays.filter((delay) => delay <= REPLY_NORM_SECONDS).length,
     tailReplies: counts.tailReplies,
-    repliesToInherited: personal.filter((one) => one.message.mine.replySeconds !== null && inheritedAnswers.has(`${one.chat.key}|${one.at}`)).length,
     unanswered: counts.unanswered,
     unansweredInherited: unanswered.filter((wait) => wait.inherited).length,
     unansweredLate: unanswered.filter((wait) => wait.since >= end - REPLY_NORM_SECONDS * 1000).length,
@@ -559,7 +517,6 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
     abandonedPpv: shiftPpvWithoutFollowUp(data, {
       from: Date.parse(data.shift.startedAt), until: end, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
     }).length,
-    perHour: minutes === 0 ? null : (counts.messages * 60) / minutes,
   };
 }
 
@@ -568,14 +525,8 @@ export function aiButton(composedWith: string | null): boolean {
   return composedWith !== null && AI_BUTTONS.has(composedWith);
 }
 
-type MineFacts = NonNullable<ShiftReviewMessage["mine"]>;
-
 /** A greeting to a new follower by the Hi button: an AI text, but not a reply in a conversation (`shiftReviewHi`). */
 export const isHi = shiftReviewHi;
-
-function isPing(mine: Pick<MineFacts, "composedWith" | "aiFeature">): boolean {
-  return mine.composedWith === "ping" || mine.aiFeature === "ping";
-}
 
 /** «ИИ без правки» (contracts' `shiftReviewAiUnedited`): the transcript's quiet mark of a message and the shift's share are this one rule. */
 export const aiUnedited = shiftReviewAiUnedited;
@@ -616,26 +567,14 @@ export interface ChatSummary {
   /** The chatter's and the fan's messages in the shift, the ones the other side could see. */
   mine: number;
   fan: number;
-  /** Of the fan's, deleted by the fan later. */
-  fanDeleted: number;
   /** Colleagues who wrote in the chat within the shift. */
   colleagues: Array<{ name: string; messages: number }>;
-  ai: number;
-  hi: number;
-  ping: number;
-  copied: number;
-  fix: number;
-  own: number;
+  /** The first message within the shift, ms. */
   first: number | null;
-  last: number | null;
   /** The longest the fan waited within the shift for the chatter's answer (or one without an author), seconds. */
   longestWaitSeconds: number | null;
-  /** That longest wait began before the shift: it counts from the shift's start. */
-  longestWaitInherited: boolean;
-  /** A colleague ended it. */
-  longestWaitAnsweredBy: string | null;
-  /** The fan of that wait went quiet and came back (see `fanReturnOf`). */
-  longestWaitReturn: FanReturn | null;
+  /** The fan of that wait went quiet and came back: from the return to the answer (see `answeredAfterReturn`). */
+  longestWaitAfterReturn: number | null;
   /** The chatter's fan without an answer at the end: how long (from the shift's start for a wait from before it), since when. */
   openWaitSeconds: number | null;
   openSince: number | null;
@@ -645,18 +584,12 @@ export interface ChatSummary {
   unansweredLate: boolean;
   /** A fan waiting since before the shift did not write in it and got no answer in it. */
   waitingSinceBefore: boolean;
-  /** The colleague whose wait the fan left without an answer at the end is. */
-  openHeldBy: string | null;
-  /** The fan's last message in the chatter's wait left open at the end: what it was (see `fanLastKind`), its text, when. */
-  openLast: { kind: FanLastKind; text: string; at: number } | null;
-  /** That wait needs no answer: the fan's last word was a goodbye, an «ok» or an emoji, and they asked nothing in it. */
+  /** The fan left without an answer at the end is a colleague's: they wrote last before the wait. */
+  openIsColleagues: boolean;
+  /** The chatter's wait left open at the end needs no answer: the fan's last word was a goodbye, an «ok» or an emoji, and they asked nothing in it. */
   openNoNeed: boolean;
-  repeated: number;
-  marked: number;
+  /** The chatter's own PPVs (`shiftReviewMinePpv`): a mailing's is no one's, as in the shift's totals. */
   ppv: number;
-  bought: number;
-  firstFanText: string | null;
-  lastFanText: string | null;
   /** The fan's sales in the shift that count for the chatter (see the file's head): a split sale by its share. */
   heldNetMills: number;
   /** The same sales whole: above `heldNetMills` when a split sale counts its share alone. */
@@ -665,10 +598,6 @@ export interface ChatSummary {
   splits: Array<{ saleRef: string; at: string; kind: Sale["kind"]; shareMills: number; netMills: number }>;
   /** The rest of the fan's money in the shift: a colleague's, by name, most first; `name` null — no shift's. */
   others: Array<{ name: string | null; netMills: number }>;
-  /** The chatter's first text in the shift: what a first touch said. */
-  firstMineText: string | null;
-  /** The fan's last text before the shift, when the fan wrote nothing in it: what a waiting fan said. */
-  lastFanBeforeText: string | null;
 }
 
 export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly ReviewWait[]): ChatSummary[] {
@@ -700,80 +629,37 @@ export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly Re
     const open = waits.find((wait) => wait.by === null) ?? null;
     const openHis = open !== null && open.his ? open : null;
     const times = inShift.map((message) => Date.parse(message.at));
-    const textOf = (message: ShiftReviewMessage | undefined) => (message === undefined || message.text.trim() === "" ? null : message.text);
-    const firstFan = fan.find((message) => message.text.trim() !== "");
-    const lastFan = [...fan].reverse().find((message) => message.text.trim() !== "");
-    const isAi = (message: ShiftReviewMessage) => message.mine!.origin === "ai";
     const kind: ChatKind = mine.length === 0 && colleagues.length > 0 && !waits.some((wait) => wait.his) ? "colleague"
       : fan.length > 0 || answered.length > 0 || mine.some((message) => message.mine!.replySeconds !== null) ? "dialog"
         : mine.length > 0 ? "touch"
           : "waiting";
     const openFan = openHis === null ? []
       : chat.messages.filter((message) => isFans(message) && Date.parse(message.at) >= openHis.since && Date.parse(message.at) <= openHis.to);
-    const openLast = openFan.at(-1);
     return {
       chat,
       kind,
       mine: mine.length,
       fan: fan.length,
-      fanDeleted: fan.filter((message) => message.deletedAt !== undefined).length,
       colleagues,
-      ai: mine.filter((message) => isAi(message) && !isHi(message.mine!)).length,
-      hi: mine.filter((message) => isAi(message) && isHi(message.mine!)).length,
-      ping: mine.filter((message) => isPing(message.mine!)).length,
-      copied: mine.filter((message) => isAi(message) && !isHi(message.mine!) && message.mine!.composedWith === "hand").length,
-      fix: mine.filter((message) => message.mine!.origin === "fix").length,
-      own: mine.filter((message) => message.mine!.origin === "own").length,
       first: times.length === 0 ? null : Math.min(...times),
-      last: times.length === 0 ? null : Math.max(...times),
       longestWaitSeconds: longest?.seconds ?? null,
-      longestWaitInherited: longest?.inherited ?? false,
-      longestWaitAnsweredBy: longest?.by === "other" ? longest.byName ?? "коллега" : null,
-      longestWaitReturn: longest === null ? null : fanReturnOf(longest),
+      longestWaitAfterReturn: longest === null ? null : answeredAfterReturn(longest),
       openWaitSeconds: openHis?.seconds ?? null,
       openSince: openHis?.since ?? null,
       unansweredInShift: openHis !== null && unansweredInShift(openHis),
       unansweredLate: openHis !== null && unansweredInShift(openHis) && openHis.since >= end - REPLY_NORM_SECONDS * 1000,
       waitingSinceBefore: openHis !== null && waitingSilently(openHis),
-      openHeldBy: open !== null && !open.his ? open.heldBy ?? colleagues[0]?.name ?? "коллега" : null,
-      openLast: openLast === undefined ? null : { kind: fanLastKind(openLast), text: openLast.text, at: Date.parse(openLast.at) },
+      openIsColleagues: open !== null && !open.his,
       openNoNeed: openNeedsNoAnswer(openFan),
-      repeated: mine.filter((message) => message.mine!.repeats > 0).length,
-      marked: mine.filter((message) => message.mine!.marks.length > 0).length,
-      // The chatter's own PPVs (`shiftReviewMinePpv`): a mailing's is no one's, as in the shift's totals.
       ppv: mine.filter(shiftReviewMinePpv).length,
-      bought: mine.filter((message) => shiftReviewMinePpv(message) && message.bought === true).length,
       heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + countedSaleMills(sale), 0),
       heldWholeNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
       splits: sales.filter((sale) => counts(sale) && countedSaleMills(sale) < sale.netMills)
         .map((sale) => ({ saleRef: sale.saleRef, at: sale.at, kind: sale.kind, shareMills: countedSaleMills(sale), netMills: sale.netMills }))
         .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
       others: [...others].map(([name, netMills]) => ({ name, netMills })).sort((a, b) => b.netMills - a.netMills),
-      firstFanText: textOf(firstFan),
-      lastFanText: lastFan === firstFan ? null : textOf(lastFan),
-      firstMineText: textOf(mine.find((message) => message.text.trim() !== "")),
-      lastFanBeforeText: fan.length > 0 ? null : textOf([...chat.messages].reverse().find((message) => !message.inShift && isFans(message) && message.text.trim() !== "")),
     };
   });
-}
-
-/**
- * A chat was busy in [from, to): a message of it falls there, or its fan waited
- * then as the pulse's queue shows it — for an answer that came later, or for
- * one that did not come. A fan who waited from before the shift and did not
- * write in it is not on the queue, and does not make the chat busy.
- */
-export function chatBusyIn(chat: ShiftReviewChat, waits: readonly ReviewWait[], from: number, to: number): boolean {
-  if (chat.messages.some((message) => message.inShift && Date.parse(message.at) >= from && Date.parse(message.at) < to)) return true;
-  return waits.some((wait) => wait.chat === chat.key && (wait.by !== null || (!wait.inherited || wait.fanWrote))
-    && wait.from < to && wait.to > from);
-}
-
-export function chatMatches(chat: ShiftReviewChat, needle: string): boolean {
-  const query = needle.trim().toLowerCase();
-  if (query === "") return true;
-  if ((chat.fanUsername ?? "").toLowerCase().includes(query) || (chat.fanDisplayName ?? "").toLowerCase().includes(query)) return true;
-  return chat.messages.some((message) => message.text.toLowerCase().includes(query));
 }
 
 /** A Coach answer as plain text: its markdown marks off, a ```draft block as quoted text. */

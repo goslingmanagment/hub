@@ -1321,7 +1321,7 @@
   }
 }
 
-.wb-studio .review-toolbar { display:flex; gap:0 12px; align-items:center; flex-wrap:wrap; }
+.wb-studio .review-toolbar { display:flex; gap:0 12px; align-items:center; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--ui-line); }
 .wb-studio .review-toolbar .rTabs { flex:1 1 auto; min-width:0; max-width:100%; overflow-x:auto; }
 .wb-studio .review-toolbar .all { gap:7px; color:var(--secondary); }
 .wb-studio .review-toolbar .all[aria-pressed=true] { color:var(--accent); }

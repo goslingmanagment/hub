@@ -5,12 +5,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <!-- Follow the system unless this edition has a saved light or dark preference. -->
+    <!--
+      Follow the system unless a light or dark preference is saved: the site's own (kept under its first name, so nobody
+      loses it), the extension's frames read Hub's.
+    -->
     <script>
       (function () {
         var root = document.documentElement;
         var section = location.pathname.slice("%BASE_URL%".length).split("/")[0];
-        if (section !== "classic" && section !== "frame") root.dataset.themeKey = "workboard-beta-theme";
+        if (section !== "frame") root.dataset.themeKey = "workboard-beta-theme";
         try {
           var theme = localStorage.getItem(root.dataset.themeKey || "hub-theme");
           if (theme === "light" || theme === "dark") root.dataset.theme = theme;

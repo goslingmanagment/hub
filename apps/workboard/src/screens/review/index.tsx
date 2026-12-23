@@ -6,21 +6,19 @@ import { EmptyState, ErrorState, LinkButton, Skeleton, cx } from "@agency_hub_co
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
-import { studio } from "@/app/edition";
 import { Keep } from "@/shared/Keep";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { TilesSkeleton } from "@/shared/Tiles";
 import { useMe } from "@/shared/useMe";
 import { reviewSummaryQuery, useShiftReview, useShiftsAround } from "./data.js";
 import { usePeopleIndex } from "@/shared/people";
-import { salesHint, useFontClass } from "./overview.js";
+import { salesHint } from "./overview.js";
 import { useAlign, type Reading } from "./studio/pinned.js";
 import { tabFrom } from "./studio/tab.js";
 import "./review.css";
 
-/** The new board's review while nothing of it is known: the opened tab's parts, in the places they take. */
-function StudioLoading({ back }: { back: BackTarget }) {
+/** The review while nothing of it is known: the opened tab's parts, in the places they take. */
+function Loading({ back }: { back: BackTarget }) {
   const query = new URLSearchParams(useLocation().search);
   const tab = tabFrom(query);
   // Over the chats, or with time chosen, the chart is small and the window is theirs.
@@ -43,38 +41,6 @@ function StudioLoading({ back }: { back: BackTarget }) {
       {tab === "pulse" && !docked && <Skeleton height="var(--chart)" radius={16} />}
       <div ref={desk} className="loading-review__desk"><Skeleton height="100%" radius={16} /></div>
     </div>
-  );
-}
-
-function Loading({ back }: { back: BackTarget }) {
-  const font = useFontClass();
-  if (studio) return <StudioLoading back={back} />;
-  return (
-    <>
-      <ScreenHeader title={<Skeleton width={320} height={24} radius={6} />} documentTitle="Разбор смены" back={back} />
-      <div className={cx("wb-content review-content", font)} aria-busy="true">
-        <section className="review-overview">
-          <TilesSkeleton />
-          {/* The loaded pulse's height: its head (24) and the plot with its hour axis (Pulse.tsx, PLOT + AXIS). */}
-          <div className="review-pulse"><Skeleton height={293} radius={6} /></div>
-        </section>
-        <div className="review-sheet">
-          <div className="review-toolbar"><Skeleton width={560} height={32} radius={8} /></div>
-          <div className="review-split">
-            <div className="review-chats review-chats--loading">
-              {Array.from({ length: 7 }, (_, index) => (
-                <div key={index} className="review-chat-skeleton"><Skeleton width="60%" height={16} radius={4} /><Skeleton width="80%" height={14} radius={4} /></div>
-              ))}
-            </div>
-            <div className="review-transcript review-transcript--loading">
-              {[220, 320, 180, 360, 260].map((width, index) => (
-                <div key={index} className={index % 2 === 0 ? "review-skeleton-msg" : "review-skeleton-msg review-skeleton-msg--page"}><Skeleton width={width} height={48} radius={12} /></div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
   );
 }
 
@@ -127,8 +93,7 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
   );
 }
 
-const ClassicReview = part(() => import("./Classic.js"));
-const StudioReview = part(() => import("./studio/Review.js"));
+const FullReview = part(() => import("./studio/Review.js"));
 const ReviewPreview = part(() => import("./studio/Preview.js"));
 
 export function ReviewScreen() {
@@ -160,9 +125,9 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   // The review is read by everyone who reads the team (products package T: the owner, the model's team and its lead);
   // Hub answers 403 to anyone else, and the screen says so.
   const { query, model } = useShiftReview(userId, at, me.role !== null);
-  // The new board opens with the summary and turns to the whole review when it comes, unless the reader is in the
+  // It opens with the summary and turns to the whole review when it comes, unless the reader is in the
   // middle of something there (`held`).
-  const summary = useQuery({ ...reviewSummaryQuery(userId, at), enabled: studio && me.role !== null && !query.data });
+  const summary = useQuery({ ...reviewSummaryQuery(userId, at), enabled: me.role !== null && !query.data });
   const [held, hold] = useState(false);
   // Where the reader was in the summary's conversations as the whole review takes its place.
   const reading = useRef<Reading | null>(null);
@@ -170,24 +135,20 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   const refresh = useCallback(() => void refetch(), [refetch]);
   const description = useMemo(() => model && salesHint(model.index), [model]);
   useEffect(() => {
-    // The new board's review is asked for beside the shift, not after it (a failure is said where it is drawn).
-    if (!studio) {
-      ClassicReview.load().catch(() => undefined);
-      return;
-    }
+    // The code is asked for beside the shift, not after it (a failure is said where it is drawn).
     ReviewPreview.load().catch(() => undefined);
-    StudioReview.load().catch(() => undefined);
+    FullReview.load().catch(() => undefined);
   }, []);
   const status = query.isError ? hubErrorStatus(query.error) : null;
   const denied = [400, 401, 403, 404].some((one) => one === status);
-  const first = studio && summary.data && !denied ? (
+  const first = summary.data && !denied ? (
     <PartPlace fallback={<Loading back={back} />}>
       <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold} reading={reading}
         failed={query.isError} retry={refresh} />
     </PartPlace>
   ) : null;
   if (first && (!model || held)) return first;
-  if (!model) {
+  if (!model || !query.data) {
     if (query.isError) {
       return (
         <Problem
@@ -202,13 +163,8 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     }
     return <Loading back={back} />;
   }
-  if (studio && query.data) {
-    return <PartPlace fallback={first ?? <Loading back={back} />}>
-      <StudioReview model={model} data={query.data} back={back} refresh={refresh} reading={reading}
-        fetching={query.isFetching} error={query.isError} description={description}/>
-    </PartPlace>;
-  }
-  return <PartPlace fallback={<Loading back={back} />}>
-    <ClassicReview model={model} back={back} updatedAt={query.dataUpdatedAt} refreshing={query.isFetching} onRefresh={refresh} />
+  return <PartPlace fallback={first ?? <Loading back={back} />}>
+    <FullReview model={model} data={query.data} back={back} refresh={refresh} reading={reading}
+      fetching={query.isFetching} error={query.isError} description={description}/>
   </PartPlace>;
 }

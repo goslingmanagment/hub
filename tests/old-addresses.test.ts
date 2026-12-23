@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { teamPeopleInHub, teamToWorkboard } from "../apps/dashboard/src/lib/workboard.ts";
-import { signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect } from "../apps/runtime/src/services/signin-handoff.ts";
+import { signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect, workboardSecondBoardRedirect } from "../apps/runtime/src/services/signin-handoff.ts";
 import { contentopsAddress, contentScreenOf, pageOf, postOf } from "../apps/runtime/src/services/content-screens-moved.ts";
 import { OLD_ADDRESSES, WORKBOARD_OLD_PATHS, registryTabLanding, workboardOldAddress } from "../packages/ui/src/old-addresses.ts";
 import { matchScreen } from "../packages/ui/src/screens.ts";
@@ -36,6 +36,15 @@ function follow(start: string, owner = true): { at: string; steps: string[] } {
   const steps: string[] = [];
   for (let step = 0; step < 8; step += 1) {
     const path = `${url.pathname}${url.search}`;
+    // Hub's server, on any of its names: the second board's addresses are the one board's.
+    const second = url.origin === CONTENTOPS ? null : workboardSecondBoardRedirect({ method: "GET", url: path });
+    if (second !== null) {
+      const next = new URL(second, url.origin);
+      next.hash = url.hash;
+      url = next;
+      steps.push("server");
+      continue;
+    }
     if (url.origin === HUB) {
       // Hub's server: «Публикации» and «Статистика → Контент» leave for ContentOps (services/content-screens-moved.ts),
       // the owner signed in.
@@ -144,7 +153,8 @@ describe("old addresses", () => {
       // ContentOps' entry for Hub's addresses (apps/web/src/app/redirects.tsx HubEntryRedirect there).
       expect(["/hub/publications", "/hub/stats"], at).toContain(url.pathname);
     } else if (url.origin === TEAM) {
-      const route = url.pathname.slice(BASE.length) || "/";
+      // A preview is a document of its own, with the same routes inside.
+      const route = url.pathname.slice(BASE.length).replace(/^\/preview\/\d+/, "") || "/";
       expect(WORKBOARD_ROUTES.some((pattern) => matchesRoute(pattern, route)), at).toBe(true);
     } else if (NAMES.formerTeams.has(url.origin)) {
       // Only the board's frames stay on the team's former name.
@@ -166,13 +176,39 @@ describe("old addresses", () => {
 
   it("has a router path for every old path of Workboard, and every one of them leads somewhere new", () => {
     for (const path of WORKBOARD_OLD_PATHS) {
-      const sample = `/${path.replace(/:[a-zA-Z]+/g, "7")}`;
+      const sample = `/${path.replace(/:[a-zA-Z]+/g, "7").replace("*", "shifts/7/2026-11-06T09:16")}`;
       expect(workboardOldAddress({ pathname: sample, search: "", hash: "" }), path).not.toBeNull();
     }
     for (const route of WORKBOARD_ROUTES) {
       const sample = route.replace(/:[a-zA-Z]+\??/g, "7");
       expect(workboardOldAddress({ pathname: sample, search: "", hash: "" }), route).toBeNull();
     }
+  });
+
+  it("opens the second board's addresses on the one board, by the server and inside Workboard alike", () => {
+    for (const [from, to] of [
+      ["/classic", "/"],
+      ["/classic/", "/"],
+      ["/classic?home=team", "/?home=team"],
+      ["/classic/shifts?days=7", "/shifts?days=7"],
+      ["/classic/reactivation", "/reactivation"],
+      ["/beta/today", "/today"],
+      ["/classic/shifts/4/2026-11-06T09:16?chat=fansly%3A77", "/shifts/4/2026-11-06T09:16?chat=fansly%3A77"],
+    ] as const) {
+      expect(workboardSecondBoardRedirect({ method: "GET", url: BASE + from }), from).toBe(BASE + to);
+      const at = new URL(from, TEAM);
+      expect(workboardOldAddress({ pathname: at.pathname, search: at.search, hash: "#sales" }), from).toMatchObject({ hash: "#sales" });
+      const inside = workboardOldAddress({ pathname: at.pathname, search: at.search, hash: "" })!;
+      expect(inside.pathname + inside.search, from).toBe(to);
+    }
+    for (const [method, url] of [
+      ["GET", "/workboard/"], ["GET", "/workboard/shifts?from=/workboard/classic/"], ["GET", "/workboard/classics"], ["GET", "/workboard/betas/1"],
+      ["GET", "/workboard/shifts/classic"], ["GET", "/classic/shifts"], ["GET", "/workboard/frame/report"], ["POST", "/workboard/classic/shifts"],
+    ] as const) {
+      expect(workboardSecondBoardRedirect({ method, url }), `${method} ${url}`).toBeNull();
+    }
+    // It never leaves the site.
+    expect(workboardSecondBoardRedirect({ method: "GET", url: "/workboard/classic//evil.example/x" })).toBe("/workboard//evil.example/x");
   });
 
   it("sends a Workboard page on the team's former name on with nothing lost once nginx says it moved, and leaves everything else alone", () => {

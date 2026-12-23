@@ -22,7 +22,7 @@ const READ_MAX_DAYS = 31;
 /** The longest range an address may name (packages/ui/src/period.ts PERIOD_MAX_DAYS). */
 const RANGE_MAX_DAYS = 366;
 
-/** An address inside Workboard, without its base and the old beta prefix. */
+/** An address inside Workboard, without its base. */
 export interface WorkboardBootAddress {
   path: string;
   search: URLSearchParams;
@@ -44,15 +44,15 @@ export interface WorkboardBootPlan {
 
 /**
  * The address of a page that may carry its first answers; null — the plain page: the extension's frames (their data comes
- * over the port), the classic board, the owner's «Глазами чаттера» (it reads as somebody else), the specimens and assets.
- * The same cut as the client's `editionAt` (apps/workboard/src/app/editionPath.ts).
+ * over the port), the owner's «Глазами чаттера» (it reads as somebody else), the specimens and assets.
+ * The same cut as the client's `documentAt` (apps/workboard/src/app/documentPath.ts).
  */
 export function workboardBootAddress(url: string): WorkboardBootAddress | null {
   const [pathname = "", query = ""] = url.split("?", 2);
   if (pathname !== BASE && !pathname.startsWith(`${BASE}/`)) return null;
-  const section = pathname.slice(BASE.length).split("/")[1] ?? "";
-  if (["frame", "classic", "assets"].includes(section) || section.startsWith("__")) return null;
-  const path = pathname.slice(BASE.length + (section === "beta" ? "/beta".length : 0));
+  const path = pathname.slice(BASE.length);
+  const section = path.split("/")[1] ?? "";
+  if (section === "frame" || section === "assets" || section.startsWith("__")) return null;
   if (/^\/preview(?:\/|$)/i.test(path)) return null;
   return { path: path.replace(/\/+$/, "") || "/", search: new URLSearchParams(query) };
 }

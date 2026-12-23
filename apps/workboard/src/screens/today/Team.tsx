@@ -1,20 +1,8 @@
 import { Link } from "react-router";
-import { studio } from "@/app/edition";
-import { useQuery } from "@tanstack/react-query";
-import { isMatterInfoKind, waitingGroupOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { Duration, Hint, Skeleton } from "@agency_hub_core/ui";
-import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
-import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
-import { ShiftLink, useSectionPath } from "@/shared/links";
-import { useLivePollInterval } from "@/shared/live";
-import { mattersListQuery } from "@/shared/myMatters";
+import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { Skeleton } from "@agency_hub_core/ui";
+import { useSectionPath } from "@/shared/links";
 import { part, PartPlace } from "@/shared/part";
-import { useMe } from "@/shared/useMe";
-import { boardNumbers, useCustomBoard } from "../customs/data";
-import { titleLink } from "../waiting/links";
-import { MyMatters } from "../waiting/MyMatters";
-import { useNewcomers } from "../team/useNewcomers";
 import { useToday } from "./data";
 
 /**
@@ -26,8 +14,6 @@ import { useToday } from "./data";
  */
 
 type Team = NonNullable<KernelOperationResponse<"workboardToday">["team"]>;
-
-const MINUTE = 60_000;
 
 /** «Что вы решаете» (products plan §11 p.1): everything about the chats' work that is not the agency's money. */
 const DECIDES = [
@@ -67,199 +53,21 @@ function FirstDay({ team }: { team: Team }) {
   );
 }
 
-function TeamCard({ team, owner }: { team: Team["teams"][number]; owner: boolean }) {
-  return (
-    <section className="today-card" aria-label={`Команда ${team.name}`}>
-      <h2 className="today-card__title">
-        {team.name}
-        {owner && <span className="today-card__sub"> · {team.leadName ? `тимлид ${team.leadName}` : "без тимлида"}</span>}
-      </h2>
-      <h3 className="today-card__head">Сейчас на смене</h3>
-      {team.onShift.length === 0 ? <p className="ui-muted">Сейчас никто не на смене.</p> : (
-        <ul className="today-list">
-          {team.onShift.map((one) => {
-            const pause = shiftPauseText({ ...one, ongoing: true });
-            return (
-              <li key={`${one.userId}:${one.startedAt}`} className="today-list__row">
-                <span className="today-list__who">{one.name}</span>
-                <span className="today-list__what">
-                  с {formatTimeOfDay(one.startedAt)}{pause !== null ? `, ${pause}` : ""}{one.pages.length > 0 ? ` · ${one.pages.join(", ")}` : ""}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {team.absent.length > 0 && (
-        <>
-          <h3 className="today-card__head today-card__head--bad">По графику должен быть, не вышел</h3>
-          <ul className="today-list">
-            {team.absent.map((one) => (
-              <li key={one.userId} className="today-list__row">
-                <span className="today-list__who">{one.name}</span>
-                <span className="today-list__what">по графику {one.start}–{one.end}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <h3 className="today-card__head">График на три дня</h3>
-      {team.noSchedule ? (
-        <p className="ui-muted"><Hint content="Его ставят в карточке человека, вкладка «График».">Графика нет</Hint></p>
-      ) : team.gaps.length === 0 ? <p className="ui-muted">Все часы закрыты.</p> : (
-        <ul className="today-list">
-          {team.gaps.slice(0, 5).map((gap) => (
-            <li key={`${gap.day}:${gap.start}`} className="today-list__row">
-              <span className="today-list__who">Никого</span>
-              <span className="today-list__what">{formatWeekdayDay(`${gap.day}T12:00:00+03:00`)} {gap.start}–{gap.end}</span>
-            </li>
-          ))}
-          {team.gaps.length > 5 && <li className="today-list__row ui-muted">ещё {team.gaps.length - 5} {ruPlural(team.gaps.length - 5, "дыра", "дыры", "дыр")}</li>}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** «Отчёты»: the reports' matters that wait for the viewer (not handed in, to confirm, in dispute), from the one list. */
-function Reports() {
-  const list = useQuery({ ...mattersListQuery, refetchInterval: useLivePollInterval(MINUTE) });
-  const reports = (list.data?.matters ?? []).filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && waitingGroupOf(matter.kind) === "reports");
-  return (
-    <section className="today-card" aria-labelledby="today-reports">
-      <h2 className="today-card__title" id="today-reports">
-        Отчёты
-        {reports.length > 0 && <Link className="wt-link today-card__more" to="/waiting#reports">все {reports.length}</Link>}
-      </h2>
-      {list.isLoading ? <Skeleton height={48} radius={8} /> : reports.length === 0 ? <p className="ui-muted">Отчёты в порядке: ничего не ждёт.</p> : (
-        <ul className="today-list">
-          {reports.slice(0, 4).map((matter) => (
-            <li key={matter.id} className="today-list__row">
-              {/* The title opens the report, as the names of «Разборы» and «Новички» open theirs. */}
-              <span className="today-list__who">{matter.link ? titleLink(matter.link, matter.title) : matter.title}</span>
-              <span className="today-list__what">{matter.pageLabels.join(", ")}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function Reviews({ reviews }: { reviews: Team["reviews"] }) {
-  const shifts = useSectionPath("shifts");
-  return (
-    <section className="today-card" aria-labelledby="today-reviews">
-      <h2 className="today-card__title" id="today-reviews">Разборы<span className="today-card__sub"> · вчера, без заметки</span></h2>
-      {reviews.length === 0 ? <p className="ui-muted">Вчерашних смен без заметки нет.</p> : (
-        <ul className="today-list">
-          {reviews.slice(0, 6).map((one) => (
-            <li key={`${one.userId}:${one.startedAt}`} className="today-list__row">
-              <ShiftLink userId={one.userId} startedAt={one.startedAt} backLabel="Сегодня" className="today-list__who wt-link">{one.name}</ShiftLink>
-              <span className="today-list__what">{formatTimeOfDay(one.startedAt)}–{formatTimeOfDay(one.endedAt)} · <Duration minutes={one.workedMinutes} />{one.pages.length > 0 ? ` · ${one.pages.join(", ")}` : ""}</span>
-            </li>
-          ))}
-          {reviews.length > 6 && <li className="today-list__row"><Link className="wt-link" to={shifts}>ещё {reviews.length - 6} в «Сменах»</Link></li>}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function Customs() {
-  const board = useCustomBoard(null);
-  // The board's three numbers (customs facts spec §13): every live order, the burning, the shot and not given yet.
-  const numbers = boardNumbers(board.data?.orders ?? []);
-  const open = [
-    { id: "live", title: "В работе", count: numbers.live.length },
-    { id: "burning", title: "Горят", count: numbers.burning.length },
-    { id: "shot", title: "Сняты, не отданы", count: numbers.shotNotGiven.length },
-  ];
-  const total = numbers.live.length;
-  return (
-    <section className="today-card" aria-labelledby="today-customs">
-      <h2 className="today-card__title" id="today-customs">
-        Кастомы
-        <Link className="wt-link today-card__more" to="/customs">доска</Link>
-      </h2>
-      {board.isPending ? <Skeleton height={48} radius={8} /> : board.isError ? <p className="ui-muted">Заказы не пришли.</p> : total === 0 ? <p className="ui-muted">Открытых заказов нет.</p> : (
-        <dl className="today-steps">
-          {open.map((one) => (
-            <div key={one.id} className={one.count === 0 ? "today-steps__one today-steps__one--none" : "today-steps__one"}>
-              <dt>{one.title}</dt>
-              <dd>{one.count}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </section>
-  );
-}
-
-/** «Новички»: who is in their first week, and who stands on one step of «Начало» two days (the lead's matter). */
-function Newcomers() {
-  const read = useNewcomers();
-  const people = read.data?.newcomers ?? [];
-  return (
-    <section className="today-card" aria-labelledby="today-newcomers">
-      <h2 className="today-card__title" id="today-newcomers">
-        Новички
-        {people.length > 0 && <Link className="wt-link today-card__more" to="/team/newcomers">все {people.length}</Link>}
-      </h2>
-      {read.isPending ? <Skeleton height={48} radius={8} /> : read.isError && !read.data ? <p className="ui-muted">Новички не пришли.</p> : people.length === 0 ? (
-        <p className="ui-muted">Новичков нет.</p>
-      ) : (
-        <ul className="today-list">
-          {people.slice(0, 4).map((person) => (
-            <li key={person.code} className="today-list__row">
-              <Link className="today-list__who wt-link" to="/team/newcomers">{person.name}</Link>
-              <span className={person.start?.stuck ? "today-list__what today-list__what--bad" : "today-list__what"}>
-                {person.start?.stuck ? "стоит на шаге больше двух суток"
-                  : person.state === "working" ? `первая неделя, смен ${person.shifts.length}`
-                    : person.start ? `«Начало»: ${person.start.done} из ${person.start.total}` : "приглашение не открыто"}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 const Owner = part(() => import("./Owner"));
 
 /** «Команда сегодня» with the board it draws first: one wait, not one after another. */
 export async function teamReady() {
-  if (studio) await Owner.load();
+  await Owner.load();
   return { default: TeamToday };
 }
 
 export function TeamToday() {
   const today = useToday();
-  const { isOwner } = useMe();
   const team = today.data?.team ?? null;
-  // The new board reads its own numbers beside the teams, not after them.
-  if (studio && (today.isPending || team !== null)) return <>
+  if (!today.isPending && team === null) return null;
+  // The board reads its own numbers beside the teams, not after them.
+  return <>
     {team?.firstDay && <FirstDay team={team} />}
     <PartPlace fallback={<Skeleton height={352} radius={16} />}><Owner team={team ?? undefined} now={today.data?.serverNow} /></PartPlace>
   </>;
-  if (today.isPending) return <div className="today-grid"><Skeleton height={160} radius={12} /><Skeleton height={160} radius={12} /></div>;
-  if (team === null) return null;
-  const unled = isOwner ? team.teams.filter((one) => one.leadName === null) : [];
-  return (
-    <div className="today-grid">
-      {team.firstDay && <FirstDay team={team} />}
-      {unled.length > 0 && (
-        <p className="today-unled today-card--wide">
-          <Hint content="Их дела решаете вы.">Без тимлида</Hint>: {unled.map((one) => one.name).join(", ")}
-        </p>
-      )}
-      {team.teams.map((one) => <TeamCard key={one.modelId} team={one} owner={isOwner} />)}
-      <div className="today-card"><MyMatters title="Решить" workboardOnly={isOwner} /></div>
-      <Reports />
-      <Reviews reviews={team.reviews} />
-      <Newcomers />
-      <Customs />
-    </div>
-  );
 }

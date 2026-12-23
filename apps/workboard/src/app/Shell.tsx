@@ -18,9 +18,10 @@ import { useNavPrefetch } from "./navPrefetch.js";
 import { useScreensAhead } from "./screenCode.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
-import { PRODUCT_BASE, studio, previewId, routerBase } from "./edition.js";
+import { PRODUCT_BASE, previewId, routerBase } from "./document.js";
 import { PreviewBar, PreviewFoot } from "./Preview.js";
-import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
+import { BoardBar } from "./BoardBar.js";
+import { MenuTools } from "./MenuTools.js";
 
 /**
  * What makes a new instance of the screen: its route, and for a deep page the
@@ -56,18 +57,22 @@ export function FrameOutline() {
   return (
     <div className="wb-frame">
       <PlaceOutline brand={productName("workboard")}>
-        {studio && previewId === null && <div className="wb-boardbar"><div /></div>}
+        {previewId === null && <div className="wb-boardbar"><div /></div>}
         <main className="wb-main"><ScreenFallback /></main>
       </PlaceOutline>
     </div>
   );
 }
 
+/** The menu's sections that begin a group, and a phone's own row of the menu. */
+const GROUP_STARTS = ["fans", "money"];
+const DOCK = ["today", "waiting", "shifts"];
+
 /**
  * Workboard's frame, every role's (products plan §2.3): the product's frame of packages/ui (Place.tsx) with
  * Workboard's name, its clay accent and its menu from the one table — the role changes what is in the menu, not the
  * frame. The name opens the switcher when the person has more than one product (`me.products`). Workboard's items
- * keep the period and the page of this screen. The new board also offers keyboard search to chatters.
+ * keep the period and the page of this screen.
  */
 function WorkboardFrame({ children }: { children: ReactNode }) {
   const me = useMe();
@@ -79,11 +84,10 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const going = useNavigation().location?.pathname.slice(routerBase.length);
   const [searchOpen, setSearchOpen] = useState(false);
   // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
-  // the viewer has a page there, «Возврат фанов» while they have a source or (the new board) a page of «Пульс».
+  // the viewer has a page there, «Возврат фанов» while they have a source or a page of «Пульс».
   const nav = useWorkboardNav();
   const holds = useMenuHolds(nav);
-  const hasSources = me.canReactivate && !!holds?.sources;
-  const reactivation = hasSources || (studio && me.canReactivate && !!holds?.pulsePages);
+  const reactivation = me.canReactivate && (!!holds?.sources || !!holds?.pulsePages);
   // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
   // «видит свои деньги» is on.
   const money = me.fullOwner || (!me.isOwner && me.ownMoney);
@@ -101,12 +105,10 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", lit);
   useScreensAhead([...menu.upper, ...menu.lower]);
   if (!user || role === null) return null;
-  const chatter = role === "chatter";
   const preview = previewId !== null;
-  const edition = { hasSources, canPreview: studio && me.fullOwner };
   return (
     // The chatter's phone rules of the screens (app.css `[data-part="chatter"]`) hang on this wrapper.
-    <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
+    <div className="wb-frame" data-part={role === "chatter" ? "chatter" : undefined}>
       <RouteProgress />
       {searchOpen && <WorkboardPalette role={role} onClose={() => setSearchOpen(false)} />}
       <PlaceFrame
@@ -114,9 +116,10 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         brand={productName("workboard")}
         home={PRODUCT_BASE + (boardHome(role, nav) ?? "/")}
         products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
-        search={!chatter || studio}
-        {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
-        tools={preview ? <PreviewFoot /> : <EditionSwitch {...edition} />}
+        groupStarts={GROUP_STARTS}
+        searchLabel="Поиск"
+        dock={DOCK}
+        tools={preview ? <PreviewFoot /> : <MenuTools canPreview={me.fullOwner} />}
         menu={menu}
         current={lit}
         hrefOf={hrefOf}
@@ -126,7 +129,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {preview ? <PreviewBar /> : studio && <BoardBar role={role} sectionId={current} {...edition} />}
+        {preview ? <PreviewBar /> : <BoardBar role={role} sectionId={current} canPreview={me.fullOwner} />}
         {children}
       </PlaceFrame>
     </div>

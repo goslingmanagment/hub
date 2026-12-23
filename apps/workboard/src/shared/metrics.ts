@@ -1,4 +1,4 @@
-import { formatCount, formatPercent } from "@agency_hub_core/ui/format";
+import { formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
 
@@ -53,12 +53,8 @@ export const METRICS = {
 /**
  * A shift's sends the extension saw (Hub's `authoredMessages`, the extension's attribution): every send, a mailing and
  * a Hi greeting too. Never «личных сообщений»: those are the shift's numbers (`messages`), without mailings.
+ * The words after the number: the screen draws the number itself.
  */
-export function extensionSendsText(count: number): string {
-  return `${formatCount(count)} ${extensionSendsWord(count)}`;
-}
-
-/** The words after the number of `extensionSendsText`, for a screen that draws the number itself. */
 export function extensionSendsWord(count: number): string {
   return ruPlural(count, "отправка из расширения", "отправки из расширения", "отправок из расширения");
 }

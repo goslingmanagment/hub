@@ -3,30 +3,23 @@ import type { ChatKind, PulseMinute, ReviewWait, SalesByOrigin, SalesSplit, Shif
 
 /**
  * Разбор смены — the shapes of its future contract (spec §4.2): what data.ts derives today from one answer, and what
- * Hub answers in phase 2. Types and the lists' names only, no reads, so the pure parts (look.ts, sales.ts) and their
- * tests stand without the screen's data layer.
+ * Hub answers in phase 2. Types only, no reads, so the pure parts (look.ts, reviewIndex.ts) and their tests stand
+ * without the screen's data layer.
  */
-
-/** The chat lists of the screen: «Стоит посмотреть · Без ответа · Долго ждали · Платные · Все». */
-export const REVIEW_FILTERS = ["look", "unanswered", "waited", "paid", "all"] as const;
-export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
 export type ReasonKind = "unanswered" | "waited" | "paid" | "offer" | "leak" | "repeat" | "ai" | "mark" | "note" | "sample";
 
 /**
- * Why a chat is worth a look, said in words on its card (look.ts). A strong
- * reason (`look`) puts a chat into «Стоит посмотреть»; a weak one only says it
- * and keeps the chat in the other lists; `note` explains (a colleague's chat, a
- * fan waiting since before the shift); `sample` marks an ordinary dialog picked
- * for comparison.
+ * Why a chat is worth a look (look.ts). A strong reason (`look`) puts a chat
+ * into «Стоит посмотреть»; a weak one keeps it in the other lists; `note`: the
+ * chat is not wholly the chatter's (a colleague's sale or wait, a fan waiting
+ * since before the shift); `sample` marks an ordinary dialog picked for
+ * comparison.
  */
 export interface ChatReason {
   kind: ReasonKind;
-  text: string;
   /** A strong reason (D8): the chat is in «Стоит посмотреть». */
   look: boolean;
-  /** Said in the outlier's colour: a fan left without an answer, the AI's service text. */
-  tone?: "mark" | undefined;
   /** The message the reason is about: the chat opens there. */
   focus: string | null;
   /** How strong among reasons of its kind (a longer wait, more money): the selection keeps the strongest. */
@@ -55,24 +48,18 @@ export interface ReviewChatRow {
   /** The chatter's messages and the fan's, within the shift. */
   mine: number;
   fan: number;
-  /** Of the fan's, deleted by the fan later. */
-  fanDeleted: number;
   lastTenMinutes?: boolean;
   silentFromPrevious?: boolean;
   needsNoAnswer?: boolean;
   colleagues: Array<{ name: string; messages: number }>;
-  /** First and last message within the shift; a fan only waiting: since when. */
+  /** The first message within the shift; null — a fan only waiting. */
   firstAt: number | null;
-  lastAt: number | null;
-  waitingSince: number | null;
   /** Strong first, then weak, then notes. */
   reasons: ChatReason[];
-  /** In which lists the chat stands. */
-  in: Record<ReviewFilter, boolean>;
-  /** Sort keys of the lists: the strongest reason's rank (look.ts). */
+  /** In which lists the chat stands: «Стоит посмотреть», «Без ответа», «Долго ждали», «Платные». */
+  in: Record<"look" | "unanswered" | "waited" | "paid", boolean>;
+  /** The strongest reason's rank (look.ts). */
   tier: number;
-  waitSeconds: number;
-  paidMills: number;
 }
 
 export interface ReviewShiftBreak {
@@ -121,14 +108,6 @@ export interface ReviewShift {
   serverNow: string;
 }
 
-/** A money event of the shift for the pulse: a paid message bought, a tip. */
-export interface ReviewSale {
-  at: number;
-  chat: string;
-  mills: number;
-  kind: "bought" | "tip";
-}
-
 /** The shift's money beside its sales: where they came from, and what is near it but not its. */
 export interface ReviewMoney {
   origins: SalesByOrigin;
@@ -149,7 +128,6 @@ export interface ReviewIndex {
   totals: ShiftTotals;
   money: ReviewMoney;
   minutes: PulseMinute[];
-  sales: ReviewSale[];
   silences: Silence[];
   chats: ReviewChatRow[];
 }

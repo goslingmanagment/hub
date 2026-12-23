@@ -7,7 +7,7 @@ import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { formatDayRange, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { mondayOf, moscowToday } from "@agency_hub_core/ui/moscow";
-import { previewHref } from "@/app/edition";
+import { previewHref } from "@/app/document";
 import { useChatters } from "@/app/Preview";
 import { shiftPath, useBackState } from "@/shared/links";
 import { useLivePollInterval } from "@/shared/live";

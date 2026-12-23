@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { useLocation } from "react-router";
 import { Money } from "@agency_hub_core/ui";
 import { formatCount } from "@agency_hub_core/ui/format";
 import type { ReviewIndex } from "./data.js";
@@ -57,10 +56,4 @@ export function salesHint(index: ReviewIndex): ReactNode {
       )}
     </span>
   );
-}
-
-/** `?font=system`: the screen in the system's font, for comparing pictures. */
-export function useFontClass(): string | null {
-  const location = useLocation();
-  return new URLSearchParams(location.search).get("font") === "system" ? "review-content--system" : null;
 }

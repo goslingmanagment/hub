@@ -2,6 +2,7 @@ import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import {
   myMessages,
   pulseOf,
+  reviewWaits,
   salesByOrigin,
   salesSplit,
   silences,
@@ -11,7 +12,6 @@ import {
 } from "@agency_hub_core/ui/shiftReview";
 import type { ReviewIndex, ReviewMoney, ReviewShift, ReviewTranscript } from "./contract.js";
 import { rowOf, selectLook } from "./look.js";
-import { pulseSalesOf } from "./sales.js";
 
 /** The one rule's line of a sale no person's shift has (`home.kind`). */
 const HOME_LINES: Partial<Record<string, string>> = {
@@ -25,7 +25,7 @@ const HOME_LINES: Partial<Record<string, string>> = {
 
 const MINUTE_MS = 60_000;
 /** A stretch without one message this long, pauses aside, is offered over the pulse. */
-export const SILENCE_MINUTES = 20;
+const SILENCE_MINUTES = 20;
 /** The shift itself, of the whole review or of its summary: nothing of its chats is needed. */
 export function shiftOf(data: Omit<TeamShiftReviewResponse, "chats">): ReviewShift {
   const start = Date.parse(data.shift.startedAt);
@@ -70,7 +70,7 @@ export function shiftOf(data: Omit<TeamShiftReviewResponse, "chats">): ReviewShi
 }
 
 /** The whole index of one shift, from today's one answer. */
-export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWait[]): ReviewIndex {
+function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWait[]): ReviewIndex {
   const shift = shiftOf(data);
   const { pauses } = shift;
   const mine = myMessages(data);
@@ -81,7 +81,6 @@ export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWai
   for (const wait of waits) waitsByChat.set(wait.chat, [...(waitsByChat.get(wait.chat) ?? []), wait]);
   const rows = summaries.map((summary) => rowOf(summary, shift, waitsByChat.get(summary.chat.key) ?? []));
   selectLook(rows, data.shift.startedAt);
-  const sales = pulseSalesOf(data.chats);
   const silent = silences(minutes, pauses, SILENCE_MINUTES)
     .sort((a, b) => b.minutes - b.pauseMinutes - (a.minutes - a.pauseMinutes))
     .slice(0, 3)
@@ -107,15 +106,20 @@ export function indexOf(data: TeamShiftReviewResponse, waits: readonly ReviewWai
     later: [...later.values()],
     notCounted: [...notCounted].map(([label, netMills]) => ({ label, netMills })),
   };
-  return { shift, totals, money, minutes, sales: sales.sort((a, b) => a.at - b.at), silences: silent, chats: rows };
+  return { shift, totals, money, minutes, silences: silent, chats: rows };
 }
 
-/** One chat as it went, with its waits (phase 2: its own request). */
-export function transcriptOf(
-  data: TeamShiftReviewResponse,
-  waits: readonly ReviewWait[],
-  key: string,
-): ReviewTranscript | null {
-  const chat = data.chats.find((one) => one.key === key);
-  return chat ? { chat, waits: waits.filter((wait) => wait.chat === key) } : null;
+export interface ReviewModel {
+  index: ReviewIndex;
+  /** Every wait of the shift with its owner: the transcript's and the span's. */
+  waits: ReviewWait[];
+  transcript: (key: string) => ReviewTranscript | null;
+}
+
+/** What the screen draws of the whole answer. */
+export function modelOf(data: TeamShiftReviewResponse): ReviewModel {
+  const waits = reviewWaits(data);
+  const transcripts = new Map<string, ReviewTranscript>(data.chats.map((chat) => [chat.key, { chat, waits: [] }]));
+  for (const wait of waits) transcripts.get(wait.chat)?.waits.push(wait);
+  return { index: indexOf(data, waits), waits, transcript: (key) => transcripts.get(key) ?? null };
 }

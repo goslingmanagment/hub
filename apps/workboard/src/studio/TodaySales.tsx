@@ -4,7 +4,7 @@ import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { Keep } from "@/shared/Keep";
 import { StaleArea } from "@/shared/StaleArea";

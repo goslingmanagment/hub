@@ -8,7 +8,7 @@ import { useOwnName } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { navWaiting, useWorkboardNav } from "@/shared/nav";
 import { useMe } from "@/shared/useMe";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { rowsOf, todayShiftsOf } from "../my-shifts/model";
 import { useToday, useTodayShifts, WEEK_DAYS } from "./data";
 import "./header.css";

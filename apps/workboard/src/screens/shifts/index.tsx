@@ -13,7 +13,6 @@ import { useReadAt } from "@/shared/readAt";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
 import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
-import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { part, PartPlace } from "@/shared/part";
@@ -23,19 +22,16 @@ import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { sentence } from "@/shared/words";
 import { AuthorlessLine } from "./Authorless.js";
-import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, salesHoldQuality, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
+import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, shiftsWindow, useShiftNotes, useShiftsPeriod } from "./data.js";
 import { HowItCounts } from "./HowItCounts.js";
 import { NowOnShift } from "./NowOnShift.js";
 import "./shifts.css";
 
 const StudioSales = part(() => import("./StudioSales"));
-const WeekGrid = part(() => import("./WeekGrid.js").then(({ WeekGrid: Grid }) => ({ default: Grid })));
-const Journal = part(() => import("./Journal.js").then(({ Journal: List }) => ({ default: List })));
 
 /** The screen with the part it draws first, for whoever loads it on use: one wait, not one after another. */
 export async function shiftsReady() {
-  if (studio) await StudioSales.load();
-  else await Promise.all([WeekGrid.load(), Journal.load()]);
+  await StudioSales.load();
   return { default: ShiftsScreen };
 }
 
@@ -70,9 +66,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const [search] = useSearchParams();
   const queryClient = useQueryClient();
   const asked = useMemo(() => shiftsWindow(period), [period]);
-  // The old board has nothing of the slower numbers but the quality; a picked page's outliers are still the whole team's.
-  const qualityOnly = !studio && page === null;
-  const { sales, numbers } = useShiftsPeriod({ window: asked, period, page, current: period.current, keepPrevious: true, qualityOnly });
+  const { sales, numbers } = useShiftsPeriod({ window: asked, period, page, current: period.current, keepPrevious: true });
   // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
   const answers = useMemo(() => periodAnswers(
     asked,
@@ -83,7 +77,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const own = useOwnLogins(mine);
   const people = usePeopleIndex();
   const { window } = answers;
-  const full = useMemo(() => (answers.sales ? buildModel(answers.sales, answers.numbers, answers.window, people, false, page === null) : undefined), [answers, people, page]);
+  const full = useMemo(() => (answers.sales ? buildModel(answers.sales, answers.numbers, answers.window, people, page === null) : undefined), [answers, people, page]);
   const cut = useMemo(() => (full && own ? {
     ...full,
     chatters: full.chatters.filter((row) => row.userId !== null && own.has(row.userId)),
@@ -102,8 +96,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const everyone = new URLSearchParams(location.search);
   everyone.delete("mine");
 
-  const quality = answers.numbers || (qualityOnly && answers.sales && salesHoldQuality(answers.sales)) ? "ready" : numbers.isError ? "failed" : "loading";
-  const versus = stale ? "Сравнение с предыдущим периодом" : spec.kind === "week" && period.current ? "Сравнение с прошлой неделей на это же время" : `Сравнение с ${period.previousLabel}`;
+  const quality = answers.numbers ? "ready" : numbers.isError ? "failed" : "loading";
   const authorshipDays = Math.min(AUTHORSHIP_MAX_DAYS, daysInRange(period.from, today));
   const empty = model !== undefined && model.journal.length === 0 && model.chatters.length === 0;
   // The whole period lies before Hub began counting shifts: nothing to show, nothing to compare.
@@ -111,7 +104,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   // A period longer than Hub reads, whose days cut off all lie before Hub counted.
   const cutBeforeCounting = window.clipped && model !== undefined && model.knownSince !== null && addDays(window.from, -1) < model.knownSince;
 
-  // The comparison is said once, here; the grid's cells only carry it on hover.
+  // The comparison is said once, here.
   let meta: ReactNode;
   // Before Hub counted: the empty state says it once, the header says nothing to compare.
   if (beforeCounting) meta = <span />;
@@ -132,13 +125,14 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     void queryClient.invalidateQueries({ queryKey: CHATTER_NUMBERS_KEY });
   };
 
-  let body;
+  // What stands in the table's place when it has nothing to show.
+  let instead: ReactNode;
   // Asked again after a failure, by hand or by the minute: the words of the failure stay until an answer comes.
   if (!sales.data && (sales.isError || sales.errorUpdateCount > 0)) {
-    body = <ErrorState onRetry={refresh} retrying={sales.isFetching} />;
+    instead = <ErrorState onRetry={refresh} retrying={sales.isFetching} />;
   } else if (empty && beforeCounting) {
     const thisWeek = withPeriod(new URLSearchParams(location.search), currentWeek(today)).toString();
-    body = (
+    instead = (
       <EmptyState
         title={`Hub считает смены с ${formatDay(model.knownSince!)}`}
         action={<LinkButton to={{ pathname: location.pathname, search: thisWeek }}>К этой неделе</LinkButton>}
@@ -149,7 +143,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   } else if (empty) {
     const words = periodWords(period);
     const previousWeek = spec.kind === "week" ? withPeriod(new URLSearchParams(location.search), stepWeek(spec, -1, today)).toString() : null;
-    body = mine ? (
+    instead = mine ? (
       <EmptyState
         title={`У вас ${words} смен нет`}
         action={<LinkButton to={{ pathname: shifts, search: everyone.toString() }}>Все смены</LinkButton>}
@@ -169,44 +163,16 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         Никто не работал в расширении ChatGoose, или у чаттеров ещё старая версия расширения.
       </EmptyState>
     );
-  } else if (!studio) {
-    body = (
-      <StaleArea stale={stale} next={formatDayRange(asked.from, asked.to)} layout="stack">
-        <WeekGrid
-          model={model}
-          versus={versus}
-          loading={!model}
-          weekly={!stale && spec.kind === "week"}
-          page={page}
-          columns={windowColumns(asked, today)}
-          mine={mine}
-        />
-        <Journal
-          model={model}
-          isOwner={isOwner}
-          quality={quality}
-          onRetryQuality={() => void numbers.refetch()}
-          retryingQuality={numbers.isFetching}
-          loading={!model}
-          page={page}
-          reportNotes={notes}
-          ruled={ruleFrom !== null}
-          mine={mine}
-        />
-      </StaleArea>
-    );
   }
 
-  if (studio) {
-    body = (
-      <PartPlace fallback={<Skeleton height={400} radius={16} />}>
-        <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
-          now={answers.sales?.serverNow} before={stale} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
-          updated={readAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
-          empty={body} />
-      </PartPlace>
-    );
-  }
+  const body = (
+    <PartPlace fallback={<Skeleton height={400} radius={16} />}>
+      <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
+        now={answers.sales?.serverNow} before={stale} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
+        updated={readAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
+        empty={instead} />
+    </PartPlace>
+  );
   if (home) {
     return (
       <>

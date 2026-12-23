@@ -17,7 +17,7 @@ function selected(basename: string, route: string) {
   ));
 }
 
-it.each(["/workboard", "/workboard/classic", "/workboard/preview/42", "/workboard/beta", "/workboard/beta/preview/42"])(
+it.each(["/workboard", "/workboard/preview/42"])(
   "resolves fan periods and filter overrides under %s",
   (base) => {
     expect(selected(base, "/fans?days=30")).toBe("30d");

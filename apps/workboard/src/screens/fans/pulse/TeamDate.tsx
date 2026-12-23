@@ -4,7 +4,7 @@ import { CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import type { FanPulseDate, FanPulseList } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
 import { day } from "../sources/model.js";
 import { pageKey } from "./pageData.js";

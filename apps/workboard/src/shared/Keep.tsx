@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import "./keep.css";
 
 /**

@@ -10,7 +10,7 @@ import { kernel } from "./hub.js";
 import { NAV_KEY } from "./nav.js";
 import { START_KEY } from "./start.js";
 import { useMe } from "./useMe.js";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 
 /** Only this password-gated card edits details. Reading the start summary never imports the mutation. */
 function useSetPayoutDetails() {

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
-import { ChatDetails } from "../Transcript";
+import { ChatDetails } from "../ChatDetails";
 import { Evidence } from "../Evidence";
 import type { ReviewModel } from "../data";
 

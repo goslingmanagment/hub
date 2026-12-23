@@ -1,6 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { MattersWaitingQuery } from "@agency_hub_core/contracts";
-import { studio } from "@/app/edition";
 import { kernel } from "./hub.js";
 
 /**
@@ -16,6 +15,5 @@ function listQuery(query: MattersWaitingQuery) {
   });
 }
 
-export const inboxView: MattersWaitingQuery = studio ? { view: "inbox" } : {};
 export const mattersListQuery = listQuery({});
-export const personalMattersQuery = listQuery(inboxView);
+export const personalMattersQuery = listQuery({ view: "inbox" });

@@ -6,7 +6,6 @@ import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark
 import { formatDay, formatDayRange, formatDuration } from "@agency_hub_core/ui/format";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
-import { studio } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
@@ -180,7 +179,7 @@ export function TeamScreen() {
             )}
           </>
         )}
-        {studio && fullOwner && <GuideDisclosure />}
+        {fullOwner && <GuideDisclosure />}
         <HowItCounts versus={versusTitle(period)} />
       </div>
     </>

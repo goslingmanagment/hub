@@ -288,26 +288,25 @@ function Week({ rows, totals, loading, failed }: {
 }
 
 /**
- * The person's own day. A leader with no shift of their own this week and no money of the week with no shift sees none
- * of it (their «Ждут вас» is «Решить») but «Общак»: a pot's participants are its page's workers, shifts or not. A read
- * that failed is said, never taken for an empty week. A leader who never had a shift (the menu's read says) is not asked for.
+ * The own day of whoever leads a team, under the teams. With no shift of their own this week and no money of the week with
+ * no shift there is none of it but «Общак»: a pot's participants are its page's workers, shifts or not. A read that failed
+ * is said, never taken for an empty week. A leader who never had a shift (the menu's read says) is not asked for.
  */
-export function OwnToday({ leader }: { leader: boolean }) {
+export function OwnToday() {
   const nav = useWorkboardNav();
-  const shifts = useTodayShifts(WEEK_DAYS, undefined, false, !leader || nav.data?.hasOwnShifts === true || (nav.isError && !nav.data));
+  const shifts = useTodayShifts(WEEK_DAYS, undefined, false, nav.data?.hasOwnShifts === true || (nav.isError && !nav.data));
   const today = useToday();
   const rows = shifts.data ? rowsOf(shifts.data.rows) : undefined;
   const works = (rows ?? []).some((row) => row.shift !== null);
   const offShift = (shifts.data?.stats.totals.withoutShiftNetMills ?? 0) > 0;
   const failed = shifts.isError && !shifts.data;
   const week = { from: addDays(moscowToday(), -(WEEK_DAYS - 1)), to: moscowToday() };
-  if (leader && !works && !offShift && !failed) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
+  if (!works && !offShift && !failed) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
   return (
     <div className="today-grid today-grid--own">
-      {leader && <h2 className="today-part">Ваши смены</h2>}
+      <h2 className="today-part">Ваши смены</h2>
       <FromLastShift today={today.data} />
       <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
-      {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
       <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>

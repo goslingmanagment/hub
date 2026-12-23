@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { matchRoutes, type LazyRouteFunction, type RouteObject } from "react-router";
 import type { MenuItem } from "@agency_hub_core/ui/screens";
 import { queryClient } from "@/shared/hub";
-import { PRODUCT_BASE, studio } from "./edition.js";
+import { PRODUCT_BASE } from "./document.js";
 import { loadAhead } from "./lostChunk.js";
 
 /**
@@ -58,9 +58,10 @@ const BESIDE: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What a shift's review draws first (screens/review/index.tsx). */
-const REVIEW = (studio
-  ? [() => import("../screens/review/studio/Preview.js"), () => import("../screens/review/studio/Review.js")]
-  : [() => import("../screens/review/Classic.js")]).map((load) => () => came(load));
+const REVIEW = [
+  () => came(() => import("../screens/review/studio/Preview.js")),
+  () => came(() => import("../screens/review/studio/Review.js")),
+];
 
 /** Not on a connection paid for by the megabyte, nor on one so slow that the open screen needs all of it. */
 function roomAhead(): boolean {

@@ -1085,12 +1085,12 @@
   .cf-find {
     scroll-margin-top: calc(var(--wb-bar) + 10px);
   }
-  /* What stays free under an opened card (facts-motion.tsx): on a phone the menu's bar is there too (app/edition.css). */
+  /* What stays free under an opened card (facts-motion.tsx): on a phone the menu's bar is there too (app/site.css). */
   .cf-card {
     scroll-margin-bottom: 16px;
   }
   @media (max-width: 767px) {
-    :root[data-wb-edition]:not([data-ui-full-window]) .cf-card {
+    :root[data-wb-site]:not([data-ui-full-window]) .cf-card {
       scroll-margin-bottom: calc(81px + env(safe-area-inset-bottom));
     }
   }

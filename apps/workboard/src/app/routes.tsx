@@ -14,7 +14,7 @@ import { FrameOutline, ScreenFallback, Shell } from "./Shell.js";
 
 import { readWaitingAhead } from "../screens/waiting/ahead.js";
 import { TeamWaiting } from "../screens/waiting/team.js";
-import { frameDocument, studio, previewId, routerBase } from "./edition.js";
+import { frameDocument, previewId, routerBase } from "./document.js";
 import { PreviewBar } from "./Preview.js";
 
 /**
@@ -142,9 +142,7 @@ function SalesRedirect() {
  */
 const everyoneScreens: RouteObject[] = [
   // The source itself checks full login, page grants and a live working assignment.
-  { path: "reactivation", lazy: () => studio
-    ? import("../screens/fans/pulse/index.js").then((m) => ({ Component: m.PulseScreen }))
-    : import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
+  { path: "reactivation", lazy: () => import("../screens/fans/pulse/index.js").then((m) => ({ Component: m.PulseScreen })) },
   // «Сегодня» (products package W): the home of every role — the person's own day, and the teams they lead.
   { path: "today", lazy: () => import("../screens/today/index.js").then((m) => withParts(m.TodayScreen, m.todayParts)) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's

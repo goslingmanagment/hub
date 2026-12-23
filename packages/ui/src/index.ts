@@ -37,7 +37,7 @@ export { saleReversalBadge, type SaleReversalBadge } from "./reversals.js";
 export { Duration } from "./components/Duration.js";
 export { Facts, type FactItem } from "./components/Facts.js";
 export { Checkbox, Field, Select, Switch, Textarea, TextInput } from "./components/Field.js";
-export { Fan, collidingFanNames, fanFallback, fanNameCollides, fanText, type FanLike, type FanProps } from "./components/Fan.js";
+export { Fan, collidingFanNames, fanFallback, fanNameCollides, type FanLike, type FanProps } from "./components/Fan.js";
 export { useGlide } from "./components/glide.js";
 export { HeatGrid, type HeatGridProps, type HeatGridRow, type HeatStep } from "./components/HeatGrid.js";
 export { Kbd } from "./components/Kbd.js";
