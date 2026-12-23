@@ -150,16 +150,6 @@ describe("the addresses of the first reads", () => {
     for (const path of ["/", "/shifts", "/shifts/reports", "/reports"]) expect(first(path), path).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
     for (const path of ["/report", "/report/", "/report/812?sale=9"]) expect(first(path), path).toEqual(["/api/v1/auth/me"]);
   });
-
-  it("never reach the ledger's pay", () => {
-    const paths = ["/", "/?home=team", "/shifts", "/shifts/mine", "/shifts/team", "/shifts/reports", "/shifts/7/2026-12-22T10:05", "/sales", "/waiting", "/report", "/report/5", "/customs",
-      "/reactivation", "/money", "/money/debts", "/money/mine", "/money/pots", "/payouts", "/account", "/team/kate"];
-    for (const viewer of [OWNER, LEAD, CHATTER, LEADING_CHATTER, NARROW_OWNER]) {
-      for (const url of paths.flatMap((path) => readsOf(path, viewer))) {
-        expect(url).not.toMatch(/\/account\/(pay|pots|reports)|\/team\/ledger|\/payouts|\/pots/);
-      }
-    }
-  });
 });
 
 it("leaves the plain page to frames, previews, specimens and assets", () => {

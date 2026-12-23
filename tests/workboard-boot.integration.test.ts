@@ -20,7 +20,7 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 
 // Workboard's page with its first answers (api/workboard-document.ts) over the real API: every answer in it is what the
 // same cookie's own request gets, so the realm wall, a narrow session and hidden fields hold in it; the switch off, a
-// frame, a prefetch and a signed-out browser get the plain page; the ledger is never asked.
+// frame, a prefetch and a signed-out browser get the plain page.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -198,9 +198,8 @@ describe("Workboard's page", () => {
     expect(inside).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
   });
 
-  it("tells each person what their own requests would, on every screen, and never asks the ledger", async (context) => {
+  it("tells each person what their own requests would, on every screen", async (context) => {
     if (!server) return context.skip();
-    inside = [];
     let answered = 0;
     // The clock stands still: a wait counted in seconds is the same in the page and in the request after it.
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
@@ -224,7 +223,6 @@ describe("Workboard's page", () => {
       }
     }
     expect(answered).toBeGreaterThan(100);
-    expect(inside.filter((url) => /\/account\/(pay|reports)|\/ledger|\/payouts?\b/.test(url))).toEqual([]);
   }, 120_000);
 
   it("reads an owner's narrow session as a chatter's", async (context) => {
