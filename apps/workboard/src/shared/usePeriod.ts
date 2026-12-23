@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { studio, tabKey } from "@/app/edition";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { hasPeriodParams, parsePeriod, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
+
+/** Effective search while the router writes the remembered period into a bare address. */
+export const RestoredPeriod = createContext<URLSearchParams | null>(null);
 
 export interface UsePeriod {
   /** What the address asks for (the current week when it asks nothing). */
@@ -23,7 +26,8 @@ export interface UsePeriod {
  * one opens the period last used in this tab (`useRestoredPeriod` in the shell).
  */
 export function usePeriod(trailingWeek = false): UsePeriod {
-  const [search, setSearch] = useSearchParams();
+  const [params, setSearch] = useSearchParams();
+  const search = useContext(RestoredPeriod) ?? params;
   const today = moscowToday();
   const spec = useMemo<PeriodSpec>(() => trailingWeek && !hasPeriodParams(search)
     ? { kind: "range", from: addDays(today, -6), to: today }
@@ -63,11 +67,10 @@ function remember(params: string): void {
 /**
  * The shell's half of the period memory (spec §3 r2, D3): every period an
  * address names is remembered for this tab; an address that names none gets the
- * remembered one. Returns the search to replace the address with, or null when
- * the address is fine as it is. The shell renders `<Navigate replace>` with it
- * before any screen reads, so a screen never fetches the current week first.
+ * remembered one. The shell supplies the merged search on the first render
+ * so a screen neither disappears nor fetches the current week before replace.
  */
-export function useRestoredPeriod(): string | null {
+export function useRestoredPeriod(): URLSearchParams | null {
   const location = useLocation();
   // Fan screens resolve their own ?period= and legacy ?days= links. Restoring the shifts
   // calendar there would override their defaults or add a second, conflicting period.
@@ -84,5 +87,5 @@ export function useRestoredPeriod(): string | null {
   if (!hasPeriodParams(restored)) return null;
   const merged = new URLSearchParams(search);
   for (const [key, value] of pickPeriodParams(restored)) merged.set(key, value);
-  return `?${merged.toString()}`;
+  return merged;
 }

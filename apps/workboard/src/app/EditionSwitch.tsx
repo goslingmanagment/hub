@@ -17,7 +17,7 @@ import type { ScreenHandle } from "./routes.js";
 import { Modal } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
-import { matchScreen, menuItemAt, screenById } from "@agency_hub_core/ui/screens";
+import { matchScreen, menuItemAt, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { studio, PRODUCT_BASE, switchHref } from "./edition.js";
 import { PreviewButton } from "./Preview.js";
@@ -52,7 +52,7 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
   timeZone: MOSCOW_TIME_ZONE,
 });
 
-export function BoardBar({ hasSources, canPreview }: SwitchProps) {
+export function BoardBar({ hasSources, canPreview, role }: SwitchProps & { role: Role }) {
   const location = useLocation();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -78,7 +78,7 @@ export function BoardBar({ hasSources, canPreview }: SwitchProps) {
             <ChevronRight size={14} aria-hidden />
             {parent && (
               <>
-                <Link to={{ pathname: parent.path.slice(PRODUCT_BASE.length), search: carryParams(location.search).toString() }}>
+                <Link to={{ pathname: screenEntryPath(parent, role).slice(PRODUCT_BASE.length), search: carryParams(location.search).toString() }}>
                   {parent.label}
                 </Link>
                 <ChevronRight size={14} aria-hidden />

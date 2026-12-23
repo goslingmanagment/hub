@@ -5,6 +5,7 @@ import { Button, Skeleton, Spinner } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { Freshness } from "@/shared/Freshness";
+import { useSectionPath } from "@/shared/links";
 import { perHourMills } from "@/shared/metrics";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { NO_NORMS } from "@/shared/shiftNorms";
@@ -59,6 +60,7 @@ function outsideParts(o: Omit<ShiftsModel["outside"], "sales" | "pages" | "daily
 }
 
 function SaleDetails({ outside, mine }: { outside: ShiftsModel["outside"]; mine: boolean }) {
+  const shifts = useSectionPath("shifts");
   return (
     <>
       <p>
@@ -89,7 +91,7 @@ function SaleDetails({ outside, mine }: { outside: ShiftsModel["outside"]; mine:
           </dl>
         </>
       )}
-      <Link className="all" to="/shifts">
+      <Link className="all" to={shifts}>
         Смены и правила подсчёта
       </Link>
     </>

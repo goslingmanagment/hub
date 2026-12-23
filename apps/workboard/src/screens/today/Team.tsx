@@ -7,7 +7,7 @@ import { Duration, Hint, Skeleton } from "@agency_hub_core/ui";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
-import { ShiftLink } from "@/shared/links";
+import { ShiftLink, useSectionPath } from "@/shared/links";
 import { mattersListQuery } from "@/shared/myMatters";
 import { useMe } from "@/shared/useMe";
 import { boardNumbers, useCustomBoard } from "../customs/data";
@@ -38,6 +38,7 @@ const DECIDES = [
 ];
 
 function FirstDay({ team }: { team: Team }) {
+  const shifts = useSectionPath("shifts");
   const names = team.teams.map((one) => one.name);
   return (
     <section className="today-card today-card--wide today-first" aria-labelledby="today-first">
@@ -56,7 +57,7 @@ function FirstDay({ team }: { team: Team }) {
           <h3 className="today-first__head">С чего начать</h3>
           <ol className="today-first__list">
             <li><Link className="wt-link" to="/waiting">Ждут вас</Link>: что ждёт вашего слова</li>
-            <li><Link className="wt-link" to="/shifts">Смены</Link>: кто работал вчера и как</li>
+            <li><Link className="wt-link" to={shifts}>Смены</Link>: кто работал вчера и как</li>
             <li>Разборы вчерашних смен ниже: заметка чаттеру</li>
           </ol>
         </div>
@@ -145,6 +146,7 @@ function Reports() {
 }
 
 function Reviews({ reviews }: { reviews: Team["reviews"] }) {
+  const shifts = useSectionPath("shifts");
   return (
     <section className="today-card" aria-labelledby="today-reviews">
       <h2 className="today-card__title" id="today-reviews">Разборы<span className="today-card__sub"> · вчера, без заметки</span></h2>
@@ -156,7 +158,7 @@ function Reviews({ reviews }: { reviews: Team["reviews"] }) {
               <span className="today-list__what">{formatTimeOfDay(one.startedAt)}–{formatTimeOfDay(one.endedAt)} · <Duration minutes={one.workedMinutes} />{one.pages.length > 0 ? ` · ${one.pages.join(", ")}` : ""}</span>
             </li>
           ))}
-          {reviews.length > 6 && <li className="today-list__row"><Link className="wt-link" to="/shifts">ещё {reviews.length - 6} в «Сменах»</Link></li>}
+          {reviews.length > 6 && <li className="today-list__row"><Link className="wt-link" to={shifts}>ещё {reviews.length - 6} в «Сменах»</Link></li>}
         </ul>
       )}
     </section>

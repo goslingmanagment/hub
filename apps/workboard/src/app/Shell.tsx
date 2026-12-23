@@ -2,17 +2,17 @@ import { Suspense, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, type UIMatch } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
-import { crossHref, productHome, productLinks, productName } from "@agency_hub_core/ui/place";
+import { crossHref, productLinks, productName } from "@agency_hub_core/ui/place";
 import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
 import { useOwnName, useWaitingCount } from "@/shared/identity";
-import { startOpen, useAccountStart } from "@/shared/start";
+import { boardHome, startOpen, useAccountStart } from "@/shared/start";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useHasLearn } from "@/shared/learn";
 import { useMe } from "@/shared/useMe";
-import { useRestoredPeriod } from "@/shared/usePeriod";
+import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { useNavPrefetch } from "./navPrefetch.js";
@@ -85,7 +85,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
       <PlaceFrame
         here={{ app: "workboard", basename: PRODUCT_BASE }}
         brand={productName("workboard")}
-        home={productHome("workboard")}
+        home={PRODUCT_BASE + (boardHome(role, start) ?? "/")}
         products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
         search={!chatter || studio}
         {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
@@ -99,7 +99,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {preview ? <PreviewBar /> : studio && <BoardBar {...edition} />}
+        {preview ? <PreviewBar /> : studio && <BoardBar role={role} {...edition} />}
         {children}
       </PlaceFrame>
     </div>
@@ -127,15 +127,16 @@ export function Shell() {
   const screenKey = useScreenKey();
   const main = (
     <main className="wb-main">
-      {restored !== null ? (
-        <Navigate replace to={{ pathname: location.pathname, search: restored, hash: location.hash }} state={location.state as unknown} />
-      ) : (
+      <RestoredPeriod.Provider value={restored}>
+        {restored !== null && (
+          <Navigate replace to={{ pathname: location.pathname, search: restored.toString(), hash: location.hash }} state={location.state as unknown} />
+        )}
         <ErrorBoundary key={screenKey} resetKey={location.pathname} fallback={<div className="wb-content"><ErrorState title="Не удалось открыть экран" onRetry={() => window.location.reload()}>Что-то сломалось в самом экране. Перезагрузка обычно помогает; данные в Hub не тронуты.</ErrorState></div>}>
           <Suspense fallback={<ScreenFallback />}>
             <Outlet />
           </Suspense>
         </ErrorBoundary>
-      )}
+      </RestoredPeriod.Provider>
     </main>
   );
   return <WorkboardFrame>{main}</WorkboardFrame>;

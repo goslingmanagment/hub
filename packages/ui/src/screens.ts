@@ -148,6 +148,8 @@ export interface Screen {
   notSearched?: boolean;
   /** A Workboard screen reached through the tabs of the screen with this id: the menu lists that one, and lights it here. */
   tabOf?: string;
+  /** Open the role's tab directly from the menu and search. The section path still accepts bookmarks. */
+  entryTab?: (role: Role) => string | undefined;
   /** The address's filters can make the period not the screen's to choose. */
   forcedPeriod?: (search: URLSearchParams) => ForcedPeriod | null;
   /** The screen is one page of sections (ScreenPart), each opened by its anchor. */
@@ -355,6 +357,7 @@ export const SCREENS: readonly Screen[] = [
   {
     // Everyone's (products package T): the owner every team, anyone else their teams' (Hub cuts the reads).
     id: "shifts", path: "/workboard/shifts", label: "Смены", title: "Смены", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], icon: "CalendarClock",
+    entryTab: (role) => role === "chatter" ? "my-shifts" : undefined,
     why: "Кто работал, сколько продал и как работал.",
     pageFilter: "any",
     keywords: "команда заработок кто работал на смене неделя журнал разбор смены без автора",
@@ -475,6 +478,7 @@ export const SCREENS: readonly Screen[] = [
     // «Отчёты» — people's pay, the ledger's answer to no other session — and a person's own «Мои деньги», listed only
     // while their right «видит свои деньги» is on. The address opens the role's tab.
     id: "money", path: "/workboard/money", label: "Деньги", title: "Деньги", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], icon: "Banknote", when: "money",
+    entryTab: (role) => role === "owner" ? "money-debts" : "money-mine",
     why: "Сколько начислено, к выплате и выплачено.",
     pageFilter: "any",
     keywords: "деньги выплаты долги начислено выплачено отчёты смен отчётность мои деньги",
@@ -757,6 +761,11 @@ export function screenById(id: string): Screen {
   return screen;
 }
 
+export function screenEntryPath(screen: Screen, role: Role): string {
+  const tab = screen.entryTab?.(role);
+  return tab ? screenById(tab).path : screen.path;
+}
+
 // More literal paths first: /fans/by-spend/:bucketKey before /fans/:platform/:id.
 const BY_SPECIFICITY = [...SCREENS].sort((a, b) => {
   const literal = (path: string) => path.split("/").filter((part) => part && !part.startsWith(":")).length;
@@ -1015,7 +1024,7 @@ export function productMenu(product: ScreenProduct, role: Role, holds: Partial<R
       if (screen.product !== "workboard" || screen.deep || screen.tabOf || !screenVisible(screen, role) || !listed(screen, holds)) continue;
       const section = sectionById(screen.section);
       upper.push({
-        id: screen.id, label: screen.label, icon: screen.icon ?? section?.icon ?? "Inbox", to: screen.path, app: "workboard",
+        id: screen.id, label: screen.label, icon: screen.icon ?? section?.icon ?? "Inbox", to: screenEntryPath(screen, role), app: "workboard",
         ...(screen.count ? { count: screen.count } : {}),
       });
     }

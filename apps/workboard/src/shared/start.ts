@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AccountStartResponse } from "@agency_hub_core/contracts";
 import { kernel } from "./hub.js";
-import { useMe } from "./useMe.js";
+import { homePath, useMe, type Role } from "./useMe.js";
 
 /**
  * «Начало», a newcomer's way to the first shift (`accountStart`: the session's
@@ -15,6 +15,12 @@ import { useMe } from "./useMe.js";
 export const START_KEY = ["account", "start"] as const;
 /** Its address in Workboard: /join lands the newcomer here, signed in. */
 export const START_PATH = "/start";
+
+/** The brand and the root address open the same screen. Wait for the newcomer's steps if still unknown. */
+export function boardHome(role: Role | null, start: ReturnType<typeof useAccountStart>): string | null {
+  if (role === "chatter" && start.isPending) return null;
+  return role === "chatter" && startOpen(start.data) ? START_PATH : homePath(role);
+}
 
 /** `always`: read it for any session (the account's payout card, «Начало» itself); else a chatter's only (the menu). */
 export function useAccountStart(always = false) {
