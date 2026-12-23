@@ -4,13 +4,12 @@ import type {
   CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse, CustomOrderState,
 } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { customDeadlineWords, customLeaderWords } from "@agency_hub_core/look";
 import { inExtensionFrame, kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 
 /**
- * Кастомы — the data layer and the words. One read for the board (every order
- * the viewer sees, by step), one for an order; every step answers the order
+ * Кастомы — the data layer and the words. One read for the board (every live
+ * order the viewer sees), one for an order; every step answers the order
  * after it, so the screen shows what Hub holds, never a guess.
  */
 
@@ -157,15 +156,6 @@ export function useCustomCreate() {
   });
 }
 
-export function useDismissSale() {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { suppressGlobalError: true },
-    mutationFn: (transactionRef: string) => kernel.customSaleDismiss({ params: { transactionRef } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: BOARD_KEY }),
-  });
-}
-
 /**
  * A read of the board refused, in words: a sign-in that is gone (401) or a door that is shut (403) says so, never
  * «Hub не ответил». In the extension's frame a 401 is ChatGoose's sign-in (its token, `signed_out`).
@@ -207,49 +197,11 @@ export function stepFailure(error: unknown): string {
   return "Не получилось. Hub вернул ошибку.";
 }
 
-// ── The board's columns ─────────────────────────────────────────────────────
-
-export type ColumnId = "recorded" | "paid" | "checked" | "at_model" | "shot" | "given";
-
-export const COLUMNS: ReadonlyArray<{ id: ColumnId; title: string; states: readonly CustomOrderState[]; empty: string }> = [
-  { id: "recorded", title: "Записаны", states: ["recorded"], empty: "Новых нет" },
-  { id: "paid", title: "Оплачены", states: ["paid"], empty: "Все оплаченные проверены" },
-  { id: "checked", title: "Проверены", states: ["checked"], empty: "Все проверенные у модели" },
-  { id: "at_model", title: "У модели", states: ["at_model", "partly", "revision", "refused"], empty: "У модели ничего" },
-  { id: "shot", title: "Сняты", states: ["shot"], empty: "Нечего отдавать" },
-  { id: "given", title: "Отданы", states: ["given", "closed"], empty: "За неделю не отдавали" },
-];
-
-export function columnOf(order: Pick<CustomOrder, "state">): ColumnId | null {
-  return COLUMNS.find((column) => column.states.includes(order.state))?.id ?? null;
-}
-
 /** A part of an order, as the card orders it. */
 export type CustomPart = CustomOrder["partsDone"][number];
 export const PART_WORDS: Record<CustomPart, string> = { video: "видео", photos: "фото" };
 /** «видео», «видео и фото». */
 export const partsWords = (parts: readonly CustomPart[]) => parts.map((part) => PART_WORDS[part]).join(" и ");
-
-export const STATE_TONE: Partial<Record<CustomOrderState, "success" | "warning" | "danger" | "info" | "off">> = {
-  checked: "info",
-  partly: "info",
-  revision: "warning",
-  refused: "danger",
-  shot: "success",
-  given: "success",
-  closed: "off",
-  cancelled: "off",
-};
-
-/** «осталось 2 дня», «сегодня последний день», «просрочен на 3 дня», or nothing without a deadline (Hub's look: one copy). */
-export function deadlineWords(order: Pick<CustomBoardOrder, "deadlineOn" | "overdueDays" | "state">, serverNow: string): { text: string; late: boolean } | null {
-  return customDeadlineWords(order, serverNow);
-}
-
-/** «У кого сейчас»: who leads the order's current step, and where (Hub's look: the extension's fan panel says the same). */
-export function leaderWords(order: Pick<CustomOrder, "leader">): string | null {
-  return customLeaderWords(order.leader);
-}
 
 /** The fan as the board names him: his name, or what the card says while he is not confirmed. */
 export function fanWords(order: Pick<CustomBoardOrder, "fan" | "buyer" | "fanErased">): { name: string; confirmed: boolean } {

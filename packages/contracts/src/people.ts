@@ -35,7 +35,7 @@ export const PERSON_ROLES = ["owner", "team_lead", "chatter", "content_manager",
 export const PERSON_STATES = ["invited", "set_up", "working", "left"] as const;
 /**
  * Narrow rights beside the role. customs_lead — «ведёт кастомы»; records_customs — «записывает кастомы в
- * системе»: the person gets the custom checks' matters (an unrecorded custom, «отдайте фану»), off by default;
+ * системе»: decides nothing, a value the stored rights and their history may name;
  * submits_shift — «сдаёт смену в системе»: the person's switch of the shift report in Hub (ecosystem package F;
  * off — «Мои смены» as before); sees_own_pay — «видит свои деньги»: the person's switch of «Мои деньги» on «Мои
  * смены» (ecosystem package H1; off — the screen as before); reviews_shift_reports — «проверяет отчёты смен»

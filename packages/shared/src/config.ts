@@ -129,9 +129,7 @@ const envSchema = z.object({
   PEOPLE_TELEGRAM_BOT_TOKEN: optionalTrimmedStringSchema,
   PEOPLE_MESSAGE_KINDS: z.string().default("{}"),
   PEOPLE_MESSAGE_CHATS: z.string().default("{}"),
-  // Custom orders that keep themselves true (customs facts spec): the owner's live switch (off) and the tiers'
-  // correction (custom-tier-overrides.ts, [] — none).
-  CUSTOMS_FACTS: booleanSchema.default(false),
+  // Which tiers include a custom where the wording match is wrong (custom-tier-overrides.ts, [] — none corrected).
   CUSTOM_TIER_OVERRIDES: z.string().default("[]"),
   // The receipt-time epochs in which catalog rows are journaled as batch events (catalog-batch-epochs.ts; [] —
   // none). Live epochs belong solely in config_settings so the first live write never splits from env.
@@ -632,8 +630,6 @@ export interface AppConfig {
   peopleMessageKinds?: string;
   /** PEOPLE_MESSAGE_CHATS (live): the work chats per model, JSON (people-messages.ts). */
   peopleMessageChats?: string;
-  /** CUSTOMS_FACTS (live): the custom orders' automatic behaviour and the facts screen; off — as before. */
-  customsFacts?: boolean;
   /** CUSTOM_TIER_OVERRIDES (live): which tiers include a custom where the wording match is wrong, JSON (custom-tier-overrides.ts). */
   customTierOverrides?: string;
   /** CATALOG_BATCH_EPOCHS (live): the receipt-time epochs of catalog batch events, JSON (catalog-batch-epochs.ts). */
@@ -1108,7 +1104,6 @@ export function loadConfig(
     peopleTelegramBotToken: parsed.PEOPLE_TELEGRAM_BOT_TOKEN ?? null,
     peopleMessageKinds: parsed.PEOPLE_MESSAGE_KINDS,
     peopleMessageChats: parsed.PEOPLE_MESSAGE_CHATS,
-    customsFacts: parsed.CUSTOMS_FACTS,
     customTierOverrides: parsed.CUSTOM_TIER_OVERRIDES,
     catalogBatchEpochs: parsed.CATALOG_BATCH_EPOCHS,
     captureEngineCasMode: parsed.CAPTURE_ENGINE_CAS_MODE,

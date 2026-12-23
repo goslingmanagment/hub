@@ -93,7 +93,6 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "customOrder",
   "customOrderCreate",
   "customOrderAct",
-  "customSaleDismiss",
   // The facts screen's blocks (customs facts spec §13), read: the given and the closed, the findings the person resolves
   // (resolving one needs the password, below), what the system and the agents changed by themselves and its undo.
   "customOrdersDone",

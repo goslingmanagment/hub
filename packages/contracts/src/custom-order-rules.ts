@@ -630,10 +630,6 @@ export function dottedDay(day: string): string {
 export function moscowDay(at: Date): string {
   return moscowDayOfMs(at.getTime());
 }
-/** The deadline is behind: its Moscow day has ended. */
-export function deadlinePassed(deadlineOn: string | null, now: Date): boolean {
-  return deadlineOn !== null && moscowDay(now) > deadlineOn;
-}
 
 /** The buyer's link as the card prints it: Fansly `…/<username>/posts`, OnlyFans `…/<username>` or `…/u<number>`. */
 export function buyerLinkOf(fan: { platform: string; fanRef: string; username: string | null }): string {

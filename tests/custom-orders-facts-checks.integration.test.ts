@@ -7,19 +7,20 @@ import {
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { reportUnmatchedCards, runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
+import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
+import { reportCardFindings } from "../apps/runtime/src/services/custom-orders/findings.ts";
 import { applyCustomStep, factsOfRow, recordCustomOrder, urgencyOfRow } from "../apps/runtime/src/services/custom-orders/index.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 
-// Custom orders that keep themselves true (customs facts spec §6, §8; behind the switch `customsFacts`). The exact
+// Custom orders that keep themselves true (customs facts spec §6, §8). The exact
 // «given»: an order's files are its model's vault files named with its code; a page's message that carried every one
 // of them to the order's fan (any account of the person) — free, or priced and bought — marks it given, and a bought
 // one's purchase pays it; every file sent but a priced one not bought is «sent, not opened»; the same file sent to
 // another fan means nothing (customs are resold); a message a person took off the order is no evidence. An order
-// closes 72 hours after the mark, whatever the message's time. The switch-on step turns every open matter of the
-// retired kinds into a finding before it closes them. Every name, number and file is made up.
+// closes 72 hours after the mark, whatever the message's time. A card the reader found is a finding, never a matter.
+// Every name, number and file is made up.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -32,8 +33,6 @@ const ago = (ms: number) => new Date(T.getTime() - ms);
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
-/** The same app with the switch on. */
-let on: AppContext;
 let ownerId = 0;
 let pageId = 0;
 const fans = { a: 0, a2: 0, b: 0, tipper: 0 };
@@ -135,7 +134,6 @@ describe("custom orders keep themselves true: the checks pass", () => {
     testDb = await startIntegrationTestDatabase();
     if (!testDb) return;
     app = createTestAppContext(testDb);
-    on = { ...app, config: { ...app.config, customsFacts: true } };
     ownerId = (await createUserAccount(app, { username: "boss", role: "owner", password: "boss-secret" }, { source: "cli" })).id;
     const model = await createModel(app.db, { slug: "demo-model", name: "Demo Model" });
     pageId = (await createFanslyPage(app.db, { modelId: model!.id, label: "demo-1" }))!.id;
@@ -159,10 +157,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
     const message = await send(conv.a, ago(2 * DAY), [{ offerRef: await offer(await file(order)) }]);
-    // With the switch off nothing moves by itself.
     await runCustomOrderChecks(app, T);
-    expect((await orderOf(order)).state).toBe("shot");
-    await runCustomOrderChecks(on, T);
     expect(await orderOf(order)).toEqual({ state: "given", givenMessageRef: message, givenAt: ago(2 * DAY).toISOString(), sentAt: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -172,7 +167,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const bundle = String(nextRef++);
     await offer(await file(order), bundle);
     const message = await send(conv.a, ago(2 * DAY), [{ bundleRef: bundle }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: message });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -182,7 +177,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const sent = await offer(await file(order));
     await offer(await file(order));
     await send(conv.a, ago(2 * DAY), [{ offerRef: sent }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -191,11 +186,11 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const order = await shotOrder();
     const offerRef = await offer(await file(order));
     const message = await send(conv.a, ago(2 * DAY), [{ offerRef }], 20_000);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: ago(2 * DAY).toISOString() });
     expect(await paymentsOf(order)).toEqual([]);
     const bought = await purchase(fans.a, offerRef, ago(DAY));
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "given", givenMessageRef: message, givenAt: ago(2 * DAY).toISOString(), sentAt: null });
     expect(await paymentsOf(order)).toEqual([bought]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -204,7 +199,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
     await send(conv.b, ago(2 * DAY), [{ offerRef: await offer(await file(order)) }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -212,7 +207,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
     const message = await send(conv.a2, ago(2 * DAY), [{ offerRef: await offer(await file(order)) }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: message });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -221,7 +216,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const order = await shotOrder();
     const message = await send(conv.a, ago(2 * DAY), [{ offerRef: await offer(await file(order)) }]);
     await q("insert into custom_order_rejections (order_id, kind, ref, rejected_by_user_id) values ($1, 'given', $2, $3)", [order, message, ownerId]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -232,25 +227,24 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await q("update custom_orders set created_at = $2 where id = $1", [order, ago(11 * DAY).toISOString()]);
     await applyCustomStep(app, { orderId: order, step: { action: "issue", text: "Другой срок" }, actor: { door: "system" }, viewer: null, now: ago(DAY) });
     await send(conv.a, ago(10 * DAY), [{ offerRef: await offer(await file(order)) }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenAt: ago(10 * DAY).toISOString() });
     const scope = { pageIds: [pageId], unknownPage: false, realm: "live" as const, closedSince: ago(30 * DAY), limit: 100 };
-    const live = await listCustomOrders(app.db, { ...scope, live: true, doneSince: scope.closedSince });
+    const live = await listCustomOrders(app.db, scope);
     expect(live.map((row) => row.id)).not.toContain(order);
     const done = await listCustomOrdersDone(app.db, scope);
     const given = done.find((row) => row.id === order)!;
     expect(given.issue).toMatchObject({ text: "Другой срок" });
     expect(urgencyOfRow(given, factsOfRow(given), T).burning).toBe(false);
     expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
-    await runCustomOrderChecks(on, new Date(T.getTime() + 71 * HOUR));
+    await runCustomOrderChecks(app, new Date(T.getTime() + 71 * HOUR));
     expect((await orderOf(order)).state).toBe("given");
-    await runCustomOrderChecks(on, new Date(T.getTime() + 73 * HOUR));
+    await runCustomOrderChecks(app, new Date(T.getTime() + 73 * HOUR));
     expect((await orderOf(order)).state).toBe("closed");
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("on the switch, turns every open matter of the retired kinds into a finding before closing it", async (context) => {
+  it("writes a tip whose note speaks of a custom and a card the reader found as findings, never matters", async (context) => {
     if (!testDb) return context.skip();
-    // Before the switch: a tip whose note speaks of a custom is a matter, and so is a card the reader found.
     const soldAt = ago(3 * DAY);
     await upsertTransaction(app.db, {
       platformAccountId: pageId, source: "fansly:rest", fanId: fans.tipper, transactionId: "tip-custom", correlationId: "tip-ctx-1", rawType: "7001",
@@ -263,20 +257,14 @@ describe("custom orders keep themselves true: the checks pass", () => {
       [pageId, soldAt.toISOString()]);
     const sale = Number((await q("select id from transactions where transaction_id = 'tip-custom'")).rows[0].id);
     const card = "tg:1000000001/3/777";
+    const report = () => reportCardFindings(app, [{ telegramRef: card, postedAt: ago(2 * DAY).toISOString() }], T);
+    expect(await report()).toBe(1);
+    expect(await report()).toBe(0);
     await runCustomOrderChecks(app, T);
-    await reportUnmatchedCards(app, { cards: [{ telegramRef: card, postedAt: ago(2 * DAY).toISOString() }], complete: false, agentKeyId: 1 }, T);
-    const keys = [`custom.unrecorded:${sale}`, `custom.card_without_order:${card}`];
-    for (const key of keys) expect((await findMatterByKey(app.db, key))?.state, key).toBe("open");
-
-    await runCustomOrderChecks(on, T);
-    for (const key of keys) expect(await findMatterByKey(app.db, key), key).toMatchObject({ state: "closed", closedHow: "withdrawn" });
     const found = (await q("select source, ref, status from custom_findings where (source, ref) in (('sale', $1), ('model_group', $2)) order by source",
       [String(sale), card])).rows;
     expect(found).toEqual([{ source: "model_group", ref: card, status: "open" }, { source: "sale", ref: String(sale), status: "open" }]);
-    // The retired kinds are no longer written: the same card reported again is a finding, never a matter again.
-    await reportUnmatchedCards(on, { cards: [{ telegramRef: card }], complete: true, agentKeyId: 1 }, T);
-    await runCustomOrderChecks(on, T);
-    for (const key of keys) expect((await findMatterByKey(app.db, key))?.state, key).toBe("closed");
+    for (const key of [`custom.unrecorded:${sale}`, `custom.card_without_order:${card}`]) expect(await findMatterByKey(app.db, key), key).toBeNull();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("does not close a given order whose sale the platform took back: it burns, the owner's to settle", async (context) => {
@@ -291,7 +279,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
              values ($1, $2, $3, 'chargeback', 'chargeback', 'posted', 'ok', 30000, 30000, 24000, $4, 'fansly:rest', 'USD')`,
     [pageId, fans.a, `${paid.name}:chargeback`, ago(DAY).toISOString()]);
     const past = later(73 * HOUR);
-    await runCustomOrderChecks(on, past);
+    await runCustomOrderChecks(app, past);
     expect((await orderOf(order)).state).toBe("given");
     const row = (await findCustomOrder(app.db, order))!;
     expect(urgencyOfRow(row, factsOfRow(row), past)).toMatchObject({ burning: true });
@@ -305,12 +293,12 @@ describe("custom orders keep themselves true: the checks pass", () => {
     // One message, two priced offers: the custom and another clip.
     const message = await send(conv.a, ago(2 * DAY), [{ offerRef: custom }, { offerRef: extra }], 20_000);
     await purchase(fans.a, extra, ago(DAY));
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: ago(2 * DAY).toISOString() });
     expect(await paymentsOf(order)).toEqual([]);
     // The fan buys the custom too: given, paid by that purchase alone.
     const paid = await purchase(fans.a, custom, ago(HOUR));
-    await runCustomOrderChecks(on, later(HOUR));
+    await runCustomOrderChecks(app, later(HOUR));
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: message });
     expect(await paymentsOf(order)).toEqual([paid]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -329,7 +317,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     [pageId, fans.a, `${paid.name}:reversal`, ago(DAY).toISOString()]);
     const row = (await findCustomOrder(app.db, order))!;
     expect(factsOfRow(row).paid.value).toBe("conflict");
-    await runCustomOrderChecks(on, later(73 * HOUR));
+    await runCustomOrderChecks(app, later(73 * HOUR));
     expect((await orderOf(order)).state).toBe("given");
 
     // A mark set again since it was read: the close under the lock reads its own age and refuses.
@@ -389,7 +377,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
       const names = new Map(Object.entries({ ...stands, ...settled }).map(([name, id]) => [id, name]));
       return rows.flatMap((row) => names.get(row.id) ?? []).sort();
     };
-    expect(named(await listCustomOrders(app.db, { ...scope, live: true, doneSince: scope.closedSince }))).toEqual(Object.keys(stands).sort());
+    expect(named(await listCustomOrders(app.db, scope))).toEqual(Object.keys(stands).sort());
     const done = await listCustomOrdersDone(app.db, scope);
     expect(named(done)).toEqual(Object.keys(settled).sort());
     expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
@@ -401,7 +389,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
       pageId, fanId: fans.a, buyer: null, conversationRef: null, card: { task: "Ролик без срока" }, deadlineOn: null, state: "recorded",
       acceptedByUserId: null, origin: "agent", actor: { door: "system" }, createdAt: ago(5 * DAY), now: ago(5 * DAY),
     });
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     const set = (await findCustomOrder(app.db, order))!;
     expect(set).toMatchObject({ deadlineDefault: true });
     expect(set.deadlineOn).not.toBeNull();
@@ -409,7 +397,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     expect(events.rows.map((row) => row.changes)).toEqual([{ from: null, to: set.deadlineOn, approximate: true }]);
     // The board's «Вернуть срок»: the person's empty deadline is theirs.
     await byPerson(order, { action: "deadline", deadlineOn: null, by: "person" }, later(HOUR));
-    await runCustomOrderChecks(on, later(2 * HOUR));
+    await runCustomOrderChecks(app, later(2 * HOUR));
     expect(await findCustomOrder(app.db, order)).toMatchObject({ deadlineOn: null, deadlineDefault: false });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -419,13 +407,13 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const offerRef = await offer(await file(order));
     const first = await send(conv.a, ago(2 * DAY), [{ offerRef }]);
     await send(conv.a, ago(36 * HOUR), [{ offerRef }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: first });
     await byPerson(order, { action: "ungive" }, later(HOUR));
-    await runCustomOrderChecks(on, later(2 * HOUR));
+    await runCustomOrderChecks(app, later(2 * HOUR));
     expect(await orderOf(order)).toMatchObject({ state: "shot", givenMessageRef: null });
     const afterIt = await send(conv.a, later(90 * 60_000), [{ offerRef }]);
-    await runCustomOrderChecks(on, later(3 * HOUR));
+    await runCustomOrderChecks(app, later(3 * HOUR));
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: afterIt });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -433,7 +421,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     if (!testDb) return context.skip();
     const order = await shotOrder();
     const first = await send(conv.a, ago(2 * DAY), [{ offerRef: await offer(await file(order)) }]);
-    await runCustomOrderChecks(on, T);
+    await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenMessageRef: first });
     await byPerson(order, { action: "revision", note: "Другой свет" }, later(HOUR));
     expect((await orderOf(order)).state).toBe("revision");
@@ -445,7 +433,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
              values ($1, 'fansly', $2, $3, null, 'vault_media', 'vault', $4, $4, $5, 1, 1, 1)`,
     [pageId, lateMedia, `demo_retake_K-${order}_custom.mp4`, later(2 * HOUR).toISOString(), HASH]);
     await send(conv.a, ago(DAY), [{ offerRef: await offer(lateMedia) }]);
-    await runCustomOrderChecks(on, later(3 * HOUR));
+    await runCustomOrderChecks(app, later(3 * HOUR));
     expect(await orderOf(order)).toMatchObject({ state: "revision", givenMessageRef: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

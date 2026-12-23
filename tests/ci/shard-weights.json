@@ -56,7 +56,6 @@
     "tests/conversation-depth.integration.test.ts": 0.8,
     "tests/creator-posts-projection.integration.test.ts": 1.6,
     "tests/cross-page-spenders.integration.test.ts": 1,
-    "tests/custom-orders-checks.integration.test.ts": 1.1,
     "tests/custom-orders.integration.test.ts": 2.2,
     "tests/db-write.integration.test.ts": 1,
     "tests/deploy-page-browser-add-profile.test.ts": 4.1,

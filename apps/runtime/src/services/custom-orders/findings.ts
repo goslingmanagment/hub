@@ -9,8 +9,6 @@ import {
   type CustomFindingActionBody,
 } from "@agency_hub_core/contracts";
 import {
-  closeMatter,
-  copyCustomSaleDismissals,
   customTipNote,
   findCustomFinding,
   findCustomOrder,
@@ -20,23 +18,19 @@ import {
   insertCustomCardFindings,
   insertCustomFinding,
   insertCustomFindingEvent,
-  insertCustomFindingsOfSales,
   insertCustomSaleFindings,
   insertShiftReportCustomFindings,
   linkCustomFindingsToOrders,
   findCustomPageMessage,
-  listCustomFindingKeys,
   listCustomModelPages,
   listCustomSaleFacts,
   listOpenCustomFindings,
-  listOpenMattersOfKinds,
   listPersonFans,
   reopenCustomFinding,
   resolveCustomFinding,
   type CustomFindingRow,
   type CustomOrderRow,
   type Database,
-  type MatterActor,
   type MatterOwner,
   type OpenCustomFindingRow,
 } from "@agency_hub_core/db";
@@ -48,7 +42,6 @@ import { isTestAgent, testPageIds } from "../sandbox/realm.ts";
 import type { AgentCustomScope } from "./agent.ts";
 import { checkPersonSale } from "./evidence.ts";
 import { applyCustomStep, customViewerOf, recordCustomOrder, recordTakerOf, resolveFanOnPage, type CustomActor } from "./index.ts";
-import { CUSTOM_UNRECORDED_KIND, unrecordedSaleOf } from "./readers.ts";
 import { fanWordsAt, reviewFinding } from "./review.ts";
 import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
 
@@ -385,11 +378,10 @@ export async function actOnCustomFindingAs(
   return { finding: findingWire((await findCustomFinding(app.db, id))!) };
 }
 
-// ── What the checks pass writes (customs facts spec §8, C1; behind the switch `customsFacts`) ───────────────────────
+// ── What the checks pass writes (customs facts spec §8, C1) ──────────────────────────────────────────────────────
 
 /**
- * The checks pass's side of the findings: one home for every trace of a custom with no order, `custom_findings`,
- * instead of the two kinds of matter before it.
+ * The checks pass's side of the findings: one home for every trace of a custom with no order, `custom_findings`.
  *
  *   Hub writes   a tip whose note speaks of a custom (Fansly's tip context; OnlyFans' tip message by its amount and
  *                time), a shift report's line marked «кастом» whose live sale pays no order, a card the reader found
@@ -398,80 +390,24 @@ export async function actOnCustomFindingAs(
  *                a tier that includes a custom (the owner, 2026-11-22: only a fan who asked for one): its holders are the
  *                reader's candidates; the open ones the old tier finder wrote were dismissed once as «кастом не просил»
  *                (`not_asked`, migration 0437).
- *   switch-on    every open `custom.unrecorded` and `custom.card_without_order` matter becomes an open finding (from the
- *                moment it was opened); the two sets are compared, and only then the matters close (withdrawn) — those
- *                kinds are no longer written. «Не кастом» marks (`custom_sale_dismissals`) become dismissed findings.
- *                Idempotent: every pass with the switch on runs it, and finds nothing more to do.
  *   matters      `custom.finding` — a finding open a day, for the check's leader of its page.
  */
-
-type FindingsPassApp = Pick<AppContext, "db" | "logger">;
 
 const HOUR_MS = 3_600_000;
 /** Sales and shift reports are looked through this far back for new findings. */
 export const FINDINGS_LOOK_BACK_DAYS = 14;
 /** An open finding becomes the check's leader's matter after this long. */
 export const FINDING_MATTER_HOURS = 24;
-export const CARD_KIND = "custom.card_without_order";
-const SYSTEM: MatterActor = { door: "system" };
 
 /** The card's finding: the reader of the models' groups reports the cards of those groups (agentCustomCards). */
 const CARD_SOURCE = "model_group" as const;
-
-/**
- * The switch-on step: every open matter of the retired kinds as an open finding, then — when every one of them has its
- * finding — the matters closed as withdrawn; and «не кастом» marks as dismissed findings. Answers how many matters it
- * turned into findings and closed.
- */
-export async function retireCustomFindingMatters(app: FindingsPassApp, now: Date): Promise<{ migrated: number; closed: number }> {
-  await copyCustomSaleDismissals(app.db);
-  const matters = await listOpenMattersOfKinds(app.db, [CUSTOM_UNRECORDED_KIND, CARD_KIND]);
-  if (matters.length === 0) return { migrated: 0, closed: 0 };
-  const sales: Array<{ transactionId: number; pageId: number | null; at: Date | null; createdAt: Date }> = [];
-  const cards: Array<{ source: typeof CARD_SOURCE; telegramRef: string; postedAt: Date | null; createdAt: Date }> = [];
-  const keyOf = new Map<string, string>();
-  for (const matter of matters) {
-    if (matter.kind === CUSTOM_UNRECORDED_KIND) {
-      const transactionId = unrecordedSaleOf(matter.key);
-      if (transactionId === null) continue;
-      const at = typeof matter.evidence.at === "string" ? new Date(matter.evidence.at) : null;
-      sales.push({ transactionId, pageId: matter.pageIds[0] ?? null, at: at !== null && !Number.isNaN(at.getTime()) ? at : null, createdAt: matter.openedAt });
-      keyOf.set(matter.key, `sale:${transactionId}`);
-    } else {
-      const telegramRef = matter.key.slice(CARD_KIND.length + 1);
-      const posted = typeof matter.evidence.postedAt === "string" ? new Date(matter.evidence.postedAt) : null;
-      cards.push({ source: CARD_SOURCE, telegramRef, postedAt: posted !== null && !Number.isNaN(posted.getTime()) ? posted : null, createdAt: matter.openedAt });
-      keyOf.set(matter.key, `${CARD_SOURCE}:${telegramRef}`);
-    }
-  }
-  const migrated = (await insertCustomFindingsOfSales(app.db, sales)) + (await insertCustomCardFindings(app.db, cards));
-  // The two sets compared: every open matter has its finding, or none of them closes yet (the next pass tries again).
-  const present = await listCustomFindingKeys(app.db, [
-    ...sales.map((sale) => ({ source: "sale", ref: String(sale.transactionId) })),
-    ...cards.map((card) => ({ source: card.source, ref: card.telegramRef })),
-  ]);
-  const missing = matters.filter((matter) => !present.has(keyOf.get(matter.key) ?? ""));
-  if (missing.length > 0) {
-    app.logger.error({ missing: missing.map((matter) => matter.key).slice(0, 50), count: missing.length }, "custom checks: matters without their finding; none closed");
-    return { migrated, closed: 0 };
-  }
-  let closed = 0;
-  for (const matter of matters) {
-    try {
-      if ((await closeMatter(app.db, { key: matter.key, how: "withdrawn", writer: "server", note: "Перенесено в «Найдено без заказа»" }, SYSTEM, now)).transition === "closed") closed += 1;
-    } catch (error) {
-      app.logger.error({ err: error, key: matter.key }, "custom checks: a retired matter could not be closed");
-    }
-  }
-  return { migrated, closed };
-}
 
 /**
  * Hub's own findings of a pass: tips whose note says custom and shift reports' lines marked «кастом» of the last two
  * weeks, and the ones an order took since. Never a tier's purchase or renewal (the owner, 2026-11-22: only a fan who
  * asked for a custom): the open ones written before were dismissed once as «кастом не просил» (migration 0437).
  */
-export async function writeCustomFindings(app: FindingsPassApp, input: { now: Date }): Promise<{ written: number; linked: number }> {
+export async function writeCustomFindings(app: FindingsApp, input: { now: Date }): Promise<{ written: number; linked: number }> {
   const { now } = input;
   const from = new Date(now.getTime() - FINDINGS_LOOK_BACK_DAYS * 24 * HOUR_MS);
   const sales = await insertCustomSaleFindings(app.db, { from, to: now, now });
@@ -480,8 +416,8 @@ export async function writeCustomFindings(app: FindingsPassApp, input: { now: Da
   return { written: sales + reports, linked };
 }
 
-/** The reader's cards no order has, as findings of the models' groups (the switch on: they are no longer matters). */
-export async function reportCardFindings(app: FindingsPassApp, cards: ReadonlyArray<{ telegramRef: string; postedAt?: string | undefined }>, now: Date): Promise<number> {
+/** The reader's cards no order has, as findings of the models' groups. */
+export async function reportCardFindings(app: FindingsApp, cards: ReadonlyArray<{ telegramRef: string; postedAt?: string | undefined }>, now: Date): Promise<number> {
   return insertCustomCardFindings(app.db, cards.map((card) => {
     const posted = card.postedAt === undefined ? null : new Date(card.postedAt);
     return { source: CARD_SOURCE, telegramRef: card.telegramRef, postedAt: posted !== null && !Number.isNaN(posted.getTime()) ? posted : null, createdAt: now };
@@ -507,20 +443,17 @@ export interface FindingMatter {
   link: string;
 }
 
-/**
- * The check's leader gets the finding. Reconcile the retired owner summary to empty so an old
- * duplicate closes without dismissing any finding on the customs board.
- */
+/** The check's leader gets the finding. */
 export function findingMatters(input: {
   findings: readonly OpenCustomFindingRow[];
   now: Date;
   leadOf: (pageId: number | null) => MatterOwner;
-}): { "custom.finding": FindingMatter[]; "custom.findings_owner": FindingMatter[] } {
-  const out = { "custom.finding": [] as FindingMatter[], "custom.findings_owner": [] as FindingMatter[] };
+}): FindingMatter[] {
+  const out: FindingMatter[] = [];
   const age = (finding: OpenCustomFindingRow) => input.now.getTime() - finding.createdAt.getTime();
   for (const finding of input.findings) {
     if (age(finding) < FINDING_MATTER_HOURS * HOUR_MS) continue;
-    out["custom.finding"].push({
+    out.push({
       key: `custom.finding:${finding.id}`,
       title: `Кастом без заказа: ${SOURCE_WORDS[finding.source] ?? finding.source}, ${finding.pageLabel ?? "страница не известна"}`,
       object: { type: "custom_finding", id: String(finding.id) },

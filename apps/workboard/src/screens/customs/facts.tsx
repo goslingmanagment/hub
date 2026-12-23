@@ -19,7 +19,7 @@ import { tint } from "./facts-steps";
 import { byDue, fanName, matchesSearch, moneyWords, priority, sumOf } from "./facts-words";
 import "./facts.css";
 
-export interface CustomsFrame {
+interface CustomsFrame {
   collapse: () => void;
 }
 

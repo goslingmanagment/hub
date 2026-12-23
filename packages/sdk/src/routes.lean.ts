@@ -378,7 +378,6 @@ export const leanRoutes = {
   customOrderTakers: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
   customOrdersBoard: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
   customOrdersDone: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
-  customSaleDismiss: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
   diagReportSubmit: { hasInput: true, statuses: [200, 201, 400, 401, 403, 404, 409, 413, 429, 503] },
   diagSession: { hasInput: true, statuses: [200, 400, 401, 403, 404, 413, 429, 503] },
   diagVpnProbe: { hasInput: true, statuses: [200, 400, 401, 403, 404, 413, 429, 503] },

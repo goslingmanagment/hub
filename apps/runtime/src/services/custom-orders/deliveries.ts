@@ -26,7 +26,7 @@ import { applyCustomStep, type CustomActor } from "./index.ts";
 import { moscowDay } from "./rules.ts";
 
 /**
- * Заказ кастома, what the checks pass settles by itself (customs facts spec §6, §7, C2; behind the switch `customsFacts`):
+ * Заказ кастома, what the checks pass settles by itself (customs facts spec §6, §7, C2):
  *
  *   the exact «given»   the order's files are the vault files of its model's pages named with its code (`…_K-<id>_…`)
  *                       that appeared after its last revision request; a copy of a file on another page of the model

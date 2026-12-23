@@ -5,9 +5,8 @@
 //   [{"pageLabel": "page-1", "tierRef": "123456789", "includesCustom": true}]
 //
 // `includesCustom` true makes a tier one that includes a custom whatever its words; false makes it one that does not.
-// A tier not named keeps the wording match. The default `[]` corrects nothing. Nothing reads it yet: the checks pass
-// that finds a custom paid with no order takes it with the switch `customsFacts`. Pure (no Node API): the dashboard
-// reads the registry too.
+// A tier not named keeps the wording match. The default `[]` corrects nothing. The agent's candidates of a custom with
+// no order read it (runtime services/custom-orders/candidates.ts). Pure (no Node API): the dashboard reads the registry too.
 
 export interface CustomTierOverride {
   pageLabel: string;
