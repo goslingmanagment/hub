@@ -11,6 +11,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { daysInRange, moscowToday } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { keepPreviousPeriod, shownPeriod } from "@/shared/stalePeriod";
 import { useMe } from "@/shared/useMe";
 
 /**
@@ -134,24 +135,34 @@ export function ledgerWindowProblem(period: ResolvedPeriod): string | null {
   return null;
 }
 
+/** Everyone's debts and reports: of one read each, whatever the days. */
+const ledgerScope = (key: readonly unknown[]) => [key[0], key[1]];
+const daysOf = (data: { from: string; to: string }) => ({ from: data.from, to: data.to });
+
 export function useLedgerPayouts(period: ResolvedPeriod) {
   // The agency's owner only: the test team's owner is refused people's money by design, so nothing is asked.
   const { fullOwner: isOwner } = useMe();
   const problem = ledgerWindowProblem(period);
   const window = { from: period.from, to: period.to };
+  const queryKey = ["payouts", "ledger", window] as const;
   const query = useQuery({
-    queryKey: ["payouts", "ledger", window] as const,
+    queryKey,
+    placeholderData: keepPreviousPeriod(queryKey, ledgerScope),
     queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: window }, { signal }),
     enabled: isOwner && problem === null,
     staleTime: 60_000,
   });
-  const current = query.data !== undefined && query.data.from === window.from && query.data.to === window.to;
+  // Another period picked: the debts of the one before stay under its own days until the ledger answers.
+  const { shown, stale } = shownPeriod(query, daysOf);
+  const current = shown !== undefined && (stale !== null || (shown.from === window.from && shown.to === window.to));
   const status = query.isError ? hubErrorStatus(query.error) : null;
   return {
     /** The owner's: a team lead sees the shift reports only. */
     asked: isOwner && problem === null,
     problem,
-    view: current ? buildLedger(query.data) : null,
+    view: current && problem === null ? buildLedger(shown) : null,
+    /** The days `view` is of while others load; null — it is of the period picked. */
+    stale,
     query,
     /** The ledger is not connected or did not answer (503). */
     unavailable: status === 503,
@@ -198,17 +209,22 @@ export function useLedgerReports(period: ResolvedPeriod, enabled = true) {
   const problem = ledgerWindowProblem(period);
   const window = { from: period.from, to: period.to };
   const asked = isOwner && problem === null && enabled;
+  const queryKey = ["payouts", "reports", window] as const;
   const query = useQuery({
-    queryKey: ["payouts", "reports", window] as const,
+    queryKey,
+    placeholderData: keepPreviousPeriod(queryKey, ledgerScope),
     queryFn: ({ signal }) => kernel.teamLedgerReports({ query: window }, { signal }),
     enabled: asked,
     staleTime: 60_000,
   });
-  const current = query.data !== undefined && query.data.from === window.from && query.data.to === window.to;
+  const { shown, stale } = shownPeriod(query, daysOf);
+  const current = shown !== undefined && (stale !== null || (shown.from === window.from && shown.to === window.to));
   return {
     asked,
     problem,
-    data: current ? query.data : null,
+    data: current ? shown : null,
+    /** The days `data` is of while others load; null — it is of the period picked. */
+    stale,
     query,
     unavailable: query.isError && hubErrorStatus(query.error) === 503,
     loading: asked && !current && (query.isLoading || query.isFetching),

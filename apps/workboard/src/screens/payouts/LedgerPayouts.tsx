@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
-import { Button, Drawer, Facts, Money, Notice, Person, Table, Tooltip, type Column } from "@agency_hub_core/ui";
+import { Button, Drawer, Facts, Money, Notice, Person, Skeleton, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatAgo, formatDay, formatDayRange, formatSignedMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { PersonLink } from "@/shared/links";
@@ -415,7 +415,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
           items={[
             { label: "К выплате", value: <Money mills={row.owedMills} />, strong: true },
             ...(row.waitingDays !== null && person.oldestUnpaidDate !== null ? [{ label: "Ждёт с", value: formatDay(person.oldestUnpaidDate) }] : []),
-            ...(lastPayout !== null ? [{ label: "Последняя выплата", value: <><Money mills={lastPayout.amountMills} />, {formatDay(lastPayout.date)}</> }] : []),
+            ...(lastPayout !== null ? [{ label: "Последняя выплата", value: <><Money mills={lastPayout.amountMills} />, {formatDay(lastPayout.date)}</> }] : pay.isPending ? [{ label: "Последняя выплата", value: <span className="payouts-wait"><Skeleton width={120} /></span> }] : []),
             ...(row.sheetDiffMills !== null ? [{
               label: "В таблице",
               value: <Money mills={row.owedMills + row.sheetDiffMills} />,
@@ -428,7 +428,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
           ]}
         />
 
-        <PayoutBrief slug={person.slug} name={person.name} adjustments={adjustments} fallback={owedTable} />
+        <PayoutBrief slug={person.slug} name={person.name} owed={row.owedMills > 0n} adjustments={adjustments} fallback={owedTable} />
 
         {row.pendingChanges.length > 0 && (
           <section className="payouts-block">
