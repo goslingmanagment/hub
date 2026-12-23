@@ -41,7 +41,8 @@ const clockRestrictions = [
 const kindServicesMessage = "A kind of Workboard's rows imports nothing of services/ but the modules of `kindServices` (eslint.config.mjs): name the rule's module there, or move it to packages/shared/src/wb or packages/db.";
 // The modules of services/ a kind may call, as paths under it: they read through the database they are given and nothing
 // else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
-const kindServices = [];
+const kindServices = [
+];
 
 const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";
 /** Global transports, under their bare name and as a property of the global object (computed access and destructuring too). */
