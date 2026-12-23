@@ -682,7 +682,8 @@ preflight_migration_files() {
 }
 
 # The external networks the release joins (Project Browser's pb-control,
-# made by scripts/deploy-page-browser.sh host) must already exist: Compose
+# made by scripts/deploy-page-browser.sh host; agency-internal, shared with
+# Ledger, made by `docker network create agency-internal`) must already exist: Compose
 # would refuse them only at `up`, after the running containers are gone.
 compose_external_networks() {
   awk '
@@ -698,7 +699,7 @@ verify_remote_external_networks() {
   while IFS= read -r network; do
     [[ -n "$network" ]] || continue
     run_remote "docker network inspect $(printf '%q' "$network") >/dev/null 2>&1" \
-      || fail "The release joins the external network ${network}, which ${REMOTE} lacks; create it first (scripts/deploy-page-browser.sh host)"
+      || fail "The release joins the external network ${network}, which ${REMOTE} lacks; create it first (pb-control: scripts/deploy-page-browser.sh host; agency-internal: docker network create)"
     log "External network ${network} exists"
   done < <(compose_external_networks)
 }

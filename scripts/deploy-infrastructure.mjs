@@ -30,6 +30,11 @@ export function infrastructureFingerprint(config) {
     }
     infrastructure[key] = value;
   }
+  // An external network this stack neither makes nor removes, joined by the app services alone (Ledger's
+  // agency-internal, the page browsers' pb-control), is theirs: joining it leaves PostgreSQL as it is.
+  const joined = new Set(Object.values(services).flatMap((service) => Object.keys(service?.networks ?? {})));
+  infrastructure.networks = Object.fromEntries(Object.entries(infrastructure.networks)
+    .filter(([name, network]) => network?.external !== true || joined.has(name)));
   return createHash("sha256").update(JSON.stringify(sorted(infrastructure))).digest("hex");
 }
 

@@ -72,6 +72,8 @@ services:
       # Hub deploy recreates api without changing it.
       pb-control:
         ipv4_address: 10.230.0.3
+      # Ledger by its own name (http://ledger-app:8080), not through nginx.
+      agency-internal: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,6 +109,9 @@ services:
       TZ: UTC
       MALLOC_ARENA_MAX: "2"
     command: ["node", "apps/runtime/dist/startup.js", "scheduler"]
+    networks:
+      default: {}
+      agency-internal: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -149,6 +154,9 @@ services:
     volumes:
       - ${OFAPI_EXPORT_ARTIFACT_HOST_DIR:?Set OFAPI_EXPORT_ARTIFACT_HOST_DIR to an absolute host path in .env.production}:${OFAPI_EXPORT_ARTIFACT_DIR:-/var/lib/agency-hub/ofapi-export-artifacts}:ro
       - ${PUBLICATION_FILES_HOST_DIR:-/opt/agency-hub-artifacts/publication-files}:/var/lib/agency-hub/publication-files
+    networks:
+      default: {}
+      agency-internal: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -231,4 +239,7 @@ networks:
   # Made by `scripts/deploy-page-browser.sh host` (internal, 10.230.0.0/24),
   # never by this stack; the deploy checks it exists before changing anything.
   pb-control:
+    external: true
+  # Hub and Ledger on one host: `docker network create agency-internal`, once. PostgreSQL and sync are not in it.
+  agency-internal:
     external: true
