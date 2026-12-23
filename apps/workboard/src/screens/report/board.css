@@ -75,6 +75,11 @@
 .rb .btn--wide{width:100%}
 .rb .btn--main.btn--sm{font-weight:600}
 .rb .btn:disabled,.rb .btn:disabled:hover{background:var(--fill);color:var(--l4)}
+/* a press on its way: its own size and colour, the spinner and the word over its label */
+.rb .btn[aria-busy="true"]{position:relative;cursor:default}
+.rb .btn[aria-busy="true"]>.btn-l{visibility:hidden}
+.rb .btn-w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px}
+.rb .btn .spin{margin-top:0;border-color:currentColor;border-top-color:transparent}
 /* a press with a live sum: its width never moves while the number is typed */
 .rb .btn.is-live{min-width:24ch;font-variant-numeric:tabular-nums;justify-content:center;text-align:center}
 .rb .lk{color:var(--tint);font-weight:500;border-radius:4px;text-decoration:none}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Ico } from "./icons";
 import { salesCount, signed, usd } from "./model";
-import { pressOf } from "./Rail";
+import { PhasePress, pressOf } from "./Rail";
 import type { BoardApi } from "./useBoard";
 import { pressLineOf, sumLabelOf } from "./words";
 
@@ -49,7 +49,7 @@ export function RailBar({ api }: { api: BoardApi }) {
           {counted && arriving !== null && <span className="rbar-chip"><Ico name="clock" size={12} />в следующую смену {usd(arriving.mills)}</span>}
         </div>
         {press !== null && (
-          <div className="rbar-b"><button type="button" className="btn btn--main btn--sm" disabled={press.disabled} onClick={press.run}>{press.label}</button></div>
+          <div className="rbar-b"><PhasePress press={press} size="sm" /></div>
         )}
         <button type="button" className="btn btn--quiet btn--sm rbar-m" aria-expanded={api.railOpen} aria-controls="rail" onClick={() => api.setRailOpen(!api.railOpen)}>
           {counted ? "Чек" : "Детали"}<Ico name="chev" size={14} />

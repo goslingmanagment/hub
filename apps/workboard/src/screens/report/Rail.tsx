@@ -230,17 +230,36 @@ function usePageInView(api: BoardApi) {
   return { label, go };
 }
 
-/** The ONE press of the phase, shared by the rail and its narrow summary (`RailBar`): what it says and does. */
-export function pressOf(api: BoardApi): { label: string; disabled: boolean; run: () => void } | null {
-  const { board, own, preview, pending } = api;
+interface Press { label: string; busy: string | null; disabled: boolean; run: () => void }
+
+/**
+ * The ONE press of the phase, shared by the rail and its narrow summary (`RailBar`): what it says and does; `busy` — what
+ * it says while it is on its way, the saves before it included.
+ */
+export function pressOf(api: BoardApi): Press | null {
+  const { board, own, preview, pending, pressed } = api;
   if (!own || preview) return null;
-  if (board.phase === "draft") return { label: "Сдать смену", disabled: pending, run: () => void api.submit() };
+  if (board.phase === "draft") return { label: "Сдать смену", busy: pressed === "submit" ? "Сдаём…" : null, disabled: pending, run: () => void api.submit() };
   // The check runs: nothing to press yet (its progress and clock say how long), no pale press that cannot be pressed.
   // «Подтверждаю $461.40»: the sum it signs on the press itself.
   if (board.phase === "confirm") {
-    return { label: `Подтверждаю ${usd(board.totals.nowMills)}`, disabled: pending || !board.canConfirm || board.candidate === null, run: () => void api.confirm() };
+    return { label: `Подтверждаю ${usd(board.totals.nowMills)}`, busy: pressed === "confirm" ? "Подтверждаем…" : null, disabled: pending || !board.canConfirm || board.candidate === null, run: () => void api.confirm() };
   }
   return null;
+}
+
+/**
+ * The phase's press as a button. On its way it keeps its place, size and colour under the spinner and the word of what it
+ * does; it is not disabled then (the board takes no second press by itself), so the focus stays on it.
+ */
+export function PhasePress({ press, size }: { press: Press; size: "wide" | "sm" }) {
+  const busy = press.busy !== null;
+  return (
+    <button type="button" className={`btn btn--main btn--${size}`} disabled={press.disabled && !busy} aria-busy={busy || undefined} onClick={press.run}>
+      <span className="btn-l">{press.label}</span>
+      {busy && <span className="btn-w"><i className="spin" />{press.busy}</span>}
+    </button>
+  );
 }
 
 /** «Добавить в текущую смену» (the going one) or «…в открытую смену» (closed, its report a draft); null — no open shift. */
@@ -258,8 +277,7 @@ export function addWordsOf(api: BoardApi): string | null {
 function Foot({ api }: { api: BoardApi }) {
   const { board, report, own, preview, pending, host } = api;
   const phasePress = pressOf(api);
-  let press: ReactNode = phasePress === null ? null
-    : <button type="button" className="btn btn--main btn--wide" disabled={phasePress.disabled} onClick={phasePress.run}>{phasePress.label}</button>;
+  let press: ReactNode = phasePress === null ? null : <PhasePress press={phasePress} size="wide" />;
   if (own && !preview && board.phase === "counted") {
     // A counted report is closed (the sale game): the post to copy, nothing to reopen; a row changes one at a time.
     const copiedOf = (slug: string) => board.post?.models.find((model) => model.modelSlug === slug)?.copiedAt != null;
@@ -283,6 +301,8 @@ function Foot({ api }: { api: BoardApi }) {
   const mine = own && !preview;
   const add = mine && board.phase === "counted" ? addWordsOf(api) : null;
   const line = pressLineOf(board, report, { own, preview, host });
+  // «Вернуть в черновик» on its way, the saves before it included: neither quiet way is pressed again.
+  const held = pending || api.pressed === "reopen";
   return (
     <div className="rail-f">
       {api.editing && <Memos api={api} />}
@@ -295,8 +315,8 @@ function Foot({ api }: { api: BoardApi }) {
       </div>
       {mine && (board.phase === "draft" || board.phase === "confirm") && (
         <div className="rail-sub">
-          {board.phase === "confirm" && <button type="button" className="lk is-quiet" disabled={pending} onClick={() => void api.reopen()}>Вернуть в черновик</button>}
-          <button type="button" className="lk is-quiet" disabled={pending} onClick={() => void api.openFind()}>Не вижу продажу</button>
+          {board.phase === "confirm" && <button type="button" className="lk is-quiet" disabled={held} onClick={() => void api.reopen()}>Вернуть в черновик</button>}
+          <button type="button" className="lk is-quiet" disabled={held} onClick={() => void api.openFind()}>Не вижу продажу</button>
         </div>
       )}
       {mine && board.phase === "counted" && (add !== null

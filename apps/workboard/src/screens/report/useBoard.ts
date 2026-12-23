@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, type To } from "react-router";
+import { notifyManager } from "@tanstack/react-query";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
@@ -537,6 +538,10 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   // ── the phase's presses ──
   /** A phase's press on its way, the saves before it included: ⌘Enter and the button never press it twice. */
   const pressing = useRef(false);
+  /** Which press it is, for its look: from the press itself until the board that answers it is drawn. */
+  const [pressed, setPressed] = useState<"submit" | "confirm" | "reopen" | null>(null);
+  // The answer's board is drawn with the queries' own notice: the look ends right after it, never before.
+  const endPress = () => notifyManager.schedule(() => setPressed(null));
   /**
    * «Сдать смену» / «Сдать заново» with what the rail shows: equal to the report, it is the person's signature. A comment
    * that did not save holds it back (its toast said why): the hand-in would go without it.
@@ -544,6 +549,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const submit = async () => {
     if (pressing.current || write.isPending) return;
     pressing.current = true;
+    setPressed("submit");
     try {
       const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count };
       const [note, memos] = await Promise.all([commitNote(), flushMemos()]);
@@ -551,6 +557,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       if (note && memos && (await flushMemos())) await run({ op: "submit", ...seen });
     } finally {
       pressing.current = false;
+      endPress();
     }
   };
 
@@ -562,6 +569,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     const candidate = board.candidate;
     if (candidate === null || !board.canConfirm || !own || preview || pressing.current || write.isPending) return;
     pressing.current = true;
+    setPressed("confirm");
     try {
       const seen = { total: board.totals.nowMills, count: board.totals.count };
       if (!(await commitNote())) return;
@@ -573,12 +581,18 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       });
     } finally {
       pressing.current = false;
+      endPress();
     }
   };
 
   const reopen = async (): Promise<boolean> => {
-    await Promise.all([commitNote(), flushMemos()]);
-    return run({ op: "reopen" });
+    setPressed("reopen");
+    try {
+      await Promise.all([commitNote(), flushMemos()]);
+      return await run({ op: "reopen" });
+    } finally {
+      endPress();
+    }
   };
 
   /**
@@ -783,7 +797,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   return {
-    board, report, host, own, preview, editing, pending: write.isPending, seenMills, mainRef,
+    board, report, host, own, preview, editing, pending: write.isPending, pressed, seenMills, mainRef,
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, noteShown, cancelNote, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
