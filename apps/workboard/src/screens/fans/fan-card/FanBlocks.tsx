@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -11,12 +11,12 @@ import {
 } from "@/screens/fans/data";
 import { kernel } from "@/screens/fans/sdk";
 import { ChainMoney } from "@/screens/fans/frame";
-import { ChatPreviewPanel } from "@/screens/fans/parts/ChatPreviewPanel";
+import { ChatPreviewPanel, ChatSkeleton } from "@/screens/fans/parts/ChatPreviewPanel";
+import { FanIntelligenceMarkdown } from "@/screens/fans/parts/FanIntelligenceMarkdown";
 import { Hint } from "@agency_hub_core/ui";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { part, PartPlace } from "@/shared/part";
 import { TransactionState } from "@/screens/fans/parts/TransactionsPreviewPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
@@ -24,12 +24,9 @@ import { formatDate, formatDateTime, formatMills, formatSignedMills, transaction
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { TEAM_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 import { pageSubscriptionState, subscriptionWords } from "../fanWords.js";
+import { ListBody } from "../listParts.js";
 
 const TX_LIMIT = 50;
-
-// The dossier is folded: its markdown renderer comes with the summary's text, not with the card.
-const FanIntelligenceMarkdown = part(() =>
-  import("@/screens/fans/parts/FanIntelligenceMarkdown").then((module) => ({ default: module.FanIntelligenceMarkdown })));
 
 /** «На других страницах»: the platform's pages the viewer sees, the most money first. */
 export function FanOtherPages({ detail, platform, platformUserId, platformName, period, backTo }: {
@@ -95,7 +92,7 @@ export function FanChat({ pageLabel, platform, conversationId, rowState, owner }
       </div>
       <div className="card-body">
         {!rowState.settled ? (
-          <Skeleton width="60%" />
+          <ChatSkeleton />
         ) : conversationId ? (
           <ChatPreviewPanel pageLabel={pageLabel} platformConversationId={conversationId} platform={platform} owner={owner} />
         ) : rowState.isError ? (
@@ -229,8 +226,9 @@ export function FanMemory({ pageLabel, platformUserId, platformName }: { pageLab
   );
 }
 
-/** «Досье (ИИ)»: folded, the summary a chatter saved from the extension; its versions (§8.7). */
+/** «Досье (ИИ)»: folded, the summary a chatter saved from the extension; its versions (§8.7). Drawn from the first opening on. */
 export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; platformUserId: string }) {
+  const [opened, setOpened] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const latest = usePageFanProfile(pageLabel, platformUserId);
@@ -242,15 +240,16 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
   const shownQuery = viewingOld ? chosen : latest;
 
   return (
-    <details className="card fan-dossier" onToggle={(event) => { if (!event.currentTarget.open) setSelected(null); }}>
-      <summary className="fan-dossier-summary">
+    <details className="card fan-dossier" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); else setSelected(null); }}>
+      {/* The press comes before the opening: the text is there when the card unfolds. */}
+      <summary className="fan-dossier-summary" onClick={() => setOpened(true)}>
         <span className="card-title">Досье (ИИ)</span>
         <span className="fan-card-meta">
           {latestProfile ? `Версия ${latestProfile.version} · ${formatDateTime(latestProfile.createdAt, { yearUnlessCurrent: true })}` : latest.isLoading ? "" : "нет"}
         </span>
         <ChevronDown size={18} aria-hidden="true" />
       </summary>
-      <div className="card-body">
+      {opened && <div className="card-body">
         <p className="fan-muted-line">Полное саммари ИИ, которое чаттер сохранил из расширения.</p>
         {viewingOld && (
           <div className="fan-dossier-old">
@@ -263,7 +262,7 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
         ) : shownQuery.isError && !shown ? (
           viewingOld ? <p className="fan-muted-line">Не удалось загрузить выбранную версию.</p> : <NoAnswerPanel retry={shownQuery.refetch} />
         ) : shown ? (
-          <PartPlace fallback={<Skeleton width="100%" className="!h-[120px]" />}><FanIntelligenceMarkdown body={shown.body} /></PartPlace>
+          <FanIntelligenceMarkdown body={shown.body} />
         ) : (
           <p className="fan-muted-line">Досье пока нет. Оно появится, когда чаттер сохранит полное саммари в расширении.</p>
         )}
@@ -289,7 +288,7 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
               )
           )}
         </div>
-      </div>
+      </div>}
     </details>
   );
 }
@@ -303,8 +302,9 @@ export function FanOperations({ pageLabel, platformUserId, offset, onOffset }: {
 }) {
   const query = usePageFanTransactions(pageLabel, platformUserId, { limit: TX_LIMIT, offset });
   const data = query.data;
+  const card = useRef<HTMLElement>(null);
   return (
-    <section className="card" aria-labelledby="fan-history-title">
+    <section ref={card} className="card fan-history" aria-labelledby="fan-history-title">
       <div className="card-header">
         <div>
           <h2 id="fan-history-title" className="card-title">
@@ -317,7 +317,7 @@ export function FanOperations({ pageLabel, platformUserId, offset, onOffset }: {
         query.isError ? <NoAnswerPanel retry={query.refetch} /> : <TableSkeleton rows={5} columns={5} />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className={`table-wrap ${query.isPlaceholderData ? "is-refreshing" : ""}`}>
             <table className="data-table fan-table">
               <thead>
                 <tr>
@@ -328,7 +328,7 @@ export function FanOperations({ pageLabel, platformUserId, offset, onOffset }: {
                   <th scope="col" className="num">После комиссии</th>
                 </tr>
               </thead>
-              <tbody>
+              <ListBody waiting={query.isPlaceholderData}>
                 {data.items.length === 0 && (
                   <tr>
                     <td colSpan={5} className="fan-empty-row">
@@ -352,10 +352,10 @@ export function FanOperations({ pageLabel, platformUserId, offset, onOffset }: {
                     </td>
                   </tr>
                 ))}
-              </tbody>
+              </ListBody>
             </table>
           </div>
-          {data.total > 0 && <Pagination offset={offset} limit={TX_LIMIT} total={data.total} onPageChange={onOffset} />}
+          {data.total > 0 && <Pagination offset={offset} limit={TX_LIMIT} total={data.total} onPageChange={(next) => { onOffset(next); card.current?.scrollIntoView(); }} />}
         </>
       )}
     </section>

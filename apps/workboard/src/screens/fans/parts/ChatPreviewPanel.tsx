@@ -187,6 +187,17 @@ function getPreviewFooterText(data: PageConversationPreviewResponse, platform: s
   return null;
 }
 
+/** The chat on its way: as high as its window of messages (`.chat-messages`). */
+export function ChatSkeleton() {
+  return (
+    <div className="chat-preview fan-chat-wait" aria-busy="true">
+      {[62, 48, 70, 40, 55, 64, 44, 58].map((width, index) => (
+        <div key={index} className={`chat-row ${index % 2 ? "chat-row-model" : ""}`}><Skeleton width={`${width}%`} className="!h-10" /></div>
+      ))}
+    </div>
+  );
+}
+
 export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHref, platform, owner = false, limit = 25 }: ChatPreviewPanelProps) {
   const {
     data,
@@ -222,13 +233,7 @@ export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHre
   const cardLink = profileHref ? <Link to={profileHref} className="link">Открыть карточку</Link> : null;
 
   if (isLoading) {
-    return (
-      <div className="chat-preview" aria-busy="true">
-        {[62, 48, 70, 40].map((width, index) => (
-          <div key={index} className={`chat-row ${index % 2 ? "chat-row-model" : ""}`}><Skeleton width={`${width}%`} className="!h-10" /></div>
-        ))}
-      </div>
-    );
+    return <ChatSkeleton />;
   }
 
   if (isError && !data) {

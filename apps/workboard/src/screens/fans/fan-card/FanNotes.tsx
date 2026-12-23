@@ -5,7 +5,7 @@ import { useCreateFanNote } from "@/screens/fans/data";
 import { usePeopleIndex } from "@/shared/people";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { useMe } from "@/shared/useMe";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatDateTime } from "@agency_hub_core/ui/format";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
 import { fanNoteDraftsReducer } from "./fanNoteDrafts.js";
@@ -27,7 +27,8 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
   platformUserId: string;
   routeKey: string;
   principalId: number | null;
-  notes: readonly Note[];
+  /** Null: the fan's card has not come yet. */
+  notes: readonly Note[] | null;
 }) {
   const [noteDrafts, dispatchNoteDraft] = useReducer(fanNoteDraftsReducer, { principalId, drafts: {} });
   const noteBody = noteDrafts.principalId === principalId ? noteDrafts.drafts[routeKey] ?? "" : "";
@@ -71,12 +72,12 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
           className="textarea"
         />
         <div className="fan-notes-actions">
-          <button type="button" onClick={() => void handleAddNote()} disabled={!noteBody.trim() || createNote.isPending} className="btn btn-primary btn-sm">
+          <button type="button" onClick={() => void handleAddNote()} disabled={notes === null || !noteBody.trim() || createNote.isPending} className="btn btn-primary btn-sm">
             {createNote.isPending ? <><Spinner /> Сохраняем…</> : "Добавить заметку"}
           </button>
         </div>
         </>}
-        {notes.length === 0 ? (
+        {notes === null ? <p className="fan-muted-line fan-wait"><Skeleton width="60%" /></p> : notes.length === 0 ? (
           <p className="fan-muted-line">Заметок пока нет.</p>
         ) : (
           <ul className="fan-note-list">

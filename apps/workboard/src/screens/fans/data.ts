@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { mutationOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { SpenderBatchBody, SpenderBatchResponse } from "@agency_hub_core/contracts";
 
 import { kernel } from "@/shared/hub";
@@ -17,8 +17,8 @@ type QueryOptions = { enabled?: boolean; windowAt?: string };
 
 /** A list of one page: its key is the read, the page, the rest. */
 const pageScope = (key: readonly unknown[]) => [key[0], key[1]];
-/** One list by the sum spent: of its page and its sum. */
-const bucketScope = (key: readonly unknown[]) => [key[0], key[1], key[2]];
+/** A list inside a page: of one sum spent, of one fan. */
+const narrowScope = (key: readonly unknown[]) => [key[0], key[1], key[2]];
 /** The payers: of one page, or of one platform's pages together. */
 function spendersScope(key: readonly unknown[]) {
   const params = key[1] as { scope: string; pageLabel?: string; platform?: string };
@@ -115,7 +115,7 @@ export function usePageSpenderAutoList(
   const queryKey = ["pageSpenderAutoList", pageLabel, bucketKey, params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, bucketScope),
+    placeholderData: keepPreviousPeriod(queryKey, narrowScope),
     queryFn: ({ signal }) =>
       kernel.pageSpenderAutoListDetail({
         params: { pageLabel, bucketKey } as Parameters<typeof kernel.pageSpenderAutoListDetail>[0]["params"],
@@ -148,8 +148,10 @@ export function usePageFanTransactions(
   platformUserId: string,
   params: { limit?: number; offset?: number } = {},
 ) {
+  const queryKey = ["pageFanTransactions", pageLabel, platformUserId, params] as const;
   return useQuery({
-    queryKey: ["pageFanTransactions", pageLabel, platformUserId, params],
+    queryKey,
+    placeholderData: keepPreviousPeriod(queryKey, narrowScope),
     queryFn: ({ signal }) =>
       kernel.pageFanTransactions({
         params: { pageLabel, platformUserId },
@@ -159,13 +161,15 @@ export function usePageFanTransactions(
   });
 }
 
+export const pageFanDetailQuery = (pageLabel: string, platformUserId: string) => queryOptions({
+  queryKey: ["pageFanDetail", pageLabel, platformUserId] as const,
+  queryFn: ({ signal }) =>
+    kernel.pageFanDetail({ params: { pageLabel, platformUserId } }, { signal }),
+  enabled: !!platformUserId,
+});
+
 export function usePageFanDetail(pageLabel: string, platformUserId: string) {
-  return useQuery({
-    queryKey: ["pageFanDetail", pageLabel, platformUserId],
-    queryFn: ({ signal }) =>
-      kernel.pageFanDetail({ params: { pageLabel, platformUserId } }, { signal }),
-    enabled: !!platformUserId,
-  });
+  return useQuery(pageFanDetailQuery(pageLabel, platformUserId));
 }
 
 export function usePageFanProfile(
@@ -248,20 +252,20 @@ export function useSpenders(params: {
   });
 }
 
-export function useSpenderDetail(
-  platform: string,
-  platformUserId: string,
-  params: { scope: string; pageLabel?: string; platform?: string; period?: string },
-) {
-  return useQuery({
-    queryKey: ["spenderDetail", platform, platformUserId, params],
-    queryFn: ({ signal }) =>
-      kernel.spenderDetail({
-        params: { platform, platformUserId } as Parameters<typeof kernel.spenderDetail>[0]["params"],
-        query: params as Parameters<typeof kernel.spenderDetail>[0]["query"],
-      }, { signal }),
-    enabled: !!platformUserId,
-  });
+type SpenderDetailParams = { scope: string; pageLabel?: string; platform?: string; period?: string };
+
+export const spenderDetailQuery = (platform: string, platformUserId: string, params: SpenderDetailParams) => queryOptions({
+  queryKey: ["spenderDetail", platform, platformUserId, params] as const,
+  queryFn: ({ signal }) =>
+    kernel.spenderDetail({
+      params: { platform, platformUserId } as Parameters<typeof kernel.spenderDetail>[0]["params"],
+      query: params as Parameters<typeof kernel.spenderDetail>[0]["query"],
+    }, { signal }),
+  enabled: !!platformUserId,
+});
+
+export function useSpenderDetail(platform: string, platformUserId: string, params: SpenderDetailParams) {
+  return useQuery(spenderDetailQuery(platform, platformUserId, params));
 }
 
 export function useSpenderSeries(

@@ -1,33 +1,30 @@
 import { useState, useMemo } from "react";
-import ReactMarkdown from "react-markdown";
 import { ChevronDown } from "lucide-react";
+import { Markdown } from "@agency_hub_core/ui";
 import { parseProfileSections } from "@/screens/fans/parts/parseFanProfile";
 
 type FanIntelligenceMarkdownProps = {
   body: string;
 };
 
+/** A part of the dossier, its headings the text's own levels (fans.css draws them). */
+function Body({ source, className = "" }: { source: string; className?: string }) {
+  return <Markdown source={source} headingLevel={1} className={`fan-intelligence-markdown ${className}`.trim()} />;
+}
+
 export function FanIntelligenceMarkdown({ body }: FanIntelligenceMarkdownProps) {
   const { preamble, sections } = useMemo(() => parseProfileSections(body), [body]);
 
   // Flat render for 0 or 1 H2 section (backward compat for simple profiles)
   if (sections.length < 2) {
-    return (
-      <div className="fan-intelligence-markdown">
-        <ReactMarkdown>{body}</ReactMarkdown>
-      </div>
-    );
+    return <Body source={body} />;
   }
 
   // The first section is the dossier's summary: it opens by itself, the rest
   // wait for a click.
   return (
     <div>
-      {preamble && (
-        <div className="fan-intelligence-markdown mb-3">
-          <ReactMarkdown>{preamble}</ReactMarkdown>
-        </div>
-      )}
+      {preamble && <Body source={preamble} className="mb-3" />}
       <div className="divide-y divide-border-light border-y border-border-light">
         {sections.map((section, index) => (
           <AccordionSection
@@ -68,11 +65,7 @@ function AccordionSection({
           className={`shrink-0 text-text-muted transition-transform ${open ? "rotate-180" : ""}`}
         />
       </button>
-      {open && (
-        <div className="fan-intelligence-markdown pb-3">
-          <ReactMarkdown>{content}</ReactMarkdown>
-        </div>
-      )}
+      {open && <Body source={content} className="pb-3" />}
     </div>
   );
 }

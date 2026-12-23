@@ -15,6 +15,11 @@
   line-height: 24px;
 }
 
+/* The spaces are this block's own, not the shared Markdown's. */
+.fan-intelligence-markdown :where(*) {
+  margin: 0;
+}
+
 .fan-intelligence-markdown > * + * {
   margin-top: 12px;
 }
@@ -214,4 +219,28 @@
   .fan-payers-last { width: 20.7%; }
   .fan-payers-pages ~ .fan-payers-last { width: 23.7%; }
   .fan-payers-menu { width: 76px; }
+}
+
+/* What has not come holds the place it will take: a line of its text's height, the chart's block, the window of messages. */
+.fan-wait,
+.fan-trend-note:has(> .skeleton),
+:is(.fan-tiles, .fan-trend) :is(.stat-value, .stat-meta):has(> .skeleton) {
+  display: flex;
+  align-items: center;
+  min-height: 1lh;
+}
+.fan-wait-block {
+  height: 100%;
+}
+.fan-chat-wait {
+  min-height: 420px;
+}
+.fan-table td.num > .skeleton {
+  margin-block: 6px;
+  margin-left: auto;
+}
+
+/* The next operations of a fan are read from the head of their card. */
+.fan-history {
+  scroll-margin-top: var(--ui-sticky-top);
 }
