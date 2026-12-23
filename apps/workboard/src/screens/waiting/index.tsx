@@ -9,6 +9,7 @@ import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps
 import { waitingQuery } from "@agency_hub_core/ui/place";
 import { heldSendsQuery, saleQuestionsQuery } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { previewId } from "@/app/edition";
 import { mattersListQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -39,11 +40,12 @@ const MINUTE = 60_000;
  */
 function DecidedChargebacks({ page }: { page: string | null }) {
   const [open, setOpen] = useState(false);
+  const poll = useLivePollInterval(MINUTE);
   const decided = useQuery({
     queryKey: ["reversal-deductions", "decided"] as const,
     queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "decided" } }, { signal }),
     enabled: open,
-    refetchInterval: open ? MINUTE : false,
+    refetchInterval: open ? poll : false,
   });
   const events = (decided.data?.events ?? []).filter((ev) => page === null || ev.pageLabel === page);
   return (
@@ -73,10 +75,11 @@ export function WaitingScreen() {
   const navigate = useNavigate();
   const pages = usePages();
   const queryClient = useQueryClient();
-  const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
+  const poll = useLivePollInterval(MINUTE);
+  const list = useQuery({ ...mattersListQuery, refetchInterval: poll });
   // «Ждут вас» by its groups, the menu's own read (one answer for the badge and the list): the custom orders, a count
   // without matters, are a line here too.
-  const waitingRead = useQuery(waitingQuery(kernel));
+  const waitingRead = useQuery({ ...waitingQuery(kernel), refetchInterval: poll });
   const matters = list.data?.matters ?? [];
   const has = (kind: string) => matters.some((matter) => matter.kind === kind);
   const attemptId = search.get("send");
@@ -86,14 +89,14 @@ export function WaitingScreen() {
   const myQuestions = useMyOpenQuestions();
 
   // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue.
-  const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && has("ledger.sale_question"), refetchInterval: 5 * MINUTE });
-  const held = useQuery({ ...heldSendsQuery({ limit: 100, offset: 0 }), enabled: has("send.held") || attemptId !== null, refetchInterval: MINUTE });
+  const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && has("ledger.sale_question"), refetchInterval: useLivePollInterval(5 * MINUTE) });
+  const held = useQuery({ ...heldSendsQuery({ limit: 100, offset: 0 }), enabled: has("send.held") || attemptId !== null, refetchInterval: poll });
   const hasChargebacks = fullOwner && has("chargeback.review");
   const chargebacks = useQuery({
     queryKey: ["reversal-deductions", "pending"] as const,
     queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "pending" } }, { signal }),
     enabled: hasChargebacks,
-    refetchInterval: MINUTE,
+    refetchInterval: poll,
   });
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),

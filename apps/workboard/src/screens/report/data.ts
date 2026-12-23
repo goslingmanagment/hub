@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { KernelClient } from "@kernel/sdk";
 import type { ShiftReportConfirmResponse, ShiftReportLineBody, ShiftReportOffPlatformBody, ShiftReportReportSaleBody, ShiftReportResponse } from "@agency_hub_core/contracts";
+import { useLivePollInterval } from "@/shared/live";
 import { CURRENT_KEY, phaseConflictReport, reportKey } from "./reread";
 import type { WriteOrder } from "./saves";
 
@@ -21,26 +22,28 @@ function useKernel(): KernelClient {
 
 /**
  * How often the board looks again: the check every second or three, a gone shift's report while the minute pass moves it
- * to the shift it joined, a running shift every minute, and a closed one while a page's collection stands.
+ * to the shift it joined, a running shift every minute, and a closed one while a page's collection stands (`minute`:
+ * five of them while the frame's live channel says what changed, frameLive.ts).
  */
-function pollOf(report: ShiftReportResponse | undefined): number | false {
+function pollOf(report: ShiftReportResponse | undefined, minute: number): number | false {
   if (report?.gone?.moving === true) return import.meta.env.DEV ? 3_000 : 15_000;
   const board = report?.board;
   if (!board) return false;
   if (board.phase === "checking") return import.meta.env.DEV ? 1_000 : 3_000;
   // Counted by Hub's check while Gengar was silent: his reading comes later.
   if (board.phase === "counted" && board.candidate?.gengar.state === "silent") return import.meta.env.DEV ? 3_000 : 30_000;
-  return report.shift.ongoing || (board.collectionStops ?? []).length > 0 ? 60_000 : false;
+  return report.shift.ongoing || (board.collectionStops ?? []).length > 0 ? minute : false;
 }
 
 export function useReport(shiftId: number, seed?: ShiftReportResponse) {
   const kernel = useKernel();
+  const minute = useLivePollInterval(60_000);
   return useQuery({
     queryKey: reportKey(shiftId),
     queryFn: () => kernel.shiftReport({ params: { shiftId } }),
     ...(seed ? { initialData: seed } : {}),
     staleTime: 10_000,
-    refetchInterval: (query) => pollOf(query.state.data),
+    refetchInterval: (query) => pollOf(query.state.data, minute),
   });
 }
 

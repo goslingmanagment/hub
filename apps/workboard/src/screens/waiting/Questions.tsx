@@ -6,6 +6,7 @@ import { formatDateTime, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
@@ -27,7 +28,7 @@ export function useMyOpenQuestions() {
     queryKey: [...QUESTIONS_KEY, "list"],
     queryFn: ({ signal }) => kernel.teamQuestions({ query: {} }, { signal }),
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: useLivePollInterval(60_000),
     meta: { suppressGlobalError: true },
   });
   return (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open");

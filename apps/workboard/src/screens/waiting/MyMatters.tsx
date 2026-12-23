@@ -5,6 +5,7 @@ import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
 import { studio, previewId } from "@/app/edition";
 import { useMe } from "@/shared/useMe";
+import { useLivePollInterval } from "@/shared/live";
 import { kernel } from "@/shared/hub";
 import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
@@ -79,7 +80,7 @@ const SHOWN = 3;
 
 export function useMyMatters(workboardOnly: boolean) {
   const { leadsTeam } = useMe();
-  const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: MINUTE });
+  const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: useLivePollInterval(MINUTE) });
   const matters = (list.data?.matters ?? [])
     .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
     .map((matter) => ({ matter, since: waitingSince(matter) }))

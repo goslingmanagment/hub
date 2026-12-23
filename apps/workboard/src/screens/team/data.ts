@@ -34,6 +34,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality, ShiftQuality } from "@/shared/metrics";
@@ -215,6 +216,7 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 
 /** «Команда»'s numbers of everyone (`teamPeopleSummary`), one request per window and page. */
 function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
+  const poll = useLivePollInterval(2 * MINUTE);
   const window = periodWindow(period);
   const query = { ...window!, ...(page ? { pageLabel: page } : {}) };
   return useQuery({
@@ -222,7 +224,7 @@ function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
     queryFn: ({ signal }) => kernel.teamPeopleSummary({ query }, { signal }),
     enabled: window !== null,
     // A period going on moves: a shift earns, a shift's numbers arrive. A closed one does not change.
-    refetchInterval: period.current ? 2 * MINUTE : false,
+    refetchInterval: period.current ? poll : false,
   });
 }
 
@@ -333,6 +335,7 @@ export interface PersonCard {
  * status. A new period shows its own numbers only: never the period before's under the new one's name.
  */
 export function usePersonShifts(userId: number, period: ResolvedPeriod, page: string | null, enabled = true) {
+  const poll = useLivePollInterval(2 * MINUTE);
   const window = periodWindow(period);
   const query = { userId, ...window!, ...(page ? { pageLabel: page } : {}) };
   return useQuery({
@@ -341,7 +344,7 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
     enabled: enabled && window !== null && Number.isInteger(userId) && userId > 0,
     staleTime: 30_000,
     // A period going on moves: a shift earns, a shift's numbers arrive.
-    refetchInterval: period.current ? 2 * MINUTE : false,
+    refetchInterval: period.current ? poll : false,
     // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
     retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
   });
@@ -352,13 +355,14 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
  * shows its own numbers only: never the period before's under the new one's name.
  */
 export function usePersonStats(userId: number, period: ResolvedPeriod) {
+  const poll = useLivePollInterval(5 * MINUTE);
   const window = salesWindow(period);
   const query = useQuery({
     queryKey: ["people", "stats", userId, window?.days ?? null, window?.until ?? null] as const,
     queryFn: ({ signal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
     enabled: window !== null && Number.isInteger(userId) && userId > 0,
     staleTime: MINUTE,
-    refetchInterval: period.current ? 5 * MINUTE : false,
+    refetchInterval: period.current ? poll : false,
   });
   const answer = query.data?.stats ?? null;
   // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.

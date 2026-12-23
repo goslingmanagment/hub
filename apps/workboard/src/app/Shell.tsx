@@ -7,14 +7,13 @@ import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/scre
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { useOwnName, useWaitingCount } from "@/shared/identity";
-import { boardHome, startOpen, useAccountStart } from "@/shared/start";
-import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
-import { useHasLearn } from "@/shared/learn";
+import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { boardHome } from "@/shared/start";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
+import { useLiveBridge } from "./useLiveBridge.js";
 import { useNavPrefetch } from "./navPrefetch.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
@@ -56,19 +55,16 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
-  // «Начало» is listed while a newcomer has a step open (the address still opens it).
-  const start = useAccountStart();
-  // «Обучение»: listed while the viewer has a page there (the owner, a published one; anyone else, an approved one).
-  const learn = useHasLearn();
-  const sources = useSourceLinks(user?.id, me.canReactivate);
-  const pulse = usePulsePages(user?.id, studio && me.canReactivate);
-  const reactivation = me.canReactivate && (!!sources.data?.sources.length || (studio && !pulse.isError && !!pulse.data?.pages.length));
+  // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
+  // the viewer has a page there, «Возврат фанов» while they have a source or (the new board) a page of «Пульс».
+  const nav = useWorkboardNav();
+  const hasSources = me.canReactivate && !!nav.data?.sources;
+  const reactivation = hasSources || (studio && me.canReactivate && !!nav.data?.pulsePages);
   // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
   // «видит свои деньги» is on.
   const money = me.fullOwner || (!me.isOwner && me.ownMoney);
-  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation, money, learn });
-  const waiting = useWaitingCount(menu.upper.some((item) => item.count === "waiting"), role === "owner");
-  const ownName = useOwnName();
+  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: nav.data?.newcomer === true, leads: me.leadsTeam, reactivation, money, learn: nav.data?.learn === true });
+  const waiting = navWaiting(nav);
   const own = carryParams(location.search).toString();
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
@@ -77,7 +73,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
-  const edition = { hasSources: !!sources.data?.sources.length, canPreview: studio && me.fullOwner };
+  const edition = { hasSources, canPreview: studio && me.fullOwner };
   return (
     // The chatter's phone rules of the screens (app.css `[data-part="chatter"]`) hang on this wrapper.
     <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
@@ -85,7 +81,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
       <PlaceFrame
         here={{ app: "workboard", basename: PRODUCT_BASE }}
         brand={productName("workboard")}
-        home={PRODUCT_BASE + (boardHome(role, start) ?? "/")}
+        home={PRODUCT_BASE + (boardHome(role, nav) ?? "/")}
         products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
         search={!chatter || studio}
         {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
@@ -95,7 +91,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         hrefOf={hrefOf}
         intentOf={intentOf}
         counts={{ waiting }}
-        account={preview ? null : { name: ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
+        account={preview ? null : { name: nav.data?.ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
@@ -125,6 +121,7 @@ export function Shell() {
   // «←» comes back to the same place of the page; a new screen opens at its top (D16).
   useScrollMemory();
   const screenKey = useScreenKey();
+  useLiveBridge(screenKey);
   const main = (
     <main className="wb-main">
       <RestoredPeriod.Provider value={restored}>

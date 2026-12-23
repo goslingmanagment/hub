@@ -3,6 +3,7 @@ import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { moscowDayEnd, moscowDayStart } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { chatterNumbersQuery, numbersWindow } from "@/shared/reads";
 import { shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 
@@ -29,27 +30,32 @@ export interface ReportsParams {
   person: number | null;
   /** The period goes on: its reports move. */
   current: boolean;
+  /** Only the tallies are shown («Сегодня»): Hub leaves the reports out. */
+  only?: "totals";
 }
 
-export function useTeamShiftReports({ window, page, person, current }: ReportsParams) {
+export function useTeamShiftReports({ window, page, person, current, only }: ReportsParams) {
+  const poll = useLivePollInterval(MINUTE);
   const query = {
     ...shiftParams(window, page),
     ...(person === null ? {} : { userId: person }),
+    ...(only === undefined ? {} : { only }),
   };
   return useQuery({
     queryKey: ["shift-reports", query] as const,
     queryFn: ({ signal }) => kernel.teamShiftReports({ query }, { signal }),
     staleTime: MINUTE,
-    refetchInterval: current ? MINUTE : false,
+    refetchInterval: current ? poll : false,
   });
 }
 
 /** The shifts' numbers of the period (the journal's entry when it is the same period and nobody is picked). */
 export function useReportNumbers(period: ResolvedPeriod, window: ShiftsWindow, person: number | null, current: boolean) {
+  const poll = useLivePollInterval(5 * MINUTE);
   const span = numbersWindow(period) ?? { from: moscowDayStart(window.from), to: moscowDayEnd(window.to) };
   return useQuery({
     ...chatterNumbersQuery({ ...span, ...(person === null ? {} : { userId: person }) }),
     staleTime: 5 * MINUTE,
-    refetchInterval: current ? 5 * MINUTE : false,
+    refetchInterval: current ? poll : false,
   });
 }

@@ -6,6 +6,7 @@ import type {
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { customDeadlineWords, customLeaderWords } from "@agency_hub_core/look";
 import { inExtensionFrame, kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 
 /**
  * Кастомы — the data layer and the words. One read for the board (every order
@@ -53,7 +54,7 @@ export function customBoardQuery(page: string | null) {
 }
 
 export function useCustomBoard(page: string | null) {
-  return useQuery({ ...customBoardQuery(page), refetchInterval: 60_000 });
+  return useQuery({ ...customBoardQuery(page), refetchInterval: useLivePollInterval(60_000) });
 }
 
 export function useCustomOrder(code: string, options: { enabled?: boolean } = {}) {
@@ -71,11 +72,11 @@ export function prefetchCustomOrder(qc: QueryClient, code: string) {
 
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: { days: 30 } }, { signal }), enabled, refetchInterval: 60_000 });
+  return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: { days: 30 } }, { signal }), enabled, refetchInterval: useLivePollInterval(60_000) });
 }
 
 export function useCustomFindings(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), enabled, refetchInterval: 60_000 });
+  return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), enabled, refetchInterval: useLivePollInterval(60_000) });
 }
 
 /**

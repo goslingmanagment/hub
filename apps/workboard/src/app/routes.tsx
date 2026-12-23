@@ -1,6 +1,7 @@
 import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type RouteObject } from "react-router";
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
-import { boardHome, useAccountStart } from "@/shared/start";
+import { useWorkboardNav } from "@/shared/nav";
+import { boardHome } from "@/shared/start";
 import { CHATTER, TEAM, useMe } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
 import { NotFoundScreen } from "./NotFound.js";
@@ -24,12 +25,12 @@ export interface ScreenHandle {
 
 /**
  * `/` is «Сегодня» for every role (products plan §2.3), with whatever the address carried — and «Начало» for a newcomer
- * with a step still open (it leaves once every step is done). The start's read is a chatter's only.
+ * with a step still open (it leaves once every step is done).
  */
 function HomeRedirect() {
   const location = useLocation();
   const { role } = useMe();
-  const pathname = boardHome(role, useAccountStart());
+  const pathname = boardHome(role, useWorkboardNav());
   if (!pathname) return <ScreenFallback />;
   return <Navigate to={{ pathname, search: location.search }} replace />;
 }

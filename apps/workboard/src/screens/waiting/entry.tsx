@@ -7,6 +7,7 @@ import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
 import { studio, previewId } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
+import { useLivePollInterval } from "@/shared/live";
 import { personalMattersQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -34,7 +35,7 @@ function OwnWaiting() {
   const [search, setParam] = useSearchParam();
   const questionParam = Number(search.get("question"));
   const myQuestions = useMyOpenQuestions();
-  const list = useQuery({ ...personalMattersQuery, refetchInterval: MINUTE });
+  const list = useQuery({ ...personalMattersQuery, refetchInterval: useLivePollInterval(MINUTE) });
   const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
   const findings = studio && (only === null || only === "customs")

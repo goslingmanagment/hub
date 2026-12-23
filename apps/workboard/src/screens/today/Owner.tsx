@@ -482,24 +482,26 @@ function ReviewQueue({ data, journal }: { data: Board; journal: JournalShift[] }
   );
 }
 
-export default function Owner({ team: data, now }: { team: Board; now: string }) {
+/** Its reads go at once, beside `workboardToday`: until the teams come (`team`, `now`), its place is kept. */
+export default function Owner({ team: data, now }: { team: Board | undefined; now: string | undefined }) {
   const go = useNavigate();
   const { isOwner } = useMe();
   const inbox = useMyMatters(isOwner);
   const newcomers = useNewcomers();
   const [gaps, setGaps] = useState(false);
-  const no = data.teams.filter((t) => !t.leadName);
   // Live and yesterday stay on Moscow time when the sales table is looking at a different week.
   // On first load all three panels subscribe to the very same sales and numbers queries.
-  const to = moscow(now);
+  const to = moscow(now ?? new Date().toISOString());
   const from = plus(to, -6);
   const period = resolvePeriod({ kind: "range", from, to }, to);
   const window = shiftsWindow(period);
   const { sales, numbers } = useShiftsPeriod({ window, period, page: null, current: true });
   const journal = sales.data ? buildModel(sales.data, numbers.data, window).journal : [];
-  const reports = useTeamShiftReports({ window, current: true, person: null, page: null });
+  const reports = useTeamShiftReports({ window, current: true, person: null, page: null, only: "totals" });
   const totals = reports.data?.totals;
   const openReports = () => go("/shifts/reports?from=" + from + "&to=" + to);
+  if (data === undefined || now === undefined) return <Skeleton height={352} radius={16} />;
+  const no = data.teams.filter((t) => !t.leadName);
   const hours = gapsOf(data);
   return (
     <div className="wb-studio">

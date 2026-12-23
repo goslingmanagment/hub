@@ -11,10 +11,10 @@
  *
  * Phase 1 adapter over today's operations (what the console's «Заработок» reads,
  * apps/dashboard/src/api/team.ts):
- *   - `teamShiftSales` { days, until?, pageLabel? } — the period's shifts with money, the grid, the window before;
- *   - `teamChatterNumbers` { from, to? } — per-shift numbers, read into the three quality numbers by
- *     `qualityOfChatterNumbers` (the prototype's stand-in until Hub counts them by the review's rules; in the
- *     demo they equal the review of the same shift). It knows no page filter and is slow on a whole team: the
+ *   - `teamShiftSales` { days, until?, pageLabel?, with: "numbers" } — the period's shifts with money and their three
+ *     quality numbers, the grid, the window before;
+ *   - `teamChatterNumbers` { from, to? } — per-shift numbers: the pace and the PPVs, and the quality of a
+ *     shift `teamShiftSales` has none of yet (`qualityOfChatterNumbers`). It knows no page filter and is slow on a whole team: the
  *     quality columns fill in later;
  *   - `teamAuthorship` { days ≤ 7 } — messages without an author (a data check, shown only for a current period);
  *   - `shiftReportNotes` { days, until?, pageLabel? } — what stands between a day's shifts and the report it is paid by,
@@ -32,6 +32,7 @@ import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
@@ -203,6 +204,16 @@ function pagesOf(shift: Pick<SalesShift, "pages">): ShiftPage[] {
 }
 
 /**
+ * The shifts came with their quality (`with: "numbers"`), all counted: the journal needs nothing else for it. A shift
+ * still pending, or an older Hub's answer without the field: `teamChatterNumbers`.
+ */
+export const salesHoldQuality = (sales: Pick<SalesResponse, "shifts">): boolean =>
+  sales.shifts.every((shift) => shift.quality !== undefined && shift.quality.value !== null);
+
+const qualityOf = ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare }: ShiftQuality): ShiftQuality =>
+  ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare });
+
+/**
  * The per-shift numbers of a shift. Without a page filter both reads cut the same
  * shift (services/chatter-shifts.ts), so the start matches. With one, Hub builds the
  * shift of that page's work alone, inside the whole one: the numbers of the whole
@@ -249,7 +260,7 @@ function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): 
         salesNetMills: shift.salesNetMills,
         overlapNetMills: shift.overlapNetMills,
         perHourMills: perHourMills(shift.salesNetMills, shift.workedMinutes),
-        quality: found ? qualityOfChatterNumbers(found.numbers) : null,
+        quality: shift.quality?.value ? qualityOf(shift.quality.value) : found ? qualityOfChatterNumbers(found.numbers) : null,
         pace: shiftPace(found?.numbers),
         ...(found?.numbers.paceSeries && { paceSeries: found.numbers.paceSeries }),
         ...(found && { ppv: { bought: found.numbers.ppvBought, sent: found.numbers.ppvSent } }),
@@ -313,10 +324,13 @@ import { NO_NORMS, normsOfQuality, type TeamNorms } from "@/shared/shiftNorms";
  * The team's usual shift of the window: every shift of the whole team whose
  * middle falls in it (as Hub puts a shift on a day), whatever page is picked —
  * the quality numbers are the whole shift's, so a page filter never makes the
- * same number an outlier or not.
+ * same number an outlier or not. Without the numbers read: `team`, the whole
+ * team's shifts with their quality; null — a page is picked.
  */
-function normsOf(numbers: NumbersResponse | undefined, window: ShiftsWindow): TeamNorms {
-  if (!numbers) return NO_NORMS;
+function normsOf(numbers: NumbersResponse | undefined, window: ShiftsWindow, team: SalesResponse | null): TeamNorms {
+  if (!numbers) {
+    return team !== null && salesHoldQuality(team) ? normsOfQuality(team.shifts.flatMap((shift) => shift.quality?.value ?? [])) : NO_NORMS;
+  }
   const from = Date.parse(moscowDayStart(window.from));
   const to = Date.parse(moscowDayEnd(window.to));
   const known = numbers.chatters.flatMap((chatter) => chatter.shifts)
@@ -328,7 +342,7 @@ function normsOf(numbers: NumbersResponse | undefined, window: ShiftsWindow): Te
   return normsOfQuality(known);
 }
 
-export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY, daily = false): ShiftsModel {
+export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY, daily = false, wholeTeam = false): ShiftsModel {
   const today = moscowDayOf(sales.serverNow);
   const knownSince = sales.knownSince === null ? null : moscowDayOf(sales.knownSince);
   // A shift is a login's (its review, its link); its name is the person's.
@@ -359,7 +373,7 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     .filter((row) => !row.gone || (row.userId !== null && people.worksShifts(row.userId)));
   // Who worked first (Hub's order: the most money first); who did not, below.
   chatters.sort((left, right) => Number(left.gone) - Number(right.gone));
-  return { window, columns, team, chatters, journal, comparable, knownSince, norms: normsOf(numbers, window), today, outside: sales.outside };
+  return { window, columns, team, chatters, journal, comparable, knownSince, norms: normsOf(numbers, window, wholeTeam ? sales : null), today, outside: sales.outside };
 }
 
 // ─────────────────────────────────────────────────────────── Reads
@@ -373,18 +387,23 @@ export interface ShiftsParams {
   current: boolean;
   /** Keep the period before while another one loads: only for a screen that reads the answers through `periodAnswers`. */
   keepPrevious?: boolean;
+  /** The screen shows only the quality the whole team's shifts come with (no pace, no PPV): the numbers are asked only when it lacks. */
+  qualityOnly?: boolean;
 }
 
 /**
- * The period: shifts with money (`teamShiftSales`), then their quality
- * (`teamChatterNumbers`, slower: the journal fills those columns when it answers).
+ * The period: shifts with money and quality (`teamShiftSales`), then the rest of
+ * their numbers — pace, PPV (`teamChatterNumbers`, slower: the journal fills
+ * those columns when it answers).
  */
-export function useShiftsPeriod({ window, period, page, current, keepPrevious = false }: ShiftsParams) {
+export function useShiftsPeriod({ window, period, page, current, keepPrevious = false, qualityOnly = false }: ShiftsParams) {
+  const salesPoll = useLivePollInterval(MINUTE);
+  const numbersPoll = useLivePollInterval(5 * MINUTE);
   const salesQuery = shiftSalesQuery(shiftParams(window, page));
   const sales = useQuery({
     ...salesQuery,
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(salesQuery.queryKey, salesScope) } : {}),
-    refetchInterval: current ? MINUTE : false,
+    refetchInterval: current ? salesPoll : false,
   });
   // Hub keeps the shifts whose middle falls in [from, to) — the very shifts `teamShiftSales` puts on the window's days —
   // and a `to` still to come reads what no `to` does: without a page filter the numbers are the entry Команда reads
@@ -404,8 +423,9 @@ export function useShiftsPeriod({ window, period, page, current, keepPrevious = 
     ...numbersQuery,
     // The whole team's numbers, whatever page: `periodAnswers` takes them only for the days they hold.
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(numbersQuery.queryKey, () => []) } : {}),
+    enabled: !qualityOnly || sales.isError || (sales.data !== undefined && !sales.isPlaceholderData && !salesHoldQuality(sales.data)),
     staleTime: 5 * MINUTE,
-    refetchInterval: current ? 5 * MINUTE : false,
+    refetchInterval: current ? numbersPoll : false,
   });
   return { sales, numbers };
 }
@@ -437,22 +457,28 @@ export function useShiftNotes(window: ShiftsWindow, page: string | null, enabled
 /**
  * «Сейчас на смене», independent of the period: the shifts of the last two
  * Moscow days with their money (a night shift belongs to the day holding most
- * of it), then how many fans wait for each running one.
+ * of it) and how many fans wait for each running one. `held` — the period's own
+ * read of the same page: when its days hold both, it is the answer, no second one.
  */
-export function useNowOnShift(page: string | null) {
-  const query = { days: 2, ...(page === null ? {} : { pageLabel: page }) };
-  const sales = useQuery({
+export function useNowOnShift(page: string | null, held?: { sales: ReturnType<typeof useShiftsPeriod>["sales"]; window: ShiftsWindow }) {
+  const today = moscowToday();
+  const shared = held !== undefined && held.window.to >= today && held.window.from <= addDays(today, -1) && !(held.sales.isError && !held.sales.data);
+  const query = { days: 2, ...(page === null ? {} : { pageLabel: page }), with: "numbers" as const };
+  const own = useQuery({
     queryKey: ["shifts", "now", query] as const,
     queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
-    refetchInterval: MINUTE,
+    enabled: !shared,
+    refetchInterval: useLivePollInterval(MINUTE),
   });
+  const sales = shared ? { data: held.sales.isPlaceholderData ? undefined : held.sales.data, isError: held.sales.isError } : own;
   const running = sales.data?.shifts.filter((shift) => shift.ongoing) ?? [];
   const earliest = running.reduce<string | null>((first, shift) => (first === null || shift.startedAt < first ? shift.startedAt : first), null);
   const waiting = useQuery({
     queryKey: ["shifts", "now-numbers", earliest] as const,
     queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: { from: earliest! } }, { signal }),
-    enabled: earliest !== null,
-    refetchInterval: 2 * MINUTE,
+    // The shifts come with the number; asked apart only when one of them lacks it.
+    enabled: earliest !== null && !salesHoldQuality({ shifts: running }),
+    refetchInterval: useLivePollInterval(2 * MINUTE),
   });
 
   let state: NowState | undefined;
@@ -472,7 +498,7 @@ export function useNowOnShift(page: string | null) {
           pages: pagesOf(shift).map((one) => one.pageLabel),
           salesNetMills: shift.salesNetMills,
           messages: shift.authoredMessages,
-          waitingNow: waiting.data ? (found ? qualityOfChatterNumbers(found.numbers).unansweredAtEnd : null) : waiting.isError ? null : undefined,
+          waitingNow: shift.quality?.value ? shift.quality.value.unansweredAtEnd : waiting.data ? (found ? qualityOfChatterNumbers(found.numbers).unansweredAtEnd : null) : waiting.isError ? null : undefined,
           idle: shiftIdleText(shift, sales.data!.serverNow),
           idleHint: shiftIdleTitle(shift, sales.data!.serverNow),
         };
@@ -520,12 +546,13 @@ export function aboveGoal(counts: { inShift: number; inShiftAuthored: number }):
  * screen shows it only while the period goes on, with its own dates.
  */
 export function useAuthorship(days: number, page: string | null, enabled: boolean) {
+  const poll = useLivePollInterval(5 * MINUTE);
   const query = useQuery({
     queryKey: ["shifts", "authorship", days, moscowToday()] as const,
     queryFn: ({ signal }) => kernel.teamAuthorship({ query: { days } }, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
-    refetchInterval: enabled ? 5 * MINUTE : false,
+    refetchInterval: enabled ? poll : false,
   });
   let state: AuthorshipState | undefined;
   if (query.data) {
