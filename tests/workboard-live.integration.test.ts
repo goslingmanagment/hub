@@ -92,7 +92,7 @@ describe("Workboard's live door", () => {
     if (!server || !testDb) return context.skip();
     expect((await ask("live-owner")).statusCode).toBe(404);
     expect((await ask("live-owner", undefined, "/api/v1/shift-reports/live")).statusCode).toBe(404);
-    await setConfigOverride(testDb.db, { key: "workboardLive", value: "true", userId: null, note: "test", groupId: randomUUID() });
+    await setConfigOverride(testDb.db, { key: "workboardLive", value: true, userId: null, note: "test", groupId: randomUUID() });
     for (const who of Object.keys(cookies)) {
       const answer = await ask(who, undefined, "/api/v1/shift-reports/live");
       expect(answer.statusCode, `${who}: ${answer.body}`).toBe(200);
