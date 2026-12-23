@@ -12,7 +12,6 @@ import {
   lockHandoffCode,
   markHandoffCodeUsed,
   type HandoffCodeRecord,
-  isTestUser,
 } from "@agency_hub_core/db";
 import { randomToken, sha256Hex, type UserRole } from "@agency_hub_core/shared";
 
@@ -578,8 +577,7 @@ export async function redeemServerCode(app: AppContext, input: {
       return null;
     }
     const status = await sessionStatus(dbTx, code.sessionId, code.userId);
-    // A test person (sandbox/realm.ts) signs in to no other service but ContentOps, and never as the owner.
-    if (!status || (status.test && input.client !== SANDBOX_HANDOFF_CLIENT)) {
+    if (!status) {
       await markHandoffCodeUsed(dbTx, { id: code.id });
       return null;
     }
@@ -591,7 +589,7 @@ export async function redeemServerCode(app: AppContext, input: {
       targetUserId: status.user.id,
       metadata: { client: input.client, username: status.user.username, sessionId: code.sessionId },
     });
-    return { user: status.user, owner: status.user.role === "owner" && !status.test, grant, expiresAt: status.expiresAt.toISOString() };
+    return { user: status.user, owner: status.user.role === "owner", grant, expiresAt: status.expiresAt.toISOString() };
   });
   if (outcome === null) {
     throw new ConflictError(NOT_REDEEMABLE);
@@ -607,25 +605,21 @@ export async function checkServerGrant(app: AppContext, input: {
   const grant = await findHandoffGrant(app.db, sha256Hex(input.grant));
   if (!grant || grant.target !== input.client) return { active: false };
   const status = await sessionStatus(app.db, grant.sessionId, grant.userId);
-  return status && (!status.test || input.client === SANDBOX_HANDOFF_CLIENT)
-    ? { active: true, user: status.user, owner: status.user.role === "owner" && !status.test, expiresAt: status.expiresAt.toISOString() }
+  return status
+    ? { active: true, user: status.user, owner: status.user.role === "owner", expiresAt: status.expiresAt.toISOString() }
     : { active: false };
 }
 
 /**
  * The person behind a server grant, as Hub's principal (products package C2: ContentOps acts as the signed-in person):
- * null when the grant is unknown, another client's, its session over, or a test person's to any client but ContentOps.
+ * null when the grant is unknown, another client's or its session over.
  * The principal is the session's own (authenticateSessionById): every read is cut and every change is recorded as that
  * person's, never as the service's key.
  */
 export async function principalOfServerGrant(app: AppContext, input: { client: string; grant: string }) {
   const grant = await findHandoffGrant(app.db, sha256Hex(input.grant));
   if (!grant || grant.target !== input.client) return null;
-  const principal = await authenticateSessionById(app, grant.sessionId, grant.userId);
-  if (principal === null) return null;
-  // A test person's login carries `sandbox.test` (sandbox/realm.ts `principalSandboxOf`, the same `isTestUser`).
-  if (principal.sandbox?.test === true && input.client !== SANDBOX_HANDOFF_CLIENT) return null;
-  return principal;
+  return authenticateSessionById(app, grant.sessionId, grant.userId);
 }
 
 /** A full session by id, while it signs in, and its person while active. */
@@ -637,11 +631,8 @@ async function sessionStatus(db: AppContext["db"], sessionId: number, userId: nu
   }
   const user = await findUserById(db, userId);
   if (!user || user.disabledAt || user.deletedAt || !roleCanUseSession(user.role)) return null;
-  return { user: { id: user.id, username: user.username, role: user.role }, expiresAt: session.expiresAt, test: await isTestUser(db, user.id) };
+  return { user: { id: user.id, username: user.username, role: user.role }, expiresAt: session.expiresAt };
 }
-
-/** The one service a test person may be handed to (sandbox/realm.ts): ContentOps, the content manager's product. */
-const SANDBOX_HANDOFF_CLIENT = "contentops";
 
 /**
  * Another service's «Выйти» (products plan C4): the Hub session behind its grant ends — only when that service's own

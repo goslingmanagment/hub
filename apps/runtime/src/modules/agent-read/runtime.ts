@@ -34,7 +34,6 @@ import type { AgentCursorSigning } from "./cursors.ts";
 import { ServiceUnavailableError } from "../../services/errors.ts";
 import { AgentCapabilityMissingError } from "./errors.ts";
 import { AGENT_PLANE_MODE, type AgentPlaneMode } from "./epistemics.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 import { markReadOnlyRequest } from "../../services/server-timing.ts";
 
 /**
@@ -485,7 +484,7 @@ export async function beginAgentRequest(
     AGENT_TIMEOUT_MS.short,
     async (tx) => [
       await listAgentGrantPages(tx, pageIds),
-      await countAgentVisiblePages(tx, realmOf(principal)),
+      await countAgentVisiblePages(tx),
       await readArchiveGeneration(tx),
     ] as const,
     "agent_scope",

@@ -11,7 +11,6 @@ import { useJournalPaint } from "@/shared/journalPaint";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
-import { useMe } from "@/shared/useMe";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
 import { PeriodQualityLine } from "../my-shifts/MyQuality";
 import { reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow, type ReportStep } from "../my-shifts/model";
@@ -68,15 +67,13 @@ function BoardStep({ row, shiftId, when, simple = false }: { row: MyShiftRow; sh
 
 /** The report of the shift, in the words of the board (with the switch) or of the old way (the post). */
 function ReportState({ row, simple }: { row: MyShiftRow; simple: boolean }) {
-  const { test } = useMe();
   if (row.hub !== null) return <BoardStep row={row} shiftId={row.hub.shiftId} simple={simple} />;
   const words: Record<MyShiftRow["state"], string> = {
     posted: "Пост в «Отчётности» отправлен",
     draft: "Отчёт собран: проверьте его и отправьте пост",
     missing: "Отчёта нет: попросите в чате /smena",
     ongoing: "Смена идёт: отчёт соберут в конце",
-    // The test team's reports are none (the ledger does not know it), never «not come».
-    unknown: test ? "В тестовой команде отчёты сдают доской" : "Отчёты сейчас не пришли",
+    unknown: "Отчёты сейчас не пришли",
     other: row.report?.status ?? "",
     due: "Сдайте смену",
     handed: "Сдан",

@@ -4,7 +4,6 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { auditCtx } from "../../api/request-auth.ts";
 import type { AppContext } from "../../bootstrap.ts";
 import { SESSION_COOKIE_NAME, requireDeviceTokenUser, readSessionIdentity } from "../../services/auth.ts";
-import { isTestPrincipal, userIsTest } from "../../services/sandbox/realm.ts";
 import { AppError, BadRequestError } from "../../services/errors.ts";
 import { PERSON_CLIENT, contentopsWaitingOf, personForContentops } from "../../services/signin-person.ts";
 import { contentopsLinkSignin, contentopsLogout, contentopsPasswordChange, contentopsPasswordSignin } from "../../services/contentops-signin.ts";
@@ -243,9 +242,7 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     reply.header("cache-control", "no-store");
     const token = request.cookies[SESSION_COOKIE_NAME];
     const identity = isBearerRequest(request) || !token ? null : await readSessionIdentity(appContext, token);
-    // The names behind nginx (the static reports on the chatters' site, the other services' pages) hold real data: a test
-    // person is nobody there (sandbox/realm.ts).
-    if (identity === null || await userIsTest(appContext, identity.user.id)) {
+    if (identity === null) {
       return reply.code(401).send({ error: "unauthorized", message: "Not signed in", statusCode: 401 });
     }
     reply.header("x-hub-user", String(identity.user.id));
@@ -255,7 +252,7 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     return { user: identity.user };
   });
 
-  // The static reports on chatgoose. (`/customs/`, `/fyp/`) behind nginx: a live person in, the test team out.
+  // The static reports on chatgoose. (`/customs/`, `/fyp/`) behind nginx: any signed-in person.
   server.get("/api/v1/auth/static-reports", {
     schema: routeSchemas.authStaticReports,
     logLevel: "warn",
@@ -265,9 +262,6 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     // A person alone: an agent key and the owner's agent door's key (`act:owner`) are nobody here.
     if (!principal || principal.kind !== undefined) {
       return reply.code(401).send({ error: "unauthorized", message: "Not signed in", statusCode: 401 });
-    }
-    if (isTestPrincipal(principal)) {
-      return reply.code(403).send({ error: "forbidden", message: "Тестовой команде отчётов нет", statusCode: 403 });
     }
     return reply.code(204).send(null);
   });
@@ -284,7 +278,7 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     const redeemed = await redeemServerCode(appContext, { client: request.body.client, code: request.body.code }, auditCtx(principal));
     // ContentOps learns who this is in the registry (products plan §4.1); other services' answers stay as they were.
     if (request.body.client !== PERSON_CLIENT) return redeemed;
-    return { ...redeemed, person: await personForContentops(appContext, redeemed.user, await userIsTest(appContext, redeemed.user.id)) };
+    return { ...redeemed, person: await personForContentops(appContext, redeemed.user) };
   });
 
   server.post("/api/v1/auth/sso/check", {
@@ -296,7 +290,7 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     const checked = await checkServerGrant(appContext, { client: request.body.client, grant: request.body.grant });
     // Every re-check carries the person as the registry has them now: ContentOps changes or closes its own person.
     if (!checked.active || request.body.client !== PERSON_CLIENT) return checked;
-    return { ...checked, person: await personForContentops(appContext, checked.user, await userIsTest(appContext, checked.user.id)) };
+    return { ...checked, person: await personForContentops(appContext, checked.user) };
   });
 
   server.post("/api/v1/auth/sso/waiting", {
@@ -311,7 +305,7 @@ export function registerSigninRoutes(server: ApiServer, ctx: ApiModuleContext) {
     // The grant proves the person signed in through this very service and still is: no grant, nothing to read.
     const checked = await checkServerGrant(appContext, { client: request.body.client, grant: request.body.grant });
     if (!checked.active) return { active: false as const };
-    return contentopsWaitingOf(appContext, checked.user, await userIsTest(appContext, checked.user.id));
+    return contentopsWaitingOf(appContext, checked.user);
   });
 
   // ContentOps' own entrance (products plan C4): its server signs a person in by login and password, sets the

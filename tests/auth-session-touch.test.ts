@@ -5,8 +5,6 @@ import type * as DbModule from "@agency_hub_core/db";
 const repo = vi.hoisted(() => ({
   findAuthSessionByDigest: vi.fn(),
   findUserById: vi.fn(),
-  isTestUser: vi.fn(async () => false),
-  listTestPageIds: vi.fn(async () => []),
   listUserPageAssignments: vi.fn(async () => []),
   touchAuthSession: vi.fn(async () => undefined),
 }));

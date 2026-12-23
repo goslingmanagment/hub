@@ -466,7 +466,7 @@ const TICKET_DESCRIPTION = "The ticket travels as `Authorization: DiagTicket CGD
   + "`Cookie` or an `Origin` (this is a program's door, not a page's); 404 with a query; 401, the same for every "
   + "ticket that does not open: unknown, expired, revoked, of a login or a person that left. ";
 
-const OWNER_DESCRIPTION = "The live owner's own console session. Test logins are never in it. `Cache-Control: no-store`. ";
+const OWNER_DESCRIPTION = "The owner's own console session. `Cache-Control: no-store`. ";
 const CHATGOOSE_DESCRIPTION = "The chat extension's own token alone (`client: \"chat-extension\"`): a full device token, "
   + "another client's or a session is 403. 503 while the owner's `chatExtensionConnectivityEnabled` (or the extension's "
   + "master switch) is off; the bootstrap lists `connectivity-reports-v1` only while both are on. In production only on "

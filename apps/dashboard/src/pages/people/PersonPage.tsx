@@ -10,10 +10,10 @@ import { formatDay } from "@agency_hub_core/ui/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { workboardHere } from "@/lib/navigation";
 import { SaleTelegramCard } from "./SaleTelegramCard";
-import { AccessTab, TestRealmNote } from "./AccessTab";
+import { AccessTab } from "./AccessTab";
 import { PersonAccess } from "./PersonAccess";
 import { DecidedBlock, PersonBlock, PersonModal, RightsBlock, WaitingBlock } from "./PersonBlocks";
-import { useOwnerCard, useSetTeamRole, useTeamPeople, useTeamRoles, useViewer } from "./registry";
+import { useOwnerCard, useSetTeamRole, useTeamPeople, useTeamRoles } from "./registry";
 import "./people.css";
 
 /** The card's tabs (products plan §2.2): who the person is and what they may. Their work is Workboard «Команда». */
@@ -228,7 +228,6 @@ type RegistryProposals = Parameters<typeof DecidedBlock>[0]["proposals"] | null;
  */
 function LoginCard({ userId, tab }: { userId: number; tab: "logins" | "pages" }) {
   const list = useTeamPeople();
-  const { fullOwner } = useViewer();
   const login = list.data?.unlinkedLogins.find((one) => one.userId === userId) ?? null;
   return (
     <>
@@ -246,9 +245,7 @@ function LoginCard({ userId, tab }: { userId: number; tab: "logins" | "pages" })
           label="Разделы карточки"
           items={(["logins", "pages"] as const).map((item) => ({ to: hubPersonPath(userId, item), label: TAB_LABEL[item], end: true }))}
         />
-        {fullOwner
-          ? <PersonAccess userId={userId} variant="page" part={tab} onChanged={() => void list.refetch()} onDeleted={() => void list.refetch()} />
-          : <TestRealmNote />}
+        <PersonAccess userId={userId} variant="page" part={tab} onChanged={() => void list.refetch()} onDeleted={() => void list.refetch()} />
       </div>
     </>
   );

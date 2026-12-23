@@ -33,11 +33,11 @@ import type { Pulse, Shift, ShiftSale, Tab } from "./types";
 export const hourly = (s: Shift) => perHourMills(s.salesNetMills, s.workedMinutes);
 
 function Purchase({ sale }: { sale: ShiftSale }) {
-  const { fullOwner } = useMe();
+  const { isOwner } = useMe();
   const main = (
     <span title={sale.grossShare != null ? "Доля из " + money(sale.grossShare) : undefined}>{money(sale.netMills)}</span>
   );
-  return fullOwner ? (
+  return isOwner ? (
     <SaleChainTrigger
       key={sale.pageLabel + ":" + sale.ref}
       load={(signal) => kernel.saleChain({ query: { pageLabel: sale.pageLabel, transactionRef: sale.ref } }, { signal })}

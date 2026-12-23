@@ -259,7 +259,7 @@ describe("the chat extension's door", () => {
     expect((await sendReport({ pad: "x".repeat(32 * 1024) })).statusCode).toBe(413);
   });
 
-  it("lends its person a ticket for a day, with no VPN node, ten in 24 hours and none to a test login", async () => {
+  it("lends its person a ticket for a day, with no VPN node, ten in 24 hours", async () => {
     const taken = await takeTicket();
     expect(taken.statusCode, taken.body).toBe(201);
     const { link, expiresAt } = taken.json<{ link: string; expiresAt: string }>();

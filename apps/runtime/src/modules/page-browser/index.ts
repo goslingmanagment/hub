@@ -15,7 +15,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   endSyncPageManualLogin,
-  findActivePageRealmByLabel,
+  findPageSummaryByLabel,
   findOnboardingProfile,
   findPageBrowserByPage,
   getPagePublishingSettings,
@@ -37,7 +37,7 @@ import {
   authenticateSessionToken,
   ownerSessionExpiry,
   recordAudit,
-  requireLiveOwner,
+  requireOwner,
   SESSION_COOKIE_NAME,
   type HumanAuthPrincipal,
 } from "../../services/auth.ts";
@@ -182,9 +182,9 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   const checks = new ProxyCheckLedger({ now: appContext.pageBrowserProxyCheck?.now });
 
   async function pageOf(label: string, principal: HumanAuthPrincipal): Promise<{ pageId: number; label: string }> {
-    requireLiveOwner(principal);
-    const found = await findActivePageRealmByLabel(appContext.db, label);
-    if (found === null || found.test) throw new NotFoundError(`No active page ${label}`);
+    requireOwner(principal);
+    const found = await findPageSummaryByLabel(appContext.db, label);
+    if (found === null) throw new NotFoundError(`No active page ${label}`);
     return { pageId: found.id, label };
   }
 
@@ -880,7 +880,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
     const token = cookieOf(req.headers.cookie, SESSION_COOKIE_NAME);
     const principal = token === null ? null : await authenticateSessionToken(appContext, token);
     if (principal === null || token === null) return refuseUpgrade(socket, 401);
-    requireLiveOwner(principal);
+    requireOwner(principal);
     // When the session expires: the screen closes then whatever else happens.
     const expiry = await ownerSessionExpiry(appContext, token);
     if (expiry === null) return refuseUpgrade(socket, 401);

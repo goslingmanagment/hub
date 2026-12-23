@@ -48,7 +48,7 @@ function GuideDisclosure() {
 export function TeamScreen() {
   const { period, setPeriod } = usePeriod();
   const { page } = usePageFilter();
-  const { isOwner, fullOwner } = useMe();
+  const { isOwner } = useMe();
   const numbers = usePeopleList(period, page);
   const registry = useTeamPeople();
   const visible = usePages();
@@ -179,7 +179,7 @@ export function TeamScreen() {
             )}
           </>
         )}
-        {fullOwner && <GuideDisclosure />}
+        {isOwner && <GuideDisclosure />}
         <HowItCounts versus={versusTitle(period)} />
       </div>
     </>

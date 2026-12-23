@@ -82,12 +82,9 @@ function ProductLines() {
   });
   const shifts = useTeamShifts(lastDay());
   const today = moscowToday();
-  // The publications of live pages are not the test owner's to read: the line then says the gaps alone.
-  const testRealm = useAuthMe().data?.test === true;
   const publications = useQuery({
     queryKey: ["publications", "today", today],
     queryFn: () => kernel.adminPublicationList({ query: { from: moscowDayStart(today), to: moscowDayStart(addDays(today, 1)), limit: 1000 } }),
-    enabled: !testRealm,
     refetchInterval: 5 * MINUTE,
     meta: { suppressGlobalError: true },
   });
@@ -106,7 +103,7 @@ function ProductLines() {
     {
       // What goes out today is ContentOps' «Публикации» (package C2): Hub's hop opens it there, signed in.
       id: "contentops", name: "ContentOps", to: contentopsScreen("publications"), external: true,
-      text: `${testRealm ? "" : `сегодня выйдет ${known(outToday, String)}, `}${known(gaps, (value) => count(value, "дыра", "дыры", "дыр"))} на неделе`,
+      text: `сегодня выйдет ${known(outToday, String)}, ${known(gaps, (value) => count(value, "дыра", "дыры", "дыр"))} на неделе`,
     },
     { id: "system", name: "Система", to: "/system/failures", text: `сбоев ${known(failures, String)}` },
   ];

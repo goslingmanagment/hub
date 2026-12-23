@@ -28,7 +28,6 @@ import {
   insertPageChangeEvent,
   insertPageChangeSet,
   insertPageChangeStep,
-  isTestPage,
   listModelForbiddenWords,
   listPageChangeSets,
   listPageChangeSteps,
@@ -61,21 +60,20 @@ export type PageChangeActor =
   | { kind: "owner"; userId: number }
   | { kind: "agent"; agentKeyId: number; canApprove: boolean };
 
-/** The page a door names, resolved: a live Fansly page of the actor's realm. */
+/** The page a door names, resolved: an active Fansly page. */
 export interface ManagedPage { id: number; label: string; platform: string; modelId: number | null }
 
 const canApprove = (actor: PageChangeActor) => actor.kind === "owner" || actor.canApprove;
 const actorColumns = (actor: PageChangeActor) => ({ userId: actor.kind === "owner" ? actor.userId : null, agentKeyId: actor.kind === "agent" ? actor.agentKeyId : null });
 
 /** The page by its label, for a door: a Fansly page, or «not found» / 400. */
-export async function managedPageByLabel(db: Database, label: string, realm: "live" | "test"): Promise<ManagedPage> {
+export async function managedPageByLabel(db: Database, label: string): Promise<ManagedPage> {
   const result = await db.execute<{ id: string; label: string; platform: string; model_id: string | null }>(sql`
     select id, label, platform::text as platform, model_id from pages where label = ${label} and deleted_at is null and status = 'active'
   `);
   const row = result.rows[0];
   if (row === undefined) throw new NotFoundError("Page not found");
   const page = { id: Number(row.id), label: row.label, platform: row.platform, modelId: row.model_id === null ? null : Number(row.model_id) };
-  if ((await isTestPage(db, page.id)) !== (realm === "test")) throw new NotFoundError("Page not found");
   if (page.platform !== "fansly") throw new BadRequestError("Page management is Fansly's only", { reason: "not_fansly" });
   return page;
 }

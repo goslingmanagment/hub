@@ -13,7 +13,6 @@ import { refreshOfapiBinding } from "../../services/ofapi-binding-refresh.ts";
 import { routeSchemas } from "@agency_hub_core/contracts";
 
 import { pageScopeFor } from "../../api/request-auth.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 import {
   ingestClientObservations,
   InvalidIngestEventError,
@@ -57,12 +56,11 @@ export async function registerIngestRoutes(server: ApiServer, ctx: ApiModuleCont
       return await ingestClientObservations(appContext, {
         principalUserId: principal.user.id,
         // The principal's page scope (pageScopeFor), like canAccessPage: an owner
-        // is unrestricted (null) but for the test realm's wall, everyone else
-        // attributes only to their assigned pages.
+        // is unrestricted (null), everyone else attributes only to their assigned
+        // pages.
         allowedPageIds: pageScopeFor(principal) ?? null,
         clientVersion: normalizedClientVersion,
         clientProfile: principal.clientProfile ?? null,
-        realm: realmOf(principal),
         events: request.body.events,
       });
     } catch (error) {

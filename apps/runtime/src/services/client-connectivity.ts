@@ -25,7 +25,6 @@ import {
   getConfigOverrides,
   insertConnectivityReport,
   insertDiagTicket,
-  isTestUser,
   measureConnectivityReport,
   spendDiagTicketReport,
   type ConnectivityPhaseKey,
@@ -48,7 +47,6 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
 } from "./errors.ts";
-import { isTestPrincipal } from "./sandbox/realm.ts";
 
 // Connection diagnostics (0482): two doors to one table of reports. ChatGoose Doctor's: a person gets a one-off ticket;
 // their program opens the door with it, asks what to check and leaves its report. The chat extension's: its own token,
@@ -138,7 +136,7 @@ export async function issueDiagTicket(
   if (input.login !== undefined) {
     if (input.personCode !== undefined) throw new BadRequestError("A login's person is known by the login");
     const user = await findUserByUsername(app.db, input.login.trim());
-    if (!user || user.disabledAt !== null || await isTestUser(app.db, user.id)) {
+    if (!user || user.disabledAt !== null) {
       throw new NotFoundError(`No live login ${input.login}`);
     }
     userId = user.id;
@@ -148,7 +146,7 @@ export async function issueDiagTicket(
     if (personId === null) throw new NotFoundError(`No person ${input.personCode}`);
   }
   const person = personId === null ? null : await findPersonRowById(app.db, personId);
-  if (person !== null && (person.state === "left" || person.isTest)) {
+  if (person !== null && person.state === "left") {
     throw new BadRequestError(`${person.code} is not on the team`);
   }
 
@@ -487,9 +485,6 @@ export async function issueChatgooseTicket(
   app: AppContext,
   principal: HumanAuthPrincipal,
 ): Promise<ClientConnectivityTicketResponse> {
-  if (isTestPrincipal(principal)) {
-    throw new ForbiddenError("Этого в тестовой команде нет");
-  }
   return app.db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
     if (await countOwnDiagTicketsLastDay(tx, principal.user.id) >= CHATGOOSE_TICKETS_PER_DAY) {

@@ -1,12 +1,11 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePersonSql, liveUserSql } from "./realm.ts";
 
 // Connection diagnostics (0482, apps/runtime/src/services/client-connectivity.ts): the tickets of ChatGoose Doctor, the
 // reports kept for 30 days, the VPN probe's hourly slots, and the nightly retention of all three. Raw SQL: the tables
 // are defined by their migration alone. A read of a report answers only while it is kept (`expires_at > now()`), whether
-// or not the nightly job has been by, and never one of a test login (realm.ts).
+// or not the nightly job has been by.
 
 type Row = Record<string, unknown>;
 
@@ -105,7 +104,7 @@ export async function insertDiagTicket(db: Database, input: NewDiagTicket): Prom
 
 /**
  * The ticket behind a hash while it opens anything: not revoked, not past its end, its login neither disabled nor
- * deleted nor a test one, and none of its people gone from the team. Null for every other reason alike. `lock`: held
+ * deleted, and none of its people gone from the team. Null for every other reason alike. `lock`: held
  * FOR UPDATE to the end of the transaction, so a ticket's reports are counted one at a time.
  */
 export async function findUsableDiagTicket(
@@ -116,8 +115,8 @@ export async function findUsableDiagTicket(
   const result = await db.execute<Row>(sql`
     select ${TICKET_COLUMNS} from client_diag_tickets t ${TICKET_JOINS}
      where t.code_hash = ${codeHash} and t.revoked_at is null and t.expires_at > now()
-       and (t.user_id is null or (u.deleted_at is null and u.disabled_at is null and ${liveUserSql(sql`t.user_id`)}))
-       and not exists (select 1 from people gone where gone.id in (pl.person_id, t.person_id) and (gone.state = 'left' or gone.is_test))
+       and (t.user_id is null or (u.deleted_at is null and u.disabled_at is null))
+       and not exists (select 1 from people gone where gone.id in (pl.person_id, t.person_id) and gone.state = 'left')
      ${options.lock === true ? sql`for update of t` : sql``}
   `);
   const row = result.rows[0];
@@ -129,12 +128,11 @@ export async function spendDiagTicketReport(db: Database, ticketId: number): Pro
   await db.execute(sql`update client_diag_tickets set used_count = used_count + 1 where id = ${ticketId}`);
 }
 
-/** The live team's tickets, newest first; the ended ones too with `all`. Never a code: it is not kept. */
+/** The tickets, newest first; the ended ones too with `all`. Never a code: it is not kept. */
 export async function listDiagTickets(db: Database, input: { all: boolean; limit: number }): Promise<DiagTicketRow[]> {
   const result = await db.execute<Row>(sql`
     select ${TICKET_COLUMNS} from client_diag_tickets t ${TICKET_JOINS}
-     where ${liveUserSql(sql`t.user_id`)} and ${livePersonSql(sql`t.person_id`)}
-       and ${input.all ? sql`true` : sql`t.revoked_at is null and t.expires_at > now()`}
+     where ${input.all ? sql`true` : sql`t.revoked_at is null and t.expires_at > now()`}
      order by t.created_at desc, t.id desc limit ${input.limit}
   `);
   return result.rows.map(ticketOf);
@@ -331,8 +329,8 @@ function reportOf(row: Row): ConnectivityReportRow {
   };
 }
 
-/** What every read of the owner's answers from: a report still kept, and not a test login's or a test person's. */
-const REPORT_IS_READ = sql`r.expires_at > now() and ${liveUserSql(sql`r.user_id`)} and ${livePersonSql(sql`r.person_id`)}`;
+/** What every read of the owner's answers from: a report still kept. */
+const REPORT_IS_READ = sql`r.expires_at > now()`;
 
 /** The kept reports, newest first, without their bodies. */
 export async function listConnectivityReports(

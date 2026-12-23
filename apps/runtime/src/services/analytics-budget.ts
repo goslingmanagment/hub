@@ -6,7 +6,6 @@ import { analyticsDbOf, type AppContext } from "../bootstrap.ts";
 import { ServiceUnavailableError } from "./errors.ts";
 import { ReadAbortedError, joinFlight, type FlightStart } from "./read-flight.ts";
 import { remembered, type MemoKeep } from "./read-memo.ts";
-import { realmOf } from "./sandbox/realm.ts";
 import { noteQueueWait } from "./server-timing.ts";
 import type { AuthPrincipal } from "./auth.ts";
 
@@ -23,7 +22,7 @@ import type { AuthPrincipal } from "./auth.ts";
  * A read may be kept in the api's memory (`keep`, services/read-memo.ts): the memory is asked BEFORE the queue, so an
  * answer from it waits for nothing, and only a computation takes a turn.
  *
- * `runAnalytics` is the one door: the caller's rights, pages and realm are checked BEFORE it (on `app.db`), so a refused
+ * `runAnalytics` is the one door: the caller's rights and pages are checked BEFORE it (on `app.db`), so a refused
  * request never waits for a turn and the key names an answer the caller may see. Identical reads at once are one read
  * (services/read-flight.ts); a caller that leaves (its request closed) stops waiting, and a read nobody waits for any
  * more is called off before its turn. A read never enters the door from inside another one: reads holding every turn and
@@ -243,7 +242,7 @@ export async function runAnalytics<T>(
 
 /**
  * Who asks, as far as the answer depends on it: the person's login and role, the session's kind (with or without a
- * password, a device token's profile), the realm and the pages the person is given. An agent key by its id. Two callers
+ * password, a device token's profile) and the pages the person is given. An agent key by its id. Two callers
  * of the same key get the same answer.
  */
 export function principalKeyOf(principal: AuthPrincipal): string {
@@ -258,8 +257,6 @@ export function principalKeyOf(principal: AuthPrincipal): string {
     principal.narrowDeviceTokenId ?? "",
     principal.clientProfile ?? "",
     principal.everyPage === true ? "every-page" : "",
-    realmOf(principal),
-    JSON.stringify(principal.sandbox ?? null),
     [...principal.assignedPageIds].sort((a, b) => a - b).join(","),
   ].join(":");
 }

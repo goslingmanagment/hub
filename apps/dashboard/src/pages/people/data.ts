@@ -38,28 +38,15 @@ type AiLimits = KernelOperationResponse<"adminAiChatterLimits">;
 
 /** A write here refreshes every reader of the logins (the key is api/adminUsers.ts'). */
 export { USERS_KEY };
-const PAGES_KEY = ["access", "pages"] as const;
 const devicesKey = (userId: number) => ["access", "user", userId, "devices"] as const;
 const linksKey = (userId: number) => ["access", "user", userId, "links"] as const;
 
-export function useAccessUsers(enabled = true) {
-  return useQuery({ ...usersQuery, enabled });
+export function useAccessUsers() {
+  return useQuery(usersQuery);
 }
 
 export function useAccessPages(enabled = true) {
   return useQuery({ ...adminPagesQuery, enabled, staleTime: 5 * 60_000 });
-}
-
-/**
- * The pages a form chooses working pages from: the catalog (`adminPages`) for the agency's owner; the test owner's own
- * pages (`pages`, the same shape: its test realm) — Hub refuses it the catalog (`SANDBOX_OWNER_OPERATIONS`).
- */
-export function useFormPages(fullOwner: boolean) {
-  return useQuery({
-    queryKey: fullOwner ? adminPagesQuery.queryKey : ([...PAGES_KEY, "own"] as const),
-    queryFn: () => (fullOwner ? kernel.adminPages() : kernel.pages()),
-    staleTime: 5 * 60_000,
-  });
 }
 
 export function useUserDevices(userId: number) {

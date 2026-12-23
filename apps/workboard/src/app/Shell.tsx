@@ -88,9 +88,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const nav = useWorkboardNav();
   const holds = useMenuHolds(nav);
   const reactivation = me.canReactivate && (!!holds?.sources || !!holds?.pulsePages);
-  // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
-  // «видит свои деньги» is on.
-  const money = me.fullOwner || (!me.isOwner && me.ownMoney);
+  // «Деньги»: the owner's always; anyone else's only while their right «видит свои деньги» is on.
+  const money = me.isOwner || me.ownMoney;
   const newcomer = holds?.newcomer === true;
   const learn = holds?.learn === true;
   const menu = useMemo(() => role === null ? { upper: [], lower: [] }
@@ -119,7 +118,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         groupStarts={GROUP_STARTS}
         searchLabel="Поиск"
         dock={DOCK}
-        tools={preview ? <PreviewFoot /> : <MenuTools canPreview={me.fullOwner} />}
+        tools={preview ? <PreviewFoot /> : <MenuTools canPreview={me.isOwner} />}
         menu={menu}
         current={lit}
         hrefOf={hrefOf}
@@ -129,7 +128,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {preview ? <PreviewBar /> : <BoardBar role={role} sectionId={current} canPreview={me.fullOwner} />}
+        {preview ? <PreviewBar /> : <BoardBar role={role} sectionId={current} canPreview={me.isOwner} />}
         {children}
       </PlaceFrame>
     </div>

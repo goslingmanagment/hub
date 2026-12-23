@@ -35,7 +35,6 @@ import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { daysOfSeries, shownPeriod } from "@/shared/stalePeriod";
 import { StaleArea } from "@/shared/StaleArea";
 import { usePeriod } from "@/shared/usePeriod";
-import { useMe } from "@/shared/useMe";
 import {
   MISSING_NEXT,
   MY_SHIFTS_MAX_DAYS,
@@ -89,14 +88,10 @@ function noteRows(rows: readonly MyShiftRow[]): NoteRow[] {
 
 // ───────────────────────────────────────────────────────────── The facts
 
-/**
- * What of the reports did not come: all of them, or the posts alone (the drafts are shown); `test` — a person of the test
- * team, whose reports the ledger never keeps (nothing is away, nothing to retry: what «Деньги» says to the test owner).
- */
-type Unavailable = "reports" | "posts" | "test" | null;
+/** What of the reports did not come: all of them, or the posts alone (the drafts are shown). */
+type Unavailable = "reports" | "posts" | null;
 
 const UNAVAILABLE_HINT: Record<Exclude<Unavailable, null>, string> = {
-  test: "Отчёты в «Отчётности» и начисления считает ledger агентства, а тестовую команду он не знает. Отчёт смены, сданный доской, виден в строке смены.",
   reports: "Отчёты хранятся отдельно от Hub, и сейчас они не пришли. Смены видны и без них; суммы по отчётам появятся, когда отчёты снова откроются.",
   posts: "Отчёты, отправленные в Отчётность, сейчас не пришли: видны только черновики Генгара. Суммы по отчётам появятся, когда отправленные снова откроются.",
 };
@@ -114,9 +109,7 @@ function FactsLine({ facts, previous, versus, unavailable, onRetry, retrying }: 
     { label: "Смен", value: String(facts.shifts) },
     { label: "Отработано", value: <Duration minutes={facts.workedMinutes} /> },
   ];
-  if (unavailable === "test") {
-    items.push({ label: "По отчётам", value: <span className="ui-muted">в тестовой команде их нет</span>, title: UNAVAILABLE_HINT.test });
-  } else if (unavailable !== null) {
+  if (unavailable !== null) {
     items.push({
       label: "По отчётам",
       value: (
@@ -224,7 +217,6 @@ function FeedSkeleton() {
 const isEmpty = ({ rows, stats }: { rows: readonly unknown[]; stats: { totals: { salesNetMills: number } } }) => rows.length === 0 && stats.totals.salesNetMills === 0;
 
 export function MyShiftsScreen() {
-  const { test } = useMe();
   const { spec, period, today } = usePeriod();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -263,7 +255,7 @@ export function MyShiftsScreen() {
   );
   // Every card's beads are sized against the period's biggest sale, so a big sale looks big on any card.
   const maxSaleMills = useMemo(() => Math.max(0, ...(rows ?? []).flatMap((row) => row.shift?.sales.map((sale) => sale.netMills) ?? [])), [rows]);
-  const unavailable: Unavailable = data === undefined ? null : !data.reportsRead ? (test ? "test" : "reports") : postsRead ? null : "posts";
+  const unavailable: Unavailable = data === undefined ? null : !data.reportsRead ? "reports" : postsRead ? null : "posts";
 
   // The shift going on is shown once: as the feed's first card when the period holds it, else above it («Сейчас на
   // смене», from the read of the last two days — a past period, or a night begun before its first day).

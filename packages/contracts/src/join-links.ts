@@ -1,8 +1,7 @@
 /**
  * Where an invitation's or a new password's link opens (products plan, package C4): the one rule, for Hub «Люди»
- * (packages/ui teamAccess.ts) and for the test team's seed alike. A content manager's login ends in ContentOps' own
- * «Придумайте пароль»; everyone else's opens Workboard's name. The secret travels in the fragment: it never reaches
- * a server log as a path.
+ * (packages/ui teamAccess.ts). A content manager's login ends in ContentOps' own «Придумайте пароль»; everyone else's
+ * opens Workboard's name. The secret travels in the fragment: it never reaches a server log as a path.
  */
 
 /**

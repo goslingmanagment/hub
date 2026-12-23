@@ -4036,7 +4036,7 @@ export function buildProgram() {
         if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
           throw new Error(`Active owner required: user ID ${options.ownerUserId}`);
         }
-        const page = await managedPageByLabel(app.db, pageLabel, "live");
+        const page = await managedPageByLabel(app.db, pageLabel);
         const state = await switchPageManage(
           app,
           page,

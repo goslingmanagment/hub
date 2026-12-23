@@ -33,7 +33,7 @@ import {
   canAccessPage,
   isAgentPrincipal,
   passwordOnlyRefusal,
-  requireLiveOwner,
+  requireOwner,
   SESSION_COOKIE_NAME,
   type AuthFailure,
   type AuthPrincipal,
@@ -51,8 +51,6 @@ import {
   TooManyRequestsError,
   UnauthorizedError,
 } from "../services/errors.ts";
-import { hideObjectsOfOtherRealm, ofOtherRealm, requestObjects, restoreHidden } from "../services/sandbox/objects.ts";
-import { sandboxOwnerRefusal } from "../services/sandbox/owner-operations.ts";
 import { teamLeadRefusal } from "../services/team-lead-reads.ts";
 import { contentManagerRefusal } from "../services/content-manager-operations.ts";
 import {
@@ -72,7 +70,7 @@ import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
 import { asFanReader, FAN_READ_OPERATIONS } from "../services/fan-reads.ts";
 import { WORKBOARD_MOVED_HEADER, signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect, workboardSecondBoardRedirect } from "../services/signin-handoff.ts";
-import { contentopsAddress, contentopsDownPage, contentScreenOf, createContentopsProbe, pageOf, postOf, testOwnerPage } from "../services/content-screens-moved.ts";
+import { contentopsAddress, contentopsDownPage, contentScreenOf, createContentopsProbe, pageOf, postOf } from "../services/content-screens-moved.ts";
 import type { ApiModuleContext } from "../modules/context.ts";
 import { registerAgentReadRoutes } from "../modules/agent-read/index.ts";
 import { registerAudienceRoutes } from "../modules/audience/index.ts";
@@ -112,7 +110,7 @@ import { registerCustomOrderRoutes } from "../modules/custom-orders/index.ts";
 import { registerOutreachRoutes } from "../modules/outreach/index.ts";
 import { registerPublicationFileRoutes } from "../modules/publication-files/index.ts";
 import { registerVoiceRoutes } from "../modules/voice/index.ts";
-import { findActivePageRealmByLabel, findModelSlugOf } from "@agency_hub_core/db";
+import { findModelSlugOf, findPageSummaryByLabel } from "@agency_hub_core/db";
 import {
   ensureSyncQueues,
   reconcileQueueRetention,
@@ -130,8 +128,6 @@ declare module "fastify" {
   interface FastifyRequest {
     auth?: AuthPrincipal | null;
     authFailure?: AuthFailure | null;
-    /** The route's `:pageLabel` the page check proved of the principal's realm: the wall's preHandler does not ask again. */
-    pageRealmChecked?: string;
   }
   interface FastifyInstance {
     /** «What changed» for Workboard: drained before the server stops (api-runtime.ts). */
@@ -280,7 +276,6 @@ export async function buildApiServer(appContext: AppContext) {
   server.setSerializerCompiler(serializerCompiler);
   server.decorateRequest("auth");
   server.decorateRequest("authFailure");
-  server.decorateRequest("pageRealmChecked");
 
   // How long the api worked on an answer, and whether it came from its memory (services/server-timing.ts). The first
   // hook: everything after it, the handler too, runs inside the request's timing.
@@ -433,7 +428,7 @@ export async function buildApiServer(appContext: AppContext) {
     cookies: Record<string, string | undefined>;
   }) {
     const principal = await requirePrincipal(request);
-    requireLiveOwner(principal);
+    requireOwner(principal);
   }
 
   // Swagger UI's uiHooks do not cover the routes it registers through @fastify/static.
@@ -469,7 +464,7 @@ export async function buildApiServer(appContext: AppContext) {
 
   // «Публикации» and «Статистика → Контент» are ContentOps' own screens (products package C2): every address of them,
   // old or Hub's own hop, leaves for ContentOps here — signed in through Hub, on the model Hub knows — or says in words
-  // why not (the test team's owner; ContentOps not answering). services/content-screens-moved.ts.
+  // why not (ContentOps not answering). services/content-screens-moved.ts.
   const contentopsProbe = appContext.contentopsProbe ?? createContentopsProbe();
   server.addHook("onRequest", async (request, reply) => {
     if (request.method !== "GET" && request.method !== "HEAD") return;
@@ -478,9 +473,6 @@ export async function buildApiServer(appContext: AppContext) {
     reply.header("cache-control", "no-store");
     const token = request.cookies[SESSION_COOKIE_NAME];
     const principal = token ? await authenticateSessionToken(appContext, token).catch(() => null) : null;
-    const owner = principal?.user.role === "owner";
-    const test = principal?.sandbox?.test === true;
-    if (owner && test) return reply.type("text/html; charset=utf-8").send(testOwnerPage());
     if (!(await contentopsProbe.reachable())) {
       return reply.code(503).type("text/html; charset=utf-8").send(contentopsDownPage(request.url));
     }
@@ -573,17 +565,11 @@ export async function buildApiServer(appContext: AppContext) {
       resolvePrincipal: () => resolvePrincipal(request),
       hasMonitoringToken: () => hasValidSyncHealthMonitoringToken(request),
       resolvePageAccess: async (pageLabel) => {
-        // The page and its realm in one statement.
-        const page = await findActivePageRealmByLabel(appContext.db, pageLabel);
+        const page = await findPageSummaryByLabel(appContext.db, pageLabel);
         if (!page) {
           return "not-found";
         }
         const resolved = await resolvePrincipal(request);
-        // A page of the other realm is missing, not refused (sandbox/objects.ts): no «there, but not yours».
-        if (ofOtherRealm(resolved, page.test)) {
-          return "not-found";
-        }
-        request.pageRealmChecked = pageLabel;
         // A fans read answers by the viewer's teams (services/fan-reads.ts), every other read by the page's grant.
         const principal = resolved && FAN_READ_OPERATIONS.has(entry.key) ? await asFanReader(appContext, resolved) : resolved;
         return principal && canAccessPage(principal, page.id) ? "ok" : "denied";
@@ -600,13 +586,8 @@ export async function buildApiServer(appContext: AppContext) {
     // with the flag. Nothing reads the column any more; `mustChangePassword` on
     // the wire is a deprecated constant `false`.
 
-    // The owner of the test team is denied by default: one table says what it may call (sandbox/owner-operations.ts).
-    // Before the page's own answer, so an operation off the table is the same 403 for every page.
+    // Before the page's own answer, so an operation closed to the role is the same 403 for every page.
     if (verdict.allow || verdict.statusCode !== 401) {
-      const sandboxRefusal = sandboxOwnerRefusal(entry.key, request.auth);
-      if (sandboxRefusal) {
-        throw sandboxRefusal;
-      }
       // Hub is the owner's: a team lead keeps Workboard's reads and none of the console's alone (team-lead-reads.ts).
       const leadRefusal = teamLeadRefusal(entry.key, request.auth);
       if (leadRefusal) {
@@ -640,31 +621,6 @@ export async function buildApiServer(appContext: AppContext) {
     }
   });
 
-  // The wall by object (sandbox/objects.ts): what the request names — params, query and body, parsed and validated by
-  // now — is of the principal's realm; an object of the other realm is replaced by one that does not exist, so the
-  // operation answers as for a missing object. Every route, every principal.
-  server.addHook("preHandler", async (request) => {
-    const entry = request.routeOptions.config.hubAuthPolicy;
-    if (!entry) return;
-    // Nobody to compare a realm with: no session, no bearer (a webhook, a public form) — nothing is looked at.
-    if (request.auth === null || (request.auth === undefined && request.headers.authorization === undefined && request.cookies[SESSION_COOKIE_NAME] === undefined)) {
-      return;
-    }
-    const parts = [request.params, request.query, request.body] as Array<Record<string, unknown> | null>;
-    // The route's page the page check above proved of the principal's realm is not asked again (the validated params,
-    // compared by value); a page label anywhere else in the request still is.
-    const params = request.params as Record<string, unknown> | null;
-    const checked = request.pageRealmChecked !== undefined && params !== null && params.pageLabel === request.pageRealmChecked
-      ? { holder: params, field: "pageLabel" }
-      : undefined;
-    if (requestObjects(entry.key, parts, checked).length === 0) return;
-    await hideObjectsOfOtherRealm(appContext, await resolvePrincipal(request), entry.key, parts, checked);
-  });
-  // …and the values it hid are put back wherever the answer repeats them («No person «x»»), as for a missing object.
-  server.addHook("onSend", async (request, _reply, payload) => {
-    if (typeof payload !== "string" || request.auth === null || request.auth === undefined) return payload;
-    return restoreHidden([request.params, request.query, request.body], payload);
-  });
   // A read of someone signed in is theirs and of now: no cache on the way or in the browser keeps it (the browser's
   // cache also makes identical reads of several tabs wait for one another). A route that says its own caching
   // (`cache-control`, an `etag` for a 304) keeps it.

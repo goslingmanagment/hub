@@ -306,7 +306,7 @@ export const leanRoutes = {
   authSsoPasswordChange: { hasInput: true, statuses: [200, 400, 401, 403, 429] },
   authSsoRedeem: { hasInput: true, statuses: [200, 400, 401, 403, 409, 429] },
   authSsoWaiting: { hasInput: true, statuses: [200, 400, 401, 403, 429] },
-  authStaticReports: { hasInput: false, statuses: [204, 401, 403] },
+  authStaticReports: { hasInput: false, statuses: [204, 401] },
   authWebLink: { hasInput: true, statuses: [200, 400, 401, 403, 429] },
   chatspaceBrowserScreen: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409, 502] },
   chatspaceBrowserScreenOpen: { hasInput: false, statuses: [302, 401, 403, 409] },

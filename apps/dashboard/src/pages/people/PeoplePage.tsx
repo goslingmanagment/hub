@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { InvitePerson } from "./InvitePerson";
 import { LinkReveal, type RevealedLink } from "./LinkReveal";
 import { ProposalRow } from "./PersonBlocks";
-import { useCreatePerson, useOpenProposals, useTeamPeople, useViewer } from "./registry";
+import { useCreatePerson, useOpenProposals, useTeamPeople } from "./registry";
 import "./people.css";
 
 /**
@@ -19,13 +19,11 @@ import "./people.css";
  * contractors, agents, service records — one row per person whatever logins they hold: who they are, their role and
  * state, the pages they work, their logins and when any was last seen; what waits about them (the import's
  * disagreements, the agents' proposals). «Пригласить» makes a person with the invitation in one call. The team's work
- * (shifts, sales, quality) is Workboard «Команда»; each card links it. The test owner sees the test team and is never
- * asked for the agents' proposals (Hub refuses them it).
+ * (shifts, sales, quality) is Workboard «Команда»; each card links it.
  */
 export function PeoplePage() {
   const registry = useTeamPeople();
-  const { fullOwner } = useViewer();
-  const proposals = useOpenProposals(fullOwner);
+  const proposals = useOpenProposals();
   const create = useCreatePerson();
   const [inviting, setInviting] = useState(false);
   const [revealed, setRevealed] = useState<RevealedLink | null>(null);
@@ -39,7 +37,7 @@ export function PeoplePage() {
   const agents = people.filter((person) => person.kind === "agent");
   const services = people.filter((person) => person.kind === "service");
   const unlinked = (registry.data?.unlinkedLogins ?? []).filter((login) => login.state !== "deleted");
-  const proposed = fullOwner ? (proposals.data?.proposals ?? []).filter((one) => one.kind === "create") : [];
+  const proposed = (proposals.data?.proposals ?? []).filter((one) => one.kind === "create");
 
   return (
     <>
@@ -50,7 +48,7 @@ export function PeoplePage() {
           refreshing: registry.isFetching,
           onRefresh: () => {
             void registry.refetch();
-            if (fullOwner) void proposals.refetch();
+            void proposals.refetch();
           },
         } : undefined}
       />
