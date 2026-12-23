@@ -11,7 +11,7 @@ import { Collapse } from "./facts-motion";
 
 type Fan = NonNullable<CustomBoardOrder["fan"]>;
 
-/** Only mounted for an expanded row in a full session. The quote and recent messages have different dates. */
+/** Only mounted for an expanded row, never in the extension's frame. The quote and recent messages have different dates. */
 export function FanChatLink({ fan, page, preview = false, after }: { fan: Fan; page: string; preview?: boolean; after?: string | null | undefined }) {
   const { platform, fanRef } = fan;
   const row = useFanRow({ pageLabel: page, platform, platformUserId: fanRef });

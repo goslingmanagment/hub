@@ -1154,7 +1154,7 @@ export async function createWebSessionTx(
  * revoked, not expired, and — a narrow one — its device token still alive and
  * still the same person's. Reads only (no touch). Null otherwise.
  */
-export async function findLiveSession(app: Pick<AppContext, "db">, sessionToken: string) {
+async function findLiveSession(app: Pick<AppContext, "db">, sessionToken: string) {
   const session = await findAuthSessionByDigest(app.db, sessionTokenDigest(sessionToken));
   const now = new Date();
   if (!session || session.revokedAt || session.expiresAt <= now) {
