@@ -50,7 +50,7 @@ export function ScheduleTab({ person, card, cardFailed, onRetry, isOwner }: {
       )}
       <div className="people-grid">
         <PagesBlock person={person} onEdit={isOwner ? () => setEditing("pages") : undefined} />
-        <ScheduleBlock person={person} slots={card?.scheduleSlots ?? null} leaves={card?.leaves} onEdit={isOwner && person.kind === "human" ? () => setEditing("schedule") : undefined} />
+        <ScheduleBlock person={person} slots={card?.scheduleSlots ?? null} leaves={card?.leaves} waits={!card && !cardFailed} onEdit={isOwner && person.kind === "human" ? () => setEditing("schedule") : undefined} />
         {isOwner && !fullOwner && person.kind === "human" && (
           <div className="people-grid__wide">
             <Card title="Условия оплаты"><p className="access-text">В тестовой команде денег нет: условия и выплаты считает ledger агентства, а тестовую команду он не знает.</p></Card>
@@ -58,7 +58,7 @@ export function ScheduleTab({ person, card, cardFailed, onRetry, isOwner }: {
         )}
         {fullOwner && person.kind === "human" && (
           <div className="people-grid__wide">
-            {card ? <TermsBlock terms={card.payTerms} payout={card.payoutDetails} termsHubFrom={termsHubFrom} onAdd={() => setEditing("terms")} /> : cardFailed ? null : <Card title="Условия оплаты"><SkeletonText lines={3} /></Card>}
+            {(card || !cardFailed) && <TermsBlock terms={card?.payTerms} payout={card?.payoutDetails} termsHubFrom={termsHubFrom} onAdd={() => setEditing("terms")} />}
           </div>
         )}
       </div>
@@ -123,7 +123,14 @@ const SLOT_SOURCE_NOTE: string | null = null;
  * The slots, by line: the person's line for every page, then each page that has its own; under each line its earlier and
  * later slots (the owner's card has them all; a team lead sees what holds now).
  */
-function ScheduleBlock({ person, slots, leaves, onEdit }: { person: RegistryPerson; leaves: OwnerCard["leaves"]; slots: readonly Slot[] | null; onEdit: (() => void) | undefined }) {
+function ScheduleBlock({ person, slots, leaves, waits, onEdit }: {
+  person: RegistryPerson;
+  leaves: OwnerCard["leaves"];
+  slots: readonly Slot[] | null;
+  /** The owner's card is on its way: the leave's button stands there already, not to be pressed yet. */
+  waits: boolean;
+  onEdit: (() => void) | undefined;
+}) {
   const today = moscowToday();
   const lines = scheduleLines(person, slots);
   return (
@@ -132,7 +139,7 @@ function ScheduleBlock({ person, slots, leaves, onEdit }: { person: RegistryPers
       description={<>Время московское. Слот решает, чья продажа на стыке смен.{SLOT_SOURCE_NOTE && <span className="registry-source">{SLOT_SOURCE_NOTE}</span>}</>}
       actions={onEdit && <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={onEdit}>Изменить с даты</Button>}
     >
-      {studio && onEdit && person.role === "chatter" && slots && <LeaveEditor person={person} leaves={leaves ?? []} />}
+      {studio && onEdit && person.role === "chatter" && (slots || waits) && <LeaveEditor person={person} leaves={leaves ?? []} disabled={!slots} />}
       {lines.length === 0 ? <p className="access-text">Графика нет.</p> : (
         <div className="registry-lines">
           {lines.map((line) => {
@@ -166,7 +173,7 @@ function ScheduleBlock({ person, slots, leaves, onEdit }: { person: RegistryPers
 
 type Leave = NonNullable<OwnerCard["leaves"]>[number];
 
-function LeaveEditor({ person, leaves }: { person: RegistryPerson; leaves: Leave[] }) {
+function LeaveEditor({ person, leaves, disabled }: { person: RegistryPerson; leaves: Leave[]; disabled: boolean }) {
   const update = useUpdatePerson(person.code);
   const today = moscowToday();
   const [dialog, open] = useState<"new" | Leave | null>(null);
@@ -200,7 +207,7 @@ function LeaveEditor({ person, leaves }: { person: RegistryPerson; leaves: Leave
           <Button size="sm" variant="ghost" onClick={() => show(row)}>{row.from <= today ? "Завершить" : "Отменить"}</Button>
         </div>
       ))}
-      <div><Button size="sm" icon={CalendarPlus} onClick={() => show("new")}>Добавить отпуск</Button></div>
+      <div><Button size="sm" icon={CalendarPlus} disabled={disabled} onClick={() => show("new")}>Добавить отпуск</Button></div>
       {dialog && (
         <Modal title={`Отпуск · ${person.displayName}`} onClose={close} explicitCloseOnly actions={(
           <>
@@ -277,10 +284,12 @@ function termsSourceLine(termsHubFrom: string | null | undefined, today: string)
     : `Пока начисляет таблица выплат: условия отсюда начнут действовать с ${formatDay(termsHubFrom)}.`;
 }
 
-function TermsBlock({ terms, payout, termsHubFrom, onAdd }: { terms: readonly PayTerm[]; payout: OwnerCard["payoutDetails"]; termsHubFrom: string | null | undefined; onAdd: () => void }) {
+/** `terms` undefined — the owner's card is on its way: the same card with nothing in it yet, as tall as one term. */
+function TermsBlock({ terms, payout, termsHubFrom, onAdd }: { terms: readonly PayTerm[] | undefined; payout: OwnerCard["payoutDetails"] | undefined; termsHubFrom: string | null | undefined; onAdd: () => void }) {
   const today = moscowToday();
   const source = termsSourceLine(termsHubFrom, today);
-  const rows = [...terms].sort((a, b) => a.modelName.localeCompare(b.modelName, "ru") || b.validFrom.localeCompare(a.validFrom));
+  const loading = terms === undefined;
+  const rows = [...(terms ?? [])].sort((a, b) => a.modelName.localeCompare(b.modelName, "ru") || b.validFrom.localeCompare(a.validFrom));
   const holds = (term: PayTerm) => term.validFrom <= today && (term.validTo === null || term.validTo >= today);
   const columns: Column<PayTerm>[] = [
     { key: "model", header: "Модель", cell: (term) => <span className={holds(term) ? "registry-strong" : undefined}>{term.modelName}</span> },
@@ -293,12 +302,12 @@ function TermsBlock({ terms, payout, termsHubFrom, onAdd }: { terms: readonly Pa
     <Card
       title="Условия оплаты"
       description={<>Видите только вы. Доля от дохода модели и фикс за день со сменой; новые условия с даты заканчивают прежние накануне.{source && <span className="registry-source">{source}</span>}</>}
-      actions={<Button size="sm" variant="ghost" icon={CalendarPlus} onClick={onAdd}>Новые условия с даты</Button>}
-      padding={rows.length === 0 ? "md" : "none"}
-      footer={<span className="registry-payout">Куда платить: {payout ? <span className="registry-payout__text">{payout.text}</span> : "человек не написал в Hub"}</span>}
+      actions={<Button size="sm" variant="ghost" icon={CalendarPlus} disabled={loading} onClick={onAdd}>Новые условия с даты</Button>}
+      padding={rows.length === 0 && !loading ? "md" : "none"}
+      footer={<span className="registry-payout">Куда платить: {loading ? null : payout ? <span className="registry-payout__text">{payout.text}</span> : "человек не написал в Hub"}</span>}
     >
-      {rows.length === 0 ? <p className="access-text">Условий оплаты нет.</p> : (
-        <Table label="Условия оплаты" frame="bare" columns={columns} rows={rows} rowKey={(term) => String(term.id)} rowQuiet={(term) => !holds(term)} />
+      {rows.length === 0 && !loading ? <p className="access-text">Условий оплаты нет.</p> : (
+        <Table label="Условия оплаты" frame="bare" loading={loading} skeletonRows={1} columns={columns} rows={rows} rowKey={(term) => String(term.id)} rowQuiet={(term) => !holds(term)} />
       )}
     </Card>
   );
