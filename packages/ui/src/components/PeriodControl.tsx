@@ -5,6 +5,7 @@ import { addDays, mondayOf, type MoscowDay } from "../moscow.js";
 import { PERIOD_MAX_DAYS, resolvePeriod, stepWeek, type PeriodSpec } from "../period.js";
 import { Button } from "./Button.js";
 import { useFocusScope } from "./focus.js";
+import { Leave } from "./leave.js";
 import { useAnchoredPosition, useDismiss } from "./popover.js";
 import { Segmented } from "./Segmented.js";
 
@@ -131,6 +132,8 @@ function CustomRange({ anchor, today, initial, onClose, onPick }: {
   }
 
   return createPortal(
+    <>
+    <Leave of={box} move="none" />
     <form ref={box} className="ui-popover ui-period-custom" style={style} onSubmit={submit} aria-labelledby={`${id}-title`} tabIndex={-1}>
       <p id={`${id}-title`} className="ui-period-custom__title">Свой период</p>
       <div className="ui-period-custom__fields">
@@ -148,7 +151,8 @@ function CustomRange({ anchor, today, initial, onClose, onPick }: {
         <Button variant="ghost" onClick={onClose}>Отмена</Button>
         <Button variant="primary" type="submit" disabled={!valid || tooLong}>Показать</Button>
       </div>
-    </form>,
+    </form>
+    </>,
     document.body,
   );
 }

@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { cx } from "./cx.js";
+import { useGlide } from "./glide.js";
 import { Tooltip } from "./Tooltip.js";
 
 export interface SegmentedOption<V extends string> {
@@ -29,8 +30,10 @@ export function Segmented<V extends string>({ options, value, onChange, label, s
   size?: "sm" | "md";
   className?: string;
 }) {
+  const track = useRef<HTMLDivElement>(null);
+  useGlide(track);
   return (
-    <div role="group" aria-label={label} className={cx("ui-seg", size === "sm" && "ui-seg--sm", className)}>
+    <div ref={track} role="group" aria-label={label} className={cx("ui-seg", size === "sm" && "ui-seg--sm", className)}>
       {options.map((option) => {
         const button = (
           <button

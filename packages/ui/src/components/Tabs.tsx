@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { NavLink, type To } from "react-router";
 import { cx } from "./cx.js";
+import { useGlide } from "./glide.js";
 
 export interface TabItem {
   to: To;
@@ -16,8 +17,10 @@ export interface TabItem {
  * current one is the text's colour with a 2 px ink line under it.
  */
 export function Tabs({ items, label, className }: { items: readonly TabItem[]; label: string; className?: string }) {
+  const row = useRef<HTMLElement>(null);
+  useGlide(row, "line", label);
   return (
-    <nav aria-label={label} className={cx("ui-tabs", className)}>
+    <nav ref={row} aria-label={label} className={cx("ui-tabs", className)}>
       {items.map((item, index) => (
         <NavLink key={index} to={item.to} end={item.end} className="ui-tab">
           {item.label}

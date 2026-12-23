@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { IconButton } from "./Button.js";
 import { cx } from "./cx.js";
 import { isModalOpen, useFocusScope, type InitialFocus } from "./focus.js";
+import { Leave } from "./leave.js";
 
 /** The two widths of a side panel: `md` 560 (a record, a form), `lg` 760 (a table, long evidence). */
 export type PanelSize = "md" | "lg";
@@ -69,6 +70,7 @@ export function Drawer({
   closeLabel = "Закрыть",
 }: DrawerProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -98,7 +100,9 @@ export function Drawer({
   if (!open) return null;
   return createPortal(
     <>
-      {backdrop && <div className="ui-drawer-veil" aria-hidden />}
+      <Leave of={veil} move="none" />
+      <Leave of={ref} move="drawer" />
+      {backdrop && <div ref={veil} className="ui-drawer-veil" aria-hidden />}
       <div
         ref={ref}
         role="dialog"

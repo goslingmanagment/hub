@@ -227,6 +227,8 @@
   border-radius: 5px;
 }
 .wb-studio .seg {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   gap: 2px;
   background: var(--inset);

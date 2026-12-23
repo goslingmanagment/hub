@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { ChevronRight, CircleCheckBig, type LucideIcon } from "lucide-react";
+import { useGlide } from "@agency_hub_core/ui";
 import "./studio.css";
 export type Tone = "mint" | "peach" | "blue" | "purple" | "amber" | "red" | "gray";
 export function Glyph({ icon: Icon, tone = "gray", small = false }: { icon: LucideIcon; tone?: Tone; small?: boolean }) {
@@ -57,8 +58,10 @@ export function Seg<T extends number | string>({
   opts: readonly (readonly [T, ReactNode])[];
   onChange: (v: T) => void;
 }) {
+  const track = useRef<HTMLDivElement>(null);
+  useGlide(track);
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div ref={track} className="seg" role="group" aria-label={label}>
       {opts.map(([key, title]) => (
         <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
           {title}
@@ -78,8 +81,10 @@ export function Tabs<T extends string>({
   onChange: (k: T) => void;
   label?: string;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  useGlide(row, "line");
   return (
-    <div className="rTabs" role="group" aria-label={label}>
+    <div ref={row} className="rTabs" role="group" aria-label={label}>
       {items.map(([name, text]) => (
         <button key={name} onClick={() => onChange(name)} aria-pressed={name === active}>
           {text}
