@@ -125,15 +125,17 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   const week = useTodayShifts();
   const last = (stats ?? week.data?.stats)?.shifts[0];
   const opening = last ? shiftPath(last.userId ?? id, last.startedAt) : "/shifts/mine";
-  if (!home.read.data) {
-    return home.read.isError ? (
+  // The chart does not wait for the settings: until Hub says them it has the usual metrics. What they may take away (the
+  // goal, the blocks under the chart) or what would change them waits for the answer.
+  const known = home.read.data !== undefined;
+  if (!known && home.read.isError) {
+    return (
       <ErrorState onRetry={() => void home.read.refetch()} retrying={home.read.isFetching}>
         Не удалось загрузить настройки главной из Hub.
       </ErrorState>
-    ) : (
-      <Skeleton height={420} radius={16} />
     );
   }
+  if (!known && !now && !current.sales.isError) return <Skeleton height={420} radius={16} />;
   const dashboard = (chart: ReactNode, details?: ReactNode) => (
     <div className="wb-studio">
       <div className={"homegrid personalgrid " + (prefs.showGoal ? "" : "noGoal")}>
@@ -165,7 +167,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
                 <button
                   type="button"
                   className="iconbtn adjust"
-                  disabled={home.saving}
+                  disabled={home.saving || !known}
                   onClick={() => configure(true)}
                   aria-label="Настроить главную"
                   title="Настроить главную"
@@ -186,8 +188,8 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
             </button>
           )}
         </section>
-        {prefs.showGoal && <Weekly home={home} />}
-        {details !== undefined && <StaleArea stale={current.stale} quiet layout="grid">{details}</StaleArea>}
+        {prefs.showGoal && (known ? <Weekly home={home} /> : <Skeleton height={280} radius={16} />)}
+        {known && details !== undefined && <StaleArea stale={current.stale} quiet layout="grid">{details}</StaleArea>}
       </div>
       {settings && <Preferences home={home} close={() => configure(false)} />}
     </div>

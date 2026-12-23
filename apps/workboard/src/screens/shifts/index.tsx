@@ -8,6 +8,7 @@ import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { useSectionPath } from "@/shared/links";
 import { usePeopleIndex } from "@/shared/people";
+import { useWorkboardNav } from "@/shared/nav";
 import { useReadAt } from "@/shared/readAt";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
@@ -93,7 +94,9 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const stale = model === undefined ? null : answers.stale;
   // What stands between a day's shifts and the report it is paid by, under the day's last shift (shared/reportNotes.ts):
   // Hub answers the owner of everyone's days and anyone else of their own, so a team lead asks only on their own shifts.
-  const ruleFrom = sales.data?.ruleFrom ?? null;
+  // Whether the rule is on the menu's read says too, and first: the notes are asked for beside the shifts, not after them.
+  const nav = useWorkboardNav();
+  const ruleFrom = nav.data?.ruleFrom ?? sales.data?.ruleFrom ?? null;
   const dayNotes = useShiftNotes(asked, page, ruleFrom !== null && (isOwner || mine));
   const notes = useMemo(() => placeNotes(model?.journal ?? [], stale ? null : dayNotes), [model, dayNotes, stale]);
   const everyone = new URLSearchParams(location.search);
@@ -248,8 +251,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         )}
         {body}
         <div className="shifts-foot">
-          {!mine && <AuthorlessLine days={authorshipDays} page={page} enabled={period.current} partial={authorshipDays < period.shownDays} />}
-          <HowItCounts page={page} ruleFrom={sales.data?.ruleFrom ?? null} />
+          {!mine && <AuthorlessLine days={authorshipDays} page={page} enabled={period.current} partial={authorshipDays < period.shownDays} drawn={model !== undefined || sales.isError} />}
+          <HowItCounts page={page} ruleFrom={ruleFrom} />
         </div>
       </div>
     </>

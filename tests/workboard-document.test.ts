@@ -34,6 +34,8 @@ type Answer = { status?: number; body?: unknown; until?: Promise<void> };
 let answers: Record<string, Answer>;
 let calls: FastifyRequest[];
 let closed: string[];
+/** The reads answered to the end. */
+let finished: string[];
 let root: string;
 let port: number;
 const server = Fastify();
@@ -47,6 +49,7 @@ beforeAll(async () => {
   server.get("/api/*", async (request, reply) => {
     calls.push(request);
     reply.raw.on("close", () => { if (!reply.raw.writableEnded) closed.push(request.url); });
+    reply.raw.on("finish", () => { finished.push(request.url); });
     const answer = answers[request.url.split("?")[0]!] ?? { status: 404 };
     await answer.until;
     return reply.code(answer.status ?? 200).send(answer.body ?? { url: request.url });
@@ -65,6 +68,7 @@ beforeEach(() => {
   flag.on = true;
   calls = [];
   closed = [];
+  finished = [];
   answers = {
     "/api/v1/workboard/live": { body: { cursor: "c", changed: [], build: "b" } },
     "/api/v1/auth/me": { body: { user: { role: "owner", username: "kate" } } },
@@ -159,14 +163,44 @@ describe("the streamed page", () => {
     expect(body).not.toContain("secret");
   });
 
-  it("ends whole in time when a read hangs, and cuts that read off", async () => {
-    answers["/api/v1/team/shift-sales"]!.until = new Promise(() => undefined);
+  it("comes without the live cursor on the «Отчёт» board, which has nobody to take it", async () => {
+    answers["/api/v1/shift-reports/current"] = {};
+    const { got, window } = run((await open("/workboard/report")).body);
+    expect(calls.map((one) => one.url)).toEqual(["/api/v1/auth/me", "/api/v1/shift-reports/current"]);
+    expect(Object.keys(got)).toEqual(window.__wbExpect);
+  });
+
+  it("ends whole in time when a read hangs, and leaves that read going for the tab to join", async () => {
+    let release = () => {};
+    answers["/api/v1/team/shift-sales"]!.until = new Promise((resolve) => { release = resolve; });
     const began = Date.now();
-    const { body } = await open();
+    // Over a connection, as a tab opens it: its page has ended well, so nothing says «the person left».
+    const body = await (await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1" } })).text();
     expect(Date.now() - began).toBeLessThan(2_500);
     expect(body.endsWith("</body></html>")).toBe(true);
-    expect(run(body).got["/api/v1/workboard/nav"]?.status).toBe(200);
-    await vi.waitFor(() => expect(closed).toHaveLength(1));
+    const { got, window } = run(body);
+    expect(got["/api/v1/workboard/nav"]?.status).toBe(200);
+    expect(Object.keys(got).filter((url) => url.includes("shift-sales"))).toEqual([]);
+    expect(window.__wbBootOpen).toBe(false);
+    release();
+    await vi.waitFor(() => expect(finished).toContain(calls.find((one) => one.url.includes("shift-sales"))!.url));
+    expect(closed).toEqual([]);
+  });
+
+  it("begins no further read once the page has ended", async () => {
+    let release = () => {};
+    answers["/api/v1/auth/me"]!.until = new Promise((resolve) => { release = resolve; });
+    const { body } = await open();
+    expect(body.endsWith("</body></html>")).toBe(true);
+    release();
+    await vi.waitFor(() => expect(finished).toContain("/api/v1/auth/me"));
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([["says a document", "document"], ["does not say", ""]])("is sent to a browser that %s", async (_what, dest) => {
+    const { body } = await open("/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": dest });
+    expect(run(body).got["/api/v1/auth/me"]?.status).toBe(200);
   });
 
   it("stops reading when the tab is closed", async () => {
@@ -188,6 +222,8 @@ describe("the plain page", () => {
     ["a preview", "/workboard/preview/1", { cookie: "s=1" }, "GET"],
     ["HEAD", "/workboard/shifts", { cookie: "s=1" }, "HEAD"],
     ["the browser's prefetch", "/workboard/shifts", { cookie: "s=1", "sec-purpose": "prefetch" }, "GET"],
+    ["a script's fetch", "/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": "empty" }, "GET"],
+    ["somebody's frame around it", "/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": "iframe" }, "GET"],
     ["nobody signed in", "/workboard/shifts", {}, "GET"],
   ] as const)("is sent for %s", async (_what, url, headers, method) => {
     const page = await open(url, headers, method);

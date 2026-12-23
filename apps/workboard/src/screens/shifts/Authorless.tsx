@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { Badge, Button, Drawer, Table, Tooltip, type Column } from "@agency_hub_core/ui";
@@ -46,16 +47,54 @@ function useAuthorsAddress(): { open: boolean; picked: string | null; set: (valu
  * quiet line under the journal — a warning only when a page is above the 5 %
  * goal — and the table in a side panel. Hub counts it only back from today
  * (≤ 7 days), so it shows only while the period goes on, with its own dates.
+ *
+ * The read is a dear one and the line is under the whole journal: it is asked for once the line comes near the window
+ * (`useNear`), or at once when the address opens the panel.
  */
-export function AuthorlessLine({ days, page, enabled, partial }: {
+export function AuthorlessLine({ drawn, ...line }: Omit<LineProps, "asked" | "address"> & {
+  /** What stands above is drawn: until then the line is near the window only because the screen is still short. */
+  drawn: boolean;
+}) {
+  const address = useAuthorsAddress();
+  const { mark, near } = useNear(line.enabled && drawn);
+  return (
+    <>
+      {/* Out of the flow: it takes no place and no gap. */}
+      {!near && <span ref={mark} aria-hidden style={{ position: "absolute" }} />}
+      <Line {...line} address={address} asked={near || address.open} />
+    </>
+  );
+}
+
+/** Whether the mark has once come within 200 px of the window; `watch` — from when on it is looked at. */
+function useNear(watch: boolean) {
+  const mark = useRef<HTMLSpanElement>(null);
+  // A browser that cannot tell: as if it were near.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (!watch || near || mark.current === null) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+    }, { rootMargin: "200px" });
+    observer.observe(mark.current);
+    return () => observer.disconnect();
+  }, [watch, near]);
+  return { mark, near };
+}
+
+interface LineProps {
   days: number;
   page: string | null;
   enabled: boolean;
   /** The screen's period is longer than Hub reads here: say «за последние 7 дней», not a period of its own. */
   partial: boolean;
-}) {
-  const { state, query } = useAuthorship(days, page, enabled);
-  const address = useAuthorsAddress();
+  /** Its time to be read has come. */
+  asked: boolean;
+  address: ReturnType<typeof useAuthorsAddress>;
+}
+
+function Line({ days, page, enabled, partial, asked, address }: LineProps) {
+  const { state, query } = useAuthorship(days, page, enabled && asked);
   if (!enabled) return null;
   if (!state) {
     if (!query.isError) return null;

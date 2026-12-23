@@ -56,6 +56,14 @@ export function workboardBootAddress(url: string): WorkboardBootAddress | null {
   return { path: path.replace(/\/+$/, "") || "/", search: new URLSearchParams(query) };
 }
 
+/**
+ * What the page comes with before anyone knows who opened it, in this order. The cursor of the live channel is for
+ * Workboard's frame (`consumeBootLive`): the «Отчёт» board has none around it, and its own poll takes no cursor.
+ */
+export function workboardBootFirst({ path }: WorkboardBootAddress): string[] {
+  return /^\/report(?:\/|$)/.test(path) ? [WORKBOARD_BOOT_ME] : [WORKBOARD_BOOT_LIVE, WORKBOARD_BOOT_ME];
+}
+
 /** The viewer from the answer of `me`. */
 export function workboardBootViewer(me: {
   user: { role: string };
@@ -114,6 +122,29 @@ const shiftDays = ({ search }: WorkboardBootAddress, today: string) => {
   const { days, to } = periodOf(search, today);
   return { days, until: to };
 };
+
+/** «Отчёты» of one person (`?person=`, a login of theirs). */
+const personOf = (search: URLSearchParams): Record<string, number> => {
+  const person = Number(search.get("person"));
+  return Number.isInteger(person) && person > 0 ? { userId: person } : {};
+};
+
+/** The queues of a page's «Реактивация» Hub reads (contracts, FAN_PULSE_QUEUES): any other one opens as «На смену». */
+const PULSE_QUEUES = [
+  "shift", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
+  "important", "written", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
+];
+
+/**
+ * The first part of the page's queue (`partsQuery`, screens/fans/pulse/pageData.ts), when the address names a page. With
+ * no queue in the address and nobody on «На смену» the screen asks for everyone instead: only the directory knows that.
+ */
+function pulseReads(search: URLSearchParams): string[] {
+  const page = search.get("pulsePage");
+  if (!page || search.has("source") || search.get("mode") === "sources") return [];
+  const queue = search.get("queue") ?? "";
+  return [read(`/api/v1/fan-pulse/${encodeURIComponent(page)}`, { queue: PULSE_QUEUES.includes(queue) ? queue : "shift", limit: 50 })];
+}
 
 /** «Что продаёт»: the period's days as far back as Hub reads (`readWindow`, screens/sales/window.ts). */
 function salesReads({ search }: WorkboardBootAddress, today: string, tab: "ppv" | "replies"): string[] {
@@ -180,7 +211,10 @@ const SCREENS: readonly BootScreen[] = [
         ],
         chunks: [...journal, screen("today/Team"), screen("today/Owner")],
       } : {
-        reads: [NAV, "/api/v1/workboard/today", read("/api/v1/account/shift-journal", { days: 7 }), "/api/v1/account/shift-live"],
+        reads: [
+          NAV, "/api/v1/workboard/today", read("/api/v1/account/shift-journal", { days: 7 }), "/api/v1/account/home-preferences",
+          "/api/v1/account/shift-live",
+        ],
         chunks: [screen("today/Personal")],
       };
     },
@@ -202,7 +236,15 @@ const SCREENS: readonly BootScreen[] = [
     plan: ({ address, today }) => ({ reads: [NAV, read("/api/v1/team/shift-sales", { ...shiftDays(address, today), ...pageOf(address.search), with: "numbers" })], chunks: [] }),
   },
   route(/^\/shifts\/schedule$/, "shifts/Schedule", "/api/v1/workboard/today"),
-  route(/^\/shifts\/reports$/, "shift-reports/index"),
+  {
+    // «Отчёты»: the same read whoever opens it; Hub cuts it to their teams and their own.
+    at: /^\/shifts\/reports$/,
+    chunks: [screen("shift-reports/index")],
+    plan: ({ address, today }) => ({
+      reads: [NAV, read("/api/v1/team/shift-reports", { ...shiftDays(address, today), ...pageOf(address.search), ...personOf(address.search) })],
+      chunks: [],
+    }),
+  },
   {
     // «Разбор смены».
     at: /^\/shifts\/([1-9]\d{0,14})\/([^/]+)$/,
@@ -263,7 +305,7 @@ const SCREENS: readonly BootScreen[] = [
     // «Реактивация» (Пульс).
     at: /^\/reactivation$/,
     chunks: [screen("fans/pulse/index")],
-    plan: ({ viewer }) => ({ reads: viewer.canReactivate ? [NAV, "/api/v1/fan-pulse"] : [NAV], chunks: [] }),
+    plan: ({ address: { search }, viewer }) => ({ reads: viewer.canReactivate ? [NAV, "/api/v1/fan-pulse", ...pulseReads(search)] : [NAV], chunks: [] }),
   },
   {
     // The «Отчёт» board is the whole window: no menu around it, so no read for one.
