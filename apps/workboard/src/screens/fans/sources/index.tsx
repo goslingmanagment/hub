@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -120,6 +120,55 @@ function filters(p: Prefs, asOf: string): Filter[] {
 }
 
 const cols: Sort[] = ["name", "priority", "side", "online", "netMills"];
+type RowActions = {
+  over: (r: Row, pointer: string) => void; out: () => void;
+  open: (r: Row) => void; tick: (r: Row, range: boolean) => void; launch: (r: Row) => void;
+};
+type RowProps = {
+  row: Row; mask: boolean; selected: boolean; ticked: boolean; starred: boolean; seen: boolean;
+  /** The list goes by how long a fan waits: the row says since when. */
+  waiting: boolean;
+  asOf: string; ready: boolean; locked: boolean; on: RowActions;
+};
+const SourceRow = memo(function SourceRow({ row: r, mask, selected, ticked, starred, seen, waiting, asOf, ready, locked, on }: RowProps) {
+  return <div className="sf-columns sf-row" data-selected={selected} data-member={r.id}
+    onPointerEnter={(e) => on.over(r, e.pointerType)} onPointerLeave={on.out} onClick={() => on.open(r)}>
+    <input type="checkbox" aria-label={`Выбрать ${nameOf(r, mask)}`} checked={ticked}
+      onClick={(e) => { e.stopPropagation(); on.tick(r, e.shiftKey); }} onChange={() => undefined} />
+    <button className="sf-person" data-col="name">
+      <Avatar row={r} mask={mask} /><span><b>{nameOf(r, mask)}{starred && <Star />}{seen && <Check />}</b>
+        <small>{!mask && r.handle ? `@${r.handle.replace(/^@/, "")}` : shortId(r)}</small></span>
+    </button>
+    <div data-col="priority" className="sf-outcome" data-lane={lane(r)} data-kind={r.work.kind}>
+      <strong className="sf-truncate">{actionName(r, mask)}</strong>
+      <small className="sf-truncate">{actionDetail(r, asOf)}</small>
+    </div>
+    <div className="sf-last" data-col="side" data-who={r.archiveBehind ? null : r.side} title={when(r.last)}>
+      <div>{!r.archiveBehind && r.side && (r.side === "fan" ? <ArrowDownLeft /> : <ArrowUpRight />)}
+        <span className="sf-truncate">{r.side || r.archiveBehind ? lastName(r, mask) : "—"}</span>
+      </div>
+      {r.last && !r.archiveBehind && <small>{waiting && r.waitingSince ? `с ${when(r.waitingSince)}` : when(r.last)}</small>}
+    </div>
+    <span data-col="online" title={when(r.online)} className="sf-online" data-fresh={!!r.online && Date.parse(asOf) - Date.parse(r.online) < 600_000}>
+      {r.online ? elapsed(r.online, asOf) : "—"}</span>
+    <span data-col="netMills" className={r.netMills > 0 ? "sf-profit" : ""}>{r.started ? usd(r.netMills) : "—"}</span>
+    <span className="sf-jump-col">{canChat(r) && !mask && <button className="sf-jump" disabled={locked || !ready}
+      aria-label={`Открыть ChatSpace · ${nameOf(r, mask)}`} title={ready ? "Взять на 10 минут и открыть ChatSpace" : "Аккаунт ChatSpace не подтверждён"}
+      onClick={(e) => { e.stopPropagation(); on.launch(r); }}><ArrowUpRight /></button>}</span>
+  </div>;
+});
+
+type RowsProps = Omit<RowProps, "row" | "selected" | "ticked" | "starred" | "seen"> & {
+  rows: Row[]; selected: number | undefined; ticked: number[]; stars: number[]; seen: (r: Row) => boolean;
+  /** An open chat stands over the list. */
+  covered: boolean;
+};
+/** The list stays as it was drawn for as long as a chat covers it, and catches up when the reader comes back. */
+const Rows = memo(function Rows({ rows, selected, ticked, stars, seen, covered: _, ...row }: RowsProps) {
+  return rows.map((r) => <SourceRow key={r.id} {...row} row={r} selected={r.id === selected}
+    ticked={ticked.includes(r.id)} starred={stars.includes(r.id)} seen={seen(r)} />);
+}, (drawn, next) => next.covered || (Object.keys(next) as (keyof RowsProps)[]).every((key) => key === "covered" || drawn[key] === next[key]));
+
 type Editing = { ids: number[]; mode: "list" | "note"; text: string; initial?: string };
 type Props = { board: FanSourceBoard; user: number; offline: boolean; queryKey: readonly unknown[]; mask: boolean; refresh: () => void };
 function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
@@ -186,7 +235,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
   }
   const stale = offline || (reading && !!chatVersion && chatVersion !== row?.version);
   const locked = previewId !== null || working || stale || !!row?.archiveBehind || (reading && !chatVersion);
-  const active = picked.filter((id) => visible.some((r) => r.id === id));
+  const active = useMemo(() => picked.filter((id) => visible.some((r) => r.id === id)), [picked, visible]);
   const pending = useMutation({
     mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
     onSuccess: async (saved) => {
@@ -289,6 +338,34 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     sort(multi ? [...order.filter((o) => o.key !== key).slice(0, 2), item] : [item]);
     clearPeek(); if (scroller.current) scroller.current.scrollTop = 0;
   }
+  // The rows hold one set of handlers for good: a tick or a step draws the rows it touches.
+  const rowActions: RowActions = {
+    over(r, pointer) {
+      stop();
+      if (pointer === "mouse" && hover && !hidden && !pinned && window.matchMedia("(min-width: 961px)").matches) {
+        timer.current = setTimeout(() => peek(r.id), 340);
+      }
+    },
+    out: stop,
+    open,
+    tick(r, range) {
+      const i = visible.indexOf(r);
+      const other = anchor.current;
+      if (range && other !== null) {
+        pick([...new Set([...active, ...visible.slice(Math.min(i, other), Math.max(i, other) + 1).map((v) => v.id)])]);
+      } else pick(active.includes(r.id) ? active.filter((v) => v !== r.id) : [...active, r.id]);
+      anchor.current = i;
+    },
+    launch,
+  };
+  const latest = useRef(rowActions);
+  useLayoutEffect(() => {
+    latest.current = rowActions;
+  });
+  const [on] = useState<RowActions>(() => ({
+    over: (r, pointer) => latest.current.over(r, pointer), out: () => latest.current.out(),
+    open: (r) => latest.current.open(r), tick: (r, range) => latest.current.tick(r, range), launch: (r) => latest.current.launch(r),
+  }));
   function closeReader() { navigation.current++; read(null); showCard(false); setTarget(null); }
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -311,10 +388,18 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     sort([orderFor(controls.find((c) => c.key === key)?.sort ?? "priority")]);
   }
   function reload() { pending.reset(); refresh(); }
+  const sizes = useMemo(() => {
+    const subscribers = rows.filter(subscribed);
+    return {
+      lists: controls.map((f) => rows.filter(f.match).length),
+      groups: queueGroups.map(([id]) => rows.filter((r) => groupMatches(r, id)).length),
+      subscribers: subscribers.length,
+      written: subscribers.filter((r) => r.lastOut).length,
+      personal: subscribers.filter((r) => r.personal).length,
+    };
+  }, [controls, rows]);
   if (reading && !row) return <div className="sf-empty">Фан недоступен в этом источнике<button onClick={closeReader}>К списку</button></div>;
-  const activePeriod = rows.filter(subscribed);
-  const written = activePeriod.filter((r) => r.lastOut).length;
-  const personal = activePeriod.filter((r) => r.personal).length;
+  const { subscribers, written, personal } = sizes;
   const start = match ?? visible[0];
   return <section className="sf" data-read={reading && !!row} data-side={!hidden && !!row} data-rail={rail} data-card={mobileCard} aria-label="Фаны источника">
     {(rail || mobileCard) && <button className="sf-shade" aria-label="Закрыть панель" onClick={() => { showRail(false); showCard(false); }} />}
@@ -322,22 +407,22 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
       <div className="sf-brand"><b>{source.title.toLowerCase().includes("reddit") ? "r/" : "#"}</b>
         <div><strong>{source.title}</strong><small>@{source.account}</small></div></div>
       <nav>
-        {controls.map(({ key, label, icon: Icon, match, heading }) => <div key={key}>
+        {controls.map(({ key, label, icon: Icon, heading }, i) => <div key={key}>
           {heading && <h4>{heading}</h4>}
           <button aria-pressed={key === current.key} onClick={() => choose(key)}><Icon />
-            <span className="sf-truncate">{mask && key.startsWith("list-") ? `Список ${Number(key.slice(5)) + 1}` : label}</span><small>{rows.filter(match).length}</small>
+            <span className="sf-truncate">{mask && key.startsWith("list-") ? `Список ${Number(key.slice(5)) + 1}` : label}</span><small>{sizes.lists[i]}</small>
           </button></div>)}
         <button disabled={pending.isPending} onClick={() => { showRail(false); add([]); }}><ListPlus /> Создать список</button>
       </nav>
       <div className="sf-progress" title="Открытые периоды с датой подписки. Только личные исходящие, включая Hi. Рассылки и просмотры не учитываются.">
-        <small>Охват подписчиков <b>{written} / {activePeriod.length}</b></small>
+        <small>Охват подписчиков <b>{written} / {subscribers}</b></small>
         <div className="sf-meter" aria-hidden="true">
-          <i style={{ width: `${100 * personal / (activePeriod.length || 1)}%` }} />
-          <i style={{ width: `${100 * (written - personal) / (activePeriod.length || 1)}%` }} />
+          <i style={{ width: `${100 * personal / (subscribers || 1)}%` }} />
+          <i style={{ width: `${100 * (written - personal) / (subscribers || 1)}%` }} />
         </div>
         <button onClick={() => choose("personal")}>Лично <b>{personal}</b></button>
         <button onClick={() => choose("hi")}>Только Hi <b>{written - personal}</b></button>
-        <button onClick={() => choose("no-contact")}>Без исходящих <b>{activePeriod.length - written}</b></button>
+        <button onClick={() => choose("no-contact")}>Без исходящих <b>{subscribers - written}</b></button>
       </div>
     </aside>
     <div className="sf-main">
@@ -354,8 +439,8 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
         </div>
       </div>
       {list === "queue" && !reading && <div className="sf-topics">
-        {queueGroups.map(([id, title]) => <button key={id} aria-pressed={topic === id}
-          onClick={() => { reset(); search(""); setTopic(id); }}>{title}<b>{rows.filter((r) => groupMatches(r, id)).length}</b></button>)}
+        {queueGroups.map(([id, title], i) => <button key={id} aria-pressed={topic === id}
+          onClick={() => { reset(); search(""); setTopic(id); }}>{title}<b>{sizes.groups[i]}</b></button>)}
       </div>}
       <div className="sf-tools sf-query" hidden={reading && !!row}>
         <label><Search /><input ref={input} placeholder="Имя, ник или номер" aria-label="Найти фана" value={find} onChange={(e) => { reset(); search(e.target.value); }} /></label>
@@ -385,44 +470,8 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
           })}
           <span className="sf-jump-col" />
         </div>
-        {visible.map((r, i) => <div key={r.id} className="sf-columns sf-row" data-selected={row?.id === r.id} data-member={r.id}
-          onPointerEnter={(e) => {
-            stop();
-            if (e.pointerType === "mouse" && hover && !hidden && !pinned && window.matchMedia("(min-width: 961px)").matches) {
-              timer.current = setTimeout(() => peek(r.id), 340);
-            }
-          }} onPointerLeave={stop} onClick={() => open(r)}>
-          <input type="checkbox" aria-label={`Выбрать ${nameOf(r, mask)}`} checked={active.includes(r.id)}
-            onClick={(e) => {
-              e.stopPropagation();
-              const other = anchor.current;
-              if (e.shiftKey && other !== null) {
-                pick([...new Set([...active, ...visible.slice(Math.min(i, other), Math.max(i, other) + 1).map((v) => v.id)])]);
-              } else pick(active.includes(r.id) ? active.filter((v) => v !== r.id) : [...active, r.id]);
-              anchor.current = i;
-            }} onChange={() => undefined} />
-          <button className="sf-person" data-col="name">
-            <Avatar row={r} mask={mask} /><span><b>{nameOf(r, mask)}{prefs.stars.includes(r.id) && <Star />}{checked(r) && <Check />}</b>
-              <small>{!mask && r.handle ? `@${r.handle.replace(/^@/, "")}` : shortId(r)}</small></span>
-          </button>
-          <div data-col="priority" className="sf-outcome" data-lane={lane(r)} data-kind={r.work.kind}>
-            <strong className="sf-truncate">{actionName(r, mask)}</strong>
-            <small className="sf-truncate">{actionDetail(r, board.asOf)}</small>
-          </div>
-          <div className="sf-last" data-col="side" data-who={r.archiveBehind ? null : r.side} title={when(r.last)}>
-            <div>{!r.archiveBehind && r.side && (r.side === "fan" ? <ArrowDownLeft /> : <ArrowUpRight />)}
-              <span className="sf-truncate">{r.side || r.archiveBehind ? lastName(r, mask) : "—"}</span>
-            </div>
-            {r.last && !r.archiveBehind && <small>{order[0]?.key === "waitingSince" && r.waitingSince
-              ? `с ${when(r.waitingSince)}` : when(r.last)}</small>}
-          </div>
-          <span data-col="online" title={when(r.online)} className="sf-online" data-fresh={!!r.online && Date.parse(board.asOf) - Date.parse(r.online) < 600_000}>
-            {r.online ? elapsed(r.online, board.asOf) : "—"}</span>
-          <span data-col="netMills" className={r.netMills > 0 ? "sf-profit" : ""}>{r.started ? usd(r.netMills) : "—"}</span>
-          <span className="sf-jump-col">{canChat(r) && !mask && <button className="sf-jump" disabled={locked || !board.chatReady}
-            aria-label={`Открыть ChatSpace · ${nameOf(r, mask)}`} title={board.chatReady ? "Взять на 10 минут и открыть ChatSpace" : "Аккаунт ChatSpace не подтверждён"}
-            onClick={(e) => { e.stopPropagation(); launch(r); }}><ArrowUpRight /></button>}</span>
-        </div>)}
+        <Rows rows={visible} covered={reading && !!row} selected={row?.id} ticked={active} stars={prefs.stars} seen={checked} mask={mask}
+          waiting={order[0]?.key === "waitingSince"} asOf={board.asOf} ready={board.chatReady} locked={locked} on={on} />
         {!visible.length && <div className="sf-empty">{find ? "Совпадений нет" : skip ? "Непросмотренных фанов нет" : list === "queue" ? "В этой очереди пока никого нет" : "Список пуст"}
           {list !== "all" && <button onClick={() => { choose("all"); search(find); }}>{find ? "Искать по всему трафику" : "Весь трафик"}</button>}
           {(find || skip || topic) && <button onClick={() => { search(""); setSkip(false); setTopic(""); }}>Сбросить фильтры</button>}</div>}
