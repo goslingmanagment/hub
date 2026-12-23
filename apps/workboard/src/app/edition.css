@@ -329,12 +329,3 @@
   [data-wb-edition] .ui-place__dock .ui-side__count { position: absolute; top: 0; left: 58%; transform: scale(.8); }
   :root[data-wb-edition]:not([data-ui-full-window]) .wb-main { padding-bottom: calc(65px + env(safe-area-inset-bottom)); }
 }
-
-
-.loading-studio h1 { font-size: 30px; letter-spacing: -.04em; font-weight: 630; }
-.loading-studio [role="status"] { color: var(--ui-text-2); display: flex; align-items: center; gap: 8px; }
-.loading-studio-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--wb-gap); }
-@media (max-width: 720px) {
-  .loading-studio-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .loading-studio-kpis > :last-child { display: none; }
-}

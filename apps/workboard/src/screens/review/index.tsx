@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { EmptyState, ErrorState, LinkButton, Skeleton, Spinner, cx } from "@agency_hub_core/ui";
+import { EmptyState, ErrorState, LinkButton, Skeleton, cx } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
 import { studio } from "@/app/edition";
+import { Keep } from "@/shared/Keep";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { TilesSkeleton } from "@/shared/Tiles";
@@ -14,20 +15,40 @@ import { useMe } from "@/shared/useMe";
 import { reviewSummaryQuery, useShiftReview, useShiftsAround } from "./data.js";
 import { usePeopleIndex } from "@/shared/people";
 import { salesHint, useFontClass } from "./overview.js";
+import { useAlign, type Reading } from "./studio/pinned.js";
+import { tabFrom } from "./studio/tab.js";
 import "./review.css";
+
+/** The new board's review while nothing of it is known: the opened tab's parts, in the places they take. */
+function StudioLoading({ back }: { back: BackTarget }) {
+  const query = new URLSearchParams(useLocation().search);
+  const tab = tabFrom(query);
+  // Over the chats, or with time chosen, the chart is small and the window is theirs.
+  const docked = tab === "chats" || (tab === "pulse" && query.has("span"));
+  const desk = useRef<HTMLDivElement>(null);
+  useAlign(desk, docked ? 1 : 0);
+  return (
+    <div className={cx("wb-content loading-review", docked && "loading-review--docked")} aria-busy="true">
+      <Keep name="review:header">
+        <div className="loading-review__head">
+          <BackLink back={back} />
+          <div>
+            <h1>Разбор смены</h1>
+            <Skeleton width="min(320px, 100%)" height={13} radius={5} />
+          </div>
+        </div>
+      </Keep>
+      <div className="loading-review__tabs"><Skeleton width="min(420px, 80%)" height={16} radius={6} /></div>
+      {tab === "pulse" && <Skeleton className="loading-review__figures" height="var(--figures)" radius={16} />}
+      {tab === "pulse" && !docked && <Skeleton height="var(--chart)" radius={16} />}
+      <div ref={desk} className="loading-review__desk"><Skeleton height="100%" radius={16} /></div>
+    </div>
+  );
+}
 
 function Loading({ back }: { back: BackTarget }) {
   const font = useFontClass();
-  if (studio) return <div className="wb-content loading-studio" aria-busy="true">
-    <BackLink back={back}/>
-    <h1>Разбор смены</h1>
-    <div role="status"><Spinner/> Загружаем статистику и переписки…</div>
-    <div className="loading-studio-kpis">
-      {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} width="100%" height={102} radius={14}/>)}
-    </div>
-    <Skeleton height={310} radius={16} width="100%"/>
-    <Skeleton height={172} radius={16} width="100%"/>
-  </div>;
+  if (studio) return <StudioLoading back={back} />;
   return (
     <>
       <ScreenHeader title={<Skeleton width={320} height={24} radius={6} />} documentTitle="Разбор смены" back={back} />
@@ -143,6 +164,8 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   // middle of something there (`held`).
   const summary = useQuery({ ...reviewSummaryQuery(userId, at), enabled: studio && me.role !== null && !query.data });
   const [held, hold] = useState(false);
+  // Where the reader was in the summary's conversations as the whole review takes its place.
+  const reading = useRef<Reading | null>(null);
   const { refetch } = query;
   const refresh = useCallback(() => void refetch(), [refetch]);
   const description = useMemo(() => model && salesHint(model.index), [model]);
@@ -159,7 +182,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   const denied = [400, 401, 403, 404].some((one) => one === status);
   const first = studio && summary.data && !denied ? (
     <PartPlace fallback={<Loading back={back} />}>
-      <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold}
+      <ReviewPreview summary={summary.data} review={query.data} userId={userId} at={at} back={back} hold={hold} reading={reading}
         failed={query.isError} retry={refresh} />
     </PartPlace>
   ) : null;
@@ -181,7 +204,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   }
   if (studio && query.data) {
     return <PartPlace fallback={first ?? <Loading back={back} />}>
-      <StudioReview model={model} data={query.data} back={back} refresh={refresh}
+      <StudioReview model={model} data={query.data} back={back} refresh={refresh} reading={reading}
         fetching={query.isFetching} error={query.isError} description={description}/>
     </PartPlace>;
   }

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useLayoutEffect, Fragment, type ReactNode } from "react";
+import { useMemo, useRef, useState, useLayoutEffect, Fragment, type ReactNode, type RefObject } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -37,7 +37,8 @@ import {
 import { useWorkspace } from "./Workspace";
 import { clock, atSecond, money, plural, secs, day, saleWords } from "@/studio/format";
 import type { Update } from "./Scope";
-import { messageSpan, moreMessages, type MessageSpan } from "./listWindow";
+import { messageSpan, moreMessages, spanWith, type MessageSpan } from "./listWindow";
+import type { Reading } from "./pinned";
 export function Highlight({ text, q }: { text: string; q: string }) {
   const term = q.trim();
   if (!term) return <>{text}</>;
@@ -268,6 +269,7 @@ type Props = {
   total: number;
   selected: number;
   step: (n: number) => void;
+  reading?: RefObject<Reading | null> | undefined;
 };
 function Bubble({
   item,
@@ -376,6 +378,7 @@ export function Transcript({
   total,
   selected,
   step,
+  reading,
 }: Props) {
   const { t } = row;
   const { notes, write, toast, evidence, details } = useWorkspace(),
@@ -402,8 +405,15 @@ export function Transcript({
         target.getBoundingClientRect().top - el.getBoundingClientRect().top - Math.min(el.clientHeight * 0.24, 104);
     else el.scrollTop = 0;
   };
-  // The message that keeps its place on the screen through the next drawing: one clicked here is under the pointer already.
+  // The message that keeps its place on the screen through the next drawing: one clicked here is under the pointer
+  // already, one taken over from the summary is being read.
   const still = useRef<{ ix: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (reading?.current?.focus === "dialog") wrap.current?.focus({ preventScroll: true });
+    const read = reading?.current?.message;
+    const ix = read ? t.messages.findIndex((m) => m.ref === read.ref) : -1;
+    if (read && ix >= 0) still.current = { ix, top: read.top };
+  }, [reading, t]);
   useLayoutEffect(() => {
     if (still.current === null) center();
   }, [t.id, activeIx, sel.span, all, sel.show, hide, mobile]);
@@ -440,6 +450,10 @@ export function Transcript({
   }, [drawn.from]);
   useLayoutEffect(() => {
     const at = still.current;
+    if (at && at.ix >= lo && at.ix < hi && (at.ix < drawn.from || at.ix >= drawn.to)) {
+      keep(spanWith(drawn, at.ix, { from: lo, to: hi }));
+      return;
+    }
     still.current = null;
     const el = wrap.current;
     const bubble = at && el?.querySelector<HTMLElement>('[data-ix="' + at.ix + '"]');

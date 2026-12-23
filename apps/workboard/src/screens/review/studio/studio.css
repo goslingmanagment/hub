@@ -14,6 +14,21 @@
   isolation: isolate;
   overflow-anchor: none;
 }
+/* The chart's card while its minutes are on the way: the height of its three tracks and of the rows around them. */
+.wb-studio .rTimeline.rPlotPlace {
+  height: calc(3 * var(--th) + 2 * var(--tg) + var(--around, 194px));
+}
+.wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
+  --around: 78px;
+}
+.wb-studio .cListText .cWordsPlace {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.wb-studio .cNav span.cClockTitle {
+  pointer-events: none;
+}
 /* The small chart in the large one's place: the space it leaves stays free above it, and the desk grows no taller than it was. */
 .wb-studio .dStudio.dScrolled {
   padding-top: var(--plot-rest, 0px);
@@ -995,6 +1010,9 @@
     --th: 43px;
     --tg: 10px;
   }
+  .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
+    --around: 69px;
+  }
   .wb-studio .dStudio .dPinned .cardhead {
     margin-bottom: 5px;
   }
@@ -1029,7 +1047,25 @@
     padding-block: 2px;
   }
 }
+@media (max-width: 1250px) {
+  .wb-studio .rTimeline.rPlotPlace {
+    --around: 224px;
+  }
+}
+@media (max-width: 885px) {
+  .wb-studio .rTimeline.rPlotPlace {
+    --around: 268px;
+  }
+}
+@media (max-width: 480px) {
+  .wb-studio .rTimeline.rPlotPlace {
+    --around: 297px;
+  }
+}
 @media (max-width: 690px) {
+  .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
+    --around: 74px;
+  }
   .wb-studio.review-workspace:has(> .rReview) {
     --review-edge: calc(68px + env(safe-area-inset-bottom));
   }

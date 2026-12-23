@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
+import { memo, useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode, type RefObject } from "react";
 import { ArrowLeftRight, ChevronRight, RefreshCw, TrendingUp } from "lucide-react";
 import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import { useMe } from "@/shared/useMe";
@@ -14,11 +14,13 @@ import { Timeline, sum, type Range } from "./Timeline";
 import { Desk } from "./Desk";
 import { ReviewHeader, ShiftReport } from "./Header";
 import { SaveInterval } from "./IntervalCard";
+import { Keep } from "@/shared/Keep";
 import { AddressSync } from "./AddressSync";
-import { useAlign, usePlotHeight } from "./pinned";
+import { useAlign, usePlotHeight, type Reading } from "./pinned";
 import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
 import type { Brush } from "./useBrush";
-import { minuteOf, focusTime, parseReview, reviewQuery, tabFrom, type Selection, type Moment, type Filter } from "./conversation";
+import { minuteOf, focusTime, parseReview, reviewQuery, type Selection, type Moment, type Filter } from "./conversation";
+import { tabFrom } from "./tab";
 import type { Tab, ShiftSale } from "./types";
 import "./review.css";
 import "./desk.css";
@@ -32,6 +34,8 @@ type Props = {
   fetching: boolean;
   error: boolean;
   description: ReactNode;
+  /** Where the reader was in the summary's conversations, if they were there as it gave way. */
+  reading: RefObject<Reading | null>;
 };
 
 /**
@@ -56,7 +60,7 @@ export default memo(function StudioReview(props: Props) {
   );
 });
 
-function Review({ data, model, back, refresh, fetching, error, description }: Props) {
+function Review({ data, model, back, refresh, fetching, error, description, reading }: Props) {
   const { shift } = model.index;
   const me = useMe();
   const people = usePeopleIndex();
@@ -119,7 +123,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const small = useRef(220);
   usePlotHeight(studio, plotHost, locked && (tab === "pulse" || tab === "chats"), small);
   // Align on entry only. Repeated drags update the desk without scrolling the document.
-  useAlign(studio, align);
+  useAlign(studio, align, reading);
   // Scrolled past, the large chart gives its place to the small one where that one hides it whole. What the small one does
   // not take stays free above it (`rest`), so neither the chats nor the page's height move, there and back. Once it is
   // pinned by choice the free space goes, and the page is scrolled by as much.
@@ -155,6 +159,10 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
   }, [mode, tab, c, live]);
+  // Taken over by the chats, which are drawn before this runs: it is of that moment alone.
+  useLayoutEffect(() => {
+    reading.current = null;
+  }, [reading]);
   const beyond = s.sales.filter((x) => !inShift(x.at, s));
   function dock(force = false) {
     if (mode === "free" && !force) return;
@@ -236,9 +244,11 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   return (
     <div className="rReview">
       <AddressSync chosen={chosen} />
-      <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
-        {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
-      </ReviewHeader>
+      <Keep name="review:header">
+        <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
+          {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
+        </ReviewHeader>
+      </Keep>
       <div className="review-toolbar">
         <Tabs<Tab>
           label="Раздел смены"
@@ -351,6 +361,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
               }}
               width={width}
               graph={graph}
+              reading={reading}
             />
           </div>
         </div>
