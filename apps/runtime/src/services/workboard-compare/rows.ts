@@ -123,7 +123,9 @@ export async function readerOfRole(app: AppContext, reader: RowsReader): Promise
   return null;
 }
 
-export async function rowsAskOf(app: AppContext, principal: HumanAuthPrincipal, input: { days: number; now: Date }): Promise<RowsAsk> {
+/** The login as its own cookie session would be: some screens ask for one. */
+export async function rowsAskOf(app: AppContext, login: HumanAuthPrincipal, input: { days: number; now: Date }): Promise<RowsAsk> {
+  const principal = { ...login, authSessionId: login.authSessionId ?? 0 };
   const days = Array.from({ length: input.days }, (_, back) => moscowDayOfMs(input.now.getTime() - back * 86_400_000));
   return { app, principal, viewer: await wbViewerOf(app, principal), days, now: input.now };
 }

@@ -39,7 +39,7 @@ describe("the rows of pages", () => {
     await createFanslyPage(app.db, { modelId: ada!.id, label: "ada-1" });
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, { source: "cli" });
     await createUserAccount(app, { username: "anna", role: "chatter" }, { source: "cli" });
-    for (const name of ["boss", "anna"] as const) readers[name] = (await principalOfLogin(app, await fixtureUserId(app, name)))!;
+    for (const name of ["boss", "anna"] as const) readers[name] = { ...(await principalOfLogin(app, await fixtureUserId(app, name)))!, authSessionId: 1 };
     readers.anna = { ...readers.anna, assignedPageIds: [first!.id] };
     bench = new RowsBench(testDb.pool);
     await bench.settle();

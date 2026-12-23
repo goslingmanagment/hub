@@ -36,7 +36,7 @@ export async function wbViewerOf(app: AppContext, principal: HumanAuthPrincipal)
 
 /** The conversations of «Реактивации»: whole pages, and single reviewed sources. A device token opens none. */
 async function chatsOf(app: AppContext, principal: HumanAuthPrincipal): Promise<{ pages: ReadonlySet<number> | null; bindings: ReadonlySet<number> | null }> {
-  if (principal.authMethod !== "session") return { pages: new Set(), bindings: new Set() };
+  if (principal.authMethod !== "session" || principal.authSessionId === undefined) return { pages: new Set(), bindings: new Set() };
   const { scope, reader } = await reactivationAccess(app, principal);
   if (scope === undefined) return { pages: null, bindings: null };
   const links = await reviewedLinks(app.db, scope, reader);
