@@ -9,7 +9,7 @@ import { Tooltip } from "@agency_hub_core/ui";
 import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { METRICS, PER_SHIFT_HINT, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
-import { SkeletonLine } from "./SkeletonLine";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 
 type Answer = KernelOperationResponse<"accountShiftNumbers">;
 type Quality = Answer["shifts"][number]["quality"];

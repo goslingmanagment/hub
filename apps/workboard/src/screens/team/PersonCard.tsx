@@ -10,6 +10,7 @@ import { capitalized, statusOf } from "@agency_hub_core/ui/people/words";
 import { carryParams, hubHref, personCodePath, ShiftLink, useBackTarget, workPath, type PersonTab } from "@/shared/links";
 import { kernel } from "@/shared/hub";
 import { ScreenHeader } from "@/shared/ScreenHeader";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
@@ -44,18 +45,20 @@ export function PersonCard({ code }: { code: string }) {
   const { isOwner } = useMe();
   const location = useLocation();
   const list = useTeamPeople();
-  const current: PersonTab = TABS.find((item) => item.tab === tab)?.tab ?? "work";
+  const bare = tab === undefined;
+  const asked: PersonTab = TABS.find((item) => item.tab === tab)?.tab ?? "work";
   const fromList = list.data?.people.find((one) => one.code === code) ?? null;
   // The owner's card of the person (every slot, the pay terms, «Ввод») only where it is shown: «График и условия», a
   // newcomer's «Ввод», and a person the team's list does not have (or could not read).
-  const needOwnerCard = isOwner && (current === "schedule" || list.isError || (fromList !== null && isNewcomerRow(fromList)) || (list.data !== undefined && fromList === null));
+  const needOwnerCard = isOwner && (asked === "schedule" || (bare && fromList !== null && worksElsewhere(fromList)) || list.isError || (fromList !== null && isNewcomerRow(fromList)) || (list.data !== undefined && fromList === null));
   const owner = useOwnerCard(code, needOwnerCard);
   const fallbackSearch = carryParams(location.search).toString();
   const back = useBackTarget({ to: `/team${fallbackSearch ? `?${fallbackSearch}` : ""}`, label: "Команда" });
   const person = owner.data?.person ?? fromList;
   // «Команда» is the team at work: agents and service records are Hub's (the registry), never here.
   const hidden = person !== null && person.kind !== "human";
-  useOpenFirst(hidden ? null : person, tab === undefined);
+  const first = useFirstTab(hidden ? null : person, bare);
+  const current = bare ? first : asked;
   // The open tab's reads say when its numbers are of and refresh with the header (`TabStatus`).
   const [tabStatus, setTabStatus] = useState<TabStatus | null>(null);
   const tabRefresh = useRef<(() => void) | null>(null);
@@ -95,12 +98,14 @@ export function PersonCard({ code }: { code: string }) {
   return (
     <>
       <ScreenHeader
-        title={person ? person.displayName : <Skeleton width={160} height={28} />}
+        // About as wide as the name will be (the code is the name in Latin letters): on a laptop the header's controls stand
+        // beside a short name and under a long one, and a placeholder of another width moves them.
+        title={person ? person.displayName : <SkeletonLine width={Math.min(160, code.length * 18)} height={28} />}
         documentTitle={person?.displayName ?? "Человек"}
         back={back}
         period
         pageFilter
-        meta={person ? <PersonMeta person={person} /> : <Skeleton width={320} />}
+        meta={person ? <PersonMeta person={person} /> : <div className="people-meta"><SkeletonLine width={320} /></div>}
         actions={isOwner ? (
           <a className="access-link" href={hubHref(hubPersonPath(code, "logins"))}>
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
@@ -113,7 +118,9 @@ export function PersonCard({ code }: { code: string }) {
           <Tabs
             label="Разделы карточки"
             items={TABS.map((item) => ({
-              to: item.tab === "work" ? workPath(personCodePath(code, location.search), tab === undefined) : personCodePath(code, location.search, item.tab),
+              // On the bare address the tab open first is the current one.
+              to: bare && item.tab === current ? personCodePath(code, location.search)
+                : item.tab === "work" ? workPath(personCodePath(code, location.search), false) : personCodePath(code, location.search, item.tab),
               label: item.label,
               end: true,
             }))}
@@ -131,23 +138,29 @@ export function PersonCard({ code }: { code: string }) {
   );
 }
 
+/** Nothing of theirs in «Работа»: no login (a content manager, a contractor), an invite not accepted, no chatter login. */
+function worksElsewhere(person: RegistryPerson): boolean {
+  const logins = liveLogins(person);
+  return logins.length === 0 || person.state === "invited" || !logins.some((login) => login.role === "chatter");
+}
+
 /**
- * Р8 of the card: someone with nothing in Работа — no login (a content manager, a contractor), an invite not
- * accepted, nobody of the chats (no chatter login) — opens on «График и условия». Once per person, only on the bare
- * address.
+ * Р8 of the card: the tab the bare address opens — «График и условия» for whoever has nothing in «Работа». Decided once
+ * per person, before the first draw: the card never shows one tab and then the other. The address then names the tab.
  */
-function useOpenFirst(person: RegistryPerson | null, bare: boolean) {
+function useFirstTab(person: RegistryPerson | null, bare: boolean): PersonTab {
   const navigate = useNavigate();
   const location = useLocation();
-  const decided = useRef<string | null>(null);
+  const decided = useRef<{ code: string; tab: PersonTab } | null>(null);
+  if (person !== null && decided.current?.code !== person.code) {
+    decided.current = { code: person.code, tab: bare && worksElsewhere(person) ? "schedule" : "work" };
+  }
+  const first = decided.current?.tab ?? "work";
+  const code = person?.code ?? null;
   useEffect(() => {
-    if (!person || decided.current === person.code) return;
-    decided.current = person.code;
-    if (!bare) return;
-    const logins = liveLogins(person);
-    const quiet = logins.length === 0 || person.state === "invited" || !logins.some((login) => login.role === "chatter");
-    if (quiet) navigate(personCodePath(person.code, location.search, "schedule"), { replace: true, state: location.state });
-  }, [person, bare, navigate, location.search, location.state]);
+    if (bare && code !== null && first !== "work") navigate(personCodePath(code, location.search, first), { replace: true, state: location.state });
+  }, [bare, code, first, navigate, location.search, location.state]);
+  return first;
 }
 
 /**

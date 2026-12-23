@@ -53,7 +53,7 @@ import { useMyMoneyParts } from "./MyMoney";
 import { MyPeriod, MyPeriodSheets, MyPeriodSheetsSkeleton, MyPeriodSkeleton } from "./MyPeriod";
 import { PeriodQualityLine, PeriodQualitySkeleton, numbersOfRow } from "./MyQuality";
 import { ShiftCard } from "./ShiftCard";
-import { SkeletonLine } from "./SkeletonLine";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import "./my-shifts.css";
 
 /**

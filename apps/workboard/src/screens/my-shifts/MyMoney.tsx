@@ -7,7 +7,7 @@ import type { PeriodDays } from "@/shared/stalePeriod";
 import { useMe } from "@/shared/useMe";
 import type { MyShiftRow, MyShiftsWindow } from "./model.js";
 import { accrualOfRows, useMyMoney, type MoneyDay, type MyMoneyRead } from "./money.js";
-import { SkeletonLine } from "./SkeletonLine.js";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import "./my-money.css";
 
 /**

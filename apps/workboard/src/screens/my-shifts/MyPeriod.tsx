@@ -6,7 +6,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { KIND_SHORT } from "./model";
-import { SkeletonLine } from "./SkeletonLine";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 
 /**
  * «Мои смены»: the period in numbers — what a lead's card of the person shows them («Команда → Работа, Продажи»), from
