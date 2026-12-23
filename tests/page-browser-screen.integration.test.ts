@@ -4,13 +4,12 @@ import { connect as tcpConnect, type AddressInfo, type Socket } from "node:net";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSyncPageManualLogin, insertPageBrowser, insertPersonLogin, setPageBrowserSettings, type Database } from "@agency_hub_core/db";
+import { getSyncPageManualLogin, insertPageBrowser, setPageBrowserSettings, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
-import { createUserAccount, ownerSessionExpiry, SESSION_COOKIE_NAME } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, SESSION_COOKIE_NAME, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import type * as Auth from "../apps/runtime/src/services/auth.ts";
 import { sealPageBrowserSecrets } from "../apps/runtime/src/services/egress/page-browser-link.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { ensureHarnessSettingTable, harnessConfig, seedHarnessPage, until } from "./helpers/sync-engine.ts";
@@ -19,6 +18,8 @@ import { ensureHarnessSettingTable, harnessConfig, seedHarnessPage, until } from
 // changes from another origin (Project Browser PR 15; Astra's review, items 2
 // and 7), against the real API on a test database — no engine (a login the
 // owner closes stays `ending`), no operator (the screen is a fake KasmVNC):
+// - only the owner opens a screen, by a check of the upgrade's own (an upgrade
+//   never reaches the routes' policy), and it closes once he is no owner;
 // - an open screen closes when the owner closes the login, before the
 //   closing is written (the engine brings the automation back only once it
 //   reads it), and none opens while it is written; and it closes when its
@@ -215,38 +216,37 @@ async function openScreen(r: Rig, cookie: string, path = `/api/v1/page-browser/p
   };
 }
 
-describe("screen access across realms", () => {
-  it("refuses test owners before session revalidation and hides test pages from live owners", async (context) => {
+describe("who may open the browser's screen", () => {
+  it("the owner alone: a team lead and a chatter are refused before their session is looked at, and an open screen closes once its login is no owner's", async (context) => {
     if (!testDb) return context.skip();
     const r = await rig();
-    const { people } = await seedSandbox(r.app, { scenarios: [], env: { SANDBOX_PASSWORD_T_OWNER: PASSWORD } });
-    const live = await r.login();
-    const sandbox = await r.login("t-owner");
-    expect((await change(r, live, "start")).json()).toMatchObject({ state: "wanted" });
+    await createUserAccount(r.app, { username: "lead-screen", role: "team_lead", password: PASSWORD }, { source: "cli" });
+    const chatter = await createUserAccount(r.app, { username: "chatter-screen", role: "chatter" }, { source: "cli" });
+    await setUserPassword(r.app, { userId: chatter.id, password: PASSWORD }, { source: "cli" });
+    const owner = await r.login();
+    expect((await change(r, owner, "start")).json()).toMatchObject({ state: "wanted" });
 
-    for (const path of [
-      "/api/v1/chatspace-browser/screen/websockify",
-      `/api/v1/page-browser/pages/${r.label}/screen/websockify`,
-      `/api/v1/page-browser/profiles/${randomUUID()}/screen/websockify`,
-    ]) {
-      await expect(openScreen(r, sandbox, path), path).rejects.toThrow("HTTP/1.1 403 Forbidden");
+    for (const username of ["lead-screen", "chatter-screen"]) {
+      const cookie = await r.login(username);
+      for (const path of [
+        "/api/v1/chatspace-browser/screen/websockify",
+        `/api/v1/page-browser/pages/${r.label}/screen/websockify`,
+        `/api/v1/page-browser/profiles/${randomUUID()}/screen/websockify`,
+      ]) {
+        await expect(openScreen(r, cookie, path), `${username}: ${path}`).rejects.toThrow("HTTP/1.1 403 Forbidden");
+      }
     }
     expect(looks.asked).toHaveLength(0);
-    const token = (cookie: string) => cookie.slice(SESSION_COOKIE_NAME.length + 1);
-    expect(await ownerSessionExpiry(r.app, token(sandbox))).toBeNull();
-    expect(await ownerSessionExpiry(r.app, token(live))).toBeInstanceOf(Date);
-    await expect(openScreen(r, live, "/api/v1/page-browser/pages/test-1/screen/websockify"))
+    await expect(openScreen(r, owner, "/api/v1/page-browser/pages/no-such-page/screen/websockify"))
       .rejects.toThrow("HTTP/1.1 404 Not Found");
     expect(r.screen.connections).toBe(0);
 
-    const screen = await openScreen(r, live);
-    expect(await screen.echo("live")).toBe("echo:live");
+    const screen = await openScreen(r, owner);
+    expect(await screen.echo("a")).toBe("echo:a");
     expect(r.screen.connections).toBe(1);
 
-    // The unlinked owner login becomes a test person's login while its screen is open.
-    const testOwner = people.find((person) => person.login === "t-owner")!;
-    await insertPersonLogin(db(), { personId: testOwner.personId, userId: r.ownerId, linkedByUserId: null });
-    await until(async () => screen.closed() && r.screen.open.size === 0, WAIT_MS, "screen closed on realm change");
+    await testDb.pool.query("update users set role = 'team_lead' where id = $1", [r.ownerId]);
+    await until(async () => screen.closed() && r.screen.open.size === 0, WAIT_MS, "the screen closed once its login is no owner's");
   }, LONG_TEST_MS);
 });
 

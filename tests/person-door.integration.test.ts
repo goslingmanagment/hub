@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createFanslyPage, createModel, insertAgentKey } from "@agency_hub_core/db";
-import { routeSchemas } from "@agency_hub_core/contracts";
+import { publicationContentSchema, routeSchemas } from "@agency_hub_core/contracts";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -9,19 +9,18 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createInvite, redeemAccountLink } from "../apps/runtime/src/services/account-links.ts";
 import { AGENT_KEY_TOKEN_PREFIX, SESSION_COOKIE_NAME, createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { PERSON_DOOR_OPERATIONS } from "../apps/runtime/src/services/person-door.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { recordCustomOrder } from "../apps/runtime/src/services/custom-orders/index.ts";
+import { approvePublications, createPublicationDraft } from "../apps/runtime/src/services/publications.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // ContentOps acts in Hub as the signed-in person (products plan §2.4, package C2): its key (`signin:contentops`) and
 // the person's grant. Every operation of the door (PERSON_DOOR_OPERATIONS, the one table) is called as the owner, the
-// content manager of model A, of model B, a team lead, a chatter, nobody (a grant that is not), and the test content
-// manager: a content manager reads and changes her own model's pages alone (the other's are not there), the owner's
-// standing operations stay his, a team lead and a chatter get nothing, the test content manager never a live page and a
-// live one never a test page. Every answer a content manager gets is searched for the other model's pages. A change is
-// recorded as the person's, never as ContentOps' key.
+// content manager of model A, of model B, a team lead, a chatter and nobody (a grant that is not): a content manager
+// reads and changes her own model's pages alone (the other's are not there), the owner's standing operations stay his,
+// a team lead and a chatter get nothing. Every answer a content manager gets is searched for the other model's pages.
+// A change is recorded as the person's, never as ContentOps' key.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -32,13 +31,6 @@ const KEY = `${AGENT_KEY_TOKEN_PREFIX}contentops-person-door-tests`;
 const NARROW_KEY = `${AGENT_KEY_TOKEN_PREFIX}contentops-door-no-signin`;
 const DAY_MS = 86_400_000;
 const HASH = "a".repeat(64);
-const SANDBOX_PASSWORDS = {
-  SANDBOX_PASSWORD_T_OWNER: "sandbox-owner-1",
-  SANDBOX_PASSWORD_T_LEAD: "sandbox-lead-1",
-  SANDBOX_PASSWORD_T_CHAT_1: "sandbox-chat-1",
-  SANDBOX_PASSWORD_T_CHAT_2: "sandbox-chat-2",
-  SANDBOX_PASSWORD_T_KM: "sandbox-km-1",
-};
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -48,8 +40,8 @@ const grants: Record<string, string> = {};
 const userIds: Record<string, number> = {};
 const drafts: Record<"A" | "B", Array<{ id: number; version: number }>> = { A: [], B: [] };
 let ownerSession = "";
-/** «Съёмка»: an order «Проверен» on each model's page (A, B, the test page T, and Ivy, whose customs lead shoots too). */
-const orders: Record<"A" | "A2" | "B" | "T" | "I", string> = { A: "", A2: "", B: "", T: "", I: "" };
+/** «Съёмка»: an order «Проверен» on each model's page (A, B, and Ivy, whose customs lead shoots too). */
+const orders: Record<"A" | "A2" | "B" | "I", string> = { A: "", A2: "", B: "", I: "" };
 
 type Injected = Awaited<ReturnType<Awaited<ReturnType<typeof buildApiServer>>["inject"]>>;
 
@@ -83,12 +75,12 @@ async function grantOf(session: string): Promise<string | null> {
   return redeemed.statusCode === 200 ? redeemed.json<{ grant: string }>().grant : null;
 }
 
-async function contentManager(code: string, page: string): Promise<string> {
+async function contentManager(code: string, displayName: string, page: string): Promise<string> {
   const owner = await signIn("boss", "boss-password-for-tests");
   const created = await inject("POST", "/api/v1/admin/people", {
     session: owner,
     payload: {
-      code, displayName: code, role: "content_manager", state: "invited", workingPageLabels: [page],
+      code, displayName, role: "content_manager", state: "invited", workingPageLabels: [page],
       invite: { username: code, role: "content_manager", pageLabels: [page] },
     },
   });
@@ -130,6 +122,19 @@ beforeAll(async () => {
       [pages[label], `${label}-m1`, HASH],
     );
   }
+  // Where a post of mia-1 goes: its default wall and a tier with a price.
+  await testDb.pool.query(
+    `insert into page_walls (page_id, platform, wall_ref, name, default_wall, main_wall, first_observed_at, last_observed_at,
+                             content_hash, source_event_id, source_observation_id, source_account_seq)
+     values ($1, 'fansly', 'wall-main', 'Posts', true, true, now(), now(), $2, 1, 1, 1)`,
+    [pages["mia-1"], HASH],
+  );
+  await testDb.pool.query(
+    `insert into page_subscription_tiers (page_id, platform, tier_ref, name, pos, base_price_mills, first_observed_at, last_observed_at,
+                                          content_hash, source_event_id, source_observation_id, source_account_seq)
+     values ($1, 'fansly', 'tier-gold', 'Gold', 1, 9990, now(), now(), $2, 1, 1, 1)`,
+    [pages["mia-1"], HASH],
+  );
   for (const [token, name, capabilities] of [[KEY, "contentops-door", ["signin:contentops"]], [NARROW_KEY, "contentops-reader", ["read:content"]]] as const) {
     await insertAgentKey(testDb.db, {
       name, keyPrefix: token.slice(0, AGENT_KEY_TOKEN_PREFIX.length + 6), keyDigest: sha256Hex(token),
@@ -139,7 +144,6 @@ beforeAll(async () => {
   await createUserAccount(app, { username: "lead", role: "team_lead", password: "lead-password-for-tests" }, { source: "cli" });
   const invited = await createInvite(app, { username: "chat", pageLabels: ["mia-1", "zoe-1"] }, { source: "cli" });
   await redeemAccountLink(app, { token: invited.link.token, password: "chat-password-for-tests" });
-  await seedSandbox(app, { scenarios: ["publications"], env: SANDBOX_PASSWORDS });
   // «Съёмка»: a third model with no content manager, and a chatter who leads customs of Mia and Ivy.
   const ivy = await createModel(app.db, { slug: "ivy", name: "Ivy" });
   pages["ivy-1"] = (await createFanslyPage(app.db, { modelId: ivy!.id, label: "ivy-1" }))!.id;
@@ -153,8 +157,7 @@ beforeAll(async () => {
   for (const model of [mia!.id, ivy!.id]) {
     await testDb.pool.query("insert into team_roles (person_id, model_id, kind) values ($1, $2, 'customs')", [nik, model]);
   }
-  const testPage = (await testDb.pool.query<{ id: string }>("select id from pages where label = 'test-1'")).rows[0]!.id;
-  for (const [key, pageId] of [["A", pages["mia-1"]], ["A2", pages["mia-2"]], ["B", pages["zoe-1"]], ["T", Number(testPage)], ["I", pages["ivy-1"]]] as const) {
+  for (const [key, pageId] of [["A", pages["mia-1"]], ["A2", pages["mia-2"]], ["B", pages["zoe-1"]], ["I", pages["ivy-1"]]] as const) {
     const id = await recordCustomOrder(app, {
       pageId: pageId!, fanId: null, buyer: `buyer_${key}`, conversationRef: null, card: { task: `Съёмка ${key}` }, deadlineOn: null,
       acceptedByUserId: null, origin: "workboard", state: "checked", actor: { door: "system" },
@@ -167,13 +170,12 @@ beforeAll(async () => {
   ownerSession = owner;
   const sessions = {
     owner,
-    kmA: await contentManager("kira", "mia-1"),
+    kmA: await contentManager("kira", "Kira", "mia-1"),
     // Mia's second content manager, on her other page (plan §11 item 13).
-    kmA2: await contentManager("mira", "mia-2"),
-    kmB: await contentManager("zara", "zoe-1"),
+    kmA2: await contentManager("mira", "Mira", "mia-2"),
+    kmB: await contentManager("zara", "Zara", "zoe-1"),
     lead: await signIn("lead", "lead-password-for-tests"),
     chatter: await signIn("chat", "chat-password-for-tests"),
-    testKm: await signIn("t-km", "sandbox-km-1"),
     customsLead: await signIn("nik", "nik-password-for-tests"),
   };
   for (const [who, session] of Object.entries(sessions)) {
@@ -191,7 +193,7 @@ afterAll(async () => {
   await testDb?.stop();
 });
 
-type Aim = { page: string; model: "A" | "B" | "T"; take: () => { id: number; version: number } };
+type Aim = { page: string; model: "A" | "B"; take: () => { id: number; version: number } };
 const COMMENTS = { from: "2026-01-01T00:00:00.000Z", to: "2026-02-01T00:00:00.000Z" };
 
 /** Each operation of the door: its path and body, aimed at a model's own objects. Every row of the table has one. */
@@ -219,13 +221,13 @@ const CALLS: Record<keyof typeof PERSON_DOOR_OPERATIONS, (aim: Aim) => { path: s
   personCreatorStatsContent: (aim) => ({ path: "stats/content", body: { pageLabel: aim.page, days: 7 } }),
   personCreatorStatsMedia: (aim) => ({ path: "stats/media", body: { pageLabel: aim.page, mediaOfferId: "1", days: 7 } }),
   personContentComments: (aim) => ({ path: "stats/comments", body: { pageLabel: aim.page, ...COMMENTS } }),
-  personCustomOrderList: (aim) => ({ path: "custom-orders/list", body: { modelSlug: aim.model === "A" ? "mia" : aim.model === "B" ? "zoe" : "test" } }),
+  personCustomOrderList: (aim) => ({ path: "custom-orders/list", body: { modelSlug: aim.model === "A" ? "mia" : "zoe" } }),
   personCustomOrderStep: (aim) => ({ path: "custom-orders/step", body: { code: orders[aim.model], step: "at_model", deadlineOn: "2030-01-10" } }),
 };
 
-function aim(model: "A" | "B" | "T"): Aim {
-  const page = model === "A" ? "mia-1" : model === "B" ? "zoe-1" : "test-1";
-  const pool = model === "T" ? [{ id: 999_999, version: 1 }] : drafts[model];
+function aim(model: "A" | "B"): Aim {
+  const page = model === "A" ? "mia-1" : "zoe-1";
+  const pool = drafts[model];
   return { page, model, take: () => (pool.length > 1 ? pool.shift()! : pool[0]!) };
 }
 
@@ -256,16 +258,16 @@ describe("the person's door", () => {
 
   it("hands a grant to everyone who may sign in to ContentOps", (context) => {
     if (!server) return context.skip();
-    for (const who of ["owner", "kmA", "kmB", "testKm", "customsLead"]) expect(grants[who], who).toBeDefined();
+    for (const who of ["owner", "kmA", "kmB", "customsLead"]) expect(grants[who], who).toBeDefined();
   });
 
   // Every row as every persona, by the row's roles: a persona whose role is on the row gets its own pages and never
   // another model's; one whose role is not gets 403; nobody 401; another key 403.
   const PERSONAS = [
-    { who: "kmA", role: "content_manager", own: "A", other: "B", hidden: ["zoe-1", "test-1"] },
-    { who: "kmB", role: "content_manager", own: "B", other: "A", hidden: ["mia-1", "mia-2", "test-1"] },
-    { who: "lead", role: "team_lead", own: "A", other: "B", hidden: ["test-1"] },
-    { who: "chatter", role: "chatter", own: "A", other: "B", hidden: ["test-1"] },
+    { who: "kmA", role: "content_manager", own: "A", other: "B", hidden: ["zoe-1"] },
+    { who: "kmB", role: "content_manager", own: "B", other: "A", hidden: ["mia-1", "mia-2"] },
+    { who: "lead", role: "team_lead", own: "A", other: "B", hidden: [] },
+    { who: "chatter", role: "chatter", own: "A", other: "B", hidden: [] },
   ] as const;
 
   it("serves each persona exactly what its row's roles open, on its own pages alone", async (context) => {
@@ -314,6 +316,9 @@ describe("the person's door", () => {
     const all = await inject("POST", "/api/v1/person/publications/list", { bearer: KEY, payload: { client: "contentops", grant: grants.owner } });
     expect(all.body).toContain('"mia-1"');
     expect(all.body).toContain('"zoe-1"');
+    // ContentOps asks for one model by Hub's slug: that model's pages alone.
+    const ofModel = await inject("POST", "/api/v1/person/publications/settings", { bearer: KEY, payload: { client: "contentops", grant: grants.owner, modelSlug: "zoe" } });
+    expect(ofModel.json<{ pages: Array<{ pageLabel: string }> }>().pages.map((page) => page.pageLabel)).toEqual(["zoe-1"]);
   });
 
   it("serves nobody without a live grant, and nobody without ContentOps' sign-in key", async (context) => {
@@ -324,71 +329,53 @@ describe("the person's door", () => {
     }
   });
 
-  it("keeps the test content manager to the test pages, and a live content manager away from them", async (context) => {
-    if (!server) return context.skip();
-    const list = await inject("POST", "/api/v1/person/publications/list", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm } });
-    expect(list.statusCode, list.body).toBe(200);
-    expect(leaks(list.body, ["mia-1", "mia-2", "zoe-1"])).toEqual([]);
-    // ContentOps asks for a model by Hub's slug (`test`), never by a page it binds: the pages come from Hub's answer.
-    for (const path of ["publications/settings", "publications/list"]) {
-      const ofModel = await inject("POST", `/api/v1/person/${path}`, { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, modelSlug: "test" } });
-      expect(ofModel.statusCode, ofModel.body).toBe(200);
-      expect(ofModel.body, path).toContain('"test-1"');
-      expect(leaks(ofModel.body, ["mia-1", "mia-2", "zoe-1"]), path).toEqual([]);
-    }
-    const otherModel = await inject("POST", "/api/v1/person/publications/settings", { bearer: KEY, payload: { client: "contentops", grant: grants.owner, modelSlug: "zoe" } });
-    expect(otherModel.json<{ pages: Array<{ pageLabel: string }> }>().pages.map((page) => page.pageLabel)).toEqual(["zoe-1"]);
-    // The test pages' seeded posts are hers to see; a live person's lists never name them.
-    expect(list.body).toContain('"test-1"');
-    for (const who of ["owner", "kmA", "kmB"]) {
-      const live = await inject("POST", "/api/v1/person/publications/list", { bearer: KEY, payload: { client: "contentops", grant: grants[who] } });
-      expect(live.body.includes('"test-1"') || live.body.includes('"test-of"'), who).toBe(false);
-    }
-    expect((await call("personCreatorStatsContent", aim("T"), grants.testKm)).statusCode).toBe(200);
-    expect([403, 404]).toContain((await call("personCreatorStatsContent", aim("A"), grants.testKm)).statusCode);
-    expect([403, 404]).toContain((await call("personCreatorStatsContent", aim("T"), grants.kmA)).statusCode);
-    // A test page's schedule is never read from a platform: Hub says so in words.
-    const refresh = await call("personPublicationQueueRefresh", aim("T"), grants.testKm);
-    expect(refresh.statusCode, refresh.body).toBe(409);
-    expect(refresh.json()).toMatchObject({ message: "тестовая страница: на площадку не отправляется" });
-  });
+  /** A post of mia-1 its content manager drafted and approved. */
+  async function approvedByKira(text: string): Promise<number> {
+    const draft = await createPublicationDraft(app.db, {
+      pageId: pages["mia-1"]!, author: { kind: "human", userId: userIds.kira! }, idempotencyKey: null,
+      body: publicationContentSchema.parse({ kind: "fyp_post", text, media: [], publishAt: new Date(Date.now() + 3 * DAY_MS).toISOString() }),
+    });
+    const [result] = await approvePublications(app.db, { items: [{ id: draft.id, version: draft.version }], userId: userIds.kira! });
+    expect(result?.outcome, result?.reason ?? "").toBe("approved");
+    return draft.id;
+  }
 
   it("names who drafted and approved a post, and where it goes, without logins or prices", async (context) => {
     if (!server) return context.skip();
-    const list = await inject("POST", "/api/v1/person/publications/list", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, status: "approved" } });
-    const [post] = list.json<{ publications: Array<{ id: number; author: { userId: number | null } }> }>().publications;
-    expect(post, list.body).toBeDefined();
-    const card = await inject("POST", "/api/v1/person/publications/get", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, id: post!.id } });
+    const id = await approvedByKira("approved by its content manager");
+    const door = (path: string, body: object) =>
+      inject("POST", `/api/v1/person/publications/${path}`, { bearer: KEY, payload: { client: "contentops", grant: grants.kmA, ...body } });
+    const card = await door("get", { id });
     expect(card.statusCode, card.body).toBe(200);
-    const { names, revision } = card.json<{ names: { users: Array<{ id: number; name: string }> }; revision: { approvedByUserId: number } }>();
-    // The seeded test posts are the test content manager's: her registry name, never her login.
-    for (const id of [post!.author.userId!, revision.approvedByUserId]) {
-      const named = names.users.find((user) => user.id === id);
-      expect(named?.name, card.body).toBeTruthy();
-      expect(named!.name).not.toBe("t-km");
-    }
-    const targets = await inject("POST", "/api/v1/person/publications/targets", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, pageLabel: "test-1" } });
+    // Her registry name, never her login.
+    expect(card.json()).toMatchObject({
+      author: { userId: userIds.kira }, revision: { approvedByUserId: userIds.kira }, names: { users: [{ id: userIds.kira, name: "Kira" }] },
+    });
+    const targets = await door("targets", { pageLabel: "mia-1" });
     expect(targets.statusCode, targets.body).toBe(200);
-    expect(targets.json()).toMatchObject({ pageLabel: "test-1", platform: "fansly", walls: [{ wallRef: "sandbox-wall", name: "Posts", defaultWall: true }] });
-    expect(targets.body).not.toMatch(/price/i);
+    expect(targets.json()).toEqual({
+      pageLabel: "mia-1", platform: "fansly",
+      walls: [{ wallRef: "wall-main", name: "Posts", defaultWall: true, mainWall: true }],
+      tiers: [{ tierRef: "tier-gold", name: "Gold", pos: 1 }],
+    });
     // Another person's page is not there for her.
-    const foreign = await inject("POST", "/api/v1/person/publications/targets", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, pageLabel: "mia-1" } });
-    expect(foreign.statusCode).toBe(404);
+    expect((await door("targets", { pageLabel: "zoe-1" })).statusCode).toBe(404);
   });
 
   it("takes «Вышел» on an unknown outcome with the post's number and where it is, and refuses it without them", async (context) => {
-    if (!server) return context.skip();
-    const list = await inject("POST", "/api/v1/person/publications/list", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, status: "unknown" } });
-    const [post] = list.json<{ publications: Array<{ id: number; pageLabel: string }> }>().publications;
-    expect(post?.pageLabel, list.body).toBe("test-1");
+    if (!server || !testDb) return context.skip();
+    const id = await approvedByKira("its outcome is unknown");
+    await testDb.pool.query("update publications set status = 'unknown', status_changed_at = now() where id = $1", [id]);
     const resolve = (answer: Record<string, unknown>) =>
-      inject("POST", "/api/v1/person/publications/resolve", { bearer: KEY, payload: { client: "contentops", grant: grants.testKm, id: post!.id, answer } });
-    // What ContentOps' card sent before its form came back: refused, nothing changed.
-    const bare = await resolve({ outcome: "went_out" });
-    expect(bare.statusCode, bare.body).toBe(400);
+      inject("POST", "/api/v1/person/publications/resolve", { bearer: KEY, payload: { client: "contentops", grant: grants.kmA, id, answer } });
+    // Without the post's number or without where it is: refused, nothing changed.
+    for (const answer of [{}, { state: "scheduled" }, { platformPostRef: "851203394123456789" }]) {
+      const refused = await resolve({ outcome: "went_out", ...answer });
+      expect(refused.statusCode, `${JSON.stringify(answer)}: ${refused.body}`).toBe(400);
+    }
     const answered = await resolve({ outcome: "went_out", state: "scheduled", platformPostRef: "851203394123456789" });
     expect(answered.statusCode, answered.body).toBe(200);
-    expect(answered.json()).toMatchObject({ publication: { id: post!.id, status: "scheduled", platformPostRef: "851203394123456789" }, replacement: null });
+    expect(answered.json()).toMatchObject({ publication: { id, status: "scheduled", platformPostRef: "851203394123456789" }, replacement: null });
   });
 
   it("keeps two content managers of one model each to her own page (plan §11 item 13)", async (context) => {
@@ -455,17 +442,13 @@ describe("the person's door", () => {
     };
     const step = (who: string, code: string, extra: object = {}) =>
       inject("POST", "/api/v1/person/custom-orders/step", { bearer: KEY, payload: { client: "contentops", grant: grants[who], code, step: "partly", note: "пришло видео", ...extra } });
-    // The owner: every live order, never a test one; a content manager: her model's; the customs lead: his models'.
+    // The owner: every order; a content manager: her model's; the customs lead: his models'.
     expect(await list("owner")).toEqual([orders.A, orders.A2, orders.B, orders.I].sort());
     // Two content managers of one model: each reads the orders of her own page only.
     expect(await list("kmA")).toEqual([orders.A]);
     expect(await list("kmA2")).toEqual([orders.A2]);
     expect(await list("kmB")).toEqual([orders.B]);
     expect(await list("customsLead")).toEqual([orders.A, orders.A2, orders.I].sort());
-    // The test content manager: the test order alone; a live one never sees it.
-    expect(await list("testKm")).toEqual([orders.T]);
-    expect((await step("testKm", orders.A)).statusCode).toBe(404);
-    expect((await step("kmA", orders.T)).statusCode).toBe(404);
     // Ivy has no content manager: its customs lead takes the shooting's steps; Mia's are her content manager's.
     const handed = await inject("POST", "/api/v1/person/custom-orders/step", {
       bearer: KEY, payload: { client: "contentops", grant: grants.customsLead, code: orders.I, step: "at_model", deadlineOn: "2030-01-12" },
@@ -491,7 +474,7 @@ describe("the person's door", () => {
       inject("POST", "/api/v1/person/custom-orders/step", { bearer: KEY, payload: { client: "contentops", grant: grants[who], code, step: "at_model" } });
     const mine = await step("kmA2", orders.A2);
     expect(mine.statusCode, mine.body).toBe(200);
-    expect(mine.json<{ order: { state: string; leader: { name: string | null } } }>().order).toMatchObject({ state: "at_model", leader: { name: "mira" } });
+    expect(mine.json<{ order: { state: string; leader: { name: string | null } } }>().order).toMatchObject({ state: "at_model", leader: { name: "Mira" } });
     // Kira's page is not hers to shoot, nor hers Kira's: outside their shooting, the order is not there.
     expect([404, 409]).toContain((await step("kmA2", orders.A)).statusCode);
     expect([404, 409]).toContain((await step("kmA", orders.A2)).statusCode);
