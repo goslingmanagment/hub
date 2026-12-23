@@ -45,11 +45,7 @@ import {
   createElevenLabsVoiceProvider,
   type VoiceTtsProvider,
 } from "./services/voice-elevenlabs-provider.ts";
-import {
-  createFanslySendGuards,
-  type FanslySendGuardRegistry,
-  type FanslySendHolderRole,
-} from "./services/fansly-send-guard/index.ts";
+import type { FanslySendHolderRole } from "./services/fansly-send-guard/os-probe.ts";
 
 export interface AppContext {
   /** The env config with the boot-applied DB overrides applied (see
@@ -122,13 +118,6 @@ export interface AppContext {
    *  ms. Absent: the wall clock. Tests pin it, so two generations a minute
    *  apart still build one prompt. */
   aiPromptClock?: (() => number) | undefined;
-  /** The process's Fansly send-guard registry (plan §2.5). No runtime sender
-   *  captures a page through it any more (step 4): it is this process's holder
-   *  identity — for the journal of the identity check without a page, the
-   *  termination sweeper and the CLI. createAppContext always sets it and
-   *  closes it; optional so AppContext literals (tests) need not provide it —
-   *  `getFanslySendGuards` then builds one on first use. */
-  fanslySendGuards?: FanslySendGuardRegistry | undefined;
   /** How long this process's pooled connections live — `pool`'s, and the
    *  pg-boss pool a role builds next to it. Set for the long-lived roles;
    *  absent for the CLI and for AppContext literals (node-postgres' 10 s idle
@@ -218,12 +207,6 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
     // anything reads config (the AI gateway providers). Fails closed (A31).
     const { config, bootSkipped } = await loadBootConfig(db, rawConfig, logger);
 
-    const fanslySendGuards = createFanslySendGuards({
-      db,
-      config,
-      logger,
-      role: options.processRole ?? "cli",
-    });
     const ofapi = config.ofapiApiKey
       ? createOfapiClient({
         ...(config.ofapiBaseUrl === undefined ? {} : { baseUrl: config.ofapiBaseUrl }),
@@ -303,13 +286,10 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       aiGatewayResilience,
       anthropicAccountPool,
       voiceTtsProvider,
-      fanslySendGuards,
       poolLifetime,
       async close() {
-        // Before the pool ends: the api's preflight writes its result, and a
-        // lease still held (none at run time since step 4) its completion.
+        // Before the pool ends: the api's preflight writes its result.
         await ofapiPreflight.catch(() => undefined);
-        await fanslySendGuards.close();
         await analyticsPool?.end().catch(() => undefined);
         await pool.end();
       },

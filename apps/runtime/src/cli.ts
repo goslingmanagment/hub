@@ -78,12 +78,6 @@ import {
   describeLiveConfigKey,
   parseLiveConfigCliValue,
 } from "./services/live-config.ts";
-import {
-  confirmFanslySendGuardHolderTerminated,
-  confirmFanslySendGuardHostsTerminated,
-  getFanslySendGuards,
-  readFanslySendGuardStatus,
-} from "./services/fansly-send-guard/index.ts";
 import { buildFanslySendGuardReport } from "./services/fansly-send-guard/report.ts";
 import { registerSyncAlertsCommands } from "./sync/cli/alerts.ts";
 import { registerSyncChainCommands } from "./sync/cli/chain.ts";
@@ -137,6 +131,7 @@ import {
 } from "./services/fansly-media-stats-dm-only-prune.ts";
 import {
   listFanslyBackscrollManifest,
+  listFanslySendGuards,
 } from "@agency_hub_core/db";
 import {
   runMessageArchiveBackfills,
@@ -3029,19 +3024,16 @@ export function buildProgram() {
       }
     });
 
-  // Plan §2.5: the per-page Fansly send guard. `status` reads (its `owner` is
-  // `fansly_sync_engine` once the step-3 switch gave the page to the new
-  // engine, sync engine design §2.7); the Docker-level confirmation releases
-  // pages whose holder's container is gone (the hostnames of the running
-  // containers, e.g. from `docker ps`), or the one page of a holder the
-  // operator has confirmed gone (`--holder-token`).
+  // Plan §2.5: the per-page Fansly guard rows, read-only. The `owner` of every
+  // Fansly page's is `fansly_sync_engine` (sync engine design §2.7), and no
+  // code holds a row any more.
   const sendGuard = program.command("fansly-send-guard");
   sendGuard
     .command("status")
     .action(async () => {
       const app = await createAppContext();
       try {
-        const rows = await readFanslySendGuardStatus(app.db);
+        const rows = await listFanslySendGuards(app.db);
         printRows(
           [
             "page",
@@ -3078,84 +3070,6 @@ export function buildProgram() {
         await app.close();
       }
     });
-  sendGuard
-    .command("confirm-terminated")
-    .description(
-      "release Fansly pages whose request holder is confirmed gone at Docker level: "
-      + "by the running containers' hostnames, or one holder by its token",
-    )
-    .option(
-      "--running-hosts <hosts>",
-      "comma-separated hostnames of the containers that are running; every other holder is gone",
-    )
-    .option(
-      "--holder-token <uuid>",
-      "release the one page held by this token (see `status`) once you have confirmed its process is gone: "
-      + "its container is gone or started again after the holder's captured_at "
-      + "(docker inspect -f '{{.State.StartedAt}}' <container>); only a holder past its lease",
-    )
-    .option(
-      "--include-unexpired",
-      "with --running-hosts: also release holders whose lease has not expired yet, if captured before --captured-before",
-      false,
-    )
-    .option(
-      "--captured-before <iso>",
-      "with --include-unexpired: the instant taken on the host right before the running hostnames were listed",
-    )
-    .option("--dry-run", "list what would be released without writing", false)
-    .action(async (options) => {
-      const byHosts = options.runningHosts !== undefined;
-      const byToken = options.holderToken !== undefined;
-      if (byHosts === byToken) {
-        throw new Error("confirm-terminated takes exactly one of --running-hosts or --holder-token");
-      }
-      if (byToken && (options.includeUnexpired || options.capturedBefore !== undefined)) {
-        throw new Error("--include-unexpired applies to --running-hosts only; a holder token is released only past its lease");
-      }
-      if (Boolean(options.includeUnexpired) !== (options.capturedBefore !== undefined)) {
-        throw new Error(
-          "--include-unexpired and --captured-before go together: a live lease is released only for a capture "
-          + "older than the listing of the running hostnames",
-        );
-      }
-      const capturedBefore = options.capturedBefore === undefined ? null : parseDateOption(String(options.capturedBefore));
-      const app = await createAppContext();
-      try {
-        const identity = getFanslySendGuards(app).holderIdentity();
-        if (byToken) {
-          const outcome = await confirmFanslySendGuardHolderTerminated(app.db, {
-            token: String(options.holderToken),
-            confirmer: `cli@${identity.host} pid ${identity.pid}`,
-            dryRun: Boolean(options.dryRun),
-          });
-          printRows(
-            ["page", "holder_host", options.dryRun ? "would_release" : "released"],
-            [[outcome.pageLabel ?? outcome.pageId, outcome.holderHost, options.dryRun ? true : outcome.released]],
-          );
-          return;
-        }
-        const outcomes = await confirmFanslySendGuardHostsTerminated(app.db, {
-          runningHosts: String(options.runningHosts).split(","),
-          ownHost: identity.host,
-          confirmer: `cli@${identity.host} pid ${identity.pid}`,
-          includeUnexpired: Boolean(options.includeUnexpired),
-          capturedBefore,
-          dryRun: Boolean(options.dryRun),
-        });
-        printRows(
-          ["page", "holder_host", options.dryRun ? "would_release" : "released"],
-          outcomes.map((outcome) => [
-            outcome.pageLabel ?? outcome.pageId,
-            outcome.holderHost,
-            options.dryRun ? true : outcome.released,
-          ]),
-        );
-      } finally {
-        await app.close();
-      }
-    });
-
   // Plan §2.5 p.3 (b) / §15 step 1: the acceptance report of the send guard,
   // read from the journal of every guarded attempt (read-only).
   sendGuard

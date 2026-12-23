@@ -155,13 +155,10 @@ describe("the Fansly send boundary (plan §2.4)", () => {
     expect(egress).toContain("dispatcher: restrictToFanslyPublicHost(base),");
   });
 
-  it("asks for a page's legacy send guard nowhere: no runtime code captures a guard row", () => {
-    // `FanslySendGuardRegistry.forPage` and its capture stay only as the
-    // legacy sender of the switch and rollback suites (they go with that code).
-    expect(matching(/\.forPage\(|fanslyPageSendGuard\b|\.withoutPage\(/)).toEqual([]);
-    expect(matching(/\bcaptureFanslyPageSendGuard\(/)).toEqual([
-      "apps/runtime/src/services/fansly-send-guard/index.ts",
-      "packages/db/src/repositories/fansly-send-guard.ts",
-    ]);
+  it("has no per-page send lock of its own: nothing captures a guard row or hands out a page's lease", () => {
+    // The legacy guard's lock (`FanslySendGuardRegistry.forPage`, its capture)
+    // is deleted: the Sync Engine's pacer is the only admission of a page.
+    expect(matching(/\.forPage\(|fanslyPageSendGuard\b|\.withoutPage\(|\bcaptureFanslyPageSendGuard\b/)).toEqual([]);
+    expect(matching(/\bset holder_token = \$\{/)).toEqual([]);
   });
 });

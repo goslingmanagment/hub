@@ -19,16 +19,14 @@ import {
   resolveFanslyPaceViolationIncident,
   resolveFanslySendGuardClosedIncident,
 } from "../notification-incidents.ts";
-import { settlesWithin } from "./index.ts";
 
 // Plan §2.5 and §10 (alert 1: «страница остановлена или темп нарушен»), for the
 // legacy engine's send guard. The api runs this every minute:
 //
-//   closed page — a guard row whose holder overran its lease and is neither
-//     completed nor confirmed gone: nothing is sent for the page. The latch
-//     opens within about a minute and says what to run; it resolves when the
-//     page opens again (completion, a sweeper's confirmation, or
-//     `fansly-send-guard confirm-terminated`).
+//   closed page — a guard row still held past its lease. No code captures a
+//     row any more (the legacy lock, its sweeper and its CLI confirmation are
+//     deleted), so this is a backstop that must never fire: a held row was
+//     written from outside the current code. It resolves when the row is free.
 //   pace violation — ANY two consecutive sends of one page (journal `sent_at`,
 //     every source) closer than the pause setting in force for the later one.
 //     This must never happen («проверка, а не вера»). The check walks the new
@@ -41,9 +39,8 @@ export const FANSLY_SEND_GUARD_MONITOR_INTERVAL_MS = 60_000;
 export const FANSLY_PACE_CHECK_BATCH_ROWS = 10_000;
 /** A pace latch resolves once no violation was found for this long. */
 export const FANSLY_PACE_VIOLATION_CLEAR_MS = 60 * 60_000;
-/** Right after the api starts, a closed page opens no latch yet: a deploy that
- *  cut a request releases its holder by the deploy's confirmation a few
- *  minutes later. A page that opens again still resolves its latch. */
+/** Right after the api starts, a closed page opens no latch yet. A page that
+ *  opens again still resolves its latch. */
 export const FANSLY_SEND_GUARD_MONITOR_BOOT_GRACE_MS = 5 * 60_000;
 /** stop() waits this long for a pass in flight (inside the api's stop grace). */
 export const FANSLY_SEND_GUARD_MONITOR_STOP_TIMEOUT_MS = 5_000;
@@ -74,10 +71,9 @@ function isoSeconds(value: Date | null): string {
 }
 
 /** ≤ 240 characters (the incident summary is clamped there), command first:
- *  a clamp cuts the holder's description, never the token to confirm. */
+ *  a clamp cuts the holder's description, never what to run. */
 export function describeClosedFanslyPage(row: FanslySendGuardRow): string {
-  return `Run fansly-send-guard status; if the holder's process is gone: `
-    + `fansly-send-guard confirm-terminated --holder-token ${row.holderToken ?? "?"}. `
+  return "Run fansly-send-guard status: a guard row is held, and no current code holds one. "
     + `Holder: ${row.holderRole ?? "?"}@${row.holderHost ?? "?"} pid ${row.holderPid ?? "?"}, `
     + `${row.holderSource ?? "?"}/${row.holderOperation ?? "?"}, lease ended ${isoSeconds(row.leaseUntil)}`;
 }
@@ -89,6 +85,23 @@ export function describeFanslyPaceViolations(violations: readonly FanslySendPace
     + `(setting ${closest.settingMs} ms) at ${closest.later.sentAt.toISOString()}: `
     + `${closest.earlier.source}@${closest.earlier.holderRole} then ${closest.later.source}@${closest.later.holderRole}. `
     + `See fansly-send-guard report --since ${isoSeconds(closest.earlier.sentAt)}`;
+}
+
+/** Whether `promise` settles within `timeoutMs` (it is never rejected here:
+ *  the caller's chain catches its own errors). */
+async function settlesWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then(() => true, () => true),
+      new Promise<boolean>((resolve) => {
+        deadline = setTimeout(() => resolve(false), Math.max(0, timeoutMs));
+        deadline.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 async function latchIsOpen(app: MonitorApp, pageId: number, subKey: string) {

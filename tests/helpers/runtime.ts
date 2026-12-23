@@ -1,7 +1,6 @@
 import { OFAPI_MIRROR_BUDGET_DEFAULTS } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../apps/runtime/src/bootstrap.ts";
-import { createFanslySendGuards } from "../../apps/runtime/src/services/fansly-send-guard/index.ts";
 import type { StartedTestDatabase } from "./db.ts";
 
 /** When every test generation is built: the `Now:` line of its prompt. */
@@ -17,9 +16,6 @@ export function createTestAppContext(
     /** The Fansly origin (a test's fake one); default an unroutable host. */
     fanslyBaseUrl?: string;
     fanslyDefaultDelayMs?: number;
-    /** S for the context's Fansly send guards. 0 by default: a test that is
-     *  not about pacing does not wait between its requests. */
-    fanslySendGuardSettingMs?: number;
     logger?: StartedTestDatabase["logger"];
     onlyFansDefaultDelayMs?: number;
     ofapi?: AppContext["ofapi"];
@@ -131,7 +127,6 @@ export function createTestAppContext(
     } as AppContext["config"];
 
   const logger = overrides?.logger ?? testDb.logger;
-  const sendGuardSettingMs = overrides?.fanslySendGuardSettingMs ?? 0;
   return {
     db: testDb.db,
     pool: testDb.pool,
@@ -151,13 +146,6 @@ export function createTestAppContext(
     // Pinned: suites compare the prompts of two generations byte for byte,
     // and a wall clock would split them at a minute boundary.
     aiPromptClock: overrides?.aiPromptClock ?? (() => TEST_AI_PROMPT_NOW_MS),
-    fanslySendGuards: createFanslySendGuards({
-      db: testDb.db,
-      config,
-      logger,
-      role: "test",
-      readSettingMs: async () => sendGuardSettingMs,
-    }),
     async close() {},
   } satisfies AppContext;
 }

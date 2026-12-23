@@ -1,11 +1,6 @@
 import { createAppContext } from "./bootstrap.ts";
 import { buildApiServer } from "./api/server.ts";
 import {
-  getFanslySendGuards,
-  startFanslySendGuardSweeper,
-  type FanslySendGuardSweeper,
-} from "./services/fansly-send-guard/index.ts";
-import {
   startFanslySendGuardMonitor,
   type FanslySendGuardMonitor,
 } from "./services/fansly-send-guard/monitor.ts";
@@ -21,7 +16,6 @@ export async function runApiRuntime() {
   const keepAlive = setInterval(() => {}, 60_000);
   let heartbeat: RuntimeHeartbeat | null = null;
   let watchdog: OpsWatchdog | null = null;
-  let sendGuardSweeper: FanslySendGuardSweeper | null = null;
   let sendGuardMonitor: FanslySendGuardMonitor | null = null;
 
   try {
@@ -39,12 +33,6 @@ export async function runApiRuntime() {
     // one long-lived process independent of both — and delivers the pages
     // itself while either is down. The whole context: Telegram egress needs it.
     watchdog = startOpsWatchdog(appContext);
-    // Plan §2.5: releases Fansly pages whose request holder is provably gone
-    // (a CLI process in this container, an earlier run of this container,
-    // anything from before a reboot of this host).
-    sendGuardSweeper = startFanslySendGuardSweeper(appContext, {
-      registry: getFanslySendGuards(appContext),
-    });
     // Plan §2.5/§10: the alerts of the send guard — a closed page, and any two
     // sends of a page closer than the pause setting (the journal, every
     // source, behind a durable cursor). One api runs it.
@@ -52,7 +40,6 @@ export async function runApiRuntime() {
   } catch (error) {
     clearInterval(keepAlive);
     await sendGuardMonitor?.stop().catch(() => undefined);
-    await sendGuardSweeper?.stop().catch(() => undefined);
     await watchdog?.stop();
     await heartbeat?.stop().catch(() => undefined);
     await server.close().catch(() => undefined);
@@ -70,7 +57,6 @@ export async function runApiRuntime() {
     await Promise.all([
       watchdog?.stop(),
       heartbeat?.stop().catch(() => undefined),
-      sendGuardSweeper?.stop().catch(() => undefined),
       sendGuardMonitor?.stop().catch(() => undefined),
     ]);
     await server.close();

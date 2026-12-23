@@ -1123,13 +1123,12 @@ rollback_remote_stack() {
   fi
 
   # The rollback replaced every app container, sync included, so it runs the
-  # forward path's confirmations: an owner of the replaced sync container that
+  # forward path's confirmation: an owner of the replaced sync container that
   # did not write its safe release leaves its page waiting
-  # `ownership_unconfirmed`, with no sender, and a Fansly request the stop cut
-  # off leaves its page closed. The sync one waits for the rolled-back sync
+  # `ownership_unconfirmed`, with no sender. It waits for the rolled-back sync
   # container's healthcheck (its depends_on already waited for a healthy api),
   # whatever the API check above saw from here. Like the rest of the rollback,
-  # neither ever stops fail().
+  # it never stops fail().
   if [[ "$release_has_sync" == "1" ]]; then
     log "Waiting for the rolled-back sync container healthcheck"
     if wait_for_sync_container_health; then
@@ -1139,8 +1138,6 @@ rollback_remote_stack() {
       log "WARNING: the rolled-back sync container never reached a healthy state; a page whose owner was cut off by the rollback waits (ownership_unconfirmed) until sync ownership confirm-stopped is run by hand"
     fi
   fi
-  confirm_remote_fansly_send_guard_terminations \
-    || log "WARNING: the Fansly send guard confirmation failed after the rollback; a page cut off by the rollback stays closed (with its alert) until fansly-send-guard confirm-terminated is run by hand"
 }
 
 # The restored release files may predate the sync service (see
@@ -1432,29 +1429,6 @@ verify_post_deploy_image_labels() {
   verify_service_image_labels worker
   verify_service_image_labels scheduler
   verify_service_image_labels sync
-}
-
-# Plan §2.5: the per-page Fansly send guard. A request that the recreate cut
-# off (a container killed past its stop grace, a crash) leaves its page closed:
-# an expired lease never opens a page by itself, and the new containers'
-# sweepers cannot see the old containers' processes. Docker can: a holder whose
-# container is not running any more is gone with it. So, once the new stack is
-# healthy, list the hostnames of every running container on the host and let
-# the new api confirm every other holder terminated. The instant is taken
-# BEFORE the listing and only holders captured before it are released, so a
-# container that starts after the listing is never taken for a gone one.
-#
-# Never fails or rolls back the deploy: a failure only leaves a page closed,
-# with its alert, until the same command is run by hand.
-confirm_remote_fansly_send_guard_terminations() {
-  local output
-  output="$(run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED}
-listed_at=\"\$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)\"
-running_hosts=\"\$(docker ps -q | xargs -r docker inspect -f '{{.Config.Hostname}}' | paste -sd, -)\"
-test -n \"\$running_hosts\"
-${REMOTE_COMPOSE} exec -T api node apps/runtime/dist/cli.js fansly-send-guard confirm-terminated --running-hosts \"\$running_hosts\" --include-unexpired --captured-before \"\$listed_at\"")" \
-    || return 1
-  log "Fansly send guard: confirmed the holders of stopped containers terminated: ${output//$'\n'/; }"
 }
 
 # Sync Engine design §3.6 rule (e), §9.3: the page owners of the recreated
@@ -2194,16 +2168,8 @@ log "Waiting for the sync container healthcheck"
 wait_for_sync_container_health || fail "Sync container never reached a healthy state"
 
 verify_post_deploy_image_labels
-# The two confirmations touch different records and only ever log: they run
-# side by side, and both have finished before the next check.
-(
-  confirm_remote_fansly_send_guard_terminations \
-    || log "WARNING: the Fansly send guard confirmation failed; a page cut off by this deploy stays closed (with its alert) until fansly-send-guard confirm-terminated is run by hand"
-) &
-send_guard_confirmation_pid=$!
 confirm_sync_owner_handover \
   || log "WARNING: the sync engine owner confirmation failed; a page whose owner was cut off by this deploy waits (ownership_unconfirmed) until sync ownership confirm-stopped is run by hand"
-wait "$send_guard_confirmation_pid" || true
 finish_phase service-health
 start_phase sync-health
 
