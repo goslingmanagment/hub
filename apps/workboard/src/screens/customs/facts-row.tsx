@@ -18,7 +18,7 @@ export interface CardView {
   closeCompleted: () => void;
   now: string;
   owner: boolean;
-  narrow: boolean;
+  framed: boolean;
 }
 
 export function FanLabel({ name, code, info, model }: { name: string; code?: string; info: string; model: string | null }) {
@@ -159,7 +159,7 @@ const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
       <Collapse open={open} contentKey={bodyKey}>
         {read.isPending ? <OrderSkeleton />
           : read.isError || !data ? <div className="cf-body"><ErrorState onRetry={() => void read.refetch()}>{readFailure(read.error)}</ErrorState></div>
-          : <div className={showedSkeletonRef.current ? "cf-swap-in" : undefined}><OrderBody detail={data} viewerOwner={view.owner} narrow={view.narrow} inline /></div>}
+          : <div className={showedSkeletonRef.current ? "cf-swap-in" : undefined}><OrderBody detail={data} viewerOwner={view.owner} framed={view.framed} inline /></div>}
       </Collapse>
       {ask && ask === quick && <StepModal ask={ASKS[ask]!} code={code} initial="" parts={[]} onClose={() => setAsk(null)} />}
     </li>
@@ -171,10 +171,10 @@ export function OrderList({ orders, view, className }: { orders: readonly Custom
   const current = useRef(view);
   useLayoutEffect(() => { current.current = view; }, [view]);
   const options = useMemo<Omit<CardView, "code">>(() => ({
-    now: view.now, owner: view.owner, narrow: view.narrow,
+    now: view.now, owner: view.owner, framed: view.framed,
     toggle: (code) => current.current.toggle(code),
     closeCompleted: () => current.current.closeCompleted(),
-  }), [view.now, view.owner, view.narrow]);
+  }), [view.now, view.owner, view.framed]);
   if (!orders.length) return null;
   return (
     <ul className={cx("cf-orders", className)}>

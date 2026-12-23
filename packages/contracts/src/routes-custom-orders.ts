@@ -38,7 +38,7 @@ import { errorResponseSchema } from "./primitives.ts";
 // token and reads the orders in clientFanCard's `customs`. Database only.
 
 /** The board's reads the extension's frame calls with the device token (the launcher's «Кастомы»). */
-const FRAME_TOKEN = " The extension's device token too: Workboard's «Кастомы» in its frame over the site, read as a chatter.";
+const FRAME_TOKEN = " The extension's device token too: Workboard's «Кастомы» in its frame over the site.";
 
 const sessionErrors = {
   400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema,
@@ -98,7 +98,7 @@ export const customOrderRouteSchemas = {
       + "and the check's leader; a step not from the order's state is 409 `not_allowed`. Taking off a sale or a message the system "
       + "or an agent applied is remembered: they never apply it to the order again. Answers the order after it. "
       + "A session or the extension's device token (the fan panel's «Отдан», package R5, and the steps of Workboard's «Кастомы» "
-      + "in its frame): it reads as a chatter, so it takes a narrow session's steps and no other.",
+      + "in its frame).",
     params: customOrderParamsSchema,
     body: customOrderActionBodySchema,
     response: { 200: customOrderDetailResponseSchema, ...sessionErrors },

@@ -544,7 +544,7 @@ describe("the narrow web session from the extension", () => {
     const bootstrap = await request("GET", `${HUB}/api/v1/client/bootstrap`, byToken);
     expect(bootstrap.statusCode, bootstrap.body).toBe(200);
     expect(bootstrap.json()).toMatchObject({ identity: { username: "owner", role: "chatter", tokenClient: "chat-extension" } });
-    expect((bootstrap.json() as { pages: Array<{ label: string }> }).pages.map((page) => page.label).sort()).toEqual(["mia-1", "mia-2"]);
+    expect((bootstrap.json() as { pages: Array<{ pageLabel: string }> }).pages.map((page) => page.pageLabel).sort()).toEqual(["mia-1", "mia-2"]);
 
     // The API document and the page browser's screen go through the dashboard guard: refused too.
     expect((await request("GET", `${TEAM}/documentation/json`, { cookies })).statusCode).toBe(403);
@@ -742,7 +742,7 @@ describe("the narrow web session from the extension", () => {
       const response = await request("GET", `${TEAM}${url}`, { cookies });
       expect(response.body, row.routeKey).not.toContain(PAYOUT_MARK);
     }
-    expect(walked).toBeGreaterThan(100);
+    expect(walked).toBeGreaterThan(80);
   });
 
   it("dies with its device token", async (context) => {

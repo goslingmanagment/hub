@@ -20,7 +20,6 @@ import type { AppContext } from "../bootstrap.ts";
 import {
   authenticateSessionById,
   createWebSessionTx,
-  findLiveSession,
   liveFullSession,
   recordAudit,
   roleCanUseSession,

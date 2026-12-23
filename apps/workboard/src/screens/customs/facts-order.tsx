@@ -183,8 +183,8 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), inline = false }: {
-  detail: CustomOrderDetailResponse; viewerOwner: boolean; narrow?: boolean; inline?: boolean;
+export function OrderBody({ detail, viewerOwner, framed = inExtensionFrame(), inline = false }: {
+  detail: CustomOrderDetailResponse; viewerOwner: boolean; framed?: boolean; inline?: boolean;
 }) {
   const { order, history } = detail;
   const { card } = order;
@@ -252,7 +252,7 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
           {card.price && <li>В карточке · {card.price}</li>}
           {card.urgency && <li>Срочность · {card.urgency}</li>}
           {card.deadlineNote && <li>Срок · {card.deadlineNote}</li>}
-          {!narrow && order.fan && order.pageLabel && <li><FanChatLink fan={order.fan} page={order.pageLabel} /></li>}
+          {!framed && order.fan && order.pageLabel && <li><FanChatLink fan={order.fan} page={order.pageLabel} /></li>}
         </ul>
       </div>
       <div className="cf-foot">
@@ -353,7 +353,7 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
   );
 }
 
-export function OrderDrawer({ code, viewerOwner, narrow = inExtensionFrame(), onClose }: { code: string; viewerOwner: boolean; narrow?: boolean; onClose: () => void }) {
+export function OrderDrawer({ code, viewerOwner, framed = inExtensionFrame(), onClose }: { code: string; viewerOwner: boolean; framed?: boolean; onClose: () => void }) {
   const read = useCustomOrder(code);
   const detail = read.data;
   const status = read.isError ? hubErrorStatus(read.error) : null;
@@ -376,7 +376,7 @@ export function OrderDrawer({ code, viewerOwner, narrow = inExtensionFrame(), on
       {read.isPending ? <Skeleton height={320} />
         : missing ? <p className="cf-muted">Заказа {code} нет, или у вас нет доступа к его странице.</p>
         : read.isError || !detail ? <ErrorState onRetry={() => void read.refetch()} retrying={read.isFetching}>Заказ не загрузился: Hub не ответил.</ErrorState>
-        : <OrderBody key={detail.order.code} detail={detail} viewerOwner={viewerOwner} narrow={narrow} />}
+        : <OrderBody key={detail.order.code} detail={detail} viewerOwner={viewerOwner} framed={framed} />}
     </Drawer>
   );
 }

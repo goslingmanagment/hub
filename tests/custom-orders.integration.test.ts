@@ -612,9 +612,9 @@ describe("custom orders: who sees and moves what", () => {
 
   // Products package R5: the extension's own narrow token records an order through the board's form in its frame and
   // gives one («Отдан» in the fan panel); Workboard's «Кастомы» in the same frame (the launcher's row) reads the board
-  // and an order with it and takes a narrow session's steps — a chatter's, whoever the person is: the customs lead's
-  // extension takes no lead step; its writes are recorded by the door `extension`.
-  it("lets the extension's narrow token read the board and take a chatter's steps, no lead step, the customs lead's either", async (context) => {
+  // and an order with it and takes its person's steps, the customs lead's too; its writes are recorded by the door
+  // `extension`.
+  it("lets the extension's narrow token read the board and take its person's steps, the customs lead's as the lead", async (context) => {
     if (!server || !testDb) return context.skip();
     const token = async (username: keyof typeof PASSWORDS) => {
       const issued = await server!.inject({
@@ -651,12 +651,11 @@ describe("custom orders: who sees and moves what", () => {
     const edited = await send(alice, `/api/v1/custom-orders/${order.code}`, { action: "edit", card: { task: "Видео 6 минут", price: "80$" } });
     expect(edited.statusCode, edited.body).toBe(200);
     expect(customOrderDetailResponseSchema.parse(edited.json()).order.card.task).toBe("Видео 6 минут");
-    // The customs lead's extension: no lead step, though the same person takes it on the board.
+    // The customs lead's extension takes the lead's step, recorded by its door.
     const checked = await send(carol, `/api/v1/custom-orders/${order.code}`, { action: "checked" });
-    expect(checked.statusCode, checked.body).toBe(409);
-    expect((checked.json() as { reason?: string }).reason).toBe("not_allowed");
-    // Nor does it read as the lead: the orders of her own page alone (not lora-2's), no finding of the agency, and an
-    // order of no known page neither seen nor moved — what her board shows with the password.
+    expect(checked.statusCode, checked.body).toBe(200);
+    expect(customOrderDetailResponseSchema.parse(checked.json()).history.at(-1)).toMatchObject({ event: "custom_order.checked", door: "extension" });
+    // It reads as the lead: every order, one of no known page among them, and the agency's findings.
     const noPage = `K-${await recordCustomOrder(app, {
       pageId: null, fanId: null, buyer: "a fan by name", conversationRef: null, card: { task: "Ролик" }, deadlineOn: null,
       acceptedByUserId: null, origin: "import", actor: { door: "system" },
@@ -665,18 +664,15 @@ describe("custom orders: who sees and moves what", () => {
       source: "work_chat", ref: "tg:2600000009/1/77", pageId: null, fanId: null, amountMills: null, quote: "сделаем кастом?",
       happenedAt: new Date(), at: new Date(),
     });
-    expect(customFindingsListResponseSchema.parse((await get("carol", "/api/v1/custom-orders/findings")).json()).findings).not.toEqual([]);
     const leadBoard = customOrdersBoardResponseSchema.parse((await read(carol, "/api/v1/custom-orders")).json());
-    expect(leadBoard.viewer.lead).toBe(false);
-    expect(leadBoard.orders.map((one) => one.code)).not.toContain(orders.elsewhere);
-    expect(leadBoard.orders.map((one) => one.code)).not.toContain(noPage);
-    expect(leadBoard.findings.open).toBe(0);
-    expect((await read(carol, `/api/v1/custom-orders/${orders.elsewhere}`)).statusCode).toBe(404);
-    expect((await read(carol, `/api/v1/custom-orders/${noPage}`)).statusCode).toBe(404);
-    expect((await send(carol, `/api/v1/custom-orders/${noPage}`, { action: "cancel" })).statusCode).toBe(404);
+    expect(leadBoard.viewer).toMatchObject({ lead: true, owner: false });
+    expect(leadBoard.orders.map((one) => one.code)).toEqual(expect.arrayContaining([orders.elsewhere, noPage]));
     const leadFindings = await read(carol, "/api/v1/custom-orders/findings");
     expect(leadFindings.statusCode, leadFindings.body).toBe(200);
-    expect(customFindingsListResponseSchema.parse(leadFindings.json()).findings).toEqual([]);
+    expect(customFindingsListResponseSchema.parse(leadFindings.json()).findings).not.toEqual([]);
+    // A chatter's reads neither.
+    expect((await read(alice, `/api/v1/custom-orders/${noPage}`)).statusCode).toBe(404);
+    expect(customFindingsListResponseSchema.parse((await read(alice, "/api/v1/custom-orders/findings")).json()).findings).toEqual([]);
     // Not a page of hers: nothing on lora-2 through the token either.
     expect((await send(alice, "/api/v1/custom-orders", { pageLabel: "lora-2", card: { task: "x" } })).statusCode).toBe(404);
     // «Отдан» by the chatter's word, the board's own step.
