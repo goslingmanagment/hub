@@ -150,29 +150,11 @@
   }
   .cf-seg {
     position: relative;
+    isolation: isolate;
     display: inline-flex;
     padding: 2px;
     border-radius: 8px;
     background: var(--ui-track);
-  }
-  .cf-seg__thumb {
-    position: absolute;
-    top: 0;
-    left: 0;
-    border-radius: 6px;
-    background: var(--ui-picked);
-    box-shadow: 0 1px 2px light-dark(rgb(28 25 23 / 0.1), rgb(0 0 0 / 0.4));
-    pointer-events: none;
-    opacity: 0;
-    will-change: transform, width;
-    transition:
-      transform 0.24s var(--cf-ease),
-      width 0.24s var(--cf-ease),
-      height 0.24s var(--cf-ease),
-      opacity 0.14s ease;
-  }
-  .cf-seg[data-thumb="instant"] .cf-seg__thumb {
-    transition: none;
   }
   .cf-seg button {
     position: relative;
@@ -195,8 +177,6 @@
   .cf-seg button[aria-pressed="true"] {
     color: var(--ui-text);
     font-weight: 500;
-  }
-  .cf-seg:not([data-thumb]) button[aria-pressed="true"] {
     background: var(--ui-picked);
     box-shadow: 0 1px 2px light-dark(rgb(28 25 23 / 0.1), rgb(0 0 0 / 0.4));
   }
@@ -535,7 +515,6 @@
     border: 2px solid var(--ui-bad);
     border-radius: 50%;
     pointer-events: none;
-    will-change: transform, opacity;
     animation: cf-beat 2.6s var(--cf-ease) infinite;
   }
   .cf-card--complete .cf-ring--danger::before {
@@ -1139,7 +1118,7 @@
     display: flow-root;
     overflow: clip;
     opacity: 0;
-    transform: translate3d(0, -6px, 0);
+    transform: translateY(-6px);
     transition:
       opacity 0.2s var(--cf-ease),
       transform var(--cf-dur) var(--cf-ease);
@@ -1210,6 +1189,10 @@
   }
   .cf-view-in {
     animation: cf-view-in 0.2s var(--cf-ease);
+  }
+  /* Let the rows move independently when switching back from the calendar. */
+  .cf-orders.cf-view-in {
+    animation-name: cf-fade;
   }
   .cf-card--complete {
     overflow: hidden;

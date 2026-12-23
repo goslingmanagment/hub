@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CircleHelp, ListFilter, RotateCcw, UserRoundCheck, X } from "lucide-react";
 import { Button, Modal } from "@agency_hub_core/ui";
 import { applied, fields, filtered, initial, keys, segmentsFor, type Filters } from "./filters.js";
@@ -16,7 +16,7 @@ type Props = {
 
 function Dialog({ filters, replace, rows, marks, complete, close }: Props & { close: () => void }) {
   const [draft, set] = useState(filters);
-  const count = rows.filter((row) => filtered(row, draft, marks)).length;
+  const count = complete && rows.filter((row) => filtered(row, draft, marks)).length;
   return (
     <Modal title="Фильтры" onClose={close} actions={
       <>
@@ -81,18 +81,17 @@ export function Segments({ view, rows, complete, active, onChange }: {
   view: Collection; rows: Row[]; complete: boolean; active: number; onChange: (i: number) => void;
 }) {
   const [explain, show] = useState(false);
-  const items = segmentsFor(view);
+  const items = useMemo(() => segmentsFor(view).map(([name, matches]) => ({
+    name, count: complete ? rows.reduce((n, row) => matches(row) ? n + 1 : n, 0) : 0,
+  })), [view, rows, complete]);
   if (!items.length) return null;
   return (
     <div className="fp-cuts fp-segments" role="group" aria-label={view === "risk" ? "Сигналы" : "Аудитория"}>
-      {items.map(([name, matches], i) => {
-        const n = rows.filter(matches).length;
-        return (
-          <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={complete && !n && i !== 0}>
-            {name} {complete && <b>{n}</b>}
-          </button>
-        );
-      })}
+      {items.map(({ name, count }, i) => (
+        <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={complete && !count && i !== 0}>
+          {name} {complete && <b>{count}</b>}
+        </button>
+      ))}
       {view === "risk" && <button className="fp-why" onClick={() => show(true)}><CircleHelp size={15} />Как считали</button>}
       {explain && <Modal title="Кого стоит проверить" onClose={() => show(false)}>
         <div className="fp-explain">

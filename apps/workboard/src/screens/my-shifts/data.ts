@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { myShiftsQuery } from "@/shared/reads";
 import { shiftParams } from "@/shared/shiftsWindow";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
 
@@ -27,11 +28,8 @@ export * from "./model.js";
  */
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(60_000);
-  const query = shiftParams(window);
   return useQuery({
-    queryKey: ["my-shifts", "period", query],
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
-    staleTime: 60_000,
+    ...myShiftsQuery(window),
     // While a shift goes on, its worked time and sales move: read again every minute, or as the live channel says (only while the tab is seen).
     refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? poll : false),
   });

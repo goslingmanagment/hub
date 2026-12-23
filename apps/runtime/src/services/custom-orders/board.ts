@@ -1,6 +1,7 @@
 import {
   customOrderCode,
   customUndoOf,
+  quickStepsFor,
   type CustomBoardOrder,
   type CustomFindingsListResponse,
   type CustomOrderChangesResponse,
@@ -74,10 +75,10 @@ async function boardScope(app: BoardApp, viewer: CustomViewer, pageLabel: string
 
 /** An order on the board's lists: without the card document on the facts screen (its volume line alone). */
 export function boardOrderWire(
-  row: CustomOrderRow, now: Date, leaders: CustomLeaderContext | null, withCard: boolean, onShift?: CustomOnShift,
+  row: CustomOrderRow, viewer: CustomViewer, now: Date, leaders: CustomLeaderContext | null, withCard: boolean, onShift?: CustomOnShift,
 ): CustomBoardOrder {
   const { card, ...order } = orderWire(row, now, leaders, onShift);
-  return { ...order, ...(withCard ? { card } : {}), volume: card.duration ?? null };
+  return { ...order, ...(withCard ? { card } : { quickActions: quickStepsFor(viewer, row) }), volume: card.duration ?? null };
 }
 
 /** The viewer as the people registry names them, else their login. */
@@ -214,7 +215,7 @@ export async function customOrdersBoardAs(
     // The header by the one rule, for the models of the pages the viewer sees, of their realm (never a global right).
     leads: boardLeads(leaders.facts, scope.pageIds, viewer.realm?.test === true),
     factsOn,
-    orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, now, leaders, !factsOn, onShift)),
+    orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, !factsOn, onShift)),
     capped: visible.length > BOARD_LIMIT,
     lookalikes: lookalikesFor(viewer, lookalikes)
       .filter((row) => scope.pageId === null || row.pageId === scope.pageId)
@@ -255,7 +256,7 @@ export async function readCustomOrdersDone(
     customLeaderContext(app, principal),
   ]);
   const visible = rows.filter((row) => seesOrder(viewer, row)).slice(0, BOARD_LIMIT);
-  const wire = (row: CustomOrderRow) => boardOrderWire(row, now, leaders, false);
+  const wire = (row: CustomOrderRow) => boardOrderWire(row, viewer, now, leaders, false);
   return {
     given: visible.filter((row) => row.state === "given").map(wire),
     closed: visible.filter((row) => row.state === "closed").map(wire),

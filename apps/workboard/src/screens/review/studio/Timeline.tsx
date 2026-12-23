@@ -128,7 +128,7 @@ export function Timeline({
   const [incoming, toggleIncoming] = useState(false);
   const received = useMemo(() => moving(p, width, "received"), [p, width]);
   const fall = useMemo(() => tempoFall(p, width), [p, width]);
-  const paced = (pulse: Pulse) => ((pulsePace(pulse) ?? 0) * width) / 10;
+  const average = useMemo(() => ((pulsePace(p) ?? 0) * width) / 10, [p, width]);
   const activityPaths = useMemo(
     () => [1, 2].map((level) => p.points.map((q, j) => (q[9] === level ? "M" + j + " 0h1.04v1H" + j + "Z" : "")).join("")),
     [p],
@@ -140,10 +140,13 @@ export function Timeline({
       [p, compare, prev, width, incoming, full],
     ),
     point = (i: number) => edgeClock(Math.min(p.end, from + i * min)),
-    high = data.map((v) => maxOf(v.value.map((x) => x ?? 0))),
-    peak = data[0]!.value.indexOf(high[0]!),
-    busy = data[2]!.value.indexOf(high[2]!),
-    slow = data[1]!.value.indexOf(high[1]!);
+    { high, peak, busy, slow } = useMemo(() => {
+      const high = data.map((v) => maxOf(v.value.map((x) => x ?? 0)));
+      return {
+        high, peak: data[0]!.value.indexOf(high[0]!),
+        busy: data[2]!.value.indexOf(high[2]!), slow: data[1]!.value.indexOf(high[1]!),
+      };
+    }, [data]);
   const focused = zoom && range && range[0] >= zoom[0] && range[1] <= zoom[1] ? zoom : null;
   const domain: NonNullable<Range> = focused ?? [0, n];
   const [first, last] = domain,
@@ -189,7 +192,7 @@ export function Timeline({
   const now = p.points[clamp(idx, 0, n - 1)]!;
   const metrics =
     current == null
-      ? [fmt(paced(p), 1), exactTime(p.totals.replyMedianSeconds), String(high[2]!)]
+      ? [fmt(average, 1), exactTime(p.totals.replyMedianSeconds), String(high[2]!)]
       : [fmt(data[0]!.value[idx]!), exactTime(data[1]!.value[idx]), fmt(now[3] + now[4])];
   const details =
     current == null
@@ -201,7 +204,6 @@ export function Timeline({
             : now[2] + " " + plural(now[2], "ответ", "ответа", "ответов") + " за 30 мин",
           now[5] + " дольше 10 мин",
         ];
-  const average = paced(p);
   function focus(i: number, track = -1) {
     showMarkers(false);
     const len = track === 0 ? width : track === 1 ? 30 : track === 2 ? 10 : 20;
@@ -211,12 +213,12 @@ export function Timeline({
     setCursor(null);
   }
   const step = count <= 25 ? 5 : count <= 85 ? 10 : count <= 210 ? 30 : count <= 650 ? 60 : 120;
-  const ticks = Array.from({ length: count }, (_, i) => i + first).filter(
+  const ticks = useMemo(() => Array.from({ length: count }, (_, i) => i + first).filter(
     (i) => (from / min + 180 + i) % step === 0 && (i - first) / count > 0.065 && (i - first) / count < 0.935,
-  );
-  const events = s.sales
+  ), [count, first, from, step]);
+  const events = useMemo(() => s.sales
     .map((x) => ({ ...x, index: Math.floor((Date.parse(x.at) - from) / min) }))
-    .filter((x) => x.index >= 0 && x.index < n);
+    .filter((x) => x.index >= 0 && x.index < n), [s.sales, from, n]);
   const near = current == null ? [] : events.filter((x) => Math.abs(x.index - current) < Math.max(1, n / 150));
   const pause = current == null ? null : p.pauses.find((x) => x.from <= from + current * min && x.to > from + current * min);
   const rangeTag = active ? point(active[0]) + "–" + point(active[1]) : "";

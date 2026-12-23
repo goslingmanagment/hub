@@ -6,13 +6,14 @@ import { Button, ErrorState } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
 import { studio, previewId } from "@/app/edition";
-import { leadOnly } from "@/shared/leadOnly";
 import { useLivePollInterval } from "@/shared/live";
 import { personalMattersQuery } from "@/shared/myMatters";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe, type Viewer } from "@/shared/useMe";
+import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
+import { TeamWaiting } from "./team";
 import { lineLink, titleLink } from "./links";
 import { LoadingLines } from "./LoadingLines";
 import { ClaimAnswer } from "./MyMatters";
@@ -26,8 +27,6 @@ import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./
  * whoever decides the same way (products plan §4.6): «Спросить», the asker's open questions above the list, a question
  * opened by its matters' link (`?question=`) — the same windows (Questions.tsx).
  */
-const TeamWaiting = leadOnly(() => import("./index.js").then((module) => ({ default: module.WaitingScreen })));
-
 export const waitingParts = ({ leadsTeam }: Viewer) => (leadsTeam ? [TeamWaiting] : []);
 
 const MINUTE = 60_000;
@@ -116,10 +115,12 @@ function TeamLoading() {
 
 export function WaitingEntry() {
   const { leadsTeam } = useMe();
+  // Keep the catalogue subscribed while the placeholder gives way to the team list. Its header starts the same read.
+  const pages = usePages({ enabled: leadsTeam });
   if (!leadsTeam) return <OwnWaiting />;
   return (
     <PartPlace fallback={<TeamLoading />}>
-      <TeamWaiting />
+      <TeamWaiting pages={pages.data} />
     </PartPlace>
   );
 }

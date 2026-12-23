@@ -33,7 +33,7 @@ export function precompressAssets() {
     name: "hub:precompress-assets",
     apply: "build" as const,
     // From the disk, after everything: Vite still rewrites chunks (their preload lists) while it generates the bundle.
-    async writeBundle({ dir }: { dir?: string }, bundle: Record<string, unknown>) {
+    async writeBundle({ dir }: { dir?: string | undefined }, bundle: Record<string, unknown>) {
       if (dir === undefined) return;
       await Promise.all(Object.keys(bundle).filter((file) => COMPRESSIBLE.test(file)).map(async (file) => {
         const path = join(dir, file);

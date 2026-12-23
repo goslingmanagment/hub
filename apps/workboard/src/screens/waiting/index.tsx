@@ -16,7 +16,7 @@ import { mattersListQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
-import { usePages } from "@/shared/usePages";
+import type { HubPage } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
 import { pendingChargebacksQuery, readsHeldSends, waitingSendsQuery } from "./ahead";
@@ -71,14 +71,13 @@ function DecidedChargebacks({ page }: { page: string | null }) {
   );
 }
 
-export function WaitingScreen() {
+export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined }) {
   const viewer = useMe();
   const { isOwner, fullOwner } = viewer;
   const { page, setPage } = usePageFilter();
   const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
   const navigate = useNavigate();
-  const pages = usePages();
   const queryClient = useQueryClient();
   const poll = useLivePollInterval(MINUTE);
   const list = useQuery({ ...mattersListQuery, refetchInterval: poll });
@@ -171,7 +170,7 @@ export function WaitingScreen() {
   const foundSend = attemptId ? held.data?.items.find((one) => one.attemptId === attemptId) : undefined;
   if (foundSend) lastSend.current = foundSend;
   const openSend = foundSend ?? (attemptId && lastSend.current?.attemptId === attemptId ? lastSend.current : undefined);
-  const platformOf = (label: string) => pages.data?.find((one) => one.label === label)?.platform;
+  const platformOf = (label: string) => pages?.find((one) => one.label === label)?.platform;
 
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   const only = groupOfAnchor(location.hash);

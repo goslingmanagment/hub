@@ -3,6 +3,7 @@ import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, moscowDayEnd } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "./hub";
+import { shiftParams, type ShiftsWindow } from "./shiftsWindow";
 import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
 
 /**
@@ -19,6 +20,23 @@ import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
  */
 
 export { SHIFT_SALES_KEY } from "./shiftSales";
+
+export function fanPagesQuery() {
+  return queryOptions({
+    queryKey: ["fanPages"],
+    queryFn: ({ signal }) => kernel.fanPages({ signal }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function myShiftsQuery(window: ShiftsWindow) {
+  const query = shiftParams(window);
+  return queryOptions({
+    queryKey: ["my-shifts", "period", query],
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
+    staleTime: 60_000,
+  });
+}
 
 export function shiftSalesQuery(params: ShiftSalesParams) {
   return teamShiftSalesQuery(kernel, params);

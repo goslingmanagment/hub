@@ -1,5 +1,5 @@
-import { Suspense, useState, type ReactNode } from "react";
-import { Navigate, Outlet, useLocation, useMatches, useNavigate, type UIMatch } from "react-router";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
+import { Navigate, Outlet, useLocation, useMatches, useNavigate, useNavigation, type UIMatch } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
 import { crossHref, productLinks, productName } from "@agency_hub_core/ui/place";
@@ -33,6 +33,13 @@ function useScreenKey(): string {
   return `${leaf.id}:${leaf.handle?.screenKey?.(leaf.params) ?? ""}`;
 }
 
+/** A slow lazy import keeps the previous screen usable. Avoid flashing a loader on fast or same-page changes. */
+function RouteProgress() {
+  const navigation = useNavigation();
+  if (!navigation.location || navigation.location.pathname === window.location.pathname) return null;
+  return <div className="wb-route-progress" aria-hidden />;
+}
+
 /** A screen's place while its code loads: the header's height and a sheet. */
 export function ScreenFallback() {
   return (
@@ -63,12 +70,16 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
   // «видит свои деньги» is on.
   const money = me.fullOwner || (!me.isOwner && me.ownMoney);
-  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: nav.data?.newcomer === true, leads: me.leadsTeam, reactivation, money, learn: nav.data?.learn === true });
+  const newcomer = nav.data?.newcomer === true;
+  const learn = nav.data?.learn === true;
+  const menu = useMemo(() => role === null ? { upper: [], lower: [] }
+    : productMenu("workboard", role, { newcomer, leads: me.leadsTeam, reactivation, money, learn }),
+  [role, newcomer, me.leadsTeam, reactivation, money, learn]);
   const waiting = navWaiting(nav);
   const own = carryParams(location.search).toString();
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
-  const current = menuItemAt(`${PRODUCT_BASE}${location.pathname}`);
+  const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
   const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", current);
   if (!user || role === null) return null;
   const chatter = role === "chatter";
@@ -77,6 +88,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   return (
     // The chatter's phone rules of the screens (app.css `[data-part="chatter"]`) hang on this wrapper.
     <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
+      <RouteProgress />
       {searchOpen && <WorkboardPalette role={role} onClose={() => setSearchOpen(false)} />}
       <PlaceFrame
         here={{ app: "workboard", basename: PRODUCT_BASE }}
@@ -95,7 +107,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {preview ? <PreviewBar /> : studio && <BoardBar role={role} {...edition} />}
+        {preview ? <PreviewBar /> : studio && <BoardBar role={role} sectionId={current} {...edition} />}
         {children}
       </PlaceFrame>
     </div>

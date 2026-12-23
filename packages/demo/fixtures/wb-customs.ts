@@ -16,6 +16,7 @@ import {
   customUndoOf,
   dueLeftDaysOf,
   parseCustomOrderCode,
+  quickStepsFor,
   renderCardText,
   STEP_FROM,
   STEP_TO,
@@ -413,9 +414,9 @@ function wire(order: DemoOrder, now: number): CustomOrder {
 const givenStands = (order: DemoOrder, now: number) => order.state === "given" && wire(order, now).burning;
 
 /** An order on the board's lists: without its card while the facts screen is on. */
-function boardWire(order: DemoOrder, now: number, withCard: boolean): CustomBoardOrder {
+function boardWire(order: DemoOrder, viewer: CustomViewer, now: number, withCard: boolean): CustomBoardOrder {
   const { card, ...rest } = wire(order, now);
-  return { ...rest, ...(withCard ? { card } : {}), volume: card.duration ?? null };
+  return { ...rest, ...(withCard ? { card } : { quickActions: quickStepsFor(viewer, rightsOf(order)) }), volume: card.duration ?? null };
 }
 
 function visible(viewer: CustomViewer, order: DemoOrder): boolean {
@@ -736,7 +737,7 @@ export const wbCustomsHandlers: DemoHandlers = {
       viewer: { lead: viewer.lead || viewer.role !== "chatter", owner: viewer.role === "owner", name: demoUserByRole(request.role).name, userId: demoUserByRole(request.role).id },
       leads: [{ model: "Mia Hart", check: "Марта", shoot: "Вера" }, { model: "Ivy Rose", check: "Марта", shoot: "Марта" }],
       factsOn,
-      orders: orders.map((order) => boardWire(order, now, !factsOn)),
+      orders: orders.map((order) => boardWire(order, viewer, now, !factsOn)),
       capped: false,
       lookalikes: factsOn ? [] : lookalikes(request).filter((sale) => page === null || sale.pageLabel === page),
       // The reader checked twelve minutes ago, the nightly pass nine hours ago; with no orders, never (stale). The cookie
@@ -766,8 +767,8 @@ export const wbCustomsHandlers: DemoHandlers = {
     const days = Number(request.query.days ?? 30) || 30;
     const mine = storeOf(request).filter((order) => visible(viewer, order)).sort((left, right) => right.stateAt - left.stateAt);
     return {
-      given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).map((order) => boardWire(order, now, false)),
-      closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - days * DAY).map((order) => boardWire(order, now, false)),
+      given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).map((order) => boardWire(order, viewer, now, false)),
+      closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - days * DAY).map((order) => boardWire(order, viewer, now, false)),
       capped: false,
       serverNow: request.now.toISOString(),
     };

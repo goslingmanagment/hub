@@ -29,6 +29,7 @@
  * за смену») — never `week.*` or `composed.reply / messages`.
  */
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
@@ -269,26 +270,25 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
   const { fullOwner } = useMe();
   const summary = usePeopleSummary(period, page);
   const data = summary.data;
-  const main = stateOfRead(summary, periodWindow(period) !== null);
-  const people = data?.people ?? [];
-  const spendFailed = people.some((one) => one.ai?.status === "unavailable");
-
-  return {
-    team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
-    withQuality: people.filter((one) => one.quality.value !== null).length,
-    comparable: data === undefined || data.comparable,
-    knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
-    main,
-    quality: main,
-    spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
-    tooLong: periodWindow(period) === null,
-    refreshing: summary.isFetching && data !== undefined,
-    updatedAt: summary.dataUpdatedAt,
-    stale: summary.isRefetchError,
-    refresh: () => void summary.refetch(),
-    retryQuality: () => void summary.refetch(),
-    of: ({ code, userIds }) => {
-      const found = people.find((one) => one.personCode === code) ?? people.find((one) => one.userIds.some((id) => userIds.includes(id)));
+  const tooLong = periodWindow(period) === null;
+  const main = stateOfRead(summary, !tooLong);
+  // A registry row names a person by code first. A fallback over several logins must still
+  // take the first match in Hub's answer, independent of the order of the person's logins.
+  const { of, spendFailed, withQuality } = useMemo(() => {
+    const people = data?.people ?? [];
+    const byCode = new Map<string, number>();
+    const byLogin = new Map<number, number>();
+    let withQuality = 0;
+    let spendFailed = false;
+    for (const [i, person] of people.entries()) {
+      if (person.personCode !== null && !byCode.has(person.personCode)) byCode.set(person.personCode, i);
+      for (const id of person.userIds) if (!byLogin.has(id)) byLogin.set(id, i);
+      if (person.quality.value !== null) withQuality++;
+      if (person.ai?.status === "unavailable") spendFailed = true;
+    }
+    const of: PeopleList["of"] = ({ code, userIds }) => {
+      const index = byCode.get(code) ?? userIds.reduce((first, id) => Math.min(first, byLogin.get(id) ?? people.length), people.length);
+      const found = people[index];
       if (data === undefined) return { now: NOBODY_NOW, work: null, quality: undefined, qualityPending: false, aiSpendMicroUsd: undefined };
       // Not in Hub's list: no shift in the period nor the window before, not on shift now, no AI spend of the period.
       if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd: fullOwner && !spendFailed ? null : undefined };
@@ -299,7 +299,25 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
         qualityPending: found.quality.status === "pending",
         aiSpendMicroUsd: aiOf(found.ai),
       };
-    },
+    };
+    return { of, spendFailed, withQuality };
+  }, [data, fullOwner]);
+
+  return {
+    team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
+    withQuality,
+    comparable: data === undefined || data.comparable,
+    knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
+    main,
+    quality: main,
+    spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
+    tooLong,
+    refreshing: summary.isFetching && data !== undefined,
+    updatedAt: summary.dataUpdatedAt,
+    stale: summary.isRefetchError,
+    refresh: () => void summary.refetch(),
+    retryQuality: () => void summary.refetch(),
+    of,
   };
 }
 

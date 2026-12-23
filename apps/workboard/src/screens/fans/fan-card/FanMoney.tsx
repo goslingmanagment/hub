@@ -167,7 +167,6 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
       )}
       {period !== "today" && (
         <div className="fan-card-section">
-          <h3 className="fan-subtitle">Траты по дням</h3>
           <SpenderTrendPanel
             pageLabel={pageLabel}
             platform={platform}

@@ -1,6 +1,6 @@
 import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { previewId } from "@/app/edition";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
@@ -43,10 +43,11 @@ function OrderSkeleton() {
   );
 }
 
-function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardView; gap: boolean }) {
+const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
+  order: CustomBoardOrder; view: Omit<CardView, "code">; open: boolean; gap: boolean;
+}) {
   const { code, holdReason } = order;
   const qc = useQueryClient();
-  const open = view.code === code;
   const stage = stageOf(order, view.now);
   const due = dueWords(order);
   const danger = toneOf(order) === "danger";
@@ -54,9 +55,10 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
   const next = holdReason || order.issue || order.facts.paid.value === "conflict" ? null
     : order.move?.giver === "taker" && order.facts.given.value === "wait" ? "given"
     : order.facts.atModel.value === "wait" ? "at_model" : null;
-  // The board does not carry per-person permissions. Never infer a teammate's write access from their role.
-  const read = useCustomOrder(code, { enabled: open || (next !== null && !view.owner) });
-  const quick = previewId === null && next && (view.owner || read.data?.actions.includes(next)) ? next : null;
+  // A compact row carries Hub's own permissions. Only an older board needs a detail read to learn them.
+  const needRights = order.quickActions === undefined && !view.owner && next !== null && previewId === null;
+  const read = useCustomOrder(code, { enabled: open || needRights });
+  const quick = previewId === null && next && (order.quickActions?.includes(next) ?? (view.owner || read.data?.actions.includes(next))) ? next : null;
   const [ask, setAsk] = useState<typeof quick>(null);
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLLIElement>(null);
@@ -162,13 +164,22 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
       {ask && ask === quick && <StepModal ask={ASKS[ask]!} code={code} initial="" parts={[]} onClose={() => setAsk(null)} />}
     </li>
   );
-}
+});
 
 export function OrderList({ orders, view, className }: { orders: readonly CustomBoardOrder[]; view: CardView; className?: string }) {
+  // Opening one order affects only that card and the one closing. Actions must still see the latest URL filters.
+  const current = useRef(view);
+  useLayoutEffect(() => { current.current = view; }, [view]);
+  const options = useMemo<Omit<CardView, "code">>(() => ({
+    now: view.now, owner: view.owner, narrow: view.narrow,
+    toggle: (code) => current.current.toggle(code),
+    closeCompleted: () => current.current.closeCompleted(),
+  }), [view.now, view.owner, view.narrow]);
   if (!orders.length) return null;
   return (
     <ul className={cx("cf-orders", className)}>
-      {orders.map((order, i) => <OrderRow key={order.id} order={order} view={view} gap={i > 0 && priority(orders[i - 1]!) && !priority(order)} />)}
+      {orders.map((order, i) => <OrderRow key={order.id} order={order} view={options} open={view.code === order.code}
+        gap={i > 0 && priority(orders[i - 1]!) && !priority(order)} />)}
     </ul>
   );
 }

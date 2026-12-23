@@ -1,5 +1,5 @@
 import { resolveFanLabelForScope, spenderTierOf, type SpenderTierName } from "@agency_hub_core/shared";
-import { daysRemaining, formatDate, formatDateTime, formatDuration, transactionTypeLabel } from "@agency_hub_core/ui/format";
+import { daysRemaining, formatBusinessDateShort, formatDate, formatDateTime, formatDuration, transactionTypeLabel } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 
 /** The words of a fan, one set for every list of the section (design/screens/fans-page.md §0.4). */
@@ -25,6 +25,13 @@ export function fanName(fan: FanNameInput, scope: "page" | "global" = "page"): F
 /** The fan's tier: the extension's scale (Whale, Top, Prime, Base, Low, Micro) by what the fan paid over all time. */
 export function tierOf(lifetimeGrossMills: number): SpenderTierName | null {
   return spenderTierOf(lifetimeGrossMills);
+}
+
+/** A long period groups the spending chart by weeks or months, including partial ones. */
+export function spendingDates({ fromBusinessDate: from, toBusinessDateInclusive: to }: {
+  fromBusinessDate: string; toBusinessDateInclusive: string;
+}): string {
+  return from === to ? formatBusinessDateShort(from) : `${formatBusinessDateShort(from)} – ${formatBusinessDateShort(to)}`;
 }
 
 const DAY_MS = 86_400_000;

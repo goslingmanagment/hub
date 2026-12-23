@@ -1,13 +1,13 @@
 import { formatCount, formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { waitText } from "@agency_hub_core/ui/shiftReview";
+import { waitText } from "@agency_hub_core/ui/shiftReply";
 
 /**
  * The words of a shift's three quality numbers, one place for every screen
  * (spec §3 r2, D1): the journal, the people, the person's card and the review
  * say the same label, the same definition and format the same way. The numbers
  * themselves come from the review's rules (`@agency_hub_core/ui/shiftReview`:
- * `shiftQuality`, `qualityOfChatterNumbers`, `averageQuality`).
+ * `qualityOfChatterNumbers`, `averageQuality`).
  *
  *   import { METRICS, formatReplyMedian } from "@/shared/metrics";
  *   <th>{METRICS.reply.label}</th>                      «Ответ, медиана»
@@ -81,7 +81,7 @@ export function formatReplyMedian(seconds: number | null | undefined): string {
 export function formatUnanswered(value: number | null | undefined, options: { average?: boolean } = {}): string {
   if (value === null || value === undefined) return "—";
   if (!options.average) return String(Math.round(value));
-  return value.toLocaleString("ru-RU", { maximumFractionDigits: 1, minimumFractionDigits: 0 });
+  return PACE.format(value);
 }
 
 /** «32 %» from a share 0…1; null is «—». */
@@ -96,12 +96,11 @@ export function perHourMills(netMills: number, minutes: number): number | null {
 }
 
 export {
-  averageQuality,
-  qualityOfChatterNumbers,
-  shiftQuality,
+  averageShiftQuality as averageQuality,
+  shiftQualityOf as qualityOfChatterNumbers,
   type PeriodQuality,
   type ShiftQuality,
-} from "@agency_hub_core/ui/shiftReview";
+} from "@agency_hub_core/contracts";
 
 /** Same denominator as the review's ten-minute ruler. A historical cache miss is not a quiet shift. */
 export function shiftPace(numbers?: { paceMinutes?: number; paceMessages?: number }): number | null {

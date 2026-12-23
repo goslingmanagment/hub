@@ -220,15 +220,25 @@ export function ShiftReportsScreen() {
   const back = useBackState("Отчёты");
   const data = read.data;
 
-  const shown = useMemo(() => (data ? data.reports.filter((report) => keeps(report, filter)) : []), [data, filter]);
-  // Every card's beads are sized against the period's biggest sale, so a big sale looks big on any card.
-  const maxSaleMills = useMemo(() => Math.max(0, ...shown.flatMap((report) => (report.report?.parts ?? report.rule)?.sales.map((sale) => sale.netMills) ?? [])), [shown]);
-  const days = useMemo(() => {
-    if (!data) return [];
-    return data.days
-      .map((day) => ({ day, reports: shown.filter((report) => report.reportDate === day.date) }))
-      .filter((one) => one.reports.length > 0);
-  }, [data, shown]);
+  const { days, maxSaleMills } = useMemo(() => {
+    const byDate = new Map<string, Report[]>();
+    // Size all visible cards against the same largest sale. Keep the order Hub gave both days and shifts.
+    let maxSaleMills = 0;
+    for (const report of data?.reports ?? []) {
+      if (!keeps(report, filter)) continue;
+      const list = byDate.get(report.reportDate);
+      if (list) list.push(report);
+      else byDate.set(report.reportDate, [report]);
+      for (const sale of (report.report?.parts ?? report.rule)?.sales ?? []) {
+        maxSaleMills = Math.max(maxSaleMills, sale.netMills);
+      }
+    }
+    const days = (data?.days ?? []).flatMap((day) => {
+      const reports = byDate.get(day.date);
+      return reports ? [{ day, reports }] : [];
+    });
+    return { days, maxSaleMills };
+  }, [data, filter]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["shift-reports"] });

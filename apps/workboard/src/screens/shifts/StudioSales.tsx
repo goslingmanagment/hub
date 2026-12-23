@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { Button, Skeleton, Spinner } from "@agency_hub_core/ui";
@@ -150,16 +150,16 @@ export default function StudioSales({
     }
     setQuery(next, { preventScrollReset: true });
   }
-  const { rows, people } = modelRows(model, mine);
-  const items = model?.journal.map((s) => ({
+  const { rows, people } = useMemo(() => modelRows(model, mine), [model, mine]);
+  const items = useMemo(() => model?.journal.map((s) => ({
     ...s,
     personName: s.username,
     rowKey: people.get(s.key) ?? String(s.userId),
     pages: s.pages.map((p) => p.pageLabel),
     note: notes.get(s.key),
-  })) ?? [];
+  })) ?? [], [model, notes, people]);
   // Label the exact buckets used to sum the cells, including any short first week.
-  const columns = model?.columns.map(salesColumn) ?? [];
+  const columns = useMemo(() => model?.columns.map(salesColumn) ?? [], [model?.columns]);
   const parentFrom = query.get("salesFrom");
   const parentTo = query.get("salesTo");
   const previous = before

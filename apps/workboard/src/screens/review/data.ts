@@ -37,14 +37,7 @@ export function reviewQuery(userId: number, at: string) {
   });
 }
 
-/** What the screen opens with. Not asked for once the whole review is there: it is the same, cut. */
-export function reviewSummaryQuery(userId: number, at: string) {
-  return queryOptions({
-    queryKey: ["review", "summary", userId, at] as const,
-    queryFn: ({ signal }) => kernel.teamShiftReviewSummary({ query: { userId, at } }, { signal }),
-    staleTime: 60_000,
-  });
-}
+export { reviewSummaryQuery } from "@/shared/reviewTarget";
 
 /** A conversation by runs, from its first message or around `msg`; it grows both ways. */
 export function reviewChatQuery(userId: number, at: string, chat: string, msg: string | null) {

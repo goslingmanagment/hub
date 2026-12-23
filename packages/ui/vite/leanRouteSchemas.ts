@@ -1,4 +1,5 @@
-import { leanRoutes } from "../../sdk/src/routes.lean.ts";
+import type { KernelOperationDef } from "@agency_hub_core/contracts";
+import { leanRouteData } from "./leanRouteData.ts";
 
 // The AI streams' frames keep their real check. No screen of Workboard streams, so the bundler drops both.
 export { aiFeatureStreamFrameSchema, aiGatewayStreamFrameSchema } from "../../contracts/src/routes.ts";
@@ -11,9 +12,18 @@ export { aiFeatureStreamFrameSchema, aiGatewayStreamFrameSchema } from "../../co
  */
 const passes = { safeParse: (data: unknown) => ({ success: true as const, data }) };
 
-export const routeSchemas: Record<string, { body?: typeof passes; response: Record<number, typeof passes> }> = Object.fromEntries(
-  Object.entries(leanRoutes).map(([key, { hasInput, statuses }]) => [
-    key,
-    { ...(hasInput ? { body: passes } : {}), response: Object.fromEntries(statuses.map((status) => [status, passes])) },
-  ]),
-);
+type LeanSchema = { body?: typeof passes; response: Record<number, typeof passes> };
+
+const responses = leanRouteData.responses.map((statuses) => {
+  const response: LeanSchema["response"] = {};
+  for (const status of statuses) response[status] = passes;
+  return response;
+});
+
+export const kernelOperations: Record<string, KernelOperationDef> = {};
+export const routeSchemas: Record<string, LeanSchema> = {};
+for (const [key, operation, group, hasInput] of leanRouteData.operations) {
+  const response = responses[group]!;
+  kernelOperations[key] = operation;
+  routeSchemas[key] = hasInput ? { body: passes, response } : { response };
+}

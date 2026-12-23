@@ -21,24 +21,22 @@ let current = "";
  * up after 3 s or the moment the owner scrolls, presses a key or clicks.
  */
 function scrollBackTo(y: number): () => void {
-  let frame = 0;
-  let stopped = false;
-  const deadline = performance.now() + 3000;
+  const restore = () => {
+    window.scrollTo(0, y);
+    return Math.abs(window.scrollY - y) <= 2;
+  };
+  if (restore()) return () => undefined;
+  // A slow read can leave a short skeleton on screen for seconds. Retry only when the page grows.
   const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+  const observer = new ResizeObserver(() => { if (restore()) stop(); });
   const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    cancelAnimationFrame(frame);
+    observer.disconnect();
+    clearTimeout(deadline);
     for (const name of events) window.removeEventListener(name, stop);
   };
+  const deadline = setTimeout(stop, 3000);
   for (const name of events) window.addEventListener(name, stop, { passive: true });
-  const tick = () => {
-    if (stopped) return;
-    window.scrollTo(0, y);
-    if (Math.abs(window.scrollY - y) <= 2 || performance.now() > deadline) stop();
-    else frame = requestAnimationFrame(tick);
-  };
-  tick();
+  observer.observe(document.body);
   return stop;
 }
 

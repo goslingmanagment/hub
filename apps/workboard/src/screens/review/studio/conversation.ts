@@ -263,26 +263,46 @@ export const labels: Record<Filter, string> = {
   handover: "С прошлой смены",
   abandoned: "PPV без касания",
 };
+/** The first on a tie, just as a stable descending sort would pick it. */
+function largest<T>(items: readonly T[], value: (item: T) => number): T | undefined {
+  let best: T | undefined;
+  let high = -Infinity;
+  for (const item of items) {
+    const score = value(item);
+    if (score > high) {
+      best = item;
+      high = score;
+    }
+  }
+  return best;
+}
+
 export function inspectThread(t: Thread, p: Pulse, span: Range, saved: boolean) {
   const { from, to } = bounds(p, span),
     probe = Math.min(to - 1, p.start + ((span?.[1] ?? p.points.length) - 0.5) * minute);
   const inside = (at: number) => inTime(at, from, to, p.end);
-  const events: Moment[] = t.messages.flatMap((m, ix) => (!m.before && inside(m.at) ? [{ m, ix, thread: t }] : []));
+  const events: Moment[] = [], sent: Moment[] = [], fan: Moment[] = [], replies: Moment[] = [];
+  for (let ix = 0; ix < t.messages.length; ix++) {
+    const m = t.messages[ix]!;
+    if (m.before || !inside(m.at)) continue;
+    const event = { m, ix, thread: t };
+    events.push(event);
+    if (isSend(m)) sent.push(event);
+    if (m.side === "fan" && !m.unseen) fan.push(event);
+    if (isReply(m)) replies.push(event);
+  }
   const waiting = t.waits.filter(
     (w) => w.his && w.from < to && w.to > from && (w.by !== null || !w.inherited || w.fanWrote),
   );
   const regular = waiting.filter(inQueue);
   const queue = regular.find((w) => w.from <= probe && w.to > probe);
   const late = waiting.find((w) => w.by === null && t.unanswered);
-  const longest = [...waiting].sort((a, b) => b.seconds - a.seconds)[0] as Wait | undefined;
+  const longest = largest(waiting, (w) => w.seconds);
   const overlap = (w: Wait) => Math.max(0, Math.min(w.to, to) - Math.max(w.from, from));
   // Prefer an open wait over a longer resolved one in the same chat.
   // At the exclusive right edge the answer belongs to the next range.
   const pending = regular.find((w) => w.to > to || (w.to === to && (w.by === null || to < p.end)));
-  const during = pending ?? ([...regular].sort((a, b) => overlap(b) - overlap(a))[0] as Wait | undefined);
-  const sent = events.filter((e) => isSend(e.m));
-  const fan = events.filter((e) => e.m.side === "fan" && !e.m.unseen);
-  const replies = events.filter((e) => isReply(e.m));
+  const during = pending ?? largest(regular, overlap);
   const payment = t.payments.find((e) => inside(e.at));
   const paid = events.find((e) => isOffer(e.m) || e.m.tip);
   const raw = events.find((e) => e.m.raw);
@@ -297,7 +317,7 @@ export function inspectThread(t: Thread, p: Pulse, span: Range, saved: boolean) 
   const touch = longest && longest.seconds > 600 ? focusWait(t, longest) : -1;
   const first = events.find((e) => e.m.mine || e.m.side === "fan")?.ix ?? events[0]?.ix;
   const base = first ?? (payment ? focusTime(t, payment.at) : focusWait(t, during ?? longest));
-  const best = span ? ([...replies].sort((a, b) => b.m.reply! - a.m.reply!)[0]?.ix ?? base) : (press ?? base);
+  const best = span ? (largest(replies, (e) => e.m.reply!)?.ix ?? base) : (press ?? base);
   const matches: Record<Filter, boolean> = {
     all: true,
     look: t.look > 0,

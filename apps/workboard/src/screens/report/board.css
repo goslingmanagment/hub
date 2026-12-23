@@ -540,16 +540,21 @@
   .rb .rail.is-open{display:flex;position:static;order:-1;height:auto;min-height:0;margin-top:16px}
   .rb .rail.is-open .rail-b{overflow:visible;-webkit-mask-image:none;mask-image:none}
   .rb .rail-bar{display:block}
-  .rb .top-in{padding:0 16px}
+  .rb .top{height:auto;min-height:64px}
+  .rb .top-in{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;min-height:63px}
+  .rb .top-l{flex-wrap:wrap;gap:4px 12px}
+  .rb .top-t h1{white-space:normal;overflow-wrap:anywhere}
   .rb .steps{display:none}
   .rb .phase{display:inline-flex}
 }
 @media (max-width:559px){
   .rb .rbar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"s m" "b b" "l l";row-gap:8px}
   .rb .rbar-b .btn{width:100%}
-  /* a phone: «На главную» is its arrow, the phase keeps its room */
-  .rb .top-back{padding:0 8px}
-  .rb .top-back span{display:none}
+  /* Keep the back and collapse controls within the frame, even on a report with a long phase. */
+  .rb .top-in,.rb .top-l{column-gap:8px}
+  .rb .top-back,.rb .top-min{height:40px;width:40px;padding:0}
+  .rb .top-back span,.rb .top-min span{display:none}
+  .rb .top-min .ico{width:20px;height:20px}
 }
 /* The list's own width (a size container): the stamp's tail goes first, in its name and title still. */
 @container list (max-width:639px){

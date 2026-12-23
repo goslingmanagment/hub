@@ -49,6 +49,32 @@ function nameEveryScreen(): PluginOption {
   return {
     name: "hub:workboard-screens",
     apply: "build",
+    // The console uses the whole address book. Workboard's router, menu and search use only Workboard rows.
+    // Leave anything other than a literal Hub row intact, including every shared address and redirect.
+    transform(code, id) {
+      if (!id.endsWith("/packages/ui/src/screens.ts")) return null;
+      // Rollup supplies source offsets in addition to the base ESTree node types.
+      const offsets = (node: object) => node as { start: number; end: number };
+      for (const statement of this.parse(code).body) {
+        const node = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+        if (node?.type !== "VariableDeclaration") continue;
+        for (const { id, init } of node.declarations) {
+          if (id.type !== "Identifier" || id.name !== "SCREENS" || init?.type !== "ArrayExpression") continue;
+          const rows = init.elements.flatMap((row) => {
+            if (!row) return [];
+            if (row.type === "ObjectExpression" && row.properties.some((field) =>
+              field.type === "Property" && !field.computed && field.key.type === "Identifier" && field.key.name === "product"
+              && field.value.type === "Literal" && field.value.value === "hub",
+            )) return [];
+            const { start, end } = offsets(row);
+            return code.slice(start, end);
+          });
+          const { start, end } = offsets(init);
+          return { code: code.slice(0, start) + "[" + rows.join(",") + "]" + code.slice(end), map: null };
+        }
+      }
+      return null;
+    },
     generateBundle: {
       order: "post",
       handler(_options, bundle) {
@@ -107,22 +133,26 @@ export default defineConfig(({ command, mode }) => {
       emptyOutDir: true,
       // `.vite/manifest.json`: which chunks a screen loads, for the page's preloads. Hub serves no dotfile (api/server.ts).
       manifest: true,
-      // The main chunk carries the SDK's contract schemas (~1 MB, as the console's own).
-      chunkSizeWarningLimit: 1200,
       // As the console's: these packages' modules have no top-level effect outside themselves.
       rollupOptions: {
+        // Keep React and the router cacheable across screen edits. Share a single set of icons instead of dozens of
+        // tiny per-icon requests on a first visit. Only the named modules move, never their callers or lazy screens.
+        output: {
+          onlyExplicitManualChunks: true,
+          manualChunks(id) {
+            if (id.includes("commonjsHelpers.js") || /\/node_modules\/(react|react-dom|react-router|scheduler|cookie|set-cookie-parser)\//.test(id)) return "foundation";
+            if (id.includes("/node_modules/lucide-react/")) return "icons";
+            return undefined;
+          },
+        },
         treeshake: { moduleSideEffects: (id) => !/\/packages\/(contracts|sdk|shared)\/src\//.test(id) },
       },
     },
     server: {
       port: demo ? 5190 : 5191,
       strictPort: demo,
-      proxy: demo
-        ? undefined
-        : {
-            // As the console's dev server: the browser's Host goes to the API as it is.
-            "/api": { target: apiProxyTarget, changeOrigin: false, ws: true },
-          },
+      // As the console's dev server, the browser's Host goes to the API as it is.
+      ...(!demo && { proxy: { "/api": { target: apiProxyTarget, changeOrigin: false, ws: true } } }),
     },
   };
 });

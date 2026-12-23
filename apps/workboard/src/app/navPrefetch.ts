@@ -1,9 +1,12 @@
-import { useCallback } from "react";
+import { useMemo } from "react";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
 import type { MenuItem } from "@agency_hub_core/ui/screens";
-import { usePrefetch, type PrefetchTarget } from "@/shared/prefetch";
-import { shiftSalesQuery } from "@/shared/reads";
+import { queryTarget, usePrefetch, type PrefetchTarget } from "@/shared/prefetch";
+import { teamPeopleQuery } from "@agency_hub_core/ui/people";
+import { kernel } from "@/shared/hub";
+import { learnPagesQuery } from "@/shared/learn";
+import { fanPagesQuery, myShiftsQuery, shiftSalesQuery } from "@/shared/reads";
 import { shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { periodOfAddress } from "@/shared/usePeriod";
 import { MAX_DAYS, readWindow, salesWindowKey } from "@/screens/sales/window";
@@ -14,21 +17,25 @@ import { previewId } from "./edition.js";
  * remembered one) and its page. The list is closed and holds only reads that write nothing in Hub; every other item —
  * «Ждут вас», «Деньги», the report — opens as before. The reads of screens that are their own code are taken from it.
  */
-export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, viewer: { team: boolean }): PrefetchTarget | null {
-  const page = pageOf(carried);
+export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, viewer: { team: boolean }, today = moscowToday()): PrefetchTarget | null {
   switch (item.id) {
     case "today":
       return { queryKey: ["today", "day"], query: () => import("@/screens/today/data").then((data) => data.todayQuery()) };
     case "customs":
-      return { queryKey: ["customOrders", page ?? "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardQuery(page)) };
+      // CustomsEntry always resolves the board's edition on the all-pages read.
+      return { queryKey: ["customOrders", "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardQuery(null)) };
+    case "fans":
+      return queryTarget(fanPagesQuery());
+    case "learn":
+      return queryTarget(learnPagesQuery());
+    case "team":
+      return viewer.team ? queryTarget(teamPeopleQuery(kernel)) : null;
     case "shifts": {
-      // A chatter's «Смены» are their own shifts: another screen with another read.
-      if (!viewer.team) return null;
-      const query = shiftSalesQuery(shiftParams(shiftsWindow(periodNow(carried)), page));
-      return { queryKey: query.queryKey, query: () => query };
+      const window = shiftsWindow(periodNow(carried, today));
+      return queryTarget(viewer.team ? shiftSalesQuery(shiftParams(window, pageOf(carried))) : myShiftsQuery(window));
     }
     case "sales": {
-      const window = readWindow(periodNow(carried), moscowToday(), MAX_DAYS.sales);
+      const window = readWindow(periodNow(carried, today), today, MAX_DAYS.sales);
       return window.beyond ? null
         : { queryKey: salesWindowKey("ppv", window), query: () => import("@/screens/sales/data").then((data) => data.salesPpvQuery(window)) };
     }
@@ -43,16 +50,21 @@ function pageOf(carried: URLSearchParams): string | null {
   return page && page !== "all" ? page : null;
 }
 
-const periodNow = (carried: URLSearchParams) => {
-  const today = moscowToday();
+const periodNow = (carried: URLSearchParams, today: string) => {
   return resolvePeriod(periodOfAddress(carried, today), today);
 };
 
 /** The handlers of the menu's links. «Глазами чаттера» reads nothing ahead. */
 export function useNavPrefetch(carried: string, team: boolean, current: string | null) {
   const prefetch = usePrefetch();
-  return useCallback((item: MenuItem) => (
-    previewId !== null || item.app !== "workboard" || item.id === current ? undefined
-      : prefetch(navTarget(item, new URLSearchParams(carried), { team }))
-  ), [prefetch, carried, team, current]);
+  const today = moscowToday();
+  return useMemo(() => {
+    const params = new URLSearchParams(carried);
+    const intents = new Map<string, ReturnType<typeof prefetch>>();
+    return (item: MenuItem) => {
+      if (previewId !== null || item.app !== "workboard" || item.id === current) return undefined;
+      if (!intents.has(item.id)) intents.set(item.id, prefetch(navTarget(item, params, { team }, today)));
+      return intents.get(item.id);
+    };
+  }, [prefetch, carried, team, current, today]);
 }

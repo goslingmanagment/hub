@@ -254,26 +254,28 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
   const spans = sample
     ? [{ from: firstItem, to: Math.min(items.length, index + 32) }]
     : rowSpans({ count: items.length, selected: index, ...view });
-  const measure = () => {
-    const el = box.current;
-    if (!el) return;
-    const row = el.querySelector(".cListRow")?.getBoundingClientRect().height ?? 0;
-    setView((was) => {
-      // A step of a few rows, not every pixel: the margin of `rowSpans` covers it.
-      const top = Math.abs(el.scrollTop - was.top) >= Math.max(row, 40) * 4 || el.scrollTop === 0 ? el.scrollTop : was.top;
-      return top === was.top && el.clientHeight === was.height && Math.abs(row - was.row) < 0.5 ? was : { top, height: el.clientHeight, row };
-    });
+  const scrolled = () => {
+    const top = box.current?.scrollTop ?? 0;
+    // The overscan covers small movements. Scrolling needs no geometry reads from individual rows.
+    setView((was) => top !== was.top && (top === 0 || Math.abs(top - was.top) >= Math.max(was.row, 40) * 4)
+      ? { ...was, top } : was);
   };
-  // The rows' height follows the mode (chats, messages) and the font.
   useLayoutEffect(() => {
-    if (long) measure();
-  });
-  useEffect(() => {
-    if (!long || !box.current) return;
+    const el = box.current;
+    if (!long || !el) return;
+    // The selected row stays mounted even when it scrolls offscreen. Its height follows mode and font changes.
+    const selected = el.querySelector<HTMLElement>("[data-focus]");
+    const measure = () => {
+      const row = selected?.getBoundingClientRect().height ?? 0;
+      const height = el.clientHeight;
+      setView((was) => height === was.height && Math.abs(row - was.row) < 0.5 ? was : { ...was, height, row });
+    };
+    measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(box.current);
+    observer.observe(el);
+    if (selected) observer.observe(selected);
     return () => observer.disconnect();
-  }, [long]);
+  }, [long, index, items]);
   useLayoutEffect(() => {
     const el = box.current,
       entry = el?.querySelector<HTMLElement>("[data-focus]");
@@ -286,7 +288,7 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
     else if (target.top < frame.top || target.bottom > frame.bottom)
       el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
     // The rows around it are drawn before the paint, not on the scroll event after it.
-    if (long) measure();
+    if (long) scrolled();
   }, [index, sample, view.row, ...place]);
   const space = (rows: number, key: string) => long && rows > 0 && <div key={key} aria-hidden style={{ height: rows * view.row }} />;
   return (
@@ -294,7 +296,7 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
       ref={box}
       className="cThreadList"
       aria-label={label}
-      onScroll={long ? measure : undefined}
+      onScroll={long ? scrolled : undefined}
       onFocus={() => { held.current = true; }}
       onBlur={() => { held.current = false; }}
     >
@@ -309,7 +311,10 @@ function ThreadList({ items, index, tracking, place, label, entry, children }: {
 }
 export function Desk({ p, s, c, sel, change, width, graph, locked = false, tracking = false }: Props) {
   const { notes } = useWorkspace();
-  const { span, show } = sel;
+  const { show } = sel;
+  // Changing the selected message also reparses the address. Keep the same interval for the heavy reads.
+  const from = sel.span?.[0], to = sel.span?.[1];
+  const span = useMemo<Selection["span"]>(() => from === undefined || to === undefined ? null : [from, to], [from, to]);
   const [query, search] = useState(() => new URLSearchParams(location.search).get("q") ?? "");
   const [detail, setDetail] = useState<IntervalDetail>("summary");
   const chatOnly = locked && !!span && detail === "chat";
@@ -336,26 +341,32 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   }, []);
   const page = sel.page == null ? undefined : p.pages[sel.page]?.pageLabel;
   const rows = useMemo(() => indexed(c.threads, p, span, notes), [c.threads, p, span, notes]);
-  const base = useMemo(
-    () =>
-      rows.filter(
-        (r) =>
-          (!page || page === r.t.page) &&
-          (!needle ||
-            matchesText(fanLabel(r.t, hide) + " " + (hide ? "" : (r.t.username ?? "")) + " " + r.t.page, needle) ||
-            r.events.some((e) => matchesText(e.m.text, needle))),
-      ),
-    [rows, page, needle, hide],
-  );
-  const matches = (e: Moment) =>
-    !needle ||
-    matchesText(e.m.text, needle) ||
-    matchesText(fanLabel(e.thread, hide) + " " + (hide ? "" : (e.thread.username ?? "")) + " " + e.thread.page, needle);
-  const allAnswers = useMemo(() => answerOrder(rows), [rows]);
+  const { base, matches, counts } = useMemo(() => {
+    const names = new Set<number>();
+    const matches = (e: Moment) => !needle || names.has(e.thread.id) || matchesText(e.m.text, needle);
+    const counts = Object.fromEntries(filters.map((f) => [f, 0])) as Record<Filter, number>;
+    const base: Row[] = [];
+    for (const row of rows) {
+      const t = row.t;
+      if (page && page !== t.page) continue;
+      if (needle) {
+        const name = fanLabel(t, hide) + " " + (hide ? "" : (t.username ?? "")) + " " + t.page;
+        if (matchesText(name, needle)) names.add(t.id);
+        else if (!row.events.some(matches)) continue;
+      }
+      base.push(row);
+      for (const f of filters) if (f !== "median" && row.matches[f]) counts[f]++;
+      if (!needle || names.has(t.id)) counts.median += row.replies.length;
+      else for (const e of row.replies) if (matches(e)) counts.median++;
+    }
+    return { base, matches, counts };
+  }, [rows, page, needle, hide]);
   const byTime = show !== "median" && !!sel.feed;
   const trail = useRef<Array<{ sel: Selection; q: string }>>([]);
-  const wait = useMemo(() => waitingWindow(sel, c, p), [sel, c, p]);
-  const concurrent = (e: Moment) => !wait || (e.thread.id !== wait.t.id && e.m.at >= wait.from && e.m.at < wait.to);
+  const duringId = sel.during?.[0], duringIndex = sel.during?.[1];
+  const wait = useMemo(() => duringId === undefined || duringIndex === undefined ? null :
+    waitingWindow({ during: [duringId, duringIndex], feed: byTime, show, span }, c, p),
+  [duringId, duringIndex, byTime, show, span, c, p]);
 
   const mix = useMemo(() => tempoParts(c, p, span), [c, p, span]);
   const [comparison, setComparison] = useState<{
@@ -366,31 +377,29 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   }>();
   const backTo = comparison && span && span[0] === comparison.at[0] && span[1] === comparison.at[1] ? comparison : undefined;
   const part = show === "pace" ? sel.part : undefined;
-  const partMatch = (e: Moment) => !part || activityPart(e) === part;
-  const answers =
-    show === "median"
-      ? answerOrder(base).filter((e) => matches(e) && (sel.bin == null || bucketOf(e.m.reply!) === sel.bin))
-      : [];
-  const byThread = new Map(base.map((r) => [r.t.id, r]));
-  const ranked = sortedRows(base, show).filter((r) => !part || r.sent.some(partMatch));
-  const timeline = byTime
-    ? ranked
-        .flatMap((row) =>
-          row.events
-            .filter((e) => concurrent(e) && matches(e) && (show !== "pace" || (isSend(e.m) && partMatch(e))))
-            .map((e) => ({ row, ix: e.ix, event: e })),
-        )
-        .sort((a, b) => a.event.m.at - b.event.m.at)
-    : [];
-  const items: ListItem[] =
-    show === "median"
-      ? answers.map((e, i) => ({ row: byThread.get(e.thread.id)!, ix: e.ix, event: e, order: i + 1 }))
-      : byTime
-        ? timeline
-        : ranked.map((row) => {
-            const hit = part ? row.sent.find(partMatch) : needle && row.events.find((e) => matchesText(e.m.text, needle));
-            return { row, ix: hit ? hit.ix : focused(row, show) };
-          });
+  // The median tab alone needs the sorted answers. Searching or narrowing a bin preserves this order.
+  const allAnswers = useMemo(() => show === "median" ? answerOrder(rows) : [], [show, rows]);
+  const answers = useMemo(() => allAnswers.filter((e) => (!page || page === e.thread.page) && matches(e)
+    && (sel.bin == null || bucketOf(e.m.reply!) === sel.bin)), [allAnswers, page, matches, sel.bin]);
+  const items = useMemo<ListItem[]>(() => {
+    if (show === "median") {
+      const byThread = new Map(base.map((r) => [r.t.id, r]));
+      return answers.map((e, i) => ({ row: byThread.get(e.thread.id)!, ix: e.ix, event: e, order: i + 1 }));
+    }
+    const partMatch = (e: Moment) => !part || activityPart(e) === part;
+    const ranked = sortedRows(base, show).filter((r) => !part || r.sent.some(partMatch));
+    if (byTime) {
+      const concurrent = (e: Moment) => !wait || (e.thread.id !== wait.t.id && e.m.at >= wait.from && e.m.at < wait.to);
+      return ranked.flatMap((row) => row.events
+        .filter((e) => concurrent(e) && matches(e) && (show !== "pace" || (isSend(e.m) && partMatch(e))))
+        .map((e) => ({ row, ix: e.ix, event: e })))
+        .sort((a, b) => a.event.m.at - b.event.m.at);
+    }
+    return ranked.map((row) => {
+      const hit = part ? row.sent.find(partMatch) : needle && row.events.find((e) => matchesText(e.m.text, needle));
+      return { row, ix: hit ? hit.ix : focused(row, show) };
+    });
+  }, [show, base, part, byTime, answers, wait, matches, needle]);
   const pair = medianPair(answers.length);
   let index = items.findIndex((v) => v.row.t.id === sel.chat && (!v.event || v.ix === sel.msg));
   if (index < 0) index = items.findIndex((v) => v.row.t.id === sel.chat);
@@ -496,12 +505,6 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   });
-  const counts = Object.fromEntries(
-    filters.map((f) => [
-      f,
-      f === "median" ? answerOrder(base).filter(matches).length : base.filter((r) => r.matches[f]).length,
-    ]),
-  ) as Record<Filter, number>;
   const shortcuts: Filter[] = span
     ? ["all", "median", "waited", "unanswered", "paid"]
     : ["all", "look", "median", "unanswered", "waited", "paid"];
@@ -516,7 +519,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
     if (f === "all" && span && (filterSlots > 2 || show === "all")) return "Все чаты";
     return f === "queue" ? "Ждали в " + atEnd : labels[f];
   };
-  const notesExist = c.threads.some((t) => !!notes[threadNote(p.id, t.id)]);
+  const notesExist = useMemo(() => c.threads.some((t) => !!notes[threadNote(p.id, t.id)]), [c.threads, notes, p.id]);
   const defaultLabel = part ? partNames[part] : show === "all" ? (span ? "Чаты в отрезке" : "Все чаты") : labels[show];
   const suggestion = show !== "all" || sel.page != null || needle || byTime;
   const selectedTime = wait

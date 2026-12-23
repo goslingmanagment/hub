@@ -43,18 +43,34 @@ export class RowGlide extends Component<Props> {
     const rows = this.rowsNow();
     // Another list altogether (a filter, another page): no row to follow, nothing moves.
     if (!rows.some((row) => was.has(row))) return;
-    const seen = rows.filter((row) => inSight(row.getBoundingClientRect()) || inSightAt(was.get(row)));
-    if (seen.length > MOST) return;
-    const before = rows.flatMap((row) => was.get(row) ?? []);
-    const sorted = before.some((top, index) => index > 0 && top < before[index - 1]!);
-    for (const row of seen) {
+    // Finish measuring before starting any animation. A rapid second sort can interrupt the first move:
+    // cancel those transforms together, then only remeasure the interrupted rows at their resting positions.
+    const seen: Array<{ row: HTMLElement; from: number | undefined; top: number }> = [];
+    let last = -Infinity;
+    let sorted = false;
+    for (const row of rows) {
       const from = was.get(row);
+      if (from !== undefined) {
+        if (from < last) sorted = true;
+        last = from;
+      }
+      const box = row.getBoundingClientRect();
+      if (!inSight(box) && !inSightAt(from)) continue;
+      seen.push({ row, from, top: box.top });
+      if (seen.length > MOST) return;
+    }
+    const interrupted = seen.flatMap((item) => {
+      const move = item.row.getAnimations().find((animation) => animation.id === MOVE.id);
+      return move ? [{ item, move }] : [];
+    });
+    for (const { move } of interrupted) move.cancel();
+    for (const { item } of interrupted) item.top = item.row.getBoundingClientRect().top;
+    for (const { row, from, top } of seen) {
       if (from === undefined) {
         row.animate([{ opacity: 0 }, { opacity: 1 }], APPEAR);
         continue;
       }
-      for (const running of row.getAnimations()) if (running.id === MOVE.id) running.cancel();
-      const way = Math.max(-window.innerHeight, Math.min(window.innerHeight, from - row.getBoundingClientRect().top));
+      const way = Math.max(-window.innerHeight, Math.min(window.innerHeight, from - top));
       if (Math.abs(way) < 1) continue;
       if (sorted) row.animate(SORTED, APPEAR);
       else row.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], MOVE);

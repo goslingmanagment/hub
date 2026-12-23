@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
@@ -61,8 +61,8 @@ function LastMessage({ message, row }: { message: Preview; row: Row }) {
   </>;
 }
 
-function Person({ row: r, current, asOf, mask, frozen, marks, open, mark, message }: Pick<Props, "asOf" | "mask" | "frozen" | "marks" | "open" | "mark"> & {
-  row: Row; current: boolean; message: Preview;
+const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selected, open, mark, message }: Pick<Props, "asOf" | "mask" | "frozen" | "open" | "mark"> & {
+  row: Row; current: boolean; selected: Mark | undefined; message: Preview;
 }) {
   const name = shortName(r, mask);
   const canRead = !mask && r.hasChat;
@@ -73,7 +73,6 @@ function Person({ row: r, current, asOf, mask, frozen, marks, open, mark, messag
   const cue = !mask && r.cue && cues[r.cue];
   const context = frozen ? status : cue ? cue.title : r.queue?.mine ? "Моё задание" : r.queue ? "С заданием"
     : r.fundraiser?.afterDialogue ? "Сбор · " + elapsed(asOf, r.fundraiser.at) : status;
-  const selected = marks.get(markKey(r));
   const seen = selected === "seen" ? "Снять отметку" : "Просмотрел";
   const later = selected === "later" ? "Вернуть" : "Отложить";
   return <tr data-current={current || undefined} data-lane={r.lane} onClick={() => open(r)}>
@@ -122,7 +121,7 @@ function Person({ row: r, current, asOf, mask, frozen, marks, open, mark, messag
         : selected === "later" ? <Clock3 size={16} aria-label="Отложено" /> : <ChevronRight size={16} />}
     </td>
   </tr>;
-}
+});
 
 type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy">;
 
@@ -137,7 +136,7 @@ function useMembers(rows: Row[], asOf: string, mask: boolean) {
 }
 
 /** One history read per visible group. A deep link near the end must not fetch previews for the entire queue. */
-function Group({ rows, picked, user, pageLabel, searching, ...props }: GroupProps) {
+const Group = memo(function Group({ rows, picked, user, pageLabel, searching, marks, ...props }: GroupProps) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -157,12 +156,23 @@ function Group({ rows, picked, user, pageLabel, searching, ...props }: GroupProp
       && query.queryKey[3] === props.asOf ? previous : undefined,
   });
   const failed = previews.isPaused || previews.isError;
-  const messages = new Map(previews.data?.messages.map((line) => [line.member, line]));
-  return <tbody ref={body}>{rows.map((row, i) => <Person {...props} key={row.member} row={row} current={i === picked}
+  const messages = useMemo(() => new Map(previews.data?.messages.map((line) => [line.member, line])), [previews.data]);
+  return <tbody ref={body}>{rows.map((row, i) => <Person {...props} key={row.member} row={row} current={i === picked} selected={marks.get(markKey(row))}
     message={failed ? "error" : messages.get(row.member) ?? (previews.isFetching || previews.isPending ? "loading" : undefined)} />)}</tbody>;
-}
+});
 
-export function Roster({ rows, picked, sort, reverse, sortBy, ...props }: Props) {
+export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
+  // Moving through the reader changes two rows. Their actions still need the latest queue and filters.
+  const current = useRef({ open, mark });
+  useLayoutEffect(() => { current.current = { open, mark }; }, [open, mark]);
+  const actions = useMemo<Pick<Props, "open" | "mark">>(() => ({
+    open: (row) => current.current.open(row),
+    mark: (row, value) => current.current.mark(row, value),
+  }), []);
+  const groups = useMemo(() => Array.from({ length: Math.ceil(rows.length / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
+    const start = i * FAN_PULSE_PREVIEW_BATCH;
+    return { start, batch: rows.slice(start, start + FAN_PULSE_PREVIEW_BATCH) };
+  }), [rows]);
   function heading(column: Column, label: string) {
     const active = sort === column || (column === "last" && sort === "gap");
     const ascending = reverse || sort === "gap";
@@ -193,10 +203,9 @@ export function Roster({ rows, picked, sort, reverse, sortBy, ...props }: Props)
       <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Действие"}</th>
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
-    {Array.from({ length: Math.ceil(rows.length / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
-      const start = i * FAN_PULSE_PREVIEW_BATCH;
-      return <Group {...props} key={[props.user, props.pageLabel, props.mask, start].join(":")}
-        rows={rows.slice(start, start + FAN_PULSE_PREVIEW_BATCH)} picked={picked - start} />;
-    })}
+    {groups.map(({ start, batch }) => (
+      <Group {...props} {...actions} key={[props.user, props.pageLabel, props.mask, start].join(":")}
+        rows={batch} picked={picked >= start && picked < start + batch.length ? picked - start : -1} />
+    ))}
   </table>;
 }

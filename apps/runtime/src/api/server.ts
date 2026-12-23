@@ -62,7 +62,7 @@ import {
 } from "./auth-policy.ts";
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
 import { isInternalRequest } from "./internal-request.ts";
-import { sendWorkboardDocument } from "./workboard-document.ts";
+import { sendWorkboardDocument, sendWorkboardFrame } from "./workboard-document.ts";
 import { isOwnWrite } from "./own-writes.ts";
 import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
 import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
@@ -992,10 +992,7 @@ export async function buildApiServer(appContext: AppContext) {
         // The extension's frame screens: the same page for everyone, nothing of a person in it (no cookie is read, the
         // data comes over the extension's port), so the browser keeps it for ten minutes and shows it for an hour more
         // while it asks again. The chunks it names outlive a deploy (scripts/deploy-production.sh, retained assets).
-        if (isBoardFramePath(req.url)) {
-          return reply.header("cache-control", "public, max-age=600, stale-while-revalidate=3600").header("vary", "Accept-Encoding")
-            .sendFile("index.html", workboardDist, { cacheControl: false });
-        }
+        if (isBoardFramePath(req.url)) return sendWorkboardFrame(path, reply, workboardDist);
         return sendWorkboardDocument(server, appContext, req, reply, workboardDist);
       }
       if (dashboardDist && !req.url.startsWith("/api/") && !req.url.startsWith("/documentation")) {

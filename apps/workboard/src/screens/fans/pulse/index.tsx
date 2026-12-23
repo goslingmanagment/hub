@@ -273,10 +273,14 @@ function Board({ params, desk, board, figures, mask, user }: {
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
   const { view, whole, complete, switching } = desk;
   // Hub's figures while a part of the page is here; the marks of this tab are the browser's own.
+  const { done, marked } = useMemo(() => {
+    const shifts = (rows: Row[]) => rows.reduce((n, r) => r.shift ? n + 1 : n, 0);
+    const done = shifts(groups.seen.rows);
+    return { done, marked: done + shifts(groups.later.rows) };
+  }, [groups]);
   const size = (name: Collection) => {
     if (whole || name === "later" || name === "seen") return groups[name].rows.length;
-    const marked = name === "shift" ? board.rows.filter((r) => r.shift && visible(r) && marks.has(markKey(r))).length : 0;
-    return Math.max(0, (figures.counts[name] ?? 0) - marked);
+    return Math.max(0, (figures.counts[name] ?? 0) - (name === "shift" ? marked : 0));
   };
   const [order, setOrder] = useState<{ view: Collection; sort: Sort; reverse?: boolean }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
@@ -289,27 +293,35 @@ function Board({ params, desk, board, figures, mask, user }: {
   };
   const key = mask ? "" : query.trim().toLowerCase();
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
-  const narrowed = !!key || segment > 0 || applied(filters).length > 0;
-  const cut = segmentsFor(view)[segment]?.[1];
+  const hasFilters = applied(filters).length > 0;
+  const narrowed = !!key || segment > 0 || hasFilters;
+  const cut = segment ? segmentsFor(view)[segment]?.[1] : undefined;
   const found = useMemo(
-    () => groups[view].rows.filter((r) => matches(r, key, mask)),
+    () => key ? groups[view].rows.filter((r) => matches(r, key, mask)) : groups[view].rows,
     [groups, view, key, mask],
   );
   const pool = useMemo(
-    () => found.filter((r) => filtered(r, filters, marks)),
-    [found, filters, marks],
+    () => hasFilters ? found.filter((r) => filtered(r, filters, marks)) : found,
+    [found, filters, hasFilters, marks],
   );
-  const rows = useMemo(
-    () => (switching ? [] : (cut ? pool.filter(cut) : [...pool]).sort(compare(sort, reverse))),
-    [pool, cut, sort, reverse, switching],
-  );
-  const receipts = useMemo(() => {
-    if (view !== "whaleRisk" && view !== "sent") return [];
+  const rows = useMemo(() => {
+    if (switching) return [];
+    // The shift collection is already ordered by priority. Filtering keeps that order.
+    if (view === "shift" && sort === "priority" && !reverse) return cut ? pool.filter(cut) : pool;
+    return (cut ? pool.filter(cut) : [...pool]).sort(compare(sort, reverse));
+  }, [pool, cut, view, sort, reverse, switching]);
+  const { receipts, verified, uncertain } = useMemo(() => {
+    const counts = { receipts: 0, verified: 0, uncertain: 0 };
+    if (view !== "whaleRisk" && view !== "sent") return counts;
     const sent: Filters = { ...filters, state: "sent" };
-    return found.filter((r) => filtered(r, sent, marks) && (!cut || cut(r)));
+    for (const r of found) {
+      if (!filtered(r, sent, marks) || (cut && !cut(r))) continue;
+      counts.receipts++;
+      if (confirmed(r)) counts.verified++;
+      if (reconcile(r)) counts.uncertain++;
+    }
+    return counts;
   }, [view, found, filters, marks, cut]);
-  const verified = receipts.filter(confirmed).length;
-  const uncertain = receipts.filter(reconcile).length;
   const asked = params.get("member");
   // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
   const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
@@ -395,7 +407,6 @@ function Board({ params, desk, board, figures, mask, user }: {
       } else if (next && updated.has(id)) update(view, next.member, true);
     });
   };
-  const done = groups.seen.rows.filter((r) => r.shift).length;
   const remaining = size("shift");
   const shiftTotal = remaining + done;
   const more = !main.some((v) => v === view);
@@ -510,9 +521,9 @@ function Board({ params, desk, board, figures, mask, user }: {
             </span>
           </div>
         </div>
-        {receipts.length > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
+        {receipts > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
           <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
-            Задания за 48 ч · {receipts.length}
+            Задания за 48 ч · {receipts}
             <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
               onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
               Совпали с чатом · {verified}</button>

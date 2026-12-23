@@ -1,7 +1,7 @@
 import { useMe } from "@/shared/useMe";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router";
+import { useLocation, useMatch, useSearchParams } from "react-router";
 import { Bar, Button, Disclosure, EmptyState, ErrorState, Money, Notice, PageLabel, Person, Segmented, Tabs, Tooltip, cx, type Column } from "@agency_hub_core/ui";
 import { formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -22,7 +22,7 @@ import "./sales.css";
  * The tabs; a `sleeping` one (not opened in 14 days, L2 12.11: «Возврат фанов» had one attempt ever) is not in the
  * row, its address still opens it and the row shows it while it is the one open.
  */
-export const TABS = [
+const TABS = [
   { tab: "price", label: "Цена", sleeping: false },
   { tab: "speed", label: "Скорость ответа", sleeping: false },
   // The team's own (routes.tsx: never a chatter's session): «Возврат фанов» writes the owner's approaches.
@@ -33,8 +33,6 @@ export const TABS = [
   // Every sale of the viewer's teams: whose it is and why, the report it is in (products plan §2.3).
   { tab: "list", label: "Список продаж", sleeping: false },
 ] as const;
-
-export type SalesTab = (typeof TABS)[number]["tab"];
 
 /** The back label of a card opened from here: «← Продажи». */
 export const BACK_LABEL = "Продажи";
@@ -77,7 +75,7 @@ export function SalesHeader({ meta, updatedAt, onRefresh, refreshing, stale = fa
   stale?: boolean;
 }) {
   const location = useLocation();
-  const { tab: current } = useParams();
+  const current = useMatch("/sales/:tab")?.params.tab;
   const carried = carryParams(location.search);
   const by = new URLSearchParams(location.search).get("by");
   if (by === "chatters") carried.set("by", by);

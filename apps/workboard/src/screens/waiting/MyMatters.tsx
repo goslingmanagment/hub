@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
@@ -85,12 +86,12 @@ const SHOWN = 3;
 export function useMyMatters(workboardOnly: boolean) {
   const { leadsTeam } = useMe();
   const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: useLivePollInterval(MINUTE) });
-  const matters = (list.data?.matters ?? [])
+  const matters = useMemo(() => (list.data?.matters ?? [])
     .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
     .map((matter) => ({ matter, since: waitingSince(matter) }))
     // A colleague's take comes first: the person's money moved by it. Then the longest waiting.
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
-      || left.since.localeCompare(right.since) || left.matter.id - right.matter.id);
+      || left.since.localeCompare(right.since) || left.matter.id - right.matter.id), [list.data?.matters, workboardOnly]);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   return { list, matters, now, personal: studio && !leadsTeam };
 }
