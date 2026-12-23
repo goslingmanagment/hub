@@ -12,7 +12,7 @@ import { ReportBody } from "@/shared/ReportBody";
 import { checkWords } from "@/shared/reportChecks";
 import { useMe } from "@/shared/useMe";
 import { reportStepOf } from "@/screens/my-shifts/model";
-import { reportKey } from "@/screens/report/data";
+import { reportKey } from "@/screens/report/reread";
 
 /**
  * The shift's report on its page (`/shifts/:userId/:shiftStart`), above the numbers and the pulse: a chatter who opens

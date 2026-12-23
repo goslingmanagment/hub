@@ -1,0 +1,35 @@
+import type { EarlyFrame } from "../screens/report/transport.js";
+
+/** The last reload for a lost chunk, a time alone (`Date.now()`). */
+export const LOST_CHUNK_KEY = "workboard:lost-chunk-reload";
+/** A chunk lost again this soon after the reload is not a deploy's: no second reload, the screen says it failed. */
+export const LOST_CHUNK_QUIET_MS = 60_000;
+
+/** The part of `window` used here (a fake one in tests). */
+export interface LostChunkWindow {
+  addEventListener(type: "vite:preloadError", listener: () => void): void;
+  location: Pick<Location, "pathname" | "search" | "reload">;
+  history: Pick<History, "replaceState" | "state">;
+  sessionStorage: Pick<Storage, "getItem" | "setItem">;
+  __wbFrame?: EarlyFrame;
+}
+
+/**
+ * A chunk of a screen that did not load (`vite:preloadError`: the tab is of a build long replaced): the page is loaded
+ * again once, with the build that is there now. With the storage blocked there is no way to know it was tried: no
+ * reload, so never a loop.
+ */
+export function reloadOnLostChunk(win: LostChunkWindow): void {
+  win.addEventListener("vite:preloadError", () => {
+    try {
+      if (Date.now() - Number(win.sessionStorage.getItem(LOST_CHUNK_KEY) ?? 0) < LOST_CHUNK_QUIET_MS) return;
+      win.sessionStorage.setItem(LOST_CHUNK_KEY, String(Date.now()));
+    } catch {
+      return;
+    }
+    // The extension offers its port to the reloaded frame with the same key: the frame needs it in its address again.
+    const hash = win.__wbFrame?.hash;
+    if (hash !== undefined) win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}#${hash}`);
+    win.location.reload();
+  });
+}

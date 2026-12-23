@@ -1,6 +1,5 @@
 import {
   CLIENT_NUMERIC_ID_PATTERN,
-  clientSendCustodyResolveBodySchema,
   type ClientSendCustodyListItem,
   type ClientSendCustodyResolveBody,
 } from "@agency_hub_core/contracts";
@@ -11,7 +10,7 @@ import { ruPlural } from "./plural.js";
  * A held send of the chat extension and its manual resolve, as words and a
  * body ready to send (chat-extension H-7e), for Workboard's «Ждут вас» (the
  * console's page it replaced said the same): nothing preselected, «why» required, a message id only
- * with «sent», the contract's schema has the last word, every refusal in words.
+ * with «sent», the form checks what the contract's schema does (`resolveForm`), every refusal in words.
  * The words name the platform of the send's page — 92 % of held sends are
  * Fansly's; an OnlyFans send reads as the console always said. Times are
  * Moscow's unless the caller passes its own clock (`greetingCell`).
@@ -162,14 +161,12 @@ export function resolveForm(draft: ResolveDraft): ResolveForm {
     : noteLeft < 0 ? `Заметка длиннее ${RESOLVE_NOTE_MAX} знаков.`
     : null;
   if (missing !== null || draft.outcome === null) return { body: null, platformMessageIdError, noteLeft, missing };
-  const parsed = clientSendCustodyResolveBodySchema.safeParse({
-    outcome: draft.outcome,
-    note,
-    ...(messageId === "" ? {} : { platformMessageId: messageId }),
-  });
-  return parsed.success
-    ? { body: parsed.data, platformMessageIdError, noteLeft, missing: null }
-    : { body: null, platformMessageIdError, noteLeft, missing: "Hub не примет такой разбор. Проверьте поля." };
+  // Everything the route's body asks (`clientSendCustodyResolveBodySchema`) is checked above: the outcome, a trimmed note
+  // of 1–500 characters, a numeric id with «sent» alone. No schema here: it would bring Zod into Workboard's bundle.
+  return {
+    body: { outcome: draft.outcome, note, ...(messageId === "" ? {} : { platformMessageId: messageId }) },
+    platformMessageIdError, noteLeft, missing: null,
+  };
 }
 
 /** What «sent» records. Only a greeting's resolve says anything about a greeting. */

@@ -1858,13 +1858,44 @@ build_dist_only_candidate_image() {
   run_remote "set -euo pipefail; docker build --platform=$(printf '%q' "$BUILD_PLATFORM") --build-arg APP_DEPENDENCY_CHECKSUM=$(printf '%q' "$APP_DEPENDENCY_CHECKSUM") --build-arg APP_SOURCE_REVISION=$(printf '%q' "$APP_SOURCE_REVISION") -t $(printf '%q' "$IMAGE_CANDIDATE_TAG") ${remote_context_escaped}" || return 1
 }
 
+# The candidate of every build mode, with the hashed Workboard files of the
+# builds it replaces laid over it for a week (scripts/retain-workboard-assets.mjs):
+# an open tab or a cached /workboard/frame/* page asks for its own build's
+# chunks after the deploy too. One more layer over the same tag; labels, env and
+# command stay the candidate's. A full build's clean image is tagged before it,
+# so the base of later dist-only deploys never carries kept files.
+retain_workboard_assets() {
+  if [[ "${CANDIDATE_IS_FULL_BUILD:-0}" == "1" ]]; then
+    run_remote "set -euo pipefail; docker tag $(printf '%q' "$IMAGE_CANDIDATE_TAG") $(printf '%q' "${IMAGE_CANDIDATE_TAG}-clean")" || return 1
+  fi
+  if [[ "${ROLLBACK_IMAGE_AVAILABLE:-0}" != "1" ]]; then
+    log "No running image to keep Workboard assets of"
+    return 0
+  fi
+  local context="${TEMP_DIR}/retain-assets-context"
+  mkdir -p "$context" || return 1
+  cp "${SCRIPT_DIR}/retain-workboard-assets.mjs" "$context/" || return 1
+  cat >"${context}/Dockerfile" <<EOF || return 1
+FROM ${ROLLBACK_IMAGE_TAG} AS running
+FROM ${IMAGE_CANDIDATE_TAG}
+ARG RETAIN_NOW
+RUN --mount=type=bind,from=running,source=/app/apps,target=/tmp/running --mount=type=bind,source=retain-workboard-assets.mjs,target=/tmp/retain-workboard-assets.mjs NODE_DISABLE_COMPILE_CACHE=1 node /tmp/retain-workboard-assets.mjs /tmp/running/workboard /app/apps/workboard "\$RETAIN_NOW"
+EOF
+  log "Keeping the Workboard assets of replaced builds in ${IMAGE_CANDIDATE_TAG}"
+  tar -C "$context" -cf - . | ssh "${SSH_ARGS[@]}" "$REMOTE" \
+    "bash -lc $(printf '%q' "set -euo pipefail; docker build --progress=plain --platform=$(printf '%q' "$BUILD_PLATFORM") --build-arg RETAIN_NOW=$(date +%s) -t $(printf '%q' "$IMAGE_CANDIDATE_TAG") -")" \
+    || return 1
+}
+
 publish_remote_clean_full_base_image() {
   if [[ "${CANDIDATE_IS_FULL_BUILD:-0}" != "1" ]]; then
     return 0
   fi
 
   log "Publishing clean full image base ${CLEAN_FULL_BASE_TAG}"
-  run_remote "set -euo pipefail; docker tag $(printf '%q' "$IMAGE_CANDIDATE_TAG") $(printf '%q' "$CLEAN_FULL_BASE_TAG")"
+  # The build itself, without the kept assets (retain_workboard_assets); its
+  # own tag is a second name of the same image, dropped here.
+  run_remote "set -euo pipefail; docker tag $(printf '%q' "${IMAGE_CANDIDATE_TAG}-clean") $(printf '%q' "$CLEAN_FULL_BASE_TAG"); docker rmi $(printf '%q' "${IMAGE_CANDIDATE_TAG}-clean") >/dev/null"
 }
 
 # Local tooling, not production: rebuilds this machine's production-pinned
@@ -1994,6 +2025,7 @@ build_candidate_image() {
       fi
       ;;
   esac
+  retain_workboard_assets || fail "Unable to keep the Workboard assets of the running build in the candidate"
 }
 
 # Production has advertised desktop-lifecycle-v2 since 2026-07 and released

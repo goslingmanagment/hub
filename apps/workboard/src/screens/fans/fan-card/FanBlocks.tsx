@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +10,6 @@ import {
   usePageFanTransactions,
 } from "@/screens/fans/data";
 import { kernel } from "@/screens/fans/sdk";
-import { FanIntelligenceMarkdown } from "@/screens/fans/parts/FanIntelligenceMarkdown";
 import { ChainMoney } from "@/screens/fans/frame";
 import { ChatPreviewPanel } from "@/screens/fans/parts/ChatPreviewPanel";
 import { Hint } from "@agency_hub_core/ui";
@@ -26,6 +25,10 @@ import { TEAM_STATUS, type StatusWord } from "@agency_hub_core/ui/console/status
 import { pageSubscriptionState, subscriptionWords } from "../fanWords.js";
 
 const TX_LIMIT = 50;
+
+// The dossier is folded: its markdown renderer comes with the summary's text, not with the card.
+const FanIntelligenceMarkdown = lazy(() =>
+  import("@/screens/fans/parts/FanIntelligenceMarkdown").then((module) => ({ default: module.FanIntelligenceMarkdown })));
 
 /** «На других страницах»: the platform's pages the viewer sees, the most money first. */
 export function FanOtherPages({ detail, platform, platformUserId, platformName, period, backTo }: {
@@ -259,7 +262,7 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
         ) : shownQuery.isError && !shown ? (
           viewingOld ? <p className="fan-muted-line">Не удалось загрузить выбранную версию.</p> : <NoAnswerPanel retry={shownQuery.refetch} />
         ) : shown ? (
-          <FanIntelligenceMarkdown body={shown.body} />
+          <Suspense fallback={<Skeleton width="100%" className="!h-[120px]" />}><FanIntelligenceMarkdown body={shown.body} /></Suspense>
         ) : (
           <p className="fan-muted-line">Досье пока нет. Оно появится, когда чаттер сохранит полное саммари в расширении.</p>
         )}

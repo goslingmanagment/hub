@@ -4,7 +4,8 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
 import { previewId } from "@/app/edition";
-import { phaseConflictReport, useBoardWrite, type Write } from "./data";
+import { useBoardWrite, type Write } from "./data";
+import { phaseConflictReport } from "./reread";
 import { stickOf } from "./floating";
 import {
   agentNote,

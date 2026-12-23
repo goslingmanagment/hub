@@ -189,6 +189,19 @@ export interface FrameWindowLike {
   history: { replaceState(data: unknown, unused: string, url?: string): void };
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
   removeEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+  __wbFrame?: EarlyFrame;
+}
+
+/** What the script in index.html's head did before the app loaded: the key's fragment and the first offer of a port. */
+export interface EarlyFrame {
+  /** The fragment as it came; it is out of the address already. Kept for a reload of the frame (app/lostChunk.ts). */
+  hash: string;
+  /** The app has read the key. */
+  taken: boolean;
+  /** The parent's first offer with the key; null — none yet. */
+  offer: MessageEvent | null;
+  /** Listens no more. */
+  stop(): void;
 }
 
 /** No port in this long: «Откройте отчёт из ChatGoose». */
@@ -206,13 +219,17 @@ export interface FrameKey {
 
 /**
  * The frame's own address carries the key, the version and the extension's capabilities: `#k=<key>&v=2&caps=find-null`.
- * Read once, then the hash is removed from the address (a reload or a copied address never holds it). Null — no key.
+ * Read once, then the hash is removed from the address (a copied address never holds it) — by the head's script already,
+ * when it ran (`EarlyFrame`). Null — no key.
  */
-export function takeFrameKey(win: Pick<FrameWindowLike, "location" | "history">): FrameKey | null {
-  const hash = win.location.hash.replace(/^#/, "");
+export function takeFrameKey(win: Pick<FrameWindowLike, "location" | "history" | "__wbFrame">): FrameKey | null {
+  const early = win.__wbFrame;
+  let hash = win.location.hash.replace(/^#/, "");
+  if (hash !== "") win.history.replaceState(null, "", `${win.location.pathname}${win.location.search}`);
+  else if (early !== undefined && !early.taken) hash = early.hash;
+  if (early !== undefined) early.taken = true;
   if (hash === "") return null;
   const params = new URLSearchParams(hash);
-  win.history.replaceState(null, "", `${win.location.pathname}${win.location.search}`);
   const key = params.get("k");
   if (key === null || !/^[0-9a-f]{16,128}$/i.test(key)) return null;
   const v = Number(params.get("v") ?? FRAME_PROTOCOL_VERSION);
@@ -231,10 +248,15 @@ export type Handshake =
  * Handshake version 2 (R-protocol.md): the frame broadcasts nothing. It takes the first `report-board/port` whose
  * source is its parent and whose `key` is the key of its own address, answers `{ t: "ready", v: 2 }` on that port,
  * and ignores everything else. A message with the right key and another version means the extension is of another
- * version.
+ * version. An offer that came before the app did waits in `EarlyFrame` and is taken first, as if it came now.
  */
 export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: number } | null, waitMs = PORT_WAIT_MS): Promise<Handshake> {
   const parent = win.parent;
+  const early = win.__wbFrame?.offer ?? null;
+  if (win.__wbFrame !== undefined) {
+    win.__wbFrame.stop();
+    win.__wbFrame.offer = null;
+  }
   if (parent === null || parent === undefined || parent === (win as unknown) || frameKey === null) return Promise.resolve({ kind: "none" });
   if (frameKey.v !== FRAME_PROTOCOL_VERSION) return Promise.resolve({ kind: "version", port: null });
   return new Promise((resolve) => {
@@ -261,5 +283,6 @@ export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: num
     };
     win.addEventListener("message", onMessage);
     const giveUp = setTimeout(() => finish({ kind: "none" }), waitMs);
+    if (early !== null) onMessage(early);
   });
 }

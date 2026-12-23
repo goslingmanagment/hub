@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -75,6 +76,11 @@ describe("SPA static serving: missing build assets", () => {
       writeFileSync(join(root, "apps", app, "dist", "index.html"), shell);
       writeFileSync(join(root, "apps", app, "dist", "assets", `index-${app}.js`), chunk);
     }
+    const chunk = join(root, "apps", "workboard", "dist", "assets", "index-workboard.js");
+    writeFileSync(`${chunk}.br`, brotliCompressSync(WORKBOARD_CHUNK));
+    writeFileSync(`${chunk}.gz`, gzipSync(WORKBOARD_CHUNK));
+    // An asset without copies (a font).
+    writeFileSync(join(root, "apps", "workboard", "dist", "assets", "inter.woff2"), "font");
     // The dist resolver looks up from the cwd first.
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
     try {
@@ -100,6 +106,42 @@ describe("SPA static serving: missing build assets", () => {
     const workboard = await server.inject({ method: "GET", url: "/workboard/assets/index-workboard.js" });
     expect(workboard.statusCode).toBe(200);
     expect(workboard.body).toBe(WORKBOARD_CHUNK);
+  });
+
+  it("sends Workboard's hashed assets from their compressed copies, kept for good", async () => {
+    const url = "/workboard/assets/index-workboard.js";
+    const kept = { "cache-control": "public, max-age=31536000, immutable", vary: "Accept-Encoding" };
+    const br = await server.inject({ method: "GET", url, headers: { "accept-encoding": "gzip, deflate, br, zstd" } });
+    expect(br.statusCode).toBe(200);
+    expect(br.headers).toMatchObject({ ...kept, "content-encoding": "br" });
+    expect(br.headers["content-type"]).toMatch(/javascript/);
+    expect(brotliDecompressSync(br.rawPayload).toString()).toBe(WORKBOARD_CHUNK);
+    const gz = await server.inject({ method: "GET", url, headers: { "accept-encoding": "gzip" } });
+    expect(gz.headers).toMatchObject({ ...kept, "content-encoding": "gzip" });
+    expect(gunzipSync(gz.rawPayload).toString()).toBe(WORKBOARD_CHUNK);
+    const plain = await server.inject({ method: "GET", url });
+    expect(plain.headers).toMatchObject(kept);
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    const part = await server.inject({ method: "GET", url, headers: { range: "bytes=0-5" } });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers).toMatchObject(kept);
+    const font = await server.inject({ method: "GET", url: "/workboard/assets/inter.woff2", headers: { "accept-encoding": "br" } });
+    expect(font.headers).toMatchObject({ ...kept, "content-type": "font/woff2" });
+    expect(font.headers["content-encoding"]).toBeUndefined();
+    expect(font.body).toBe("font");
+  });
+
+  it("lets the browser keep the extension's frame pages, and no other page of the app", async () => {
+    for (const url of ["/workboard/frame/report", "/workboard/frame/report?shift=5", "/workboard/frame/customs"]) {
+      const frame = await server.inject({ method: "GET", url, headers: { "accept-encoding": "br" } });
+      expect(frame.statusCode).toBe(200);
+      expect(frame.body).toBe(WORKBOARD_SHELL);
+      expect(frame.headers).toMatchObject({ "cache-control": "public, max-age=600, stale-while-revalidate=3600", vary: "Accept-Encoding" });
+      expect(frame.headers["set-cookie"]).toBeUndefined();
+    }
+    for (const url of ["/workboard/", "/workboard/report/5", "/workboard/frame/other", "/login"]) {
+      expect((await server.inject({ method: "GET", url })).headers["cache-control"]).toBe("public, max-age=0");
+    }
   });
 
   it.each([

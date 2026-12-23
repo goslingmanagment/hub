@@ -249,9 +249,7 @@
     border: 1px solid var(--ui-line);
     border-radius: 5px;
     color: var(--ui-text-3);
-    font:
-      500 12px/1 Inter,
-      sans-serif;
+    font: 500 12px/1 var(--ui-font);
     pointer-events: none;
     transition:
       opacity var(--cf-dur-fast) ease,

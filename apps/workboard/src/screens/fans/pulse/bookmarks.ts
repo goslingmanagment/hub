@@ -1,41 +1,38 @@
 import { useState } from "react";
-import { tabKey } from "@/app/edition";
 import { markKey, type Mark, type Row } from "./model.js";
 
-function read(key: string) {
-  try { return sessionStorage.getItem(tabKey(key)); } catch { return null; }
-}
-
-function write(key: string, value: string) {
-  try { sessionStorage.setItem(tabKey(key), value); } catch { /* The in-memory choice still applies. */ }
-}
+// Memory only: a reading position lives as long as the page does. Nothing about a fan is left in the browser's storage.
+let masked = false;
+const bookmarks = new Map<string, ReadonlyMap<string, Mark>>();
 
 export function useMask() {
-  const key = "workboard:mask-reactivation";
-  const [mask, set] = useState(() => read(key) === "1");
-  return { mask, toggle: () => { write(key, mask ? "0" : "1"); set(!mask); } };
+  const [mask, set] = useState(masked);
+  return { mask, toggle: () => { masked = !mask; set(masked); } };
 }
 
-/** A local reading position per tab and viewer. The Hub queue and holds stay untouched. */
+const bookKey = (user: number, page: string) => user + ":" + page;
+
+/** The marks still standing: a row whose version moved on lost its mark. */
+export function readBookmarks(user: number, page: string, rows: readonly Row[]): Map<string, Mark> {
+  const kept = bookmarks.get(bookKey(user, page));
+  const result = new Map<string, Mark>();
+  for (const version of rows.map(markKey)) {
+    const value = kept?.get(version);
+    if (value !== undefined) result.set(version, value);
+  }
+  return result;
+}
+
+export function writeBookmarks(user: number, page: string, rows: readonly Row[], next: ReadonlyMap<string, Mark>): Map<string, Mark> {
+  const latest = new Set(rows.map(markKey));
+  const saved = new Map([...next].filter(([version]) => latest.has(version)));
+  bookmarks.set(bookKey(user, page), saved);
+  return saved;
+}
+
+/** A local reading position per page and viewer. The Hub queue and holds stay untouched. */
 export function useBookmarks(user: number, page: string, rows: Row[]) {
-  const key = "workboard:pulse:" + user + ":" + page;
-  const [marks, set] = useState(() => {
-    const result = new Map<string, Mark>();
-    try {
-      const pairs = new Map<string, Mark>(JSON.parse(read(key) ?? "[]"));
-      for (const row of rows) {
-        const version = markKey(row);
-        const value = pairs.get(version);
-        if (value === "seen" || value === "later") result.set(version, value);
-      }
-    } catch { /* A missing or unreadable bookmark never hides a row. */ }
-    return result;
-  });
-  const save = (next: Map<string, Mark>) => {
-    const latest = new Set(rows.map(markKey));
-    for (const version of next.keys()) if (!latest.has(version)) next.delete(version);
-    set(next);
-    write(key, JSON.stringify([...next]));
-  };
+  const [marks, set] = useState(() => readBookmarks(user, page, rows));
+  const save = (next: Map<string, Mark>) => set(writeBookmarks(user, page, rows, next));
   return [marks, save] as const;
 }

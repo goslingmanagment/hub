@@ -1,5 +1,8 @@
 @import "./fonts/inter.css";
 
+/* Every screen, the classic edition and the extension's frames too, wears the app's own Inter: nothing comes from Google. */
+:root[data-product="workboard"] { --ui-font: "Workboard Inter", Inter, -apple-system, BlinkMacSystemFont, sans-serif; }
+
 /* The switch is the only new element in the classic edition. */
 .wb-edition {
   display: flex;
@@ -97,7 +100,6 @@
   --color-down: var(--ui-down);
 
   --ui-side-width: 232px;
-  --ui-font: "Workboard Inter", Inter, -apple-system, BlinkMacSystemFont, sans-serif;
   --ui-radius: 9px;
   --ui-radius-lg: var(--wb-radius);
   --wb-radius: 16px;

@@ -19,11 +19,37 @@
         }
       })()
     </script>
+    <!--
+      The extension offers the frame its port on the document's `load`, often before the app listens, and again only half
+      a second later. In a frame document this keeps the first offer of the parent with the key of our own address;
+      screens/report/transport.ts takes the key and the offer from here (`EarlyFrame`) and answers it.
+    -->
+    <script>
+      (function () {
+        if (window.parent === window || location.pathname.slice("%BASE_URL%".length).split("/")[0] !== "frame") return;
+        var hash = location.hash.slice(1);
+        var key = new URLSearchParams(hash).get("k");
+        if (!key) return;
+        // The key leaves the address at once.
+        history.replaceState(null, "", location.pathname + location.search);
+        var early = { hash: hash, taken: false, offer: null, stop: function () { window.removeEventListener("message", onOffer); } };
+        function onOffer(event) {
+          var data = event.data;
+          if (event.source !== window.parent || !data || data.cg !== "report-board/port" || data.key !== key) return;
+          var port = event.ports[0];
+          if (early.offer) {
+            if (port) port.close();
+          } else if (port || data.v !== 2) early.offer = event;
+        }
+        window.addEventListener("message", onOffer);
+        window.__wbFrame = early;
+      })()
+    </script>
     <title>Workboard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- The app's own Inter (src/app/fonts): Russian and digits are on every screen; the wider subsets load when met. -->
+    <link rel="preload" href="/src/app/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/app/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>

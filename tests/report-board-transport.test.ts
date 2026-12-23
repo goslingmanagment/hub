@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -226,5 +228,49 @@ describe("the handshake (version 2)", () => {
     const top = frameWindow();
     (top.win as { parent: unknown }).parent = top.win;
     expect(await acceptPort(top.win, takeFrameKey(top.win))).toEqual({ kind: "none" });
+  });
+
+  /** The head's own script of index.html, run in this window before the app is there. */
+  function runHead(win: FrameWindowLike) {
+    const html = readFileSync(new URL("../apps/workboard/index.html", import.meta.url), "utf8").replaceAll("%BASE_URL%", "/workboard/");
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!).find((code) => code.includes("report-board/port"))!;
+    runInNewContext(script, { window: win, location: win.location, history: win.history, URLSearchParams });
+  }
+
+  it("takes the port offered before the app was there, and closes the offers after it", async () => {
+    const { win, parent, replaced, deliver, handlers } = frameWindow(`#k=${KEY}&v=2&caps=find-null`);
+    runHead(win);
+    expect(replaced).toEqual(["/workboard/frame/report?shift=7"]);
+    const closed: string[] = [];
+    const offer = (name: string, key = KEY) => {
+      const one = port(name);
+      (one as unknown as { close: () => void }).close = () => closed.push(name);
+      deliver({ source: parent as unknown as MessageEventSource, data: { cg: "report-board/port", v: 2, key }, ports: [one] });
+      return one;
+    };
+    offer("a page script's guess", "ffffffffffffffffffffffffffffffff");
+    const first = offer("first");
+    offer("second");
+    // The address is empty by now: the app reads the key the head kept, once.
+    win.location.hash = "";
+    const key = takeFrameKey(win);
+    expect(key).toEqual({ key: KEY, v: 2, caps: [FRAME_CAP_FIND_NULL] });
+    const result = await acceptPort(win, key);
+    expect(result.kind === "port" && result.port).toBe(first);
+    expect(first.said).toEqual([{ t: "ready", v: 2 }]);
+    expect(closed).toEqual(["second"]);
+    expect(handlers.size).toBe(0);
+    expect(takeFrameKey(win)).toBeNull();
+  });
+
+  it("waits for the port as before when none came early", async () => {
+    const { win, parent, deliver, handlers } = frameWindow();
+    runHead(win);
+    win.location.hash = "";
+    const accepted = acceptPort(win, takeFrameKey(win));
+    const right = port("the one");
+    deliver({ source: parent as unknown as MessageEventSource, data: { cg: "report-board/port", v: 2, key: KEY }, ports: [right] });
+    expect(await accepted).toEqual({ kind: "port", port: right });
+    expect(handlers.size).toBe(0);
   });
 });

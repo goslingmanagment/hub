@@ -1,13 +1,21 @@
 import { Minimize2 } from "lucide-react";
-import { useCallback, useEffect, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { FrameGate, useFramePort, useRereadOnShow } from "@/shared/frame";
+import { FrameGate, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
 import { readFailure, useCustomBoard, useCustomsReread } from "./data";
-import { CustomsFactsScreen } from "./facts";
-import { CustomsBoardScreen, RecordFromSaleModal } from "./index";
+import "./customs.css";
+
+// The screens come beside the port's handshake and the board's first answer: the frame itself is a few kilobytes and
+// says «Открываем…» at once. A failure is said where the screen is drawn.
+const loadFacts = () => import("./facts");
+const loadBoard = () => import("./index");
+const CustomsFactsScreen = lazy(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
+const CustomsBoardScreen = lazy(() => loadBoard().then((module) => ({ default: module.CustomsBoardScreen })));
+const RecordFromSaleModal = lazy(() => loadBoard().then((module) => ({ default: module.RecordFromSaleModal })));
+const ahead = (load: () => Promise<unknown>) => void load().catch(() => undefined);
 
 /**
  * `/frame/custom?page=<page>&fan=<fan ref>&name=<fan's name>`: «Записать кастом» in the extension's frame over the site
@@ -21,18 +29,21 @@ export function FrameCustomScreen() {
   const page = search.get("page") ?? "";
   const fan = search.get("fan") ?? "";
   const name = search.get("name");
+  useEffect(() => ahead(loadBoard), []);
   return (
     <FrameGate link={link} title="Записать кастом">
       {(transport) => (
         <div className="cus-frame">
-          <RecordFromSaleModal
-            page={page}
-            fan={fan}
-            {...(name === null || name === "" ? {} : { fanName: name })}
-            fixedPage
-            onRecorded={(code) => transport.post({ t: "done", screen: "custom", code })}
-            onClose={() => transport.post({ t: "collapse" })}
-          />
+          <Suspense fallback={<Gate waiting>Открываем…</Gate>}>
+            <RecordFromSaleModal
+              page={page}
+              fan={fan}
+              {...(name === null || name === "" ? {} : { fanName: name })}
+              fixedPage
+              onRecorded={(code) => transport.post({ t: "done", screen: "custom", code })}
+              onClose={() => transport.post({ t: "collapse" })}
+            />
+          </Suspense>
         </div>
       )}
     </FrameGate>
@@ -87,9 +98,11 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   const board = useCustomBoard(null);
   return (
     <main className="wb-main cus-frame-main">
-      {!board.data ? <FrameWaiting collapse={collapse} />
-        : board.data.factsOn ? <CustomsFactsScreen frame={frame} />
-        : <CustomsBoardScreen frame={frame} />}
+      <Suspense fallback={<FrameWaiting collapse={collapse} />}>
+        {!board.data ? <FrameWaiting collapse={collapse} />
+          : board.data.factsOn ? <CustomsFactsScreen frame={frame} />
+          : <CustomsBoardScreen frame={frame} />}
+      </Suspense>
     </main>
   );
 }
@@ -103,6 +116,7 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
  * say `collapse`.
  */
 export function FrameCustomsScreen() {
+  useEffect(() => ahead(loadFacts), []);
   const link = useFramePort({ client: true });
   return (
     <FrameGate link={link} title="Кастомы" opensFrom="«Кастомы» открываются кнопкой «Кастомы» в ChatGoose на Fansly или в ChatSpace.">
