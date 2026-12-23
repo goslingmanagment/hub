@@ -1,29 +1,24 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
-import { Modal, useFocusScope } from "@agency_hub_core/ui";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Modal } from "@agency_hub_core/ui";
 import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
 import { usd, when } from "../sources/model.js";
+import { ActivityBars } from "./Roster.js";
+import { FanContext } from "./FanContext.js";
 import { Transcript } from "./Transcript.js";
-import { accountLabel, action, cues, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
+import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
 import { pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 
-export function ActivityBars({ row }: { row: Row }) {
-  const max = Math.max(1, ...row.daily);
-  return <span className="fp-bars" role="img" aria-label={"Входящие за 14 дней по дням " + row.daily.join(", ")}>
-    {row.daily.map((v, i) => <i key={i} style={{ height: Math.max(8, v * 100 / max) + "%" }} data-empty={v === 0 || undefined} />)}
-  </span>;
-}
-
-function useConversation({ board, row, user, mask }: Context, visible: boolean) {
+function useConversation({ board, row, user, mask }: Context) {
   const { pageLabel } = board.page;
   const client = useQueryClient();
   const history = useInfiniteQuery({
-    enabled: visible && row.hasChat && !mask,
+    enabled: row.hasChat && !mask,
     queryKey: ["fanPulseHistory", user, pageLabel, row.member, row.version],
     queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
       params: { pageLabel, member: String(row.member) }, query: pageParam ? { before: pageParam } : {},
@@ -41,32 +36,14 @@ function useConversation({ board, row, user, mask }: Context, visible: boolean) 
 }
 type Conversation = ReturnType<typeof useConversation>;
 
-type OpenChat = (messageId?: string) => void;
+type Target = { id: string };
 
-function History({ row, history, messages, preview, message }: Conversation & { row: Row; preview?: OpenChat; message?: string }) {
+function History({ row, history, messages, target }: Conversation & { row: Row; target?: Target }) {
   if (history.isError || history.isPaused) return <div className="fp-blank" role="status">Не удалось подтвердить доступ к переписке
     <button onClick={() => void history.refetch()}>Проверить ещё раз</button></div>;
   if (!messages) return <div className="fp-blank" role="status">Загружаем историю…</div>;
   if (!messages.length) return <div className="fp-blank">Сохранённых сообщений нет</div>;
-  if (preview) {
-    const direct = messages.filter((m) => m.kind === "fan" || m.kind === "us" || m.kind === "tip");
-    const tail = direct.slice(-3);
-    const source = !row.cue && row.shift && row.topicAt && row.topic && showTopic(row)
-      ? direct.find((m) => m.kind === "fan" && m.at === row.topicAt) : null;
-    const lines = source && !tail.includes(source) ? [source, ...tail] : tail;
-    return <div className="fp-preview">
-      <strong>Личный разговор <button aria-haspopup="dialog" onClick={() => preview()}>Вся история →</button></strong>
-      {!lines.length && <p>В последних сообщениях нет личных реплик.</p>}
-      {lines.map((m) => <button key={m.id} className="fp-excerpt" aria-haspopup="dialog" title="Показать в чате"
-        onClick={() => preview(m.id)} data-team={m.kind === "us" || undefined} data-topic={m === source || undefined}>
-        <span><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}
-          {m === source && row.topic && " · " + subject[row.topic]}</b>
-          <time>{when(m.at)}</time></span>
-        <span>{m.text || (m.media ? "Вложений · " + m.media : "Без текста")}</span>
-      </button>)}
-    </div>;
-  }
-  return <Transcript name={row.name} messages={messages} target={message} hasMore={history.hasNextPage}
+  return <Transcript name={row.name} messages={messages} target={target} hasMore={history.hasNextPage}
     busy={history.isFetching} loadingMore={history.isFetchingNextPage} loadMore={() => void history.fetchNextPage()} />;
 }
 
@@ -160,30 +137,35 @@ function Fundraiser({ row, mask }: Context) {
   </section>;
 }
 
-function Summary(props: Context & Conversation & { open: OpenChat }) {
+function Summary(props: Context & Conversation & { open: (id: string) => void }) {
   const { row: r, board: b, mask, open, messages, newer } = props;
   const m = r.metrics;
   const cue = !mask && r.hasChat && r.cue ? cues[r.cue] : null;
-  // The list carries no chat text. Quote only a unique line in the open, authorized thread.
+  // A time is a jump target only when it identifies a single archived line in this thread.
   const lineAt = (kind: "fan" | "us", at: string | null) => {
-    if (!cue || !at) return null;
+    if (!at) return null;
     const matches = messages?.filter((line) => line.kind === kind && line.at === at);
-    return matches?.length === 1 && matches[0]?.text ? matches[0] : null;
+    return matches?.length === 1 ? matches[0] : undefined;
   };
   const source = lineAt("fan", r.topicAt);
   const previous = lineAt("us", r.lastQuestion);
+  function moment(kind: "fan" | "us", at: string | null) {
+    const line = lineAt(kind, at);
+    return line ? <button className="fp-jump" onClick={() => open(line.id)} title="Показать в переписке">
+      <MessageCircle size={13} />{when(at)}</button> : when(at);
+  }
   return <div className="fp-facts">
     {newer ? <div role="status" className="fp-reason">В чате есть новые сообщения. Обновляем очередь…</div>
     : <section className="fp-reason" data-lane={r.lane}>
       <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
       {cue ? <>
         <p className="fp-suggestion">{cue.next}</p>
-        {r.reason === "followUp" && <p>{previous
-          ? <>Прошлый вопрос без ответа<button className="fp-quote" aria-haspopup="dialog" onClick={() => open(previous.id)}><q>{previous.text}</q></button></>
+        {r.reason === "followUp" && <p>{previous?.text
+          ? <>Прошлый вопрос без ответа<button className="fp-quote" title="Показать в переписке" onClick={() => open(previous.id)}><q>{previous.text}</q></button></>
           : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
         {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
         {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
-        {source && <button className="fp-quote fp-source" aria-haspopup="dialog" onClick={() => open(source.id)}>
+        {source?.text && <button className="fp-quote fp-source" title="Показать в переписке" onClick={() => open(source.id)}>
           <b>Фан · {when(r.topicAt)}</b>{source.text}</button>}
       </> : <p>{reasons[r.reason]}</p>}
       {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
@@ -203,33 +185,37 @@ function Summary(props: Context & Conversation & { open: OpenChat }) {
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
     </section>}
-    <Fundraiser {...props} />
     <div className="fp-summary-numbers">
-      <span>Пауза<b>{elapsed(b.asOf, r.lastIn)}</b></span>
-      <span>Обычно<b>{r.median ? r.median + " д" : "—"}</b></span>
+      <span>Всего<b>{usd(r.grossMills)}</b></span>
       <span>За 30 дней<b>{usd(m.spend30Mills)}</b></span>
+      <span title={when(r.seenAt)}>Был в сети<b>{elapsed(b.asOf, r.seenAt)}</b></span>
     </div>
+    <strong>Последний контакт <small>МСК</small></strong>
+    <dl>
+      <dt>Фан</dt><dd>{moment("fan", r.lastIn)}</dd>
+      <dt>{mask ? "Команда" : r.author ?? "Со страницы"}{r.lastByMe && r.lastByMe === r.lastOut && " · вы"}</dt><dd>{moment("us", r.lastOut)}</dd>
+      {r.lastByMe && r.lastByMe !== r.lastOut && <><dt>Я писал лично</dt><dd>{moment("us", r.lastByMe)}</dd></>}
+      {m.pendingSince && m.pendingSince !== r.lastIn && <><dt>Начало последнего хода фана</dt><dd>{moment("fan", m.pendingSince)}</dd></>}
+      {r.lastQuestion && <><dt>Вопрос без ответа</dt><dd>{moment("us", r.lastQuestion)}</dd></>}
+      <dt>Пауза{r.median ? " / обычно" : ""}</dt><dd>{elapsed(b.asOf, r.lastIn)}{r.median ? " / " + r.median + " д" : ""}</dd>
+      {m.hour !== null && !cue && <><dt>Чаще начинает разговор</dt><dd>{hours(m.hour)}–{hours(m.hour + 4)}</dd></>}
+    </dl>
+    <Fundraiser {...props} />
     {m.declining && <p>Фан стал реже начинать разговор сам · {m.starts.join(" → ")} дней за три полные недели.</p>}
     {r.lastTip && Date.parse(b.asOf) - Date.parse(r.lastTip) <= 30 * 86_400_000 && <p className="fp-support">Чаевые {m.lastTipMills !== null ? usd(m.lastTipMills) : ""} · {when(r.lastTip)}.
       {r.acknowledged ? " Благодарность в чате · " + when(r.acknowledgedAt) + "."
         : r.tipReplyAt ? " После чаевых команда ответила · " + when(r.tipReplyAt) + ". Сверьте, за что были чаевые."
           : r.partial || r.reason === "history" ? " Часть истории недоступна. Сверьте ответ в переписке." : " После чаевых личного ответа пока не видно."}</p>}
     {r.supportAt && <p>Взнос в сбор подтверждён · {when(r.supportAt)}</p>}
-    {!mask && r.hasChat && <History {...props} preview={open}/>}
+    {!mask && r.hasChat && messages && <FanContext row={r} user={props.user} pageLabel={b.page.pageLabel} />}
     {r.review?.checkpoint && <Past {...props}/>}
-    <strong>Последний личный обмен <small>МСК</small></strong>
+    <strong>Оплаты и задания <small>МСК</small></strong>
     <dl>
-      <dt>Фан</dt><dd>{when(r.lastIn)}</dd>
-      <dt>{mask ? "Команда" : r.author ?? "Со страницы"}</dt><dd>{when(r.lastOut)}</dd>
-      {r.lastByMe && <><dt>Я писал лично</dt><dd>{when(r.lastByMe)}</dd></>}
-      {m.pendingSince && <><dt>Начало последнего хода фана</dt><dd>{when(m.pendingSince)}</dd></>}
-      {r.lastQuestion && <><dt>Вопрос без ответа</dt><dd>{when(r.lastQuestion)}</dd></>}
       {r.lastTaskAt && <><dt>Отметка в очереди</dt><dd>{when(r.lastTaskAt)}</dd></>}
       {r.dispatchedAt && <><dt>{r.dispatch === "post" ? "Сбор" : "Личное"} · {mask ? "Команда" : r.dispatchedBy ?? "Страница"}</dt><dd>{when(r.dispatchedAt)}</dd></>}
       <dt>За предыдущие 30 дней</dt><dd>{usd(m.prior30Mills)}</dd>
-      <dt>Оплата</dt><dd>{when(r.lastPaid)}</dd>
+      <dt>Последняя оплата</dt><dd>{when(r.lastPaid)}</dd>
       {r.lastTip && <><dt>Чаевые</dt><dd>{when(r.lastTip)}</dd></>}
-      {r.seenAt && <><dt>Был в сети</dt><dd>{when(r.seenAt)}</dd></>}
     </dl>
     <strong>{r.recentReturn ? "Вернулся после паузы" : signalLabel[r.signal]}</strong>
     <div className="fp-rhythm"><ActivityBars row={r} /><div><b>{r.daily.reduce((sum, n) => sum + n, 0)}</b> входящих за 14 дней</div></div>
@@ -241,69 +227,70 @@ function Summary(props: Context & Conversation & { open: OpenChat }) {
   </div>;
 }
 
-const tabs = { review: "Разбор", facts: "Расчёт" };
-export type DetailTab = keyof typeof tabs;
-export function Details(props: Context & {
-  tab: DetailTab; choose: (value: DetailTab) => void;
-  chat: boolean; message: string | undefined; openChat: OpenChat; closeChat: () => void;
-  mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: number) => void;
-  index: number; count: number; overlay: boolean;
-}) {
-  const { row, mask, board, step, close, index, count, mark, setMark, overlay } = props;
-  const panel = useRef<HTMLElement>(null);
-  const { tab, choose, chat, openChat, closeChat, message } = props;
-  const panelOpen = overlay && !chat;
-  useFocusScope(panel, panelOpen);
-  const conversation = useConversation(props, chat || tab === "review");
-  const { pageLabel, platform, account } = board.page;
-  const card = <aside ref={panel} className="fp-details" aria-label="Карточка спендера"
-    role={panelOpen ? "dialog" : undefined} aria-modal={panelOpen || undefined} tabIndex={panelOpen ? -1 : undefined}
-    onKeyDown={(e) => { if (panelOpen && e.key === "Escape") close(); }}>
-    <div className="fp-prev">
-      <button onClick={close}><ArrowLeft size={16}/>К списку</button>
-      {overlay && <small>{pageLabel}</small>}
-      <span>{index + 1} из {count}</span>
-      <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
-      <button aria-label="Следующий фан" disabled={index >= count - 1} onClick={() => step(1)}><ChevronRight size={18}/></button>
-    </div>
-    <div className="fp-title">
-      <div><h2>{shortName(row, mask)}</h2>
-        <span>{!mask && row.handle && "@" + row.handle + " · "}{row.subscribed ? "Подписан" : "Без подписки"}</span></div>
-      {!mask && <a aria-label="Открыть карточку фана" title="Открыть карточку фана" target="_blank" rel="noopener noreferrer"
-        href={fanCardHref(pageLabel, platform, row.ref)}><ArrowUpRight size={19}/></a>}
-      <div><b>{usd(row.grossMills)}</b><span>За всё время</span></div>
-    </div>
+type ReaderProps = Context & {
+  mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: -1 | 1) => void;
+  index: number; count: number;
+};
+
+const onePane = "(max-width: 860px)";
+function onResize(update: () => void) {
+  const media = window.matchMedia(onePane);
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
+
+function Reader(props: ReaderProps) {
+  const { row, mask, board, mark, setMark } = props;
+  const conversation = useConversation(props);
+  const canRead = !mask && row.hasChat;
+  const [pane, setPane] = useState<"chat" | "fan" | "facts">(canRead ? "chat" : "fan");
+  const narrow = useSyncExternalStore(onResize, () => window.matchMedia(onePane).matches);
+  const [target, setTarget] = useState<Target>();
+  const open = (id: string) => { setTarget({ id }); setPane("chat"); };
+  return <div className="fp-reader" data-narrow={narrow || undefined} data-summary-only={!canRead || undefined}>
+    {canRead && <div className="fp-conversation" inert={narrow && pane !== "chat"}>
+      <History row={row} {...conversation} target={target} />
+      <div className="fp-chat-foot"><LockKeyhole size={14} />Только чтение · МСК
+        {row.partial && <span>Часть истории может отсутствовать</span>}
+      </div>
+    </div>}
     <div className="fp-tabs" role="group" aria-label="Разделы карточки">
-      {(Object.keys(tabs) as DetailTab[]).map((key) => <button key={key} aria-pressed={key === tab}
-        onClick={() => choose(key)}>{tabs[key]}</button>)}
-      <button className="fp-open-chat" disabled={mask || !row.hasChat} aria-haspopup="dialog" onClick={() => openChat()}
-        title={mask ? "Текст скрыт" : !row.hasChat ? "Нет переписки" : undefined}>
-        <MessageCircle size={16}/>Открыть чат
-      </button>
+      {canRead && narrow && <button aria-pressed={pane === "chat"} onClick={() => setPane("chat")}>Чат</button>}
+      <button aria-pressed={pane === "fan" || (!narrow && pane === "chat")} onClick={() => setPane("fan")}>О фане</button>
+      <button aria-pressed={pane === "facts"} onClick={() => setPane("facts")}>Расчёт</button>
+      {!mask && <a className="fp-profile" target="_blank" rel="noopener noreferrer" title="Открыть карточку фана"
+        href={fanCardHref(board.page.pageLabel, board.page.platform, row.ref)}>Карточка <ArrowUpRight size={15}/></a>}
     </div>
-    <div className="fp-scroll" key={row.member + tab}>
-      {tab === "facts" ? <Breakdown {...props}/> : <Summary {...props} {...conversation} open={openChat}/>}
-    </div>
+    <aside className="fp-scroll" inert={pane === "facts" || (narrow && pane === "chat")} aria-label="Информация о фане" tabIndex={0}>
+      {!canRead && <p className="fp-no-chat">{mask ? "Имена и переписка скрыты" : "Переписка недоступна"}</p>}
+      <Summary {...props} {...conversation} open={open}/>
+    </aside>
+    {pane === "facts" && <aside className="fp-scroll" aria-label="Расчёт" tabIndex={0}><Breakdown {...props}/></aside>}
     <div className="fp-marks">
       <button className="wb-hot" onClick={() => setMark("seen")} aria-pressed={mark === "seen"}>
         {mark === "seen" ? <ShieldCheck size={16}/> : <Check size={16}/>}{mark === "seen" ? "Просмотрено" : "Просмотрел"}</button>
       <button aria-pressed={mark === "later"} onClick={() => setMark("later")}><Clock3 size={15}/>{mark === "later" ? "Вернуть" : "Позже"}</button>
-      <small>Только в этой вкладке · {lastIsFan(row) ? "последним писал фан" : "без отправки сообщений"}</small>
+      <small>Отметки только в этой вкладке</small>
     </div>
-  </aside>;
-  return <>
-    {card}
-    {chat && <Modal className="fp-chat" size="wide" onClose={closeChat} closeLabel="Закрыть чат" title={
-      <span className="fp-name">
-        <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{row.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>
-        <span><span className="ui-sr-only">Чат с </span><strong>{row.name}</strong>
-          <small>{row.handle && "@" + row.handle + " · "}Страница @{account}</small></span>
-      </span>
-    }>
-      <History key={row.member} row={row} {...conversation} message={message} />
-      <div className="fp-chat-foot"><LockKeyhole size={14} />Только чтение · МСК
-        {row.partial && <span>Часть истории может отсутствовать</span>}
-      </div>
-    </Modal>}
-  </>;
+  </div>;
+}
+
+export function Details(props: ReaderProps) {
+  const { row, mask, board, step, close, index, count } = props;
+  const name = shortName(row, mask);
+  const canRead = !mask && row.hasChat;
+  return <Modal className="fp-chat" size="wide" onClose={close} closeLabel={canRead ? "Закрыть чат" : "Закрыть карточку"} title={<>
+    <span className="fp-name">
+      <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{mask ? "·" : name.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>
+      <span><span className="ui-sr-only">{canRead ? "Чат с " : "Карточка фана "}</span><strong>{name}</strong>
+        <small>{!mask && row.handle && <span>@{row.handle} · </span>}@{board.page.account} · {row.subscribed ? "Подписан" : "Без подписки"}</small></span>
+    </span>
+    <span className="fp-prev">
+      <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
+      <span>{index + 1} из {count}</span>
+      <button aria-label="Следующий фан" disabled={index >= count - 1} onClick={() => step(1)}><ChevronRight size={18}/></button>
+    </span>
+  </>}>
+    <Reader key={row.member + ":" + canRead} {...props} />
+  </Modal>;
 }

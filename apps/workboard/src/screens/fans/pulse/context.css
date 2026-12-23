@@ -48,25 +48,17 @@
 .fp-receipts { display: flex; gap: 5px 14px; align-items: center; }
 .fp-receipts button:not(:disabled) { color: var(--ui-accent); cursor: pointer; }
 .fp-receipts button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
-.fp-moved button, .fp-preview strong button { color: var(--ui-accent); font-weight: 550; }
-.fp-preview, .fp-past, .fp-study { display: grid; gap: 8px; }
-.fp-preview button { font-size: 13px; }
-.fp-excerpt, .fp-past, .fp-summary-numbers { border-radius: 10px; padding: 10px 12px; background: var(--ui-bg); }
-.fp-excerpt, .fp-quote { text-align: left; color: var(--ui-text-2); overflow-wrap: anywhere; }
-.fp-excerpt[data-team] { background: var(--wb-wash); }
-.fp-excerpt[data-topic] { box-shadow: inset 3px 0 var(--wb-purple); }
-.fp-excerpt:hover, .fp-quote:hover { outline: 1px solid var(--ui-accent-line); }
-.fp-queue .fp-person small.fp-goal-tag { color: var(--wb-purple); font-size: 11px; margin-top: 1px; }
+.fp-moved button { color: var(--ui-accent); font-weight: 550; }
+.fp-past, .fp-study { display: grid; gap: 8px; }
+.fp-past, .fp-summary-numbers { border-radius: 10px; padding: 10px 12px; background: var(--ui-bg); }
+.fp-quote { text-align: left; color: var(--ui-text-2); overflow-wrap: anywhere; }
+.fp-quote:hover { outline: 1px solid var(--ui-accent-line); }
 .fp-fundraiser { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .fp-fundraiser > div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 9px; background: var(--ui-bg); }
 .fp-fundraiser > div + div { color: var(--wb-purple); background: color-mix(in srgb, currentColor 8%, transparent); }
 .fp-fundraiser b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .fp-fundraiser span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .fp-fundraiser span svg { display: inline-block; vertical-align: text-bottom; margin-right: 4px; }
-.fp-excerpt > span:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 4px; }
-.fp-excerpt time { flex: none; }
-.fp-excerpt > span:last-child { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.fp-preview [role=status] { color: var(--ui-warn-text); }
 .fp-facts .fp-past strong { margin-top: 0; }
 .fp-past { font-size: 13px; }
 .fp-past > b { color: var(--ui-accent); }
@@ -77,7 +69,6 @@
 .fp-summary-numbers, .fp-study, .fp-tiers { font-variant-numeric: tabular-nums; }
 .fp-facts dd { overflow-wrap: anywhere; max-width: 180px; }
 .fp-facts .fp-reason strong { flex-wrap: wrap; }
-.fp-queue .fp-person small.fp-cue { color: var(--ui-text); font-weight: 550; }
 .fp-facts .fp-reason .fp-suggestion { font-size: 15px; color: var(--ui-text); }
 .fp-reason q {
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
@@ -112,10 +103,7 @@
   .fp-shortcuts button { font-size: 12px; }
   .fp-summary-numbers b { font-size: 14px; }
 }
-.fp-person .fp-mobile-gap { display: none; }
 @media (max-width: 560px) {
-  .fp-person .fp-mobile-gap { display: block; }
-  .fp-person { padding: 9px 10px; }
   .fp-band h2 { font-size: 15px; }
   .fp-facts { padding: 12px; }
   .fp-frozen { padding-inline: 10px; }
