@@ -4,12 +4,11 @@ import { findFirstChatterActivity } from "@agency_hub_core/db";
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import type { ComputedWork, WholeWork } from "./chatter-shifts.ts";
-import { numbersFromTable, numbersOf, numbersWindowOf, readLiveJobNumbers, readWorkAroundShifts, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import { numbersOf, numbersWindowOf, readLiveJobNumbers, readWorkAroundShifts, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ownShiftDay, ownWindowHolds, statsWindow } from "./chatter-stats.ts";
 import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
 import { readScreensRule, ruledWork, type ScreensRule } from "./sale-rule-screens.ts";
-import { shiftsFromBook } from "./shift-book.ts";
 import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
 /**
@@ -45,9 +44,9 @@ export async function readAccountShiftNumbers(
 
   const realm = principal.sandbox?.test === true ? "test" : "live";
   // Of the live agency: one read of everyone's work for the person's own shifts, their colleagues and the team's average.
-  const whole = realm === "live" && await shiftsFromBook(app) ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined;
+  const whole = realm === "live" ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined;
   const own = await teamShiftJobs(app, { from, to, now, scope: "all", userIds: me.userIds, realm, holds, whole });
-  const rows = (await shiftRowsOf(app, own, { fromTable: await numbersFromTable(app) })).map((row) => row!);
+  const rows = (await shiftRowsOf(app, own, { fromTable: true })).map((row) => row!);
   const shifts = own.jobs.map((job, index) => ({ job, row: rows[index]!, workedMinutes: job.shift.workedMinutes }));
   const perShift = shifts.map((one) => ({ ...one, numbers: numbersOf([one]) }));
   // A shift going on is not averaged in: its reply median and its waiting fans still move (as `teamAverage`).
@@ -147,7 +146,7 @@ export async function teamAverage(
   // Their shifts on the team's pages only: a shift on another model's page is not this team's norm.
   const found = await teamShiftJobs(app, {
     from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live", holds: input.holds,
-    whole: input.whole, fromBook: input.whole === undefined && !input.test && await shiftsFromBook(app),
+    whole: input.whole, fromBook: input.whole === undefined && !input.test,
   });
   const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });

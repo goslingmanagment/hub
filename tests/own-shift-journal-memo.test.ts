@@ -24,7 +24,7 @@ vi.mock("@agency_hub_core/db", async (original) => ({
   findFirstChatterActivity: async () => null, listAuthoredSends: async () => [], listSaleLastWriters: async () => new Map(), readWeeklyGuide: async () => null,
 }));
 vi.mock("../apps/runtime/src/services/shift-book.ts", async (original) => ({
-  ...await original<typeof BookModule>(), shiftsFromBook: async () => false, readPeopleWorkBookOfLogins: read.work,
+  ...await original<typeof BookModule>(), readPeopleWorkBookOfLogins: read.work,
 }));
 vi.mock("../apps/runtime/src/services/sale-rule-screens.ts", async (original) => ({ ...await original<typeof ScreensModule>(), readScreensRule: async () => null }));
 vi.mock("../apps/runtime/src/services/ledger-reports.ts", () => ({ readAccountReports: read.ledger }));

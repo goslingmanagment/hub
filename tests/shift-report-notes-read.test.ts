@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DbModule from "@agency_hub_core/db";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import type * as BookModule from "../apps/runtime/src/services/shift-book.ts";
 import type * as RuleModule from "../apps/runtime/src/services/sale-rule-screens.ts";
 import type * as SalesModule from "../apps/runtime/src/services/team-shift-sales.ts";
 import { ServiceUnavailableError } from "../apps/runtime/src/services/errors.ts";
@@ -20,7 +19,6 @@ const fake = vi.hoisted(() => ({
   order: [] as string[],
   sales: null as unknown as (input: unknown) => Promise<unknown>,
   ledger: null as unknown as () => Promise<unknown>,
-  book: true,
 }));
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()), listSalePlatformRefs: async () => new Map<number, string>(),
@@ -33,9 +31,6 @@ vi.mock("../apps/runtime/src/services/sale-rule-screens.ts", async (importOrigin
     readPeopleLogins: async () => peopleLoginsOf([{ userId: 11, username: "mira", personId: 1, displayName: "Мира" }, { userId: 21, username: "tim", personId: 2, displayName: "Тим" }]),
   };
 });
-vi.mock("../apps/runtime/src/services/shift-book.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof BookModule>()), shiftsFromBook: async () => fake.book,
-}));
 vi.mock("../apps/runtime/src/services/team-shift-sales.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof SalesModule>()), teamShiftSalesRead: async (_db: unknown, input: unknown) => fake.sales(input),
 }));
@@ -43,9 +38,10 @@ vi.mock("../apps/runtime/src/services/ledger-team-reports.ts", () => ({ readTeam
 
 const { readShiftReportNotes } = await import("../apps/runtime/src/services/shift-report-notes.ts");
 
-const sessionOf = (role: string) => ({ authMethod: "session", authSessionId: 1, user: { id: ME, username: "mira", role, assignedPages: [] } }) as unknown as AuthPrincipal;
-const read = (role: string, pageScope: readonly number[] | undefined) =>
-  readShiftReportNotes({ db: {} } as unknown as AppContext, sessionOf(role), { query: { days: 7 } as never, pageScope }, { now: NOW });
+const sessionOf = (role: string, more: object = {}) =>
+  ({ authMethod: "session", authSessionId: 1, user: { id: ME, username: "mira", role, assignedPages: [] }, ...more }) as unknown as AuthPrincipal;
+const read = (role: string, pageScope: readonly number[] | undefined, more: object = {}) =>
+  readShiftReportNotes({ db: {} } as unknown as AppContext, sessionOf(role, more), { query: { days: 7 } as never, pageScope }, { now: NOW });
 
 /** One closed shift of `userId` on a page, with a sale no report pays. */
 const shiftOn = (userId: number, pageLabel: string, transactionId: number) => ({
@@ -58,7 +54,6 @@ describe("the read behind the notes", () => {
   beforeEach(() => {
     asked = [];
     fake.order = [];
-    fake.book = true;
     fake.sales = async (input) => {
       asked.push(input as { pages: unknown; book: unknown });
       fake.order.push("hub");
@@ -79,10 +74,9 @@ describe("the read behind the notes", () => {
     expect(notes.map((note) => [note.userIds, note.unreported.sales.map((sale) => sale.pageLabel)])).toEqual([[[ME], ["page-removed"]]]);
   });
 
-  it("reads from the minutes with the owner's switch off", async () => {
-    fake.book = false;
-    await read("owner", undefined);
-    expect(asked).toMatchObject([{ pages: "all", book: false }]);
+  it("reads the test team's days from the minutes, never from the shift book", async () => {
+    await read("chatter", [3], { sandbox: { test: true, testPageIds: [3], livePageIds: null } });
+    expect(asked).toMatchObject([{ book: false }]);
   });
 
   it("asks Hub and the ledger side by side, and answers the ledger's 503 whichever fails first", async () => {

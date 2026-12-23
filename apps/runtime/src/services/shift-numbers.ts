@@ -41,7 +41,7 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *   opens a matter.
  * - The shadow check (`compareShiftNumbers`, the job team.shift-numbers.check and `cli shift-numbers check`) counts
  *   every closed shift of the last 14 days live and compares it with its row; its line is the routine's detail in
- *   «Система → Состояние». The reads switch to the table by `teamNumbersFromTable` (off) after it shows zero.
+ *   «Система → Состояние».
  */
 
 /**

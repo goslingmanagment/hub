@@ -7,7 +7,6 @@ import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { numbersOf, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ForbiddenError } from "./errors.ts";
 import { isNewcomerRow, loadStartFacts, personStart } from "./people/start.ts";
-import { shiftsFromBook } from "./shift-book.ts";
 import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
 
 /**
@@ -68,7 +67,6 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
     return first !== null && now.getTime() - first.getTime() < FIRST_WEEK_MS;
   });
 
-  const fromBook = !test && await shiftsFromBook(app);
   const answer: TeamNewcomersResponse["newcomers"] = [];
   for (const row of newcomers) {
     const mine = startFacts.get(row.id);
@@ -78,7 +76,7 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
     if (first !== null && userIds.length > 0) {
       const from = first;
       const to = new Date(Math.min(now.getTime(), first.getTime() + FIRST_WEEK_MS + DAY_MS));
-      const found = await teamShiftJobs(app, { from, to, now, scope: pageScope ?? "all", userIds, realm: test ? "test" : "live", fromBook });
+      const found = await teamShiftJobs(app, { from, to, now, scope: pageScope ?? "all", userIds, realm: test ? "test" : "live", fromBook: !test });
       const jobs = [...found.jobs].sort((a, b) => a.shift.startedAt - b.shift.startedAt).slice(0, FIRST_SHIFTS);
       const rows = await shiftRowsOf(app, { ...found, jobs }, { fromTable: true, liveFallback: false });
       const noted = new Set((await listNotedShiftStarts(app.db, userIds)).map((one) => `${one.userId}:${one.startedAt.getTime()}`));

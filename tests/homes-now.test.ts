@@ -63,7 +63,6 @@ vi.mock("../apps/runtime/src/services/sale-homes.ts", async (original) => ({
 const book = vi.hoisted(() => ({ scoped: [] as unknown[] }));
 vi.mock("../apps/runtime/src/services/shift-book.ts", async (original) => ({
   ...(await original<typeof ShiftBookModule>()),
-  shiftsFromBook: async () => false,
   readPeopleWorkBook: async () => new Map(),
   readPeopleWorkBookScopes: vi.fn(async () => ({ scoped: book.scoped, everyone: new Map() })),
 }));

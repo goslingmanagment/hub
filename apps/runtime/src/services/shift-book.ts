@@ -21,7 +21,6 @@ import {
 } from "@agency_hub_core/db";
 import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
 
-import type { AppContext } from "../bootstrap.ts";
 import {
   breakEndsStretch,
   loginsWorkOfWhole,
@@ -39,7 +38,6 @@ import {
   type WholeWork,
   type WorkPerson,
 } from "./chatter-shifts.ts";
-import { loadEffectiveConfigField } from "./effective-config.ts";
 import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
 import { runReads, together } from "./together.ts";
 
@@ -58,12 +56,11 @@ import { runReads, together } from "./together.ts";
  * - DIRTY DAYS. A piece older than SHIFT_BOOK_FROZEN_HOURS is no longer rewritten by the job: a late change of what it
  *   is computed from — a send recorded a day late, a hand-in of an old shift, a person's schedule, logins or pages —
  *   marks its days (`shift_book_dirty_days`, of the login or of everyone), and those days are computed live from then on.
- * - THE READ (`readWholeWorkBook`): the live agency only, behind the owner's switch `teamShiftsFromTable`. The pieces
- *   begun in [bookFrom, bookTo) — before the last two days and before what the job may still rewrite — come from the book,
- *   but a marked day's, a stale row's (going, not written, another revision, written for an owner), an owner's or a test
- *   login's; every other piece is computed live by the same function over the read's tail and around each such day, a day
- *   more on each side (a piece is trusted only that far from a live read's own edges). Where the two meet the live piece
- *   wins.
+ * - THE READ (`readWholeWorkBook`): the live agency only. The pieces begun in [bookFrom, bookTo) — before the last two
+ *   days and before what the job may still rewrite — come from the book, but a marked day's, a stale row's (going, not
+ *   written, another revision, written for an owner), an owner's or a test login's; every other piece is computed live by
+ *   the same function over the read's tail and around each such day, a day more on each side (a piece is trusted only
+ *   that far from a live read's own edges). Where the two meet the live piece wins.
  * - THE READ'S START. A live read cuts the work at its start: a login at work across it gets the rest of that piece as a
  *   piece of its own, and the pieces after it in the same stretch are computed without what stood before. The book holds
  *   them whole, so such a login's first day is computed live from the read's start, as a login's whose days around it are
@@ -89,11 +86,6 @@ export const SHIFT_BOOK_MIN_DAYS = 2;
 const TRUST_MS = DAY_MS;
 /** A stop of the job longer than this leaves pieces it no longer rewrites unmarked: their days are marked. */
 const JOB_GAP_MS = HOUR_MS;
-
-/** Whether the owner's switch reads the team's closed shifts from the book (`teamShiftsFromTable`, live). */
-export async function shiftsFromBook(app: Pick<AppContext, "db" | "config">): Promise<boolean> {
-  return (await loadEffectiveConfigField(app.db, app.config, "teamShiftsFromTable")) === true;
-}
 
 // ── The writer: the shift-rows job's transaction ────────────────────────────────────────────────────────────────────
 
@@ -493,8 +485,8 @@ export async function assembleWholeWorkBook(source: ShiftBookSource): Promise<{ 
 }
 
 /**
- * `readPeopleWork`, its old pieces from the book when `book` (the owner's switch, the live agency's read): a read of the
- * test team, or one the book holds too little of, is computed live.
+ * `readPeopleWork`, its old pieces from the book when `book` (the live agency's read): a read of the test team, or one
+ * the book holds too little of, is computed live.
  */
 export async function readPeopleWorkBook(db: Database, input: PeopleWorkQuery, options: { book: boolean }): Promise<Map<number, PersonWork>> {
   if (!options.book || (input.realm ?? "live") !== "live") return readPeopleWork(db, input);

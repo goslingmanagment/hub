@@ -45,7 +45,7 @@ import {
   type PersonWork,
 } from "./chatter-shifts.ts";
 import { saleKindOf } from "./sale-kinds.ts";
-import { readPeopleWorkBook, readPeopleWorkBookOfLogins, shiftsFromBook } from "./shift-book.ts";
+import { readPeopleWorkBook, readPeopleWorkBookOfLogins } from "./shift-book.ts";
 import {
   RULED_SALES_LEAD_MS,
   homeCredit,
@@ -427,7 +427,7 @@ export interface ChatterStatsInput {
   realm?: "live" | "test";
   /** The screens' switch as given (null — off); absent — as stored. */
   rule?: ScreensRule | null;
-  /** The live agency's read with the owner's switch on: the old closed work from the shift book (shift-book.ts). */
+  /** The live agency's read: the old closed work from the shift book (shift-book.ts). */
   book?: boolean;
 }
 
@@ -910,7 +910,7 @@ async function accountStatsInput(app: AppContext, principal: AuthPrincipal, inpu
   });
   return {
     userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
-    realm: realmOf(principal), book: realmOf(principal) === "live" && await shiftsFromBook(app),
+    realm: realmOf(principal), book: realmOf(principal) === "live",
   };
 }
 
@@ -938,7 +938,7 @@ export async function readTeamChatterStats(
   const { pages } = await personStatsPages(app, { ...window, userIds, assigned });
   const stats = await computeChatterStats(app.db, {
     userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now, realm,
-    book: realm === "live" && await shiftsFromBook(app),
+    book: realm === "live",
   });
   return { people, stats, serverNow: now.toISOString() };
 }
