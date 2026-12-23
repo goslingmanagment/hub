@@ -5,7 +5,6 @@ import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, inse
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { computeChatterStats } from "../apps/runtime/src/services/chatter-stats.ts";
-import { runBeforeAfter } from "../apps/runtime/src/services/sale-rule-before-after.ts";
 import { computeShiftReview } from "../apps/runtime/src/services/shift-review.ts";
 import { teamShiftSalesRead } from "../apps/runtime/src/services/team-shift-sales.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -141,18 +140,6 @@ describe("whom a home credits", () => {
     expect(daySales).toEqual([expect.objectContaining({ netMills: NET.claimed, verdict: "none", holderName: "credit-claimant" })]);
     expect(review.review.shift.salesNetMills + sumOf(daySales.map((one) => one.netMills))).toBe(stats.daily.find((one) => one.date === day)?.salesNetMills);
     expect(response.outside).toMatchObject({ personNetMills: NET.claimed, decideNetMills: 0, nobodyNetMills: 0 });
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("says so in «было и стало»: the shift keeps what it had, the claimant's day gains, the rule places every sale", async (context) => {
-    if (!testDb) return context.skip();
-    const report = await runBeforeAfter(app.db, { first: day, last: day, screensFrom: day, live: false, now });
-    const dayOf = (userId: number) => report.days.find((one) => one.userId === userId && one.day === day);
-    // The old count gave the working login's shift both sales it held; the rule gives it the same, by the person.
-    expect(dayOf(users.working)).toMatchObject({ beforeMills: NET.held + NET.decided, afterMills: NET.held + NET.decided });
-    expect(dayOf(users.claimant)).toMatchObject({ beforeMills: 0, afterMills: NET.claimed, ruleMills: NET.claimed });
-    expect(report.team).toMatchObject({ beforeMills: NET.held + NET.decided, afterMills: NET.held + NET.decided });
-    expect(report.outside.after).toMatchObject({ person: NET.claimed });
-    expect(report.unplaced).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("dates a share a later report counted by that report, never back on the sale's day; one counted in place stays on its shift", async (context) => {

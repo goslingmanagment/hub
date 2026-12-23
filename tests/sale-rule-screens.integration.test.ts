@@ -6,7 +6,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { computeChatterStats } from "../apps/runtime/src/services/chatter-stats.ts";
 import { readShiftReportNotes } from "../apps/runtime/src/services/shift-report-notes.ts";
-import { teamShiftSalesOf, teamShiftSalesRead } from "../apps/runtime/src/services/team-shift-sales.ts";
+import { teamShiftSalesRead } from "../apps/runtime/src/services/team-shift-sales.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -50,7 +50,7 @@ async function tip(ref: string, net: number, time: string) {
            values ($1, $2, $3, '7101', 'tip', 'pending', 'test', $4, $4, $4, $5, 'fansly:rest')`, [pageId, fan, `screens-${ref}`, net, msk(time)]);
 }
 
-const read = () => teamShiftSalesOf(app.db, { days: 7, until: nextDay, now, pages: "all" });
+const read = async () => (await teamShiftSalesRead(app.db, { days: 7, until: nextDay, now, pages: "all" })).response;
 
 describe("the screens' switch to the one rule", () => {
   beforeAll(async () => {

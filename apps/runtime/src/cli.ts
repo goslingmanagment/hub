@@ -4498,7 +4498,7 @@ export function buildProgram() {
       }
     });
 
-  // Whose a sale is by the one rule, its comparison with the ledger, and the shift rows (sale-rule-cli.ts).
+  // Whose a sale is by the one rule, and the shift rows (sale-rule-cli.ts).
   registerSaleRuleCommands(program);
   // The stored shift numbers' shadow check (shift-numbers-cli.ts).
   registerShiftNumbersCommands(program);
