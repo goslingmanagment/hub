@@ -16,7 +16,7 @@ export function PageFilter({ pages: own, everyPage = true }: {
   everyPage?: boolean;
 } = {}) {
   const { page, setPage } = usePageFilter();
-  const pages = usePages();
+  const pages = usePages({ enabled: own === undefined });
   const groups = groupPagesByModel(own ?? pages.data ?? []);
 
   const items: MenuEntry[] = [

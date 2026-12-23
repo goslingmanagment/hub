@@ -93,7 +93,7 @@ describe("the addresses of the first reads", () => {
 
   it("are the other screens' own", async () => {
     const list = { state: "open", limit: 500 } as const;
-    expect(readsOf("/waiting", OWNER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: list }), kernel.mattersWaiting({ query: {} })])]);
+    expect(readsOf("/waiting", OWNER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: list }), kernel.mattersWaiting({ query: {} }), kernel.pages()])]);
     expect(readsOf("/waiting", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: { ...list, view: "inbox" } })])]);
     expect(readsOf("/customs/K-12", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.customOrdersBoard({ query: {} })])]);
     expect(readsOf("/reactivation", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPulsePages()])]);

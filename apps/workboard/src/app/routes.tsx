@@ -1,6 +1,5 @@
 import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type RouteObject } from "react-router";
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
-import { leadOnly } from "@/shared/leadOnly";
 import { useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
 import type { Part } from "@/shared/part";
@@ -11,6 +10,7 @@ import { RoleGate, TeamGate } from "./RoleGate.js";
 import { Shell, ScreenFallback } from "./Shell.js";
 
 import { readWaitingAhead } from "../screens/waiting/ahead.js";
+import { TeamWaiting } from "../screens/waiting/team.js";
 import { frameDocument, studio, previewId, routerBase } from "./edition.js";
 import { PreviewBar } from "./Preview.js";
 
@@ -36,12 +36,10 @@ async function withParts<T>(Component: T, parts: (viewer: Viewer) => Pick<Part<n
   return { Component };
 }
 
-const teamWaiting = leadOnly(() => import("../screens/waiting/index.js").then((m) => ({ default: m.WaitingScreen })));
-
 /** «Ждут вас»: the team's code behind the entry, and the reads, go beside the entry and not one after another. */
 function openWaitingAhead(viewer: Viewer | null) {
   if (viewer?.role == null || ![...TEAM, ...CHATTER].includes(viewer.role)) return;
-  if (viewer.leadsTeam) void teamWaiting.load();
+  if (viewer.leadsTeam) void TeamWaiting.load();
   readWaitingAhead(viewer);
 }
 

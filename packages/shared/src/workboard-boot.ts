@@ -250,7 +250,7 @@ const SCREENS: readonly BootScreen[] = [
     at: /^\/waiting$/,
     chunks: [screen("waiting/entry")],
     plan: ({ viewer: { leads } }) => leads
-      ? { reads: [NAV, read("/api/v1/matters", { state: "open", limit: 500 }), "/api/v1/matters/waiting"], chunks: [screen("waiting/index")] }
+      ? { reads: [NAV, read("/api/v1/matters", { state: "open", limit: 500 }), "/api/v1/matters/waiting", "/api/v1/pages"], chunks: [screen("waiting/index")] }
       : { reads: [NAV, read("/api/v1/matters", { state: "open", limit: 500, view: "inbox" })], chunks: [] },
   },
   {
