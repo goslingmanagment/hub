@@ -75,6 +75,10 @@ page's money lock.
 - **Capture.** With `captureEngineCasMode = pointer_only` (production) the sync engine's larger `observations` rows have no
   inline payload: the body is a `hot_zstd` object. To step back, set it to `off`: new rows are inline again, written ones stay
   readable. Never go back to an image older than `435db0063cae`.
+- **The message archive.** `projections/message-archive.ts` copies `message.*` events into `message_archive`, a page of events and
+  its watermark in one transaction. `message-archive-wake.ts` runs it when events are appended; the minutely sweep catches what
+  that missed. The table's writers take `lockMessageArchiveWriters`: after the chat and `domain_event_seq`, before the first
+  archive row. A Postgres notification is heard through `pg-listen.ts` and is only a hint: it may be lost.
 - **AI.** What a person asks for goes through the gateway (`ai-gateway.ts` and its parts beside it,
   `docs/ai-gateway-contract.md`): keys, prompts, spend. Photos in chats are described by `ai-media-describe/`
   (`docs/runbooks/ai-media-describe.md`), voice notes are made by `voice-notes.ts`.

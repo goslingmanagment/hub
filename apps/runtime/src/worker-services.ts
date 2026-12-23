@@ -86,6 +86,7 @@ import {
 import {
   MESSAGE_ARCHIVE_SWEEP_QUEUE,
 } from "./services/projections/message-archive.ts";
+import { startMessageArchiveWake } from "./services/projections/message-archive-wake.ts";
 import {
   VOICE_NOTES_SWEEP_QUEUE,
   runVoiceNotesNightlyRetention,
@@ -187,7 +188,7 @@ const WORKER_HEALTH_WRITE_INTERVAL_MS = 30_000;
 
 type WorkerBoss = Pick<
   PgBoss,
-  "complete" | "createQueue" | "fail" | "fetch" | "findJobs" | "getQueue" | "schedule" | "send" | "start" | "stop" | "touch" | "updateQueue" | "work"
+  "complete" | "createQueue" | "fail" | "fetch" | "findJobs" | "getQueue" | "notifyWorker" | "schedule" | "send" | "start" | "stop" | "touch" | "updateQueue" | "work"
 >;
 
 function resolveDueTelegramReportDate(
@@ -847,7 +848,10 @@ export async function startWorkerServices(
   await startPaymentReversalAlertsWorker(app, boss);
   registerPaymentReversalAlertsWaker(boss);
 
-  const releaseOfapiEventWorkerLock = await startOfapiEventWorker(app, boss);
+  const stopOfapiEventWorker = await startOfapiEventWorker(app, boss);
+  // New message events of either platform reach message_archive at once; the
+  // minutely projection job stays behind it.
+  const messageArchiveWake = await startMessageArchiveWake(app);
   await startOfapiCreditWorker(app, boss);
   await startOfapiChargebacksWorker(app, boss);
   await startOfapiFanAccountCheckWorker(app, boss);
@@ -935,11 +939,12 @@ export async function startWorkerServices(
       await executorPromise.catch((error) => {
         app.logger.error({ err: error }, "Sync page executor failed during shutdown");
       });
-      if (releaseOfapiEventWorkerLock) {
-        await releaseOfapiEventWorkerLock().catch((error) => {
-          app.logger.error({ err: error }, "Failed to release OFAPI event worker lock");
-        });
-      }
+      await messageArchiveWake.stop().catch((error) => {
+        app.logger.warn({ err: error }, "Message archive wake-up failed during shutdown");
+      });
+      await stopOfapiEventWorker().catch((error) => {
+        app.logger.error({ err: error }, "Failed to release OFAPI event worker lock");
+      });
       await boss.stop();
       await app.close();
     },

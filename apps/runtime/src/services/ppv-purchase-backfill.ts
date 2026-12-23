@@ -42,7 +42,9 @@ import {
   countArchivePurchasesToOpen,
   countHotPurchasesToMark,
   countPurchaseFacts,
+  listArchivePurchaseAccounts,
   listDmArchivePurchaseCandidates,
+  lockMessageArchiveWriters,
   markHotPurchasesFromLedger,
   openArchivePurchases,
   type Database,
@@ -89,7 +91,16 @@ async function applyPurchases(
   // Hot first: in the history scope its purchased_at is itself a fact source
   // for the archives.
   const hotPurchasedMarked = await markHotPurchasesFromLedger(db, scope);
-  const messageArchiveOpened = await openArchivePurchases(db, scope);
+  // Page by page under its archive lock: a pass over the page's new events may
+  // be holding the same rows (lockMessageArchiveWriters). Usually no page.
+  let messageArchiveOpened = 0;
+  for (const accountId of await listArchivePurchaseAccounts(db, scope)) {
+    messageArchiveOpened += await db.transaction(async (tx) => {
+      const page = tx as unknown as Database;
+      await lockMessageArchiveWriters(page, accountId);
+      return openArchivePurchases(page, { ...scope, accountId });
+    });
+  }
   // The material head goes row by row through the same writer the live
   // projection uses: it owns the fingerprint bookkeeping (no superseding
   // message.* event per healed row — see applyDmMessagePurchaseFact).
