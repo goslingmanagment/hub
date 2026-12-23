@@ -112,7 +112,6 @@ describe("the addresses of the first reads", () => {
     expect(readsOf("/customs/K-12", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.customOrdersBoard({ query: {} })])]);
     expect(readsOf("/reactivation", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} })])]);
     expect(readsOf("/reactivation", NARROW_OWNER)).toEqual([NAV]);
-    expect(readsOf("/reactivation", viewerOf("owner", { test: true }))).toEqual([NAV]);
     expect(readsOf("/report", CHATTER)).toEqual(await asked((kernel) => [kernel.shiftReportCurrent()]));
     expect(readsOf("/report/812?sale=9", CHATTER)).toEqual(await asked((kernel) => [kernel.shiftReport({ params: { shiftId: 812 } })]));
     // A shift's key in the address: a Moscow minute, or an instant (`shiftKey`, shared/links.tsx).

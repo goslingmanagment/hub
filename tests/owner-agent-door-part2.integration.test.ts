@@ -7,10 +7,10 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { publishAgentReport } from "../apps/runtime/src/services/agent-reports.ts";
-import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, principalOfLogin, setUserPassword } from "../apps/runtime/src/services/auth.ts";
+import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { recordCustomOrder } from "../apps/runtime/src/services/custom-orders/index.ts";
 import { applyImport, planImport } from "../apps/runtime/src/services/sale-claims-import.ts";
-import { linkUnlinkedDecision, readUnlinkedDecisions, syncUnlinkedDecisions } from "../apps/runtime/src/services/sale-claims.ts";
+import { syncUnlinkedDecisions } from "../apps/runtime/src/services/sale-claims.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { editingSession } from "./helpers/shift-report-hand-in.ts";
@@ -41,9 +41,7 @@ let writerKeyId = 0;
 let boss = 0;
 let anna = 0;
 let bella = 0;
-let tboss = 0;
 let pageOne = 0;
-let testPage = 0;
 let shiftB = 0;
 
 const call = (op: string, args: Record<string, unknown>) => server!.inject({
@@ -92,13 +90,13 @@ async function insertShift(userId: number, startedAt: string, endedAt: string): 
 }
 
 /** A sale of a page an hour ago whose home by the rule is bella's shift (written by hand, as sale-claims tests do). */
-async function sale(ref: string, net: number, pageId = pageOne): Promise<number> {
+async function sale(ref: string, net: number): Promise<number> {
   const inserted = await q(
     `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
        gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, platform_fee_mills, occurred_at, source, currency)
      values ($1, $2, 'tip', 'tip', 'posted', 'ok', $3, $3, $4, $5, now() - interval '1 hour', 'fansly:rest', 'USD')
      returning id`,
-    [pageId, ref, net + 4_000, net, 4_000],
+    [pageOne, ref, net + 4_000, net, 4_000],
   );
   const id = Number(inserted.rows[0].id);
   await q(
@@ -123,7 +121,6 @@ describe("the owner's agent door, part 2", () => {
     if (!testDb) return;
     app = createTestAppContext(testDb);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
-    await createUserAccount(app, { username: "tboss", role: "owner", password: "tboss-password-for-tests" }, AUDIT);
     for (const name of ["anna", "bella"]) {
       await createUserAccount(app, { username: name, role: "chatter" }, AUDIT);
       await setUserPassword(app, { userId: await fixtureUserId(app, name), password: `${name}-password-for-tests` }, AUDIT);
@@ -131,12 +128,8 @@ describe("the owner's agent door, part 2", () => {
     boss = await fixtureUserId(app, "boss");
     anna = await fixtureUserId(app, "anna");
     bella = await fixtureUserId(app, "bella");
-    tboss = await fixtureUserId(app, "tboss");
     const model = await createModel(app.db, { slug: "mia", name: "Mia" });
     pageOne = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-1" }))!.id;
-    // The test realm's page: its model is a test model (0414).
-    const testModel = Number((await q("insert into models (slug, name, is_test) values ('t-mia', 'T Mia', true) returning id")).rows[0].id);
-    testPage = (await createFanslyPage(app.db, { modelId: testModel, label: "t-mia-1" }))!.id;
     for (const user of [anna, bella]) await assignUserToPage(app.db, user, pageOne);
 
     server = await buildApiServer(app);
@@ -154,8 +147,6 @@ describe("the owner's agent door, part 2", () => {
     await person("boss", { role: "owner", logins: { add: [boss] } });
     await person("anna", { role: "chatter", logins: { add: [anna] } });
     await person("bella", { role: "chatter", logins: { add: [bella] } });
-    const tPerson = (await q("insert into people (code, display_name, role, state, is_test) values ('t-boss', 'Тест', 'owner', 'working', true) returning id")).rows[0]!.id;
-    await q("insert into person_logins (user_id, person_id) values ($1, $2)", [tboss, tPerson]);
     // anna and bella work mia-1; anna's standing slot is 16:00–00:00 every day.
     for (const code of ["anna", "bella"]) {
       await q("insert into person_working_pages (person_id, page_id, position) select id, $2, 0 from people where code = $1", [code, pageOne]);
@@ -213,7 +204,7 @@ describe("the owner's agent door, part 2", () => {
     expect(await money()).toEqual(before);
   });
 
-  it("reads and steps an order as the owner on the board, never its price; a test page's order does not exist", async (context) => {
+  it("reads and steps an order as the owner on the board, never its price", async (context) => {
     if (!testDb) return context.skip();
     const id = await order(pageOne, { task: "Ролик", price: "100$ тир", notes: "до пятницы" });
     const code = `K-${id}`;
@@ -245,11 +236,6 @@ describe("the owner's agent door, part 2", () => {
     const checked = await call("custom.step", { code, step: { action: "checked" } });
     expect(checked.statusCode, checked.body).toBe(200);
     expect((await q("select state from custom_orders where id = $1", [id])).rows[0].state).toBe("checked");
-
-    // The test realm's order reads as one that does not exist.
-    const testOrder = `K-${await order(testPage, { task: "Тест" })}`;
-    expect((await call("custom.show", { code: testOrder })).statusCode).toBe(404);
-    expect((await call("custom.step", { code: testOrder, step: { action: "hold", reason: "x" } })).statusCode).toBe(404);
   });
 
   it("never records or links a finding that names a sale (it would pay the order): 409, nothing written", async (context) => {
@@ -289,18 +275,16 @@ describe("the owner's agent door, part 2", () => {
 
   it("closes an agent's matter by its writer, leaves any other to its kind's service, and comments any", async (context) => {
     if (!testDb) return context.skip();
-    const open = (key: string, source: "agent" | "server", owner: { role: "owner" } | { userId: number }) => openMatter(app.db, {
-      key, kind: key.slice(0, key.indexOf(":")), source, title: "Вопрос владельцу", object: null, pageIds: [], owner, money: false, evidence: {}, link: null,
+    const open = (key: string, source: "agent" | "server") => openMatter(app.db, {
+      key, kind: key.slice(0, key.indexOf(":")), source, title: "Вопрос владельцу", object: null, pageIds: [], owner: { role: "owner" }, money: false, evidence: {}, link: null,
     }, source === "agent" ? { door: "api", agentKeyId: writerKeyId } : { door: "system" });
-    const agents = (await open("agent.ask:1", "agent", { role: "owner" })).matter;
-    const servers = (await open("question.asked:999", "server", { role: "owner" })).matter;
-    await open("agent.ask:2", "agent", { userId: tboss });
+    const agents = (await open("agent.ask:1", "agent")).matter;
+    const servers = (await open("question.asked:999", "server")).matter;
 
     const listed = await call("matter.list", { state: "open" });
     expect(listed.statusCode, listed.body).toBe(200);
     const keys = (listed.json().result.matters as Array<{ key: string }>).map((one) => one.key);
     expect(keys).toEqual(expect.arrayContaining(["agent.ask:1", "question.asked:999"]));
-    expect(keys).not.toContain("agent.ask:2");
 
     const commented = await call("matter.comment", { key: "question.asked:999", text: "посмотрю вечером" });
     expect(commented.statusCode, commented.body).toBe(200);
@@ -317,7 +301,7 @@ describe("the owner's agent door, part 2", () => {
     expectDoorEvent(await lastEvent("matter", agents.id), "matter.closed");
     expect((await call("matter.close", { key: "agent.ask:1", how: "resolved" })).json().result.transition).toBe("unchanged");
 
-    // The test realm's matter does not exist here.
+    // A matter that does not exist.
     expect((await call("matter.close", { key: "agent.ask:2", how: "resolved" })).statusCode).toBe(404);
     expect((await call("matter.comment", { key: "agent.ask:2", text: "x" })).statusCode).toBe(404);
   });
@@ -430,7 +414,7 @@ describe("the owner's agent door, part 2", () => {
     ]);
   });
 
-  it("ties a decision carried over from the ledger to its sale of the live agency, naming the key", async (context) => {
+  it("ties a decision carried over from the ledger to its sale, naming the key", async (context) => {
     if (!testDb) return context.skip();
     const decision = (await insertSaleDecision(app.db, {
       transactionId: null, pageId: null, kind: "split", shares: [{ userId: anna, percent: 100 }], pot: null, outcome: "imported", ruleHome: null,
@@ -438,15 +422,6 @@ describe("the owner's agent door, part 2", () => {
       ledgerRef: { pageLabel: "mia-1", fanRef: "fan-one", netMills: 30_000, occurredAt: new Date(Date.now() - 3_600_000).toISOString() },
     }, new Date()))!;
     expect(decision).toMatchObject({ needsLink: true });
-    const imported = async (pageId: number | null, pageLabel: string) => (await insertSaleDecision(app.db, {
-      transactionId: null, pageId, kind: "nobody", shares: [], pot: null, outcome: "imported", ruleHome: null,
-      note: "fixture", decidedByUserId: null, decidedAt: new Date(), saidBy: null, source: "ledger", ledgerDecisionId: null, ledgerRef: { pageLabel },
-    }, new Date()))!;
-    const label = (await q("select label from pages where id = $1", [testPage])).rows[0].label as string;
-    const testByLabel = await imported(null, label);
-    const testById = await imported(testPage, "fixture-obsolete-label");
-    const testOwner = (await principalOfLogin(app, tboss))!;
-    expect((await readUnlinkedDecisions(app, testOwner)).decisions.map((row) => row.id).sort()).toEqual([testById.id, testByLabel.id].sort());
     // A stated payment time does not give the owner a choice until the actual sale is synced.
     expect((await call("decision.unlinked", {})).json().result.decisions).toEqual([]);
     const liveSale = await sale("tx-owner-door-2-link", 30_000);
@@ -456,14 +431,10 @@ describe("the owner's agent door, part 2", () => {
     expect(listed.statusCode, listed.body).toBe(200);
     expect(listed.json().result.decisions.map((one: { id: number }) => one.id)).toEqual([decision.id]);
 
-    // A sale of the test realm does not exist here; the decision still waits.
-    const testSale = await sale("tx-owner-door-2-test", 30_000, testPage);
-    expect((await call("decision.link", { decisionId: decision.id, transactionId: testSale })).statusCode).toBe(404);
+    // A sale that does not exist: the decision still waits.
+    expect((await call("decision.link", { decisionId: decision.id, transactionId: 987_654_321 })).statusCode).toBe(404);
     expect((await q("select transaction_id from sale_owner_decisions where id = $1", [decision.id])).rows[0].transaction_id).toBeNull();
 
-    expect((await call("decision.link", { decisionId: testByLabel.id, transactionId: liveSale })).statusCode).toBe(404);
-    await expect(linkUnlinkedDecision(app, testOwner, { decisionId: testByLabel.id, transactionId: liveSale })).rejects.toMatchObject({ statusCode: 404 });
-    await expect(linkUnlinkedDecision(app, testOwner, { decisionId: decision.id, transactionId: testSale })).rejects.toMatchObject({ statusCode: 404 });
     const disputed = await sale("fixture-open-claim", 200);
     await q("insert into sale_claims (transaction_id, page_id, kind, state, claimed_at) values ($1, $2, 'imported', 'owner', now())", [disputed, pageOne]);
     const blocked = await call("decision.link", { decisionId: decision.id, transactionId: disputed });
@@ -474,7 +445,11 @@ describe("the owner's agent door, part 2", () => {
     expect(linked.json().result.linked).toBe(true);
     const row = (await q("select transaction_id, needs_link from sale_owner_decisions where id = $1", [decision.id])).rows[0];
     expect([Number(row.transaction_id), row.needs_link]).toEqual([liveSale, false]);
-    const second = await imported(pageOne, "fixture-obsolete-label");
+    const second = (await insertSaleDecision(app.db, {
+      transactionId: null, pageId: pageOne, kind: "nobody", shares: [], pot: null, outcome: "imported", ruleHome: null,
+      note: "fixture", decidedByUserId: null, decidedAt: new Date(), saidBy: null, source: "ledger", ledgerDecisionId: null,
+      ledgerRef: { pageLabel: "fixture-obsolete-label" },
+    }, new Date()))!;
     const replaced = await call("decision.link", { decisionId: second.id, transactionId: liveSale });
     expect(replaced.statusCode, replaced.body).toBe(200);
     expect(replaced.json().result.linked).toBe(true);

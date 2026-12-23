@@ -74,7 +74,7 @@ function createRouteTestContext(input?: {
   } satisfies AppContext;
 }
 
-const liveOwnerPrincipal = {
+const ownerPrincipal = {
   authMethod: "session" as const,
   user: {
     id: 1,
@@ -84,13 +84,6 @@ const liveOwnerPrincipal = {
     assignedPages: [],
   },
   assignedPageIds: [],
-  sandbox: { test: false, testPageIds: [2], livePageIds: [1] },
-};
-
-const testOwnerPrincipal = {
-  ...liveOwnerPrincipal,
-  user: { ...liveOwnerPrincipal.user, id: 3, username: "t-owner" },
-  sandbox: { test: true, testPageIds: [2], livePageIds: null },
 };
 
 const leadPrincipal = {
@@ -135,13 +128,10 @@ describe("health and docs route auth", () => {
     }
   });
 
-  it("requires a live owner for OpenAPI, Swagger UI and its static assets, leaving health public", async () => {
+  it("requires an owner for OpenAPI, Swagger UI and its static assets, leaving health public", async () => {
     routeMocks.authenticateSessionToken.mockImplementation(async (_app, token: string) => {
       if (token === "owner-token") {
-        return liveOwnerPrincipal;
-      }
-      if (token === "test-owner-token") {
-        return testOwnerPrincipal;
+        return ownerPrincipal;
       }
       if (token === "lead-token") {
         return leadPrincipal;
@@ -167,9 +157,8 @@ describe("health and docs route auth", () => {
       ]) {
         expect((await get(url)).statusCode, `anonymous ${url}`).toBe(401);
         expect((await get(url, "lead-token")).statusCode, `lead ${url}`).toBe(403);
-        expect((await get(url, "test-owner-token")).statusCode, `test owner ${url}`).toBe(403);
         const owner = await get(url, "owner-token");
-        expect(owner.statusCode, `live owner ${url}`).toBe(200);
+        expect(owner.statusCode, `owner ${url}`).toBe(200);
         if (url === "/api/v1/openapi.json") {
           expect(owner.json().components.securitySchemes.monitoringTokenAuth).toMatchObject({
             in: "header",

@@ -1,7 +1,7 @@
 // 0454, «Был чарджбэк» / «Был возврат» on the fan's screens, through the real server. The person (the fan and the
 // accounts joined to it) is read across the pages the reader may know of: a Workboard session only the pages it
-// reaches (the owner every live page), ChatGoose's device token every live page, never a test page's event; never a
-// sum, never another page's name. Synthetic pages, fans and sums only.
+// reaches (the owner every page), ChatGoose's device token every page; never a sum, never another page's name. Synthetic
+// pages, fans and sums only.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -39,8 +39,6 @@ describe("a fan's chargeback risk on the screens", () => {
     const model = await createModel(app.db, { slug: "demo", name: "Demo" });
     const own = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-of" }))!.id;
     const other = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-vip-of" }))!.id;
-    const testModel = Number((await q("insert into models (slug, name, is_test) values ('t-demo', 'T Demo', true) returning id")).rows[0].id);
-    const testPage = (await createOnlyFansPage(app.db, { modelId: testModel, label: "t-demo-of" }))!.id;
     await assignPageToUser(app, { userId: Number((await q("select id from users where username = 'anna'")).rows[0].id), pageLabel: "demo-of" }, AUDIT);
 
     // One person, two accounts: the asked one on demo-of, the other on demo-vip-of.
@@ -62,8 +60,6 @@ describe("a fan's chargeback risk on the screens", () => {
     });
     await event(own, fanId);
     await event(other, twin, "sale_not_counted");
-    // A test page's event of the same person: never anyone's live warning.
-    await event(testPage, twin);
 
     server = await buildApiServer(app);
     await server.ready();
@@ -100,14 +96,14 @@ describe("a fan's chargeback risk on the screens", () => {
     expect(session.json().chargebackRisk).toMatchObject({ count: 1, onOtherPages: false });
   });
 
-  it("tells the owner of every live page, never of a test page's event", async (context) => {
+  it("tells the owner of every page", async (context) => {
     if (!testDb || !server) return context.skip();
     const response = await card("boss");
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().chargebackRisk).toMatchObject({ count: 2, onThisPageCount: 1, onOtherPages: true, kind: "chargeback" });
   });
 
-  it("tells ChatGoose of the person across every live page, with no page named and no sum", async (context) => {
+  it("tells ChatGoose of the person across every page, with no page named and no sum", async (context) => {
     if (!testDb || !server) return context.skip();
     const response = await money({ authorization: `Bearer ${token}`, "x-client-version": VERSION });
     expect(response.statusCode, response.body).toBe(200);

@@ -40,7 +40,7 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 // of included, nothing written), and a failed registration read never fails the chat's length; the calibration is
 // answered from the cache while a fresh one is built; the account check and the expired webhook write the day bound to
 // their own profile; the backfill reads the archive (a page's past OFAPI accounts too) and writes only rows Hub has,
-// never a test fan's, read-only in a dry-run; the watch's matter opens and closes.
+// read-only in a dry-run; the watch's matter opens and closes.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -93,11 +93,8 @@ async function storedDay(platformUserId: string, platform = "onlyfans"): Promise
   return row?.day ?? null;
 }
 
-async function seedOnlyFansPage(label: string, options: { ofapiAccountId?: string; externalPageId?: string; test?: boolean } = {}) {
-  // A test model is one from birth (0414).
-  const modelId = options.test === true
-    ? Number((await query<{ id: string }>(`insert into models (slug, name, is_test) values ($1, $2, true) returning id::text`, [`model-${label}`, label]))[0]!.id)
-    : (await createModel(app.db, { slug: `model-${label}`, name: `Model ${label}` }))!.id;
+async function seedOnlyFansPage(label: string, options: { ofapiAccountId?: string; externalPageId?: string } = {}) {
+  const modelId = (await createModel(app.db, { slug: `model-${label}`, name: `Model ${label}` }))!.id;
   const page = await createOnlyFansPage(app.db, { modelId, label });
   if (options.ofapiAccountId !== undefined) await setPageOfapiAccountId(app.db, { pageId: page!.id, ofapiAccountId: options.ofapiAccountId });
   if (options.externalPageId !== undefined) await query(`update pages set external_page_id = $1 where id = $2`, [options.externalPageId, page!.id]);
@@ -159,13 +156,12 @@ describe("upsertFans keeps OnlyFans' registration day", () => {
 });
 
 describe("the chat header's read (clientDeletedMessages)", () => {
-  function chatter(pageIds: number[], sandbox?: HumanAuthPrincipal["sandbox"]): HumanAuthPrincipal {
+  function chatter(pageIds: number[]): HumanAuthPrincipal {
     return {
       authMethod: "device_token",
       deviceTokenId: 1,
       assignedPageIds: pageIds,
       user: { id: 900, username: "chatter", role: "chatter", assignedPages: [], mustChangePassword: false },
-      ...(sandbox === undefined ? {} : { sandbox }),
     } as HumanAuthPrincipal;
   }
 
@@ -196,11 +192,6 @@ describe("the chat header's read (clientDeletedMessages)", () => {
     expect((await read("999000000001")).registration).toBeNull();
     // Without the open chat the answer is as it was.
     expect(await read("1000", false)).not.toHaveProperty("registration");
-    // A test login is told nothing.
-    const test = await readClientDeletedMessages(app, chatter([page.id], { test: true, testPageIds: [page.id], livePageIds: null }), {
-      pageLabel: "page-a", fanRef: "1000", conversationRef: "1000",
-    });
-    expect(test.registration).toBeNull();
   });
 
   it("answers the chat's length when the registration read fails", async () => {
@@ -311,12 +302,10 @@ describe("the backfill from the archive", () => {
     const live = await seedOnlyFansPage("page-a", { ofapiAccountId: "acct_live", externalPageId: PAGE_ACCOUNT });
     // An account the page had before (custody history): its webhooks count too.
     await query(`insert into ofapi_account_bindings (account_id, page_id, generation, evidence) values ('acct_old', $1, 1, '{}')`, [live.id]);
-    const test = await seedOnlyFansPage("test-page", { test: true });
     await seedFans(live.id, [
       { id: "300000001" }, { id: "300000002" }, { id: "300000003" }, { id: "300000004" }, { id: "300000005" },
       { id: "300000006", day: "2020-06-01" }, { id: "300000012" }, { id: PAGE_ACCOUNT },
     ]);
-    await seedFans(test.id, [{ id: "300000008" }]);
     // The chats list, journaled as the sync journals it (raw row and observation).
     await persistRawPayload(app.db, {
       platformAccountId: live.id, endpoint: "dm_conversations", requestParams: { limit: 100, offset: 0 },
@@ -325,7 +314,6 @@ describe("the backfill from the archive", () => {
         { fan: { id: 300000005, joinDate: joinDate("2020-05-01") } },
         { fan: { id: 300000006, joinDate: joinDate("2020-06-02") } },
         { fan: { id: 300000007, joinDate: joinDate("2020-07-01") } },
-        { fan: { id: 300000008, joinDate: joinDate("2020-08-01") } },
         { fan: { id: Number(PAGE_ACCOUNT), joinDate: joinDate("2021-01-01") } },
       ] },
       mapperVersion: "ofapi-dm-rest-v1", payloadKind: "dm_metadata", retainUntil: retentionDate(),
@@ -375,7 +363,7 @@ describe("the backfill from the archive", () => {
     try {
       const dry = await runOnlyfansRegistrationBackfill(readOnly.app, { apply: false, chunk: 10 });
       expect(dry).toMatchObject({
-        apply: false, conflicting: 1, pageOwnAccounts: 1, testRealm: 1, noRow: 1,
+        apply: false, conflicting: 1, pageOwnAccounts: 1, noRow: 1,
         sameStored: 0, differentStored: 1, toWrite: 5, written: 0, inversions: 0, orderRefusal: null, refused: false,
       });
       // The read-only session refuses a write in the database itself, and the failure names only its step and code.
@@ -392,11 +380,11 @@ describe("the backfill from the archive", () => {
     expect(applied).toMatchObject({ toWrite: 5, written: 5, refused: false });
     expect(await Promise.all(["300000001", "300000002", "300000003", "300000004", "300000012"].map((id) => storedDay(id))))
       .toEqual(["2020-01-01", "2020-02-01", "2020-03-01", "2020-04-01", "2020-12-01"]);
-    // Told two days: skipped. A stored day: kept. No row: none made. A test fan, the model: untouched.
+    // Told two days: skipped. A stored day: kept. No row: none made. The model: untouched.
     expect(await storedDay("300000005")).toBeNull();
     expect(await storedDay("300000006")).toBe("2020-06-01");
     expect(await query(`select id from fans where platform_user_id = '300000007'`)).toEqual([]);
-    for (const id of ["300000008", PAGE_ACCOUNT]) expect(await storedDay(id), id).toBeNull();
+    expect(await storedDay(PAGE_ACCOUNT)).toBeNull();
     expect(await query(`select id from fans where platform_user_id = '300000013'`)).toEqual([]);
 
     expect(await runOnlyfansRegistrationBackfill(app, { apply: true, chunk: 10 })).toMatchObject({ toWrite: 0, written: 0, sameStored: 5 });

@@ -14,21 +14,16 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import {
   assignPageToUser, createUserAccount, createWebSessionTx, issueDeviceTokenWithPassword, setUserPassword,
 } from "../apps/runtime/src/services/auth.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 
 // Workboard's page with its first answers (api/workboard-document.ts) over the real API: every answer in it is what the
-// same cookie's own request gets, so the realm wall, a narrow session and hidden fields hold in it; the switch off, a
-// frame, a prefetch and a signed-out browser get the plain page.
+// same cookie's own request gets, so a narrow session and hidden fields hold in it; the switch off, a frame, a prefetch
+// and a signed-out browser get the plain page.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const PASSWORD = "boot-page-secret-1";
-const SANDBOX = {
-  SANDBOX_PASSWORD_T_OWNER: "sandbox-owner-1", SANDBOX_PASSWORD_T_LEAD: "sandbox-lead-1",
-  SANDBOX_PASSWORD_T_CHAT_1: "sandbox-chat-1", SANDBOX_PASSWORD_T_CHAT_2: "sandbox-chat-2",
-};
 const HTML = "<!doctype html><html><head><title>Workboard</title></head><body><div id=\"root\"></div><!--wb-boot--></body></html>";
 const LIVE_PAGE = "page-of-the-live-agency";
 const SCREENS = [
@@ -83,7 +78,6 @@ beforeAll(async () => {
   });
   await insertPersonLogin(db, { personId: person.id, userId: user.id, linkedByUserId: null });
   await db.execute(sql`insert into person_working_pages (person_id, page_id, position) values (${person.id}, ${page.id}, 0)`);
-  await seedSandbox(app, { scenarios: ["shift"], env: SANDBOX });
 
   root = mkdtempSync(join(tmpdir(), "hub-wb-boot-"));
   const dist = join(root, "apps", "workboard", "dist");
@@ -106,10 +100,8 @@ beforeAll(async () => {
     return inject(options);
   }) as never);
 
-  for (const [username, password] of [
-    ["boot-owner", PASSWORD], ["boot-chatter", PASSWORD], ["t-owner", SANDBOX.SANDBOX_PASSWORD_T_OWNER], ["t-chat-1", SANDBOX.SANDBOX_PASSWORD_T_CHAT_1],
-  ] as const) {
-    const response = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password } });
+  for (const username of ["boot-owner", "boot-chatter"]) {
+    const response = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password: PASSWORD } });
     expect(response.statusCode, response.body).toBe(200);
     cookies[username] = String([response.headers["set-cookie"]].flat()[0]).split(";")[0]!;
   }
@@ -219,7 +211,6 @@ describe("Workboard's page", () => {
           answered += 1;
           expect(timeless(told.body), `${who} ${screen} ${url}`).toEqual(timeless(own.json()));
         }
-        if (who.startsWith("t-")) expect(page.body, `${who} ${screen}`).not.toContain(LIVE_PAGE);
       }
     }
     expect(answered).toBeGreaterThan(100);

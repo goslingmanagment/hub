@@ -7,19 +7,17 @@ import { SESSION_COOKIE_NAME, createUserAccount } from "../apps/runtime/src/serv
 import { createContentopsProbe } from "../apps/runtime/src/services/content-screens-moved.ts";
 import { createPublicationDraft } from "../apps/runtime/src/services/publications.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 
 // «Публикации» and «Статистика → Контент» are ContentOps' screens (products package C2). Hub's server answers every
 // address of them before any page: the owner goes on to ContentOps' sign-in by Hub with the model of the post or the
-// page; the test team's owner, who has no ContentOps, reads where the screens are; when ContentOps does not answer,
-// the person reads that, not a browser's error. Hub's own links (matters, the console) use its hop `/contentops/…`.
+// page; when ContentOps does not answer, the person reads that, not a browser's error. Hub's own links (matters, the
+// console) use its hop `/contentops/…`.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const CONTENTOPS = "https://contentops.gosling-agency.ru";
-const PASSWORDS = { SANDBOX_PASSWORD_T_OWNER: "sandbox-owner-1" };
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -27,7 +25,6 @@ let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 let up = true;
 const asked: string[] = [];
 let owner = "";
-let testOwner = "";
 let postId = 0;
 
 async function signIn(username: string, password: string): Promise<string> {
@@ -68,11 +65,9 @@ beforeAll(async () => {
     body: publicationContentSchema.parse({ kind: "subscriber_post", text: "x", media: [{ source: "vault", mediaRef: "mia-1-m1" }], publishAt: new Date(Date.now() + 86_400_000).toISOString() }),
   });
   postId = made.id;
-  await seedSandbox(app, { scenarios: [], env: PASSWORDS });
   server = await buildApiServer(app);
   await server.ready();
   owner = await signIn("boss", "boss-password-for-tests");
-  testOwner = await signIn("t-owner", PASSWORDS.SANDBOX_PASSWORD_T_OWNER);
 }, 240_000);
 
 afterAll(async () => {
@@ -101,17 +96,6 @@ describe("Hub's content screens moved to ContentOps", () => {
     // Nobody signed in: no post's model; the page's label still names one.
     const anonymous = await open(`/contentops/publications?publication=${postId}`);
     expect(nextOf(anonymous.headers.location as string)).toBe(`/hub/publications?post=${postId}`);
-  });
-
-  it("tells the test team's owner where the screens are, never a redirect", async (context) => {
-    if (!testDb) return context.skip();
-    up = true;
-    for (const url of ["/content/publications", "/stats/content", "/contentops/stats?page=test-1"]) {
-      const response = await open(url, testOwner);
-      expect(response.statusCode, url).toBe(200);
-      expect(response.headers["content-type"]).toContain("text/html");
-      expect(response.body).toContain("t-km");
-    }
   });
 
   it("says ContentOps is not answering instead of sending the person to a browser's error", async (context) => {

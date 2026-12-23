@@ -229,7 +229,6 @@ describe("analyticsKey", () => {
     expect(key(person(1), undefined)).toBe(key(person(1), "all"));
     expect(key(person(1), "all")).not.toBe(key(person(2), "all"));
     expect(key(person(1), "all")).not.toBe(key(person(1, { narrowDeviceTokenId: 5 }), "all"));
-    expect(key(person(1), "all")).not.toBe(key(person(1, { sandbox: { test: true } }), "all"));
     expect(key(person(1), "all", { days: 7, until: undefined })).toBe(key(person(1), "all", { days: 7 }));
     expect(key(person(1), "all", { days: 7, userId: 3 })).toBe(key(person(1), "all", { userId: 3, days: 7 }));
     expect(key(person(1), "all", { days: 7 })).not.toBe(key(person(1), "all", { days: 14 }));

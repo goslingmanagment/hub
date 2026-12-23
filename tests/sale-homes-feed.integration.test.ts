@@ -28,7 +28,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // - change -> new `seq` (and unchanged write emits nothing);
 // - late commit ordering (slow transaction committing after a later one is served after cursor);
 // - `held` -> re-placed at end when granted, `limit` counts held places and `more` signals continuation;
-// - `retract` of a test page NEVER leaks into live feed, live `held`, or live `next`;
+// - a deleted `sale_homes` row reaches the feed as a `retract` with its page and nothing else;
 // - old decision outside the 2-week window reaches the feed via `sale_home_refresh_due`;
 // - stale generation does not clear a newer queued generation.
 
@@ -39,7 +39,6 @@ let app: AppContext;
 let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 let pageOne = 0;
 let pageTwo = 0;
-let testPage = 0;
 let anna = 0;
 let keyId = 0;
 let refs = 0;
@@ -111,10 +110,6 @@ describe("the sale homes feed", () => {
     pageOne = (await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-1" }))!.id;
     const nova = await createModel(app.db, { slug: "nova", name: "Nova" });
     pageTwo = (await createFanslyPage(app.db, { modelId: nova!.id, label: "nova-1" }))!.id;
-    const sandboxModel = (await testDb.pool.query(
-      "insert into models (slug, name, is_test) values ('sandbox-m', 'Sandbox M', true) returning id",
-    )).rows[0];
-    testPage = (await createFanslyPage(app.db, { modelId: Number(sandboxModel.id), label: "test-mia-1" }))!.id;
 
     await assignUserToPage(app.db, anna, pageOne);
     await insertAgentKey(testDb.db, {
@@ -343,58 +338,12 @@ describe("the sale homes feed", () => {
     expect(replay.next).toBe(String(movedSeq));
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("never leaks test-page upserts or retracts into live feed, live held, or live next", async (context) => {
+  it("tells of a deleted row as a retract with its page and no home", async (context) => {
     if (!testDb) return context.skip();
-    const liveBefore = await readSaleHomesFeed(app, { pageIds: [pageOne, pageTwo], limit: 500, agentKeyId: keyId, realm: "live" });
-    const liveStart = liveBefore.next;
-    const testStart = (await readSaleHomesFeed(app, { pageIds: [testPage], limit: 500, realm: "test" })).next;
-
-    const testTx = await insertSale({ pageId: testPage, occurredAt: msk("2026-11-14 10:00"), netMills: 9_000 });
+    const start = (await readSaleHomesFeed(app, { pageIds: [pageOne, pageTwo], limit: 500, agentKeyId: keyId })).next;
+    const retractTx = await insertSale({ pageId: pageOne, occurredAt: msk("2026-11-14 12:00"), netMills: 2_000 });
     await upsertSaleHomes(app.db, [{
-      transactionId: testTx,
-      pageId: testPage,
-      occurredAt: msk("2026-11-14 10:00"),
-      netMills: 9_000,
-      home: "nobody",
-      reason: "no_holder",
-      pot: null,
-      waitsUntil: null,
-      shares: [],
-      ruleVersion: "2026-11-12.1",
-    }], msk("2026-11-14 11:00"));
-    // Delete the test page's `sale_homes` row (trigger emits `retract` with `is_test = true`).
-    await testDb.pool.query("delete from sale_homes where transaction_id = $1", [testTx]);
-
-    // Live reader sees nothing in homes, nothing in held, and `next` does NOT move.
-    const liveAfter = await readSaleHomesFeed(app, { pageIds: [pageOne, pageTwo], since: liveStart, limit: 500, agentKeyId: keyId, realm: "live" });
-    expect(liveAfter.homes).toEqual([]);
-    expect(liveAfter.held).toEqual([]);
-    expect(liveAfter.next).toBe(liveStart);
-    expect(liveAfter.more).toBe(false);
-
-    // Test reader sees the test page's retract cleanly.
-    const testAfter = await readSaleHomesFeed(app, { pageIds: [testPage], since: testStart, limit: 500, realm: "test" });
-    expect(testAfter.homes.map((one) => [one.transactionId, one.op, one.pageLabel])).toEqual([
-      [testTx, "retract", "test-mia-1"],
-      [testTx, "retract", "test-mia-1"],
-    ]);
-    expect(testAfter.homes[1]).toMatchObject({
-      op: "retract",
-      occurredAt: null,
-      netMills: null,
-      saleKind: null,
-      home: null,
-      reason: null,
-      pot: null,
-      waitsUntil: null,
-      ruleVersion: null,
-      shares: [],
-    });
-
-    // Live page retract DOES reach the live feed with `op: "retract"` and `pageLabel`.
-    const liveRetractTx = await insertSale({ pageId: pageOne, occurredAt: msk("2026-11-14 12:00"), netMills: 2_000 });
-    await upsertSaleHomes(app.db, [{
-      transactionId: liveRetractTx,
+      transactionId: retractTx,
       pageId: pageOne,
       occurredAt: msk("2026-11-14 12:00"),
       netMills: 2_000,
@@ -405,15 +354,15 @@ describe("the sale homes feed", () => {
       shares: [],
       ruleVersion: "2026-11-12.1",
     }], msk("2026-11-14 12:30"));
-    const afterUpsert = await feedHttp(`?since=${liveStart}&limit=500`);
-    expect(afterUpsert.homes.map((one) => [one.transactionId, one.op])).toEqual([[liveRetractTx, "upsert"]]);
-    await testDb.pool.query("delete from sale_homes where transaction_id = $1", [liveRetractTx]);
+    const afterUpsert = await feedHttp(`?since=${start}&limit=500`);
+    expect(afterUpsert.homes.map((one) => [one.transactionId, one.op])).toEqual([[retractTx, "upsert"]]);
+    await testDb.pool.query("delete from sale_homes where transaction_id = $1", [retractTx]);
     const afterDelete = await feedHttp(`?since=${afterUpsert.next}&limit=500`);
     expect(afterDelete.homes).toEqual([{
       seq: expect.any(Number),
       at: expect.any(String),
       op: "retract",
-      transactionId: liveRetractTx,
+      transactionId: retractTx,
       pageLabel: "mia-1",
       occurredAt: null,
       netMills: null,

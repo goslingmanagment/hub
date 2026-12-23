@@ -55,7 +55,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // 4. Manual event pot: pure preview (zero DB writes), concurrent postPotDistribution race (strictly one succeeds),
 //    cross-pot remaining-base invariant (moving sale from pot A to pot B refuses double distribution until A is reversed),
 //    manual pot sale-left matter + explicit reversal + close pot preserving historical distributions;
-// 5. K2 `held` with `pageLabels` and re-placement at end on page grant + test-realm isolation (never in live feed/held/next);
+// 5. K2 `held` with `pageLabels` and re-placement at end on page grant;
 // 6. Cutover validation: day < pots_from validates coverage via ledger HTTP (no Hub distribution written);
 //    day >= pots_from validates open Hub pot coverage;
 // 7. DB immutability triggers forbid UPDATE of base_mills and DELETE of live pot_distributions / pot_distribution_parts.
@@ -75,11 +75,9 @@ let alexUserId = 0;
 let kateUserId = 0;
 let miaModelId = 0;
 let novaModelId = 0;
-let testModelId = 0;
 let pageMia1 = 0;
 let pageNova1 = 0;
 let pageEmpty = 0;
-let pageTest1 = 0;
 let agentKeyId = 0;
 let txSeq = 0;
 
@@ -289,12 +287,6 @@ describe("Workboard pots (0443, H11)", () => {
     const nova = await createModel(app.db, { slug: "nova", name: "Nova" });
     novaModelId = nova!.id;
     pageNova1 = (await createFanslyPage(app.db, { modelId: novaModelId, label: "nova-1" }))!.id;
-
-    const testModelRow = (await testDb.pool.query(
-      "insert into models (slug, name, is_test) values ('sandbox-pot-m', 'Sandbox Pot M', true) returning id",
-    )).rows[0];
-    testModelId = Number(testModelRow.id);
-    pageTest1 = (await createFanslyPage(app.db, { modelId: testModelId, label: "test-mia-1" }))!.id;
 
     await assignUserToPage(app.db, alexUserId, pageMia1);
     await assignUserToPage(app.db, kateUserId, pageMia1);
@@ -631,34 +623,13 @@ describe("Workboard pots (0443, H11)", () => {
     await expect(testDb.pool.query("delete from pot_distribution_parts where distribution_id = $1", [distBId])).rejects.toThrow();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("holds out-of-grant distributions in K2 with pageLabels, releases on grant, and isolates test realm completely", async (context) => {
+  it("holds out-of-grant distributions in K2 with pageLabels, and releases them on grant", async (context) => {
     if (!testDb) return context.skip();
 
     const startFeed = await readK2Feed();
     const startCursor = startFeed.next;
 
-    // 1. Test-realm pot & auto-posted distribution on test-mia-1
-    await testDb.pool.query(
-      `insert into pots (code, name, model_id, page_ids, intake_reasons, opens_on, participants_mode, participants, formula, auto_post, state)
-       values ('test-pot-1', 'Test Pot 1', $1, array[$2]::bigint[], array['post_tip','campaign']::text[], '2026-11-18',
-         'listed', '[{"personCode":"t-chatter","fromDay":"2026-11-18","toDay":null}]'::jsonb, '{"kind":"equal","params":{}}'::jsonb, true, 'open')`,
-      [testModelId, pageTest1],
-    );
-    await insertSale({ pageId: pageTest1, occurredAt: msk("2026-11-22 10:00"), netMills: 20_000, postTip: true });
-    await refreshSaleHomesForDay(app.db, "2026-11-22", msk("2026-11-22 18:00"));
-
-    // Confirm test distribution exists in DB, yet live K2 feed does NOT see it in changes, held, or next!
-    const testDistCount = Number((await testDb.pool.query(
-      "select count(*) as n from pot_distributions d join pots p on p.id = d.pot_id where p.code = 'test-pot-1'",
-    )).rows[0].n);
-    expect(testDistCount).toBe(1);
-
-    const afterTestFeed = await readK2Feed(`?since=${startCursor}`);
-    expect(afterTestFeed.changes).toHaveLength(0);
-    expect(afterTestFeed.held).toHaveLength(0);
-    expect(afterTestFeed.next).toBe(startCursor);
-
-    // 2. Live distribution on nova-1 (NOT yet granted to pots-k2-key) -> appears in held with pageLabels: ['nova-1']
+    // 1. A distribution on nova-1 (NOT yet granted to pots-k2-key) -> appears in held with pageLabels: ['nova-1']
     const novaSale = await insertSale({ pageId: pageNova1, occurredAt: msk("2026-11-22 11:00"), netMills: 50_000, postTip: true });
     await refreshSaleHomesForDay(app.db, "2026-11-22", msk("2026-11-22 18:05"));
 
@@ -674,7 +645,7 @@ describe("Workboard pots (0443, H11)", () => {
     const persisted = await readK2Feed(`?since=${cursorAfterHeld}`);
     expect(persisted.held).toEqual(heldFeed.held);
 
-    // 3. Grant nova-1 to the key -> released from held and re-placed at a NEW seq > heldSeq!
+    // 2. Grant nova-1 to the key -> released from held and re-placed at a NEW seq > heldSeq!
     await setAgentKeyPages(app.db, { id: agentKeyId, pageIds: [pageMia1, pageEmpty, pageNova1] });
     const releasedFeed = await readK2Feed(`?since=${cursorAfterHeld}`);
     expect(releasedFeed.held).toHaveLength(0);

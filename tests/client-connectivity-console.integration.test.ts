@@ -53,7 +53,6 @@ let firstId = 0;
 let ownerCookie = "";
 let narrow = "";
 let full = "";
-let testNarrow = "";
 const log: string[] = [];
 
 const rows = <Row extends Record<string, unknown>>(text: string, values: unknown[] = []) =>
@@ -107,16 +106,16 @@ beforeAll(async () => {
     trustProxy: true,
     logger: createLogger("info", { write: (line: string) => void log.push(line) }),
   });
-  for (const [username, role] of [["boss", "owner"], ["first", "chatter"], ["second", "chatter"], ["t-chat", "chatter"]] as const) {
+  for (const [username, role] of [["boss", "owner"], ["first", "chatter"], ["second", "chatter"]] as const) {
     await createUserAccount(app, { username, role, ...(role === "owner" ? { password: PASSWORD } : {}) }, AUDIT);
     if (role !== "owner") await setUserPassword(app, { userId: await fixtureUserId(app, username), password: PASSWORD }, AUDIT);
   }
   firstId = await fixtureUserId(app, "first");
-  for (const [login, test] of [["first", false], ["second", false], ["t-chat", true]] as const) {
+  for (const login of ["first", "second"]) {
     await rows(
-      `with one as (insert into people (code, display_name, role, state, is_test) values ($1, $2, 'chatter', 'working', $3) returning id)
-       insert into person_logins (user_id, person_id) select $4, id from one`,
-      [login, `Person ${login}`, test, await fixtureUserId(app, login)],
+      `with one as (insert into people (code, display_name, role, state) values ($1, $2, 'chatter', 'working') returning id)
+       insert into person_logins (user_id, person_id) select $3, id from one`,
+      [login, `Person ${login}`, await fixtureUserId(app, login)],
     );
   }
   server = await buildApiServer(app);
@@ -132,7 +131,6 @@ beforeAll(async () => {
   };
   narrow = await device("first", "chat-extension");
   full = await device("first");
-  testNarrow = await device("t-chat", "chat-extension");
 });
 
 beforeEach(async () => {
@@ -279,12 +277,11 @@ describe("the chat extension's door", () => {
     expect(answers.map((answer) => answer.statusCode).sort()).toEqual([201, 201, 429]);
     expect(answers.find((answer) => answer.statusCode === 429)!.json()).toMatchObject({ error: "diag_ticket_daily_limit" });
     expect(await rows("select count(*)::int as n from client_diag_tickets")).toEqual([{ n: 10 }]);
-    expect((await takeTicket(testNarrow)).statusCode).toBe(403);
   });
 });
 
 describe("the owner's console", () => {
-  it("is the live owner's session alone and is never cached", async () => {
+  it("is the owner's session alone and is never cached", async () => {
     for (const url of ["admin/connectivity-reports", `admin/connectivity-reports/${randomUUID()}`, "admin/diag-tickets"]) {
       expect((await call("GET", url, bearer(narrow))).statusCode, url).toBe(403);
       expect((await call("GET", url, bearer(full))).statusCode, url).toBe(403);
@@ -294,7 +291,7 @@ describe("the owner's console", () => {
     expect((await asOwner(`admin/connectivity-reports/${randomUUID()}`)).statusCode).toBe(404);
   });
 
-  it("shows an episode once by its last word, filters, marks the agency's VPN and hides test logins", async () => {
+  it("shows an episode once by its last word, filters and marks the agency's VPN", async () => {
     const { code } = await vpnTicket();
     const guest = await issueDiagTicket(app, { guest: "Гость", preset: "onboarding", origin: "cli", createdByUserId: null });
     const open = outage("00:00", null);
@@ -304,7 +301,6 @@ describe("the owner's console", () => {
     expect((await sendReport(open)).statusCode).toBe(201);
     expect((await doctor(code, connectivityReport(), { "x-forwarded-for": VPN_EGRESS })).statusCode).toBe(201);
     expect((await doctor(guest.code, healthy("30:00", "31:00"))).statusCode).toBe(201);
-    expect((await sendReport(outage("00:00", "01:00"), testNarrow)).statusCode).toBe(201);
 
     const all = await list();
     expect(all.total).toBe(3);
@@ -406,7 +402,7 @@ describe("the owner's console", () => {
       [{ guest: "Гость", login: "first", preset: "outage" }, 400],
       [{ preset: "outage" }, 400],
       [{ login: "first", preset: "vpn", vpnNodes: ["vpn-none"] }, 400],
-      [{ login: "t-chat", preset: "outage" }, 404],
+      [{ login: "nobody", preset: "outage" }, 404],
     ] as const) expect((await asOwnerPost("admin/diag-tickets", body)).statusCode, JSON.stringify(body)).toBe(status);
     expect((await asOwnerPost("admin/diag-tickets", { guest: "Гость", preset: "onboarding" })).statusCode).toBe(201);
 

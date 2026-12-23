@@ -276,15 +276,13 @@ describe("the realm's recent work: one read per realm for 30 seconds", () => {
     expect(loads).toEqual([RECENT_WORK_TTL_MS, 0]);
   });
 
-  it("never gives one realm the other's read, nor one database another's", async () => {
-    const live = {} as Database;
+  it("never gives one database another's read", async () => {
+    const one = {} as Database;
     const other = {} as Database;
-    const cache = realmCache(RECENT_WORK_TTL_MS, async (db, realm) => `${db === live ? "db1" : "db2"}:${realm}`);
-    expect(await cache.read(live, "live", at(0))).toBe("db1:live");
-    expect(await cache.read(live, "test", at(1))).toBe("db1:test");
-    expect(await cache.read(live, "live", at(2))).toBe("db1:live");
-    expect(await cache.read(other, "live", at(3))).toBe("db2:live");
-    expect(await cache.read(live, "test", at(4))).toBe("db1:test");
+    const cache = realmCache(RECENT_WORK_TTL_MS, async (db, realm) => `${db === one ? "db1" : "db2"}:${realm}`);
+    expect(await cache.read(one, "live", at(0))).toBe("db1:live");
+    expect(await cache.read(other, "live", at(1))).toBe("db2:live");
+    expect(await cache.read(one, "live", at(2))).toBe("db1:live");
   });
 
   it("shares a read on its way, drops a failed one at once, and a late failure never drops the read after it", async () => {

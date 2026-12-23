@@ -18,24 +18,19 @@ import {
 } from "../apps/runtime/src/services/workboard-live.ts";
 
 // Workboard's live door: a reader learns that something THEY see changed, and nothing of the rest — not another page,
-// not the other realm, not the owner's money; the tabs waiting are let go before the process stops.
+// not the owner's money; the tabs waiting are let go before the process stops.
 
 const LIVE_A = 1;
 const LIVE_B = 2;
-const TEST_PAGE = 3;
 
 const row = (source: LiveSource, stamp: string, extra: Partial<LiveRow> = {}): LiveRow =>
   ({ source, stamp, pageId: null, userId: null, test: null, tag: null, pages: null, ...extra });
-const PAGES: LiveRow[] = [
-  row("page", "", { pageId: LIVE_A, test: false }), row("page", "", { pageId: LIVE_B, test: false }), row("page", "", { pageId: TEST_PAGE, test: true }),
-];
+const PAGES: LiveRow[] = [row("page", "", { pageId: LIVE_A, test: false }), row("page", "", { pageId: LIVE_B, test: false })];
 
 const viewer = (extra: Partial<LiveViewer> = {}): LiveViewer => ({
   test: false, userId: 10, owner: false, pages: new Set([LIVE_A]), customsPages: new Set([LIVE_A]), reportUsers: new Set([10]), ledPages: new Set(), ...extra,
 });
-// The live owner while the test team has pages: a list of the live ones (sandbox/realm.ts `ownerPageScope`).
-const OWNER = viewer({ userId: 1, owner: true, pages: new Set([LIVE_A, LIVE_B]), customsPages: null });
-const TEST_CHATTER = viewer({ test: true, userId: 90, pages: new Set([TEST_PAGE]), reportUsers: new Set([90]) });
+const OWNER = viewer({ userId: 1, owner: true, pages: null, customsPages: null });
 
 function liveOf(rows: LiveRow[], memo?: ReadMemo) {
   const state = { rows: [...PAGES, ...rows], fail: false };
@@ -68,15 +63,11 @@ async function told(who: LiveViewer, before: LiveRow[], after: LiveRow[]) {
 describe("what a reader learns", () => {
   it("is a change on the pages they see, and not one elsewhere", async () => {
     const sale = (pageId: number, stamp: string) => row("sales", stamp, { pageId });
-    const before = [sale(LIVE_A, "1"), sale(LIVE_B, "1"), sale(TEST_PAGE, "1")];
-    const onOther = [sale(LIVE_A, "1"), sale(LIVE_B, "2"), sale(TEST_PAGE, "1")];
-    const onTest = [sale(LIVE_A, "1"), sale(LIVE_B, "1"), sale(TEST_PAGE, "2")];
-    expect(await told(viewer(), before, [sale(LIVE_A, "2"), before[1]!, before[2]!])).toEqual(["sales"]);
+    const before = [sale(LIVE_A, "1"), sale(LIVE_B, "1")];
+    const onOther = [sale(LIVE_A, "1"), sale(LIVE_B, "2")];
+    expect(await told(viewer(), before, [sale(LIVE_A, "2"), before[1]!])).toEqual(["sales"]);
     expect(await told(viewer(), before, onOther)).toEqual([]);
     expect(await told(OWNER, before, onOther)).toEqual(["sales"]);
-    expect(await told(OWNER, before, onTest)).toEqual([]);
-    expect(await told(TEST_CHATTER, before, onTest)).toEqual(["sales"]);
-    expect(await told(TEST_CHATTER, before, onOther)).toEqual([]);
   });
 
   it("of what waits: their own, their led teams'; about money — the owner alone", async () => {
@@ -90,7 +81,6 @@ describe("what a reader learns", () => {
     expect(await told(OWNER, [owners("1")], [owners("2")])).toEqual(["matters"]);
     expect(await told(viewer(), [leads("1")], [leads("2")])).toEqual([]);
     expect(await told(viewer({ ledPages: new Set([LIVE_B]) }), [leads("1")], [leads("2")])).toEqual(["matters"]);
-    expect(await told({ ...OWNER, test: true }, [owners("1")], [owners("2")])).toEqual([]);
   });
 
   it("of reports: their own and their teams'; of a sale nobody tied yet: the owner alone", async () => {

@@ -72,11 +72,8 @@ function withClient(context: AppContext): AppContext {
 }
 
 /** An OnlyFans page the ChatSpace feed writes, switched on for OFAPI's chargebacks; `receipt`: walked whole before (live). */
-async function seedPage(label: string, options: { receipt?: boolean; writer?: string; test?: boolean } = {}) {
-  // A test model is test from birth (0414): the realm mark never changes later.
-  const model = options.test
-    ? { id: Number((await testDb!.pool.query("insert into models (slug, name, is_test) values ($1, $2, true) returning id", [`model-${label}`, `Model ${label}`])).rows[0].id) }
-    : (await createModel(app.db, { slug: `model-${label}`, name: `Model ${label}` }))!;
+async function seedPage(label: string, options: { receipt?: boolean; writer?: string } = {}) {
+  const model = (await createModel(app.db, { slug: `model-${label}`, name: `Model ${label}` }))!;
   const page = (await createOnlyFansPage(app.db, { modelId: model.id, label }))!;
   await setPageOfapiAccountId(app.db, { pageId: page.id, ofapiAccountId: `acct_${label}` });
   await testDb!.pool.query("update pages set transactions_writer = $1 where id = $2", [options.writer ?? "chatspace", page.id]);
@@ -373,21 +370,17 @@ describe("the owner's word and the alerts", () => {
     expect((await events(page.id)).map((row) => row.state)).toEqual(["voided"]);
   });
 
-  it("never tells of a test page or of history, holds while Telegram is off, retries a failed send", async () => {
+  it("holds while Telegram is off, retries a failed send", async () => {
     const live = await seedPage("rv-alert-live");
-    const test = await seedPage("rv-alert-test", { test: true });
     await sale(live.id, { id: "pay-8001", gross: 10_000n, net: 8_000n, at: DECEMBER(1), source: "ofapi:webhook" });
     items.set("acct_rv-alert-live", [chargeback("pay-8001", { gross: 10, net: 8, paidAt: DECEMBER(1), at: DECEMBER(2) })]);
     await runOfapiChargebacksReconcile(app);
-    // OFAPI never reads a test page; the feed's lane records one there.
-    await feed(test.id, ledgerSighting({ ref: "pay-8002", gross: 7_000n, net: 5_600n, at: DECEMBER(2), status: "undo" }));
     const now = new Date();
 
     await getTelegramSettings(app.db);
     await updateTelegramSettings(app.db, { enabled: false });
     const held = await runPaymentReversalAlerts(app, { now: () => now, sender: async () => { throw new Error("must not send"); } });
-    expect(held).toMatchObject({ suppressed: 1, held: 1, sent: 0 });
-    expect((await events(test.id))[0]?.telegram).toBe("suppressed_test_realm");
+    expect(held).toMatchObject({ held: 1, sent: 0 });
     expect((await events(live.id))[0]?.telegram).toBe("pending");
 
     await updateTelegramSettings(app.db, { enabled: true });

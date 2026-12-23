@@ -18,8 +18,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // the socket's fan messages the archive lacks yet, the fans' payments (a post's tip left out by its sender and time, an
 // OnlyFans webhook late by its row's time, an answer from the payment's own time, a confirmed send of the chatter's or a
 // colleague's before the archive has it), a purchase a minute ago taking its PPV off at once, a narrow session's counts
-// with no fan, a page taken from the login naming no fan, a login of nobody alone, a stand-in page reading no chat, and
-// the test realm's wall.
+// with no fan, a page taken from the login naming no fan, and a login of nobody alone.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -30,8 +29,8 @@ const MIN = 60_000;
 const T0 = Math.floor(Date.now() / MIN) * MIN;
 const NOW = new Date(T0);
 const at = (minutesBefore: number) => new Date(T0 - minutesBefore * MIN);
-const pages = { f: 0, o: 0, g: 0, standIn: 0 };
-const users = { chatter: 0, lonely: 0, other: 0, tester: 0 };
+const pages = { f: 0, o: 0, g: 0 };
+const users = { chatter: 0, lonely: 0, other: 0 };
 let ref = 9_300_000_000;
 const nextRef = () => String((ref += 1));
 
@@ -105,10 +104,10 @@ function principalOf(userId: number, username: string, pageIds: number[], extra:
   } as AuthPrincipal;
 }
 
-async function personOf(userId: number, code: string, pageIds: readonly number[], test = false) {
+async function personOf(userId: number, code: string, pageIds: readonly number[]) {
   const row = await insertPersonRow(app.db, {
     code, displayName: code, kind: "human", role: "chatter", state: "working", leftOn: null, telegramUserId: null,
-    telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner", createdByUserId: null, isTest: test,
+    telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner", createdByUserId: null,
   });
   await insertPersonLogin(app.db, { personId: row.id, userId, linkedByUserId: null });
   for (const [position, page] of pageIds.entries()) {
@@ -133,16 +132,11 @@ describe("the live numbers of a going shift", () => {
     pages.f = (await createFanslyPage(app.db, { modelId: model!.id, label: "lv-f" }))!.id;
     pages.o = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "lv-o" }))!.id;
     pages.g = (await createFanslyPage(app.db, { modelId: model!.id, label: "lv-g" }))!.id;
-    // The test team's model (0414) and its page standing in for the live Fansly page (0435).
-    const testModel = Number((await q("insert into models (slug, name, is_test) values ('tst', 'Test team', true) returning id")).rows[0].id);
-    pages.standIn = (await createFanslyPage(app.db, { modelId: testModel, label: "tst-1" }))!.id;
-    await q("update pages set stands_in_for_page_id = $1 where id = $2", [pages.f, pages.standIn]);
-    for (const [key, username] of [["chatter", "lv-chatter"], ["lonely", "lv-lonely"], ["other", "lv-other"], ["tester", "tst-chatter"]] as const) {
+    for (const [key, username] of [["chatter", "lv-chatter"], ["lonely", "lv-lonely"], ["other", "lv-other"]] as const) {
       await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
       users[key] = await fixtureUserId(app, username);
     }
     await personOf(users.chatter, "lv-chatter", [pages.f, pages.o]);
-    await personOf(users.tester, "tst-chatter", [pages.standIn], true);
 
     // The chatter's shift: two and a half hours on both pages, going on; enough sends to be a shift.
     await going(users.chatter, [pages.f, pages.o], 150, 1);
@@ -183,10 +177,6 @@ describe("the live numbers of a going shift", () => {
     // Logins of nobody (no person behind them), each with a short shift of their own on another page.
     await going(users.lonely, [pages.g], 60, 1);
     await going(users.other, [pages.g], 45, 1);
-
-    // The test team's chatter on the stand-in: a going shift, and a fan's message there it must never read.
-    await going(users.tester, [pages.standIn], 150, 1);
-    await message(pages.standIn, "7499000000000000001", 50, "fan", { fanRef: "7499000000000000011" });
   }, 120_000);
 
   afterAll(async () => {
@@ -341,28 +331,6 @@ describe("the live numbers of a going shift", () => {
     expect(lonely.shifts[0]!.threshold!.leftMessages).toBeGreaterThan(0);
     // The chatter's read names neither.
     expect((await live(chatter())).shifts.map((shift) => shift.key.split(":")[0])).toEqual([String(users.chatter)]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("keeps to the realm both ways, and a stand-in page reads no chat and names no fan", async (context) => {
-    if (!testDb) return context.skip();
-    const tester = principalOf(users.tester, "tst-chatter", [pages.standIn], {
-      sandbox: { test: true, testPageIds: [pages.standIn], livePageIds: null },
-    });
-    const answer = await live(tester);
-    expect(answer.shifts).toHaveLength(1);
-    const [shift] = answer.shifts;
-    expect(shift!.key.startsWith(`${users.tester}:`)).toBe(true);
-    expect(shift!.pages).toEqual(["tst-1"]);
-    expect(shift!.ppv).toMatchObject({ count: 0, chats: 0, items: [] });
-    expect(shift!.paid).toMatchObject({ count: 0, items: [] });
-    expect(shift!.waiting).toMatchObject({ over: 0, oldestSeconds: 0, items: [] });
-    expect(shift!.stalePages).toEqual([]);
-    const body = JSON.stringify(answer);
-    for (const word of ["lv-f", "lv-o", "Live Fan", CONV.wait, "7499000000000000001"]) expect(body).not.toContain(word);
-    // The live chatter's read names nothing of the test team.
-    const liveBody = JSON.stringify(await live(chatter()));
-    expect(liveBody).not.toContain("tst-1");
-    expect(liveBody).not.toContain(`"${users.tester}:`);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("pairs OnlyFans unlocks one to one by native chat id even without fan_id or beyond 72 h", async (context) => {

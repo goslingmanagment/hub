@@ -39,8 +39,6 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
 - `observations` is the journal: platform data lands there first, and no schedule deletes it.
 - Never run an image older than `435db0063cae`: it cannot read the `hot_zstd` rows (`scripts/deploy.sh` refuses it).
 - The repository is public: no names, sums, keys or passwords in code, tests, docs or PRs.
-- The test team lives on production behind a wall (`apps/runtime/src/services/sandbox/realm.ts`): a read without a page
-  filter names the realm conditions, or test rows leak into real numbers.
 
 ## Rules that bite
 - Writes have one source of truth: each object has one writer. Reads are free: projections, caches of anything (ledger
