@@ -1,6 +1,4 @@
-// One GitHub REST read for the CI gate scripts (ci-find-proof, ci-mirror-gate),
-// over Node's own fetch. The gate jobs also run on the owner's self-hosted
-// runners, whose image has no GitHub CLI, so nothing here shells out to `gh`.
+// One GitHub REST read for the CI gate (ci-find-proof), over Node's own fetch.
 // It reads GH_TOKEN (the job's github.token) and GITHUB_API_URL, both set in
 // the job. A failure names the status and the endpoint only — never the token
 // or the response body.

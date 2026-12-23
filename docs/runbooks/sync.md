@@ -198,8 +198,8 @@ every page (0315).
   (`browser_not_ready`) and sends nothing.
 - A new owner of a page (a restart, a deploy) sends its first request ≥ 1.2 × S after the last one of the previous
   owner. That first request is the identity check of the browser's session; nothing else goes before it passes.
-- A rollback of the Hub to an image from before the page transport (one without the label
-  `agency-hub.sync-page-transport`) is refused by the deploy: such an image would send every page through Node.
+- Never roll the Hub back to an image from before the page transport (0277): it would send every page through Node.
+  `scripts/deploy.sh` refuses a commit that old (its rollback floor is newer).
 - A deploy's `sync ownership confirm-stopped` waits, for a page on its browser, until the browser confirms the new
   owner took over (`browser_page … quiesced true`); `false` after a minute means the new owner still sends nothing
   through it — look at the page's browser.

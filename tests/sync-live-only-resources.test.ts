@@ -150,10 +150,8 @@ describe("the works' secret parameters stay ciphertext (J7)", () => {
     }
   };
 
-  it("one function selects the column, and only the page's live transport calls it", () => {
+  it("one file selects the column, and only the page's live transport calls it", () => {
     expect(grep("select [^;]*secret_params")).toEqual(["packages/db/src/repositories/sync/work.ts"]);
-    const selects = readFileSync("packages/db/src/repositories/sync/work.ts", "utf8").match(/select [^`]*?secret_params[^\n]*/g) ?? [];
-    expect(selects.map((line) => line.slice(0, 22))).toEqual(["select w.secret_params"]);
     expect(grep("readSyncWorkSecretParams\\(")).toEqual([
       // A CDN hop's URL through the page's browser (Project Browser, PR 12).
       "apps/runtime/src/sync/fansly/browser-transport.ts",

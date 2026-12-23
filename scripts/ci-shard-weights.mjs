@@ -5,9 +5,8 @@
 //   node scripts/ci-shard-weights.mjs <run-id>... --write   # replace it
 //   node scripts/ci-shard-weights.mjs --log <job.log>...    # saved job logs
 //
-// Pick recent green runs on the PC pool (`workflow_dispatch` with full=true
-// runs every shard) while nothing else ran on the PC. A file's weight is its
-// own time: the duration vitest reports for it, plus the job's setup, import
+// Pick recent green runs (`workflow_dispatch` with full=true runs every shard).
+// A file's weight is its own time: the duration vitest reports for it, plus the job's setup, import
 // and environment time per file (vitest's "Duration (…)" line sums them),
 // divided by the files the job ran at once (--maxWorkers of the DB step's
 // SYNC_CRITICAL_DB_PARALLELISM, 3 in CI; 1 without --fileParallelism).
@@ -149,8 +148,7 @@ function fetchRunLogs(repo, runId) {
   const shards = integration.filter(job => job.conclusion === "success");
   if (shards.length === 0) throw new Error(`Run ${runId} has no successful integration shards`);
   return shards.map(job => {
-    const hosted = /^GitHub Actions/.test(job.runner_name ?? "") ? " (GitHub-hosted: slower than the PC)" : "";
-    console.error(`run ${runId}: ${job.name} on ${job.runner_name ?? "?"}${hosted}`);
+    console.error(`run ${runId}: ${job.name}`);
     // Vitest colours its output; gh refuses to print escape sequences unless told.
     return gh(["api", "--allow-escape-sequences", `repos/${repo}/actions/jobs/${job.id}/logs`]);
   });

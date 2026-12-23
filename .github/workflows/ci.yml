@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches:
       - main
@@ -23,11 +23,7 @@ concurrency:
   # push or manual run gets a group of its own: GitHub keeps only ONE pending
   # run per group, and a shared ref group let a newer main push evict an
   # older pending one before it ever ran.
-  # A metadata-only event — a description edit (no title or base change) or a
-  # label other than ci:full — gets its own group so it never cancels the real
-  # run for the same head; it still reports "Quality Gate" itself (see the
-  # job), so the newest check suite for that head keeps the required check.
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}${{ ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:full')) && '-metadata' || '' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Drafts run only admission/gate jobs. Ready PRs and main reuse matching gate
@@ -38,19 +34,16 @@ concurrency:
 # when it touches DB, schema/migrations, sync or network code, the integration
 # suite or its toolchain (scripts/ci-integration-scope.mjs), or carries the
 # label ci:full; otherwise its Quality Gate passes on static checks alone.
-# Every push to main runs the whole suite, and main's Quality Gate is what a
-# deploy requires (scripts/main-ci-gate.sh).
+# The label is read when a run starts, and adding it starts none: it counts
+# from the next push. A manual run with full=true forces everything at once.
+# Every push to main runs the integration suite, and main's Quality Gate is what
+# a deploy requires (scripts/main-ci-gate.sh).
 #
-# Runners: GitHub-hosted, unless the repository variable CI_POOL=pc sends the
-# gate jobs to the owner's own runners (label ci-pc): since 2026-11-04 a Linux
-# VM on his Mac with no access to the Mac's files or keys, because GitHub locked
-# its hosted runners over billing. A fork's PR never picks them here, yet it can
-# edit this file, so the real fence is the repository's setting: a PR from an
-# outside contributor runs nothing until someone approves it. Unset CI_POOL to
-# go back. On GitHub the gates and the static parts run on ubuntu-24.04 (4 vCPUs
-# each), the integration shards on ubuntu-24.04-arm. (The gates were on ubuntu-slim
-# until 2026-11-17, when GitHub stopped acquiring its jobs: «The job was not acquired
-# by Runner of type hosted even after multiple attempts».)
+# Runners: GitHub-hosted only. The gates and the static parts run on
+# ubuntu-24.04 (4 vCPUs each), the integration shards on ubuntu-24.04-arm.
+# (The gates were on ubuntu-slim until 2026-11-17, when GitHub stopped
+# acquiring its jobs: «The job was not acquired by Runner of type hosted even
+# after multiple attempts».)
 #
 # Layout of a full run (measured 20.10, ~2.5 min wall): Gate fingerprint
 # (~15 s) → five static parts side by side — typecheck, lint, unit 1/2,
@@ -68,9 +61,8 @@ concurrency:
 jobs:
   fingerprint:
     name: Gate fingerprint
-    if: (github.event.action != 'edited' || github.event.changes.title || github.event.changes.base) && (github.event.action != 'labeled' || github.event.label.name == 'ci:full')
     # The runner ships Node.js; these scripts import nothing outside Node.
-    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Artifact lookup and producer validation need actions:read; no writes.
     permissions:
@@ -83,6 +75,7 @@ jobs:
       integration_proven_by: ${{ steps.lookup.outputs.integration_proven_by }}
       integration_needed: ${{ steps.scope.outputs.integration_needed }}
       doctor_needed: ${{ steps.doctor.outputs.doctor_needed }}
+      page_browser_needed: ${{ steps.page_browser.outputs.page_browser_needed }}
       gate_invisible: ${{ steps.fingerprint.outputs.gate_invisible }}
       shards: ${{ steps.shards.outputs.shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
@@ -153,6 +146,26 @@ jobs:
           fi
           echo "doctor_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
 
+      # The six slow tests of the page browser's operator and of its update
+      # script (a quarter of the unit parts' work) read only the files below, so
+      # the unit parts run them only when one of those changes, on a PR and on
+      # main alike. A manual run (full=true also when the tree is proven),
+      # ci:full, a push of several commits and a change that cannot be read ask
+      # for them too, and the weekly full suite (nightly.yml) always runs them.
+      - name: Decide whether the slow page browser tests run
+        id: page_browser
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          PUSHED_FROM: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          needed=true
+          if [ "$ALWAYS" != true ] && base="$(git rev-parse -q --verify 'HEAD^1')" \
+            && [ "${PUSHED_FROM:-$base}" = "$base" ] \
+            && files="$(git diff --name-only --no-renames "$base" HEAD)" && [ -n "$files" ]; then
+            grep -qE '^(apps/page-browser/|apps/runtime/src/services/egress/page-browser[^/]*$|scripts/([^/]*page-browser[^/]*|ci-[^/]*)$|tests/(helpers/)?page-browser[^/]*$|tests/helpers/(global-setup|timeouts|weighted-shard-sequencer)\.ts$|vitest\.config\.ts$|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)' <<< "$files" || needed=false
+          fi
+          echo "page_browser_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
+
       - name: Look up earlier passing checks
         id: lookup
         env:
@@ -181,7 +194,7 @@ jobs:
   # the Quality Gate needs every part green.
   static:
     name: Static checks (${{ matrix.part }})
-    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
     timeout-minutes: 25
@@ -216,7 +229,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && matrix.part != 'image' && 'pnpm' || '' }}
+          cache: ${{ matrix.part != 'image' && 'pnpm' || '' }}
 
       - name: Install dependencies
         if: matrix.part != 'image'
@@ -280,12 +293,26 @@ jobs:
       # unit file that needs a database fails ("no test Postgres was
       # provided") — DB-backed files are *.integration.test.ts. One worker
       # per vCPU (vitest defaults to CPUs - 1): the part has the runner to
-      # itself.
+      # itself. Both parts leave out the same files, so the halves still
+      # partition the rest.
       - name: Reliable unit tests (${{ matrix.part }})
         if: startsWith(matrix.part, 'unit')
         env:
           PART: ${{ matrix.part }}
-        run: pnpm test:unit --maxWorkers="$(nproc)" --shard="${PART#unit }"
+          PAGE_BROWSER_NEEDED: ${{ needs.fingerprint.outputs.page_browser_needed != 'false' }}
+        run: |
+          skipped=()
+          if [ "$PAGE_BROWSER_NEEDED" = false ]; then
+            skipped=(
+              --exclude tests/page-browser-operator.test.ts
+              --exclude tests/page-browser-update-rollback.test.ts
+              --exclude tests/page-browser-update-rollout.test.ts
+              --exclude tests/page-browser-update-window-pass-hold.test.ts
+              --exclude tests/page-browser-update-window-rollback-browser.test.ts
+              --exclude tests/page-browser-update-window-rollback-requests.test.ts
+            )
+          fi
+          pnpm test:unit --maxWorkers="$(nproc)" --shard="${PART#unit }" "${skipped[@]}"
 
       - name: Exact checkout image metadata
         id: metadata
@@ -304,7 +331,7 @@ jobs:
         if: matrix.part == 'image'
         uses: docker/setup-buildx-action@v4
         with:
-          driver: ${{ runner.environment == 'self-hosted' && 'docker' || 'docker-container' }}
+          driver: docker-container
           cleanup: false
 
       # Every run only reads the layer cache; the image-cache job writes it
@@ -320,9 +347,7 @@ jobs:
         with:
           builder: ${{ steps.buildx.outputs.name }}
           context: .
-          # Our own runners are arm64 and build natively: amd64 emulated would
-          # outlast the job. Production images build on the server anyway.
-          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
+          platforms: linux/amd64
           target: runtime
           load: true
           pull: true
@@ -331,7 +356,7 @@ jobs:
             APP_SOURCE_REVISION=${{ steps.metadata.outputs.source_revision }}
             APP_DEPENDENCY_CHECKSUM=${{ steps.metadata.outputs.dependency_checksum }}
             CI_TYPECHECK_ALREADY_PASSED=true
-          cache-from: ${{ runner.environment == 'github-hosted' && 'type=gha,scope=hub-runtime-amd64' || '' }}
+          cache-from: type=gha,scope=hub-runtime-amd64
 
       - name: Chromium Headless Shell runtime smoke
         if: matrix.part == 'image'
@@ -357,11 +382,6 @@ jobs:
             process.stdout.write(JSON.stringify(capabilities) + "\n");
           ' "$capabilities"
 
-      # Our own runner's daemon outlives the job: drop this run's tag.
-      - name: Remove this run's image
-        if: always() && matrix.part == 'image' && runner.environment == 'self-hosted'
-        run: docker rmi "$IMAGE" > /dev/null 2>&1 || true
-
   # The image's layer cache, written on every push to main beside the gate,
   # not in it: exporting every layer to the Actions cache (mode=max) took 93 s
   # of the gate's 181 s image build on main (22.10), and the Quality Gate (and
@@ -371,8 +391,7 @@ jobs:
   image-cache:
     name: Image layer cache
     runs-on: ubuntu-24.04
-    # Our own runners keep their layers in the local daemon: nothing to write.
-    if: github.event_name == 'push' && vars.CI_POOL != 'pc'
+    if: github.event_name == 'push'
     timeout-minutes: 25
     continue-on-error: true
     steps:
@@ -450,7 +469,7 @@ jobs:
   # both outputs.
   integration:
     name: Integration ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }}
-    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.integration_proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && (github.event_name != 'pull_request' || needs.fingerprint.outputs.integration_needed != 'false')
     # 30 stopped fitting on 2026-08-17: vitest --shard then split by FILE
@@ -487,7 +506,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -504,9 +523,8 @@ jobs:
       # The shard's test cluster keeps PGDATA in a tmpfs (HUB_TEST_PG_TMPFS,
       # tests/helpers/global-setup.ts): the cluster is thrown away with the run,
       # fsync is already off, and on disk its WAL and cloned databases were
-      # ~8 GiB of writes a full run, most of the PC's SSD wear (measured 01.10:
-      # 8.1-8.4 GiB a run on disk, 2.1 GiB with the tmpfs, no slower, peak
-      # cluster ~270 MiB a shard); a 16 GB hosted runner holds it easily.
+      # ~8 GiB of writes a full run (measured 01.10: 2.1 GiB with the tmpfs, no
+      # slower, peak cluster ~270 MiB a shard); a 16 GB runner holds it easily.
       # The Nightly full suite keeps it on disk.
       - name: Sync-critical DB/schema/network tests (shard ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }})
         env:
@@ -514,7 +532,7 @@ jobs:
           HUB_TEST_PG_TMPFS: "1"
         run: pnpm test:sync-critical:db --shard=${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }}
 
-      # One file, ~20s on the PC — it resolves to a single spec so it cannot
+      # One file, ~20s — it resolves to a single spec so it cannot
       # be sharded; the weights' firstShardExtraSeconds accounts for it.
       - name: Sync-critical API tests
         if: matrix.shard == 1
@@ -528,7 +546,7 @@ jobs:
   # strings that must not be there; macOS is built natively only on release.
   doctor:
     name: ChatGoose Doctor
-    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
     timeout-minutes: 25
@@ -551,7 +569,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache: pnpm
 
       # Hub's own packages are here for the schema alone.
       - name: Install dependencies
@@ -617,52 +635,20 @@ jobs:
   # touches nothing of it (DOCTOR_NEEDED); otherwise it must succeed.
   #
   # The name is the literal "Quality Gate" in every event and the job runs in
-  # every event. GitHub resolves a required check against the NEWEST check
-  # suite for the head SHA, so a run that renames or skips this job takes the
-  # gate off that head and the PR becomes unmergeable with every check green
-  # (Decision 377). A metadata-only event therefore still runs this job and
-  # mirrors the verdict of the NEWEST gate another real run recorded for the
-  # same SHA (scripts/ci-mirror-gate.mjs): a newer red gate beats an older
-  # green one, and a missing gate stays red. Its own run is the newest suite,
-  # so whatever it reports stands until the next event: while a real run on
-  # the head is still working, it waits for that verdict (MIRROR_WAIT_MS,
-  # then red) rather than repeating an older one.
-  #
+  # every event: GitHub resolves a required check against the NEWEST check suite
+  # for the head SHA, so a run that renamed or skipped this job would take the
+  # gate off that head (Decision 377). So every event that starts this workflow
+  # is a real run: a description edit or a label starts none, and a PR turned
+  # into a draft goes red here until ready_for_review runs the gate again.
   quality:
     name: Quality Gate
-    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     needs: [fingerprint, static, integration, doctor]
     if: always()
-    # The mirror's wait for a real run on the same head plus setup; the
-    # aggregating path takes seconds.
-    timeout-minutes: 45
-    # Reading this head's workflow runs and earlier check runs on a private
-    # repository needs actions:read and checks:read. Nothing in this job writes.
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-    env:
-      # A metadata-only event: a description edit (no code, no title, no base)
-      # or a label other than ci:full — and, by their own conditions, no gate
-      # jobs to aggregate.
-      METADATA_ONLY: ${{ (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:full') }}
+    timeout-minutes: 5
 
     steps:
-      - name: Checkout
-        if: env.METADATA_ONLY == 'true'
-        uses: actions/checkout@v6
-
-      - name: An earlier run already passed this head
-        if: env.METADATA_ONLY == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci-mirror-gate.mjs
-
       - name: Every gate job succeeded
-        if: env.METADATA_ONLY != 'true'
         env:
           PROVEN_BY: ${{ needs.fingerprint.outputs.proven_by }}
           INTEGRATION_PROVEN_BY: ${{ needs.fingerprint.outputs.integration_proven_by }}
@@ -709,7 +695,7 @@ jobs:
           fi
 
       - name: Record this fingerprint as proven
-        if: env.METADATA_ONLY != 'true' && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
+        if: needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/quality-gate"
           printf '%s\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/quality-gate/run-id"
@@ -719,7 +705,7 @@ jobs:
       # Both proofs only save work: without one a later identical tree runs again. A green
       # gate is not red over them (under a billing lock GitHub refuses every new artifact).
       - name: Publish the proof for later identical trees
-        if: env.METADATA_ONLY != 'true' && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && (needs.integration.result == 'success' || needs.fingerprint.outputs.integration_proven_by != '')
+        if: needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && (needs.integration.result == 'success' || needs.fingerprint.outputs.integration_proven_by != '')
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
