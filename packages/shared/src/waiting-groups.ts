@@ -74,6 +74,8 @@ const SYSTEM_KINDS: ReadonlySet<string> = new Set([
   "page.login_needed", "incident.open", "extension.critical", "history.request",
   // «Регистрация» on OnlyFans: the known days out of order, or none new for three weeks (onlyfans-registration-watch.ts).
   "registration.of_order", "registration.of_stale",
+  // Workboard's rows are not what the data gives (services/workboard-matters.ts).
+  "workboard.mismatch",
 ]);
 const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform"]);
 const REPORT_KINDS: ReadonlySet<string> = new Set(["ledger.report_post", "ledger.paid_day_changed", "report.post_fix", "off_platform.pending"]);
@@ -146,7 +148,10 @@ const BAD_KINDS: ReadonlySet<string> = new Set([
 ]);
 // A chargeback or a refund to review: what it means for the money is not known until the owner looks; so is a counted
 // report whose shift is gone (it counts until the owner keeps or cancels it).
-const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review", "shift.report.gone_counted", "page_change.unknown", "page_change.held"]);
+const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review", "shift.report.gone_counted", "page_change.unknown", "page_change.held",
+  // The rows found wrong are computed anew at once; whether the others are right, the pass under way finds out.
+  "workboard.mismatch",
+]);
 
 /** The tone of a matter's kind. */
 export function waitingToneOf(kind: string): WaitingTone | null {

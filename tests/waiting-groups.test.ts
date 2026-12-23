@@ -16,6 +16,7 @@ import {
   SHIFT_REPORT_MATTER_KINDS,
   TEAM_QUESTION_MATTER_KINDS,
   WAITING_GROUPS,
+  WORKBOARD_MATTER_KINDS,
   waitingGroupOf,
   waitingProductOf,
   waitingSinceOf,
@@ -41,6 +42,7 @@ const PACKAGE_KINDS: Readonly<Record<string, readonly string[]>> = {
   "reversals (0454)": REVERSAL_MATTER_KINDS,
   "OnlyFans registration": ONLYFANS_REGISTRATION_MATTER_KINDS,
   "page changes (0463)": PAGE_CHANGE_MATTER_KINDS,
+  "Workboard's rows": WORKBOARD_MATTER_KINDS,
 };
 
 describe("«Ждут вас»: one table of groups", () => {

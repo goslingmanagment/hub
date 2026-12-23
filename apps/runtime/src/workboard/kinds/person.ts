@@ -42,7 +42,7 @@ export const personKind: WbKind<PersonDoc, PersonOwnerDoc | null> = {
     ...["account_links", "user_page_assignments", "device_tokens"]
       .map((table): WbTableInput => ({ table, keysOf: ofLogins })),
     { table: "chatter_activity_minutes", coalesceMs: 20_000, keysOf: ofFirstMinutes },
-    { view: "wb_v_login_seen" },
+    { view: "wb_v_login_seen", feeds: ["ownerDoc.seen"] },
   ],
   allKeys: (db) => everyone(db),
   async compute(db, keys, now) {

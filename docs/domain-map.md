@@ -19,7 +19,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
   screen asks; `api/own-writes.ts` drops the memory after a write. The memory does not hear the ledger change: give its answers
   a lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
-- **Workboard's rows** (migrations 0487, 0488, 0491) are the ground of the next way to read; nothing serves them yet. A write to a
+- **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are the ground of the next way to read; nothing serves them yet. A write to a
   table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
   (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
   rows of `wb_rows`, each lane under its own growing revision. What a row is made of is a kind (`kind.ts`, one file each in
@@ -50,6 +50,15 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     nobody holds, decisions with no sale, chargebacks. `offPlatformPending`, `saleNobody`, `saleDecisionsUnlinked`,
     `reversalDeductionsQueue` are made of it, and `services/owner-money-tasks.ts` is their rule on both roads. What a chargeback
     comes to in pay is the ledger's live word: Hub adds it to the answer, no row has it.
+  - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
+    often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
+    «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
+    owner gets one matter and one alert a kind (`services/workboard-matters.ts`). What a kind reads by a timer (a `view` input:
+    the `timer` columns of `wb_tracked` are read no other way) waits for the row's moment; name the fields it `feeds`, or the
+    whole row does. It also compares the triggers with `wb_tracked` once a minute and restarts the process when a lane is
+    silent. What a screen may say of all this: `wbHealth`.
+  - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
+    `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how

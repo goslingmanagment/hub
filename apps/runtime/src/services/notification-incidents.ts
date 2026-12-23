@@ -346,6 +346,9 @@ export type IncidentApp = Pick<AppContext, "db"> & {
 };
 type CriticalIncidentApp = IncidentApp;
 
+/** Before the kind of row, in the sub-key of the latch of Workboard's rows. */
+export const WORKBOARD_ROWS_SUBKEY = "workboard:";
+
 export function incidentKey(
   input: {
     kind: NotificationIncidentKind;
@@ -390,6 +393,10 @@ function openTitleForIncident(
   }
   if (input.kind === "capture_payload_parity" && input.subKey === "engine_cas_verify") {
     return "🚨 Sync Engine compressed capture verification failed";
+  }
+  // Workboard's rows against the data they are made of (services/workboard-matters.ts), a latch for each kind.
+  if (input.kind === "capture_payload_parity" && input.subKey?.startsWith(WORKBOARD_ROWS_SUBKEY)) {
+    return `🚨 Workboard's rows are not what the data gives: ${input.subKey.slice(WORKBOARD_ROWS_SUBKEY.length)}`;
   }
   // AI media describer (docs/runbooks/ai-media-describe.md): two global
   // latches under the AI kind (a new kind is a contract change), each with
@@ -723,7 +730,7 @@ function resolveDetailForIncident(
       }
       return "AI provider generation recovered";
     case "capture_payload_parity":
-      // THREE conditions share this kind and NOT its latch (G5 slice 3b and
+      // SEVERAL conditions share this kind and NOT its latch (G5 slice 3b and
       // #222, the db_disk_usage runway shape from #213): a clean parity sample
       // says nothing about whether a digest is unique again, and neither says
       // anything about whether a reference resolves. Each resolve line names the
@@ -740,6 +747,9 @@ function resolveDetailForIncident(
       if (input.subKey === "engine_cas_verify") {
         return "Sync Engine compressed capture verification passed cleanly; "
           + "other capture payload parity latches are unaffected";
+      }
+      if (input.subKey?.startsWith(WORKBOARD_ROWS_SUBKEY)) {
+        return `Workboard's rows are what the data gives again: ${input.subKey.slice(WORKBOARD_ROWS_SUBKEY.length)}`;
       }
       return "Capture payload copies match the inline facts again; "
         + "the sha256 collision latch is unaffected";

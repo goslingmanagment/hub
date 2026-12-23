@@ -195,6 +195,7 @@ import {
   renderWatchTty,
 } from "./services/sync/view.ts";
 import { WB_DAY_KIND } from "./workboard/days.ts";
+import { workboardLag } from "./workboard/lag.ts";
 import { WB_KINDS } from "./workboard/registry.ts";
 import { rebuildWorkboard } from "./workboard/start.ts";
 
@@ -2904,6 +2905,22 @@ export function buildProgram() {
           if (keys === null) process.exitCode = 1;
           console.log(keys === null ? `${kind}: no such kind` : `${kind}: ${keys} ${kind === WB_DAY_KIND ? "days" : "rows"} asked for`);
         }
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
+    .command("workboard:lag")
+    .description("How late Workboard's rows come: what waits for each lane, how long the marks wait, the way from a mark to its row "
+      + "(p50 and p95 by lane and kind), the size of the rows and what is «сверено». Reads only.")
+    .option("--hours <n>", "of the last hours", "24")
+    .action(async (options: { hours: string }) => {
+      const hours = Number(options.hours);
+      if (!(hours > 0)) throw new Error("--hours is a number above zero");
+      const app = await createAppContext();
+      try {
+        console.log(await workboardLag(app, hours));
       } finally {
         await app.close();
       }

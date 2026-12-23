@@ -5,6 +5,7 @@ import { formatDuration, ruPlural } from "@agency_hub_core/look";
 import { validateConfigOverride } from "@agency_hub_core/shared";
 
 import { loadEffectiveConfigField } from "./effective-config.ts";
+import { workboardKindWord } from "./workboard-words.ts";
 
 /**
  * Hub's Telegram messages in Russian (ecosystem plan §4: «оповещения хаба
@@ -250,6 +251,8 @@ const LINES: Readonly<Record<string, string>> = {
 const SHAPES: ReadonlyArray<readonly [RegExp, (match: RegExpExecArray) => string]> = [
   [/^🚨 Golden-signal lag over threshold: (.+)$/u, (m) => `🚨 Отставание ключевой метрики выше порога: ${m[1]}`],
   [/^Golden-signal lag back under threshold: (.+)$/u, (m) => `Отставание ключевой метрики снова ниже порога: ${m[1]}`],
+  [/^🚨 Workboard's rows are not what the data gives: (.+)$/u, (m) => `🚨 Workboard разошёлся с данными: ${workboardKindWord(m[1]!)}`],
+  [/^Workboard's rows are what the data gives again: (.+)$/u, (m) => `Workboard снова сверен с данными: ${workboardKindWord(m[1]!)}`],
   [/^🚨 Anthropic account (.+) stopped serving$/u, (m) => `🚨 Аккаунт Anthropic ${m[1]} перестал работать`],
   [/^🚨 Anthropic account (.+): key rejected$/u, (m) => `🚨 Аккаунт Anthropic ${m[1]}: ключ отклонён`],
   [/^Anthropic account (.+) is serving again$/u, (m) => `Аккаунт Anthropic ${m[1]} снова работает`],

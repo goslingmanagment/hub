@@ -162,6 +162,17 @@ export function isOnlyfansRegistrationMatterKind(kind: string): kind is Onlyfans
   return ONLYFANS_REGISTRATION_KIND_SET.has(kind);
 }
 
+/**
+ * Workboard's rows (`wb_rows`) are not what the data gives, or cannot be computed: one matter for each kind of row, the
+ * owner's, the auditor its one writer (services/workboard-matters.ts). It closes when a whole pass finds nothing.
+ */
+export const WORKBOARD_MATTER_KINDS = ["workboard.mismatch"] as const;
+export type WorkboardMatterKind = (typeof WORKBOARD_MATTER_KINDS)[number];
+
+export function isWorkboardMatterKind(kind: string): kind is WorkboardMatterKind {
+  return (WORKBOARD_MATTER_KINDS as readonly string[]).includes(kind);
+}
+
 export const MATTER_STATES = ["open", "closed"] as const;
 export const MATTER_CLOSED_HOWS = ["resolved", "withdrawn", "cause_gone"] as const;
 export const MATTER_SOURCE_NAMES = ["server", "agent", "ledger", "contentops", "person"] as const;
