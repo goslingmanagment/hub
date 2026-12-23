@@ -34,9 +34,14 @@ func (v View) Title() string {
 
 // Status is the main line of the window.
 func (v View) Status(now time.Time) string {
+	if v.Fault {
+		return "Записываю сбой…"
+	}
 	switch v.Wizard {
 	case abdiff.StageBefore:
 		return "Шаг 1 из 2: запоминаю сеть как есть. VPN пока не трогайте"
+	case abdiff.StageOffer:
+		return "Сеть запомнил. Проверить VPN-туннель до переключения? Это минута на сервер. Или пропустите этот шаг"
 	case abdiff.StageProbe:
 		return "Шаг 1 из 2: " + v.Busy + ". VPN пока не трогайте"
 	case abdiff.StageWait:
@@ -92,10 +97,27 @@ func (v View) UpdateButton() string {
 
 // WizardButton is the caption of the VPN button.
 func (v View) WizardButton() string {
-	if v.Wizard == abdiff.StageWait || v.Wizard == abdiff.StageRemind {
+	switch v.Wizard {
+	case abdiff.StageOffer:
+		return "Пропустить"
+	case abdiff.StageWait, abdiff.StageRemind:
 		return "Проверить второй шаг"
 	}
 	return "До и после VPN"
+}
+
+// TunnelButton is the caption of the button that has our VPN servers tried, empty when
+// the comparison does not offer it now.
+func (v View) TunnelButton() string {
+	if v.Wizard == abdiff.StageOffer {
+		return "Проверить VPN-туннель"
+	}
+	return ""
+}
+
+// AsksToGoOn tells whether the comparison waits for a person: its button works then.
+func (v View) AsksToGoOn() bool {
+	return v.Wizard == abdiff.StageOffer || v.Wizard == abdiff.StageWait || v.Wizard == abdiff.StageRemind
 }
 
 // DeliveryLine says where the reports are.
@@ -108,14 +130,24 @@ func (v View) DeliveryLine() string {
 		return "Без кода отчёты остаются на этом компьютере"
 	case v.Ticket == "":
 		return fmt.Sprintf("Готовых отчётов: %d. Вставьте код из ссылки, и я их отправлю", v.Held)
-	case d.State == wire.DeliveryRejected:
-		return "Hub не принял отчёт. Сохраните его кнопкой «Сохранить .json»"
-	case d.State == wire.DeliveryRetry:
-		return fmt.Sprintf("Ещё не отправлено: %d. Повторяю сам", d.Pending)
-	case !d.SentAt.IsZero():
-		return "Отправлено в Hub в " + d.SentAt.Format(clock)
+	case d.State == wire.DeliverySpent:
+		return "Код исчерпан, Hub по нему отчёты больше не берёт. Попросите новую ссылку. Готовые отчёты остались в списке"
 	}
-	return "Код принят, отчётов ещё нет"
+	line := "Код принят, отчётов ещё нет"
+	switch {
+	case d.State == wire.DeliveryRetry && d.Daily:
+		line = fmt.Sprintf("Hub на сегодня больше не берёт отчётов. Ждут отправки: %d, повторю сам", d.Pending)
+	case d.State == wire.DeliveryRetry:
+		line = fmt.Sprintf("Ещё не отправлено: %d. Повторяю сам", d.Pending)
+	case !d.SentAt.IsZero():
+		line = "Отправлено в Hub в " + d.SentAt.Format(clock)
+	case d.Rejected > 0:
+		line = ""
+	}
+	if d.Rejected > 0 {
+		line = strings.TrimSpace(fmt.Sprintf("Hub не принял отчётов: %d. Найдите их в списке и сохраните. %s", d.Rejected, line))
+	}
+	return line
 }
 
 // Journal lists the findings, the newest on top.
@@ -142,7 +174,9 @@ func (v View) Journal() string {
 const About = "Это весь отчёт целиком, до последнего байта. Кроме него в запросе уходит только код из вашей ссылки."
 
 const (
-	CloseQuestion  = "Отчёт ещё не ушёл. Закрыть программу? Он отправится при следующем запуске с тем же кодом."
+	closeQuestion  = "Отчёт ещё не ушёл. Закрыть программу? Он отправится при следующем запуске с тем же кодом."
+	closeMemory    = "Отчёт ещё не ушёл, а сохранить его на диск не вышло: вместе с окном он пропадёт. Закрыть программу?"
+	closeHopeless  = "Есть отчёты, которые Hub не взял: код больше не действует. Нужные сохраните сейчас. Закрыть программу?"
 	AlreadyRunning = "ChatGoose Doctor уже открыт."
 	BadTicket      = "Это не похоже на код из ссылки. Он выглядит так: CGD, затем три группы по четыре знака."
 	NoWindow       = "Не удалось открыть окно"
@@ -150,13 +184,14 @@ const (
 	CopyFailed     = "Буфер обмена занят, попробуйте ещё раз"
 	Saved          = "Отчёт сохранён"
 	SaveFailed     = "Не удалось сохранить файл"
+	NoReport       = "Этого отчёта уже нет в списке. Выберите другой"
 	OpenFailed     = "Не удалось открыть браузер. Откройте ссылку из сообщения ещё раз"
 )
 
 // FileName is offered for the saved report.
-func FileName(now time.Time) string {
-	return "chatgoose-doctor-" + now.Format("2006-01-02-1504") + ".json"
+func (k Kept) FileName() string {
+	return "chatgoose-doctor-" + k.At.Format("2006-01-02-150405") + "-" + k.Suite + ".json"
 }
 
 // AsksForCode tells whether the window shows the field for the code.
-func (v View) AsksForCode() bool { return v.Ticket == "" || v.Revoked }
+func (v View) AsksForCode() bool { return v.Ticket == "" || v.hopeless() }

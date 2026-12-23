@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import type { Bridge, Extra, State } from "./bridge.js";
+import type { Bridge, Extra, Ready, State } from "./bridge.js";
 import { ReportView } from "./report/index.js";
 
 /** The state of the program, asked again after every change and once a second for the running times. */
-function useProgram(bridge: Bridge): { state: State | undefined; source: string } {
+function useProgram(bridge: Bridge): State | undefined {
   const [state, setState] = useState<State>();
-  const [report, setReport] = useState({ number: 0, source: "" });
   useEffect(() => {
     let live = true;
     const pull = () => void bridge.State().then((next) => { if (live) setState(next); }, () => undefined);
@@ -15,11 +14,18 @@ function useProgram(bridge: Bridge): { state: State | undefined; source: string 
     const timer = setInterval(pull, 1000);
     return () => { live = false; stop(); clearInterval(timer); };
   }, [bridge]);
-  const number = state?.report ?? 0;
+  return state;
+}
+
+/** The bytes of one report. They never change, and an answer about another one is dropped. */
+function useSource(bridge: Bridge, id: string): string {
+  const [report, setReport] = useState({ id: "", source: "" });
   useEffect(() => {
-    if (number > 0) void bridge.Report().then(setReport, () => undefined);
-  }, [bridge, number]);
-  return { state, source: report.source };
+    let live = true;
+    if (id !== "") void bridge.Report(id).then((next) => { if (live) setReport(next); }, () => undefined);
+    return () => { live = false; };
+  }, [bridge, id]);
+  return report.id === id ? report.source : "";
 }
 
 /** A short answer to a button, gone after a few seconds. */
@@ -34,8 +40,13 @@ function useNote(): [string, (text: string) => void] {
 }
 
 export function App({ bridge }: { bridge: Bridge }) {
-  const { state, source } = useProgram(bridge);
+  const state = useProgram(bridge);
   const [note, say] = useNote();
+  /** The report somebody has chosen or begun to read; empty: whichever is the newest. */
+  const [picked, setPicked] = useState("");
+  const reports = state?.reports ?? [];
+  const shown = reports.find((one) => one.id === picked) ?? reports[0];
+  const source = useSource(bridge, shown?.id ?? "");
   const [tab, setTab] = useState<"report" | "journal">("report");
   const [question, setQuestion] = useState<Extra>();
   if (state === undefined) return null;
@@ -45,7 +56,9 @@ export function App({ bridge }: { bridge: Bridge }) {
     if (extra.ask !== "") setQuestion(extra);
     else answer(bridge.RunExtra(extra.id, false));
   };
-  const ready = state.report > 0 && source !== "";
+  const ready = shown !== undefined && source !== "";
+  /** The next report must not replace the one being read. */
+  const hold = () => { if (tab === "report" && shown !== undefined && picked !== shown.id) setPicked(shown.id); };
 
   return (
     <div className="page">
@@ -58,18 +71,22 @@ export function App({ bridge }: { bridge: Bridge }) {
       <Status state={state} />
       <div className="actions">
         <button type="button" className="main" disabled={state.busy} onClick={() => void bridge.Check()}>Проверить сейчас</button>
-        <button type="button" disabled={state.busy} onClick={() => void bridge.Fault()}>Сбой сейчас</button>
+        <button type="button" disabled={state.fault} onClick={() => void bridge.Fault()}>Сбой сейчас</button>
         {state.step === 0 && <button type="button" disabled={state.busy} onClick={() => void bridge.CompareVPN()}>{state.wizardButton}</button>}
         <Extras list={state.extras} disabled={state.busy} onChoose={choose} />
       </div>
-      {state.step > 0 && <Wizard state={state} onNext={() => void bridge.CompareVPN()} />}
+      {state.step > 0 && <Wizard state={state} onNext={() => void bridge.CompareVPN()} onTunnel={() => void bridge.TryTunnel()} />}
       {state.asksForCode && <Code bridge={bridge} say={say} />}
       <Tabs tab={tab} onTab={setTab}>
-        <button type="button" disabled={!ready} onClick={() => answer(bridge.Copy())}>Скопировать JSON</button>
-        <button type="button" disabled={!ready} onClick={() => answer(bridge.Save())}>Сохранить .json</button>
+        <button type="button" disabled={!ready} onClick={() => { if (shown) answer(bridge.CopyJSON(shown.id)); }}>Скопировать JSON</button>
+        <button type="button" disabled={!ready} onClick={() => { if (shown) answer(bridge.SaveJSON(shown.id)); }}>Сохранить .json</button>
       </Tabs>
-      <main className="body" id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} key={tab === "report" ? source : tab}>
-        {tab === "report" ? <Report source={ready ? source : ""} /> : <Journal entries={state.journal} />}
+      {tab === "report" && shown !== undefined && <Picker reports={reports} shown={shown} picked={picked} onPick={setPicked} />}
+      <main
+        className="body" id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} key={tab === "report" ? shown?.id ?? "" : tab}
+        onPointerDown={hold} onWheel={hold} onKeyDown={hold}
+      >
+        {tab === "report" ? <Report source={ready ? source : ""} waiting={shown !== undefined} /> : <Journal entries={state.journal} />}
       </main>
       <footer className="foot">
         <p role="status">{note === "" ? state.delivery : note}</p>
@@ -151,7 +168,8 @@ function Extras({ list, disabled, onChoose }: { list: Extra[]; disabled: boolean
   );
 }
 
-function Wizard({ state, onNext }: { state: State; onNext: () => void }) {
+function Wizard({ state, onNext, onTunnel }: { state: State; onNext: () => void; onTunnel: () => void }) {
+  const offer = state.tunnelButton !== "";
   return (
     <section className="panel" aria-label="Сравнение до и после VPN">
       <ol className="wizard">
@@ -159,6 +177,12 @@ function Wizard({ state, onNext }: { state: State; onNext: () => void }) {
         <li aria-current={state.stepWait ? "step" : undefined} data-done={state.step > 1}>Переключите VPN</li>
         <li aria-current={state.step === 2 ? "step" : undefined}>Сеть после</li>
       </ol>
+      {offer && (
+        <div className="actions">
+          <button type="button" className="main" onClick={onTunnel}>{state.tunnelButton}</button>
+          <button type="button" onClick={onNext}>{state.wizardButton}</button>
+        </div>
+      )}
       {state.stepWait && <button type="button" className="main" onClick={onNext}>{state.wizardButton}</button>}
     </section>
   );
@@ -212,10 +236,27 @@ function Tabs({ tab, onTab, children }: { tab: string; onTab: (tab: "report" | "
   );
 }
 
-function Report({ source }: { source: string }) {
+/** Every report of this window. The first line follows the newest one, the others stay put. */
+function Picker({ reports, shown, picked, onPick }: { reports: Ready[]; shown: Ready; picked: string; onPick: (id: string) => void }) {
+  const newer = picked === shown.id && reports[0]?.id !== shown.id;
+  return (
+    <div className="picker">
+      <label htmlFor="which">Отчёт</label>
+      <select id="which" value={picked === shown.id ? picked : ""} onChange={(event) => onPick(event.target.value)}>
+        <option value="">Самый новый: {reports[0]?.title}</option>
+        {reports.map((one) => <option key={one.id} value={one.id}>{one.title}</option>)}
+      </select>
+      {newer && <button type="button" onClick={() => onPick("")}>Есть новый, показать</button>}
+      <p>{shown.where}. <span title={shown.sha256}>SHA-256 {shown.sha256.slice(0, 12)}…</span></p>
+    </div>
+  );
+}
+
+function Report({ source, waiting }: { source: string; waiting: boolean }) {
   const report = useMemo<unknown>(() => {
     try { return JSON.parse(source); } catch { return undefined; }
   }, [source]);
+  if (source === "" && waiting) return null; // on its way from the program
   if (source === "") return <p className="hint">Отчёта пока нет. Он появится после первой проверки.</p>;
   return (
     <>

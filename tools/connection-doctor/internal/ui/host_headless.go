@@ -60,7 +60,7 @@ func Headless(c app.Config, suites []string, path string, watch time.Duration) i
 // delivered waits up to half a minute for the queue to empty.
 func delivered(ctx context.Context, a *app.App) bool {
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(200 * time.Millisecond) {
-		if s := a.View().Delivery.State; s == wire.DeliveryRevoked || s == wire.DeliveryRejected {
+		if d := a.View().Delivery; d.State == wire.DeliveryRevoked || d.State == wire.DeliverySpent || d.Rejected > 0 {
 			return false
 		}
 		if !a.Unsent() {

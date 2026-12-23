@@ -44,9 +44,11 @@ cd tools/connection-doctor && go run -tags production,noawg,nofx ./cmd/doctor   
 | `chatter` | `network`, `previews`, `stream`, `ecosystem`, затем дежурство |
 | `onboarding` | `onboarding` |
 | `contentops` | `network`, `contentops`, `ecosystem` |
-| `vpn` | `ab_vpn`, а при наличии серверов в тикете ещё и `vpnprobe` между замерами |
+| `vpn` | `ab_vpn`. Если в тикете есть серверы, между замерами окно предложит `vpnprobe`, но запустит только по кнопке |
 
 `stream_long`, `vpnprobe` и `firefox` запускаются и отдельно, кнопкой «Другие проверки».
+
+Тот же список есть в Hub (`DIAG_PRESET_SUITES`), их сверяет `TestPresetsMatchHub`. Код, вставленный в окно, тоже запускает свой пресет: дежурство по умолчанию уступает ему, но сначала дослеживает начавшийся обрыв.
 
 Сборка для Windows, сначала страница окна:
 
@@ -70,7 +72,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags
 
 ## Ответчик для пробы VPN
 
-`cmd/vpn-responder` стоит на сервере рядом с боевым VPN и отвечает только самому себе: эхо, 64 КБ и сводка о здоровье боевого VPN. Дальше него из туннеля хода нет. Ключи гостей живут час и считаются из общего с Hub секрета (`internal/awg/slots.go`).
+`cmd/vpn-responder` стоит на сервере рядом с боевым VPN и отвечает только самому себе: эхо, 256 КиБ и сводка о здоровье боевого VPN. Дальше него из туннеля хода нет. Ключи гостей живут час и считаются из общего с Hub секрета (`internal/awg/slots.go`).
 
 ```bash
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o vpn-responder ./cmd/vpn-responder
@@ -81,8 +83,8 @@ go build -tags isolationtest -o doctor-isolation ./cmd/doctor    # потом: .
 
 ## Выпуск
 
-1. Тег `doctor-vX.Y.Z` запускает `.github/workflows/doctor-release.yml`. Нужна переменная репозитория `DOCTOR_EDGE_IPV4`.
-2. `DOCTOR_SSH=root@СЕРВЕР scripts/doctor-publish.sh X.Y.Z` с Мака. Репетиция без выкладки: `--dry-run`.
+1. Тег `doctor-vX.Y.Z` на коммите из main запускает `.github/workflows/doctor-release.yml`. Нужна переменная репозитория `DOCTOR_EDGE_IPV4`.
+2. `DOCTOR_SSH=root@СЕРВЕР scripts/doctor-publish.sh X.Y.Z` с Мака. Репетиция без выкладки: `--dry-run`. Если выкладка оборвалась, запустите её ещё раз.
 
 ## Где что
 
@@ -107,6 +109,7 @@ go build -tags isolationtest -o doctor-isolation ./cmd/doctor    # потом: .
 
 Схема отчёта: `connectivityReportV1Schema` в `packages/contracts/src/routes-connectivity.ts`. Здесь ей отвечают `internal/wire/envelope.go` и пределы в начале `sanitize.go`. Меняется схема, меняются оба файла и образцы в `testdata`.
 
+- Конец обрыва превью (`closed`) несёт свежие замеры, а выводы из начала помечены «В начале обрыва»: по ним Hub показывает, что это был за сбой.
 - Главный вывод стоит первым: Hub берёт из него код для списка.
 - Hub отклоняет отчёт с ключом WireGuard, тикетом или адресом медиа `ompcdn.com`. Doctor вырезает их сам, поэтому в текстах пишем имя файла без адреса.
 - Тело уходит с отступами и переносами `\r\n`. SHA-256 Hub считает по этим же байтам, они же на экране и в сохранённом файле.

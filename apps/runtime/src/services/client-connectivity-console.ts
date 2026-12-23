@@ -46,11 +46,60 @@ const DEFAULT_DAYS = 7;
 export const CONNECTIVITY_PAIR_SEC = 30;
 const TICKETS_LIMIT = 200;
 
-/** What one pair of reports of the same moment says: `clockOk` — both clocks were right. Pure. */
-function pairState(doctorStatus: string, clockOk: boolean): Exclude<ConnectivityCorrelationState, "no_doctor_data"> {
-  // A clock that jumped or runs off, or a Doctor that could not tell, proves neither side.
-  if (!clockOk || doctorStatus === "unknown") return "possible";
-  return doctorStatus === "ok" ? "browser_only" : "both";
+type PairSide = Pick<ConnectivityReportRow, "platform" | "suite" | "status" | "verdictCode" | "clockStatus">;
+type PairState = Exclude<ConnectivityCorrelationState, "no_doctor_data">;
+
+const PREVIEW_VERDICT = /^(?:preview_|cloudflare_|downloads_cut$)/;
+/** What a comparison with and without the VPN found wrong, by whose service it is. */
+const AB_VERDICTS = {
+  hub: ["vpn_tradeoff", "vpn_breaks_hub", "vpn_fixes_hub", "both_bad"],
+  previews: ["vpn_tradeoff", "vpn_breaks_previews", "vpn_fixes_previews", "both_bad"],
+} as const;
+
+/** Which service an extension's report is about; null for a suite that came later than this code. */
+function extensionTopic(report: Pick<PairSide, "suite" | "verdictCode">): keyof typeof AB_VERDICTS | null {
+  switch (report.suite) {
+    case "ext_outage": return "hub";
+    case "ext_previews": return "previews";
+    case "ext_check": return PREVIEW_VERDICT.test(report.verdictCode) ? "previews" : "hub";
+    default: return null;
+  }
+}
+
+/** How Doctor found that very service: null when its report was about something else, or could not tell. */
+function doctorFound(topic: keyof typeof AB_VERDICTS, doctor: Pick<PairSide, "suite" | "status" | "verdictCode">): "healthy" | "fault" | null {
+  if (doctor.status === "unknown") return null;
+  const healthy = doctor.status === "ok";
+  switch (doctor.suite) {
+    case "network":
+      return topic === "hub" ? (healthy ? "healthy" : "fault") : null;
+    case "previews":
+      return topic === "previews" ? (healthy ? "healthy" : "fault") : null;
+    case "session": {
+      // The watch's reports are about Hub, but its button «Сбой сейчас» takes a look at the previews too.
+      const about = PREVIEW_VERDICT.test(doctor.verdictCode) ? "previews" : "hub";
+      return topic === about ? (healthy ? "healthy" : "fault") : null;
+    }
+    case "ab_vpn":
+      if (healthy) return "healthy";
+      return (AB_VERDICTS[topic] as readonly string[]).includes(doctor.verdictCode) ? "fault" : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * What one pair of reports of the same moment says, or null when it says nothing: both programs were content. A sure
+ * word needs a failure in the browser, Doctor's look at the same service, one kind of computer and two right clocks.
+ */
+function pairState(extension: PairSide, doctor: PairSide): PairState | null {
+  if (extension.status === "ok") return doctor.status === "ok" ? null : "possible";
+  if (extension.status === "unknown") return "possible";
+  if (extension.clockStatus !== "ok" || doctor.clockStatus !== "ok" || extension.platform !== doctor.platform) return "possible";
+  const topic = extensionTopic(extension);
+  const found = topic === null ? null : doctorFound(topic, doctor);
+  if (found === null) return "possible";
+  return found === "healthy" ? "browser_only" : "both";
 }
 
 /** The strongest word first: «only in the browser» needs every sure check of the moment to be healthy. */
@@ -58,17 +107,16 @@ const PAIR_ORDER = ["both", "browser_only", "possible"] as const;
 
 /** How a report reads beside the other program's reports of the same moment. Pure. */
 export function connectivityCorrelation(
-  report: Pick<ConnectivityReportRow, "source" | "status" | "clockStatus">,
-  counterparts: ReadonlyArray<Pick<ConnectivityCounterpart, "counterpartId" | "status" | "clockStatus">>,
+  report: PairSide & Pick<ConnectivityReportRow, "source">,
+  counterparts: ReadonlyArray<PairSide & Pick<ConnectivityCounterpart, "counterpartId">>,
 ): ConnectivityReportHead["correlation"] {
   if (counterparts.length === 0) {
-    return report.source === "chatgoose" ? { state: "no_doctor_data", receiptIds: [] } : null;
+    // Without a failure in the browser there is nothing Doctor could have explained.
+    return report.source === "chatgoose" && report.status !== "ok" ? { state: "no_doctor_data", receiptIds: [] } : null;
   }
-  const states = counterparts.map((other) => pairState(
-    report.source === "doctor" ? report.status : other.status,
-    report.clockStatus === "ok" && other.clockStatus === "ok",
-  ));
-  const state = PAIR_ORDER.find((one) => states.includes(one))!;
+  const states = counterparts.map((other) => (report.source === "doctor" ? pairState(other, report) : pairState(report, other)));
+  const state = PAIR_ORDER.find((one) => states.includes(one));
+  if (state === undefined) return null;
   return { state, receiptIds: counterparts.filter((_, index) => states[index] === state).map((other) => other.counterpartId) };
 }
 

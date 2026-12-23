@@ -3,6 +3,7 @@ package previews
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -56,9 +57,10 @@ const (
 	OutcomeCut      Outcome = "cut"      // the body stopped or broke off
 	OutcomeSwitched Outcome = "switched" // the series moved to another connection
 	OutcomeNoAnswer Outcome = "no_answer"
-	OutcomeSlow     Outcome = "slow"     // bytes kept coming, but the time ran out
+	OutcomeTimeout  Outcome = "timeout"  // bytes kept coming, but the last one did not arrive in time
 	OutcomeClosed   Outcome = "closed"   // the server announced "Connection: close", nothing to conclude
 	OutcomeNoAsset  Outcome = "no_asset" // the files are missing or smaller than known
+	OutcomeTooBig   Outcome = "too_big"  // the files have grown over the traffic limit
 	OutcomeProto    Outcome = "protocol" // HTTP/2 was asked for but not negotiated
 	OutcomeStopped  Outcome = "stopped"
 )
@@ -89,18 +91,39 @@ func (s *Series) OK() bool { return s.Outcome == OutcomeOK }
 
 // Broken is a failure of the path, as opposed to a missing test file.
 func (s *Series) Broken() bool {
-	return s.Outcome == OutcomeCut || s.Outcome == OutcomeSwitched || s.Outcome == OutcomeNoAnswer
+	return s.Outcome == OutcomeCut || s.Outcome == OutcomeSwitched || s.Outcome == OutcomeNoAnswer || s.Outcome == OutcomeTimeout
 }
 
-const seriesLimit = 20 * time.Second
+const (
+	seriesLimit = 20 * time.Second
+	// seriesBytes is the most one connection brings: enough for every plan above.
+	seriesBytes = 96 << 10
+)
 
-type seriesOptions struct{ http1 bool }
+type seriesOptions struct {
+	http1 bool
+	// left is the traffic the whole suite may still spend; nil: only the limit of
+	// one connection counts.
+	left *atomic.Int64
+}
 
-// download walks the plans until one has all its files.
+// take reserves n bytes for one file, or refuses and reserves nothing.
+func (o seriesOptions) take(n, spent int64) bool {
+	if n > seriesBytes-spent {
+		return false
+	}
+	if o.left != nil && o.left.Add(-n) < 0 {
+		o.left.Add(n)
+		return false
+	}
+	return true
+}
+
+// download walks the plans until one has all its files and fits the limit.
 func download(ctx context.Context, n *netx.Stack, host string, a netip.Addr, o seriesOptions) *Series {
 	var s *Series
 	for _, p := range plans {
-		if s = runSeries(ctx, n, host, a, p, o); s.Outcome != OutcomeNoAsset {
+		if s = runSeries(ctx, n, host, a, p, o); s.Outcome != OutcomeNoAsset && s.Outcome != OutcomeTooBig {
 			break
 		}
 	}
@@ -113,7 +136,7 @@ func runSeries(ctx context.Context, n *netx.Stack, host string, a netip.Addr, pl
 		s.Proto = "http/1.1"
 	}
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, seriesLimit)
+	ctx, cancel := context.WithTimeoutCause(ctx, seriesLimit, errLate)
 	defer cancel()
 	var current atomic.Pointer[netx.Conn]
 	tr := n.Transport(netx.Options{Pin: a, HTTP1: o.http1, KeepAlive: true, OnConn: func(c *netx.Conn) { current.Store(c) }})
@@ -127,7 +150,7 @@ func runSeries(ctx context.Context, n *netx.Stack, host string, a netip.Addr, pl
 		tr.CloseIdleConnections()
 	}()
 	for _, file := range plan {
-		if !s.one(ctx, n, tr, file, &first, &current) {
+		if !s.one(ctx, n, tr, file, o, &first, &current) {
 			s.File = file.name
 			return s
 		}
@@ -138,7 +161,7 @@ func runSeries(ctx context.Context, n *netx.Stack, host string, a netip.Addr, pl
 }
 
 // one downloads a file and reports whether the series may go on.
-func (s *Series) one(ctx context.Context, n *netx.Stack, tr *http.Transport, file asset, first *net.Conn, current *atomic.Pointer[netx.Conn]) bool {
+func (s *Series) one(ctx context.Context, n *netx.Stack, tr *http.Transport, file asset, o seriesOptions, first *net.Conn, current *atomic.Pointer[netx.Conn]) bool {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	start := time.Now()
@@ -161,10 +184,10 @@ func (s *Series) one(ctx context.Context, n *netx.Stack, tr *http.Transport, fil
 		}
 		s.Outcome, s.Stage, s.Class = o, netx.StageOf(err, at), netx.Classify(err)
 		switch cause := context.Cause(ctx); {
-		case errors.Is(cause, context.Canceled):
-			s.Outcome = OutcomeStopped
-		case errors.Is(cause, context.DeadlineExceeded) && s.Body > 0:
-			s.Outcome = OutcomeSlow
+		case cause == errLate && s.Body > 0:
+			s.Outcome = OutcomeTimeout
+		case errors.Is(cause, context.Canceled), cause != errLate && errors.Is(cause, context.DeadlineExceeded):
+			s.Outcome = OutcomeStopped // by the window or by the time of the whole suite
 		}
 		return false
 	}
@@ -215,10 +238,15 @@ func (s *Series) one(ctx context.Context, n *netx.Stack, tr *http.Transport, fil
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Encoding") != "" || res.ContentLength < file.size {
 		return end(OutcomeNoAsset, errAsset, netx.StageHeaders)
 	}
+	if !o.take(res.ContentLength, s.Body) {
+		return end(OutcomeTooBig, errTooBig, netx.StageHeaders)
+	}
+	// The extra byte lets the end of the file be seen, so the connection stays usable.
+	body := io.LimitReader(res.Body, res.ContentLength+1)
 	buf := make([]byte, 16<<10)
 	read := int64(0)
 	for {
-		k, err := res.Body.Read(buf)
+		k, err := body.Read(buf)
 		read += int64(k)
 		s.Body += int64(k)
 		if err == io.EOF {
@@ -239,4 +267,6 @@ var (
 	errProtocol = errors.New("unexpected protocol")
 	errMoved    = errors.New("the series moved to another connection")
 	errAsset    = errors.New("test file is missing or smaller than expected")
+	errTooBig   = errors.New("test file is over the traffic limit")
+	errLate     = fmt.Errorf("no last byte in %s: %w", seriesLimit, context.DeadlineExceeded)
 )

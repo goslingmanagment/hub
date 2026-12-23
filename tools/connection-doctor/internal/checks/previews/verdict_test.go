@@ -38,7 +38,7 @@ func TestJudge(t *testing.T) {
 		{"split path alone is not a fault", Facts{Addrs: []AddrFact{sys(Fine, Fine)}, SplitPath: true}, wire.StatusOK, []string{"preview_ok"}},
 		{"both protocols cut", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, Ours: network.VolumeOK, Alive: true}, wire.StatusFail, []string{"preview_cut"}},
 		{"only a series over HTTP/1.1 is cut", Facts{Addrs: []AddrFact{sys(Fine, Broken)}, Alive: true}, wire.StatusFail, []string{"preview_cut"}},
-		{"owner's network", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Fine, Ours: network.VolumeOK, Alive: true, SplitPath: true}, wire.StatusFail, []string{"preview_cut", "preview_sni_keyed", "preview_split_path"}},
+		{"owner's network", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Fine, FBuddy: Fine, Ours: network.VolumeOK, Alive: true, SplitPath: true}, wire.StatusFail, []string{"preview_cut", "preview_sni_keyed", "preview_split_path"}},
 		{"http2 only", Facts{Addrs: []AddrFact{sys(Broken, Fine)}, Alive: true}, wire.StatusFail, []string{"preview_h2_only"}},
 		{"the whole Cloudflare", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Broken, Ours: network.VolumeOK, Alive: true}, wire.StatusFail, []string{"cloudflare_cut"}},
 		{"spare pool cut", Facts{Addrs: []AddrFact{sys(Fine, Fine), alt(Broken, Broken)}, SameAddr: Fine, Alive: true}, wire.StatusFail, []string{"preview_unstable", "preview_sni_keyed"}},
@@ -50,6 +50,16 @@ func TestJudge(t *testing.T) {
 		{"system untested, spare fine", Facts{Addrs: []AddrFact{sys(Untested, Untested), alt(Fine, Fine)}}, wire.StatusUnknown, []string{"preview_unknown"}},
 		{"no address", Facts{}, wire.StatusUnknown, []string{"preview_unknown"}},
 		{"slow", Facts{Addrs: []AddrFact{sys(Slow, Fine)}}, wire.StatusWarn, []string{"preview_slow"}},
+		{"report 9: FBuddy is cut too", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Fine, FBuddy: Broken, Ours: network.VolumeOK, Alive: true}, wire.StatusFail, []string{"preview_cut", "cloudflare_mostly_cut"}},
+		{"any big download is cut", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Broken, FBuddy: Broken, Ours: network.VolumeCut, Alive: true}, wire.StatusFail, []string{"downloads_cut"}},
+		{"any big download is too slow", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Broken, Ours: network.VolumeSlow, Alive: true}, wire.StatusFail, []string{"downloads_cut"}},
+		{"our file is cut, ChatSpace is not", Facts{Addrs: []AddrFact{sys(Broken, Broken)}, SameAddr: Fine, FBuddy: Fine, Ours: network.VolumeCut, Alive: true}, wire.StatusFail, []string{"preview_cut", "preview_sni_keyed"}},
+		{"no system address, spare fine", Facts{Addrs: []AddrFact{alt(Fine, Fine)}}, wire.StatusUnknown, []string{"preview_unknown"}},
+		{"no system address, spare cut", Facts{Addrs: []AddrFact{alt(Broken, Broken)}, Alive: true}, wire.StatusFail, []string{"preview_cut"}},
+		{"cut once and never repeated", Facts{Addrs: []AddrFact{sys(Once, Fine)}}, wire.StatusUnknown, []string{"preview_unknown"}},
+		{"HTTP/1.1 not measured", Facts{Addrs: []AddrFact{sys(Fine, Untested)}}, wire.StatusUnknown, []string{"preview_unknown"}},
+		{"spare not measured", Facts{Addrs: []AddrFact{sys(Fine, Fine), alt(Untested, Fine)}}, wire.StatusUnknown, []string{"preview_unknown"}},
+		{"downloads never started", Facts{NotStarted: true}, wire.StatusUnknown, []string{"preview_unknown"}},
 	} {
 		got := Judge(c.f)
 		if !slices.Equal(codes(got), c.want) || got[0].Status != c.status {
@@ -85,5 +95,32 @@ func TestChooseKeepsSparePool(t *testing.T) {
 	}
 	if got := (Addresses{System: a.System[:1]}).choose(); len(got) != 1 {
 		t.Errorf("one address: %+v", got)
+	}
+}
+
+// The second step of the VPN comparison repeats the very addresses of the first one.
+func TestChooseKeepsAddressesOfAnEarlierRun(t *testing.T) {
+	ip := netip.MustParseAddr
+	first := Addresses{System: []netip.Addr{ip("8.47.69.5"), ip("8.47.69.6")}, HTTPS: []netip.Addr{ip("104.26.8.144")}, DoH: []netip.Addr{ip("172.67.73.13")}}
+	var tested []netip.Addr
+	for _, p := range first.choose() {
+		tested = append(tested, p.Addr)
+	}
+	now := Addresses{System: []netip.Addr{ip("104.26.9.1"), ip("104.26.9.2"), ip("104.26.9.3"), ip("104.26.9.4")}}
+	var again []netip.Addr
+	system := 0
+	for _, p := range now.choose(tested...) {
+		again = append(again, p.Addr)
+		if p.System {
+			system++
+		}
+	}
+	for _, a := range tested {
+		if !slices.Contains(again, a) {
+			t.Errorf("%v is left out of %v", a, again)
+		}
+	}
+	if system == 0 || len(again) > maxV4*3/2 {
+		t.Errorf("picked %v", again)
 	}
 }

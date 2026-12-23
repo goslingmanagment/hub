@@ -221,6 +221,23 @@ button:focus-visible { border-radius: var(--radius-button); }
 .tools { display: flex; gap: 4px; padding-bottom: 5px; }
 .tools button { min-height: 32px; padding: 4px 10px; border: 0; font-size: 14px; }
 
+.page > .picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-block: 10px; background: var(--card); border-bottom: 1px solid var(--color-border-light); }
+.picker label { font-weight: 600; color: var(--color-text-primary); }
+.picker select {
+  flex: 1 1 260px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1.5px solid var(--color-text-muted);
+  border-radius: var(--radius-button);
+  background: var(--paper);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.picker button { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.picker p { flex-basis: 100%; color: var(--color-text-muted); font-size: 14px; }
+
 .page > .body { flex: 1 1 0; min-height: 200px; padding-block: 18px 28px; overflow-y: auto; background: var(--card); user-select: text; -webkit-user-select: text; cursor: auto; }
 .body:focus-visible { outline-offset: -3px; }
 .hint { color: var(--color-text-muted); font-size: 14px; }

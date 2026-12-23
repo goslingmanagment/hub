@@ -101,7 +101,7 @@ func (r *Report) Envelope() *wire.Envelope {
 // eventTones colours the timeline; everything else stays neutral.
 var eventTones = map[string]string{
 	"probe_fail": wire.ToneBad, "previews_broken": wire.ToneBad, "hub_lost": wire.ToneBad,
-	"recovered": wire.ToneGood, "previews_ok": wire.ToneGood, "sleep_gap": wire.ToneWarn, "fault_now": wire.ToneWarn,
+	"recovered": wire.ToneGood, "previews_ok": wire.ToneGood, "sleep_gap": wire.ToneWarn, "fault_now": wire.ToneWarn, "previews_path_gone": wire.ToneWarn,
 }
 
 func wireCheck(d Done, row Result) wire.Check {

@@ -876,7 +876,7 @@ const DEMO_REPORTS: readonly DemoReport[] = [
     ],
   },
   {
-    subject: person("alex.k"), source: "chatgoose", platform: "windows", suite: "network", phase: "closed", minAgo: 52, lastedSec: 101,
+    subject: person("alex.k"), source: "chatgoose", platform: "windows", suite: "ext_outage", phase: "closed", minAgo: 52, lastedSec: 101,
     correlation: { state: "both", with: [0] },
     verdicts: [{ code: "hub_unreachable", status: "fail", title: "Расширение потеряло Hub", detail: "Запросы падали до ответа сервера." }],
     checks: [check("ext.hub", "network", "Запросы расширения к Hub", "fail", { fields: [field("failed", "Неудачных подряд", 9, "int", "bad"), field("stage", "Где упало", "before_headers")] })],
@@ -896,7 +896,7 @@ const DEMO_REPORTS: readonly DemoReport[] = [
     ],
   },
   {
-    subject: person("ivan.p"), source: "chatgoose", platform: "macos", suite: "network", phase: "closed", minAgo: 26 * 60, lastedSec: 240,
+    subject: person("ivan.p"), source: "chatgoose", platform: "macos", suite: "ext_outage", phase: "closed", minAgo: 26 * 60, lastedSec: 240,
     correlation: { state: "browser_only", with: [4] },
     verdicts: [{ code: "stream_stalled", status: "warn", title: "Поток событий молчал четыре минуты", detail: "Запросы к Hub при этом проходили." }],
     checks: [check("ext.stream", "stream", "Поток событий", "warn", { fields: [field("silence", "Тишина", 240_000, "ms", "warn")] })],

@@ -215,6 +215,10 @@ func (b *Bed) serve(w http.ResponseWriter, r *http.Request) {
 	case targets.PathRobots:
 		io.WriteString(w, "User-agent: *\n")
 	case targets.PathHealth:
+		if missing { // nginx is up, and the API behind it is not
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		io.WriteString(w, `{"ok":true}`)
 	case targets.PathPing:
 		io.WriteString(w, `{"ok":true,"ip":"203.0.113.7"}`)

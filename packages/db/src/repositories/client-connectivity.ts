@@ -459,13 +459,17 @@ export interface ConnectivityCounterpart {
   receiptId: string;
   /** The other program's report of the same person at the same time. */
   counterpartId: string;
+  platform: string;
+  suite: string;
   status: string;
+  verdictCode: string;
   clockStatus: string;
 }
 
 /**
  * The other program's reports of the same person whose time touches each report's within `withinSec`, one per episode.
- * The times are the two programs' own: they run on one computer and share its clock.
+ * The times are the two programs' own. Whether they checked the same thing on the same computer, the reader decides
+ * from `suite` and `platform`.
  */
 export async function listConnectivityCounterparts(
   db: Database,
@@ -473,7 +477,8 @@ export async function listConnectivityCounterparts(
 ): Promise<ConnectivityCounterpart[]> {
   if (input.receiptIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select distinct on (asked.id, r.episode_id) asked.receipt_id, r.receipt_id as counterpart_id, r.status, r.clock_status
+    select distinct on (asked.id, r.episode_id) asked.receipt_id, r.receipt_id as counterpart_id, r.platform, r.suite, r.status,
+           r.verdict_code, r.clock_status
       from client_connectivity_reports asked
       join client_connectivity_reports r on r.subject_key = asked.subject_key and r.source <> asked.source
        and r.started_at <= coalesce(asked.ended_at, asked.started_at) + make_interval(secs => ${input.withinSec}::int)
@@ -484,7 +489,10 @@ export async function listConnectivityCounterparts(
   return result.rows.map((row) => ({
     receiptId: String(row.receipt_id),
     counterpartId: String(row.counterpart_id),
+    platform: String(row.platform),
+    suite: String(row.suite),
     status: String(row.status),
+    verdictCode: String(row.verdict_code),
     clockStatus: String(row.clock_status),
   }));
 }

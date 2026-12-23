@@ -186,11 +186,15 @@ export const connectivityReportV1Schema = z.strictObject({
 });
 export type ConnectivityReportV1 = z.infer<typeof connectivityReportV1Schema>;
 
-/** What a ticket opens the program for, and the suites it runs, in order. */
+/**
+ * What a ticket opens the program for, and the suites of the reports it sends, in order. `session` at the end is the
+ * watch, which goes on while the window is open. `vpnprobe` is only offered: it runs after the person's own click.
+ * The program has its own copy; `TestPresetsMatchHub` in tools/connection-doctor compares the two.
+ */
 export const DIAG_PRESET_SUITES = {
   outage: ["previews", "network", "session"],
-  chatter: ["network", "previews", "stream", "ecosystem"],
-  onboarding: ["network", "previews", "stream", "ecosystem"],
+  chatter: ["network", "previews", "stream", "ecosystem", "session"],
+  onboarding: ["onboarding"],
   contentops: ["network", "contentops", "ecosystem"],
   vpn: ["ab_vpn", "vpnprobe"],
 } as const satisfies Record<string, readonly string[]>;
@@ -350,8 +354,9 @@ export const connectivityReportHeadSchema = z.object({
   vpnAgencyEgress: z.string().nullable(),
   /**
    * The other program's reports of the same person within 30 seconds. An outage of the browser is `browser_only` only
-   * beside a healthy Doctor report with both clocks right, `both` when Doctor saw a problem too, `possible` when a
-   * clock or Doctor itself is unsure, `no_doctor_data` when there is none. Null: a Doctor report with no pair.
+   * beside Doctor's healthy report about the same service from the same kind of computer with both clocks right, `both`
+   * when Doctor saw that service fail too, `possible` when Doctor looked at something else or anything of it is unsure,
+   * `no_doctor_data` when there is none. Null: a Doctor report with no pair, or the browser had no failure to explain.
    */
   correlation: z.object({ state: z.enum(CONNECTIVITY_CORRELATIONS), receiptIds: z.array(z.uuid()) }).nullable(),
   receivedAt: isoTimestamp,

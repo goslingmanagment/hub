@@ -3,6 +3,8 @@ package stream
 import (
 	"context"
 	"net/netip"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -159,21 +161,84 @@ func TestJudge(t *testing.T) {
 	ms := time.Millisecond
 	fine := &Patience{State: Fine}
 	steady := Pings{Sent: 20, RTT: []time.Duration{40 * ms, 41 * ms, 42 * ms, 43 * ms, 44 * ms}}
+	sent := &Transfer{State: Fine}
+	all := func(edit func(*Facts)) Facts {
+		f := Facts{Pings: &steady, Drip: fine, Hold: fine, RuLong: fine, Down: sent, Up: sent}
+		edit(&f)
+		return f
+	}
+	busy := &Patience{State: Busy}
 	for name, c := range map[string]struct {
 		f    Facts
 		want string
 	}{
-		"bufferbloat":        {Facts{Drip: fine, Hold: fine, Down: &Transfer{State: Fine, Known: true, Swell: 301 * ms}}, "bufferbloat"},
-		"small swell":        {Facts{Drip: fine, Hold: fine, Down: &Transfer{State: Fine, Known: true, Swell: 300 * ms}}, "stream_ok"},
-		"swell not measured": {Facts{Drip: fine, Hold: fine, Up: &Transfer{State: Fine, Swell: time.Second}}, "stream_ok"},
-		"one of twenty lost": {Facts{Drip: fine, Hold: fine, Pings: &Pings{Sent: 20, Lost: 1, RTT: steady.RTT}}, "requests_lost"},
-		"jumping":            {Facts{Drip: fine, Hold: fine, Pings: &Pings{Sent: 20, RTT: []time.Duration{40 * ms, 40 * ms, 141 * ms}}}, "jitter_high"},
-		"slow upload":        {Facts{Drip: fine, Hold: fine, Up: &Transfer{State: Slow, Mbps: 0.8}}, "upload_slow"},
-		"fail before warn":   {Facts{Drip: fine, Hold: &Patience{State: Cut, Broken: 2}, Up: &Transfer{State: Slow}}, "silence_cut"},
-		"nothing":            {Facts{}, "stream_unknown"},
+		"bufferbloat":         {Facts{Drip: fine, Hold: fine, Down: &Transfer{State: Fine, Known: true, Swell: 301 * ms}}, "bufferbloat"},
+		"everything":          {all(func(*Facts) {}), "stream_ok"},
+		"small swell":         {all(func(f *Facts) { f.Down = &Transfer{State: Fine, Known: true, Swell: 300 * ms} }), "stream_ok"},
+		"swell not measured":  {all(func(f *Facts) { f.Up = &Transfer{State: Fine, Swell: time.Second} }), "stream_ok"},
+		"busy after the drip": {Facts{Pings: &steady, Drip: fine, Hold: busy, RuLong: fine, Down: &Transfer{State: Busy}, Up: &Transfer{State: Busy}}, "stream_partial"},
+		"no silence":          {all(func(f *Facts) { f.Hold = busy }), "stream_partial"},
+		"no download":         {all(func(f *Facts) { f.Down = nil }), "stream_partial"},
+		"long silence alone":  {Facts{HoldLong: fine}, "stream_ok"},
+		"one break on .ru":    {all(func(f *Facts) { f.RuLong = &Patience{State: Cut, Broken: 1, Second: Silent} }), "ru_long_cut"},
+		"one of twenty lost":  {Facts{Drip: fine, Hold: fine, Pings: &Pings{Sent: 20, Lost: 1, RTT: steady.RTT}}, "requests_lost"},
+		"jumping":             {Facts{Drip: fine, Hold: fine, Pings: &Pings{Sent: 20, RTT: []time.Duration{40 * ms, 40 * ms, 141 * ms}}}, "jitter_high"},
+		"slow upload":         {Facts{Drip: fine, Hold: fine, Up: &Transfer{State: Slow, Mbps: 0.8}}, "upload_slow"},
+		"fail before warn":    {Facts{Drip: fine, Hold: &Patience{State: Cut, Broken: 2}, Up: &Transfer{State: Slow}}, "silence_cut"},
+		"nothing":             {Facts{}, "stream_unknown"},
 	} {
 		if got := Judge(c.f)[0].Code; got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
+	}
+}
+
+func TestWordsClaimOnlyWhatWasMeasured(t *testing.T) {
+	fine := &Patience{State: Fine}
+	v := Judge(Facts{Pings: &Pings{Sent: 20}, Drip: fine, Hold: &Patience{State: Busy}, RuLong: fine, Down: &Transfer{State: Busy}, Up: &Transfer{State: Fine}})[0]
+	if v.Status != wire.StatusUnknown || !strings.Contains(v.Detail, "Не проверены: минута тишины, загрузка 8 МБ") || strings.Contains(strings.SplitN(v.Detail, "Не проверены", 2)[0], "минута тишины") {
+		t.Errorf("%+v", v)
+	}
+	for _, c := range []struct {
+		p      Patience
+		status string
+		two    bool
+	}{
+		{Patience{State: Cut, Broken: 2, Second: Cut}, wire.StatusFail, true},
+		{Patience{State: Cut, Broken: 1, Second: Silent}, wire.StatusWarn, false},
+		{Patience{State: Cut, Broken: 1, Second: Untested}, wire.StatusWarn, false},
+	} {
+		if v := Judge(Facts{RuLong: &c.p})[0]; v.Status != c.status || strings.Contains(v.Detail, "Два соединения подряд") != c.two {
+			t.Errorf("%+v: %+v", c.p, v)
+		}
+	}
+}
+
+// An antivirus swallows the stream and hands it over in one piece at the end.
+func TestStreamInOnePieceIsAPause(t *testing.T) {
+	_, d, env := bed(t, nil)
+	d.Drip, d.DripAtOnce = 2500*time.Millisecond, true
+	tm := quick()
+	tm.DripIdle = 4 * time.Second
+	done := engine.Run(context.Background(), env, []engine.Check{drip(tm)}, engine.Options{})
+	if got := codes(Verdicts(done)); got["stream_uneven"] != wire.StatusWarn {
+		t.Errorf("%v: %s", got, done[0].Result.Parts[0].Summary)
+	}
+}
+
+// The first connection to Hub breaks, and the second one does not open.
+func TestSecondConnectionThatNeverOpened(t *testing.T) {
+	b, _, env := bed(t, nil)
+	var opened atomic.Int32
+	b.Rule = func(_ netip.Addr, sni string) testbed.Path {
+		if sni == ru {
+			return testbed.Path{Life: 100 * time.Millisecond, Silent: opened.Add(1) > 1}
+		}
+		return testbed.Path{}
+	}
+	done := engine.Run(context.Background(), env, []engine.Check{ruLong(quick())}, engine.Options{})
+	p, _ := engine.Find[Patience](done, "stream.ru_long")
+	if p.State != Cut || p.Broken != 1 || p.Second != Silent || done[0].Result.Status != wire.StatusWarn {
+		t.Errorf("%+v, %s %s", p, done[0].Result.Status, done[0].Result.Summary)
 	}
 }

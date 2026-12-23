@@ -49,7 +49,7 @@ let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let server: Awaited<ReturnType<typeof buildApiServer>>;
 let address = 0;
-let maxId = 0;
+let firstId = 0;
 let ownerCookie = "";
 let narrow = "";
 let full = "";
@@ -81,7 +81,7 @@ const probe = (code: string, payload: unknown, headers: Headers = {}) =>
 const doctor = (code: string, report: unknown, headers: Headers = {}) =>
   call("POST", "diag/reports", { authorization: `DiagTicket ${code}`, ...headers }, report);
 
-const vpnTicket = () => issueDiagTicket(app, { login: "max", preset: "vpn", vpnNodes: ["vpn-test"], origin: "cli", createdByUserId: null });
+const vpnTicket = () => issueDiagTicket(app, { login: "first", preset: "vpn", vpnNodes: ["vpn-test"], origin: "cli", createdByUserId: null });
 const list = async (query = "") => adminConnectivityReportsResponseSchema.parse((await asOwner(`admin/connectivity-reports${query}`)).json());
 
 /** An outage as the extension reports it, at a second of one day. */
@@ -107,12 +107,12 @@ beforeAll(async () => {
     trustProxy: true,
     logger: createLogger("info", { write: (line: string) => void log.push(line) }),
   });
-  for (const [username, role] of [["dima", "owner"], ["max", "chatter"], ["olya", "chatter"], ["t-chat", "chatter"]] as const) {
+  for (const [username, role] of [["boss", "owner"], ["first", "chatter"], ["second", "chatter"], ["t-chat", "chatter"]] as const) {
     await createUserAccount(app, { username, role, ...(role === "owner" ? { password: PASSWORD } : {}) }, AUDIT);
     if (role !== "owner") await setUserPassword(app, { userId: await fixtureUserId(app, username), password: PASSWORD }, AUDIT);
   }
-  maxId = await fixtureUserId(app, "max");
-  for (const [login, test] of [["max", false], ["olya", false], ["t-chat", true]] as const) {
+  firstId = await fixtureUserId(app, "first");
+  for (const [login, test] of [["first", false], ["second", false], ["t-chat", true]] as const) {
     await rows(
       `with one as (insert into people (code, display_name, role, state, is_test) values ($1, $2, 'chatter', 'working', $3) returning id)
        insert into person_logins (user_id, person_id) select $4, id from one`,
@@ -121,7 +121,7 @@ beforeAll(async () => {
   }
   server = await buildApiServer(app);
   await server.ready();
-  const signedIn = await call("POST", "auth/login", {}, { username: "dima", password: PASSWORD });
+  const signedIn = await call("POST", "auth/login", {}, { username: "boss", password: PASSWORD });
   ownerCookie = String([signedIn.headers["set-cookie"]].flat()[0]).split(";")[0]!;
   const device = async (username: string, client?: string) => {
     const response = await call("POST", "auth/device-tokens/password", {}, {
@@ -130,8 +130,8 @@ beforeAll(async () => {
     expect(response.statusCode, response.body).toBe(200);
     return response.json<{ token: string }>().token;
   };
-  narrow = await device("max", "chat-extension");
-  full = await device("max");
+  narrow = await device("first", "chat-extension");
+  full = await device("first");
   testNarrow = await device("t-chat", "chat-extension");
 });
 
@@ -175,7 +175,7 @@ describe("the VPN probe's hourly key", () => {
 
   it("is refused to a guest, for a node off the ticket, a mode nobody has, and while either switch is off", async () => {
     const { code } = await vpnTicket();
-    const guest = await issueDiagTicket(app, { guest: "Аня", preset: "onboarding", origin: "cli", createdByUserId: null });
+    const guest = await issueDiagTicket(app, { guest: "Гость", preset: "onboarding", origin: "cli", createdByUserId: null });
     expect((await probe(guest.code, { node: "vpn-test" })).statusCode).toBe(403);
     expect((await probe(code, { node: "vpn-other" })).statusCode).toBe(403);
     expect((await probe(code, { node: "vpn-test", mode: "nope" })).statusCode).toBe(404);
@@ -257,7 +257,7 @@ describe("the chat extension's door", () => {
     expect([again.statusCode, again.json()]).toEqual([200, { ...first.json<object>(), duplicate: true }]);
     expect((await sendReport(JSON.stringify(JSON.parse(text)))).statusCode).toBe(409);
     expect(await rows("select subject_key, source, host(client_ip) as ip, ticket_id from client_connectivity_reports"))
-      .toEqual([{ subject_key: `u:${maxId}`, source: "chatgoose", ip: null, ticket_id: null }]);
+      .toEqual([{ subject_key: `u:${firstId}`, source: "chatgoose", ip: null, ticket_id: null }]);
     expect((await sendReport({ pad: "x".repeat(32 * 1024) })).statusCode).toBe(413);
   });
 
@@ -268,12 +268,12 @@ describe("the chat extension's door", () => {
     expect(link).toMatch(/^https:\/\/diag\.gosling-agency\.com\/d\/#CGD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}&suite=chatter$/);
     expect(Math.abs(Date.parse(expiresAt) - Date.now() - 86_400_000)).toBeLessThan(60_000);
     expect(await rows("select distinct user_id::int, preset, vpn_nodes, origin from client_diag_tickets"))
-      .toEqual([{ user_id: maxId, preset: "chatter", vpn_nodes: [], origin: "chatgoose" }]);
+      .toEqual([{ user_id: firstId, preset: "chatter", vpn_nodes: [], origin: "chatgoose" }]);
     // With eight taken today, two of three requests at once pass and the eleventh ticket does not exist.
     await rows(
       `insert into client_diag_tickets (code_hash, code_prefix, user_id, preset, origin, expires_at)
        select sha256(n::text::bytea), 'CGD-AAAA', $1, 'chatter', 'chatgoose', now() + interval '1 day' from generate_series(1, 7) n`,
-      [maxId],
+      [firstId],
     );
     const answers = await Promise.all([takeTicket(), takeTicket(), takeTicket()]);
     expect(answers.map((answer) => answer.statusCode).sort()).toEqual([201, 201, 429]);
@@ -296,7 +296,7 @@ describe("the owner's console", () => {
 
   it("shows an episode once by its last word, filters, marks the agency's VPN and hides test logins", async () => {
     const { code } = await vpnTicket();
-    const guest = await issueDiagTicket(app, { guest: "Аня", preset: "onboarding", origin: "cli", createdByUserId: null });
+    const guest = await issueDiagTicket(app, { guest: "Гость", preset: "onboarding", origin: "cli", createdByUserId: null });
     const open = outage("00:00", null);
     const closed = { ...open, run: { ...open.run, phase: "closed", endedAt: "2026-12-22T10:02:00Z" } };
     // The end came first: the episode is still told by it.
@@ -313,9 +313,9 @@ describe("the owner's console", () => {
       ["doctor", "closed", "fail", "Соединение рвётся после 16 КиБ", "vpn-test"],
       ["chatgoose", "closed", "fail", "Hub не отвечал", null],
     ]);
-    expect(all.items[2]!.subject).toEqual({ key: `u:${maxId}`, kind: "user", name: "Person max", username: "max", role: "chatter" });
+    expect(all.items[2]!.subject).toEqual({ key: `u:${firstId}`, kind: "user", name: "Person first", username: "first", role: "chatter" });
     expect(all.facets).toEqual({
-      subjects: [{ key: `g:${guest.id}`, kind: "guest", name: "Аня" }, { key: `u:${maxId}`, kind: "user", name: "Person max" }],
+      subjects: [{ key: `g:${guest.id}`, kind: "guest", name: "Гость" }, { key: `u:${firstId}`, kind: "user", name: "Person first" }],
       suites: ["ext_outage", "network", "session"],
       verdicts: ["all_ok", "hub_unreachable", "volume_cut"],
     });
@@ -323,7 +323,7 @@ describe("the owner's console", () => {
     expect(await found("?role=guest")).toEqual(["network"]);
     expect(await found("?role=chatter&source=chatgoose")).toEqual(["ext_outage"]);
     expect(await found("?problemsOnly=true")).toEqual(["session", "ext_outage"]);
-    expect(await found(`?subject=u:${maxId}&verdict=volume_cut&platform=windows&suite=session`)).toEqual(["session"]);
+    expect(await found(`?subject=u:${firstId}&verdict=volume_cut&platform=windows&suite=session`)).toEqual(["session"]);
     expect(await found("?platform=macos")).toEqual([]);
     expect(await found("?from=2026-12-01&to=2026-12-02")).toEqual([]);
     expect((await asOwner("admin/connectivity-reports?from=2026-12-03&to=2026-12-02")).statusCode).toBe(400);
@@ -351,7 +351,7 @@ describe("the owner's console", () => {
     expect(await stateAt("40:10", "40:20")).toMatchObject({ state: "possible" });
     expect(await stateAt("10:10", "10:20", { clock: { status: "skew", offsetMs: 90_000, utcOffsetMin: 180 } })).toMatchObject({ state: "possible" });
     // Another person's Doctor says nothing about this one, and a Doctor report with no pair says nothing at all.
-    await rows("update client_connectivity_reports set user_id = $1::bigint, subject_key = 'u:' || $1::bigint where source = 'doctor'", [await fixtureUserId(app, "olya")]);
+    await rows("update client_connectivity_reports set user_id = $1::bigint, subject_key = 'u:' || $1::bigint where source = 'doctor'", [await fixtureUserId(app, "second")]);
     expect(await stateAt("10:15", "10:20")).toMatchObject({ state: "no_doctor_data" });
     expect((await list("?source=doctor")).items.map((item) => item.correlation)).toEqual([null, null, null]);
   });
@@ -377,7 +377,7 @@ describe("the owner's console", () => {
     expect(await open(receiptId)).toMatchObject({
       report: JSON.parse(text), reportSha256: createHash("sha256").update(text).digest("hex"), clientIp: VPN_EGRESS, vpnAgencyEgress: "vpn-test",
       verdictTitle: "fail", phases: [{ receiptId, phase: "manual" }],
-      nearestVpnProbes: [{ configVersion: "aaaaaaaa", success: { receiptId: receipts.near, subjectName: "Person max", platform: "windows" } }],
+      nearestVpnProbes: [{ configVersion: "aaaaaaaa", success: { receiptId: receipts.near, subjectName: "Person first", platform: "windows" } }],
     });
     expect((await open(receipts.other!)).nearestVpnProbes).toEqual([{ configVersion: "bbbbbbbb", success: null }]);
     const sent = (await sendReport(outage("50:00", "51:00"))).json<{ receiptId: string }>();
@@ -386,7 +386,7 @@ describe("the owner's console", () => {
 
   it("issues a ticket whose code is in the answer alone, and ends it", async () => {
     log.length = 0;
-    const issued = await asOwnerPost("admin/diag-tickets", { login: "max", preset: "vpn", vpnNodes: ["vpn-test"], days: 3 });
+    const issued = await asOwnerPost("admin/diag-tickets", { login: "first", preset: "vpn", vpnNodes: ["vpn-test"], days: 3 });
     expect(issued.statusCode, issued.body).toBe(201);
     const { id, code, link } = issued.json<{ id: number; code: string; link: string }>();
     expect(link).toBe(`https://diag.gosling-agency.com/d/#${code}&suite=vpn`);
@@ -395,20 +395,20 @@ describe("the owner's console", () => {
     const tickets = await asOwner("admin/diag-tickets");
     expect(adminDiagTicketsResponseSchema.parse(tickets.json())).toMatchObject({
       doctorEnabled: true, vpnProbeEnabled: true, vpnNodes: ["vpn-test", "vpn-other"],
-      tickets: [{ id, codePrefix: code.slice(0, 8), subject: { kind: "user", name: "Person max", username: "max" }, origin: "console", usedCount: 0 }],
+      tickets: [{ id, codePrefix: code.slice(0, 8), subject: { kind: "user", name: "Person first", username: "first" }, origin: "console", usedCount: 0 }],
     });
     const audited = await rows("select event_type, metadata from audit_events where event_type like 'diag_ticket.%'");
-    expect(audited).toMatchObject([{ event_type: "diag_ticket.issued", metadata: { ticketId: id, login: "max" } }]);
+    expect(audited).toMatchObject([{ event_type: "diag_ticket.issued", metadata: { ticketId: id, login: "first" } }]);
     for (const place of [tickets.body, log.join(""), JSON.stringify(audited)]) expect(place).not.toContain(code);
 
     for (const [body, status] of [
-      [{ guest: "Аня", preset: "onboarding", vpnNodes: ["vpn-test"] }, 400],
-      [{ guest: "Аня", login: "max", preset: "outage" }, 400],
+      [{ guest: "Гость", preset: "onboarding", vpnNodes: ["vpn-test"] }, 400],
+      [{ guest: "Гость", login: "first", preset: "outage" }, 400],
       [{ preset: "outage" }, 400],
-      [{ login: "max", preset: "vpn", vpnNodes: ["vpn-none"] }, 400],
+      [{ login: "first", preset: "vpn", vpnNodes: ["vpn-none"] }, 400],
       [{ login: "t-chat", preset: "outage" }, 404],
     ] as const) expect((await asOwnerPost("admin/diag-tickets", body)).statusCode, JSON.stringify(body)).toBe(status);
-    expect((await asOwnerPost("admin/diag-tickets", { guest: "Аня", preset: "onboarding" })).statusCode).toBe(201);
+    expect((await asOwnerPost("admin/diag-tickets", { guest: "Гость", preset: "onboarding" })).statusCode).toBe(201);
 
     expect((await asOwnerPost(`admin/diag-tickets/${id}/revoke`)).json()).toEqual({ revoked: true });
     expect((await asOwnerPost(`admin/diag-tickets/${id}/revoke`)).statusCode).toBe(404);

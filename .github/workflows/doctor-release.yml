@@ -3,6 +3,7 @@ name: Doctor release
 # A tag doctor-vX.Y.Z builds ChatGoose Doctor. The result stays a workflow
 # artifact: scripts/doctor-publish.sh checks it and puts it on the server from the
 # owner's Mac, so no upload credentials live in GitHub.
+# The actions are pinned by commit: a moved tag must not get into the program.
 on:
   push:
     tags: ["doctor-v[0-9]+.[0-9]+.[0-9]+"]
@@ -32,6 +33,16 @@ jobs:
       mac: ${{ steps.plan.outputs.mac }}
       responder: ${{ steps.plan.outputs.responder }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # People run what comes out of here, so only reviewed code may go in.
+      - name: The tag is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
       - id: plan
         run: |
           version=${GITHUB_REF_NAME#doctor-v}
@@ -60,17 +71,17 @@ jobs:
       WINDOW: ${{ needs.plan.outputs.window }}
       RESPONDER: ${{ needs.plan.outputs.responder }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: tools/connection-doctor/go.mod
           cache-dependency-path: tools/connection-doctor/go.sum
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           dest: ${{ runner.temp }}/setup-pnpm
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: Page of the window
@@ -101,7 +112,7 @@ jobs:
             build linux "" "-s -w" "vpn-responder-v$VERSION-linux-amd64" ./cmd/vpn-responder
           fi
           ls -l "$out"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: part-build
           path: ${{ runner.temp }}/out/*
@@ -114,17 +125,17 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: tools/connection-doctor/go.mod
           cache-dependency-path: tools/connection-doctor/go.sum
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           dest: ${{ runner.temp }}/setup-pnpm
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: Page of the window
@@ -137,7 +148,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           TAGS: production${{ needs.plan.outputs.off }}
         run: mkdir "$RUNNER_TEMP/out" && tools/connection-doctor/macapp.sh "$VERSION" "$RUNNER_TEMP/out/ChatGoose-Doctor-v$VERSION-mac.zip"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: part-mac
           path: ${{ runner.temp }}/out/*
@@ -151,13 +162,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: part-*
           path: out
           merge-multiple: true
       - run: cd out && sha256sum -- * >SHA256SUMS && cat SHA256SUMS
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: doctor-${{ needs.plan.outputs.version }}
           path: out/*

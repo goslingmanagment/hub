@@ -46,7 +46,7 @@ const CONNECTIVITY = {
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let server: Awaited<ReturnType<typeof buildApiServer>>;
-let maxId = 0;
+let firstId = 0;
 let address = 0;
 const log: string[] = [];
 
@@ -75,7 +75,7 @@ const submit = (code: string, report: unknown, headers?: Headers) => post("repor
 
 const issue = (over: { login?: string; guest?: string; preset?: DiagPreset; vpnNodes?: string[]; maxReports?: number } = {}) =>
   issueDiagTicket(app, {
-    ...(over.guest === undefined ? { login: over.login ?? "max" } : { guest: over.guest }),
+    ...(over.guest === undefined ? { login: over.login ?? "first" } : { guest: over.guest }),
     preset: over.preset ?? "outage",
     vpnNodes: over.vpnNodes,
     maxReports: over.maxReports,
@@ -92,12 +92,12 @@ beforeAll(async () => {
     trustProxy: true,
     logger: createLogger("info", { write: (line: string) => void log.push(line) }),
   });
-  for (const username of ["max", "gone", "chatspace-server"]) {
+  for (const username of ["first", "gone", "chatspace-server"]) {
     await createUserAccount(app, { username, role: "chatter" }, AUDIT);
     await setUserPassword(app, { userId: await fixtureUserId(app, username), password: `${username}-secret` }, AUDIT);
   }
-  maxId = await fixtureUserId(app, "max");
-  for (const [code, login] of [["max", "max"], ["gone", "gone"]] as const) {
+  firstId = await fixtureUserId(app, "first");
+  for (const [code, login] of [["first", "first"], ["gone", "gone"]] as const) {
     await rows(
       `with one as (insert into people (code, display_name, role, state) values ($1, $2, 'chatter', 'working') returning id)
        insert into person_logins (user_id, person_id) select $3, id from one`,
@@ -192,20 +192,20 @@ describe("ChatGoose Doctor's door", () => {
     await rows(
       `insert into device_tokens (user_id, token_digest, key_prefix, expires_at, client_profile, last_client_version, last_used_at)
        values ($1, 'digest', 'prefix', now() + interval '1 day', 'chat-extension', 'chat-extension/3.33.9', '2026-12-22T09:00:00Z')`,
-      [maxId],
+      [firstId],
     );
     const read = async (headers?: Headers) => diagSessionResponseSchema.strict().parse((await session(code, headers)).json());
     expect(await read({ "x-forwarded-for": VPN_EGRESS })).toMatchObject({
-      subject: { kind: "user", name: "Person max" }, preset: "vpn", suites: ["ab_vpn", "vpnprobe"], edgeIPv4: "203.0.113.5",
+      subject: { kind: "user", name: "Person first" }, preset: "vpn", suites: ["ab_vpn", "vpnprobe"], edgeIPv4: "203.0.113.5",
       chatgooseSeen: { version: "chat-extension/3.33.9", lastSeenAt: "2026-12-22T09:00:00.000Z" },
       vpnNodes: ["vpn-test"], vpnAgencyEgress: "vpn-test", reportsLeft: 200,
     });
     app.config.connectionDoctorVpnProbeEnabled = false;
     expect(await read()).toMatchObject({ suites: ["ab_vpn"], vpnNodes: [], vpnAgencyEgress: null });
 
-    const guest = await issue({ guest: "Кандидат Аня", preset: "onboarding" });
-    expect((await session(guest.code)).json()).toMatchObject({ subject: { kind: "guest", name: "Кандидат Аня" }, chatgooseSeen: null, vpnNodes: [] });
-    await expect(issue({ guest: "Аня", vpnNodes: ["vpn-test"] })).rejects.toThrow("guest");
+    const guest = await issue({ guest: "Кандидат", preset: "onboarding" });
+    expect((await session(guest.code)).json()).toMatchObject({ subject: { kind: "guest", name: "Кандидат" }, chatgooseSeen: null, vpnNodes: [] });
+    await expect(issue({ guest: "Гость", vpnNodes: ["vpn-test"] })).rejects.toThrow("guest");
     await expect(issue({ vpnNodes: ["vpn-other"] })).rejects.toThrow("vpn-other");
   });
 });
@@ -235,10 +235,10 @@ describe("a connection report", () => {
 
     const stored = await getConnectivityReport(app.db, receipt.receiptId);
     expect(stored).toMatchObject({
-      source: "doctor", username: "max", personCode: "max", platform: "windows", clientVersion: "0.1.0", suite: "session",
+      source: "doctor", username: "first", personCode: "first", platform: "windows", clientVersion: "0.1.0", suite: "session",
       phase: "open", status: "fail", verdictCode: "volume_cut", durationSec: null, clockStatus: "ok", clientIp: "192.0.2.251", report: open,
     });
-    expect((await listConnectivityReports(app.db, { limit: 10, userId: maxId })).map((report) => [report.phase, report.durationSec]))
+    expect((await listConnectivityReports(app.db, { limit: 10, userId: firstId })).map((report) => [report.phase, report.durationSec]))
       .toEqual([["closed", 90], ["open", null]]);
   });
 
@@ -258,12 +258,12 @@ describe("a connection report", () => {
     expect((await submit(two.code, report)).statusCode).toBe(200);
     expect(await usedCount(two.id)).toBe(0);
 
-    const [anya, olya] = [await issue({ guest: "Аня" }), await issue({ guest: "Оля" })];
-    expect((await submit(anya.code, report)).statusCode).toBe(201);
-    expect((await submit(anya.code, report)).statusCode).toBe(200);
-    expect((await submit(olya.code, report)).statusCode).toBe(201);
+    const [guestA, guestB] = [await issue({ guest: "Гость" }), await issue({ guest: "Другой гость" })];
+    expect((await submit(guestA.code, report)).statusCode).toBe(201);
+    expect((await submit(guestA.code, report)).statusCode).toBe(200);
+    expect((await submit(guestB.code, report)).statusCode).toBe(201);
     expect((await rows<{ subject_key: string }>("select subject_key from client_connectivity_reports order by id")).map((row) => row.subject_key))
-      .toEqual([`u:${maxId}`, `g:${anya.id}`, `g:${olya.id}`]);
+      .toEqual([`u:${firstId}`, `g:${guestA.id}`, `g:${guestB.id}`]);
   });
 
   it("comes through the agency's own VPN like any other, and is marked so", async () => {
@@ -306,7 +306,7 @@ describe("a connection report", () => {
     expect(spent.json()).toMatchObject({ error: "diag_ticket_spent" });
     expect((await submit(small.code, report)).statusCode).toBe(200);
 
-    const daily = await issue({ guest: "Аня" });
+    const daily = await issue({ guest: "Гость" });
     expect((await submit(daily.code, report)).statusCode).toBe(201);
     await rows(
       `insert into client_connectivity_reports (subject_key, guest_label, ticket_id, source, platform, client_version, schema_version,
@@ -326,7 +326,7 @@ describe("a connection report", () => {
 describe("what the database refuses by itself", () => {
   const ticket = (over: Record<string, string>) => {
     const values = {
-      code_hash: "sha256(gen_random_uuid()::text::bytea)", code_prefix: "'CGD-7K2M'", user_id: String(maxId), guest_label: "null",
+      code_hash: "sha256(gen_random_uuid()::text::bytea)", code_prefix: "'CGD-7K2M'", user_id: String(firstId), guest_label: "null",
       preset: "'vpn'", vpn_nodes: "'{}'", origin: "'cli'", expires_at: "now() + interval '7 days'", ...over,
     };
     return rows(`insert into client_diag_tickets (${Object.keys(values).join(", ")}) values (${Object.values(values).join(", ")})`);
@@ -334,9 +334,9 @@ describe("what the database refuses by itself", () => {
 
   it("offers the agency's VPN neither to a guest nor by the extension's own ticket", async () => {
     await ticket({ vpn_nodes: "'{vpn-test}'" });
-    await expect(ticket({ vpn_nodes: "'{vpn-test}'", user_id: "null", guest_label: "'Аня'" })).rejects.toThrow("client_diag_tickets_vpn_check");
+    await expect(ticket({ vpn_nodes: "'{vpn-test}'", user_id: "null", guest_label: "'Гость'" })).rejects.toThrow("client_diag_tickets_vpn_check");
     await expect(ticket({ vpn_nodes: "'{vpn-test}'", origin: "'chatgoose'" })).rejects.toThrow("client_diag_tickets_vpn_check");
-    await expect(ticket({ guest_label: "'Аня'" })).rejects.toThrow("client_diag_tickets_subject_check");
+    await expect(ticket({ guest_label: "'Гость'" })).rejects.toThrow("client_diag_tickets_subject_check");
     await expect(ticket({ user_id: "null" })).rejects.toThrow("client_diag_tickets_subject_check");
     await expect(ticket({ expires_at: "now() + interval '31 days'" })).rejects.toThrow("client_diag_tickets_term_check");
   });
@@ -352,7 +352,7 @@ describe("the nightly retention", () => {
   it("takes a report on its 31st day, a ticket on the 8th after its end, a slot after its hour, and nothing sooner", async () => {
     const now = new Date();
     const live = await issue();
-    const guest = await issue({ guest: "Аня" });
+    const guest = await issue({ guest: "Гость" });
     const revoked = await issue();
     const report = connectivityReport();
     await submit(live.code, report);
@@ -370,7 +370,7 @@ describe("the nightly retention", () => {
     // A guest's report outlives the ticket it came by, and stays the guest's.
     expect(await deleteExpiredConnectivity(app.db, day(14.1))).toEqual({ reports: 0, tickets: 2, vpnSlotClaims: 0 });
     expect(await rows("select subject_key, ticket_id from client_connectivity_reports order by id"))
-      .toEqual([{ subject_key: `u:${maxId}`, ticket_id: null }, { subject_key: `g:${guest.id}`, ticket_id: null }]);
+      .toEqual([{ subject_key: `u:${firstId}`, ticket_id: null }, { subject_key: `g:${guest.id}`, ticket_id: null }]);
     expect(await deleteExpiredConnectivity(app.db, day(29.9))).toMatchObject({ reports: 0 });
     expect(await deleteExpiredConnectivity(app.db, day(30.1))).toMatchObject({ reports: 2 });
   });
@@ -409,7 +409,7 @@ describe("the bootstrap's offer of the OnlyFans poll", () => {
       const { capabilities, pages } = clientBootstrapResponseSchema.parse(response.json());
       return { listed: capabilities.includes("onlyfans-poll-v1"), ofFeed: pages[0]!.features.ofFeed, ofPoll: pages[0]!.features.ofPoll };
     };
-    expect(await bootstrapOf("max")).toMatchObject({ listed: false, ofFeed: { available: true }, ofPoll: { available: false, reason: "hub_not_ready" } });
+    expect(await bootstrapOf("first")).toMatchObject({ listed: false, ofFeed: { available: true }, ofPoll: { available: false, reason: "hub_not_ready" } });
     expect(await bootstrapOf("chatspace-server")).toMatchObject({ listed: true, ofFeed: { available: true }, ofPoll: { available: true } });
   });
 });

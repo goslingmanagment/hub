@@ -3,6 +3,8 @@ package wire
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -165,8 +167,16 @@ const (
 	DeliverySent     Delivery = "sent"
 	DeliveryRetry    Delivery = "retry"
 	DeliveryRevoked  Delivery = "revoked"  // 401: checks go on, sending stops
-	DeliveryRejected Delivery = "rejected" // 400 or 413: only "Save" is left
+	DeliveryRejected Delivery = "rejected" // 400, 409 or 413: only "Save" is left
+	DeliverySpent    Delivery = "spent"    // the ticket takes no more reports, ever: a new one is needed
 	DeliveryNoTicket Delivery = "no_ticket"
+)
+
+// Error codes of Hub (docs/error-handling.md) that change what happens next. Both
+// come with 429.
+const (
+	codeSpent = "diag_ticket_spent"
+	codeDaily = "diag_ticket_daily_limit"
 )
 
 type SendState struct {
@@ -175,6 +185,10 @@ type SendState struct {
 	SentAt  time.Time
 	Host    string
 	Code    int
+	// Daily: Hub takes no more reports today, the rest goes later.
+	Daily bool
+	// Rejected counts the reports Hub refused for good since the window opened.
+	Rejected int
 }
 
 // Sender moves reports from the outbox to Hub while the window is open.
@@ -183,6 +197,8 @@ type Sender struct {
 	Client  *Client
 	Ticket  func() string
 	OnState func(SendState)
+	// OnReport tells how one report did: sent, retry, rejected, spent or revoked.
+	OnReport func(Entry, Delivery)
 
 	kick  chan struct{}
 	mu    sync.Mutex
@@ -191,11 +207,15 @@ type Sender struct {
 	retry map[string]*attempt
 	// revoked remembers the ticket Hub refused, so a newly pasted one starts afresh.
 	revoked string
+	spent   string // the same for a ticket without reports left
 }
 
 type attempt struct {
-	n    int
-	next time.Time
+	n     int
+	next  time.Time
+	asked bool // Hub itself asked to wait
+	daily bool // until tomorrow
+	spent bool // refused for good under this ticket
 }
 
 func NewSender(box *Outbox, client *Client, ticket func() string, onState func(SendState)) *Sender {
@@ -211,6 +231,15 @@ func (s *Sender) Kick() {
 	}
 }
 
+// due makes the waiting reports try again now, unless Hub asked for the pause.
+func (s *Sender) due() {
+	for _, a := range s.retry {
+		if !a.asked {
+			a.next = time.Time{}
+		}
+	}
+}
+
 func (s *Sender) State() SendState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,6 +251,7 @@ func (s *Sender) set(st SendState) {
 	if st.SentAt.IsZero() {
 		st.SentAt, st.Host = s.state.SentAt, s.state.Host
 	}
+	st.Rejected += s.state.Rejected
 	s.state = st
 	s.mu.Unlock()
 	if s.OnState != nil {
@@ -238,6 +268,7 @@ func (s *Sender) Run(ctx context.Context) {
 			t.Stop()
 			return
 		case <-s.kick:
+			s.due()
 		case <-t.C:
 		}
 		t.Stop()
@@ -256,8 +287,13 @@ func (s *Sender) round(ctx context.Context) time.Duration {
 		return idle
 	}
 	hash := TicketHash(ticket)
-	wait := idle
+	wait, waiting := idle, false
 	last := SendState{State: DeliveryIdle}
+	tell := func(e Entry, d Delivery) {
+		if s.OnReport != nil {
+			s.OnReport(e, d)
+		}
+	}
 	for _, e := range s.Box.Pending(hash) {
 		if ctx.Err() != nil {
 			return idle
@@ -267,45 +303,101 @@ func (s *Sender) round(ctx context.Context) time.Duration {
 			a = &attempt{}
 			s.retry[e.ID()] = a
 		}
+		if a.spent {
+			continue
+		}
 		if left := a.next.Sub(s.now()); left > 0 {
-			wait = min(wait, left)
-			last.State = DeliveryRetry
+			wait, waiting = min(wait, left), true
+			last.Daily = last.Daily || a.daily
 			continue
 		}
 		res, host := s.deliver(ctx, ticket, e)
 		if ctx.Err() != nil {
 			return idle
 		}
-		code := 0
+		code, reason := 0, ""
 		if res != nil {
-			code = res.status
+			code, reason = res.status, res.reason()
 		}
-		switch code {
-		case http.StatusOK, http.StatusCreated, http.StatusConflict:
-			// 409: Hub already holds another version of this phase.
+		switch {
+		case res != nil && res.confirms(e.Body):
 			s.forget(e)
-			last = SendState{State: DeliverySent, SentAt: s.now(), Host: host, Code: code}
-		case http.StatusUnauthorized:
+			last.State, last.SentAt, last.Host, last.Code = DeliverySent, s.now(), host, code
+			tell(e, DeliverySent)
+		case code == http.StatusUnauthorized:
 			s.revoked = ticket
-			s.set(SendState{State: DeliveryRevoked, Pending: len(s.Box.Pending(hash)), Code: code})
+			left := s.Box.Pending(hash)
+			for _, e := range left {
+				tell(e, DeliveryRevoked)
+			}
+			last.State, last.Pending, last.Code = DeliveryRevoked, len(left), code
+			s.set(last)
 			return idle
-		case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+		case code == http.StatusBadRequest, code == http.StatusRequestEntityTooLarge, code == http.StatusConflict, code/100 == 2:
+			// 409, or a receipt with another hash: Hub holds another report of this
+			// phase, and these bytes never got in.
 			s.forget(e)
-			last = SendState{State: DeliveryRejected, Code: code}
+			last.State, last.Code = DeliveryRejected, code
+			last.Rejected++
+			tell(e, DeliveryRejected)
+		case code == http.StatusTooManyRequests && reason == codeSpent:
+			// The rest still gets its one try: Hub answers a repeat of a kept report
+			// even now. The files stay, but no new ticket takes them over by itself.
+			a.spent, s.spent = true, ticket
+			last.Code = code
+			tell(e, DeliverySpent)
 		default:
 			delay := retryDelays[min(a.n, len(retryDelays)-1)]
+			a.asked, a.daily = false, reason == codeDaily
 			if res != nil {
 				delay = max(delay, res.retryAfter)
+				a.asked = res.retryAfter > 0 || code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable
+			}
+			if a.daily {
+				delay, last.Daily = max(delay, maxRetryAfter), true
 			}
 			a.n++
 			a.next = s.now().Add(delay)
-			wait = min(wait, delay)
-			last = SendState{State: DeliveryRetry, Code: code}
+			wait, waiting = min(wait, delay), true
+			last.Code = code
+			tell(e, DeliveryRetry)
 		}
+	}
+	switch {
+	case s.spent == ticket:
+		last.State = DeliverySpent
+	case waiting:
+		last.State = DeliveryRetry
 	}
 	last.Pending = len(s.Box.Pending(hash))
 	s.set(last)
 	return wait
+}
+
+// receipt holds what matters in an answer about a report, good or bad.
+type receipt struct {
+	Error        string `json:"error"`
+	ReportSHA256 string `json:"reportSha256"`
+}
+
+func (a *answer) receipt() (r receipt) {
+	json.Unmarshal(a.body, &r)
+	return r
+}
+
+func (a *answer) reason() string { return a.receipt().Error }
+
+// confirms tells whether Hub keeps exactly these bytes. A success with a lost body is
+// a success; a conflict is one only when Hub names the very same hash.
+func (a *answer) confirms(body string) bool {
+	theirs := a.receipt().ReportSHA256
+	switch {
+	case a.status != http.StatusOK && a.status != http.StatusCreated && a.status != http.StatusConflict:
+		return false
+	case theirs == "":
+		return a.status != http.StatusConflict
+	}
+	return theirs == SHA256([]byte(body))
 }
 
 func (s *Sender) forget(e Entry) {
@@ -325,4 +417,10 @@ func (s *Sender) deliver(ctx context.Context, ticket string, e Entry) (*answer, 
 		}
 	}
 	return nil, ""
+}
+
+// SHA256 is how Hub names a report: the hash of its exact bytes.
+func SHA256(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }

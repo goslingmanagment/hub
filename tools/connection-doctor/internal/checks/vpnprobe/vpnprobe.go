@@ -120,6 +120,7 @@ const (
 	CodeCut          = "cut_after_start"
 	CodeHandshake    = "handshake_only"
 	CodeMTU          = "tunnel_mtu"
+	CodeTiny         = "tunnel_tiny_only"
 	CodeNoHandshake  = "no_handshake"
 	CodePortClosed   = "port_closed"
 	CodeDown         = "endpoint_down"
@@ -160,17 +161,26 @@ func Judge(f Facts) engine.Verdict {
 		return v(CodeMTU, wire.StatusFail, "большие пакеты не проходят", "Мелкие проходят, а полные теряются. Помогает меньший MTU в настройках VPN")
 	case (f.Down.broken() || f.Up.broken()) && f.DeadAfter:
 		return v(CodeCut, wire.StatusFail, "VPN обрывается на передаче", "Пинг шёл, но после попытки передать 256 КБ туннель замолчал")
+	case f.MTUTested && !f.SmallFits && !f.BigFits && f.Down.OK && f.Up.OK:
+		return v(CodeTiny, wire.StatusWarn, "крупные пинги теряются", "Не дошли ни 1000 байт, ни полный пакет, хотя 256 КБ прошли. Вывода о размере пакета нет")
+	case f.MTUTested && !f.SmallFits && !f.BigFits:
+		return v(CodeTiny, wire.StatusFail, "проходят только мелкие пакеты", "Пинг в 56 байт доходит, а 1000 байт и больше нет. Обычная настройка MTU здесь не поможет")
 	case f.Down.broken() || f.Up.broken():
 		return v(CodeLossy, wire.StatusFail, "передача внутри VPN не проходит", "Пинг проходит, а 256 КБ целиком не дошли")
 	case f.Lost > lossLimit:
 		return v(CodeLossy, wire.StatusWarn, "VPN теряет пакеты", fmt.Sprintf("Без ответа %d из %d", f.Lost, f.Sent))
 	}
-	return v(CodeOK, wire.StatusOK, "VPN работает с этого компьютера", "Полминуты пинга, большие пакеты и 256 КБ в обе стороны прошли")
+	detail := "Полминуты пинга, большие пакеты и 256 КБ в обе стороны прошли"
+	if !f.MTUTested || !f.Down.OK || !f.Up.OK {
+		detail = "Полминуты пинга прошли. Большие пакеты или передачу файла измерить не удалось"
+	}
+	return v(CodeOK, wire.StatusOK, "VPN работает с этого компьютера", detail)
 }
 
 const prodStale = 5 * time.Minute
 
-// JudgeProd adds what the server said about the real VPN next to the probe.
+// JudgeProd adds what the server said about the real VPN next to the probe. An idle
+// one is only a note: on a server of one person nobody connects for hours.
 func JudgeProd(f Facts) (engine.Verdict, bool) {
 	name := f.Node + ": "
 	switch p := f.Prod; {
@@ -181,7 +191,7 @@ func JudgeProd(f Facts) (engine.Verdict, bool) {
 	case !p.Listening:
 		return engine.NewVerdict("vpn_prod_down", wire.StatusFail, name+"рабочий VPN не запущен", "Проба работает, а рабочий VPN на том же сервере не слушает порт", "vpn.prod"), true
 	case !p.Fresh:
-		return engine.NewVerdict("vpn_prod_idle", wire.StatusWarn, name+"к рабочему VPN давно никто не подключался", "Порт открыт, но свежих рукопожатий нет", "vpn.prod"), true
+		return engine.NewVerdict("vpn_prod_idle", wire.StatusOK, name+"к рабочему VPN давно никто не подключался", "Порт открыт, но свежих рукопожатий нет. Это справка, а не поломка", "vpn.prod"), true
 	}
 	return engine.Verdict{}, false
 }

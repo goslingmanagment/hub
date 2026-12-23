@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connection-doctor/internal/platform"
+	"connection-doctor/internal/targets"
 	"connection-doctor/internal/wire"
 )
 
@@ -79,5 +80,28 @@ func TestAtMostFourAtOnceAndAloneByItself(t *testing.T) {
 	Run(context.Background(), &Env{Platform: &platform.Fake{}}, checks, Options{})
 	if p := peak.Load(); p < 2 || p > 4 || besideAlone.Load() != 0 {
 		t.Errorf("peak %d, beside a lone check %d", peak.Load(), besideAlone.Load())
+	}
+}
+
+// A panic in one part must not take the window with it, nor the other parts.
+func TestPanicInAPart(t *testing.T) {
+	ids := []targets.ID{targets.Hub, targets.Chat}
+	parts := Each(ids, func(to targets.Target) Result {
+		if to.ID == targets.Hub {
+			panic("boom")
+		}
+		return Result{Target: to.ID, Status: wire.StatusOK}
+	})
+	if parts[0].Status != wire.StatusUnknown || parts[0].Err.Class != "panic" || parts[0].Target != targets.Hub || parts[1].Status != wire.StatusOK {
+		t.Errorf("%+v", parts)
+	}
+	done := Run(context.Background(), &Env{Platform: &platform.Fake{}}, []Check{check("group", false, nil, func(context.Context, *Env) Result {
+		var g Group
+		g.Go(func() { panic("boom") })
+		g.Wait()
+		return Result{Status: wire.StatusOK}
+	})}, Options{})
+	if r := done[0].Result; r.Status != wire.StatusUnknown || r.Err == nil || r.Err.Class != "panic" {
+		t.Errorf("%+v", r)
 	}
 }
