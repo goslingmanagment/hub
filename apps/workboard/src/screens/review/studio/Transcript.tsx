@@ -97,7 +97,7 @@ export function Marks({ m }: { m: Utterance }) {
     return null;
   return (
     <div className="cMarks">
-      {m.media && (
+      {!!m.media && (
         <span>
           <FileImage />
           {m.media} {plural(m.media, "файл", "файла", "файлов")}
