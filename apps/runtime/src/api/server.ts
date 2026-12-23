@@ -494,9 +494,8 @@ export async function buildApiServer(appContext: AppContext) {
     return reply.redirect(contentopsAddress(moved, model), 302);
   });
 
-  // Route → declaration table, collected at registration time. Feeds the
-  // generated authorization-policy document (and the SDK generator needs the
-  // same method/path introspection).
+  // Route → declaration table, collected at registration time. The SDK
+  // generator takes each route's method and path from it.
   const routePolicyTable: RoutePolicyTableRow[] = [];
   server.decorate("routePolicyTable", routePolicyTable);
   const isApiRoute = (url: string | undefined) => url === "/api" || url?.startsWith("/api/") === true;

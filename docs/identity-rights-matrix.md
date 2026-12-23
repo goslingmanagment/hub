@@ -8,7 +8,8 @@ has an account" answers none of them. This document is the map, and
 `tests/rights-matrix.integration.test.ts` is its proof: every row below names
 the test case that holds it.
 
-Read with the [generated policy table](generated/authorization-policy.md),
+Read with the `auth` every route declares in `packages/contracts/src`
+([`routes.ts`](../packages/contracts/src/routes.ts) and the modules it spreads),
 [chatter onboarding](runbooks/chatter-onboarding.md) and
 [chatter offboarding](runbooks/chatter-offboarding.md).
 
@@ -486,8 +487,7 @@ extension asks for at password sign-in with `client: "chat-extension"`. The
 sign-in echoes `client`, the token row keeps the profile for good (a trigger
 refuses any change), and the bootstrap names it in `identity.tokenClient`. It
 reaches only the routes of `CLIENT_TOKEN_PROFILES["chat-extension"]`
-(`packages/contracts/src/client-token-scopes.ts`; the "chat-extension token"
-column of the [generated policy table](generated/authorization-policy.md)):
+(`packages/contracts/src/client-token-scopes.ts`):
 who am I, the bootstrap, the persona catalogue without prompt texts, the AI
 feature stream, the recap status, the shared recaps, the dossier save from a
 stored generation, the fan and conversation profiles, the spenders reads, the

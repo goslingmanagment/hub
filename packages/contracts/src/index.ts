@@ -9,7 +9,6 @@ export * from "./agent-read-datasets.ts";
 export * from "./agent-read-registry.ts";
 export * from "./agent-reports.ts";
 export * from "./agent-team.ts";
-export * from "./authorization-policy.ts";
 export * from "./chat-team.ts";
 export * from "./chatter-stats.ts";
 // Narrow device-token profiles (the chat extension's route allowlist, H-3).
