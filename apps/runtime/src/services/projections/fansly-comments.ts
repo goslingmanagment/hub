@@ -274,8 +274,7 @@ export async function assertFanslyCommentsRebuildable(
  * stale high watermark — permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file. `subject_refresh_state` is NOT touched: the walk queue
+ * scheduled. `subject_refresh_state` is NOT touched: the walk queue
  * is capture-plane operational state, and a rebuild that reset it would re-run
  * a first-pass crawl of the entire post back-catalogue — ~4 300 posts
  * fleet-wide at 100 calls a page a day, for a repair that should cost zero

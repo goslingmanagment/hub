@@ -578,8 +578,7 @@ export async function runFanslyStatsProjection(
  * permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file. `capture_coverage` is NOT in the list and must never
+ * scheduled. `capture_coverage` is NOT in the list and must never
  * be added: it is capture-plane operational state (§3.4, A17-6), and truncating
  * it would erase every retention floor the backfill paid egress to discover.
  *

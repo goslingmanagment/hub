@@ -90,9 +90,7 @@ export class KeyedLoadCache<T> {
 
     // A miss rebuilds the map: without this key, the failed loads and the
     // expired answers, and with room for one more. A Map keeps insertion order,
-    // so the entries cut from the front are the oldest. (Rebuilt rather than
-    // edited in place: tests/retention-deleters.test.ts reads every Map-style
-    // removal call under apps/runtime/src as an SQL deleter.)
+    // so the entries cut from the front are the oldest.
     const kept = [...this.entries].filter(([heldKey, entry]) =>
       heldKey !== key && !entry.failed && !(entry.settled && nowMs - entry.loadedAt >= this.ttlMs));
     const entry: CacheEntry<T> = {

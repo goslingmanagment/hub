@@ -294,8 +294,7 @@ export async function assertFanslyPayoutsRebuildable(
  * stale high watermark — permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file. The stream CHECKPOINT is not touched: the walk's
+ * scheduled. The stream CHECKPOINT is not touched: the walk's
  * offset cursor and its floor live there, they are capture-plane operational
  * state, and a rebuild that reset them would re-walk the whole payout history
  * for a repair that should cost zero platform calls.

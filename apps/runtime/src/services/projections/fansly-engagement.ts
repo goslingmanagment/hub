@@ -294,8 +294,7 @@ export async function runFanslyEngagementProjection(
  * permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file. `subject_refresh_state` is NOT in the list and must
+ * scheduled. `subject_refresh_state` is NOT in the list and must
  * never be added: it is capture-plane operational state (§3.4), and truncating
  * it would drop every pending refresh the capture plane paid egress to learn
  * about and re-trigger the whole first-sight backfill set.
