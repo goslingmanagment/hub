@@ -205,7 +205,7 @@ describe("Workboard's rows", () => {
     const failure = (run: (db: WbRead) => Promise<unknown>, readOnly = false): Promise<Error> =>
       withProjectorRead(testDb!.pool, run, { readOnly }).then(() => { throw new Error("nothing failed"); }, (error: Error) => error);
     expect(await failure((db) => db.execute(sql`select 1 where now() > ${NOW.toISOString()}::timestamptz`))).toBeInstanceOf(WbTimeInSqlError);
-    expect(String((await failure((db) => db.execute(sql`select id from users`))).cause)).toContain("permission denied");
+    expect(String((await failure((db) => db.execute(sql`select id from auth_sessions`))).cause)).toContain("permission denied");
     expect(String((await failure((db) => recordWbAudit(db, [{ kind: "sale", what: "failed" }]), true)).cause)).toContain("read-only transaction");
   });
 

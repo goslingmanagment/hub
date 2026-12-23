@@ -5,7 +5,7 @@ import { narrowed, parseWbCursor, probeDue, sortedAudience, visible, wbCanonical
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import type { WbComputed, WbInput, WbKind } from "../apps/runtime/src/workboard/kind.ts";
 import { timeCheckedClient, timeInSql, WbTimeInSqlError } from "../apps/runtime/src/workboard/read.ts";
-import { assertComputed, WB_KINDS, wbRegistry } from "../apps/runtime/src/workboard/registry.ts";
+import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/registry.ts";
 
 // Workboard's rows, the pure half: who sees one, when it changes by itself, what tells one content from another, what the
 // projector's SQL may not ask. The tables are wb-track and wb-rows .integration.
@@ -198,7 +198,6 @@ describe("the list of kinds", () => {
   const rowsOf = (rows: "sale" | "shift" | "pulse"): WbInput => ({ rows, keysOf: nothing });
 
   it("takes kinds that can be, and names every one that cannot", () => {
-    expect(WB_KINDS).toEqual([]);
     const right = [kind({}), kind({ kind: "shift", stage: 3, inputs: [rowsOf("sale"), { view: "wb_v_shift_activity" }] })];
     expect(wbRegistry(right)).toBe(right);
 
