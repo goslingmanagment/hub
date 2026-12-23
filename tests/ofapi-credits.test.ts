@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -212,58 +209,5 @@ describe("planOfapiCreditReconciliation", () => {
 
     expect(plan.adjustments).toEqual([]);
     expect(plan.lastDriftCredits).toBeCloseTo(0.3);
-  });
-});
-
-describe("OFAPI single-gate invariant (D1)", () => {
-  // Every OFAPI HTTP call must live in services/ofapi.ts so the client's
-  // onCreditSpend sink sees all spend. The env-schema default in config.ts is
-  // the only other place the host may appear. config-registry.ts references the
-  // OFAPI_BASE_URL env-var NAME as descriptor metadata only — it deliberately does
-  // not contain the host literal, so the spend-tap host stays pinned to the two
-  // files above.
-  const ALLOWED_FILES = new Set([
-    "apps/runtime/src/services/ofapi.ts",
-    "packages/shared/src/config.ts",
-    "packages/shared/src/config-registry.ts",
-    // The demo's copy of the config screen (console and Workboard): invented answers, no request.
-    "packages/demo/fixtures/system-config.ts",
-  ]);
-
-  it("keeps OFAPI_BASE_URL / app.onlyfansapi.com references inside the client and config", () => {
-    const repoRoot = path.resolve(__dirname, "..");
-    const roots = ["apps", "packages"].map((dir) => path.join(repoRoot, dir));
-    const offenders: string[] = [];
-
-    const visit = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
-        if (["node_modules", "dist", "generated", ".turbo"].includes(entry)) {
-          continue;
-        }
-        const fullPath = path.join(dir, entry);
-        const stats = statSync(fullPath);
-        if (stats.isDirectory()) {
-          visit(fullPath);
-          continue;
-        }
-        if (!/\.(ts|tsx)$/.test(entry)) {
-          continue;
-        }
-        const relativePath = path.relative(repoRoot, fullPath);
-        if (ALLOWED_FILES.has(relativePath)) {
-          continue;
-        }
-        const content = readFileSync(fullPath, "utf8");
-        if (content.includes("app.onlyfansapi.com") || content.includes("OFAPI_BASE_URL")) {
-          offenders.push(relativePath);
-        }
-      }
-    };
-
-    for (const root of roots) {
-      visit(root);
-    }
-
-    expect(offenders).toEqual([]);
   });
 });

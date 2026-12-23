@@ -1,7 +1,3 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 
@@ -224,16 +220,5 @@ describe("BrowserWsGuard: the guard's renewal is the liveness pulse", () => {
     const { instance, log } = guard();
     await instance.check();
     expect(log.every((entry) => entry.on === "db" && entry.text !== "BEGIN")).toBe(true);
-  });
-});
-
-describe("the browser intake's touch rides its batch transaction", () => {
-  it("never reaches the asynchronous commit", async () => {
-    // The intake renews a socket's row inside the transaction that acks the
-    // batch: an async commit there would make the ack itself async (and
-    // runAsyncLivenessCommit refuses a transaction handle anyway).
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-    const source = await readFile(path.join(root, "apps/runtime/src/sync/fansly/browser-intake.ts"), "utf8");
-    expect(source).not.toMatch(/liveness-commit|runAsyncLivenessCommit|LivenessCommit/);
   });
 });

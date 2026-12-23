@@ -625,9 +625,8 @@ control.
 
 ## Where this is enforced
 
-Declarations live in `packages/contracts/src/routes.ts` (`auth: { kind, scope }`)
-and are pinned by `tests/contracts-auth-declarations.test.ts`; the verdict is
-computed in `apps/runtime/src/api/auth-policy.ts` by running the same guard
+Declarations live in `packages/contracts/src/routes.ts` (`auth: { kind, scope }`);
+the verdict is computed in `apps/runtime/src/api/auth-policy.ts` by running the same guard
 functions the handlers call (`requireOwner`, `requireDashboardUser`,
 `requireSessionUser`, `requireApiKeyUser` — whose name is historical: the one
 bearer it admits is a device token), so a declared

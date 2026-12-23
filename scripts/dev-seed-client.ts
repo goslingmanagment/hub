@@ -53,7 +53,7 @@ import {
   upsertPageSubscription,
   upsertTransaction,
 } from "@agency_hub_core/db";
-import { loadConfig, millsFromDollars, redactSensitiveText, type Mills } from "@agency_hub_core/shared";
+import { CONFIG_DESCRIPTORS, loadConfig, millsFromDollars, redactSensitiveText, type Mills } from "@agency_hub_core/shared";
 
 import { createAppContext, type AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createBundledPersonalities } from "../apps/runtime/src/modules/ai/index.ts";
@@ -129,33 +129,26 @@ export function assertSeedableDatabase(input: {
   );
 }
 
-/** Credentials for a service outside this machine. The seed needs none of
- * them, and createAppContext acts on one as soon as it is set: with
- * OFAPI_API_KEY it runs the OFAPI credential preflight (a row in
- * ofapi_credential_preflights, plus GET /whoami when OFAPI_EXPECTED_TEAM_SLUG
- * is set) before the seed has read anything. */
-export const DEV_SEED_BLANKED_ENV: readonly string[] = [
-  "OFAPI_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_API_KEYS",
-  // The Admin API keys (usage and cost reports of the organizations).
-  "ANTHROPIC_ADMIN_KEYS",
-  "ANTHROPIC_MEDIA_API_KEY",
-  "OPENROUTER_API_KEY",
-  "HUB_VERTEX_API_KEY",
-  "AISTAR_API_KEY",
-  "ELEVENLABS_API_KEY",
-  "TELEGRAM_BOT_TOKEN",
-  // The bot of «Сообщения людям»: the seed messages nobody.
-  "PEOPLE_TELEGRAM_BOT_TOKEN",
-  // The FANSLY BLOCKLIST reader's Telegram account.
-  "TG_READER_API_HASH",
-  "TG_READER_SESSION",
-  // The always-on ChatSpace tab's screen: the seed opens no screen.
-  "CHATSPACE_BROWSER_SCREEN_PASSWORD",
-  // The agency ledger's payouts key: the seed reads no ledger.
-  "LEDGER_PAYOUTS_KEY",
+/** The secrets the seed keeps: its own database and encryption key, an inbound
+ * token, a chat id (not a credential), and the service egress proxy, which
+ * nothing uses once the vendor keys are gone. */
+const KEPT_SECRETS: readonly string[] = [
+  "DATABASE_URL",
+  "APP_ENCRYPTION_KEY",
+  "HEALTH_SYNC_MONITORING_TOKEN",
+  "TELEGRAM_CHAT_ID",
+  "SERVICE_EGRESS_PROXY_USERNAME",
+  "SERVICE_EGRESS_PROXY_PASSWORD",
 ];
+
+/** Every other secret the config knows: credentials for a service outside this
+ * machine. The seed needs none of them, and createAppContext acts on one as
+ * soon as it is set: with OFAPI_API_KEY it runs the OFAPI credential preflight
+ * (a row in ofapi_credential_preflights, plus GET /whoami when
+ * OFAPI_EXPECTED_TEAM_SLUG is set) before the seed has read anything. */
+const DEV_SEED_BLANKED_ENV: readonly string[] = CONFIG_DESCRIPTORS
+  .filter((descriptor) => descriptor.kind === "secret" && !KEPT_SECRETS.includes(descriptor.envName))
+  .map((descriptor) => descriptor.envName);
 
 /** Blanks DEV_SEED_BLANKED_ENV in `env`, after loadConfig merged .env into
  * it: dotenv never overrides a variable that is already set, so a later

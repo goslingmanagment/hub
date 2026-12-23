@@ -1,4 +1,4 @@
-// Synthetic «Статистика» answers for the dashboard's pure-model and SSR tests: fictional pages, made-up numbers.
+// Synthetic «Статистика» answers for the dashboard's pure-model tests: fictional pages, made-up numbers.
 import type { CreatorStatsAudienceResponse, CreatorStatsOverviewResponse, PageRevenueResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
 
 type Stats = CreatorStatsOverviewResponse;

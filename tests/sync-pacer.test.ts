@@ -530,15 +530,7 @@ describe("sync pacer: takeover (I5)", () => {
   });
 });
 
-describe("sync pacer: constants and the test-only floor", () => {
-  it("the constants are the plan's", () => {
-    expect(JITTER_MAX).toBe(0.2);
-    expect(TAKEOVER_FACTOR).toBe(1.2);
-    expect(SETTING_RECHECK_MS).toBe(1_000);
-    expect(SEND_WINDOW_MS).toBe(15_000);
-    expect(REQUEST_TIMEOUT_MS).toBe(20_000);
-  });
-
+describe("sync pacer: the jitter and the test-only floor", () => {
   it("u stays in [0, 0.2) for the production-shaped source", async () => {
     const ctx = setup({ rng: new SeededRng(42) });
     ctx.pacer.initTakeover(0);

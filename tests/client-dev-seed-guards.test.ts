@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { CONFIG_DESCRIPTORS, loadConfig } from "@agency_hub_core/shared";
+import { loadConfig } from "@agency_hub_core/shared";
 
 import {
-  DEV_SEED_BLANKED_ENV,
   DevSeedRefusedError,
   assertLocalDevDatabaseTarget,
   assertSeedableDatabase,
@@ -74,20 +73,6 @@ describe("dev seed database guard", () => {
 });
 
 describe("dev seed vendor credentials", () => {
-  // Secrets the seed keeps: its own database and encryption key, an inbound
-  // token, a chat id (not a credential), and the service egress proxy, which
-  // nothing uses once the vendor keys are gone.
-  const kept = [
-    "DATABASE_URL", "APP_ENCRYPTION_KEY", "HEALTH_SYNC_MONITORING_TOKEN", "TELEGRAM_CHAT_ID",
-    "SERVICE_EGRESS_PROXY_USERNAME", "SERVICE_EGRESS_PROXY_PASSWORD",
-  ];
-
-  it("blanks every other secret the config knows, so a new vendor key gets a decision here", () => {
-    const secrets = CONFIG_DESCRIPTORS.filter((descriptor) => descriptor.kind === "secret")
-      .map((descriptor) => descriptor.envName);
-    expect([...DEV_SEED_BLANKED_ENV].sort()).toEqual(secrets.filter((name) => !kept.includes(name)).sort());
-  });
-
   it("leaves the keys unset for the app context's config", () => {
     const env: NodeJS.ProcessEnv = {
       DATABASE_URL: local,

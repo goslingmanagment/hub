@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import path from "node:path";
 
 import { createDb, createFanslyPage, createModel, createPool, storeFanslySession } from "@agency_hub_core/db";
 import { createLogger, encryptJson, type FanslySessionBundle } from "@agency_hub_core/shared";
-import type { PoolClient } from "pg";
 import { inject } from "vitest";
 
 import { TEMPLATE_DATABASE, TEST_DB_ADMIN_URL_KEY } from "./db-context.ts";
@@ -33,12 +31,6 @@ async function waitForDatabaseReady(pool: ReturnType<typeof createPool>) {
 }
 
 async function seedHealthyStorageSample(pool: ReturnType<typeof createPool>) {
-  const relation = await pool.query<{ name: string | null }>(
-    "select to_regclass('public.ofapi_storage_health_state')::text as name",
-  );
-  if (!relation.rows[0]?.name) {
-    return;
-  }
   await pool.query(`
     insert into ofapi_storage_health_state (
       id, healthy, breached, checked_at,
@@ -59,19 +51,12 @@ async function seedHealthyStorageSample(pool: ReturnType<typeof createPool>) {
 /** Hands the caller its own database. A `CREATE DATABASE ... TEMPLATE` clone of
  * the already-migrated template built once per run in helpers/global-setup.ts —
  * ~0.2s, against ~6.5s when every acquisition started a private container and
- * replayed all 145 migrations.
- *
- * `through` still needs a partially-migrated schema, which no template can
- * provide, so that one caller gets an empty database migrated to its bound by
- * the production runner. It stays on the shared cluster: it kills backends by
- * exact pid, not by anything cluster-wide. */
+ * replayed all 145 migrations. */
 /** The pool of the database this file started last (test scaffolding reads it: helpers/shift-report-hand-in.ts). */
 let currentPool: ReturnType<typeof createPool> | null = null;
 export const currentTestPool = () => currentPool;
 
-export async function startTestDatabase(input?: {
-  through?: string;
-}) {
+export async function startTestDatabase() {
   const adminUrl = inject(TEST_DB_ADMIN_URL_KEY);
   if (typeof adminUrl !== "string") {
     throw new Error(
@@ -86,11 +71,7 @@ export async function startTestDatabase(input?: {
 
   const adminPool = createPool(adminUrl);
   try {
-    await adminPool.query(
-      input?.through === undefined
-        ? `create database "${databaseName}" template "${TEMPLATE_DATABASE}"`
-        : `create database "${databaseName}" template template0`,
-    );
+    await adminPool.query(`create database "${databaseName}" template "${TEMPLATE_DATABASE}"`);
   } catch (error) {
     await adminPool.end().catch(() => undefined);
     throw error;
@@ -103,23 +84,6 @@ export async function startTestDatabase(input?: {
   currentPool = pool;
   try {
     await waitForDatabaseReady(pool);
-
-    if (input?.through !== undefined) {
-      // Normal clones are already migrated by global setup. Only partial
-      // schemas need to load the production migration runner in a worker.
-      const { runMigrations } = await import("../../packages/db/src/migrate-runner.ts");
-      // A single session: withMigrationLock's advisory lock is session-scoped.
-      const client = await pool.connect();
-      try {
-        await runMigrations({
-          db: client,
-          migrationsDir: path.resolve("packages/db/migrations"),
-          through: input.through,
-        });
-      } finally {
-        (client as PoolClient).release();
-      }
-    }
 
     const db = createDb(pool);
     // Seeded per clone, never into the template: the operator console shows
@@ -173,11 +137,9 @@ export async function startTestDatabase(input?: {
 
 export type StartedTestDatabase = Awaited<ReturnType<typeof startTestDatabase>>;
 
-export async function startIntegrationTestDatabase(input?: {
-  through?: string;
-}) {
+export async function startIntegrationTestDatabase() {
   return acquireTestPrerequisite(
-    () => startTestDatabase(input),
+    startTestDatabase,
     {
       prerequisite: "Docker-backed Postgres for integration tests",
       reason: "These tests use Testcontainers and require local Docker access.",

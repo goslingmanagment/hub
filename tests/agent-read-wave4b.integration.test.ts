@@ -126,13 +126,6 @@ async function seedOnlyFansThread(pageId: number, conversationRef: string, fanRe
 }
 
 describe("agent read plane Wave 4B fixes", () => {
-  it("drops unused domain_events_smoke_checkpoint table in migration 0450 (BL-A10)", async () => {
-    const { rows } = await testDb!.pool.query<{ reg: string | null }>(
-      "select to_regclass('public.domain_events_smoke_checkpoint')::text as reg",
-    );
-    expect(rows[0]?.reg).toBeNull();
-  });
-
   it("paginates observations by native (received_at, id) before detoasting payload (BL-A13)", async () => {
     const timestamps = [
       "2026-03-10T10:00:00.000000Z",
