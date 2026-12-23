@@ -23,7 +23,6 @@ import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
 import { clientFeatureRefusal, loadClientSwitches, requireClientGrantedPage } from "./client-switches.ts";
 import { readOnlyfansRegistration } from "./onlyfans-registration.ts";
-import { realmOf } from "./sandbox/realm.ts";
 
 /**
  * The fan's deleted messages of a page (`clientDeletedMessages`, capability
@@ -68,8 +67,8 @@ import { realmOf } from "./sandbox/realm.ts";
  * the same read with `conversationRef` answers the fan's OnlyFans registration
  * day (owner, 2026-12-05: «Регистрация» as on Fansly, revealed at a click, so
  * read with the chat): exact, or estimated from the account's number, for a
- * fan Hub has no row of too (services/onlyfans-registration.ts). A test login
- * is told nothing (the curve is the live agency's). Elsewhere it is absent.
+ * fan Hub has no row of too (services/onlyfans-registration.ts). Elsewhere it
+ * is absent.
  */
 export const DELETED_MESSAGES_FEATURE = "deleted-messages-v1";
 
@@ -175,16 +174,14 @@ async function registrationOn(app: AppContext, page: ClientBootstrapPageRow): Pr
 
 /**
  * The fan's registration for the header, when the page's flag is on; undefined when it is off (the answer leaves it
- * out). Null for a test login, and when the read fails: the registration never fails the chat's length beside it.
+ * out). Null when the read fails: the registration never fails the chat's length beside it.
  */
 async function readRegistration(
   app: AppContext,
-  principal: HumanAuthPrincipal,
   page: ClientBootstrapPageRow,
   fanRef: string,
 ): Promise<ClientAccountRegistration | null | undefined> {
   if (!await registrationOn(app, page)) return undefined;
-  if (realmOf(principal) === "test") return null;
   try {
     return await readOnlyfansRegistration(app, { pageId: page.id, fanRef });
   } catch (error) {
@@ -212,7 +209,7 @@ export async function readClientDeletedMessages(
     readOpenChat !== null && conversationRef !== undefined
       ? readOpenChat(app.db, { pageId: page.id, conversationRef, fanRef: input.fanRef }, principal.user.id)
       : null,
-    conversationRef !== undefined ? readRegistration(app, principal, page, input.fanRef) : undefined,
+    conversationRef !== undefined ? readRegistration(app, page, input.fanRef) : undefined,
   ]);
   return {
     pageLabel: page.label,

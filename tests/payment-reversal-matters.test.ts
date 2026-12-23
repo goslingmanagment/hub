@@ -107,13 +107,12 @@ describe("custom.paid_conflict: a custom's payment taken back", () => {
     ]);
   });
 
-  it("is none once settled: closed, cancelled, the owner's word, nothing taken back; never a test page's", () => {
+  it("is none once settled: closed, cancelled, the owner's word, nothing taken back", () => {
     const settled = [
       order({ state: "closed" }), order({ id: 14, state: "cancelled" }), order({ id: 15, paidWord: { kind: "gift" } }),
       order({ id: 16, paymentReversed: false }),
     ];
     expect(paidConflictFindings({ orders: settled })).toEqual([]);
-    expect(paidConflictFindings({ orders: [order({ pageId: 99 })], testPageIds: new Set([99]) })).toEqual([]);
     // An order read twice (open and given lists) is one matter.
     expect(paidConflictFindings({ orders: [order(), order()] })).toHaveLength(1);
   });

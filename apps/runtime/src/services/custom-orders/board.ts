@@ -21,7 +21,6 @@ import {
   listCustomOrdersDone,
   listOnShiftUsersByPage,
   type CustomFindingRow,
-  type CustomOrderRealmRow,
   type CustomOrderRow,
 } from "@agency_hub_core/db";
 
@@ -40,7 +39,7 @@ import { leadsSteps, seesOrder, stepsFor, type CustomViewer } from "./rules.ts";
  * Workboard «Кастомы»: the board's reads (customs facts spec §13): the live orders alone, without their card document,
  * and at the top the counts of the open findings the viewer resolves and of the last 24 hours' steps the system and the
  * agents took on the viewer's orders; the given, the closed, the findings and the changes are their own reads, made when
- * their block is opened. The realm is in each query; the visibility is the board's one rule (`seesOrder`). Database only.
+ * their block is opened. The visibility is the board's one rule (`seesOrder`). Database only.
  */
 
 type BoardApp = Pick<AppContext, "db">;
@@ -52,7 +51,7 @@ const CLOSED_DAYS = 30;
 const CHANGES_HOURS = 24;
 const LIST_LIMIT = 500;
 
-/** The pages a viewer's board reads: one page, every page (the lead and the owner), or their own; and their realm. */
+/** The pages a viewer's board reads: one page, every page (the lead and the owner), or their own. */
 async function boardScope(app: BoardApp, viewer: CustomViewer, pageLabel: string | undefined) {
   let pageId: number | null = null;
   if (pageLabel !== undefined) {
@@ -62,8 +61,7 @@ async function boardScope(app: BoardApp, viewer: CustomViewer, pageLabel: string
   }
   const everything = viewer.lead || viewer.role === "owner";
   const pageIds = pageId !== null ? [pageId] : everything ? "all" as const : viewer.pageIds;
-  const realm: CustomOrderRealmRow = viewer.realm?.test === true ? "test" : "live";
-  return { pageId, pageIds, unknownPage: everything || viewer.role === "team_lead", realm };
+  return { pageId, pageIds, unknownPage: everything || viewer.role === "team_lead" };
 }
 
 /** An order on the board's lists: without the card document, its volume line alone. */
@@ -83,17 +81,17 @@ function viewerName(leaders: CustomLeaderContext, principal: HumanAuthPrincipal)
 
 /**
  * The pages whose findings the viewer resolves (`mayResolveFinding`, in SQL before the limit): the owner and the customs
- * lead every page of their realm and those of no page; the check's leader of a page its findings; anyone else none.
+ * lead every page and those of no page; the check's leader of a page its findings; anyone else none.
  */
 function resolvedPages(viewer: CustomViewer): "all" | readonly number[] {
   return viewer.role === "owner" || viewer.lead ? "all" : viewer.leads?.check ?? [];
 }
 
-/** The open findings the viewer resolves (findings.ts, `mayResolveFinding`), of their realm. */
+/** The open findings the viewer resolves (findings.ts, `mayResolveFinding`). */
 async function findingsFor(app: BoardApp, viewer: CustomViewer): Promise<CustomFindingRow[]> {
   const pageIds = resolvedPages(viewer);
   if (pageIds !== "all" && pageIds.length === 0) return [];
-  const rows = await listBoardCustomFindings(app.db, { realm: viewer.realm?.test === true ? "test" : "live", pageIds, limit: LIST_LIMIT });
+  const rows = await listBoardCustomFindings(app.db, { pageIds, limit: LIST_LIMIT });
   return rows.filter((row) => mayResolveFinding(viewer, row));
 }
 
@@ -102,7 +100,7 @@ async function agentDismissedFor(app: BoardApp, viewer: CustomViewer, now: Date)
   const pageIds = resolvedPages(viewer);
   if (pageIds !== "all" && pageIds.length === 0) return [];
   const rows = await listAgentDismissedCustomFindings(app.db, {
-    realm: viewer.realm?.test === true ? "test" : "live", pageIds, since: new Date(now.getTime() - FINDINGS_LOOK_BACK_DAYS * DAY_MS), limit: LIST_LIMIT,
+    pageIds, since: new Date(now.getTime() - FINDINGS_LOOK_BACK_DAYS * DAY_MS), limit: LIST_LIMIT,
   });
   return rows.filter((row) => mayResolveFinding(viewer, row));
 }
@@ -119,10 +117,10 @@ function fanNameOf(row: CustomOrderRow): string | null {
  * (`customUndoOf`, the one rule the order's facts use too).
  */
 async function selfChangesFor(app: BoardApp, viewer: CustomViewer, now: Date): Promise<CustomSelfChange[]> {
-  // The board's own scope in the query (the viewer's pages, their realm), before the limit.
+  // The board's own scope in the query (the viewer's pages), before the limit.
   const scope = await boardScope(app, viewer, undefined);
   const rows = await listCustomOrderSelfChanges(app.db, {
-    since: new Date(now.getTime() - CHANGES_HOURS * 3_600_000), realm: scope.realm, pageIds: scope.pageIds, unknownPage: scope.unknownPage, limit: LIST_LIMIT,
+    since: new Date(now.getTime() - CHANGES_HOURS * 3_600_000), pageIds: scope.pageIds, unknownPage: scope.unknownPage, limit: LIST_LIMIT,
   });
   if (rows.length === 0) return [];
   const orders = new Map((await listCustomOrdersByIds(app.db, [...new Set(rows.map((row) => row.orderId))])).map((order) => [order.id, order]));
@@ -197,8 +195,8 @@ export async function customOrdersBoardAs(
   const fans = [...new Set(findings.map((row) => row.fanDisplayName ?? row.fanUsername).filter((name): name is string => name !== null))];
   return {
     viewer: { lead: leadsSteps(viewer), owner: viewer.role === "owner", name: viewerName(leaders, principal), userId: principal.user.id },
-    // The header by the one rule, for the models of the pages the viewer sees, of their realm (never a global right).
-    leads: boardLeads(leaders.facts, scope.pageIds, viewer.realm?.test === true),
+    // The header by the one rule, for the models of the pages the viewer sees (never a global right).
+    leads: boardLeads(leaders.facts, scope.pageIds),
     factsOn: true,
     orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, onShift)),
     capped: visible.length > BOARD_LIMIT,

@@ -2,7 +2,6 @@ import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { listCustomSaleFacts, type CustomPageMessageRow } from "./custom-orders.ts";
-import { testPageSql } from "./realm.ts";
 
 // Заказ кастома, a custom with no order (customs facts spec §8; table custom_findings, 0436): one trace of a custom no
 // order has — a sale (a tip whose note says custom), a line of a shift report marked «кастом», a card the reader found
@@ -221,8 +220,6 @@ export interface OpenCustomFindingRow {
   ref: string;
   pageId: number | null;
   pageLabel: string | null;
-  /** Of the test realm (its page's model is test, 0414); a finding of no known page is the live agency's. */
-  test: boolean;
   amountMills: number | null;
   happenedAt: Date;
   createdAt: Date;
@@ -231,14 +228,13 @@ export interface OpenCustomFindingRow {
 /** The open findings written before `before`, the oldest first. */
 export async function listOpenCustomFindings(db: Database, input: { before: Date }): Promise<OpenCustomFindingRow[]> {
   const result = await db.execute<Row>(sql`
-    select f.id, f.source, f.ref, f.page_id, p.label as page_label, (f.page_id is not null and ${testPageSql(sql`f.page_id`)}) as test,
-      f.amount_mills, f.happened_at, f.created_at
+    select f.id, f.source, f.ref, f.page_id, p.label as page_label, f.amount_mills, f.happened_at, f.created_at
     from custom_findings f left join pages p on p.id = f.page_id
     where f.status = 'open' and f.created_at <= ${input.before.toISOString()}::timestamptz
     order by f.created_at, f.id`);
   return result.rows.map((row) => ({
     id: Number(row.id), source: String(row.source), ref: String(row.ref), pageId: num(row.page_id), pageLabel: (row.page_label as string | null) ?? null,
-    test: row.test === true, amountMills: num(row.amount_mills), happenedAt: date(row.happened_at)!, createdAt: date(row.created_at)!,
+    amountMills: num(row.amount_mills), happenedAt: date(row.happened_at)!, createdAt: date(row.created_at)!,
   }));
 }
 

@@ -38,7 +38,6 @@ import {
 import type { AppContext } from "../../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
-import { isTestAgent, testPageIds } from "../sandbox/realm.ts";
 import type { AgentCustomScope } from "./agent.ts";
 import { checkPersonSale } from "./evidence.ts";
 import { applyCustomStep, customViewerOf, recordCustomOrder, recordTakerOf, resolveFanOnPage, type CustomActor } from "./index.ts";
@@ -97,7 +96,6 @@ export async function agentPostCustomFindings(
 ): Promise<AgentCustomFindingsResponse> {
   const keyPages = new Map(scope.pages.map((page) => [page.id, page]));
   const findings: AgentCustomFindingsResponse["findings"] = [];
-  let tests: ReadonlySet<number> | undefined;
   for (const item of body.findings) {
     const answer = (outcome: AgentCustomFindingsResponse["findings"][number]["outcome"], id: number | null) =>
       findings.push({ source: item.source, ref: item.ref, outcome, id });
@@ -112,11 +110,6 @@ export async function agentPostCustomFindings(
       continue;
     }
     let pageId = page?.id ?? null;
-    // A trace of no known page is the live agency's (0414): the test realm's key writes none.
-    if (pageId === null && item.source !== "sale" && isTestAgent(scope.principal)) {
-      answer("not_found", null);
-      continue;
-    }
     let fanId: number | null = null;
     let amountMills = item.amountMills ?? null;
     let happenedAt = new Date(item.happenedAt);
@@ -173,13 +166,10 @@ export async function agentPostCustomFindings(
       source: item.source, ref: item.ref, pageId, fanId, amountMills, quote: item.quote ?? null, happenedAt, at: now,
       ...(item.notCustom === true ? { dismissed: { reason: "not_custom" as const, agentKeyId: scope.principal.agentKeyId, userId: null } } : {}),
     });
-    // One `(source, ref)` for both realms: a finding of the other realm is none of this key's — not «already», which would
-    // tell the reader it is handled (and is an oracle across the wall).
+    // A kept finding of another page or fan is not «already», which would tell the reader it is handled.
     if (!kept.created) {
       const existing = await findCustomFinding(app.db, kept.id);
-      tests ??= await testPageIds(app);
-      const existingTest = existing?.pageId !== null && existing?.pageId !== undefined && tests.has(existing.pageId);
-      if (existingTest !== isTestAgent(scope.principal) || existing?.pageId !== pageId || existing.fanId !== fanId) {
+      if (existing?.pageId !== pageId || existing.fanId !== fanId) {
         answer("not_found", null);
         continue;
       }
@@ -191,10 +181,9 @@ export async function agentPostCustomFindings(
 
 /**
  * Who resolves a finding: the owner; the customs lead (the right «ведёт кастомы»); the check's leader of the finding's
- * page by the one rule (leaders.ts). Of the viewer's realm only.
+ * page by the one rule (leaders.ts).
  */
 export function mayResolveFinding(viewer: CustomViewer, finding: { pageId: number | null }): boolean {
-  if (!seesOrder({ ...viewer, lead: true }, finding)) return false;
   if (viewer.role === "owner" || viewer.lead) return true;
   return finding.pageId !== null && (viewer.leads?.check ?? []).includes(finding.pageId);
 }
@@ -256,8 +245,8 @@ export async function actOnCustomFinding(
 
 /**
  * One answer to a finding as `person`, by the board's own rules (`mayResolveFinding`): the board's door, and an agent on
- * the person's word (agent.ts: the request kept in the finding's history; `pageIds`/`noPage` — the key's pages, else the
- * finding reads as not found). Every answer leaves its line in the finding's history (`custom_finding.*`).
+ * the person's word (agent.ts: the request kept in the finding's history; `pageIds` — the key's pages; a finding of
+ * another page reads as not found). Every answer leaves its line in the finding's history (`custom_finding.*`).
  * `noPayment` — a door that pays no order (the owner's agent door): recording or linking a finding that names a sale
  * (which pays the order with it) is 409 `finding_pays` before anything is written.
  */
@@ -265,7 +254,7 @@ export async function actOnCustomFindingAs(
   app: FindingsApp,
   input: {
     person: HumanAuthPrincipal; findingId: string; body: CustomFindingActionBody; now: Date; actor: CustomActor;
-    requestRef?: string; pageIds?: readonly number[]; noPage?: boolean; noPayment?: boolean;
+    requestRef?: string; pageIds?: readonly number[]; noPayment?: boolean;
   },
 ): Promise<{ finding: CustomFinding }> {
   const { now, actor } = input;
@@ -273,7 +262,7 @@ export async function actOnCustomFindingAs(
   const id = Number(input.findingId);
   const seen = await findCustomFinding(app.db, id);
   const ofKey = (finding: CustomFindingRow) => input.pageIds === undefined
-    || (finding.pageId === null ? input.noPage === true : input.pageIds.includes(finding.pageId));
+    || finding.pageId === null || input.pageIds.includes(finding.pageId);
   if (seen === null || !ofKey(seen) || !mayResolveFinding(viewer, seen)) throw new NotFoundError("The finding was not found");
   const body = input.body;
   if (body.action === "reopen" ? !byAgentDismissed(seen) : seen.status !== "open") throw body.action === "reopen" ? notReopenable() : resolvedAlready();

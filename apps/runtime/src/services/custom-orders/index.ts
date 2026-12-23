@@ -78,7 +78,6 @@ import {
   type CustomOrderStateRow,
   type CustomTakerRow,
   type Database,
-  listTestPageIds,
   type TeamFacts,
 } from "@agency_hub_core/db";
 
@@ -152,7 +151,6 @@ export async function customLeads(db: Database): Promise<Array<{ userId: number;
 export async function customViewerOf(app: CustomApp, principal: HumanAuthPrincipal): Promise<CustomViewer> {
   const leads = await customLeads(app.db);
   const role = principal.user.role === "owner" || principal.user.role === "team_lead" ? principal.user.role : "chatter";
-  const test = principal.sandbox?.test === true;
   const facts = await teamFactsFor(app, principal);
   // The team's cut (services/teams.ts): the pages of the viewer's teams plus the pages their login was granted.
   const team = role === "owner" ? undefined : await teamPagesFor(app, principal);
@@ -161,9 +159,7 @@ export async function customViewerOf(app: CustomApp, principal: HumanAuthPrincip
     // What the login works: the writes of the chat's side go by it, never by the team's read cut.
     workPageIds: principal.assignedPageIds,
     // Who leads which step, by the one rule (leaders.ts).
-    leads: ledPhasesOf(facts, principal.user.id, test),
-    // The test realm (sandbox/realm.ts): the lead and the owner see every order of THEIR realm only.
-    realm: { test, testPageIds: await listTestPageIds(app.db) },
+    leads: ledPhasesOf(facts, principal.user.id),
   };
 }
 

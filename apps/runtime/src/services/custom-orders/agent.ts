@@ -37,7 +37,6 @@ import {
 import type { AppContext } from "../../bootstrap.ts";
 import { principalOfLogin, type AgentAuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { AppError, ConflictError } from "../errors.ts";
-import { isTestAgent } from "../sandbox/realm.ts";
 import {
   agentOrderBase, applyCustomStep, boardStepAs, cardTextOf, customLeaderContext, customViewerOf, messageWire, orderMessagesOf, recordCustomOrder,
   unlinkedSalesOf,
@@ -87,13 +86,9 @@ async function personOf(app: AgentApp, username: string): Promise<number> {
   return person.userId;
 }
 
-/**
- * An order of the key's pages; one of no known page is the live agency's (0414): a live key's to read and write, never a
- * test key's — the test realm's key neither reads nor writes a live order.
- */
+/** An order of the key's pages, or of no known page: every key's to read and write. */
 function inGrant(scope: AgentCustomScope, order: CustomOrderRow): boolean {
-  if (order.pageId === null) return !isTestAgent(scope.principal);
-  return scope.pages.some((page) => page.id === order.pageId);
+  return order.pageId === null || scope.pages.some((page) => page.id === order.pageId);
 }
 
 async function agentOrderOf(app: AgentApp, scope: AgentCustomScope, order: CustomOrderRow, now: Date): Promise<AgentCustomOrder> {
@@ -120,7 +115,7 @@ export async function agentListCustomOrders(app: AgentApp, scope: AgentCustomSco
   const telegramRef = query.telegramRef === undefined ? null : parseTelegramRef(query.telegramRef);
   const filtered = orderId === null && telegramRef === null;
   const orders = await listAgentCustomOrders(app.db, {
-    pageIds: scope.pages.map((page) => page.id), noPage: !isTestAgent(scope.principal),
+    pageIds: scope.pages.map((page) => page.id), noPage: true,
     open: query.state === "open" && filtered, live: query.state === "live" && filtered, orderId, telegramRef, limit: query.limit,
   });
   // Every read to a key with read:messages (the live list, by code, by card): whose move each order is and whether it
@@ -337,10 +332,6 @@ export async function agentCreateCustomOrder(app: AgentApp, scope: AgentCustomSc
   let fanId: number | null = null;
   let conversationRef: string | null = null;
   let buyer: string | null = null;
-  // An order of no known page is the live agency's: the test realm's key records only on its own pages.
-  if (body.pageLabel === undefined && isTestAgent(scope.principal)) {
-    throw new ConflictError("A test key records an order on one of its pages: pageLabel", { reason: "page_required" });
-  }
   if (body.pageLabel !== undefined) {
     const page = scope.pages.find((candidate) => candidate.pageLabel === body.pageLabel);
     if (!page) throw notFound();
@@ -623,14 +614,13 @@ export async function agentUpdateCustomOrder(app: AppContext, scope: AgentCustom
 }
 
 /**
- * The person an agent acts for on their word, and where they asked: a living login of the key's realm, as a full session
- * of theirs would read (`principalOfLogin`) — the board's rules then give the agent no more than that person has.
+ * The person an agent acts for on their word, and where they asked: a living login, as a full session of theirs would
+ * read (`principalOfLogin`) — the board's rules then give the agent no more than that person has.
  */
 async function onWordOf(app: AppContext, scope: AgentCustomScope, body: { onBehalfOf: string; requestRef: string }): Promise<{ person: HumanAuthPrincipal; requestRef: string }> {
   const userId = await personOf(app, body.onBehalfOf);
   const person = await principalOfLogin(app, userId);
-  // A test key acts for the test team's people alone, a live one for the live agency's.
-  if (person === null || (person.sandbox?.test === true) !== isTestAgent(scope.principal)) {
+  if (person === null) {
     throw new ConflictError(`No living person "${body.onBehalfOf}"`, { reason: "person_unknown" });
   }
   return { person, requestRef: parseTelegramRef(body.requestRef)! };
@@ -647,7 +637,7 @@ export async function agentActOnCustomFinding(app: AppContext, scope: AgentCusto
   return actOnCustomFindingAs(app, {
     person, findingId, body: body.step, now, requestRef,
     actor: { door: "api", agentKeyId: scope.principal.agentKeyId, onBehalfOfUserId: person.user.id },
-    pageIds: scope.pages.map((page) => page.id), noPage: !isTestAgent(scope.principal),
+    pageIds: scope.pages.map((page) => page.id),
   });
 }
 
@@ -661,7 +651,7 @@ const EVENTS_MAX = 200;
 export async function agentCustomEvents(app: AgentApp, scope: AgentCustomScope, query: AgentCustomEventsQuery, now: Date = new Date()): Promise<AgentCustomEventsResponse> {
   if (!scope.texts) throw capabilityMissing("read:messages");
   const rows = await listCustomEventsAfter(app.db, {
-    after: query.after, pageIds: scope.pages.map((page) => page.id), noPage: !isTestAgent(scope.principal), limit: Math.min(query.limit, EVENTS_MAX),
+    after: query.after, pageIds: scope.pages.map((page) => page.id), limit: Math.min(query.limit, EVENTS_MAX),
   });
   return {
     events: rows.map((row) => ({
@@ -676,16 +666,14 @@ export async function agentCustomEvents(app: AgentApp, scope: AgentCustomScope, 
 /**
  * The cards no order has: the ones that do belong to an order are answered, the rest become findings of the models'
  * groups; an attached card's finding is linked to its order by the checks pass, and a card no longer reported stays open:
- * a person resolves it. A card names no page — it is the live agency's: the test realm's key hears only its own orders'
- * cards and writes nothing for the rest.
+ * a person resolves it.
  */
 export async function agentReportCustomCards(app: AgentApp, scope: AgentCustomScope, body: AgentCustomCardsBody, now: Date = new Date()) {
   const cards = body.cards.map((card) => ({ ...card, telegramRef: parseTelegramRef(card.telegramRef)! }));
   const owners = await listCustomOrderCardOwners(app.db, cards.map((card) => card.telegramRef));
-  // A card's order is named only when it is the key's (its pages, its realm); one of another's is answered as neither.
+  // A card's order is named only when it is the key's (its pages); one of another's is answered as neither.
   const own = new Set((await listCustomOrdersByIds(app.db, [...new Set(owners.values())])).filter((order) => inGrant(scope, order)).map((order) => order.id));
   const matched = [...owners].filter(([, orderId]) => own.has(orderId)).map(([telegramRef, orderId]) => ({ telegramRef, code: `K-${orderId}` }));
-  if (isTestAgent(scope.principal)) return { matched, opened: 0, closed: 0 };
   const unmatched = cards.filter((card) => !owners.has(card.telegramRef));
   return { matched, opened: await reportCardFindings(app, unmatched, now), closed: 0 };
 }

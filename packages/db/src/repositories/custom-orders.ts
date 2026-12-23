@@ -1,6 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
 
-import { livePageSql, testPageSql, testUserSql } from "./realm.ts";
 import { ppvBoughtSql } from "./shift-sql.ts";
 import type { Database } from "../client.ts";
 
@@ -214,24 +213,18 @@ const GIVEN_STANDS = sql`(o.state = 'given' and o.hold_reason is null and o.paid
       join transactions sr on sr.platform_account_id = st.platform_account_id and sr.transaction_id = st.transaction_id || suffix.s
       where sr.inactive_reason is distinct from 'missing_from_sync_window' and sr.inactive_reason is distinct from 'voided_reversal')))`;
 
-/** Which realm's orders a board reads (0414): a test viewer's are the test pages' alone, a live one's every other order. */
-export type CustomOrderRealmRow = "live" | "test";
-
-function boardScope(input: { pageIds: "all" | readonly number[]; unknownPage: boolean; realm?: CustomOrderRealmRow }): SQL {
+function boardScope(input: { pageIds: "all" | readonly number[]; unknownPage: boolean }): SQL {
   const pages = input.pageIds === "all" ? sql`o.page_id is not null` : input.pageIds.length === 0 ? sql`false` : sql`o.page_id = any(${ids(input.pageIds)})`;
-  const scope = input.unknownPage ? sql`(${pages} or o.page_id is null)` : pages;
-  // The wall in the query itself: an order of no known page is the live agency's.
-  if (input.realm === undefined) return scope;
-  return sql`${scope} and ${input.realm === "test" ? testPageSql(sql`o.page_id`) : livePageSql(sql`o.page_id`)}`;
+  return input.unknownPage ? sql`(${pages} or o.page_id is null)` : pages;
 }
 
 /**
- * The orders a board shows, of `pageIds` (all — every page), with or without the orders of no known page, of `realm`;
- * the oldest step first: the open ones, and the given ones that still burn.
+ * The orders a board shows, of `pageIds` (all — every page), with or without the orders of no known page; the oldest
+ * step first: the open ones, and the given ones that still burn.
  */
 export async function listCustomOrders(
   db: Database,
-  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; realm?: CustomOrderRealmRow; limit: number },
+  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; limit: number },
 ): Promise<CustomOrderRow[]> {
   const result = await db.execute<Row>(sql`${ORDER_SELECT}
     where ${boardScope(input)} and (o.state not in ('given', 'closed', 'cancelled') or ${GIVEN_STANDS})
@@ -246,7 +239,7 @@ export async function listCustomOrders(
  */
 export async function listCustomOrdersDone(
   db: Database,
-  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; realm: CustomOrderRealmRow; closedSince: Date; limit: number },
+  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; closedSince: Date; limit: number },
 ): Promise<CustomOrderRow[]> {
   const result = await db.execute<Row>(sql`${ORDER_SELECT}
     where ${boardScope(input)}
@@ -259,7 +252,7 @@ export async function listCustomOrdersDone(
 /** How many of a board's orders are given (not closed) and closed since `closedSince`. */
 export async function countCustomOrdersDone(
   db: Database,
-  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; realm: CustomOrderRealmRow; closedSince: Date },
+  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; closedSince: Date },
 ): Promise<{ given: number; closed: number }> {
   const result = await db.execute<{ given: unknown; closed: unknown }>(sql`
     select count(*) filter (where o.state = 'given' and not ${GIVEN_STANDS}) as given,
@@ -293,12 +286,12 @@ export interface CustomOrderSelfChangeRow {
 }
 
 /**
- * The steps of the system's and the agents' doors since `since` on the orders of `realm` and of the viewer's pages (the
- * board's scope, before the limit), from the orders changed since then (every step bumps the order), the newest first.
+ * The steps of the system's and the agents' doors since `since` on the orders of the viewer's pages (the board's scope,
+ * before the limit), from the orders changed since then (every step bumps the order), the newest first.
  */
 export async function listCustomOrderSelfChanges(
   db: Database,
-  input: { since: Date; realm: CustomOrderRealmRow; pageIds: "all" | readonly number[]; unknownPage: boolean; limit: number },
+  input: { since: Date; pageIds: "all" | readonly number[]; unknownPage: boolean; limit: number },
 ): Promise<CustomOrderSelfChangeRow[]> {
   const since = input.since.toISOString();
   const result = await db.execute<Row>(sql`
@@ -357,8 +350,7 @@ export async function listPageCustomOrdersInWork(db: Database, input: { pageId: 
  * «Кастомы оплачены, не отданы» counts. The oldest payment first.
  */
 export async function listCustomOrdersAwaitingGiving(db: Database, input: { pageIds: "all" | readonly number[]; limit: number }): Promise<CustomOrderRow[]> {
-  // "all": every order of the live agency (0414: the test realm's orders only to whoever names its pages).
-  const pages = input.pageIds === "all" ? livePageSql(sql`o.page_id`) : input.pageIds.length === 0 ? sql`false` : sql`o.page_id = any(${ids(input.pageIds)})`;
+  const pages = input.pageIds === "all" ? sql`true` : input.pageIds.length === 0 ? sql`false` : sql`o.page_id = any(${ids(input.pageIds)})`;
   const result = await db.execute<Row>(sql`${ORDER_SELECT}
     where ${pages} and o.state in ('paid', 'checked', 'at_model', 'partly', 'shot', 'revision')
       and (o.state in ('paid', 'shot') or coalesce(pay.n, 0) > 0)
@@ -376,7 +368,7 @@ export async function listCustomOrdersInStates(db: Database, states: readonly Cu
 
 /**
  * Orders by agent filters: open, live (open and the given ones not closed yet) or every state, of `pageIds` and — with
- * `noPage` — of no known page (the live agency's: never to a test key, 0414).
+ * `noPage` — of no known page.
  */
 export async function listAgentCustomOrders(
   db: Database,
@@ -1318,17 +1310,16 @@ export async function insertCustomFinding(
   return { id: Number(existing.rows[0]!.id), created: false };
 }
 
-/** Findings of `realm` (one of no known page is the live agency's) and of `pageIds` ("all" — every page, and no page). */
-function findingScope(input: { realm: CustomOrderRealmRow; pageIds: "all" | readonly number[] }): SQL {
-  const realm = input.realm === "test" ? testPageSql(sql`c.page_id`) : livePageSql(sql`c.page_id`);
-  if (input.pageIds === "all") return realm;
-  return input.pageIds.length === 0 ? sql`false` : sql`${realm} and c.page_id = any(${ids(input.pageIds)})`;
+/** Findings of `pageIds` ("all" — every page, and no page). */
+function findingScope(input: { pageIds: "all" | readonly number[] }): SQL {
+  if (input.pageIds === "all") return sql`true`;
+  return input.pageIds.length === 0 ? sql`false` : sql`c.page_id = any(${ids(input.pageIds)})`;
 }
 
-/** The board's open findings of `realm` and `pageIds` (the ones the viewer resolves), with their fans, the newest first. */
+/** The board's open findings of `pageIds` (the ones the viewer resolves), with their fans, the newest first. */
 export async function listBoardCustomFindings(
   db: Database,
-  input: { realm: CustomOrderRealmRow; pageIds: "all" | readonly number[]; limit: number },
+  input: { pageIds: "all" | readonly number[]; limit: number },
 ): Promise<CustomFindingRow[]> {
   const result = await db.execute<Row>(sql`${FINDING_SELECT}
     where c.status = 'open' and ${findingScope(input)}
@@ -1338,11 +1329,11 @@ export async function listBoardCustomFindings(
 }
 
 /**
- * The findings an agent dismissed since `since`, of `realm`, newest first. A person may bring one back.
+ * The findings an agent dismissed since `since`, newest first. A person may bring one back.
  */
 export async function listAgentDismissedCustomFindings(
   db: Database,
-  input: { realm: CustomOrderRealmRow; pageIds: "all" | readonly number[]; since: Date; limit: number },
+  input: { pageIds: "all" | readonly number[]; since: Date; limit: number },
 ): Promise<CustomFindingRow[]> {
   const result = await db.execute<Row>(sql`${FINDING_SELECT}
     where c.status = 'dismissed' and c.resolved_by_agent_key_id is not null and c.resolved_at >= ${input.since.toISOString()}::timestamptz
@@ -1392,8 +1383,7 @@ export async function listUsersWithPersonRight(
 /**
  * The people on a shift now, by page label (shifts, 0379: a going shift, seen in the last half hour), each page's in
  * one order — the newest shift first (at a change of shifts, the one coming in), then the lower login — so «на смене»
- * names the same person on every read. Of the page's realm only (0414): a test login on a live page's list, or a live
- * one on a test page's, never.
+ * names the same person on every read.
  */
 export async function listOnShiftUsersByPage(db: Database, now: Date): Promise<Map<string, number[]>> {
   const result = await db.execute<{ user_id: unknown; page_label: string }>(sql`
@@ -1402,7 +1392,6 @@ export async function listOnShiftUsersByPage(db: Database, now: Date): Promise<M
     join pages p on p.label = e->>'pageLabel'
     where s.state = 'going' and s.ended_at > ${now.toISOString()}::timestamptz - interval '30 minutes'
       and e->>'pageLabel' is not null
-      and (${testPageSql(sql`p.id`)}) = (${testUserSql(sql`s.user_id`)})
     group by s.user_id, e->>'pageLabel'
     order by e->>'pageLabel', max(s.started_at) desc, s.user_id`);
   const byPage = new Map<string, number[]>();
@@ -1428,16 +1417,15 @@ export interface CustomTakerRow {
 
 /**
  * The page's chatters, THE rule of who may be an order's taker there: a person who has not left, working on the page
- * (`person_working_pages`), of the page's realm, by their living login (not disabled or deleted, not a content
- * manager's) — the signed-in one first, then the newest. One login per person.
+ * (`person_working_pages`), by their living login (not disabled or deleted, not a content manager's) — the signed-in one
+ * first, then the newest. One login per person.
  */
 function takersSql(pageId: number, who: SQL): SQL {
   return sql`
     select distinct on (pe.id) u.id as user_id, u.username, u.role, coalesce(pe.display_name, u.username) as name
     from pages pg
-    join models md on md.id = pg.model_id
     join person_working_pages w on w.page_id = pg.id
-    join people pe on pe.id = w.person_id and pe.state <> 'left' and pe.is_test = md.is_test
+    join people pe on pe.id = w.person_id and pe.state <> 'left'
     join person_logins pl on pl.person_id = pe.id
     join users u on u.id = pl.user_id and u.deleted_at is null and u.disabled_at is null and u.role <> 'content_manager'
     where pg.id = ${pageId} and ${who}
@@ -1488,13 +1476,13 @@ export interface CustomEventFeedRow {
 
 /**
  * The history of the orders (`custom_order.*`) and of the people's answers to findings (`custom_finding.*`) after the
- * event `after`, the oldest first: of `pageIds`, and of no known page when `noPage` (the live agency's).
+ * event `after`, the oldest first: of `pageIds`, and of no known page.
  */
 export async function listCustomEventsAfter(
   db: Database,
-  input: { after: number; pageIds: readonly number[]; noPage: boolean; limit: number },
+  input: { after: number; pageIds: readonly number[]; limit: number },
 ): Promise<CustomEventFeedRow[]> {
-  const pageOk = (column: SQL) => sql`(${column} = any(${ids(input.pageIds)}) or (${input.noPage} and ${column} is null))`;
+  const pageOk = (column: SQL) => sql`(${column} = any(${ids(input.pageIds)}) or ${column} is null)`;
   const result = await db.execute<Row>(sql`
     select e.id, e.created_at, e.object_type, e.event, e.door, e.changes,
       case when e.object_type = 'custom_order' then o.id end as order_id, case when e.object_type = 'custom_finding' then cf.id end as finding_id,

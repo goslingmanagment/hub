@@ -229,7 +229,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await send(conv.a, ago(10 * DAY), [{ offerRef: await offer(await file(order)) }]);
     await runCustomOrderChecks(app, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenAt: ago(10 * DAY).toISOString() });
-    const scope = { pageIds: [pageId], unknownPage: false, realm: "live" as const, closedSince: ago(30 * DAY), limit: 100 };
+    const scope = { pageIds: [pageId], unknownPage: false, closedSince: ago(30 * DAY), limit: 100 };
     const live = await listCustomOrders(app.db, scope);
     expect(live.map((row) => row.id)).not.toContain(order);
     const done = await listCustomOrdersDone(app.db, scope);
@@ -372,7 +372,7 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await q("update custom_orders set hold_reason = 'ждём' where id = $1", [settled.held]);
     await q(`update custom_orders set paid_word = '{"kind":"gift"}'::jsonb where id = $1`, [settled.ownersWord]);
 
-    const scope = { pageIds: [pageId], unknownPage: false, realm: "live" as const, closedSince: ago(30 * DAY), limit: 500 };
+    const scope = { pageIds: [pageId], unknownPage: false, closedSince: ago(30 * DAY), limit: 500 };
     const named = (rows: ReadonlyArray<{ id: number }>) => {
       const names = new Map(Object.entries({ ...stands, ...settled }).map(([name, id]) => [id, name]));
       return rows.flatMap((row) => names.get(row.id) ?? []).sort();
