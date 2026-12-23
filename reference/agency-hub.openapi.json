@@ -1085,6 +1085,55 @@
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
                             },
+                            "potPay": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "amountMills": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "pots": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "code": {
+                                            "type": "string"
+                                          },
+                                          "distributions": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "amountMills": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "code",
+                                          "distributions",
+                                          "amountMills"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "amountMills",
+                                    "pots"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "paidMills": {
                               "type": "integer",
                               "minimum": -9007199254740991,
@@ -1146,6 +1195,18 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   },
+                                  "potPayMills": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "state": {
                                     "type": "string",
                                     "enum": [
@@ -1168,6 +1229,7 @@
                                 "required": [
                                   "date",
                                   "amountMills",
+                                  "potPayMills",
                                   "state",
                                   "paidMills",
                                   "unpaidMills"
@@ -1260,6 +1322,7 @@
                           },
                           "required": [
                             "accruedMills",
+                            "potPay",
                             "paidMills",
                             "balanceMills",
                             "oldestUnpaidDate",
