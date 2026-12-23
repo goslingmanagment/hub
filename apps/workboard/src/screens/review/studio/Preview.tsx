@@ -413,6 +413,7 @@ function Talk({ userId, at, s, line, name, msg, back }: {
     }
     const target = el.querySelector<HTMLElement>(".cAct");
     if (target) el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - Math.min(el.clientHeight * 0.24, 104);
+    else el.scrollTop = el.scrollHeight;
   }, [first]);
   const above = () => {
     const el = box.current;

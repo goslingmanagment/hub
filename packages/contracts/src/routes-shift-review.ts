@@ -436,7 +436,7 @@ const messageRef = z.string().min(1).max(200);
 export const teamShiftReviewChatQuerySchema = teamShiftReviewQuerySchema.extend({
   /** The chat's `key`. */
   chat: z.string().min(1).max(200),
-  /** The messages after this one (`later`), before it (`earlier`), or around it: a message's `ref`, one of the three. None — from the first. */
+  /** The messages after this one (`later`), before it (`earlier`), or around it: a message's `ref`, one of the three. None — the latest. */
   after: messageRef.optional(),
   before: messageRef.optional(),
   around: messageRef.optional(),

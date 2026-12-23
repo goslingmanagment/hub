@@ -37,7 +37,7 @@ function reviewQuery(userId: number, at: string) {
 
 export { reviewSummaryQuery } from "@/shared/reviewTarget";
 
-/** A conversation by runs, from its first message or around `msg`; it grows both ways. */
+/** A conversation by runs, from its latest messages or around `msg`; it grows both ways. */
 export function reviewChatQuery(userId: number, at: string, chat: string, msg: string | null) {
   const run = (ask: ShiftReviewChatAsk, signal: AbortSignal) => kernel.teamShiftReviewChat({ query: { userId, at, chat, ...ask } }, { signal });
   return infiniteQueryOptions({
