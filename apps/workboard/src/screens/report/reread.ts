@@ -30,16 +30,31 @@ export async function rereadOnShow(queryClient: QueryClient, shiftId: number | n
   queryClient.setQueryData(key, report);
 }
 
+interface Shown {
+  report: ShiftReportResponse | undefined;
+  /** When its answer came; 0 — none yet. */
+  readAt: number;
+  /** The first read of it is on its way. */
+  loading: boolean;
+  /** A read of it is on its way. */
+  reading: boolean;
+  /** Told to be read again, and not read since. */
+  owed: boolean;
+}
+
 /** The board on the frame's screen: the one it names, else the current shift's. */
-function shownReport(queryClient: QueryClient, shiftId: number | null): { report: ShiftReportResponse | undefined; readAt: number; loading: boolean } {
+function shownReport(queryClient: QueryClient, shiftId: number | null): Shown {
   const current = queryClient.getQueryState<{ report: ShiftReportResponse | null }>(CURRENT_KEY);
   const id = shiftId ?? current?.data?.report?.shift.id;
   const own = id === undefined ? undefined : queryClient.getQueryState<ShiftReportResponse>(reportKey(id));
   const shown = own ?? current;
+  const reading = shown?.fetchStatus === "fetching";
   return {
     report: own?.data ?? current?.data?.report ?? undefined,
     readAt: shown?.dataUpdatedAt ?? 0,
-    loading: shown?.data === undefined && shown?.fetchStatus === "fetching",
+    loading: shown?.data === undefined && reading,
+    reading,
+    owed: shown?.isInvalidated === true,
   };
 }
 
@@ -48,31 +63,67 @@ function movesBoard(report: ShiftReportResponse | undefined, topics: readonly Wo
   return topics.some((topic) => topic === "report" || topic === "sales" || (topic === "shifts" && (report === undefined || report.shift.ongoing)));
 }
 
+/** The board alone is read again, unless its own quick timer is already asking (data.ts `pollOf`). */
+function rereadBoard(queryClient: QueryClient, shiftId: number | null): void {
+  const { report } = shownReport(queryClient, shiftId);
+  if (report?.gone?.moving === true || report?.board?.phase === "checking") return;
+  void queryClient.invalidateQueries({ queryKey: report === undefined ? CURRENT_KEY : reportKey(report.shift.id), exact: true });
+}
+
+/** What waits for the writes on their way: the board alone, or all that an open reads (`show`). */
+const waiting = new WeakMap<QueryClient, { shiftId: number | null; show: boolean }>();
+
+/**
+ * The board read again, and never over a write on its way: its answer is the board, but maybe of before the change, so
+ * the read waits until the last write has ended (its answer is on the screen by then). One read, however many changes
+ * came meanwhile; no write is ever sent again.
+ */
+async function rereadAfterWrites(queryClient: QueryClient, shiftId: number | null, show: boolean): Promise<void> {
+  if (queryClient.isMutating() === 0) return show ? rereadOnShow(queryClient, shiftId) : rereadBoard(queryClient, shiftId);
+  const before = waiting.get(queryClient);
+  waiting.set(queryClient, { shiftId, show: show || before?.show === true });
+  if (before !== undefined) return;
+  const stop = queryClient.getMutationCache().subscribe(() => {
+    if (queryClient.isMutating() > 0) return;
+    stop();
+    const last = waiting.get(queryClient);
+    waiting.delete(queryClient);
+    if (last !== undefined) void rereadAfterWrites(queryClient, last.shiftId, last.show);
+  });
+}
+
 /** An answer this fresh needs no other when the channel says nothing changed: as often as the board's own timer reads. */
 const SHOW_KEEPS_MS = 60_000;
 
 /**
  * The frame opened again (`show`): the board it has stays on screen, and the channel says whether it is still the one
- * (`check`; null — it could not say, and the board is read).
+ * (`check`; null — it could not say, or it only begins to watch, and the board is read). A board that still owes a read
+ * (a change told before, its read failed) is not kept.
  */
 export async function openedAgain(queryClient: QueryClient, shiftId: number | null, check: () => Promise<readonly WorkboardLiveTopic[] | null>): Promise<void> {
   // The first open: the board's first read is on its way.
   if (shownReport(queryClient, shiftId).loading) return;
   const topics = await check();
-  const { report, readAt } = shownReport(queryClient, shiftId);
+  const { report, readAt, reading, owed } = shownReport(queryClient, shiftId);
   // A frame that names no shift: a shift that began may be the current one now.
   const moved = topics === null || movesBoard(report, topics) || (shiftId === null && topics.includes("shifts"));
-  if (!moved && Date.now() - readAt < SHOW_KEEPS_MS) return;
-  await rereadOnShow(queryClient, shiftId);
+  if (!moved && (reading || !owed) && Date.now() - readAt < SHOW_KEEPS_MS) return;
+  await rereadAfterWrites(queryClient, shiftId, true);
+}
+
+/**
+ * The channel begins to watch, asked at `askedAt`: it never says what changed before that, and a board that came earlier
+ * may miss it. One read of it; a board that came since, or whose read is on its way, needs none.
+ */
+export function rereadMissed(queryClient: QueryClient, shiftId: number | null, askedAt: number): void {
+  const { readAt, reading } = shownReport(queryClient, shiftId);
+  if (readAt === 0 || readAt >= askedAt || reading) return;
+  void rereadAfterWrites(queryClient, shiftId, false);
 }
 
 /** The channel says what changed while the frame is open: the board alone is read, and only when it is of it. */
 export function rereadOnChange(queryClient: QueryClient, shiftId: number | null, topics: readonly WorkboardLiveTopic[]): void {
-  const { report } = shownReport(queryClient, shiftId);
-  // The board's own quick timer is already asking (data.ts `pollOf`); a write on its way answers with the board.
-  if (queryClient.isMutating() > 0 || report?.gone?.moving === true || report?.board?.phase === "checking") return;
-  if (!movesBoard(report, topics)) return;
-  void queryClient.invalidateQueries({ queryKey: report === undefined ? CURRENT_KEY : reportKey(report.shift.id), exact: true });
+  if (movesBoard(shownReport(queryClient, shiftId).report, topics)) void rereadAfterWrites(queryClient, shiftId, false);
 }
 
 /**
@@ -81,8 +132,9 @@ export function rereadOnChange(queryClient: QueryClient, shiftId: number | null,
  */
 export function rereadOnReturn(queryClient: QueryClient, shiftId: number | null, topics: readonly WorkboardLiveTopic[]): void {
   const { report, readAt } = shownReport(queryClient, shiftId);
-  if (report === undefined || Date.now() - readAt < SHOW_KEEPS_MS) return rereadOnChange(queryClient, shiftId, topics);
-  if (queryClient.isMutating() === 0) void queryClient.invalidateQueries({ queryKey: reportKey(report.shift.id), exact: true });
+  // An old board with a write on its way: the write answers with the board, only a change is still to be read.
+  if (report === undefined || Date.now() - readAt < SHOW_KEEPS_MS || queryClient.isMutating() > 0) return rereadOnChange(queryClient, shiftId, topics);
+  void queryClient.invalidateQueries({ queryKey: reportKey(report.shift.id), exact: true });
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

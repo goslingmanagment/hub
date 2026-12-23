@@ -8,9 +8,9 @@ import { kernel as sessionKernel } from "@/shared/hub";
 import { setLiveActive } from "@/shared/live";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
-import { startFrameLive, type FrameLive } from "./frameLive";
+import { quietWhileFolded, startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
-import { openedAgain, rereadOnChange } from "./reread";
+import { openedAgain, rereadMissed, rereadOnChange } from "./reread";
 import { useTabLive } from "./tabLive";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
@@ -124,15 +124,17 @@ export function FrameReportScreen() {
   const transport = link.kind === "port" ? link.transport : null;
   const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
   // The extension keeps the frame loaded while folded: each open asks what changed and reads the board again (and which
-  // shift is current) in one request when something did. A find answered in place posts `show` too.
+  // shift is current) in one request when something did. A find answered in place posts `show` too. Folded, it asks
+  // nothing: neither the channel nor the board's timers.
   const queryClient = useQueryClient();
   const live = useRef<(FrameLive & { shown: () => void }) | null>(null);
   useEffect(() => {
     if (kernel === null) return;
-    const place = watchFrameSeen();
+    const place = quietWhileFolded(watchFrameSeen);
     const channel = startFrameLive({
       ask: (query) => kernel.shiftReportLive({ query }),
       seen: place.seen,
+      onReady: (askedAt) => rereadMissed(queryClient, shiftId, askedAt),
       onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics),
       onActive: setLiveActive,
     });
