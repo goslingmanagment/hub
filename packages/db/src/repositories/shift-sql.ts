@@ -70,7 +70,7 @@ export function sentMediaKeySql(alias: string): SQL {
  * never is.
  *
  * Produces broadcast_refs (page_id, ref) from a source with one row per send and a non-null
- * conversation. Unknown authors belong to the same batch, as with IS NOT DISTINCT FROM.
+ * conversation. Use the reported author_id the messages already carry. Unknown authors belong to the same batch.
  *
  * One hour opens at each send. A send at t contributes its chat to starts in (t - 1h, t].
  * Clip that interval at the preceding send to the same chat: a chat contributes at most once.
@@ -88,9 +88,8 @@ export function broadcastCtesSql(source: string, input: { minChats: number; ownW
   return sql`
     broadcast_sends as (
       select pm.page_id, pm.conv, pm.ref, pm.at, pm.text_plain,
-        dense_rank() over (order by pm.page_id, pm.media_key, coalesce(pm.price_mills, 0), a.user_id) as batch
+        dense_rank() over (order by pm.page_id, pm.media_key, coalesce(pm.price_mills, 0), pm.author_id) as batch
       from ${pm} pm
-      left join client_send_attributions a on a.page_id = pm.page_id and a.platform = pm.platform and a.platform_message_id = pm.ref
       where pm.sent and not pm.hi and pm.media_key <> '' and coalesce(pm.message_type, 1) <> 2
     ),
     broadcast_intervals as (

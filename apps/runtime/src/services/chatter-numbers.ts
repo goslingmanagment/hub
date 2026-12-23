@@ -10,6 +10,7 @@ import {
   shiftReviewAiCounts,
   shiftReviewCounts,
   shiftReviewMedian,
+  shiftQualityOf,
   shiftPpvWithoutFollowUp,
   shiftReviewMine,
   shiftReviewHi,
@@ -25,9 +26,8 @@ import {
   listSentGenerationLinks,
   listShiftReviewGenerations,
   listShiftReviewMessages,
-  listShiftReviewSends,
   listTestUserIds,
-  readShiftFans,
+  readShiftSendsAndFans,
   type Database,
   type ShiftFansRow,
   type ShiftReviewGenerationRow,
@@ -203,7 +203,6 @@ export function shiftNumbersOf(input: {
   });
   // A wait is of one chat, a chat of one page: the shift's waits, then each page's share of them.
   const waits = shiftReviewWaits(data);
-  const composedWith = new Map(input.sends.map((send) => [`${send.pageId}:${send.ref}`, send.composedWith]));
   const generations = input.generations ?? [];
   const links = input.links ?? new Map<string, string>();
   const sendByRef = new Map(input.sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
@@ -228,7 +227,7 @@ export function shiftNumbersOf(input: {
       messages.forEach((message, at) => {
         if (!shiftReviewMine(message)) return;
         const shown = chat.shown[at]!;
-        const how = composedWith.get(`${shown.pageId}:${shown.ref}`);
+        const how = sendByRef.get(`${shown.pageId}:${shown.ref}`)?.composedWith;
         if (how === "hand" || how === "reply" || how === "fix") composed[how] += 1;
         else composed.other += 1;
         const origin = origins[at];
@@ -284,8 +283,7 @@ export async function readShiftNumbers(
     horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
     deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS, texts: "mine",
   });
-  const sends = await listShiftReviewSends(app.db, { userId, pageIds, from, to });
-  const fans = await readShiftFans(app.db, { userId, pageIds, from, to, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS });
+  const { sends, fans } = await readShiftSendsAndFans(app.db, { userId, pageIds, from, to, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS });
   // The AI texts and links the review weighs each message against: «ИИ без правки» is the review's.
   const generations = await listShiftReviewGenerations(app.db, {
     userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * 60_000), to, features: SENDABLE_FEATURES,
@@ -302,6 +300,19 @@ export async function readShiftNumbers(
   });
 }
 
+function replyMedianSeconds(delays: readonly number[]) {
+  const middle = shiftReviewMedian(delays);
+  return middle === null ? null : Math.round(middle);
+}
+
+/** The three marks alone. A team's average needs no fan sets, prices or pace totals for each colleague. */
+export function qualityOfRow(row: ShiftNumbersRow) {
+  const { replyDelays, waitingAtEnd, textMessages, aiUnedited } = row;
+  return shiftQualityOf({
+    replies: replyDelays.length, replyMedianSeconds: replyMedianSeconds(replyDelays), waitingAtEnd, textMessages, aiUnedited,
+  });
+}
+
 /**
  * The numbers of one or more shifts together: a fan written to in several counts once; `waitingAtEnd` of several is
  * their average; the median reply is the review's, to the second. Pure.
@@ -312,7 +323,6 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
   const messages = sum((row) => row.messages);
   const ppvSent = sum((row) => row.ppvSent);
   const delays = rows.flatMap((row) => row.replyDelays);
-  const middle = shiftReviewMedian(delays);
   return {
     workedMinutes: shifts.reduce((total, shift) => total + shift.workedMinutes, 0),
     // No confirmed report any more (the header): the fields stay, empty.
@@ -331,7 +341,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
     // Personal PPVs of personal messages: a mailing is neither.
     ppvShare: messages === 0 ? null : ppvSent / messages,
     replies: delays.length,
-    replyMedianSeconds: middle === null ? null : Math.round(middle),
+    replyMedianSeconds: replyMedianSeconds(delays),
     repliesWithinHour: delays.filter((delay) => delay <= HOUR_SECONDS).length,
     waitingAtEnd: rows.length === 0 ? 0 : Math.round(sum((row) => row.waitingAtEnd) / rows.length),
     composed: {

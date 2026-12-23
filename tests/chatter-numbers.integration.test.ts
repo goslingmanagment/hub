@@ -372,7 +372,18 @@ describe("the numbers of a chatter's shift", () => {
     await archive("9600000007", false, 8, 300, true);
     await sent("9600000007", 8);
 
+    // A payment after the recalled text but before the first visible send does not count. A payment at that
+    // first send does, even though several more messages follow it.
+    const fanId = Number((await q("insert into fans (platform, platform_user_id, username) values ('fansly', '7600000001', 'tim') returning id")).rows[0].id);
+    const pay = (transactionId: string, occurredAt: Date) => upsertTransaction(app.db, {
+      platformAccountId: page, source: "fansly:rest", fanId, transactionId, rawType: "7001", canonicalType: "message_purchase",
+      transactionState: "posted", rawStatus: "ok", grossAmountMills: 25_000n, sourceDestinationAmountMills: 25_000n, creatorNetAmountMills: 20_000n, occurredAt,
+    });
+    await pay("after-recall", at(44.5));
+    expect((await shiftNumbers(page, 60)).paidFans).toEqual([]);
+    await pay("first-visible", at(44));
     const row = await shiftNumbers(page, 60);
+    expect(row.paidFans).toEqual([`${page}:7600000001`]);
     expect(row).toMatchObject({ messages: 3, replyDelays: [360], composed: { hand: 3, reply: 0, fix: 0, other: 0 }, waitingAtEnd: 0 });
     const review = await listShiftReviewMessages(app.db, {
       userId: vanya, pageIds: [page], workedPageIds: [page], from: at(60), to: end, horizonHours: 72, burstMinChats: 5, deletedUnseenSeconds: 60, broadcastOwnWords: 4,

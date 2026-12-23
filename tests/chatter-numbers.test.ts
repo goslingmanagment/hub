@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ShiftReviewGenerationRow, ShiftReviewMessageRow, ShiftReviewSendRow } from "@agency_hub_core/db";
-import { shiftNumbersOf } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { numbersOf, qualityOfRow, shiftNumbersOf } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { shiftQualityOf } from "@agency_hub_core/contracts";
 import { autoOpenings } from "../apps/runtime/src/services/shift-review.ts";
 
 // «Смены» counts a shift as «Разбор смены» does (the audit of 2026-11-08: they differed on all 34 shifts of a week).
@@ -45,7 +46,13 @@ describe("the numbers of a shift, by the review's rules", () => {
       row("100", "2", fan + 44_000, "page", null, GREETING),
       row("100", "3", fan + 73_000, "page", USER),
     ];
-    expect(numbers(rows, [send("3", fan + 73_000)], autoOpenings([GREETING]))).toMatchObject({ messages: 1, replyDelays: [73], waitingAtEnd: 0 });
+    const counted = numbers(rows, [send("3", fan + 73_000)], autoOpenings([GREETING]));
+    expect(counted).toMatchObject({ messages: 1, replyDelays: [73], waitingAtEnd: 0 });
+    // The team uses only the quality fields of a shift. It must see the same rounded median as the full read.
+    for (const replyDelays of [counted.replyDelays, [], [0, 73]]) {
+      const shift = { ...counted, replyDelays };
+      expect(qualityOfRow(shift)).toEqual(shiftQualityOf(numbersOf([{ row: shift, workedMinutes: 240 }])));
+    }
     // Without it known for automated, the greeting answered the fan and the chatter's message answered nobody.
     expect(numbers(rows, [send("3", fan + 73_000)])).toMatchObject({ messages: 1, replyDelays: [] });
   });

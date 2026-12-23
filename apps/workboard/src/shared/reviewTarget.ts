@@ -17,7 +17,8 @@ export function reviewSummaryQuery(userId: number, at: string) {
 export function reviewTarget(userId: number, startedAt: string): PrefetchTarget | null {
   const at = parseShiftKey(shiftKey(startedAt));
   if (at === null) return null;
-  // A pass over the journal should not download conversations. The full read starts on opening the review.
+  // Even the small summary computes the whole review in Hub. Skip a sweep over the cards, and leave the
+  // conversations themselves to the opening click.
   const summary = reviewSummaryQuery(userId, at);
-  return { queryKey: summary.queryKey, query: () => queryClient.getQueryData(reviewKey(userId, at)) ? null : summary };
+  return { queryKey: summary.queryKey, delayMs: 250, query: () => queryClient.getQueryData(reviewKey(userId, at)) ? null : summary };
 }

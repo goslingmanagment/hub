@@ -17,6 +17,8 @@ type AnyQuery = FetchQueryOptions<any, any, any, any>;
 
 export interface PrefetchTarget {
   queryKey: QueryKey;
+  /** How long to rest on a costly link before reading ahead. A click never waits for this. */
+  delayMs?: number;
   /** The screen's own query options; a promise when the screen's data layer is not loaded yet (`null`: nothing to read). */
   query: () => AnyQuery | null | Promise<AnyQuery | null>;
 }
@@ -74,7 +76,7 @@ export function createPrefetcher(client: QueryClient, { delay = 60, max = 2 }: {
       job.timer = setTimeout(() => {
         job.state = "queued";
         pump();
-      }, delay);
+      }, target.delayMs ?? delay);
       jobs.set(id, job);
     },
     stop(target) {
