@@ -43,6 +43,8 @@ const kindServicesMessage = "A kind of Workboard's rows imports nothing of servi
 // else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
 const kindServices = [
   "client-held-send-item.ts",
+  "custom-orders/docs.ts",
+  "custom-orders/leaders.ts",
   "matter-kinds.ts",
   "owner-money-tasks.ts",
   "people/person-rules.ts",
@@ -233,7 +235,7 @@ export default tseslint.config(
     rules: { "no-restricted-syntax": ["error", ...coreSyntaxRestrictions.filter((rule) => !wbRowsRestrictions.includes(rule)), rawMillsRestriction] },
   },
   {
-    files: ["apps/runtime/src/workboard/kinds/**/*.ts", "packages/shared/src/wb/**/*.ts"],
+    files: ["apps/runtime/src/workboard/kinds/**/*.ts", "packages/shared/src/wb/**/*.ts", "packages/shared/src/custom-order-rules.ts"],
     rules: { "no-restricted-syntax": ["error", ...coreSyntaxRestrictions, rawMillsRestriction, ...clockRestrictions, {
       selector: "ImportExpression > Literal[value=/services\\u002F/]", message: kindServicesMessage,
     }] },

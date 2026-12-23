@@ -1,6 +1,4 @@
 import {
-  CUSTOM_STATE_WORDS,
-  CUSTOMS_ROUTINES,
   customOrderBurnsOf,
   customOrderCode,
   customOrderUrgencyOf,
@@ -17,7 +15,6 @@ import {
   type CustomOrderMessage,
   type CustomOrderDetailResponse,
   type CustomOrderFacts,
-  type CustomOrderPayment,
   type CustomOrdersBoardResponse,
   type CustomOrderTakersResponse,
   type CustomPaidWordKind,
@@ -46,19 +43,14 @@ import {
   insertCustomOrder,
   insertCustomOrderEvent,
   isCustomOrderEvent,
-  listCustomDeliverySuggestions,
-  listCustomModelPageIds,
   listCustomOrderActorNames,
   listCustomOrderEvidenceOwners,
   listCustomOrderPayments,
   listCustomOrdersInStates,
   listCustomPaymentCandidates,
   listCustomPageTakers,
-  listObjectEvents,
   listOnShiftUsersByPage,
   listPersonFans,
-  listSystemRoutines,
-  listUsersWithPersonRight,
   listCustomOrderMessages,
   listCustomOrderRoundMessages,
   lockCustomOrder,
@@ -71,31 +63,25 @@ import {
   setCustomOrderStateNote,
   updateCustomOrderFields,
   type CustomOrderMessageResult,
-  type CustomOrderMessageRow,
   type CustomOrderRoundRow,
   type CustomOrderRow,
-  type CustomOrderSaleRow,
   type CustomOrderStateRow,
   type CustomTakerRow,
   type Database,
-  type TeamFacts,
 } from "@agency_hub_core/db";
+import { customOrderAt } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../bootstrap.ts";
 import { requireHumanPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
 import {
   cardOf,
-  customOrderFactsOf,
-  dueLeftDaysOf,
   fanInputOf,
   isBoardAction,
   issueOf,
   mayTakeStep,
-  overdueDaysOf,
   paidWordOf,
   partsAbout,
-  renderCardText,
   roundOf,
   seesOrder,
   stateByMessages,
@@ -103,13 +89,18 @@ import {
   STEP_TO,
   stepsFor,
   wantedParts,
-  whatOf,
   worksOnPage,
   type CustomPart,
   type CustomViewer,
 } from "./rules.ts";
-import { customMoveOf, customStepLeader, ledPhasesOf, type CustomLeader } from "./leaders.ts";
-import { personOfLogin, teamFactsFor, teamPagesFor } from "../teams.ts";
+import {
+  cardTextOf, CUSTOM_PAYING_KINDS, CUSTOM_PAYMENT_DAYS, customLeads, customsPassedOf, deliveriesOffered, factsOfRow, leaderContextOf, leaderWire, messageWire, orderDetailsOf,
+  orderDocOf, paymentsOffered, type CustomLeaderContext, type CustomOnShift,
+} from "./docs.ts";
+import { ledPhasesOf } from "./leaders.ts";
+import { teamFactsFor, teamPagesFor } from "../teams.ts";
+
+export { cardTextOf, CUSTOM_PAYING_KINDS, customLeads, factsOfRow, leaderWire, messageWire, type CustomLeaderContext, type CustomOnShift };
 
 /**
  * Заказ кастома (ecosystem plan 2026-11-12, package I): the core every door
@@ -124,9 +115,6 @@ import { personOfLogin, teamFactsFor, teamPagesFor } from "../teams.ts";
 
 type CustomApp = Pick<AppContext, "db">;
 
-/** How long a sale is offered as a payment, and how many. */
-export const CUSTOM_PAYMENT_DAYS = 30;
-
 /** Who did a step and through which door (object_events). */
 export interface CustomActor {
   door: "extension" | "workboard" | "telegram" | "api" | "system" | "contentops";
@@ -139,13 +127,9 @@ export function notAllowed(message = "This step is not yours, or not from the or
   return new ConflictError(message, { reason: "not_allowed" });
 }
 const notSuggested = (message: string) => new ConflictError(message, { reason: "not_suggested" });
-const notFound = () => new NotFoundError("The custom order was not found");
+export const orderNotFound = () => new NotFoundError("The custom order was not found");
 
 // ── Who looks ───────────────────────────────────────────────────────────────
-
-export async function customLeads(db: Database): Promise<Array<{ userId: number; username: string; displayName: string }>> {
-  return listUsersWithPersonRight(db, "customs_lead");
-}
 
 /** The viewer of a human principal: their role and pages, and whether their person «ведёт кастомы». */
 export async function customViewerOf(app: CustomApp, principal: HumanAuthPrincipal): Promise<CustomViewer> {
@@ -163,49 +147,8 @@ export async function customViewerOf(app: CustomApp, principal: HumanAuthPrincip
   };
 }
 
-/** The one rule's inputs (leaders.ts): the team facts, and the person right's holder for an order of no known page. */
-export interface CustomLeaderContext {
-  facts: TeamFacts;
-  fallback: CustomLeader | null;
-}
-
-export async function customLeaderContext(app: CustomApp, principal?: object): Promise<CustomLeaderContext> {
-  const [facts, leads] = await Promise.all([teamFactsFor(app, principal), customLeads(app.db)]);
-  const first = leads[0];
-  const personId = first === undefined ? null : personOfLogin(facts, first.userId);
-  const name = personId === null ? first?.displayName ?? "" : facts.people.find((person) => person.personId === personId)?.name ?? first?.displayName ?? "";
-  return { facts, fallback: first === undefined ? null : { kind: "person", personId, userId: first.userId, name } };
-}
-
-/** «У кого сейчас» of an order on the wire. */
-export function leaderWire(context: CustomLeaderContext | null, row: CustomOrderRow): CustomOrder["leader"] {
-  if (context === null) return null;
-  const step = customStepLeader(context.facts, row, context.fallback);
-  if (step === null) return null;
-  return { name: step.leader.kind === "owner" ? null : step.leader.name || null, phase: step.phase, product: step.product };
-}
-
-/** Who is on shift now, by page label (`listOnShiftUsersByPage`, the newest shift first): who else may give a shot order. */
-export type CustomOnShift = ReadonlyMap<string, readonly number[]>;
-
-/** Whose move on the wire (`customMoveOf`, the one rule); null — nobody's, or the rule's inputs are not at hand. */
-function moveWire(context: CustomLeaderContext | null, row: CustomOrderRow, facts: CustomOrderFacts, onShift: CustomOnShift): CustomOrder["move"] {
-  if (context === null) return null;
-  const onPage = row.pageLabel === null ? [] : onShift.get(row.pageLabel) ?? [];
-  const move = customMoveOf(context.facts, row, { paid: facts.paid.value, given: facts.given.value }, onPage, context.fallback);
-  if (move === null) return null;
-  const { who, what } = move;
-  const give = {
-    giver: move.giver ?? null,
-    onShift: move.onShift === undefined ? null : { userId: move.onShift.userId, name: move.onShift.name || null },
-  };
-  switch (who.kind) {
-    case "owner": return { who: null, whoKind: "owner", userId: null, what, ...give };
-    case "person": return { who: who.name || null, whoKind: "person", userId: who.userId, what, ...give };
-    case "model": return { who: row.modelName, whoKind: "model", userId: null, what, ...give };
-    case "fan": return { who: row.fanUsername ?? row.fanDisplayName ?? row.buyer, whoKind: "fan", userId: null, what, ...give };
-  }
-}
+export const customLeaderContext = (app: CustomApp, principal?: object): Promise<CustomLeaderContext> =>
+  leaderContextOf(app.db, teamFactsFor(app, principal));
 
 /** What the urgency of a row is read from (`customOrderUrgencyOf`, `customOrderBurnsOf`). */
 function urgencyInputOf(row: CustomOrderRow, facts: CustomOrderFacts): CustomUrgencyInput {
@@ -227,71 +170,10 @@ export function burnsOfRow(row: CustomOrderRow, facts: CustomOrderFacts, now: Da
   return customOrderBurnsOf(urgencyInputOf(row, facts), now);
 }
 
-/** The four facts of a row (`customOrderFactsOf`). */
-export function factsOfRow(row: CustomOrderRow): CustomOrderFacts {
-  return customOrderFactsOf({
-    state: row.state, priceMills: row.priceMills, payments: row.payments, paidGrossMills: row.paidGrossMills,
-    paymentReversed: row.paymentReversed, paidWord: paidWordOf(row.paidWord), sentAt: row.sentAt,
-  });
-}
-
 // ── The wire ────────────────────────────────────────────────────────────────
 
 export function orderWire(row: CustomOrderRow, now: Date = new Date(), leaders: CustomLeaderContext | null = null, onShift: CustomOnShift = new Map()): CustomOrder {
-  const card = cardOf(row.card);
-  const paidWord = paidWordOf(row.paidWord);
-  const facts = factsOfRow(row);
-  return {
-    id: row.id,
-    code: customOrderCode(row.id),
-    pageLabel: row.pageLabel,
-    platform: row.platform,
-    model: row.modelName,
-    modelSlug: row.modelSlug,
-    fan: row.fanId === null || row.fanRef === null || row.platform === null
-      ? null
-      : { platform: row.platform, fanRef: row.fanRef, username: row.fanUsername, displayName: row.fanDisplayName },
-    buyer: row.fanId === null ? row.buyer : null,
-    fanErased: row.fanErasedAt !== null,
-    card,
-    what: whatOf(card),
-    deadlineOn: row.deadlineOn,
-    state: row.state,
-    stateWord: CUSTOM_STATE_WORDS[row.state],
-    leader: leaderWire(leaders, row),
-    stateAt: row.stateAt.toISOString(),
-    stateNote: row.stateNote,
-    stateRef: row.stateRef,
-    paidGrossMills: row.paidGrossMills,
-    paidNetMills: row.paidNetMills,
-    payments: row.payments,
-    givenAt: row.givenAt?.toISOString() ?? null,
-    givenMessageRef: row.givenMessageRef,
-    givenBy: row.givenBy,
-    acceptedBy: row.acceptedBy,
-    acceptedByUserId: row.acceptedByUserId,
-    acceptedByName: row.acceptedByName,
-    telegramRefs: row.telegramRefs,
-    contentopsRef: row.contentopsRef,
-    origin: row.origin,
-    overdueDays: overdueDaysOf(row, now),
-    dueLeftDays: dueLeftDaysOf(row, now),
-    deadlineDefault: row.deadlineDefault,
-    facts,
-    priceMills: row.priceMills,
-    paidWord,
-    holdReason: row.holdReason,
-    issue: issueOf(row.issue),
-    fanAskedAt: row.fanAskedAt?.toISOString() ?? null,
-    sentAt: row.sentAt?.toISOString() ?? null,
-    move: moveWire(leaders, row, facts, onShift),
-    ...urgencyOfRow(row, facts, now),
-    partsDone: row.partsDone,
-    openRevisions: row.openRevisions,
-    version: row.version,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
+  return { ...customOrderAt(row.id, orderDocOf(row, leaders, onShift), now), card: cardOf(row.card) };
 }
 
 /**
@@ -317,45 +199,9 @@ export function agentOrderBase(
   return { ...wire, dueLeftDays, deadlineDefault, facts, priceMills, paidWord, holdReason, issue, fanAskedAt, sentAt, ...read };
 }
 
-export function messageWire(message: CustomOrderMessageRow): CustomOrderMessage {
-  return {
-    telegramRef: message.telegramRef,
-    eventRef: message.eventRef,
-    ordinal: message.ordinal,
-    kind: message.kind,
-    part: message.part,
-    complete: message.complete,
-    at: message.postedAt?.toISOString() ?? null,
-    author: message.author,
-    excerpt: message.excerpt,
-    doneAt: message.doneAt?.toISOString() ?? null,
-    retractedAt: message.retractedAt?.toISOString() ?? null,
-  };
-}
-
 export async function orderMessagesOf(db: Database, orderId: number): Promise<CustomOrderMessage[]> {
   return (await listCustomOrderMessages(db, orderId)).map(messageWire);
 }
-
-export function cardTextOf(row: CustomOrderRow): string {
-  return renderCardText({
-    id: row.id,
-    card: cardOf(row.card),
-    deadlineOn: row.deadlineOn,
-    createdAt: row.createdAt,
-    buyer: row.buyer,
-    fan: row.fanId === null || row.fanRef === null || row.platform === null ? null : { platform: row.platform, fanRef: row.fanRef, username: row.fanUsername },
-  });
-}
-
-const paymentWire = (sale: CustomOrderSaleRow): CustomOrderPayment => ({
-  transactionRef: String(sale.transactionId),
-  kind: sale.kind,
-  grossMills: sale.grossMills,
-  netMills: sale.netMills,
-  at: sale.at.toISOString(),
-  note: sale.note,
-});
 
 // ── The board ───────────────────────────────────────────────────────────────
 
@@ -364,11 +210,8 @@ const paymentWire = (sale: CustomOrderSaleRow): CustomOrderPayment => ({
  * Состояние» (`CUSTOMS_ROUTINES`, as the reader reports them), and whether the reader is stale. No table of its own.
  */
 export async function customsVerifiedOf(app: CustomApp, now: Date): Promise<CustomOrdersBoardResponse["verified"]> {
-  const routines = await listSystemRoutines(app.db);
-  const success = (key: string) => routines.find((routine) => routine.key === key)?.lastSuccessAt ?? null;
-  const readerAt = success(CUSTOMS_ROUTINES.reader.key);
-  const nightlyAt = success(CUSTOMS_ROUTINES.nightly.key);
-  return { readerAt: readerAt?.toISOString() ?? null, nightlyAt: nightlyAt?.toISOString() ?? null, readerStale: customsReaderStale(readerAt, now) };
+  const passed = await customsPassedOf(app.db);
+  return { ...passed, readerStale: customsReaderStale(passed.readerAt, now) };
 }
 
 /** The person's accounts (the fan and the accounts joined to it): the payments and hints are theirs. */
@@ -383,19 +226,9 @@ export async function paymentCandidatesOf(db: Database, order: Pick<CustomOrderR
   return listCustomPaymentCandidates(db, { pageId: order.pageId, fanIds: await personFanIds(db, order.fanId), kinds, now, days: CUSTOM_PAYMENT_DAYS, limit });
 }
 
-/** The kinds of sale that can pay a custom: what an agent may name, and what it is offered. */
-export const CUSTOM_PAYING_KINDS = ["tip", "subscription", "message_purchase"] as const;
-
-/**
- * The board's «Это оплата?» (the order's page, «Записать кастом» from a sale): the fan's sales (any account of the person)
- * that can pay a custom, on every page of the order's model — as an agent is offered them (`unlinkedSalesOf`) — no order took.
- */
+/** «Это оплата?» of one order, or of «Записать кастом» from a sale (`paymentsOffered`). */
 export async function boardPaymentCandidatesOf(db: Database, order: Pick<CustomOrderRow, "pageId" | "fanId">, now: Date, limit: number) {
-  if (order.pageId === null || order.fanId === null) return [];
-  return listCustomPaymentCandidates(db, {
-    pageIds: await listCustomModelPageIds(db, order.pageId), fanIds: await personFanIds(db, order.fanId), kinds: CUSTOM_PAYING_KINDS, now,
-    days: CUSTOM_PAYMENT_DAYS, limit,
-  });
+  return (await paymentsOffered(db, [{ ...order, id: 0 }], now, limit)).get(0) ?? [];
 }
 
 /**
@@ -418,53 +251,23 @@ export async function unlinkedSalesOf(
   });
 }
 
-/** «Отдали: это он?»: media the page sent in the fan's chat since the payment, or since the record. */
+/** «Отдали: это он?» of one order (`deliveriesOffered`). */
 export async function deliveryCandidatesOf(db: Database, order: CustomOrderRow, limit: number) {
-  if (order.pageId === null || order.conversationRef === null) return [];
-  return listCustomDeliverySuggestions(db, { pageId: order.pageId, conversationRef: order.conversationRef, since: order.firstPaidAt ?? order.createdAt, limit });
+  return (await deliveriesOffered(db, [order], limit)).get(order.id) ?? [];
 }
-
-async function historyOf(db: Database, orderId: number): Promise<CustomOrderDetailResponse["history"]> {
-  const events = await listObjectEvents(db, { objectType: "custom_order", objectId: String(orderId), limit: 300 });
-  const userIds = [...new Set(events.flatMap((event) => [event.actorUserId, event.onBehalfOfUserId]).filter((id): id is number => id !== null))];
-  const agentKeyIds = [...new Set(events.map((event) => event.actorAgentKeyId).filter((id): id is number => id !== null))];
-  const names = await listCustomOrderActorNames(db, { userIds, agentKeyIds });
-  return events.map((event) => ({
-    id: event.id,
-    at: event.createdAt.toISOString(),
-    event: event.event,
-    actor: event.actorUserId !== null ? names.users.get(event.actorUserId) ?? null
-      : event.actorAgentKeyId !== null ? names.agentKeys.get(event.actorAgentKeyId) ?? null : null,
-    onBehalfOf: event.onBehalfOfUserId === null ? null : names.users.get(event.onBehalfOfUserId) ?? null,
-    door: event.door,
-    changes: event.changes,
-  }));
-}
-
-const IN_WORK: readonly CustomOrderStateRow[] = ["recorded", "paid", "checked", "at_model", "partly", "shot", "revision"];
 
 async function detailOf(app: CustomApp, viewer: CustomViewer, order: CustomOrderRow, now: Date): Promise<CustomOrderDetailResponse> {
-  const working = IN_WORK.includes(order.state);
-  const [payments, offered, deliveries, history, messages, leaders, onShift] = await Promise.all([
-    listCustomOrderPayments(app.db, order.id),
-    order.state === "cancelled" ? Promise.resolve([]) : boardPaymentCandidatesOf(app.db, order, now, 10),
-    working ? deliveryCandidatesOf(app.db, order, 10) : Promise.resolve([]),
-    historyOf(app.db, order.id),
-    orderMessagesOf(app.db, order.id),
+  const [details, leaders, onShift] = await Promise.all([
+    orderDetailsOf(app.db, [order], now),
     customLeaderContext(app),
     listOnShiftUsersByPage(app.db, now),
   ]);
+  const { card: _card, history, ...rest } = details.get(order.id)!;
+  const agents = (await listCustomOrderActorNames(app.db, { userIds: [], agentKeyIds: [...new Set(history.flatMap((item) => item.agentKeyId ?? []))] })).agentKeys;
   return {
     order: orderWire(order, now, leaders, onShift),
-    cardText: cardTextOf(order),
-    sourceText: order.sourceText,
-    messages,
-    payments: payments.map(paymentWire),
-    paymentSuggestions: offered.map(paymentWire),
-    deliverySuggestions: deliveries.map((message) => ({
-      messageRef: message.messageRef, at: message.at.toISOString(), mediaCount: message.mediaCount, priceMills: message.priceMills,
-    })),
-    history,
+    ...rest,
+    history: history.map(({ agentKeyId, ...item }) => ({ ...item, actor: agentKeyId === null ? item.actor : agents.get(agentKeyId) ?? null })),
     actions: stepsFor(viewer, order),
     serverNow: now.toISOString(),
   };
@@ -474,7 +277,7 @@ async function visibleOrder(app: CustomApp, viewer: CustomViewer, code: string):
   const id = parseCustomOrderCode(code);
   const order = id === null ? null : await findCustomOrder(app.db, id);
   // An order the viewer does not see reads like one that does not exist.
-  if (order === null || !seesOrder(viewer, order)) throw notFound();
+  if (order === null || !seesOrder(viewer, order)) throw orderNotFound();
   return order;
 }
 
@@ -718,10 +521,10 @@ export async function applyCustomStep(
   }
   return app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    if (!(await lockCustomOrder(db, input.orderId))) throw notFound();
+    if (!(await lockCustomOrder(db, input.orderId))) throw orderNotFound();
     const order = (await findCustomOrder(db, input.orderId))!;
     if (input.viewer !== null) {
-      if (!seesOrder(input.viewer, order)) throw notFound();
+      if (!seesOrder(input.viewer, order)) throw orderNotFound();
       if (!isBoardAction(step.action) || !mayTakeStep(input.viewer, order, step.action)) throw notAllowed();
     }
     // One rule for every step that names a message or an event: one the order already keeps changes nothing, whatever

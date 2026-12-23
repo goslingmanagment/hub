@@ -189,6 +189,6 @@ describe("Workboard's projector", () => {
     await q("update models set name = 'Ada' where slug = 'a'");
     await q("update pages set status = 'deleted' where label = 'b-fansly'");
     expect(await work.all()).toEqual([2]);
-    expect((await rows()).filter((row) => row.rev === "2").map((row) => row.deleted).sort()).toEqual([false, true]);
+    expect((await rows()).filter((row) => row.kind === "page" && row.rev === "2").map((row) => row.deleted).sort()).toEqual([false, true]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

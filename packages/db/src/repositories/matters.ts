@@ -453,14 +453,22 @@ export interface ObjectEventRow {
 
 /** A thing's history, the oldest first. */
 export async function listObjectEvents(db: Database, input: { objectType: string; objectId: string; limit?: number }): Promise<ObjectEventRow[]> {
+  return listObjectEventsOf(db, { objectType: input.objectType, objectIds: [input.objectId], limit: input.limit ?? 200 });
+}
+
+/** The histories of things of one type, `limit` lines of each; a thing's lines the oldest first. */
+export async function listObjectEventsOf(db: Database, input: { objectType: string; objectIds: readonly string[]; limit: number }): Promise<ObjectEventRow[]> {
+  if (input.objectIds.length === 0) return [];
   const found = await db.execute<{
     id: string | number | bigint; object_type: string; object_id: string; event: string;
     actor_user_id: string | number | bigint | null; actor_agent_key_id: string | number | bigint | null;
     on_behalf_of_user_id: string | number | bigint | null; door: MatterDoor; changes: Record<string, unknown> | null; created_at: Date | string;
   }>(sql`
-    select id, object_type, object_id, event, actor_user_id, actor_agent_key_id, on_behalf_of_user_id, door, changes, created_at
-    from object_events where object_type = ${input.objectType} and object_id = ${input.objectId}
-    order by id limit ${input.limit ?? 200}`);
+    select e.* from unnest(${sql.param([...input.objectIds])}::text[]) as thing(id) cross join lateral (
+      select id, object_type, object_id, event, actor_user_id, actor_agent_key_id, on_behalf_of_user_id, door, changes, created_at
+      from object_events where object_type = ${input.objectType} and object_id = thing.id
+      order by id limit ${input.limit}) e
+    order by e.id`);
   const num = (value: string | number | bigint | null) => (value === null ? null : Number(value));
   return found.rows.map((row) => ({
     id: Number(row.id),

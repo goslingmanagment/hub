@@ -5,7 +5,6 @@ import {
   type CustomBoardOrder,
   type CustomFindingsListResponse,
   type CustomOrderChangesResponse,
-  type CustomOrdersBoardResponse,
   type CustomOrdersDoneResponse,
   type CustomSelfChange,
 } from "@agency_hub_core/contracts";
@@ -23,12 +22,17 @@ import {
   type CustomFindingRow,
   type CustomOrderRow,
 } from "@agency_hub_core/db";
+import {
+  CUSTOM_BOARD_LIMIT, CUSTOM_CHANGES_HOURS, CUSTOM_CLOSED_DAYS, CUSTOM_FINDING_DISMISSED_DAYS, mayResolveCustomFinding,
+  type WbCustomOrdersBoard,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../bootstrap.ts";
 import { requireHumanPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { NotFoundError } from "../errors.ts";
 import { personOfLogin } from "../teams.ts";
-import { FINDINGS_LOOK_BACK_DAYS, findingWire, mayResolveFinding } from "./findings.ts";
+import { fanNameOf } from "./docs.ts";
+import { findingWire } from "./findings.ts";
 import {
   customLeaderContext, customsVerifiedOf, customViewerOf, orderWire, type CustomLeaderContext, type CustomOnShift,
 } from "./index.ts";
@@ -44,19 +48,16 @@ import { leadsSteps, seesOrder, stepsFor, type CustomViewer } from "./rules.ts";
 
 type BoardApp = Pick<AppContext, "db">;
 
-const BOARD_LIMIT = 500;
 const DAY_MS = 86_400_000;
-/** «Закрыто за месяц». */
-const CLOSED_DAYS = 30;
-const CHANGES_HOURS = 24;
-const LIST_LIMIT = 500;
+
+export const boardPageNotFound = (pageLabel: string | undefined) => new NotFoundError(`Page "${pageLabel}" was not found`);
 
 /** The pages a viewer's board reads: one page, every page (the lead and the owner), or their own. */
 async function boardScope(app: BoardApp, viewer: CustomViewer, pageLabel: string | undefined) {
   let pageId: number | null = null;
   if (pageLabel !== undefined) {
     const page = await findPageSummaryByLabel(app.db, pageLabel);
-    if (!page || !seesOrder(viewer, { pageId: page.id })) throw new NotFoundError(`Page "${pageLabel}" was not found`);
+    if (!page || !seesOrder(viewer, { pageId: page.id })) throw boardPageNotFound(pageLabel);
     pageId = page.id;
   }
   const everything = viewer.lead || viewer.role === "owner";
@@ -80,19 +81,19 @@ function viewerName(leaders: CustomLeaderContext, principal: HumanAuthPrincipal)
 }
 
 /**
- * The pages whose findings the viewer resolves (`mayResolveFinding`, in SQL before the limit): the owner and the customs
+ * The pages whose findings the viewer resolves (`mayResolveCustomFinding`, in SQL before the limit): the owner and the customs
  * lead every page and those of no page; the check's leader of a page its findings; anyone else none.
  */
 function resolvedPages(viewer: CustomViewer): "all" | readonly number[] {
   return viewer.role === "owner" || viewer.lead ? "all" : viewer.leads?.check ?? [];
 }
 
-/** The open findings the viewer resolves (findings.ts, `mayResolveFinding`). */
+/** The open findings the viewer resolves (findings.ts, `mayResolveCustomFinding`). */
 async function findingsFor(app: BoardApp, viewer: CustomViewer): Promise<CustomFindingRow[]> {
   const pageIds = resolvedPages(viewer);
   if (pageIds !== "all" && pageIds.length === 0) return [];
-  const rows = await listBoardCustomFindings(app.db, { pageIds, limit: LIST_LIMIT });
-  return rows.filter((row) => mayResolveFinding(viewer, row));
+  const rows = await listBoardCustomFindings(app.db, { pageIds, limit: CUSTOM_BOARD_LIMIT });
+  return rows.filter((row) => mayResolveCustomFinding(viewer, row));
 }
 
 /** Agent dismissals the viewer can undo, newest first, for the last two weeks. */
@@ -100,15 +101,9 @@ async function agentDismissedFor(app: BoardApp, viewer: CustomViewer, now: Date)
   const pageIds = resolvedPages(viewer);
   if (pageIds !== "all" && pageIds.length === 0) return [];
   const rows = await listAgentDismissedCustomFindings(app.db, {
-    pageIds, since: new Date(now.getTime() - FINDINGS_LOOK_BACK_DAYS * DAY_MS), limit: LIST_LIMIT,
+    pageIds, since: new Date(now.getTime() - CUSTOM_FINDING_DISMISSED_DAYS * DAY_MS), limit: CUSTOM_BOARD_LIMIT,
   });
-  return rows.filter((row) => mayResolveFinding(viewer, row));
-}
-
-/** The order's fan as the board names him, or the card's buyer; null — not known, or erased. */
-function fanNameOf(row: CustomOrderRow): string | null {
-  if (row.fanErasedAt !== null) return null;
-  return row.fanDisplayName ?? row.fanUsername ?? row.buyer;
+  return rows.filter((row) => mayResolveCustomFinding(viewer, row));
 }
 
 /**
@@ -120,7 +115,7 @@ async function selfChangesFor(app: BoardApp, viewer: CustomViewer, now: Date): P
   // The board's own scope in the query (the viewer's pages), before the limit.
   const scope = await boardScope(app, viewer, undefined);
   const rows = await listCustomOrderSelfChanges(app.db, {
-    since: new Date(now.getTime() - CHANGES_HOURS * 3_600_000), pageIds: scope.pageIds, unknownPage: scope.unknownPage, limit: LIST_LIMIT,
+    since: new Date(now.getTime() - CUSTOM_CHANGES_HOURS * 3_600_000), pageIds: scope.pageIds, unknownPage: scope.unknownPage, limit: CUSTOM_BOARD_LIMIT,
   });
   if (rows.length === 0) return [];
   const orders = new Map((await listCustomOrdersByIds(app.db, [...new Set(rows.map((row) => row.orderId))])).map((order) => [order.id, order]));
@@ -160,7 +155,7 @@ export async function readCustomOrdersBoard(
   principal: AuthPrincipal,
   query: { pageLabel?: string | undefined },
   now: Date = new Date(),
-): Promise<CustomOrdersBoardResponse> {
+): Promise<WbCustomOrdersBoard> {
   requireHumanPrincipal(principal);
   return customOrdersBoardAs(app, principal, query, now);
 }
@@ -174,11 +169,11 @@ export async function customOrdersBoardAs(
   principal: HumanAuthPrincipal,
   query: { pageLabel?: string | undefined },
   now: Date = new Date(),
-): Promise<CustomOrdersBoardResponse> {
+): Promise<WbCustomOrdersBoard> {
   const viewer = await customViewerOf(app, principal);
   const scope = await boardScope(app, viewer, query.pageLabel);
   const [rows, leaders, onShift, verified] = await Promise.all([
-    listCustomOrders(app.db, { ...scope, limit: BOARD_LIMIT + 1 }),
+    listCustomOrders(app.db, { ...scope, limit: CUSTOM_BOARD_LIMIT + 1 }),
     customLeaderContext(app, principal),
     // Whose move a shot order is: whoever is on shift on the fan's page now (slice 3, leaders.ts `customMoveOf`).
     listOnShiftUsersByPage(app.db, now),
@@ -189,7 +184,7 @@ export async function customOrdersBoardAs(
     findingsFor(app, viewer),
     agentDismissedFor(app, viewer, now),
     selfChangesFor(app, viewer, now),
-    countCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - CLOSED_DAYS * DAY_MS) }),
+    countCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - CUSTOM_CLOSED_DAYS * DAY_MS) }),
   ]);
   const visible = rows.filter((row) => seesOrder(viewer, row));
   const fans = [...new Set(findings.map((row) => row.fanDisplayName ?? row.fanUsername).filter((name): name is string => name !== null))];
@@ -198,8 +193,8 @@ export async function customOrdersBoardAs(
     // The header by the one rule, for the models of the pages the viewer sees (never a global right).
     leads: boardLeads(leaders.facts, scope.pageIds),
     factsOn: true,
-    orders: visible.slice(0, BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, onShift)),
-    capped: visible.length > BOARD_LIMIT,
+    orders: visible.slice(0, CUSTOM_BOARD_LIMIT).map((row) => boardOrderWire(row, viewer, now, leaders, onShift)),
+    capped: visible.length > CUSTOM_BOARD_LIMIT,
     lookalikes: [],
     findings: {
       open: findings.length,
@@ -225,15 +220,15 @@ export async function readCustomOrdersDone(
   const viewer = await customViewerOf(app, principal);
   const scope = await boardScope(app, viewer, undefined);
   const [rows, leaders] = await Promise.all([
-    listCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - query.days * DAY_MS), limit: BOARD_LIMIT + 1 }),
+    listCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - query.days * DAY_MS), limit: CUSTOM_BOARD_LIMIT + 1 }),
     customLeaderContext(app, principal),
   ]);
-  const visible = rows.filter((row) => seesOrder(viewer, row)).slice(0, BOARD_LIMIT);
+  const visible = rows.filter((row) => seesOrder(viewer, row)).slice(0, CUSTOM_BOARD_LIMIT);
   const wire = (row: CustomOrderRow) => boardOrderWire(row, viewer, now, leaders);
   return {
     given: visible.filter((row) => row.state === "given").map(wire),
     closed: visible.filter((row) => row.state === "closed").map(wire),
-    capped: rows.length > BOARD_LIMIT,
+    capped: rows.length > CUSTOM_BOARD_LIMIT,
     serverNow: now.toISOString(),
   };
 }

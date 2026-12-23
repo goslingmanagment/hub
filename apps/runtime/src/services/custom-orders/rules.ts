@@ -38,7 +38,7 @@ export {
  * Заказ кастома: the server's own rules, pure — the card's text back into its
  * fields, a price as the team writes it, a fan as a person gives it, and the
  * old extension wire's four states. The rules every door shares are in
- * packages/contracts/src/custom-order-rules.ts.
+ * packages/shared/src/custom-order-rules.ts and packages/contracts/src/custom-order-rules.ts.
  */
 
 /**

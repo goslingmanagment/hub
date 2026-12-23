@@ -61,7 +61,8 @@ const STATE: Pace = { whole: HOUR_MS };
 export const WB_PACES: Record<WbKindName, Pace> = {
   sale: CALENDAR, shift: CALENDAR, shiftQuality: CALENDAR, dayPage: CALENDAR, report: CALENDAR, reportNote: CALENDAR, pot: CALENDAR,
   moneyTask: CALENDAR, ledgerPay: CALENDAR, ledgerReport: CALENDAR, ledgerQuestion: CALENDAR, guide: CALENDAR,
-  page: STATE, person: STATE, work: STATE, custom: STATE, finding: STATE, matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,
+  page: STATE, person: STATE, work: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
+  matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,
   sourceHealth: STATE, presence: STATE, pulse: STATE, pulsePage: STATE, sourceFan: STATE, source: STATE,
 };
 

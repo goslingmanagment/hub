@@ -1,15 +1,18 @@
 import { customOrderCode, parseCustomOrderCode, routeSchemas } from "@agency_hub_core/contracts";
 import { listAgentCustomOrders } from "@agency_hub_core/db";
+import { customFindingsListBuilder, customOrderBuilder, customOrdersBoardBuilder, customOrdersDoneBuilder } from "@agency_hub_core/shared";
 
 import {
   actOnCustomOrder,
   urgencyOfRow,
   createCustomOrderOnBoard,
   factsOfRow,
+  orderNotFound,
   readCustomOrder,
   readCustomOrderTakers,
 } from "../../services/custom-orders/index.ts";
 import {
+  boardPageNotFound,
   readCustomFindings,
   readCustomOrderChanges,
   readCustomOrdersBoard,
@@ -27,7 +30,9 @@ import {
 import { customFindingsAudit } from "../../services/custom-orders/findings-audit.ts";
 import { actOnCustomFinding, agentPostCustomFindings } from "../../services/custom-orders/findings.ts";
 import { personCustomOrders, personCustomOrderStep } from "../../services/custom-orders/person.ts";
+import { requireHumanPrincipal } from "../../services/auth.ts";
 import { doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, staticNotFound, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { registerCustomCandidateRoutes } from "./candidates.ts";
@@ -59,18 +64,23 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.get("/api/v1/custom-orders", { schema: routeSchemas.customOrdersBoard }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readCustomOrdersBoard(appContext, principal, request.query);
+    requireHumanPrincipal(principal);
+    const board = await fromRows(appContext, principal, customOrdersBoardBuilder, request.query, () => readCustomOrdersBoard(appContext, principal, request.query));
+    if (board === null) throw boardPageNotFound(request.query.pageLabel);
+    return board;
   });
 
   // The facts screen's blocks, each read when it is opened (customs facts spec §13). Static paths: never an order's code.
   server.get("/api/v1/custom-orders/done", { schema: routeSchemas.customOrdersDone }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readCustomOrdersDone(appContext, principal, request.query);
+    requireHumanPrincipal(principal);
+    return fromRows(appContext, principal, customOrdersDoneBuilder, request.query, () => readCustomOrdersDone(appContext, principal, request.query));
   });
 
   server.get("/api/v1/custom-orders/findings", { schema: routeSchemas.customFindingsList }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readCustomFindings(appContext, principal);
+    requireHumanPrincipal(principal);
+    return fromRows(appContext, principal, customFindingsListBuilder, {}, () => readCustomFindings(appContext, principal));
   });
 
   server.get("/api/v1/custom-orders/changes", { schema: routeSchemas.customOrderChanges }, async (request) => {
@@ -90,7 +100,10 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.get("/api/v1/custom-orders/:code", { schema: routeSchemas.customOrder }, async (request) => {
     const principal = await requirePrincipal(request);
-    return readCustomOrder(appContext, principal, request.params.code);
+    requireHumanPrincipal(principal);
+    const order = await fromRows(appContext, principal, customOrderBuilder, request.params, () => readCustomOrder(appContext, principal, request.params.code));
+    if (order === null) throw orderNotFound();
+    return order;
   });
 
   server.post("/api/v1/custom-orders/:code", { schema: routeSchemas.customOrderAct }, async (request) => {

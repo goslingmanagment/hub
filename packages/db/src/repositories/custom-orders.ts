@@ -145,14 +145,17 @@ function orderOf(row: Row): CustomOrderRow {
   };
 }
 
-const ORDER_SELECT = sql`
+/** The fan's chat on the order's page: the one written at the record, else his own id on OnlyFans, else his thread. */
+const CHAT_OF_ORDER = sql`coalesce(o.conversation_ref, case when p.platform = 'onlyfans' then f.platform_user_id else (
+      select th.platform_conversation_id from page_dm_threads th
+      where th.platform_account_id = o.page_id and th.fan_id = o.fan_id
+      order by th.last_message_at desc nulls last limit 1) end)`;
+
+const orderSelect = (chat: SQL) => sql`
   select o.id, o.page_id, p.label as page_label, p.platform, m.name as model_name, m.slug as model_slug,
     o.fan_id, f.platform_user_id as fan_ref, f.username as fan_username, f.display_name as fan_display_name,
     o.buyer, o.fan_erased_at,
-    coalesce(o.conversation_ref, case when p.platform = 'onlyfans' then f.platform_user_id else (
-      select th.platform_conversation_id from page_dm_threads th
-      where th.platform_account_id = o.page_id and th.fan_id = o.fan_id
-      order by th.last_message_at desc nulls last limit 1) end) as conversation_ref,
+    ${chat} as conversation_ref,
     o.card, o.deadline_on::text as deadline_on, o.state, o.state_at, o.state_note, o.state_ref,
     o.given_message_ref, o.given_at, o.accepted_by_user_id, u.username as accepted_by, ap.display_name as accepted_by_name, o.origin, o.contentops_ref,
     o.source_text, o.parts_done, o.shot_by_hand_at, o.person_fields, o.version,
@@ -198,6 +201,9 @@ const ORDER_SELECT = sql`
     left join people gp on gp.id = gpl.person_id
     where o.given_message_ref is not null and gpg.model_id = p.model_id
     limit 1) giver on true`;
+const ORDER_SELECT = orderSelect(CHAT_OF_ORDER);
+/** The chat as the order holds it: whoever asks nothing of the chat needs no thread looked up. */
+const ORDER_SELECT_AS_HELD = orderSelect(sql`o.conversation_ref`);
 
 /**
  * Only an unresolved payment reversal keeps a given order on the live board. Match `customOrderBurnsOf`
@@ -262,10 +268,10 @@ export async function countCustomOrdersDone(
   return { given: Number(result.rows[0]?.given ?? 0), closed: Number(result.rows[0]?.closed ?? 0) };
 }
 
-/** Orders by their ids (the self-changes' orders), in no order. */
-export async function listCustomOrdersByIds(db: Database, orderIds: readonly number[]): Promise<CustomOrderRow[]> {
+/** Orders by their ids, in no order. `findChat` false — `conversationRef` is only what the order itself holds. */
+export async function listCustomOrdersByIds(db: Database, orderIds: readonly number[], options: { findChat?: boolean } = {}): Promise<CustomOrderRow[]> {
   if (orderIds.length === 0) return [];
-  const result = await db.execute<Row>(sql`${ORDER_SELECT} where o.id = any(${ids(orderIds)})`);
+  const result = await db.execute<Row>(sql`${options.findChat === false ? ORDER_SELECT_AS_HELD : ORDER_SELECT} where o.id = any(${ids(orderIds)})`);
   return result.rows.map(orderOf);
 }
 
@@ -293,7 +299,16 @@ export async function listCustomOrderSelfChanges(
   db: Database,
   input: { since: Date; pageIds: "all" | readonly number[]; unknownPage: boolean; limit: number },
 ): Promise<CustomOrderSelfChangeRow[]> {
-  const since = input.since.toISOString();
+  return selfChanges(db, input.since, boardScope(input), sql`limit ${input.limit}`);
+}
+
+/** The same steps of these orders, all of them. */
+export async function listCustomOrderSelfChangesOf(db: Database, input: { since: Date; orderIds: readonly number[] }): Promise<CustomOrderSelfChangeRow[]> {
+  return input.orderIds.length === 0 ? [] : selfChanges(db, input.since, sql`o.id = any(${ids(input.orderIds)})`, sql``);
+}
+
+async function selfChanges(db: Database, from: Date, orders: SQL, limit: SQL): Promise<CustomOrderSelfChangeRow[]> {
+  const since = from.toISOString();
   const result = await db.execute<Row>(sql`
     select e.id, o.id as order_id, e.event, e.door, e.actor_agent_key_id, e.changes, e.created_at,
       case
@@ -307,9 +322,9 @@ export async function listCustomOrderSelfChanges(
     from custom_orders o
     join object_events e on e.object_type = 'custom_order' and e.object_id = o.id::text
     where o.updated_at >= ${since}::timestamptz and e.created_at >= ${since}::timestamptz and e.door in ('system', 'api')
-      and ${boardScope(input)}
+      and ${orders}
     order by e.id desc
-    limit ${input.limit}`);
+    ${limit}`);
   return result.rows.map((row) => ({
     id: Number(row.id),
     orderId: Number(row.order_id),
@@ -852,18 +867,44 @@ const saleOf = (row: Row): CustomOrderSaleRow => ({
   note: (row.note as string | null) ?? null,
 });
 
-/** The sales that pay the order, the oldest first. */
-export async function listCustomOrderPayments(db: Database, orderId: number): Promise<CustomOrderSaleRow[]> {
+/** The sales that pay these orders, each order's the oldest first. */
+export async function listCustomOrderPaymentsOf(db: Database, orderIds: readonly number[]): Promise<Map<number, CustomOrderSaleRow[]>> {
+  if (orderIds.length === 0) return new Map();
   const result = await db.execute<Row>(sql`
-    select cp.transaction_id as id, coalesce(t.canonical_type::text, 'unknown') as canonical_type, t.gross_amount_mills, t.creator_net_amount_mills,
+    select cp.order_id, cp.transaction_id as id, coalesce(t.canonical_type::text, 'unknown') as canonical_type, t.gross_amount_mills, t.creator_net_amount_mills,
       coalesce(t.occurred_at, cp.added_at) as occurred_at, ${NOTE_OF} as note
     from custom_order_payments cp
     left join transactions t on t.id = cp.transaction_id
     left join fans f on f.id = t.fan_id
-    where cp.order_id = ${orderId}
+    where cp.order_id = any(${ids(orderIds)})
     order by coalesce(t.occurred_at, cp.added_at), cp.transaction_id`);
-  return result.rows.map(saleOf);
+  return byOrder(result.rows, saleOf);
 }
+
+/** The sales that pay the order, the oldest first. */
+export async function listCustomOrderPayments(db: Database, orderId: number): Promise<CustomOrderSaleRow[]> {
+  return (await listCustomOrderPaymentsOf(db, [orderId])).get(orderId) ?? [];
+}
+
+function byOrder<T>(rows: readonly Row[], of: (row: Row) => T): Map<number, T[]> {
+  const found = new Map<number, T[]>();
+  for (const row of rows) found.set(Number(row.order_id), [...found.get(Number(row.order_id)) ?? [], of(row)]);
+  return found;
+}
+
+/** The sales that may pay an order, of the pages and the fans of the SQL given, that no order holds; the newest first. */
+const candidateSales = (input: { pages: SQL; fans: SQL; kinds: readonly string[]; now: Date; days: number; and?: SQL; limit: number }) => sql`
+    select t.id, t.platform_account_id as page_id, t.canonical_type::text as canonical_type, t.gross_amount_mills, t.creator_net_amount_mills,
+      t.occurred_at, ${NOTE_OF} as note
+    from transactions t
+    join fans f on f.id = t.fan_id
+    where t.platform_account_id = any(${input.pages}) and t.fan_id = any(${input.fans})
+      and t.canonical_type::text = any(${texts(input.kinds)}) and t.is_active and t.gross_amount_mills > 0
+      and t.occurred_at > ${input.now.toISOString()}::timestamptz - make_interval(days => ${input.days})
+      and not exists (select 1 from custom_order_payments cp where cp.transaction_id = t.id)
+      ${input.and ?? sql``}
+    order by t.occurred_at desc
+    limit ${input.limit}`;
 
 /**
  * The fan's sales on the page (or on `pageIds`) in the last `days` (or since `since`) that no order holds, of `kinds`,
@@ -881,20 +922,24 @@ export async function listCustomPaymentCandidates(
   const since = input.since === undefined ? sql`` : sql`and t.occurred_at >= ${input.since.toISOString()}::timestamptz`;
   const rejected = input.notRejectedFor === undefined ? sql`` : sql`and not exists (
         select 1 from custom_order_rejections x where x.order_id = ${input.notRejectedFor} and x.kind = 'payment' and x.ref = t.id::text)`;
-  const result = await db.execute<Row>(sql`
-    select t.id, t.platform_account_id as page_id, t.canonical_type::text as canonical_type, t.gross_amount_mills, t.creator_net_amount_mills,
-      t.occurred_at, ${NOTE_OF} as note
-    from transactions t
-    join fans f on f.id = t.fan_id
-    where t.platform_account_id = any(${ids(pageIds)}) and t.fan_id = any(${ids(input.fanIds)})
-      and t.canonical_type::text = any(${texts(input.kinds)}) and t.is_active and t.gross_amount_mills > 0
-      and t.occurred_at > ${input.now.toISOString()}::timestamptz - make_interval(days => ${input.days})
-      ${since}
-      and not exists (select 1 from custom_order_payments cp where cp.transaction_id = t.id)
-      ${rejected}
-    order by t.occurred_at desc
-    limit ${input.limit}`);
+  const result = await db.execute<Row>(candidateSales({ ...input, pages: ids(pageIds), fans: ids(input.fanIds), and: sql`${since} ${rejected}` }));
   return result.rows.map(saleOf);
+}
+
+/** «Это оплата?» of many orders at once: each one's pages and the accounts of its fan. */
+export async function listCustomPaymentCandidatesOf(
+  db: Database,
+  input: {
+    orders: readonly { orderId: number; pageIds: readonly number[]; fanIds: readonly number[] }[]; kinds: readonly string[]; now: Date; days: number; limit: number;
+  },
+): Promise<Map<number, CustomOrderSaleRow[]>> {
+  if (input.orders.length === 0) return new Map();
+  const result = await db.execute<Row>(sql`
+    select w.order_id, s.* from jsonb_to_recordset(${JSON.stringify(input.orders.map((one) => ({ order_id: one.orderId, page_ids: one.pageIds, fan_ids: one.fanIds })))}::jsonb)
+      as w(order_id bigint, page_ids bigint[], fan_ids bigint[])
+    cross join lateral (${candidateSales({ ...input, pages: sql`w.page_ids`, fans: sql`w.fan_ids` })}) s
+    order by w.order_id, s.occurred_at desc`);
+  return byOrder(result.rows, saleOf);
 }
 
 /** One sale with its page and fan, for a record from it. */
@@ -1148,11 +1193,13 @@ export async function listCustomOrderEvidenceOwners(
   };
 }
 
-/** Every page of the model of `pageId` (itself included): where the fan of an order on it may have paid it. */
-export async function listCustomModelPageIds(db: Database, pageId: number): Promise<number[]> {
+/** Every page of the model of each of `pageIds` (itself included): where the fan of an order on it may have paid it. */
+export async function listCustomModelPageIdsOf(db: Database, pageIds: readonly number[]): Promise<Map<number, number[]>> {
+  if (pageIds.length === 0) return new Map();
   const result = await db.execute<Row>(sql`
-    select mp.id from pages p join pages mp on mp.model_id = p.model_id where p.id = ${pageId} order by mp.id`);
-  return result.rows.length === 0 ? [pageId] : result.rows.map((row) => Number(row.id));
+    select p.id, array_agg(mp.id order by mp.id)::text[] as pages from pages p join pages mp on mp.model_id = p.model_id
+    where p.id = any(${ids(pageIds)}) group by p.id`);
+  return new Map(result.rows.map((row) => [Number(row.id), (row.pages as string[]).map(Number)]));
 }
 
 /** The pages of a model, by its slug, with their model: what a person's named sale is checked against (evidence.ts). */
@@ -1354,6 +1401,21 @@ export async function listAgentDismissedCustomFindings(
   return result.rows.map(findingOf);
 }
 
+/** What the board may show of a finding: it is open, or an agent dismissed it since `since`. */
+const findingShown = (since: Date) => sql`(c.status = 'open'
+      or (c.status = 'dismissed' and c.resolved_by_agent_key_id is not null and c.resolved_at >= ${since.toISOString()}::timestamptz))`;
+
+export async function listShownCustomFindingIds(db: Database, input: { dismissedSince: Date }): Promise<number[]> {
+  const result = await db.execute<Row>(sql`select c.id from custom_findings c where ${findingShown(input.dismissedSince)}`);
+  return result.rows.map((row) => Number(row.id));
+}
+
+export async function listShownCustomFindings(db: Database, input: { ids: readonly number[]; dismissedSince: Date }): Promise<CustomFindingRow[]> {
+  if (input.ids.length === 0) return [];
+  const result = await db.execute<Row>(sql`${FINDING_SELECT} where c.id = any(${ids(input.ids)}) and ${findingShown(input.dismissedSince)}`);
+  return result.rows.map(findingOf);
+}
+
 /** A finding an agent dismissed, open again by a person's word. False — it is not such a finding (any more). */
 export async function reopenCustomFinding(db: Database, input: { id: number }): Promise<boolean> {
   const result = await db.execute(sql`
@@ -1398,27 +1460,50 @@ export async function listUsersWithPersonRight(
   return result.rows.map((row) => ({ userId: Number(row.id), username: String(row.username), role: String(row.role), displayName: String(row.display_name) }));
 }
 
+/** A shift that is going, on one page of it. */
+export interface GoingShiftRow {
+  userId: number;
+  pageLabel: string;
+  startedAt: Date;
+  endedAt: Date;
+}
+
+/** Nobody has been seen on a shift for this long: they are not on it any more. */
+const ON_SHIFT_MS = 30 * 60_000;
+
+/** The shifts going, a line for each page: the ones seen in the last half hour. */
+export async function listGoingShifts(db: Database, now: Date): Promise<GoingShiftRow[]> {
+  const result = await db.execute<Row>(sql`
+    select s.user_id, e->>'pageLabel' as page_label, s.started_at, s.ended_at
+    from shifts s cross join lateral jsonb_array_elements(s.pages) e
+    join pages p on p.label = e->>'pageLabel'
+    where s.state = 'going' and s.ended_at > ${new Date(now.getTime() - ON_SHIFT_MS).toISOString()}::timestamptz`);
+  return result.rows.map((row) => ({ userId: Number(row.user_id), pageLabel: String(row.page_label), startedAt: date(row.started_at)!, endedAt: date(row.ended_at)! }));
+}
+
+/** When a shift going now is one no more, if nobody is seen on it again. */
+export const onShiftUntil = (shift: GoingShiftRow): Date => new Date(shift.endedAt.getTime() + ON_SHIFT_MS);
+
 /**
  * The people on a shift now, by page label (shifts, 0379: a going shift, seen in the last half hour), each page's in
  * one order — the newest shift first (at a change of shifts, the one coming in), then the lower login — so «на смене»
- * names the same person on every read.
+ * names the same person on every read. Pure.
  */
-export async function listOnShiftUsersByPage(db: Database, now: Date): Promise<Map<string, number[]>> {
-  const result = await db.execute<{ user_id: unknown; page_label: string }>(sql`
-    select s.user_id, e->>'pageLabel' as page_label
-    from shifts s cross join lateral jsonb_array_elements(s.pages) e
-    join pages p on p.label = e->>'pageLabel'
-    where s.state = 'going' and s.ended_at > ${now.toISOString()}::timestamptz - interval '30 minutes'
-      and e->>'pageLabel' is not null
-    group by s.user_id, e->>'pageLabel'
-    order by e->>'pageLabel', max(s.started_at) desc, s.user_id`);
-  const byPage = new Map<string, number[]>();
-  for (const row of result.rows) {
-    const list = byPage.get(row.page_label) ?? [];
-    list.push(Number(row.user_id));
-    byPage.set(row.page_label, list);
+export function onShiftByPage(shifts: readonly GoingShiftRow[], now: Date): Map<string, number[]> {
+  const pages = new Map<string, Map<number, number>>();
+  for (const shift of shifts) {
+    if (onShiftUntil(shift) <= now) continue;
+    const users = pages.get(shift.pageLabel) ?? new Map<number, number>();
+    users.set(shift.userId, Math.max(users.get(shift.userId) ?? 0, shift.startedAt.getTime()));
+    pages.set(shift.pageLabel, users);
   }
-  return byPage;
+  return new Map([...pages].map(([page, users]) => [
+    page, [...users].sort(([left, a], [right, b]) => b - a || left - right).map(([userId]) => userId),
+  ]));
+}
+
+export async function listOnShiftUsersByPage(db: Database, now: Date): Promise<Map<string, number[]>> {
+  return onShiftByPage(await listGoingShifts(db, now), now);
 }
 
 // ── Who took an order («принял», 0438) ──────────────────────────────────────

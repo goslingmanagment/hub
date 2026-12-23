@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  moscowDayOfMs, workboardPeriodOf, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
+  moscowDayOfMs, parseCustomOrderCode, workboardPeriodOf, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -78,7 +78,14 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
   },
   { at: /^\/waiting$/, needs: () => [...WAITING, ...all("heldSend", "moneyTask")] },
   { at: /^\/reactivation$/, needs: () => all("pulsePage", "source") },
-  { at: /^\/customs(?:\/[^/]+)?$/, needs: () => all("custom", "finding") },
+  {
+    at: /^\/customs(?:\/([^/]+))?$/,
+    needs: ({ match }) => {
+      const id = parseCustomOrderCode(match[1] ?? "");
+      const order = id === null ? [] : (["custom", "customDetail"] as const).map((kind) => ({ kind, keys: [String(id)] }));
+      return [...all("customBoard"), ...order, ...all("custom", "finding")];
+    },
+  },
   { at: /^\/team$/, needs: (at) => byDays(shown(at), ["shift"]) },
   { at: /^\/money(?:\/mine)?$/, needs: () => all("ledgerPay", "guide") },
   { at: /^\/money\/(?:debts|reports)$/, needs: (at) => [...all("ledgerPay", "ledgerQuestion"), ...byDays(shown(at), ["ledgerReport"])] },

@@ -2,8 +2,9 @@ import {
   customPhaseOf, customPhaseProduct, type CustomFactValue, type CustomGiverKind, type CustomOrderState, type CustomPhase,
 } from "@agency_hub_core/contracts";
 import type { MatterOwner, TeamFacts } from "@agency_hub_core/db";
+import { customTeamLeadsOf, type WbCustomPage } from "@agency_hub_core/shared";
 
-import { loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin } from "../teams.ts";
+import { loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin } from "../team-rules.ts";
 
 /**
  * Who leads each step of a custom order (products plan 2026-11-13 §4.5, package C3) — THE rule, over T's team records
@@ -243,55 +244,33 @@ export function leaderOwner(leader: CustomLeader): MatterOwner {
   return leader.kind === "owner" ? { role: "owner" } : { userId: leader.userId };
 }
 
+/** Every page with who leads its check and its shooting, in the order of their numbers: what the board's header is made of. */
+export function customPagesOf(facts: TeamFacts): Array<Omit<WbCustomPage, "active"> & { checkUserId: number | null; shootUserIds: number[] }> {
+  const names = new Map(facts.models.map((model) => [model.modelId, model.name]));
+  const named = (leader: CustomLeader) => (leader.kind === "owner" ? null : leader.name || null);
+  return [...facts.pages].sort((left, right) => left.pageId - right.pageId).map((page) => {
+    const check = phaseLeader(facts, page.pageId, "check", null);
+    const shoot = shootLeaders(facts, page.pageId, null);
+    return {
+      id: page.pageId, label: page.label ?? String(page.pageId), modelId: page.modelId, model: names.get(page.modelId) ?? "",
+      check: named(check), shoot: named(shoot[0]!),
+      checkUserId: check.kind === "owner" ? null : check.userId, shootUserIds: shoot.flatMap((leader) => (leader.kind === "owner" ? [] : [leader.userId])),
+    };
+  });
+}
+
 /**
  * The pages whose orders' check and shooting a login leads, for the viewer's rights (`CustomViewer.leads`) and the
  * shooting's list: every page where the login is among the phase's leaders — the check per model, the shooting per page.
  */
-export function ledPhasesOf(facts: TeamFacts, userId: number): { check: number[]; shoot: number[] } {
-  const check: number[] = [];
-  const shoot: number[] = [];
-  for (const page of facts.pages) {
-    if (leadsPhaseOf(facts, page.pageId, "check", userId, null)) check.push(page.pageId);
-    if (leadsPhaseOf(facts, page.pageId, "shoot", userId, null)) shoot.push(page.pageId);
-  }
-  return { check: check.sort((a, b) => a - b), shoot: shoot.sort((a, b) => a - b) };
+export function ledPagesOf(pages: ReturnType<typeof customPagesOf>, userId: number): { check: number[]; shoot: number[] } {
+  return {
+    check: pages.filter((page) => page.checkUserId === userId).map((page) => page.id),
+    shoot: pages.filter((page) => page.shootUserIds.includes(userId)).map((page) => page.id),
+  };
 }
+export const ledPhasesOf = (facts: TeamFacts, userId: number) => ledPagesOf(customPagesOf(facts), userId);
 
-/**
- * The board's header «Ведёт кастомы» (package C3): per model of the given pages — `"all"`, every model — who leads its
- * check and its shooting by the rule above.
- */
-export function boardLeads(
-  facts: TeamFacts,
-  pages: "all" | readonly number[],
-): Array<{ model: string; check: string | null; shoot: string | null }> {
-  const wanted = pages === "all" ? null : new Set(pages);
-  const name = (leader: CustomLeader) => (leader.kind === "owner" ? null : leader.name || null);
-  return facts.models
-    .flatMap((model) => {
-      const own = pagesOfModels(facts, [model.modelId]).filter((pageId) => wanted === null || wanted.has(pageId));
-      const first = own[0];
-      if (first === undefined) return [];
-      return [{ model: model.name, check: name(phaseLeader(facts, first, "check", null)), shoot: shootByPage(facts, own) }];
-    })
-    .sort((left, right) => left.model.localeCompare(right.model));
-}
-
-/**
- * The shooting's leaders of a model's pages in one line: one name when every page has the same; else by page —
- * «Аня (lora-1), Вера (lora-2)». Null — the owner of every page.
- */
-function shootByPage(facts: TeamFacts, pageIds: readonly number[]): string | null {
-  const byName = new Map<string, number[]>();
-  for (const pageId of pageIds) {
-    const leader = phaseLeader(facts, pageId, "shoot", null);
-    const key = leader.kind === "owner" ? "" : leader.name;
-    byName.set(key, [...(byName.get(key) ?? []), pageId]);
-  }
-  if (byName.size === 1) {
-    const [only] = [...byName.keys()];
-    return only === "" || only === undefined ? null : only;
-  }
-  const label = (pageId: number) => facts.pages.find((page) => page.pageId === pageId)?.label ?? String(pageId);
-  return [...byName].map(([leader, ids]) => `${leader === "" ? "владелец" : leader} (${ids.map(label).join(", ")})`).join(", ");
-}
+/** The board's header «Ведёт кастомы» (package C3): per model of the given pages — `"all"`, every model. */
+export const boardLeads = (facts: TeamFacts, pages: "all" | readonly number[]) =>
+  customTeamLeadsOf(customPagesOf(facts), pages === "all" ? null : new Set(pages));
