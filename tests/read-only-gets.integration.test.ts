@@ -80,7 +80,7 @@ const READS: readonly Read[] = [
   { op: "pages", as: WITH_EXTENSION },
   { op: "teamPeople", as: EVERYONE },
   { op: "teamRoles", as: EVERYONE },
-  { op: "teamNewcomers", as: EVERYONE },
+  { op: "teamNewcomers", as: OWNER },
   // «Сегодня» and «Мои смены».
   { op: "workboardToday", as: EVERYONE },
   { op: "accountShiftJournal", as: EVERYONE },
