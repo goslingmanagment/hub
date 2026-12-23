@@ -129,6 +129,7 @@ import {
   type PageCatalog,
   type Subject,
 } from "./shift-report-draft.ts";
+import { together } from "./together.ts";
 
 // The draft core's names the other services import from here (they live in shift-report-draft.ts).
 export {
@@ -402,6 +403,11 @@ async function dueNow(app: HandinApp, input: { handin: HandinRow; subject: Subje
   await settleAskedTakes(app, { handinId: handin.id, userIds: subject.userIds }, now).catch(logged("a take still asked"));
 }
 
+/**
+ * A shift and its report as the reader may see it. Who may read, what is due (`dueNow` writes) and the report's row come
+ * first, one after another; then the reads that do not need one another go in waves of at most four (`together`: in turn
+ * inside a transaction), each asked under its own condition, and the claims only once the view says which lines are seen.
+ */
 export async function readSubject(app: HandinApp, actor: HandinActor, subject: Subject, now: Date, options: { withPost?: boolean } = {}): Promise<ShiftReportResponse> {
   const { db } = app;
   const catalog = await pageCatalog(db);
@@ -415,18 +421,26 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   const advance = found !== null && !goneShift && !(actor.kind === "person" && actor.preview);
   if (advance) await dueNow(app, { handin: found, subject, catalog }, now);
   const handin = advance ? await findHandinByShift(db, subject.shift.id) : found;
-  const versions = handin === null ? [] : await listHandinVersions(db, handin.id);
-  const latest = versions.at(-1) ?? null;
   const own = access.access === "own";
   const shiftPages = subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel);
 
+  // The first wave: the report's own rows. The marks are of a draft: the person's own is always wanted, another reader's
+  // only once the versions say nothing is handed in.
+  const [versions, ownMarks, offPlatformRows, [postCopies, arbiterMinutes]] = await together(db, [
+    async () => (handin === null ? [] : listHandinVersions(db, handin.id)),
+    async () => (handin === null || goneShift || !own ? [] : listHandinMarks(db, handin.id)),
+    async () => (handin === null ? [] : listOffPlatform(db, handin.id)),
+    async () => [handin === null ? [] : await listHandinPostCopies(db, handin.id), await saleArbiterMinutesNow(app)] as const,
+  ]);
+  const latest = versions.at(-1) ?? null;
+
   // The person's draft: their own reading, a team lead's and the owner's before anything is handed in.
   const wantsDraft = !goneShift && (own || (latest === null && access.draftPreview));
-  const marks = handin === null || !wantsDraft ? [] : await listHandinMarks(db, handin.id);
+  const marks = handin === null || !wantsDraft || own ? ownMarks : await listHandinMarks(db, handin.id);
   const agentGrant = actor.kind === "agent" ? { allowedPageIds: new Set(actor.pageIds) } : undefined;
   const facts = wantsDraft ? await draftFacts(db, subject, handin, catalog, now, marks, [], agentGrant) : null;
   const draft = facts === null ? null : draftLines(facts, marks);
-  const offPlatform = handin === null ? [] : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf);
+  const offPlatform = offPlatformOfRows(offPlatformRows, catalog.labelOf);
 
   const lineIds = [...(draft ?? []), ...(latest?.lines ?? [])].flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
   const nameIds = [
@@ -434,11 +448,24 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     ...[...(draft ?? []), ...(latest?.lines ?? [])].flatMap((line) => [line.rule.toUserId, line.rule.senderUserId, line.shareWithUserId]),
     ...versions.map((version) => version.actorUserId),
   ].filter((id): id is number => id !== null);
-  const names = await listHandinNames(db, nameIds);
-  const fans = await listHandinSaleFans(db, lineIds);
-  const details = facts === null ? new Map<number, ShiftReportLineFacts>() : await lineDetails(db, subject, facts, catalog);
+  // The second wave: what the lines and versions name. The colleagues are the person's own reading, the reader's logins
+  // another person's: never both.
+  const [[names, keyNames], fans, details, colleagues, readerPerson] = await together(db, [
+    async () => [
+      await listHandinNames(db, nameIds),
+      await listHandinAgentKeyNames(db, versions.flatMap((version) => (version.agentKeyId === null ? [] : [version.agentKeyId]))),
+    ] as const,
+    () => listHandinSaleFans(db, lineIds),
+    async () => (facts === null ? new Map<number, ShiftReportLineFacts>() : lineDetails(db, subject, facts, catalog)),
+    async () => (own && subject.enabled && !goneShift
+      ? listHandinColleagues(db, {
+        pageIds: shiftPages.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined),
+        exceptUserIds: subject.userIds,
+      })
+      : []),
+    async () => (own || actor.kind !== "person" ? null : findHandinPersonOfUser(db, actor.userId)),
+  ]);
   const context: ViewContext = { details, catalog, names, fans };
-  const keyNames = await listHandinAgentKeyNames(db, versions.flatMap((version) => (version.agentKeyId === null ? [] : [version.agentKeyId])));
   const posts = own && !goneShift && latest !== null && handin !== null ? postsOf(latest, subject, handin, context) : [];
 
   let view: ShiftReportBody | null = null;
@@ -463,30 +490,38 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     if (fresh.length > 0) afterSubmission = { count: fresh.length, mills: fresh.reduce((sum, line) => sum + line.amountMills, 0) };
   }
 
-  const colleagues = own && subject.enabled && !goneShift
-    ? await listHandinColleagues(db, {
-      pageIds: shiftPages.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined),
-      exceptUserIds: subject.userIds,
-    })
-    : [];
-
   // The claims of the report's sales (package G): someone's claim of the person's sale, the person's own, answered here.
   // Another reader's are of the lines they see (review 2026-12, R11): never of a sale the view hides from them. A claim
   // they are no side of (by every login of theirs) says neither its people, nor its why, nor the decision — unless they
   // decide (the owner, a team lead): the sale's people's (S-5).
   const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
   const reader = own || actor.kind !== "person" ? null
-    : { userIds: (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
-  const reportClaims = await claimsOfReport(db, {
-    shiftId: subject.shift.id,
-    handinId: handin?.id ?? null,
-    userIds: subject.userIds,
-    lineIds: [...new Set(seenIds)],
-    own,
-    readerUserId: actor.kind === "person" ? actor.userId : subject.shift.userId,
-    cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
-    reader,
-  });
+    : { userIds: readerPerson?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
+  // The third wave: the claims of the lines seen, and what is asked beside the board (the ledger's answers are waited for
+  // with no lock held, as before).
+  const [reportClaims, postSeen, gone, provisional] = await together(db, [
+    () => claimsOfReport(db, {
+      shiftId: subject.shift.id,
+      handinId: handin?.id ?? null,
+      userIds: subject.userIds,
+      lineIds: [...new Set(seenIds)],
+      own,
+      readerUserId: actor.kind === "person" ? actor.userId : subject.shift.userId,
+      cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
+      reader,
+    }),
+    // Asked only once the post was copied: before that there is nothing for the ledger to have seen.
+    async () => (options.withPost === true && own && !goneShift && latest !== null && handin?.postCopiedAt != null
+      ? postSeenOf(app, subject, versionReportDate(latest, handin)) : null),
+    () => goneReportView(app, { actor, subject, handin, latest }),
+    // Told, never a hold: a computation that fails leaves it out (logged), the board reads on.
+    async () => (own && subject.shift.state === "going"
+      ? provisionalOf(app, subject, now).catch((error: unknown) => {
+        app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
+        return null;
+      })
+      : null),
+  ]);
   // A gone shift's report waits for the owner: no claim on it is the reader's to answer.
   const claims = goneShift ? reportClaims.map((claim) => ({ ...claim, canAnswer: false })) : reportClaims;
   // A reader cut to their pages reads a gone shift's own pages only (its board and sums are cut the same).
@@ -511,20 +546,13 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     board: await readBoard({
       db, subject, catalog, cutTo: access.cutTo, draftPreview: access.draftPreview, handin, versions, draft, now,
       posts: posts.map((post) => ({ modelSlug: post.modelSlug, modelName: post.modelName })),
-      postCopies: handin === null ? [] : await listHandinPostCopies(db, handin.id),
-      // Asked only once the post was copied: before that there is nothing for the ledger to have seen.
-      postSeen: options.withPost === true && own && !goneShift && latest !== null && handin?.postCopiedAt != null ? await postSeenOf(app, subject, versionReportDate(latest, handin)) : null,
+      postCopies,
+      postSeen,
       actor: { access: access.access, kind: actor.kind, enabled: subject.enabled && !goneShift },
-      arbiterMinutes: await saleArbiterMinutesNow(app),
+      arbiterMinutes,
     }),
-    gone: await goneReportView(app, { actor, subject, handin, latest }),
-    // Told, never a hold: a computation that fails leaves it out (logged), the board reads on.
-    provisional: own && subject.shift.state === "going"
-      ? await provisionalOf(app, subject, now).catch((error: unknown) => {
-        app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
-        return null;
-      })
-      : null,
+    gone,
+    provisional,
     serverNow: now.toISOString(),
   };
 }
