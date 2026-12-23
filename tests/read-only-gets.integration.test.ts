@@ -348,7 +348,7 @@ describe("Workboard's reads on connections that refuse a write", () => {
     await expect(readOnlyPool!.query("update shift_handins set phase = phase")).rejects.toMatchObject({ code: "25006" });
     expect(refused.splice(0)).toHaveLength(1);
 
-    await q("update auth_sessions set last_seen_at = null");
+    await q("update auth_sessions set last_seen_at = '2000-01-01'");
     await q("update device_tokens set last_used_at = null");
     marks.db = app.db;
     const failed: string[] = [];
@@ -383,7 +383,7 @@ describe("Workboard's reads on connections that refuse a write", () => {
     expect(await stored(made.handin)).toEqual({ phase: "checking", signed: true, confirmedVersion: null, versions: [] });
     expect(await takeState()).toBe("asked");
     // The marks were written all the same.
-    expect((await q("select 1 from auth_sessions where last_seen_at is null")).rows).toEqual([]);
+    expect((await q("select 1 from auth_sessions where last_seen_at < '2001-01-01'")).rows).toEqual([]);
     expect((await q("select 1 from device_tokens where last_used_at is null")).rows).toEqual([]);
   }, 120_000);
 
