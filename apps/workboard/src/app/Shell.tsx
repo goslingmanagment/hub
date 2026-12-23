@@ -1,7 +1,7 @@
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useNavigation, type UIMatch } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
+import { PlaceFrame, PlaceOutline } from "@agency_hub_core/ui/components/Place";
 import { crossHref, productLinks, productName } from "@agency_hub_core/ui/place";
 import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
@@ -46,6 +46,18 @@ export function ScreenFallback() {
     <div className="wb-fallback" aria-busy>
       <Skeleton width={180} height={28} radius={6} />
       <Skeleton height={320} radius={12} />
+    </div>
+  );
+}
+
+/** The frame while nobody is known yet (AuthGate): its places, the bar over the screen included, so nothing moves when they fill. */
+export function FrameOutline() {
+  return (
+    <div className="wb-frame">
+      <PlaceOutline brand={productName("workboard")}>
+        {studio && previewId === null && <div className="wb-boardbar"><div /></div>}
+        <main className="wb-main"><ScreenFallback /></main>
+      </PlaceOutline>
     </div>
   );
 }

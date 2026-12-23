@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type RouteObject } from "react-router";
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
 import { useWorkboardNav } from "@/shared/nav";
@@ -7,7 +8,7 @@ import { CHATTER, TEAM, knownViewer, useMe, viewerComing, type Viewer } from "@/
 import { AuthGate } from "./AuthGate.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
-import { Shell, ScreenFallback } from "./Shell.js";
+import { FrameOutline, ScreenFallback, Shell } from "./Shell.js";
 
 import { readWaitingAhead } from "../screens/waiting/ahead.js";
 import { TeamWaiting } from "../screens/waiting/team.js";
@@ -26,12 +27,14 @@ export interface ScreenHandle {
   detailTitle?: string;
 }
 
+let router: ReturnType<typeof createBrowserRouter> | null = null;
+
 /**
  * A screen whose parts come by themselves (shared/part.tsx): on a move inside the app the screen before stays until they
- * are here too, so no placeholder flashes between the two. On a page just opened nobody is known yet: nothing waits.
+ * are here too, so no placeholder flashes between the two. On a page just opened there is no screen before: nothing waits.
  */
 async function withParts<T>(Component: T, parts: (viewer: Viewer) => Pick<Part<never>, "load">[]) {
-  const viewer = knownViewer();
+  const viewer = router?.state.initialized ? knownViewer() : null;
   if (viewer !== null) await Promise.allSettled(parts(viewer).map((one) => one.load()));
   return { Component };
 }
@@ -51,8 +54,13 @@ function HomeRedirect() {
   const location = useLocation();
   const { role } = useMe();
   const pathname = boardHome(role, useWorkboardNav());
-  if (!pathname) return <ScreenFallback />;
-  return <Navigate to={{ pathname, search: location.search }} replace />;
+  // The placeholder stays while the home's code is on its way.
+  return (
+    <>
+      <ScreenFallback />
+      {pathname !== null && <Navigate to={{ pathname, search: location.search }} replace />}
+    </>
+  );
 }
 
 /**
@@ -200,6 +208,12 @@ const everyoneScreens: RouteObject[] = [
 ];
 
 /**
+ * A group of screens behind its guard. While the code of a page just opened is on its way, its placeholder stands in the
+ * group's place: the frame and the sign-in around it are drawn, and `me` is asked, without waiting for the screen.
+ */
+const behind = (gate: ReactNode, children: RouteObject[]): RouteObject => ({ HydrateFallback: ScreenFallback, element: gate, children });
+
+/**
  * Every address, each group behind its role guard (RoleGate): a screen of the
  * team never mounts for a chatter, nor a chatter's for the team — one rule
  * here, not one per screen. A new chatter screen is one line of `chatterScreens`
@@ -207,13 +221,13 @@ const everyoneScreens: RouteObject[] = [
  */
 const screens: RouteObject[] = [
   { index: true, element: <HomeRedirect /> },
-  { element: <RoleGate roles={TEAM} />, children: teamScreens },
-  { element: <TeamGate />, children: leadScreens },
-  { element: <RoleGate roles={CHATTER} />, children: chatterScreens },
-  { element: <RoleGate roles={[...TEAM, ...CHATTER]} />, children: everyoneScreens },
+  behind(<RoleGate roles={TEAM} />, teamScreens),
+  behind(<TeamGate />, leadScreens),
+  behind(<RoleGate roles={CHATTER} />, chatterScreens),
+  behind(<RoleGate roles={[...TEAM, ...CHATTER]} />, everyoneScreens),
   // The specimen of packages/ui: the demo and dev servers only, never a production build.
   ...(import.meta.env.DEV
-    ? [{ path: "__specimen", lazy: () => import("../screens/specimen/SpecimenScreen.js").then((m) => ({ Component: m.SpecimenScreen })) }]
+    ? [{ path: "__specimen", HydrateFallback: ScreenFallback, lazy: () => import("../screens/specimen/SpecimenScreen.js").then((m) => ({ Component: m.SpecimenScreen })) }]
     : []),
   { path: "*", element: <NotFoundScreen /> },
 ];
@@ -232,7 +246,7 @@ export function createWorkboardRouter() {
   const options = { basename: routerBase || "/" };
   // Only ChatGoose loads these documents. Never mount the website or its session gate inside a frame.
   if (frameDocument) return createBrowserRouter(frameScreens.map((route) => ({ ...route, HydrateFallback: ScreenFallback })), options);
-  return createBrowserRouter([
+  router = createBrowserRouter([
     // Old addresses lead to new ones, whoever opens them (packages/ui/src/old-addresses.ts, one table).
     ...WORKBOARD_OLD_PATHS.map((path) => ({ path, element: <OldAddress /> })),
     // The board's demo pages (scenarios, the extension's part): the demo and dev servers only, never a production build.
@@ -243,23 +257,22 @@ export function createWorkboardRouter() {
       ]
       : []),
     {
-      HydrateFallback: ScreenFallback,
       element: (
-        <AuthGate>
+        <AuthGate waiting={<ScreenFallback />}>
           {previewId !== null && <PreviewBar />}
           <Outlet />
         </AuthGate>
       ),
-      children: [{ element: <RoleGate roles={[...TEAM, ...CHATTER]} />, children: boardScreens }],
+      children: [behind(<RoleGate roles={[...TEAM, ...CHATTER]} />, boardScreens)],
     },
     {
-      HydrateFallback: ScreenFallback,
       element: (
-        <AuthGate>
+        <AuthGate waiting={<FrameOutline />}>
           <Shell />
         </AuthGate>
       ),
       children: screens,
     },
   ], options);
+  return router;
 }

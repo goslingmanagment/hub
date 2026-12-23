@@ -15,17 +15,14 @@ import { ownerHome, previewId } from "./edition.js";
  * Hub's server sends a Workboard address on the console's name there before
  * this app loads; this is the same rule for a page that got here anyway.
  */
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({ waiting, children }: {
+  /** What stands here until Hub has said who this is: the places `children` will take, never a picture of its own. */
+  waiting: ReactNode;
+  children: ReactNode;
+}) {
   const me = useMe();
 
-  if (me.query.isLoading) {
-    return (
-      <div className="wb-gate" role="status">
-        <Spinner />
-        <span>Проверяем вход…</span>
-      </div>
-    );
-  }
+  if (me.query.isLoading) return <div role="status" aria-label="Проверяем вход…">{waiting}</div>;
 
   if (previewId !== null && (me.query.isError || me.user?.id !== previewId || me.role !== "chatter" || me.narrow || me.test)) {
     return (

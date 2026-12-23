@@ -340,6 +340,26 @@ export interface PlaceFrameProps extends PlaceSidebarProps {
 }
 
 /**
+ * The frame before the app knows who opened it: the same columns with the product's name alone, so the menu and the
+ * screen come into places that are there already.
+ */
+export function PlaceOutline({ brand, children }: { brand: string; children: ReactNode }) {
+  const name = <div className="ui-side__brand"><Mark /><span>{brand}</span></div>;
+  return (
+    <div className="ui-place">
+      <aside className="ui-side">{name}</aside>
+      <div className="ui-place__column">
+        <div className="ui-strip">
+          <span className="ui-strip__button"><Burger size={20} strokeWidth={1.75} aria-hidden /></span>
+          {name}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The whole frame: the sidebar on the left (sticky, full height), the screen
  * on the right; ⌘K opens the app's search from anywhere.
  */
