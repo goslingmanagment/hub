@@ -27,6 +27,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { runReportDeadlines } from "../workboard/deadlines.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import {
@@ -467,6 +468,7 @@ export async function moveShiftReportSale(
   const board = await boardFor(app, actor, input.shiftId, "move");
   await applyBoardMove(app, actor, board, input.body, now);
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a move"));
+  await runReportDeadlines(app, now, { shiftId: board.subject.shift.id });
   return readSubject(app, actor, board.subject, now, { withPost: true });
 }
 
@@ -636,6 +638,7 @@ export async function withdrawShiftReportMove(
     also: async (txDb) => { await lockedBoard(txDb, subject, actor, "move"); },
   }, now);
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after «Отменить»"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now, { withPost: true });
 }
 
@@ -664,6 +667,7 @@ export async function disputeShiftReportSale(
     transactionId: input.transactionId, claimantUserId: subject.shift.userId, userIds: subject.userIds, note: input.note,
     seen: (txDb) => saleSeenBy(txDb, seen), ownPaid, by: personSettleBy({ door: actor.door, userId: actor.userId }),
   }, now);
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now, { withPost: true });
 }
 
@@ -775,6 +779,7 @@ export async function appealShiftReportSale(
     // A sale the person has nothing to do with on this board: the same 404 as none, whatever stands on it.
     seen: (txDb) => saleSeenBy(txDb, seen), notSide: () => new NotFoundError("This sale is not on your report"),
   }, now);
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now, { withPost: true });
 }
 

@@ -28,6 +28,8 @@ import {
  */
 
 const LEDGER_TIMEOUT_MS = 20_000;
+/** What the deadlines of the reports (workboard/deadlines.ts) give the ledger: one hung answer never holds the rest up. */
+export const LEDGER_DEADLINE_TIMEOUT_MS = 5_000;
 /** Below the 75 s after which nginx before the ledger closes an idle connection: Hub closes first. */
 const LEDGER_KEEP_ALIVE_MS = 55_000;
 const LEDGER_CONNECTIONS = 8;
@@ -205,13 +207,13 @@ const ledgerFetch = () => ledgerFetchShared ??= createKeepAliveFetch({ connectio
  * not answer or refuses. Its 404 is a 404 here only for a caller that names what was not found (`notFound`: an
  * unknown person); for anyone else it is a 503 like every other refusal — except the statuses a caller lists in
  * `absentOn`, which answer `undefined` (a read the ledger does not open to Hub yet). `client` names the caller in
- * the user agent. A parameter given a list is repeated.
+ * the user agent, `timeoutMs` — for a caller that waits less than the 20 s. A parameter given a list is repeated.
  */
 export async function ledgerGet(
   app: LedgerReadApp,
   path: string,
   params: Record<string, string | readonly string[]>,
-  options: { fetchImpl?: typeof fetch; notFound?: string; client?: string; absentOn?: readonly number[] },
+  options: { fetchImpl?: typeof fetch; notFound?: string; client?: string; absentOn?: readonly number[]; timeoutMs?: number },
 ): Promise<unknown> {
   const key = app.config.ledgerPayoutsKey ?? null;
   if (key === null) throw new ServiceUnavailableError("The ledger is not connected: LEDGER_PAYOUTS_KEY is not set");
@@ -225,7 +227,7 @@ export async function ledgerGet(
   try {
     const response = await fetchImpl(url, {
       headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": `agency-hub/${options.client ?? "workboard-payouts"}` },
-      signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
+      signal: AbortSignal.timeout(options.timeoutMs ?? LEDGER_TIMEOUT_MS),
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
@@ -268,7 +270,7 @@ export function ledgerChecked<T extends z.ZodTypeAny>(
 export async function readLedgerPayouts(
   app: LedgerApp,
   query: { from: string; to: string },
-  options: { fetchImpl?: typeof fetch; now?: Date } = {},
+  options: { fetchImpl?: typeof fetch; now?: Date; timeoutMs?: number } = {},
 ): Promise<TeamLedgerPayoutsResponse> {
   checkWindow(query.from, query.to);
   const body = await ledgerGet(app, "/v1/payouts", { from: query.from, to: query.to }, { ...options, notFound: NO_PAYOUT_TAB });

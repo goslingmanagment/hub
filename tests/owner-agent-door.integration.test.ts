@@ -10,6 +10,7 @@ import { AGENT_KEY_TOKEN_PREFIX, authenticateAgentKey, createUserAccount, setUse
 import { setPersonPayTerm } from "../apps/runtime/src/services/people/index.ts";
 import { validatePotDecisionTarget } from "../apps/runtime/src/services/pots.ts";
 import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { waitForRowLockWait } from "./helpers/lock-waits.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -428,7 +429,7 @@ describe("the owner's agent door", () => {
     await draftAgainForTest(shiftR);
     const handed = await asSession("anna", "POST", `/api/v1/shift-reports/${shiftR}/submit`);
     expect(handed.statusCode, handed.body).toBe(200);
-    // Gengar's ten minutes are up: a board read now moves the report to «Подтвердите». The door's reads must not.
+    // Gengar's ten minutes are up: the report is due in «Подтвердите». The door's reads must not move it.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(Date.now() + 11 * 60_000));
 
@@ -451,8 +452,8 @@ describe("the owner's agent door", () => {
     expect(await snapshot()).toEqual(before);
     expect(await calls()).toBe(audits + 5);
     expect(await count("select count(*) as n from observations")).toBe(observations + 5);
-    // The same report read on the board does what is due: the phase moves.
-    await asSession("anna", "GET", `/api/v1/shift-reports/${shiftR}`);
+    // The same report's deadline does what is due: the phase moves.
+    expect(await runReportDeadlines(app, new Date(), { shiftId: shiftR })).toMatchObject({ moved: 1 });
     expect((await testDb.pool.query("select phase from shift_handins where shift_id = $1", [shiftR])).rows[0].phase).toBe("confirm");
     vi.useRealTimers();
     // Gengar goes: the hand-ins below do not wait for a check.

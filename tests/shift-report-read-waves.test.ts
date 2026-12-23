@@ -8,8 +8,8 @@ import type * as BoardModule from "../apps/runtime/src/services/shift-report-boa
 import type * as DraftModule from "../apps/runtime/src/services/shift-report-draft.ts";
 
 // A report is read in waves (services/shift-handins.ts `readSubject`): at once on the pool, in turn inside a
-// transaction, the same answer either way. What is due is written before anything is read, and another reader's claims
-// are asked only of the lines their view shows.
+// transaction, the same answer either way. A read writes nothing, whatever is due on the report, and another reader's
+// claims are asked only of the lines their view shows.
 
 const NOW = new Date("2026-12-23T12:00:00Z");
 
@@ -80,7 +80,7 @@ const subjectOf = (state: Subject["shift"]["state"]): Subject => ({
   person: { personId: 1, code: "mira", displayName: "Мира", userIds: [1], reportTag: "#mira", submitsShiftSince: new Date("2026-11-01T00:00:00Z") } as unknown as Subject["person"],
   userIds: [1], enabled: true,
 });
-const person = (userId: number, role: string, pageIds: number[], more: object = {}): Actor => ({ kind: "person", userId, role, pageIds, door: "workboard", ...more });
+const person = (userId: number, role: string, pageIds: number[]): Actor => ({ kind: "person", userId, role, pageIds, door: "workboard" });
 const OWN = person(1, "chatter", [1, 2]);
 
 /** The report as `actor` reads it, over the pool or inside a transaction (one checked-out connection). */
@@ -113,7 +113,7 @@ describe("a report is read", () => {
     const pool = await read(OWN);
     expect(db.state.most).toBeGreaterThan(1);
     expect(db.state.most).toBeLessThanOrEqual(4);
-    const once = Object.entries(db.state.asked).filter(([name]) => name !== "findHandinByShift").map(([, asked]) => asked.length);
+    const once = Object.values(db.state.asked).map((asked) => asked.length);
     expect(once.every((count) => count === 1)).toBe(true);
     const inside = await read(OWN, "going", "transaction");
     expect(db.state.most).toBe(1);
@@ -122,13 +122,13 @@ describe("a report is read", () => {
     expect(pool.board).toMatchObject({ arbiterMinutes: 15, postCopies: [{ modelSlug: "m-a" }], postSeen: false });
   });
 
-  it("after what is due was written, one step at a time; a preview writes nothing", async () => {
+  it("as it stands, though its check is due: nothing is checked, moved or settled, and its row is read once", async () => {
     db.state.answers.findHandinByShift = { ...HANDIN, phase: "checking" };
-    await read(OWN);
-    const steps = ["pageCatalog", "findHandinByShift", "checkReportNow", "moveWhenDue", "settleAskedTakes", "findHandinByShift"];
+    const report = await read(OWN);
+    const steps = ["pageCatalog", "findHandinByShift"];
     expect(db.state.log.slice(0, steps.length * 2)).toEqual(steps.flatMap((step) => [step, `${step} done`]));
-    await read(person(1, "chatter", [1, 2], { preview: true }));
-    expect(["checkReportNow", "moveWhenDue", "settleAskedTakes"].map(times)).toEqual([0, 0, 0]);
+    expect(["findHandinByShift", "checkReportNow", "moveWhenDue", "settleAskedTakes"].map(times)).toEqual([1, 0, 0, 0]);
+    expect(report.board).toMatchObject({ handin: { phase: "checking" } });
   });
 
   it("by a colleague: the claims of the lines they see alone, once the view is made, and nothing of the person's own", async () => {

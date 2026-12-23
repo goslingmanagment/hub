@@ -86,8 +86,6 @@ const DAY_MS = 86_400_000;
 /** A person's door: Workboard by a session (the extension's narrow one too), the extension by its device token. */
 export interface HandinPersonActor {
   kind: "person";
-  /** A Workboard preview observes stored state without advancing the report. */
-  preview?: true;
   userId: number;
   role: string;
   pageIds: readonly number[];
@@ -109,7 +107,6 @@ export type HandinActor = HandinPersonActor | HandinAgentActor;
 export function handinActorOf(principal: HumanAuthPrincipal): HandinPersonActor {
   return {
     kind: "person",
-    ...(principal.previewOwnerId === undefined ? {} : { preview: true }),
     userId: principal.user.id,
     role: principal.user.role,
     pageIds: principal.assignedPageIds,
@@ -951,8 +948,13 @@ export async function handinFor(db: Database, subject: Subject): Promise<HandinR
  * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a write of whose a sale is,
  * which never goes into a day that may be paid): then it refuses, 503 `ledger_unavailable` — and so does a production
  * hub with no ledger key, which cannot say any day is unpaid (fail-closed; a stand with no ledger stays «не известно»).
+ * `timeoutMs` — how long the ledger may take, when less than its usual 20 s.
  */
-export async function ledgerDayPaid(app: HandinApp, input: { personCode: string | null; reportDate: string }, options: { strict?: boolean } = {}): Promise<boolean | null> {
+export async function ledgerDayPaid(
+  app: HandinApp,
+  input: { personCode: string | null; reportDate: string },
+  options: { strict?: boolean; timeoutMs?: number } = {},
+): Promise<boolean | null> {
   if (input.personCode === null) return null;
   if (app.config.ledgerPayoutsKey == null) {
     if (options.strict === true && app.config.isProduction) {
@@ -961,7 +963,7 @@ export async function ledgerDayPaid(app: HandinApp, input: { personCode: string 
     return null;
   }
   try {
-    const payouts = await readLedgerPayouts(app, { from: input.reportDate, to: input.reportDate });
+    const payouts = await readLedgerPayouts(app, { from: input.reportDate, to: input.reportDate }, options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs });
     const person = payouts.people.find((one) => one.slug === input.personCode);
     if (person === undefined) return null;
     const accrued = person.days.filter((day) => day.date === input.reportDate).reduce((sum, day) => sum + day.amountMills, 0);

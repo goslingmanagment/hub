@@ -75,8 +75,10 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { runReportDeadlines } from "../workboard/deadlines.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import {
   DAY_PAID_WORDS, afterTakeSettled, countsOrDisputes, listOpenTakeNotices, paidDaysOfSale, personSettleBy, refuseUnaskedReports, runSaleClaims, settleTakeWithin,
@@ -226,7 +228,6 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
   // Hub's own check of each page (shift-handin-check.ts): its first states, and the wallet reads asked after the commit.
   const check = await startHubCheck(app.db, { subject, catalog });
   const hubWaits = check.pages.some((page) => page.state === "running" || page.state === "statement");
-  let signed = false;
 
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
@@ -251,7 +252,7 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
     // Hub» row added (it counts on the draft, never in a candidate), a sale that came since the board was drawn — is not
     // signed, and the person confirms by hand.
     const count = lines.filter((line) => line.amountMills > 0).length;
-    signed = actor.kind === "person" && input.seenTotalMills !== undefined && input.seenCount !== undefined
+    const signed = actor.kind === "person" && input.seenTotalMills !== undefined && input.seenCount !== undefined
       && input.seenTotalMills === sums.totalMills && input.seenCount === count;
     const made = await insertCandidateWithin(db, {
       handinId: handin.id, door: who.door, actorUserId: who.byUserId, agentKeyId: who.byAgentKeyId,
@@ -278,7 +279,7 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
   await check.ask().catch((error: unknown) => warn(app, error, "asking the wallets' read after a hand-in"));
   await closeMatter(app.db, { key: `${SHIFT_REPORT_MISSING_KIND}:${subject.shift.id}`, how: "resolved", writer: "server" }, SYSTEM, now).catch(() => undefined);
   // Nothing checks it (no reviewer, no page Hub can ask): «Подтвердите» at once, and the signature counts it now.
-  if (signed) await applyHandInSignature(app, { shiftId: subject.shift.id }, now).catch((error: unknown) => warn(app, error, "the signature after a hand-in"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after a hand-in"));
   return readSubject(app, actor, subject, now);
 }
@@ -313,6 +314,7 @@ export async function confirmShiftReport(
 ): Promise<ShiftReportConfirmResponse> {
   const now = options.now ?? new Date();
   const outcome = await confirmCandidate(app, actor, input, { ...options, now });
+  await runReportDeadlines(app, now, { shiftId: input.shiftId });
   // Not in «Подтвердите» (checked again, corrected, counted already): the fresh board, nothing made.
   const report = outcome.subject === null ? await readShiftReport(app, actor, input.shiftId, now) : await readSubject(app, actor, outcome.subject, now);
   return { confirmed: outcome.done === "confirmed", refused: outcome.done === "confirmed" ? null : outcome.done, report };
@@ -354,6 +356,8 @@ async function confirmCandidate(
     const candidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || candidate === null || candidate.handinId !== locked.id) throw new NotFoundError("No such candidate of this report");
     if (candidate.supersededAt !== null || candidate.confirmedAt !== null) return { done: "superseded" as const };
+    // The signature was cleared while the ledger was asked (another look declined it): it signs nothing any more.
+    if (options.bySignature === true && candidate.signed === null) return { done: "changed" as const };
     if (phaseOf(locked) !== "confirm") return { done: "not_ready" as const };
     // What is signed is what the board shows in «Подтвердите» (`signableOf`, the one computation of both), read here in
     // the turn: settlements since the hand-in, the person's comments now, the cards kept, «мимо площадки» confirmed.
@@ -410,8 +414,9 @@ async function confirmCandidate(
  * they signed as what they saw: a check that changed nothing makes the version; anything else is refused there. A card
  * waiting, or any refusal (`changed`, `not_ready`, `superseded`, the board closed to them), clears the signature with an
  * event saying why: the person confirms by hand, and no pass tries it again (the ledger is asked whether the day is paid
- * once per signature, never each minute). A re-made candidate (Hub found more) is never signed: the person confirms.
- * Called after a hand-in, by the minute pass and by a read of the board. True — counted by the signature.
+ * once per signature, never each look). A re-made candidate (Hub found more) is never signed: the person confirms.
+ * Called by workboard/deadlines.ts (its loop, and each write on the board) and by the pass, maybe at once: whoever comes
+ * second finds the candidate confirmed under the lock and changes nothing. True — counted by the signature.
  */
 export async function applyHandInSignature(app: BoardApp, input: { shiftId: number }, now: Date): Promise<boolean> {
   const handin = await findHandinByShift(app.db, input.shiftId);
@@ -440,10 +445,13 @@ export async function applyHandInSignature(app: BoardApp, input: { shiftId: numb
   const actor = await signerOf(app, { userId: candidate.actorUserId, door: candidate.door });
   let done: Awaited<ReturnType<typeof confirmCandidate>>["done"];
   try {
-    done = (await confirmCandidate(app, actor, { shiftId: input.shiftId, candidateId: candidate.id, seenTotalMills: signed.totalMills, seenCount: signed.count }, { now, bySignature: true })).done;
+    done = (await confirmCandidate(
+      app, actor, { shiftId: input.shiftId, candidateId: candidate.id, seenTotalMills: signed.totalMills, seenCount: signed.count },
+      { now, bySignature: true, dayPaid: (day) => ledgerDayPaid(app, day, { timeoutMs: LEDGER_DEADLINE_TIMEOUT_MS }) },
+    )).done;
   } catch (error) {
     // The board refused the person (the right off, the shift gone), or the confirmation failed: never again by itself —
-    // the person confirms by hand, and the ledger is not asked each minute.
+    // the person confirms by hand, and the ledger is not asked at every look.
     const refused = error instanceof AppError && error.statusCode < 500;
     await decline(refused ? "refused" : "error");
     if (refused) return false;
@@ -459,20 +467,6 @@ async function signerOf(app: BoardApp, input: { userId: number; door: "workboard
   const role = (await listUserRoles(app.db, [input.userId])).get(input.userId) ?? "chatter";
   const pageIds = (await listUserPageAssignments(app.db, input.userId)).map((page) => page.pageId);
   return { kind: "person", userId: input.userId, role, pageIds, door: input.door };
-}
-
-/**
- * The board as the reader reads it (`shiftReport`, `shiftReportCurrent`), with what is due on it done first: a report
- * the read itself moved to «Подтвердите» (`moveWhenDue`) and the person signed is counted now, not at the next pass —
- * the person watching «Проверка» sees «Учтён», never a «Подтвердите» that counts itself a minute later.
- */
-export async function readShiftReportBoard(app: BoardApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
-  const report = await readShiftReport(app, actor, shiftId, now);
-  // A gone shift's report is read-only: no signature counts it on a read (it waits for the owner).
-  if (report.gone != null || (actor.kind === "person" && actor.preview)) return report;
-  if (report.board?.phase !== "confirm" || report.board.candidate?.signed !== true) return report;
-  await applyHandInSignature(app, { shiftId }, now).catch((error: unknown) => warn(app, error, "the signature on a read"));
-  return readShiftReport(app, actor, shiftId, now);
 }
 
 /**
@@ -560,6 +554,7 @@ export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor,
     });
   });
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after «Вернуть в черновик»"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -647,6 +642,7 @@ export async function markShiftReportPostCopied(
     await setHandinPostCopied(db, { handinId: handin.id, version, at: now, modelSlugs: input.model == null ? models : [input.model] });
   });
   await syncCheckMatters(app, now).catch((error: unknown) => warn(app, error, "the post's matter after a copy"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -760,6 +756,7 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
   });
   await afterTakeSettled(app, made, input.body.transactionId, now).catch((error: unknown) => warn(app, error, "the paid days and the home after a take"));
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a question"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -805,6 +802,7 @@ export async function withdrawShiftReportAsk(app: BoardApp, actor: HandinPersonA
   });
   await afterTakeSettled(app, made, input.transactionId, now).catch((error: unknown) => warn(app, error, "the paid days and the home after «Отменить»"));
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after «Отменить»"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -882,6 +880,7 @@ export async function answerShiftReportProposal(
   if (card && released.length) await afterTakeSettled(app, released, card.transactionId, now);
   if (card) await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a card's answer"));
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after a card"));
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -965,6 +964,7 @@ export async function addShiftReportSighting(app: BoardApp, actor: HandinPersonA
       throw new ConflictError("Already added, or Hub holds the sale now", { reason: "taken" });
     }
   });
+  await runReportDeadlines(app, now, { shiftId: subject.shift.id });
   return readSubject(app, actor, subject, now);
 }
 
@@ -1175,10 +1175,11 @@ export async function answerShiftReportCheck(
 // ── The server's timer and the board's matters ───────────────────────────────
 
 /**
- * Each minute (with the claims pass): a report in «Проверка» goes to «Подтвердите» when Hub's check is done and
- * Gengar answered (or nobody reviews its pages) — or 10 minutes after the hand-in, whatever still runs: the Mac with
- * Gengar may sleep, the person is never held longer. A report the person signed at «Сдать смену» is then counted by the
- * signature, or the signature is cleared (`applyHandInSignature`). Then the board's matters are made what they are.
+ * The pass (every 10 minutes with the claims pass, and after Gengar's answer), the backstop of workboard/deadlines.ts: a
+ * report in «Проверка» goes to «Подтвердите» when Hub's check is done and Gengar answered (or nobody reviews its pages)
+ * — or 10 minutes after the hand-in, whatever still runs: the Mac with Gengar may sleep, the person is never held
+ * longer. A report the person signed at «Сдать смену» is then counted by the signature, or the signature is cleared
+ * (`applyHandInSignature`). Then the board's matters are made what they are.
  */
 export async function runShiftReportBoardPass(app: BoardApp, now: Date = new Date()): Promise<{ moved: number; matters: number }> {
   const { db } = app;
@@ -1191,7 +1192,7 @@ export async function runShiftReportBoardPass(app: BoardApp, now: Date = new Dat
   await syncLateMarks(app, now).catch((error: unknown) => warn(app, error, "the «после сдачи» mark"));
   // A report left in «Правка» from before the sale game: closed once (a counted one back to what it counts).
   await closeLegacyFixing(app, now).catch((error: unknown) => warn(app, error, "closing a report left in «Правка»"));
-  // The backstop: a read or «Подтверждаю» moves a report when it is due (`moveWhenDue`); this catches the rest.
+  // The backstop: the deadlines' loop or «Подтверждаю» moves a report when it is due (`moveWhenDue`); this catches the rest.
   for (const one of await listCheckingHandins(db, { limit: 500 })) {
     if (await moveWhenDue(db, { shiftId: one.shiftId }, now)) moved += 1;
   }
@@ -1284,7 +1285,7 @@ export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuth
   const actor = handinActorOf(principal);
   const current = await currentShiftOf(app, actor.userId, now);
   if (current === null) return { report: null, phase: null, serverNow: now.toISOString() };
-  const report = await readShiftReportBoard(app, actor, current.shiftId, now);
+  const report = await readShiftReport(app, actor, current.shiftId, now);
   return { report, phase: report.board?.phase ?? null, serverNow: now.toISOString() };
 }
 

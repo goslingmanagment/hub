@@ -6,8 +6,8 @@ import { principalOfLogin, requireOwner, requireSessionUser, type AuthPrincipal,
 import { ForbiddenError } from "./errors.ts";
 
 /**
- * A preview lives for one read. New routes are closed by default, even GETs: a read of a report or the inbox normally
- * advances state. Those handlers observe the preview marker. Login, devices, hand-offs and every write stay out.
+ * A preview lives for one read. New routes are closed by default, even GETs. A read writes nothing, whoever asks
+ * (tests/read-only-gets.integration.test.ts). Login, devices, hand-offs and every write stay out.
  * Page, team, person and money grants are checked again by the ordinary policies and handlers as the selected chatter.
  */
 const reads: ReadonlySet<string> = new Set([
