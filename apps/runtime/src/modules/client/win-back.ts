@@ -15,6 +15,7 @@ import {
 } from "../../services/win-back.ts";
 import { teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+import { daysOnly } from "./sales-period.ts";
 
 /**
  * Chat Memory week 3: win back — the extension's list and pick, the team's
@@ -42,7 +43,7 @@ export function registerClientWinBackRoutes(server: ApiServer, ctx: ApiModuleCon
     schema: routeSchemas.teamWinBackResults,
   }, async (request): Promise<TeamWinBackResultsResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamWinBackResults(appContext, principal, { query: request.query, pageScope: await teamPagesFor(appContext, principal) });
+    return readTeamWinBackResults(appContext, principal, { query: daysOnly(request.query), pageScope: await teamPagesFor(appContext, principal) });
   });
 
   server.get("/api/v1/team/win-back/approaches", {

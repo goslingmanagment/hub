@@ -189,6 +189,14 @@ the owner's machine (outside this repository); a change that moves a home or add
 - **The groups of «Ждут вас»**: one table, `packages/contracts/src/waiting-groups.ts` (which group a kind is in, the
   group's title, order and tone). The Home's chips, the menu's number and the list are built from it; a new kind
   gets its group there (a test fails when one has none), never a second mapping on a screen.
+- **What changed on Workboard, and what the api remembers**: one fingerprint of the database (`packages/db`
+  `repositories/workboard-live.ts`, every 2 s and only while somebody waits), read by `services/workboard-live.ts`: it answers
+  the long poll `workboardLive` / `shiftReportLive` with the topics THIS reader sees changed (`visibleTo`: a new source gets its
+  topic and its rule there) and drops the api's memory. That memory is ONE, `app.memo` (`services/read-memo.ts`, the api
+  role alone), entered through `remembered` only: no other cache of a Workboard read, never in a transaction, never in a
+  service that writes money (ESLint holds it). Any successful write of the api drops it before its answer leaves
+  (`api/own-writes.ts`). Four live switches, off until turned on: `workboardMemo`, `workboardLive`, `workboardBoot`,
+  `workboardWarmReport`.
 - **Sign-in**: `services/signin-handoff.ts`. Cookies are host-only; a session crosses names by a one-time code; a
   cookie-authenticated change is taken only from the console's and the team's names (`api/origin-check.ts`). Other
   services redeem a code with their own key (`signin:<service>`), they never get the session.

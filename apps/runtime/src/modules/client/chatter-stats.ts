@@ -8,6 +8,7 @@ import {
   type TeamShiftSalesResponse,
 } from "@agency_hub_core/contracts";
 
+import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
 import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
@@ -55,7 +56,7 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftSales", principal, pageScope: pageScope ?? "all", query: request.query },
+    return analyticsRead(appContext, reply, { op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamShiftSales(app, principal, { query: request.query, pageScope }));
   });
 
@@ -83,7 +84,10 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftReports", principal, pageScope: pageScope ?? "all", query: request.query },
-      (app) => readTeamShiftReports(app, principal, { query: request.query, pageScope }));
+    return analyticsRead(appContext, reply, { op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query },
+      async (app) => {
+        const answer = await readTeamShiftReports(app, principal, { query: request.query, pageScope });
+        return request.query.only === "totals" ? { ...answer, reports: [] } : answer;
+      });
   });
 }

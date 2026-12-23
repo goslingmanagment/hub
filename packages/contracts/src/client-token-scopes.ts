@@ -121,6 +121,7 @@ export const CLIENT_TOKEN_PROFILES = {
       // its «Отмена», «Досдать», a question from the draft and its «Отменить», a card of Gengar, «Добавить» a «нет в Hub»;
       // and what the site's own list showed («нет в Hub»).
       "shiftReportCurrent",
+      "shiftReportLive",
       "shiftReportConfirm",
       "shiftReportReopen",
       "shiftReportReopenCancel",

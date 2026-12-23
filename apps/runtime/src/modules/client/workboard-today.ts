@@ -8,7 +8,7 @@ import {
   type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
 
-import { analyticsAppOf } from "../../services/analytics-budget.ts";
+import { analyticsAppOf, laneOfDays } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../../services/auth.ts";
 import { previewChatters } from "../../services/workboard-preview.ts";
 import { homeView, saveHomeView } from "../../services/workboard-home.ts";
@@ -52,7 +52,7 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "accountShifts", principal, query: request.query },
+    return analyticsRead(appContext, reply, { op: "accountShifts", lane: laneOfDays(request.query.days), principal, query: request.query },
       (app) => readAccountShifts(app, principal, request.query));
   });
 
@@ -61,7 +61,7 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "accountShiftJournal", principal, query: request.query },
+    return analyticsRead(appContext, reply, { op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query },
       (app) => readAccountShiftJournal(app, principal, request.query));
   });
 
@@ -71,7 +71,7 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
     reply.header("cache-control", "private, no-store");
-    return analyticsRead(appContext, reply, { op: "accountCurrentShift", principal },
+    return analyticsRead(appContext, reply, { op: "accountCurrentShift", lane: "fast", principal },
       (app) => readAccountCurrentShift(app, principal));
   });
 

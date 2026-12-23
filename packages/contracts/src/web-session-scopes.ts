@@ -44,6 +44,9 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "accountShiftJournal",
   "accountCurrentShift",
   "workboardToday",
+  // Workboard's menu in one read (nothing of the fans' screens, which need the password) and the live door: topics only.
+  "workboardNav",
+  "workboardLive",
   // Display choices only, scoped to this login. The weekly goal has no effect on pay.
   "accountHomePreferences",
   "accountHomePreferencesSet",
@@ -59,6 +62,7 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "shiftReportSubmit",
   // The «Отчёт» board (package R): the same board in a Workboard tab, by the session.
   "shiftReportCurrent",
+  "shiftReportLive",
   "shiftReportConfirm",
   "shiftReportReopen",
   "shiftReportReopenCancel",
@@ -132,6 +136,9 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "teamGreetings",
   "teamWinBackResults",
   "teamShiftReview",
+  "teamShiftReviewSummary",
+  "teamShiftReviewChat",
+  "teamShiftReviewSearch",
   "reviewNotes",
   // «Фаны» (products package M): the fans of the pages of the person's teams, cut on the server (services/fan-reads.ts).
   // Reads only: a fan's note and flags need the password.

@@ -52,6 +52,7 @@ import { agentCustomOrderResponseSchema, agentCustomOrdersResponseSchema, custom
 import { accountReportsRouteSchemas } from "./routes-account-reports.ts";
 import { peopleRouteSchemas } from "./routes-people.ts";
 import { teamRouteSchemas } from "./routes-teams.ts";
+import { workboardLiveRouteSchemas } from "./routes-workboard-live.ts";
 import { workboardTodayRouteSchemas } from "./routes-workboard-today.ts";
 import { teamQuestionRouteSchemas } from "./routes-team-questions.ts";
 import { forbiddenWordRouteSchemas } from "./routes-forbidden-words.ts";
@@ -8251,6 +8252,7 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof saleDecisionRouteSchemas
   & typeof saleHomesRouteSchemas
   & typeof potsRouteSchemas
+  & typeof workboardLiveRouteSchemas
   & typeof workboardTodayRouteSchemas
   & typeof shiftLiveRouteSchemas
   & typeof personDoorRouteSchemas
@@ -8291,6 +8293,7 @@ export const routeSchemas: RouteSchemas = {
   ...saleDecisionRouteSchemas,
   ...saleHomesRouteSchemas,
   ...potsRouteSchemas,
+  ...workboardLiveRouteSchemas,
   ...workboardTodayRouteSchemas,
   ...shiftLiveRouteSchemas,
   ...personDoorRouteSchemas,

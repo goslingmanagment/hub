@@ -417,6 +417,8 @@ export const teamShiftReportsQuerySchema = z.object({
   pageLabel: z.string().min(1).max(120).optional(),
   /** One person: the person behind this login, every login of theirs. */
   userId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  /** `totals` — the tallies alone: `reports` comes empty. */
+  only: z.enum(["totals"]).optional(),
 });
 
 /** What a report's sales are made of, or a shift's by the rule: counted on the server, the parts add up to `mills`. */

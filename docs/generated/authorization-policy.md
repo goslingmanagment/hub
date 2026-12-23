@@ -24,10 +24,10 @@ body remain handler-checked and are noted per route in the service layer.
 
 The `chat-extension token` column is the narrow device token a client asks
 for at password sign-in (`client: "chat-extension"`): it reaches only the
-98 routes marked "yes", and every route marked "no" refuses it with 403.
+99 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (654)
+## Routes (660)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -627,6 +627,7 @@ A full device token is not affected.
 | POST | `/api/v1/shift-reports/:shiftId/sightings/:sightingId/add` | `shiftReportSightingAdd` | `any` | — | — | yes |
 | POST | `/api/v1/shift-reports/:shiftId/submit` | `shiftReportSubmit` | `any` | — | — | yes |
 | GET | `/api/v1/shift-reports/current` | `shiftReportCurrent` | `any` | — | — | yes |
+| GET | `/api/v1/shift-reports/live` | `shiftReportLive` | `any` | — | — | yes |
 | GET | `/api/v1/sync/history-requests` | `syncHistoryRequests` | `owner-session` | — | — | no |
 | GET | `/api/v1/sync/history-requests/:requestRef` | `syncHistoryRequestGet` | `owner-session` | — | — | no |
 | POST | `/api/v1/sync/history-requests/:requestRef/cancel` | `syncHistoryRequestCancel` | `owner-session` | — | — | no |
@@ -671,6 +672,9 @@ A full device token is not affected.
 | GET | `/api/v1/team/shift-reports` | `teamShiftReports` | `any-session` | — | — | no |
 | POST | `/api/v1/team/shift-reports/:shiftId/gone-decision` | `shiftReportGoneDecide` | `owner-session` | — | — | no |
 | GET | `/api/v1/team/shift-review` | `teamShiftReview` | `any-session` | — | — | no |
+| GET | `/api/v1/team/shift-review/chat` | `teamShiftReviewChat` | `any-session` | — | — | no |
+| POST | `/api/v1/team/shift-review/search` | `teamShiftReviewSearch` | `any-session` | — | — | no |
+| GET | `/api/v1/team/shift-review/summary` | `teamShiftReviewSummary` | `any-session` | — | — | no |
 | GET | `/api/v1/team/shift-sales` | `teamShiftSales` | `any-session` | — | — | no |
 | GET | `/api/v1/team/shifts` | `teamShifts` | `any-session` | — | — | no |
 | GET | `/api/v1/team/swaps` | `teamSwaps` | `any-session` | — | — | no |
@@ -678,6 +682,8 @@ A full device token is not affected.
 | POST | `/api/v1/team/win-back/approaches` | `teamWinBackApproachSave` | `owner-session` | — | — | no |
 | GET | `/api/v1/team/win-back/results` | `teamWinBackResults` | `any-session` | — | — | no |
 | GET | `/api/v1/transactions` | `crossPageTransactions` | `session` | — | — | no |
+| GET | `/api/v1/workboard/live` | `workboardLive` | `any-session` | — | — | no |
+| GET | `/api/v1/workboard/nav` | `workboardNav` | `any-session` | — | — | no |
 | GET | `/api/v1/workboard/preview-chatters` | `workboardPreviewChatters` | `owner-session` | — | — | no |
 | GET | `/api/v1/workboard/today` | `workboardToday` | `any-session` | — | — | no |
 | GET | `/api/v2/fans/search` | `fansSearch` | `any` | — | — | no |

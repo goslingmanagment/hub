@@ -5,7 +5,7 @@ import { kernel } from "@/shared/hub";
 export function pageQuery(user: number, pageLabel: string) {
   return queryOptions({
     queryKey: ["fanPulseList", user, pageLabel],
-    queryFn: ({ signal }) => kernel.fanPulseList({ params: { pageLabel } }, { signal }),
+    queryFn: ({ signal }) => kernel.fanPulseList({ params: { pageLabel }, query: {} }, { signal }),
     gcTime: 0,
     retry: false,
     staleTime: 60_000,

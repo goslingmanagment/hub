@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { fanPulsePagesSchema, fanPulseListSchema, fanPulseHistorySchema } from "./fan-pulse.ts";
+import { fanPulsePagesSchema, fanPulseListQuerySchema, fanPulseListSchema, fanPulseHistorySchema } from "./fan-pulse.ts";
 import { fanSourceBoardSchema, fanSourceHoldBodySchema, fanSourceHoldResultSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
 import { errorResponseSchema, intId, isoTimestamp, pageParamsSchema } from "./primitives.ts";
 
@@ -62,7 +62,7 @@ export const fanRouteSchemas = {
   },
   fanPulseList: {
     auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One page’s lifetime spenders and conversation signals, without message text",
-    params: pageParamsSchema, response: { 200: fanPulseListSchema, ...readErrors, 503: errorResponseSchema },
+    params: pageParamsSchema, querystring: fanPulseListQuerySchema, response: { 200: fanPulseListSchema, ...readErrors, 503: errorResponseSchema },
   },
   fanPulseHistory: {
     auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One authorized spender’s archived conversation, newest slice first",

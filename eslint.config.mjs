@@ -53,6 +53,34 @@ const pageBrowserNetworkModules = ["net", "http", "https", "tls", "dgram", "http
 //    allowed only for "../<other>/index.ts"; "../context.ts" (the shared
 //    module context) is one segment and passes.
 
+// The core import rule of apps/runtime and packages/*: a block that adds to it repeats it (a later block replaces a
+// rule whole).
+const coreRestrictedPaths = [{
+  // Vendor AI SDKs live only inside the gateway
+  // (services/ai-gateway*) — everything else goes through it, so
+  // spend, budgets, and the restricted capture class cannot be
+  // bypassed. The exemption block below carves out the gateway.
+  name: "@anthropic-ai/sdk",
+  message: "Vendor AI SDK imports are gateway-only: call the gateway (prepareAiGatewayStream / runGatewayCompletion).",
+}, {
+  // Drizzle's builtin `jsonb` JSON.parses a value that
+  // node-postgres already parsed, so a stored JSON string comes back as
+  // whatever it re-parses to ("4" → 4). Use the `jsonbSafe` custom type
+  // in packages/db/src/schema.ts instead — every other export here is
+  // fine, so only this one name is blocked.
+  name: "drizzle-orm/pg-core",
+  importNames: ["jsonb"],
+  message: "drizzle's builtin jsonb double-parses on read: declare the column with the jsonbSafe custom type in packages/db/src/schema.ts.",
+}];
+const moduleDoorPattern = {
+  group: [
+    "**/modules/*/*",
+    "**/modules/*/*/**",
+    "!**/modules/*/index.ts",
+  ],
+  message: "Import a module only through its modules/<name>/index.ts.",
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -118,34 +146,21 @@ export default tseslint.config(
       // Blocks static and dynamic undici value imports; the
       // resolver and existing HTTP importers are exempted below.
       "no-restricted-syntax": ["error", moneyRestriction, ...undiciRestrictions],
+      "no-restricted-imports": ["error", { paths: coreRestrictedPaths, patterns: [moduleDoorPattern] }],
+    },
+  },
+  {
+    // Whoever writes money or decides whose a sale is reads the database, never the api's memory of the screens
+    // (services/read-memo.ts): an answer a few seconds old would be written as the truth.
+    files: ["shift-report-board", "sale-claims", "sale-decisions-door", "pots", "reversal-deductions", "sale-homes"]
+      .map((name) => `apps/runtime/src/services/${name}.ts`),
+    rules: {
       "no-restricted-imports": ["error", {
-        paths: [{
-          // Vendor AI SDKs live only inside the gateway
-          // (services/ai-gateway*) — everything else goes through it, so
-          // spend, budgets, and the restricted capture class cannot be
-          // bypassed. The exemption block below carves out the gateway.
-          name: "@anthropic-ai/sdk",
-          message: "Vendor AI SDK imports are gateway-only: call the gateway (prepareAiGatewayStream / runGatewayCompletion).",
-        }, {
-          // Drizzle's builtin `jsonb` JSON.parses a value that
-          // node-postgres already parsed, so a stored JSON string comes back as
-          // whatever it re-parses to ("4" → 4). Use the `jsonbSafe` custom type
-          // in packages/db/src/schema.ts instead — every other export here is
-          // fine, so only this one name is blocked.
-          name: "drizzle-orm/pg-core",
-          importNames: ["jsonb"],
-          message: "drizzle's builtin jsonb double-parses on read: declare the column with the jsonbSafe custom type in packages/db/src/schema.ts.",
+        paths: coreRestrictedPaths,
+        patterns: [moduleDoorPattern, {
+          group: ["**/read-memo.ts"],
+          message: "A money write never reads the api's memory: compute from the database.",
         }],
-        patterns: [
-          {
-            group: [
-              "**/modules/*/*",
-              "**/modules/*/*/**",
-              "!**/modules/*/index.ts",
-            ],
-            message: "Import a module only through its modules/<name>/index.ts.",
-          },
-        ],
       }],
     },
   },

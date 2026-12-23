@@ -4,6 +4,7 @@ import type { Database } from "@agency_hub_core/db";
 
 import {
   ANALYTICS_BUSY_REASON,
+  ANALYTICS_FAST_MAX_CONCURRENT,
   ANALYTICS_MAX_CONCURRENT,
   ANALYTICS_MAX_QUEUE,
   ANALYTICS_QUEUE_TIMEOUT_MS,
@@ -16,6 +17,7 @@ import {
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { ServiceUnavailableError } from "../apps/runtime/src/services/errors.ts";
 import { ReadAbortedError, flightsInProgress } from "../apps/runtime/src/services/read-flight.ts";
+import { ReadMemo } from "../apps/runtime/src/services/read-memo.ts";
 
 // The api's budget for the heavy statistics reads: two at once, the rest in order, a full or slow queue a 503, a caller
 // that leaves out of the queue, identical reads at once one read, never a read inside a read.
@@ -168,6 +170,39 @@ describe("runAnalytics", () => {
       .rejects.toThrow(/inside runAnalytics\(outer\)/);
   });
 
+  it("lets the fast lane read while every heavy turn is taken", async () => {
+    const app = appOf();
+    const heavy = analyticsBudgetOf(app.db);
+    const busy = await Promise.all(Array.from({ length: ANALYTICS_MAX_CONCURRENT }, () => heavy.acquire()));
+    const waiting = runAnalytics(app, "year", { op: "teamStats" }, async () => "year");
+    await expect(runAnalytics(app, "today", { op: "accountCurrentShift", lane: "fast" }, async () => "today")).resolves.toBe("today");
+    expect(heavy.waiting).toBe(1);
+    // And its own turns are as many as said: the next one waits.
+    const fast = analyticsBudgetOf(app.db, "fast");
+    const taken = await Promise.all(Array.from({ length: ANALYTICS_FAST_MAX_CONCURRENT }, () => fast.acquire()));
+    const next = fast.acquire();
+    await flush();
+    expect(fast.waiting).toBe(1);
+    for (const release of [...taken, ...busy]) release();
+    (await next)();
+    await expect(waiting).resolves.toBe("year");
+  });
+
+  it("gives a kept answer without a turn", async () => {
+    const memo = new ReadMemo({ readGuard: async () => ({ enabled: true, open: 0, key: "none" }) });
+    const app = { ...appOf(), memo };
+    const keep = { drops: ["sales" as const], freshMs: 60_000, serveMs: 60_000 };
+    const load = vi.fn(async () => "answer");
+    await runAnalytics(app, "k", { op: "x", keep }, load);
+    const acquire = vi.spyOn(analyticsBudgetOf(app.db), "acquire");
+    await expect(runAnalytics(app, "k", { op: "x", keep }, load)).resolves.toBe("answer");
+    expect(acquire).not.toHaveBeenCalled();
+    memo.bump(["sales"]);
+    await runAnalytics(app, "k", { op: "x", keep }, load);
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("logs a slow read with whether it joined one", async () => {
     const app = appOf();
     const now = vi.spyOn(Date, "now");
@@ -180,7 +215,7 @@ describe("runAnalytics", () => {
     gate.resolve(1);
     await read;
     now.mockRestore();
-    expect(app.logged).toEqual([{ op: "teamShifts", joined: false, queueWaitMs: 0, ranMs: 1_500, poolWaiting: 0 }]);
+    expect(app.logged).toEqual([{ op: "teamShifts", lane: "heavy", joined: false, queueWaitMs: 0, ranMs: 1_500, poolWaiting: 0 }]);
   });
 });
 

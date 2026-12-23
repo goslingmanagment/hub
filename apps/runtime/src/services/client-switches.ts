@@ -64,7 +64,8 @@ export const CLIENT_SWITCH_KEYS = [
  * voice-notes lane that the bootstrap's `voice` reads (R20 HF-4б,
  * voice-lane.ts); the lane's other two conditions are no setting (the provider
  * is built at boot, a voice profile is a row of its own), and the client sees
- * them within the bootstrap's TTL.
+ * them within the bootstrap's TTL. Last, the bootstrap's own flag
+ * `workboardWarmReport` (no feature flag of a page, no capability).
  */
 export const CLIENT_BOOTSTRAP_CONFIG_KEYS = [
   ...CLIENT_SWITCH_KEYS,
@@ -76,6 +77,7 @@ export const CLIENT_BOOTSTRAP_CONFIG_KEYS = [
   "chatExtensionConnectivityEnabled",
   "voiceNotesEnabled",
   "voiceNotesPageAllowlist",
+  "workboardWarmReport",
 ] as const;
 
 /** The resting minimum: every readable extension version passes until the owner sets one. */

@@ -9,6 +9,7 @@ import type { PgBoss } from "pg-boss";
 
 import type { RequestAuth } from "../api/request-auth.ts";
 import type { AppContext } from "../bootstrap.ts";
+import type { WorkboardLive } from "../services/workboard-live.ts";
 
 type AppLogger = NonNullable<AppContext["logger"]>;
 
@@ -32,4 +33,6 @@ export interface ApiModuleContext {
   auth: RequestAuth;
   /** Job-queue handle; null when the API boots without a database (contract generation). */
   boss: PgBoss | null;
+  /** «What changed» for Workboard, one for the process (services/workboard-live.ts). */
+  live: WorkboardLive;
 }

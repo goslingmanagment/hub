@@ -62,6 +62,8 @@ export async function runApiRuntime() {
 
   const shutdown = async () => {
     clearInterval(keepAlive);
+    // First: Workboard's tabs wait up to 25 s for a change, and `server.close()` waits for every request under way.
+    server.workboardLive.drain();
     // The watchdog lets a fallback Telegram send settle its outbox row before
     // the pool ends. These stops are bounded at 5 s each and run side by side,
     // well inside the api's 45 s stop grace (docker-compose.production.yml).
