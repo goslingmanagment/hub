@@ -142,11 +142,14 @@ export class WbLaneSteps {
 
     const rev = (await readWbState(db))[lane].rev + 1;
     const changes: WbRowChange[] = [];
+    let left = false;
     for (const kind of this.kinds) {
       const keys = new Set([...asked, ...due].flatMap((one) => (one.kind === kind.kind ? [one.key] : [])));
-      for (const key of await this.keysOf(db, kind, marks, changes, now)) keys.add(key);
+      const led = await this.keysOf(db, kind, marks, changes, now);
+      for (const key of led ?? []) keys.add(key);
       const list = [...keys];
       const taken = list.slice(0, slice * STEP_SLICES);
+      left ||= led === null || taken.length < list.length;
       await markWbKeys(db, { lane, kind: kind.kind, keys: list.slice(taken.length), at: now });
       for (let from = 0; from < taken.length; from += slice) {
         changes.push(...await this.compute(db, kind, taken.slice(from, from + slice), now, rev));
@@ -156,7 +159,7 @@ export class WbLaneSteps {
     const whole = await finishWbRebuilds(db, lane, [...new Set(asked.map((one) => one.kind))], now);
     await recordWbAudit(db, whole.map((kind) => ({ kind, what: "rebuild" })));
     if (changes.length > 0) await publishWbRev(db, { lane, rev, at: now });
-    return { rev: changes.length > 0 ? rev : null, more: marks.length === BATCH || asked.length > 0 || due.length === slice };
+    return { rev: changes.length > 0 ? rev : null, more: left || marks.length === BATCH || asked.length > 0 || due.length === slice };
   }
 
   /** The tables whose marks gather for a while, unless some kind wants them at once. */
@@ -168,8 +171,8 @@ export class WbLaneSteps {
     return [...wait].flatMap(([src, ms]) => (ms > 0 ? [{ src, before: new Date(now.getTime() - ms) }] : []));
   }
 
-  /** The keys the marks and the rows changed below lead to. A kind that cannot tell is asked for whole. */
-  private async keysOf(db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], now: Date): Promise<readonly string[]> {
+  /** The keys the marks and the rows changed below lead to. Null — it cannot be told, and the kind is asked for whole. */
+  private async keysOf(db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], now: Date): Promise<readonly string[] | null> {
     const keys: string[] = [];
     let whole = false;
     for (const input of kind.inputs) {
@@ -190,7 +193,7 @@ export class WbLaneSteps {
       }
     }
     if (whole) await this.rebuild(db, kind);
-    return whole ? [] : keys;
+    return whole ? null : keys;
   }
 
   private async compute(db: WbRead, kind: WbKind, keys: readonly string[], now: Date, rev: number): Promise<WbRowChange[]> {
