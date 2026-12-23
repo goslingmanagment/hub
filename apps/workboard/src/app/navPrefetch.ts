@@ -11,7 +11,7 @@ import { fanPagesQuery, myShiftsQuery, shiftSalesQuery } from "@/shared/reads";
 import { shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { periodOfAddress } from "@/shared/usePeriod";
 import { MAX_DAYS, readWindow, salesWindowKey } from "@/screens/sales/window";
-import { previewId } from "./edition.js";
+import { previewId } from "./document.js";
 import { fetchScreen } from "./screenCode.js";
 
 /**
@@ -24,7 +24,7 @@ export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, 
     case "today":
       return { queryKey: ["today", "day"], query: () => import("@/screens/today/data").then((data) => data.todayQuery()) };
     case "customs":
-      // CustomsEntry always resolves the board's edition on the all-pages read.
+      // CustomsEntry always chooses its board by the all-pages read.
       return { queryKey: ["customOrders", "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardQuery(null)) };
     case "fans":
       return queryTarget(fanPagesQuery());

@@ -26,7 +26,7 @@
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { CHATTER_SHIFT_PAGE_MIN_MESSAGES, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
@@ -54,19 +54,11 @@ export const SHIFTS_MAX_DAYS = SHIFT_READS_MAX_DAYS;
 /** The longest window `teamAuthorship` reads. */
 export const AUTHORSHIP_MAX_DAYS = 7;
 /** Up to this many days the grid has a column a day; a longer period has a column per 7 days back from its end (D4). */
-export const GRID_DAY_COLUMNS_MAX = 8;
+const GRID_DAY_COLUMNS_MAX = 8;
 /** The days of one column of a longer period. */
-export const GRID_CHUNK_DAYS = 7;
+const GRID_CHUNK_DAYS = 7;
 
 // ─────────────────────────────────────────────────────────── The future contract
-
-/** A page the shift wrote on. */
-export interface ShiftPage {
-  pageLabel: string;
-  messages: number;
-  /** CHATTER_SHIFT_PAGE_MIN_MESSAGES or more: the shift works the page, its sales count. */
-  counts: boolean;
-}
 
 export type { ShiftQuality };
 
@@ -81,16 +73,12 @@ export interface JournalShift {
   ongoing: boolean;
   /** «пауза с 11:02»: going on in a break; null — at work now, or over. */
   pause: string | null;
-  /** The shift's report day: the payout sheet's day, the grid's column (Hub's, = `when.payDay`). */
+  /** The shift's report day: the payout sheet's day, the grid's column (Hub's). */
   date: MoscowDay;
-  /** Its one label and duration (D12): «вс, 1–2 нояб. 21:00–05:49», «8 ч 21 мин», the pauses only for a hint. */
-  when: ShiftWhen;
   workedMinutes: number;
-  pages: ShiftPage[];
-  messages: number;
+  /** The labels of the pages it wrote on. */
+  pages: string[];
   salesNetMills: number;
-  /** Of the sales: those another chatter's overlapping shift holds too. */
-  overlapNetMills: number;
   perHourMills: number | null;
   /** null: not known (not read yet, Hub did not answer, or no numbers for this shift). */
   quality: ShiftQuality | null;
@@ -106,11 +94,7 @@ export interface Totals {
   perHourMills: number | null;
 }
 
-export interface GridColumn {
-  /** The day, or the first day of a chunk. */
-  key: string;
-  /** A day, or (a period longer than GRID_DAY_COLUMNS_MAX) up to 7 days back from its end. */
-  kind: "day" | "chunk";
+interface GridColumn {
   from: MoscowDay;
   to: MoscowDay;
   /** Days in the column: 1, or up to 7. */
@@ -123,12 +107,11 @@ export interface GridColumn {
   unknown: boolean;
 }
 
-export interface GridCell {
-  column: GridColumn;
+interface GridCell {
   salesNetMills: number;
   shifts: number;
   workedMinutes: number;
-  /** The shifts behind the cell, the earliest first: one opens directly, several are a choice. */
+  /** The shifts behind the cell. */
   list: JournalShift[];
 }
 
@@ -139,12 +122,6 @@ export interface GridRow {
   totals: Totals;
   /** The window just before (cut at the same point while this one goes on); null — Hub did not have it all. */
   previous: Totals | null;
-  /**
-   * Worked now, the team has a window before but Hub has none for them: it began
-   * to see them after that window began (half of it, or only now). Not «new»:
-   * nothing to compare with.
-   */
-  unmatched: boolean;
   /** No shift in this window: only their window before is shown. */
   gone: boolean;
   /** The report days behind the columns, even when the table groups them into weeks. */
@@ -168,7 +145,6 @@ export interface ShiftsModel {
   knownSince: MoscowDay | null;
   /** The team's usual numbers for the period, to spot an outlier. */
   norms: TeamNorms;
-  today: MoscowDay;
   /** The period's sales no shift held: in look-ins and nobody's, by page («вне смен»). */
   outside: SalesResponse["outside"];
 }
@@ -200,17 +176,14 @@ export interface NowState {
 
 // ─────────────────────────────────────────────────────────── Pure helpers
 
-function pagesOf(shift: Pick<SalesShift, "pages">): ShiftPage[] {
-  return shift.pages
-    .filter((page) => page.messages > 0)
-    .map((page) => ({ pageLabel: page.pageLabel, messages: page.messages, counts: page.messages >= CHATTER_SHIFT_PAGE_MIN_MESSAGES }));
-}
+const pagesOf = (shift: Pick<SalesShift, "pages">): string[] =>
+  shift.pages.flatMap((page) => (page.messages > 0 ? [page.pageLabel] : []));
 
 /**
  * The shifts came with their quality (`with: "numbers"`), all counted: the journal needs nothing else for it. A shift
  * still pending, or an older Hub's answer without the field: `teamChatterNumbers`.
  */
-export const salesHoldQuality = (sales: Pick<SalesResponse, "shifts">): boolean =>
+const salesHoldQuality = (sales: Pick<SalesResponse, "shifts">): boolean =>
   sales.shifts.every((shift) => shift.quality !== undefined && shift.quality.value !== null);
 
 const qualityOf = ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare }: ShiftQuality): ShiftQuality =>
@@ -277,12 +250,9 @@ export function journalOf(sales: SalesResponse, numbers: NumbersResponse | undef
         ongoing: shift.ongoing,
         pause: shiftPauseText(shift),
         date: shift.date,
-        when: shiftWhen(shift),
         workedMinutes: shift.workedMinutes,
         pages: pagesOf(shift),
-        messages: shift.authoredMessages,
         salesNetMills: shift.salesNetMills,
-        overlapNetMills: shift.overlapNetMills,
         perHourMills: perHourMills(shift.salesNetMills, shift.workedMinutes),
         quality: shift.quality?.value ? qualityOf(shift.quality.value) : found ? qualityOfChatterNumbers(found.numbers) : null,
         pace: shiftPace(found?.numbers),
@@ -298,10 +268,8 @@ export function journalOf(sales: SalesResponse, numbers: NumbersResponse | undef
  * period in chunks of 7 days back from its last day (D4: the last chunk is
  * full, the first holds the rest — 14 days are 7 + 7, 30 are 2 + 7 + 7 + 7 + 7).
  */
-export function columnsOf(days: readonly string[], today: MoscowDay, knownSince: MoscowDay | null, daily = false): GridColumn[] {
-  const make = (kind: "day" | "chunk", from: MoscowDay, to: MoscowDay): GridColumn => ({
-    key: from,
-    kind,
+function columnsOf(days: readonly string[], today: MoscowDay, knownSince: MoscowDay | null): GridColumn[] {
+  const make = (from: MoscowDay, to: MoscowDay): GridColumn => ({
     from,
     to,
     days: daysInRange(from, to),
@@ -309,8 +277,8 @@ export function columnsOf(days: readonly string[], today: MoscowDay, knownSince:
     future: from > today,
     unknown: knownSince !== null && to < knownSince,
   });
-  if (daily || days.length <= GRID_DAY_COLUMNS_MAX) return days.map((day) => make("day", day, day));
-  return periodChunks({ from: days[0]!, to: days.at(-1)! }, GRID_CHUNK_DAYS).map((chunk) => make("chunk", chunk.from, chunk.to));
+  if (days.length <= GRID_DAY_COLUMNS_MAX) return days.map((day) => make(day, day));
+  return periodChunks({ from: days[0]!, to: days.at(-1)! }, GRID_CHUNK_DAYS).map((chunk) => make(chunk.from, chunk.to));
 }
 
 type Daily = ReadonlyArray<{ date: string; salesNetMills: number; shifts: number; workedMinutes: number }>;
@@ -324,7 +292,7 @@ function gridRows(columns: GridColumn[]) {
   });
   const forLogin = new Map<number, GridCell[]>();
   const cellsOf = (daily: Daily, logins: number[] = []) => {
-    const cells = columns.map((column): GridCell => ({ column, salesNetMills: 0, shifts: 0, workedMinutes: 0, list: [] }));
+    const cells = columns.map((): GridCell => ({ salesNetMills: 0, shifts: 0, workedMinutes: 0, list: [] }));
     for (const day of daily) {
       const col = columnOf.get(day.date);
       if (col === undefined) continue;
@@ -337,8 +305,7 @@ function gridRows(columns: GridColumn[]) {
     return cells;
   };
   const place = (team: GridCell[], journal: JournalShift[]) => {
-    // The journal puts ongoing shifts first. A cell instead opens with the earliest shift.
-    for (const shift of [...journal].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+    for (const shift of journal) {
       const col = columnOf.get(shift.date);
       if (col === undefined) continue;
       team[col]!.list.push(shift);
@@ -352,14 +319,8 @@ function totalsOf(value: { shifts: number; workedMinutes: number; salesNetMills:
   return { shifts: value.shifts, workedMinutes: value.workedMinutes, salesNetMills: value.salesNetMills, perHourMills: value.perHourMills };
 }
 
-/** The grid's columns of a window before Hub answered (the skeleton of the same shape). */
-export function windowColumns(window: ShiftsWindow, today: MoscowDay): GridColumn[] {
-  return columnsOf(Array.from({ length: daysInRange(window.from, window.to) }, (_, index) => addDays(window.from, index)), today, null);
-}
-
 // ─────────────────────────────────────────────────────────── Outliers
 
-export { NO_NORMS, OUTLIER, slowReply, manyUnanswered, muchAi, type TeamNorms } from "@/shared/shiftNorms";
 import { NO_NORMS, normsOfQuality, type TeamNorms } from "@/shared/shiftNorms";
 
 /**
@@ -384,12 +345,11 @@ function normsOf(numbers: NumbersResponse | undefined, window: ShiftsWindow, tea
   return normsOfQuality(known);
 }
 
-export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY, daily = false, wholeTeam = false): ShiftsModel {
-  const today = moscowDayOf(sales.serverNow);
+export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex, wholeTeam: boolean): ShiftsModel {
   const knownSince = sales.knownSince === null ? null : moscowDayOf(sales.knownSince);
   // A shift is a login's (its review, its link); its name is the person's.
   const journal = journalOf(sales, numbers, people);
-  const columns = columnsOf(sales.team.daily.map((day) => day.date), today, knownSince, daily);
+  const columns = columnsOf(sales.team.daily.map((day) => day.date), moscowDayOf(sales.serverNow), knownSince);
   const { cellsOf, place } = gridRows(columns);
   const comparable = sales.previous !== null;
   const team: GridRow = {
@@ -397,7 +357,6 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     username: "Вся команда",
     totals: totalsOf(sales.team),
     previous: sales.previous === null ? null : totalsOf(sales.previous),
-    unmatched: false,
     gone: false,
     daily: sales.team.daily,
     cells: cellsOf(sales.team.daily),
@@ -408,7 +367,6 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     username: chatter.username,
     totals: totalsOf(chatter),
     previous: chatter.previous === null ? null : totalsOf(chatter.previous),
-    unmatched: comparable && chatter.previous === null && chatter.shifts > 0,
     // No shift, but money the rule gave them with no work to hold it («вне смен», by name): a row with that money.
     gone: chatter.shifts === 0 && chatter.salesNetMills === 0,
     daily: chatter.daily,
@@ -419,7 +377,7 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
   place(team.cells, journal);
   // Who worked first (Hub's order: the most money first); who did not, below.
   chatters.sort((left, right) => Number(left.gone) - Number(right.gone));
-  return { window, columns, team, chatters, journal, comparable, knownSince, norms: normsOf(numbers, window, wholeTeam ? sales : null), today, outside: sales.outside };
+  return { window, columns, team, chatters, journal, comparable, knownSince, norms: normsOf(numbers, window, wholeTeam ? sales : null), outside: sales.outside };
 }
 
 // ─────────────────────────────────────────────────────────── Reads
@@ -433,8 +391,6 @@ export interface ShiftsParams {
   current: boolean;
   /** Keep the period before while another one loads: only for a screen that reads the answers through `periodAnswers`. */
   keepPrevious?: boolean;
-  /** The screen shows only the quality the whole team's shifts come with (no pace, no PPV): the numbers are asked only when it lacks. */
-  qualityOnly?: boolean;
 }
 
 /**
@@ -442,7 +398,7 @@ export interface ShiftsParams {
  * their numbers — pace, PPV (`teamChatterNumbers`, slower: the journal fills
  * those columns when it answers).
  */
-export function useShiftsPeriod({ window, period, page, current, keepPrevious = false, qualityOnly = false }: ShiftsParams) {
+export function useShiftsPeriod({ window, period, page, current, keepPrevious = false }: ShiftsParams) {
   const salesPoll = useLivePollInterval(MINUTE);
   const numbersPoll = useLivePollInterval(5 * MINUTE);
   const salesQuery = shiftSalesQuery(shiftParams(window, page));
@@ -469,7 +425,6 @@ export function useShiftsPeriod({ window, period, page, current, keepPrevious = 
     ...numbersQuery,
     // The whole team's numbers, whatever page: `periodAnswers` takes them only for the days they hold.
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(numbersQuery.queryKey, () => []) } : {}),
-    enabled: !qualityOnly || sales.isError || (sales.data !== undefined && !sales.isPlaceholderData && !salesHoldQuality(sales.data)),
     staleTime: 5 * MINUTE,
     refetchInterval: current ? numbersPoll : false,
   });
@@ -552,7 +507,7 @@ export function useNowOnShift(page: string | null, held?: { sales: ReturnType<ty
           // Going on: up to Hub's «now», the pauses so far only in the hint.
           when: shiftWhen({ startedAt: shift.startedAt, endedAt: Math.max(now, Date.parse(shift.endedAt)), ongoing: true, workedMinutes: shift.workedMinutes }),
           workedMinutes: shift.workedMinutes,
-          pages: pagesOf(shift).map((one) => one.pageLabel),
+          pages: pagesOf(shift),
           salesNetMills: shift.salesNetMills,
           messages: shift.authoredMessages,
           waitingNow: shift.quality?.value ? shift.quality.value.unansweredAtEnd : waiting.data ? (found ? qualityOfChatterNumbers(found.numbers).unansweredAtEnd : null) : waiting.isError ? null : undefined,

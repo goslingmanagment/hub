@@ -218,7 +218,6 @@ describe("the streamed page", () => {
 describe("the plain page", () => {
   it.each([
     ["a frame", "/workboard/frame/report", { cookie: "s=1" }, "GET"],
-    ["the classic board", "/workboard/classic/", { cookie: "s=1" }, "GET"],
     ["a preview", "/workboard/preview/1", { cookie: "s=1" }, "GET"],
     ["HEAD", "/workboard/shifts", { cookie: "s=1" }, "HEAD"],
     ["the browser's prefetch", "/workboard/shifts", { cookie: "s=1", "sec-purpose": "prefetch" }, "GET"],

@@ -18,7 +18,7 @@ import { PriceField, UndoButton } from "./facts-banners";
 import { Timeline } from "./facts-steps";
 import { FanChatLink } from "./facts-chat";
 import { DeadlineForm } from "./facts-actions";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { Collapse } from "./facts-motion";
 import { changeWords, dollarsOf, dueWords, fanName, millsOfDollars, moveWords } from "./facts-words";
 

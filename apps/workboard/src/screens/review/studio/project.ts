@@ -10,8 +10,9 @@ import {
 } from "@agency_hub_core/contracts";
 import { aiUnedited, countedSaleMills, isHi } from "@agency_hub_core/ui/shiftReview";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
-import type { ReviewIndex, ReviewShift, ReviewTranscript, ReviewWait } from "../contract.js";
-import { ordered } from "../look.js";
+import type { ReviewShift } from "../contract.js";
+import { lookOrder } from "../look.js";
+import type { ReviewModel } from "../reviewIndex.js";
 import { minuteOf, isReply, isSend, type Thread, type Utterance, type Conversations } from "./conversation.js";
 import type { Minute, Pulse, Shift } from "./types.js";
 
@@ -92,7 +93,7 @@ export function figuresOf(data: Pick<TeamShiftReviewResponse, "sales">, shift: R
 /** Keep the shift, messages, waits and sales on one clock and one authorized response. */
 export function project(
   data: TeamShiftReviewResponse,
-  model: { index: ReviewIndex; waits: ReviewWait[]; transcript: (key: string) => ReviewTranscript | null },
+  model: ReviewModel,
   personName: string,
 ) {
   const { shift, totals, minutes, chats, silences } = model.index;
@@ -105,12 +106,7 @@ export function project(
     minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
   });
   const followUps = new Map(missed.map((item) => [item.chat + "|" + item.at, item]));
-  const order = new Map(
-    ordered(
-      chats.filter((r) => r.in.look),
-      "look",
-    ).map((r, i) => [r.key, i + 1]),
-  );
+  const order = new Map(lookOrder(chats).map((r, i) => [r.key, i + 1]));
   const credits = data.sales.filter(credited);
   const s = figuresOf(data, shift, personName);
   const points: Minute[] = minutes.map((m) => [

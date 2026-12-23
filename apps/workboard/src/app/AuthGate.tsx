@@ -4,7 +4,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { contentopsEntryHref, peerOriginOf, signInHopHref, siteOf } from "@agency_hub_core/ui/sites";
 import { signInHref } from "@/shared/hub";
 import { useMe } from "@/shared/useMe";
-import { ownerHome, previewId } from "./edition.js";
+import { ownerHome, previewId } from "./document.js";
 
 /**
  * Workboard needs Hub's session: `me` first. Nobody signed in → the sign-in on

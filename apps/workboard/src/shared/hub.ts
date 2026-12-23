@@ -2,7 +2,7 @@ import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { createClient, kernelOperations } from "@kernel/sdk";
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { bootFetch, warnOfUnusedBoot } from "./bootFetch";
 
 /**

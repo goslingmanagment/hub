@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { WorkboardNavResponse } from "@agency_hub_core/contracts";
 import type { MenuCountView } from "@agency_hub_core/ui/place";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { kernel } from "./hub.js";
 import { useLivePollInterval } from "./live.js";
 import { useMe } from "./useMe.js";

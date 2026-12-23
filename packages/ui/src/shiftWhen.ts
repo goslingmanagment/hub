@@ -56,11 +56,6 @@ export interface ShiftWhen {
   withPauses: string | null;
   /** Minutes from the start to the end, pauses included. */
   spanMinutes: number;
-  /**
-   * A night's day in words, for a cell's or a row's hint: «Ночь с вс на пн: в сетке и в выплатах это вс, 1 нояб., день
-   * начала смены.»; begun at 22:00 or later and mostly past midnight, the next day's. null for a shift within one day.
-   */
-  payDayNote: string | null;
 }
 
 const MINUTE_MS = 60_000;
@@ -101,13 +96,7 @@ export function shiftWhen(shift: ShiftSpanLike): ShiftWhen {
   const workedMinutes = shift.workedMinutes ?? null;
   const worked = workedMinutes === null ? null : formatDuration(Math.max(0, Math.round(workedMinutes)));
   const withPauses = workedMinutes !== null && spanMinutes - workedMinutes >= 1 ? `${formatDuration(spanMinutes)} с паузами` : null;
-  const night = `Ночь с ${weekdayOf(firstDay)} на ${weekdayOf(lastDay)}: в сетке и в выплатах это ${formatWeekdayDay(payDay)}`;
-  const payDayNote = !overnight
-    ? null
-    : payDay === firstDay
-      ? `${night}, день начала смены.`
-      : `${night}: смена началась в 22:00 или позже и большей частью шла после полуночи.`;
-  return { payDay, firstDay, lastDay, overnight, days, time, label: `${days} ${time}`, worked, withPauses, spanMinutes, payDayNote };
+  return { payDay, firstDay, lastDay, overnight, days, time, label: `${days} ${time}`, worked, withPauses, spanMinutes };
 }
 
 /** «8 ч 21 мин работы · 9 ч 46 мин с паузами»: the duration with its pauses, for a hint. */

@@ -8,13 +8,12 @@ import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { usePrefetch } from "@/shared/prefetch";
 import { reviewTarget } from "@/shared/reviewTarget";
 import { useShiftsAround, type ReviewShift } from "./data.js";
-import { studio } from "@/app/edition";
 import { usePeopleIndex } from "@/shared/people";
 
 /**
- * ← the chatter's previous shift · «Другая смена» · next shift → (spec §4.2).
+ * ← the chatter's previous shift · «Смены» · next shift → (spec §4.2).
  * A neighbour is read when the pointer or the focus reaches its arrow, not on
- * every open. «Другая смена» lists the chatter's shifts of the week around this
+ * every open. «Смены» lists the chatter's shifts of the week around this
  * one and the others' that overlapped it, each with its one label (D12: «вс,
  * 1–2 нояб. 21:00–05:49») and the time worked; it reads them once opened or
  * hovered. Its last item opens the chatter's card, with «← Разбор» back here.
@@ -35,19 +34,14 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
   // The card's «←» comes back to this review, which keeps its own «←» behind it (D16).
   const backHere = useBackState("Разбор");
   const pathTo = (userId: number, at: string) => {
-    const path = shiftPath(userId, at, location.search);
     const params = new URLSearchParams(location.search);
-    if (studio) {
-      const [to, query] = path.split("?");
-      const keep = new URLSearchParams(query);
-      for(const key of ["review","tempo","show","mode"]) {
-        const value = params.get(key);
-        if(value) keep.set(key,value);
-      }
-      return to + (keep.size ? "?" + keep : "");
+    const [to, query] = shiftPath(userId, at, location.search).split("?");
+    const keep = new URLSearchParams(query);
+    for(const key of ["review","tempo","show","mode"]) {
+      const value = params.get(key);
+      if(value) keep.set(key,value);
     }
-    const show = params.get("show");
-    return show ? `${path}${path.includes("?") ? "&" : "?"}show=${encodeURIComponent(show)}` : path;
+    return to + (keep.size ? "?" + keep : "");
   };
 
   const arrow = (at: string | null, direction: "previous" | "next") => {
@@ -117,7 +111,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
       ];
 
   return (
-    <div className={studio ? "review-stepper rNavigator" : "review-stepper"} role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
+    <div className="review-stepper rNavigator" role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
       {arrow(shift.previousAt, "previous")}
       <Menu
         label="Другая смена"
@@ -128,7 +122,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
         }}
         renderTrigger={({ ref, ...trigger }) => (
           <button ref={ref} type="button" className="review-stepper__pick" onFocus={() => setWanted(true)} {...trigger}>
-            {studio ? <><CalendarDays size={16}/>Смены</> : "Другая смена"}
+            <CalendarDays size={16}/>Смены
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
           </button>
         )}

@@ -1,0 +1,84 @@
+import { ChevronRight, LockKeyhole } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useMatches } from "react-router";
+import { carryParams } from "@/shared/links";
+import type { ScreenHandle } from "./routes.js";
+import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
+import { matchScreen, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";
+import { PRODUCT_BASE } from "./document.js";
+import { PreviewButton } from "./Preview.js";
+import { ThemeSwitch } from "./ThemeSwitch.js";
+
+const dayFormat = new Intl.DateTimeFormat("ru-RU", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: MOSCOW_TIME_ZONE,
+});
+
+/** Only these two labels depend on the clock. Align to the Moscow minute and stop in hidden tabs. */
+function BoardClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let timer: number | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const at = Date.now();
+      setNow(at);
+      timer = window.setTimeout(update, 60_000 - at % 60_000);
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  const day = dayFormat.format(now);
+  return (
+    <>
+      <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
+      <span className="wb-boardbar-hub" title="Время Workboard по Москве">
+        <LockKeyhole size={13} aria-hidden />
+        Hub · {formatTimeOfDay(now)} МСК
+      </span>
+    </>
+  );
+}
+
+export function BoardBar({ canPreview, role, sectionId }: { canPreview: boolean; role: Role; sectionId: string | null }) {
+  const location = useLocation();
+  const screen = useMemo(() => matchScreen(PRODUCT_BASE + location.pathname)?.screen, [location.pathname]);
+  const handle = useMatches().at(-1)?.handle as ScreenHandle | undefined;
+  const section = sectionId && screenById(sectionId);
+  const parent = handle?.detailTitle && section && section.product === "workboard" ? section : null;
+  const home = screen?.id === "today";
+  return (
+    <div className="wb-boardbar">
+      <div>
+        {home ? (
+          <strong>Сегодня</strong>
+        ) : (
+          <>
+            <Link to="/today">Сегодня</Link>
+            <ChevronRight size={14} aria-hidden />
+            {parent && (
+              <>
+                <Link to={{ pathname: screenEntryPath(parent, role).slice(PRODUCT_BASE.length), search: carryParams(location.search).toString() }}>
+                  {parent.label}
+                </Link>
+                <ChevronRight size={14} aria-hidden />
+              </>
+            )}
+            <strong>{handle?.detailTitle ?? screen?.title ?? (section ? section.title : "Workboard")}</strong>
+          </>
+        )}
+        <BoardClock />
+        {canPreview && <PreviewButton />}
+        <ThemeSwitch />
+      </div>
+    </div>
+  );
+}

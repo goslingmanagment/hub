@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
-import { studio, previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { useMe } from "@/shared/useMe";
 import { useLivePollInterval } from "@/shared/live";
 import { kernel } from "@/shared/hub";
@@ -83,6 +83,7 @@ function Row({ matter, now }: { matter: Matter; now: number }) {
 /** How many lines «Сегодня» shows; the rest are in «Ждут вас». */
 const SHOWN = 3;
 
+/** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
 export function useMyMatters(workboardOnly: boolean) {
   const { leadsTeam } = useMe();
   const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: useLivePollInterval(MINUTE) });
@@ -93,18 +94,17 @@ export function useMyMatters(workboardOnly: boolean) {
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
       || left.since.localeCompare(right.since) || left.matter.id - right.matter.id), [list.data?.matters, workboardOnly]);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
-  return { list, matters, now, personal: studio && !leadsTeam };
+  return { list, matters, now, personal: !leadsTeam };
 }
 
-/** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
-export function MyMatters({ title = "Ждут вас", workboardOnly = false }: { title?: string; workboardOnly?: boolean }) {
-  const { list, matters, now, personal } = useMyMatters(workboardOnly);
+export function MyMatters() {
+  const { list, matters, now, personal } = useMyMatters(false);
   const shown = matters.slice(0, SHOWN);
   if (personal && list.data && !matters.length && !list.isError) return null;
   return (
     <section className="wt-strip" aria-labelledby="wt-mine">
       <h2 className="wt-strip__title" id="wt-mine">
-        {title}
+        Ждут вас
         {matters.length > 0 && <Link className="wt-link wt-strip__all" to="/waiting">{matters.length > SHOWN ? `все ${matters.length}` : "открыть"}</Link>}
       </h2>
       {list.isLoading ? <p className="ui-muted wt-strip__none">Смотрим…</p>

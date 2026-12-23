@@ -5,7 +5,7 @@ import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
 import { Button, ErrorState } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
-import { studio, previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 import { useLivePollInterval } from "@/shared/live";
 import { personalMattersQuery } from "@/shared/myMatters";
 import { PartPlace } from "@/shared/part";
@@ -41,7 +41,7 @@ function OwnWaiting() {
   const list = useQuery({ ...personalMattersQuery, refetchInterval: useLivePollInterval(MINUTE) });
   const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
-  const findings = studio && (only === null || only === "customs")
+  const findings = (only === null || only === "customs")
     && list.data?.kinds.some(({ kind, open }) => kind === CUSTOM_FINDING_KIND && open > 0);
   const context: WaitingContext = useMemo(() => ({
     question: NOTHING_TO_OPEN,
@@ -59,7 +59,7 @@ function OwnWaiting() {
       <ScreenHeader
         title="Ждут вас"
         actions={previewId === null && <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
-        meta={studio && only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
+        meta={only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
         updatedAt={list.dataUpdatedAt}
         stale={list.isRefetchError}
         onRefresh={() => void list.refetch()}
@@ -72,7 +72,7 @@ function OwnWaiting() {
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : (
           <>
-            {(!studio || !only || only === "asks") && <MyOpenQuestions asked={asked} onOpen={(id) => setParam("question", String(id))} />}
+            {(!only || only === "asks") && <MyOpenQuestions asked={asked} onOpen={(id) => setParam("question", String(id))} />}
             <WaitingList
               matters={mine}
               kinds={list.data?.kinds ?? []}

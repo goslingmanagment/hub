@@ -16,7 +16,6 @@ import {
   type RegistryPerson,
   type Slot,
 } from "./registry.js";
-import { studio } from "@/app/edition";
 import { useMe } from "@/shared/useMe";
 
 /**
@@ -139,7 +138,7 @@ function ScheduleBlock({ person, slots, leaves, waits, onEdit }: {
       description={<>Время московское. Слот решает, чья продажа на стыке смен.{SLOT_SOURCE_NOTE && <span className="registry-source">{SLOT_SOURCE_NOTE}</span>}</>}
       actions={onEdit && <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={onEdit}>Изменить с даты</Button>}
     >
-      {studio && onEdit && person.role === "chatter" && (slots || waits) && <LeaveEditor person={person} leaves={leaves ?? []} disabled={!slots} />}
+      {onEdit && person.role === "chatter" && (slots || waits) && <LeaveEditor person={person} leaves={leaves ?? []} disabled={!slots} />}
       {lines.length === 0 ? <p className="access-text">Графика нет.</p> : (
         <div className="registry-lines">
           {lines.map((line) => {

@@ -5,7 +5,7 @@
  * gets a row and a redirect, never a second screen. `tests/old-addresses.test.ts` walks every row through the layers
  * that answer it: Hub's server (a Workboard address on the console's name, or on the team's former name `chatgoose.`,
  * goes to the team's name through the one-time hand-off, `signin-handoff.ts workboardOnConsoleRedirect` and
- * `workboardOnFormerTeamRedirect`), the console (`/team/*`,
+ * `workboardOnFormerTeamRedirect`; the retired second board's, `workboardSecondBoardRedirect`), the console (`/team/*`,
  * `apps/dashboard/src/lib/workboard.ts`), and Workboard's router (`workboardOldAddress` below). The browser keeps an
  * address's `#…` across a server's redirects.
  */
@@ -23,6 +23,9 @@ export interface RouterAddress {
  */
 export function workboardOldAddress(at: RouterAddress): RouterAddress | null {
   const path = at.pathname.replace(/\/+$/, "") || "/";
+  // Workboard is one board: what opened under `/classic` or `/beta` is at the plain address.
+  const second = /^\/(?:classic|beta)(\/.*)?$/.exec(path);
+  if (second) return { ...at, pathname: second[1] ?? "/" };
   // «Реактивация» now opens on «Спендеры». Source bookmarks still belong on «Источники».
   if (path === "/fans/sources") {
     const search = new URLSearchParams(at.search);
@@ -83,7 +86,7 @@ export function registryTabLanding(at: RouterAddress, owner: boolean): { hub: st
 
 /** Workboard's router paths of its old addresses (routes.tsx registers `OldAddress` on each). */
 export const WORKBOARD_OLD_PATHS: readonly string[] = [
-  "fans/sources", "decisions", "my/shifts", "my/shifts/:shiftId", "shifts/report/:shiftId", "my/reports", "sales", "people", "people/:ref", "people/:ref/:tab", "access", "payouts",
+  "classic/*", "beta/*", "fans/sources", "decisions", "my/shifts", "my/shifts/:shiftId", "shifts/report/:shiftId", "my/reports", "sales", "people", "people/:ref", "people/:ref/:tab", "access", "payouts",
 ];
 
 /** One address opened today and where it lands: both absolute, as a browser shows them. */
@@ -115,6 +118,12 @@ export const OLD_ADDRESSES: readonly OldAddressRow[] = [
   { who: "extension 3.29.1", from: `${CHATGOOSE}/workboard/`, to: `${TEAM}/workboard/` },
   { who: "extension 3.29.1, matter", from: `${CHATGOOSE}/workboard/my/shifts/812`, to: `${TEAM}/workboard/report/812` },
   { who: "extension, matter", from: `${CHATGOOSE}/workboard/report/812`, to: `${TEAM}/workboard/report/812` },
+  // The second board beside today's (`/classic`) and today's own first address (`/beta`), until 2026-12-23.
+  { who: "bookmark of the classic board", from: `${TEAM}/workboard/classic/`, to: `${TEAM}/workboard/` },
+  { who: "bookmark of the classic board", from: `${TEAM}/workboard/classic/shifts?days=7#sales`, to: `${TEAM}/workboard/shifts?days=7#sales` },
+  { who: "bookmark of the classic board, moved twice", from: `${HUB}/workboard/classic/my/shifts/812?sale=9`, to: `${TEAM}/workboard/report/812?sale=9` },
+  { who: "bookmark of the beta", from: `${CHATGOOSE}/workboard/beta/today`, to: `${TEAM}/workboard/today` },
+  { who: "bookmark of the beta, «Глазами чаттера»", from: `${TEAM}/workboard/beta/preview/42/today`, to: `${TEAM}/workboard/preview/42/today` },
   { who: "source fans bookmark", from: `${TEAM}/workboard/fans/sources`, to: `${TEAM}/workboard/reactivation?mode=sources` },
   // The agents' skills.
   { who: "agents' skills", from: `${CHATGOOSE}/workboard/customs`, to: `${TEAM}/workboard/customs` },

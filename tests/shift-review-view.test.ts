@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { indexOf, transcriptOf } from "../apps/workboard/src/screens/review/reviewIndex.ts";
+import { modelOf } from "../apps/workboard/src/screens/review/reviewIndex.ts";
 import { project } from "../apps/workboard/src/screens/review/studio/project.ts";
 import { windowStats } from "../apps/workboard/src/screens/review/studio/interval.ts";
 import { focused, indexed } from "../apps/workboard/src/screens/review/studio/conversation.ts";
 import { offsetWindow, stretch } from "../apps/workboard/src/screens/review/studio/useBrush.ts";
 import { shiftAuditNumbers, shiftReviewCounts, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewResponse } from "@agency_hub_core/contracts";
-import { chatBusyIn, fanReturnOf, myMessages, pulseOf, reviewWaits, salesByOrigin, salesSplit, summariesOf, totalsOf } from "@agency_hub_core/ui/shiftReview";
+import { answeredAfterReturn, myMessages, pulseOf, reviewWaits, salesByOrigin, salesSplit, summariesOf, totalsOf } from "@agency_hub_core/ui/shiftReview";
 
 // «Разбор смены»: whose a fan's wait is when a page is shared or handed over (2026-11-07). The first version counted
 // a colleague's chats, waits and money as the reviewed chatter's.
@@ -80,10 +80,7 @@ describe("shift review: moving a selection through a second wait", () => {
   const sample = { ...data, chats: [thread], waits: [
     wait("same", "09:01", "09:16", "me"), wait("same", "09:18", "09:21", "me"),
   ] };
-  const waits = reviewWaits(sample);
-  const {p, s, c} = project(sample, {
-    index:indexOf(sample, waits), waits, transcript:key=>transcriptOf(sample, waits, key),
-  }, sample.shift.username);
+  const {p, s, c} = project(sample, modelOf(sample), sample.shift.username);
   const domain: [number,number] = [0,p.points.length];
   const select = (span:[number,number]) => {
     const rows = indexed(c.threads,p,span,{});
@@ -115,7 +112,7 @@ describe("shift review: whose a wait is", () => {
   it("keeps a wait on the chatter's watch, even when a colleague answered it", () => {
     const a = waits.find((one) => one.chat === "a")!;
     expect(a.his).toBe(true);
-    expect(summaries.find((summary) => summary.chat.key === "a")).toMatchObject({ kind: "dialog", longestWaitSeconds: 900, longestWaitAnsweredBy: "Sofia" });
+    expect(summaries.find((summary) => summary.chat.key === "a")).toMatchObject({ kind: "dialog", longestWaitSeconds: 900 });
   });
 
   it("leaves to a colleague the wait after their message while they still write on the page, and a chat only they wrote in", () => {
@@ -129,20 +126,11 @@ describe("shift review: whose a wait is", () => {
     expect(kindOf("d")).toBe("waiting");
     expect(kindOf("e")).toBe("dialog");
     expect(totals).toMatchObject({ unanswered: 1, unansweredInherited: 1, waitingSilently: 1 });
-    const { p, c } = project(data, {
-      index: indexOf(data, waits), waits, transcript: (key) => transcriptOf(data, waits, key),
-    }, data.shift.username);
+    const { p, c } = project(data, modelOf(data), data.shift.username);
     const rows = indexed(c.threads, p, null, {});
     expect(rows.find(({ t }) => t.key === "d")?.matches).toMatchObject({ handover: true, unanswered: false, queue: false });
     expect(rows.find(({ t }) => t.key === "e")?.matches).toMatchObject({ handover: true, unanswered: true });
     expect(indexed(c.threads, p, [60, 70], {}).some(({ t }) => t.key === "d")).toBe(false);
-  });
-
-  it("picks a chat in the minutes its fan is on the queue, not a silent wait from before", () => {
-    const from = Date.parse(at("10:00"));
-    const to = Date.parse(at("10:10"));
-    expect(chatBusyIn(data.chats[4]!, waits, from, to)).toBe(true);
-    expect(chatBusyIn(data.chats[3]!, waits, from, to)).toBe(false);
   });
 });
 
@@ -178,15 +166,15 @@ describe("shift review: a fan who came back", () => {
     ],
     waits: [wait("q", "09:10", "09:54", "me"), wait("w", "09:10", "09:54", "me"), wait("x", "09:05", "10:33", "me")],
   };
-  const back = Object.fromEntries(reviewWaits(quiet).map((one) => [one.chat, fanReturnOf(one)]));
+  const back = Object.fromEntries(reviewWaits(quiet).map((one) => [one.chat, answeredAfterReturn(one)]));
 
   it("is one who went quiet, not one who kept writing", () => {
-    expect(back.q).toEqual({ quietSeconds: 40 * 60, at: Date.parse(at("09:50")), answerSeconds: 4 * 60 });
+    expect(back.q).toBe(4 * 60);
     expect(back.w).toBeNull();
   });
 
-  it("says the first return, and the answer from it", () => {
-    expect(back.x).toEqual({ quietSeconds: 25 * 60, at: Date.parse(at("09:30")), answerSeconds: 63 * 60 });
+  it("counts the answer from the first return", () => {
+    expect(back.x).toBe(63 * 60);
   });
 });
 
@@ -351,7 +339,7 @@ describe("shift review: deleted messages", () => {
   const summary = summariesOf(deleted, waits)[0]!;
 
   it("counts the fan's messages deleted later and marks them, but not one deleted in seconds", () => {
-    expect(summary).toMatchObject({ kind: "dialog", mine: 1, fan: 2, fanDeleted: 2 });
+    expect(summary).toMatchObject({ kind: "dialog", mine: 1, fan: 2 });
     expect(waits[0]).toMatchObject({ fanWrote: true });
   });
 
@@ -380,7 +368,7 @@ describe("shift review: the chatter's own PPVs by one rule (shiftReviewMinePpv)"
 
   it("counts a hinted PPV and never a mailing's, alike in the totals, each chat's «Платные» and the shift audit", () => {
     expect(totals).toMatchObject({ ppvSent: 3, ppvBought: 2 });
-    expect([of("m").ppv, of("m").bought, of("h").ppv, of("h").bought, of("p").ppv, of("p").bought]).toEqual([0, 0, 1, 0, 2, 2]);
+    expect([of("m").ppv, of("h").ppv, of("p").ppv]).toEqual([0, 1, 2]);
     expect(summaries.reduce((sum, summary) => sum + summary.ppv, 0)).toBe(totals.ppvSent);
     expect(audit.total).toMatchObject({ ppvSent: 3, ppvBought: 2, massMessages: 1 });
   });

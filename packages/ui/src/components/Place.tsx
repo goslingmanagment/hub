@@ -101,8 +101,7 @@ export interface PlaceSidebarProps {
   home: string;
   /** The products' switcher under the brand line (place.ts `productLinks`); empty: the brand is a link home. */
   products: readonly ProductLink[];
-  /** The search field and ⌘K (absent: true). A chatter's two items need none. */
-  search?: boolean;
+  /** The words of the search field («Найти» when absent). */
   searchLabel?: string;
   /** Optional product controls between navigation and account. */
   tools?: ReactNode;
@@ -268,13 +267,11 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
   return (
     <aside className="ui-side">
       {props.products.length > 1 ? <Switcher brand={props.brand} products={props.products} /> : <Brand here={props.here} brand={props.brand} home={props.home} />}
-      {props.search !== false && (
-        <button type="button" className="ui-side__search" onClick={props.onSearch} aria-keyshortcuts={PALETTE_ARIA_SHORTCUT} title={`Найти (${PALETTE_SHORTCUT})`}>
-          <Search size={16} strokeWidth={1.75} aria-hidden />
-          <span>{props.searchLabel ?? "Найти"}</span>
-          <Kbd>{PALETTE_SHORTCUT}</Kbd>
-        </button>
-      )}
+      <button type="button" className="ui-side__search" onClick={props.onSearch} aria-keyshortcuts={PALETTE_ARIA_SHORTCUT} title={`Найти (${PALETTE_SHORTCUT})`}>
+        <Search size={16} strokeWidth={1.75} aria-hidden />
+        <span>{props.searchLabel ?? "Найти"}</span>
+        <Kbd>{PALETTE_SHORTCUT}</Kbd>
+      </button>
       <nav aria-label="Разделы" className="ui-side__nav">
         <Items items={menu.upper} props={props} />
         {menu.lower.length > 0 && (
@@ -381,9 +378,7 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sideb
   const searchOpenNow = useRef(searchOpen);
   searchOpenNow.current = searchOpen;
   useEffect(() => setDrawer(false), [location.key]);
-  const searchable = sidebar.search !== false;
   useEffect(() => {
-    if (!searchable) return;
     function onKeyDown(event: KeyboardEvent) {
       if (!isPaletteShortcut(event)) return;
       event.preventDefault();
@@ -392,7 +387,7 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sideb
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setSearchOpen, searchable]);
+  }, [setSearchOpen]);
   const openSearch = () => {
     setDrawer(false);
     setSearchOpen(true);
@@ -407,11 +402,9 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sideb
             <Burger size={20} strokeWidth={1.75} aria-hidden />
           </button>
           <Brand here={sidebar.here} brand={sidebar.brand} home={sidebar.home} />
-          {searchable && (
-            <button type="button" className="ui-strip__button ui-strip__search" aria-label="Найти" onClick={openSearch}>
-              <Search size={18} strokeWidth={1.75} aria-hidden />
-            </button>
-          )}
+          <button type="button" className="ui-strip__button ui-strip__search" aria-label="Найти" onClick={openSearch}>
+            <Search size={18} strokeWidth={1.75} aria-hidden />
+          </button>
         </div>
         {children}
         {dock && <nav className="ui-place__dock" aria-label="Быстрый доступ">

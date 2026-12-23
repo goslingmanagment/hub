@@ -11,7 +11,7 @@ import {
   CHATTER_SHIFT_PIECE_MIN_MESSAGES,
 } from "@agency_hub_core/contracts";
 import { METRICS } from "@/shared/metrics";
-import { OUTLIER } from "./data.js";
+import { OUTLIER } from "@/shared/shiftNorms";
 
 /**
  * «Как это считается» at the bottom of Смены: the rules of the console's

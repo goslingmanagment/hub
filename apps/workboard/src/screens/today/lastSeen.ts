@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { previewId } from "@/app/edition";
+import { previewId } from "@/app/document";
 
 /**
  * How a block of the home stood last time, on the visit before too, while its answer is on its way (`now` null): a block

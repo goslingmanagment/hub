@@ -71,7 +71,7 @@ import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
 import { narrowWebSessionRefusal } from "../services/narrow-web-session.ts";
 import { asFanReader, FAN_READ_OPERATIONS } from "../services/fan-reads.ts";
-import { WORKBOARD_MOVED_HEADER, signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect } from "../services/signin-handoff.ts";
+import { WORKBOARD_MOVED_HEADER, signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect, workboardSecondBoardRedirect } from "../services/signin-handoff.ts";
 import { contentopsAddress, contentopsDownPage, contentScreenOf, createContentopsProbe, pageOf, postOf, testOwnerPage } from "../services/content-screens-moved.ts";
 import type { ApiModuleContext } from "../modules/context.ts";
 import { registerAgentReadRoutes } from "../modules/agent-read/index.ts";
@@ -457,10 +457,11 @@ export async function buildApiServer(appContext: AppContext) {
 
   // Workboard has one address, the team's name: a Workboard page asked for on the console's name, or on the team's
   // former name once nginx there says Workboard moved, leaves for the same path there through the one-time hand-off
-  // (signin-handoff.ts), before any file or app shell is served.
+  // (signin-handoff.ts), before any file or app shell is served. An address of the retired second board is this board's.
   server.addHook("onRequest", async (request, reply) => {
     const asked = { here: requestOriginOf(request), method: request.method, url: request.url };
-    const to = workboardOnConsoleRedirect(asked, signinNames)
+    const to = workboardSecondBoardRedirect(asked)
+      ?? workboardOnConsoleRedirect(asked, signinNames)
       ?? workboardOnFormerTeamRedirect({ ...asked, moved: request.headers[WORKBOARD_MOVED_HEADER] === "1" }, signinNames);
     if (to === null) return;
     reply.header("cache-control", "no-store");

@@ -1,4 +1,4 @@
-/** Use the classic journal's parameter names so that a bookmark or the edition switch keeps the order. */
+/** The parameter names are the ones journal bookmarks have always carried, so an old one keeps its order. */
 const urlKeys = {
   person: "who", date: "when", worked: "worked", sales: "sales", hour: "perHour",
   pace: "pace", reply: "reply", wait: "unanswered", ai: "ai",

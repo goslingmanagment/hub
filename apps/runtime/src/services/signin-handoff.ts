@@ -192,6 +192,18 @@ export function workboardOnFormerTeamRedirect(input: { here: string | null; meth
 }
 
 /**
+ * Workboard is one board. Until 2026-12-23 a second one stood beside it at `/workboard/classic/…`, and today's board
+ * itself began at `/workboard/beta/…`: a bookmark of either opens the same address without that part, on whatever name
+ * it is asked for. The browser keeps the `#…`. Null: not such an address. A link followed inside Workboard goes by the
+ * same rule in its router (packages/ui/src/old-addresses.ts).
+ */
+export function workboardSecondBoardRedirect(input: { method: string; url: string }): string | null {
+  if (input.method !== "GET" && input.method !== "HEAD") return null;
+  const second = /^\/workboard\/(?:classic|beta)(?=[/?]|$)\/?/.exec(input.url);
+  return second === null ? null : `${WORKBOARD_PATH}/${input.url.slice(second[0].length)}`;
+}
+
+/**
  * A page of the developer's own machine on the one-name dev setup
  * (`localhost`, `127.0.0.1`, `[::1]`, any port). Not `*.localhost`: a local
  * stand of several names configures them (WEB_CONSOLE_ORIGIN, WEB_TEAM_ORIGIN)

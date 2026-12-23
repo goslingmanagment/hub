@@ -35,15 +35,10 @@
     grid-column: 1 / -1;
   }
 
-  /* The person's own day from a laptop up: the last shift's two cards on the left, «Ждут вас» beside them, one height. */
+  /* The person's own day from a laptop up: the cards of the last shift side by side. */
   @media (min-width: 1024px) {
     .today-grid--own {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .today-card--waiting {
-      grid-column: 2;
-      grid-row: 1 / span 2;
     }
   }
 
@@ -105,18 +100,6 @@
     margin-left: auto;
     font-size: var(--ui-fs-14);
     font-weight: 400;
-  }
-
-  .today-card__head {
-    margin: var(--ui-space-3) 0 var(--ui-space-1);
-    color: var(--ui-text-2);
-    font-size: var(--ui-fs-13);
-    line-height: var(--ui-lh-13);
-    font-weight: 600;
-  }
-
-  .today-card__head--bad {
-    color: var(--ui-bad-text);
   }
 
   .today-card p {
@@ -210,16 +193,6 @@
     overflow-wrap: anywhere;
   }
 
-  .today-list__what {
-    min-width: 0;
-    color: var(--ui-text-2);
-    overflow-wrap: anywhere;
-  }
-
-  .today-list__what--bad {
-    color: var(--ui-bad-text);
-  }
-
   .today-list__note {
     color: var(--ui-text);
     white-space: pre-line;
@@ -289,40 +262,6 @@
   }
 
   /* ------------------------------------------------------------ The team's part */
-
-  .today-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-2) var(--ui-space-4);
-    margin: 0;
-  }
-
-  .today-steps__one dt {
-    color: var(--ui-text-2);
-    font-size: var(--ui-fs-13);
-    line-height: var(--ui-lh-13);
-  }
-
-  .today-steps__one dd {
-    margin: 2px 0 0;
-    font-size: var(--ui-fs-16);
-    line-height: var(--ui-lh-16);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .today-steps__one--none dd {
-    color: var(--ui-text-3);
-    font-weight: 400;
-  }
-
-  /* A standing fact, not an event: one quiet line, no painted panel. */
-  .today-unled {
-    margin: 0;
-    color: var(--ui-text-2);
-    font-size: var(--ui-fs-14);
-    line-height: var(--ui-lh-14);
-  }
 
   .today-first__cols {
     display: grid;

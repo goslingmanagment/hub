@@ -4,11 +4,9 @@ import { reviewWaits, summariesOf } from "@agency_hub_core/ui/shiftReview";
 
 import type { ReviewShift } from "../apps/workboard/src/screens/review/contract.ts";
 import { rowOf } from "../apps/workboard/src/screens/review/look.ts";
-import { pulseSalesOf } from "../apps/workboard/src/screens/review/sales.ts";
 
 // «Разбор смены» → «Платные»: a chat's paid messages are the chatter's own PPVs (`shiftReviewMinePpv`), as the shift's
-// totals count them. A mailing bought is no one's; a PPV bought whose price Hub does not know yet says no sum at all,
-// never $0.00 or a short one.
+// totals count them. A mailing bought is no one's; a PPV whose price Hub does not know yet is one all the same.
 
 const at = (time: string) => `2026-11-06T${time}:00.000Z`;
 
@@ -54,55 +52,37 @@ function paidOf(messages: ShiftReviewMessage[]) {
   const waits = reviewWaits(data);
   const row = rowOf(summariesOf(data, waits)[0]!, shift, waits);
   const reason = row.reasons.find((one) => one.kind === "offer" || one.kind === "paid");
-  return { inPaid: row.in.paid, text: reason?.text ?? null, focus: reason?.focus ?? null, sales: pulseSalesOf(data.chats) };
+  return { inPaid: row.in.paid, focus: reason?.focus ?? null };
 }
 
-// The reason's text keeps its spaces unbreakable (`unbreakable`): compared with plain spaces.
-const plain = (text: string | null) => text?.replace(/\u00a0/g, " ") ?? null;
-
 describe("shift review: a chat's paid messages", () => {
-  it("leaves a bought mailing out: no reason, no «Платные», no purchase on the pulse", () => {
+  it("leaves a bought mailing out: no reason, no «Платные»", () => {
     const paid = paidOf([fan("09:10"), ppv("09:20", { mass: true, priceMills: 15_000, bought: true })]);
-    expect(paid).toEqual({ inPaid: false, text: null, focus: null, sales: [] });
+    expect(paid).toEqual({ inPaid: false, focus: null });
   });
 
-  it("sums and opens only the chatter's own PPV beside a bought mailing", () => {
+  it("opens only the chatter's own PPV beside a bought mailing", () => {
     const paid = paidOf([
       fan("09:10"),
       ppv("09:20", { mass: true, priceMills: 15_000, bought: true }),
       ppv("09:40", { priceMills: 25_000, bought: true }),
     ]);
-    expect(paid.inPaid).toBe(true);
-    expect(plain(paid.text)).toBe("платное $25.00 куплено");
-    expect(paid.focus).toBe("09:40-ppv");
-    expect(paid.sales).toEqual([{ at: Date.parse(at("09:40")), chat: "page-1:c", mills: 25_000, kind: "bought" }]);
+    expect(paid).toEqual({ inPaid: true, focus: "09:40-ppv" });
   });
 
-  it("says a PPV of unknown price bought without a sum", () => {
-    const paid = paidOf([fan("09:10"), ppv("09:20", { pricedHint: true, priceMills: null, bought: true })]);
-    expect(paid.inPaid).toBe(true);
-    expect(plain(paid.text)).toBe("платное куплено");
-    expect(paid.focus).toBe("09:20-ppv");
-    // No price, no point on the pulse's money.
-    expect(paid.sales).toEqual([]);
+  it("opens a PPV of unknown price, bought or not", () => {
+    for (const bought of [true, false]) {
+      expect(paidOf([fan("09:10"), ppv("09:20", { pricedHint: true, priceMills: null, bought })])).toEqual({ inPaid: true, focus: "09:20-ppv" });
+    }
   });
 
-  it("says no sum of several when one bought has no price yet, putting tips first", () => {
-    const tip = { ...fan("09:15"), tipMills: 5_000 };
+  it("opens the first bought of several, before a tip that came earlier", () => {
     const paid = paidOf([
       fan("09:10"),
-      tip,
-      ppv("09:20", { pricedHint: true, priceMills: null, bought: true }),
+      { ...fan("09:15"), tipMills: 5_000 },
+      ppv("09:20", { priceMills: 10_000, bought: false }),
       ppv("09:40", { priceMills: 25_000, bought: true }),
-      ppv("10:00", { priceMills: 10_000, bought: false }),
     ]);
-    expect(plain(paid.text)).toBe("чаевые $5.00, платные: куплено 2 из 3");
-  });
-
-  it("opens a PPV of unknown price nobody bought", () => {
-    const paid = paidOf([fan("09:10"), ppv("09:20", { pricedHint: true, priceMills: null, bought: false })]);
-    expect(paid.inPaid).toBe(true);
-    expect(plain(paid.text)).toBe("платное не куплено");
-    expect(paid.focus).toBe("09:20-ppv");
+    expect(paid).toEqual({ inPaid: true, focus: "09:40-ppv" });
   });
 });

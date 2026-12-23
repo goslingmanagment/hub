@@ -163,12 +163,11 @@ describe("Workboard's page", () => {
     expect(logged).toEqual(["/workboard/"]);
   });
 
-  it("stays the build's file for a frame, the classic page, a preview, a HEAD, a prefetch and nobody signed in", async (context) => {
+  it("stays the build's file for a frame, a preview, a HEAD, a prefetch and nobody signed in", async (context) => {
     if (!server) return context.skip();
     inside = [];
     const plain = {
       frame: await get("boot-chatter", "/workboard/frame/report"),
-      classic: await get("boot-chatter", "/workboard/classic/"),
       preview: await get("boot-owner", "/workboard/preview/1"),
       prefetch: await get("boot-owner", "/workboard/", { "sec-purpose": "prefetch" }),
       nobody: await get(null, "/workboard/"),
