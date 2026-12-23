@@ -7,6 +7,9 @@ const claims = vi.hoisted(() => ({ surfaceDueSaleDisputes: vi.fn(async () => 1) 
 const matters = vi.hoisted(() => ({ readMattersList: vi.fn(async () => "list"), readMattersWaiting: vi.fn(async () => "waiting") }));
 vi.mock("../apps/runtime/src/services/sale-claims.ts", async (importOriginal) => ({ ...(await importOriginal<typeof ClaimsModule>()), ...claims }));
 vi.mock("../apps/runtime/src/services/matters.ts", async (importOriginal) => ({ ...(await importOriginal<typeof MattersModule>()), ...matters }));
+vi.mock("../apps/runtime/src/workboard/rows-read.ts", () => ({
+  fromRows: async (_app: unknown, _principal: unknown, _builder: unknown, _query: unknown, old: () => Promise<unknown>) => old(),
+}));
 
 const { registerMatterRoutes } = await import("../apps/runtime/src/modules/matters/index.ts");
 

@@ -11,16 +11,12 @@
  *
  * Answering is a decision: a session only, never the extension's device token. Database only; no money of anyone.
  */
+import { TEAM_QUESTION_KINDS, type TeamQuestionKind } from "@agency_hub_core/shared";
 import { z } from "zod";
 
 import { errorResponseSchema, intId, isoTimestamp } from "./primitives.ts";
 
-/**
- * The kinds, in the form's order: скидка больше 50 %, бесплатно платное, цена кастома, условия киту, подмена, опоздание;
- * and «График» (products package W): a lead's proposal of the standing schedule, always the owner's to answer.
- */
-export const TEAM_QUESTION_KINDS = ["discount_over_50", "free_paid", "custom_price", "whale_terms", "swap", "late", "schedule"] as const;
-export type TeamQuestionKind = (typeof TEAM_QUESTION_KINDS)[number];
+export { TEAM_QUESTION_KINDS, type TeamQuestionKind };
 
 /** The kinds' words, the same in every door. */
 export const TEAM_QUESTION_KIND_WORDS: Readonly<Record<TeamQuestionKind, string>> = {

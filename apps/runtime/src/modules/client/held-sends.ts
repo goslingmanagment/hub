@@ -1,7 +1,10 @@
 import { routeSchemas, type ClientSendCustodyListResponse } from "@agency_hub_core/contracts";
+import { heldSendsBuilder } from "@agency_hub_core/shared";
 
 import { pageScopeFor } from "../../api/request-auth.ts";
+import { requireDashboardUser } from "../../services/auth.ts";
 import { listClientHeldSendsForStaff } from "../../services/client-held-sends.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
@@ -21,9 +24,11 @@ export function registerClientHeldSendsRoutes(server: ApiServer, ctx: ApiModuleC
   }, async (request): Promise<ClientSendCustodyListResponse> => {
     // requirePrincipal: no principal → 401, an agent key → 403.
     const principal = await requirePrincipal(request);
-    return listClientHeldSendsForStaff(appContext, principal, {
-      query: request.query,
-      pageScope: pageScopeFor(principal),
-    });
+    const { query } = request;
+    const old = () => listClientHeldSendsForStaff(appContext, principal, { query, pageScope: pageScopeFor(principal) });
+    // The rows hold what waits for a person now, of every page of the reader; the trail and one page's list are the old read's.
+    if (query.state !== "held" || query.pageLabel !== undefined) return old();
+    requireDashboardUser(principal);
+    return fromRows(appContext, principal, heldSendsBuilder, { limit: query.limit, offset: query.offset }, old);
   });
 }

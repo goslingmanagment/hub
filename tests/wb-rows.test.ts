@@ -16,8 +16,8 @@ const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
 });
 
 const OWNER = viewer({ role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
-const CHATTER = viewer({ userId: 2, ownLogins: new Set([2, 3]), personId: 20, pages: new Set([10]), customsPages: new Set([11]), sourceBindings: new Set([30]), reportUsers: new Set([2, 3]) });
-const LEAD = viewer({ role: "team_lead", userId: 4, chatPages: new Set([10]), ownLogins: new Set([4]), pages: new Set([10, 11]), ledPages: new Set([10]), reportUsers: new Set([2, 4]) });
+const CHATTER = viewer({ userId: 2, ownLogins: new Set([2, 3]), personId: 20, pages: new Set([10]), assignedPages: new Set([10]), customsPages: new Set([11]), sourceBindings: new Set([30]), reportUsers: new Set([2, 3]) });
+const LEAD = viewer({ role: "team_lead", userId: 4, chatPages: new Set([10]), ownLogins: new Set([4]), pages: new Set([10, 11]), assignedPages: new Set([10]), ledPages: new Set([10]), reportUsers: new Set([2, 4]) });
 const NOBODY = viewer({ userId: 9, ownLogins: new Set([9]), reportUsers: new Set([9]) });
 
 describe("who sees a row", () => {
@@ -34,6 +34,7 @@ describe("who sees a row", () => {
     ["the customs of a page, not its readers", { customsPages: [11] }, [true, true, false, false]],
     ["an order of no page", { customsPages: [] }, [true, false, false, false]],
     ["a traffic source", { bindings: [30] }, [true, true, false, false]],
+    ["the pages of a team lead's login, never a chatter's", { managedPages: [10] }, [false, false, true, false]],
     ["another login of the same person", { logins: [3] }, [false, true, false, false]],
     ["a person", { persons: [20] }, [false, true, false, false]],
     ["whose shifts these are and their lead", { reportOf: [2] }, [true, true, true, false]],
@@ -45,7 +46,7 @@ describe("who sees a row", () => {
   it("calls narrower every change that takes the row from somebody", () => {
     const audiences: WbAudience[] = [
       {}, { all: true }, { owner: true }, { lead: true }, { lead: true, owner: true },
-      ...(["pages", "chatPages", "customsPages", "bindings", "logins", "persons", "reportOf"] as const)
+      ...(["pages", "chatPages", "customsPages", "bindings", "managedPages", "logins", "persons", "reportOf"] as const)
         .flatMap((list) => [[], [1], [2], [1, 2], [10], [10, 11], [20], [30]].flatMap((ids) => [{ [list]: ids }, { [list]: ids, owner: true as const }])),
       { pages: [10], logins: [2] }, { pages: [11], logins: [2] }, { pages: [10], reportOf: [2] },
     ];

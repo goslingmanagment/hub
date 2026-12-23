@@ -131,6 +131,8 @@ export class WbLaneSteps {
     const now = this.now();
     const keys = [...new Set([...await kind.allKeys(db, now), ...await listStoredWbKeys(db, kind.kind)])];
     await startWbRebuild(db, { lane: this.lane, kind: kind.kind, schema: kind.schema, ruleHash: this.options.ruleHashOf(kind.kind), keys, at: now });
+    // With no key to compute no step would come to say it is whole, and «there are none» would never be an answer.
+    if (keys.length === 0) await finishWbRebuilds(db, this.lane, [kind], now);
     return keys.length;
   }
 

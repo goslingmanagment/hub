@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { readDesktopFollowerOutreach } from "./client-claim.ts";
+import { listDesktopFollowerOutreach } from "./client-claim.ts";
 import {
   confirmedGreeting,
   custodyViewState,
@@ -119,10 +119,7 @@ function listPredicate(input: Pick<ClientSendCustodyListInput, "state" | "pages"
   return sql.join(parts, sql` and `);
 }
 
-function listQuery(input: ClientSendCustodyListInput, now: Date): SQL {
-  // The longest held first: it has waited longest. The last resolved first: the trail reads newest down.
-  const order = input.state === "held" ? sql`c.created_at, c.attempt_id` : sql`c.resolved_at desc, c.attempt_id desc`;
-  return sql`
+const SELECT = sql`
     select c.attempt_id::text, c.page_id, p.label as page_label, c.fan_ref, c.user_id, u.username,
       c.instance_id::text, c.purpose, c.state, c.generation_ref, c.variant, c.part_index, c.part_count,
       c.created_at, c.updated_at, c.ticket_expires_at, c.platform_message_id, c.resolved_at,
@@ -143,9 +140,58 @@ function listQuery(input: ClientSendCustodyListInput, now: Date): SQL {
       ) fan_greetings
       order by (first_attempt_id is not distinct from c.attempt_id) desc, confirmed_at desc
       limit 1
-    ) g on true
+    ) g on true`;
+
+function listQuery(input: ClientSendCustodyListInput, now: Date): SQL {
+  // The longest held first: it has waited longest. The last resolved first: the trail reads newest down.
+  const order = input.state === "held" ? sql`c.created_at, c.attempt_id` : sql`c.resolved_at desc, c.attempt_id desc`;
+  return sql`${SELECT}
     where ${listPredicate(input, now)}
     order by ${order} limit ${input.limit} offset ${input.offset}`;
+}
+
+/** Of these attempts, the ones nobody ended, on active pages: in flight inside their tickets, or held after them (`state` at `now`). */
+export async function listOpenClientSends(db: Database, attemptIds: readonly string[], now: Date): Promise<ClientSendCustodyListRow[]> {
+  const rows = (await db.execute<ListDbRow>(sql`${SELECT}
+    where p.status = 'active' and c.state = 'dispatching' and c.attempt_id = any(${sql.param([...attemptIds])}::uuid[])`)).rows;
+  return itemsOf(db, rows, now);
+}
+
+async function itemsOf(db: Database, rows: readonly ListDbRow[], now: Date): Promise<ClientSendCustodyListRow[]> {
+  // A fan the client never greeted may have been greeted by the desktop: the same second source the
+  // claim status read falls back to (confirmedGreeting), read for the fans that need it.
+  const ungreeted = rows.filter((row) => row.greeting_at === null).map((row) => ({ pageId: Number(row.page_id), fanRef: row.fan_ref }));
+  const desktop = new Map((await listDesktopFollowerOutreach(db, ungreeted)).map((fan) => [`${fan.pageId}:${fan.fanRef}`, fan.outreach]));
+  return rows.map((row): ClientSendCustodyListRow => {
+    const pageId = Number(row.page_id);
+    const ticketExpiresAt = row.ticket_expires_at === null ? null : new Date(row.ticket_expires_at);
+    const greeting = confirmedGreeting({
+      greeting: row.greeting_at === null ? null : {
+        // When and how, which is all the list says of a greeting. Its owner, its group and its
+        // message id are not read: the id is the proof of another send, not of this one.
+        ownerUserId: null, generationRef: null, variant: null, partCount: null, firstMessageRef: null,
+        confirmedAt: new Date(row.greeting_at), source: row.greeting_source!,
+      },
+      desktop: desktop.get(`${pageId}:${row.fan_ref}`) ?? null,
+    });
+    return {
+      attemptId: row.attempt_id, pageId, pageLabel: row.page_label, fanRef: row.fan_ref,
+      userId: Number(row.user_id), username: row.username, instanceId: row.instance_id, purpose: row.purpose,
+      state: custodyViewState({ state: row.state, ticketExpiresAt }, now),
+      generationRef: row.generation_ref, variant: Number(row.variant), partIndex: Number(row.part_index),
+      partCount: Number(row.part_count), createdAt: new Date(row.created_at), updatedAt: new Date(row.updated_at),
+      ticketExpiresAt,
+      greeting: greeting && {
+        at: greeting.at, source: greeting.source,
+        firstPartIsThisAttempt: row.greeting_first_attempt_id === row.attempt_id,
+      },
+      resolution: row.resolved_at === null ? null : {
+        outcome: row.state === "resolved_sent" ? "sent" : "not_sent",
+        at: new Date(row.resolved_at), userId: Number(row.resolved_by_user_id), username: row.resolved_by_username!,
+        note: row.resolution_note!, platformMessageId: row.platform_message_id,
+      },
+    };
+  });
 }
 
 /**
@@ -163,49 +209,6 @@ export async function listClientSendCustody(db: Database, input: ClientSendCusto
       where ${listPredicate(input, now)}`)).rows[0]!.n);
     const rows = (await tx.execute<ListDbRow>(listQuery(input, now))).rows;
 
-    // A fan the client never greeted may have been greeted by the desktop: the same second source the
-    // claim status read falls back to (confirmedGreeting), read per page for the fans that need it.
-    const ungreeted = new Map<number, string[]>();
-    for (const row of rows) {
-      if (row.greeting_at !== null) continue;
-      const pageId = Number(row.page_id);
-      ungreeted.set(pageId, [...(ungreeted.get(pageId) ?? []), row.fan_ref]);
-    }
-    const desktop = new Map<number, Awaited<ReturnType<typeof readDesktopFollowerOutreach>>>();
-    for (const [pageId, fanRefs] of ungreeted) {
-      desktop.set(pageId, await readDesktopFollowerOutreach(tx, pageId, [...new Set(fanRefs)]));
-    }
-
-    const items = rows.map((row): ClientSendCustodyListRow => {
-      const pageId = Number(row.page_id);
-      const ticketExpiresAt = row.ticket_expires_at === null ? null : new Date(row.ticket_expires_at);
-      const greeting = confirmedGreeting({
-        greeting: row.greeting_at === null ? null : {
-          // When and how, which is all the list says of a greeting. Its owner, its group and its
-          // message id are not read: the id is the proof of another send, not of this one.
-          ownerUserId: null, generationRef: null, variant: null, partCount: null, firstMessageRef: null,
-          confirmedAt: new Date(row.greeting_at), source: row.greeting_source!,
-        },
-        desktop: desktop.get(pageId)?.get(row.fan_ref) ?? null,
-      });
-      return {
-        attemptId: row.attempt_id, pageId, pageLabel: row.page_label, fanRef: row.fan_ref,
-        userId: Number(row.user_id), username: row.username, instanceId: row.instance_id, purpose: row.purpose,
-        state: custodyViewState({ state: row.state, ticketExpiresAt }, now),
-        generationRef: row.generation_ref, variant: Number(row.variant), partIndex: Number(row.part_index),
-        partCount: Number(row.part_count), createdAt: new Date(row.created_at), updatedAt: new Date(row.updated_at),
-        ticketExpiresAt,
-        greeting: greeting && {
-          at: greeting.at, source: greeting.source,
-          firstPartIsThisAttempt: row.greeting_first_attempt_id === row.attempt_id,
-        },
-        resolution: row.resolved_at === null ? null : {
-          outcome: row.state === "resolved_sent" ? "sent" : "not_sent",
-          at: new Date(row.resolved_at), userId: Number(row.resolved_by_user_id), username: row.resolved_by_username!,
-          note: row.resolution_note!, platformMessageId: row.platform_message_id,
-        },
-      };
-    });
-    return { items, total, now };
+    return { items: await itemsOf(tx, rows, now), total, now };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

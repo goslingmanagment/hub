@@ -1,8 +1,13 @@
 import { WB_KIND_LANES } from "@agency_hub_core/shared";
 
 import type { WbComputed, WbKind } from "./kind.ts";
+import { heldSendKind } from "./kinds/heldSend.ts";
+import { matterKind } from "./kinds/matter.ts";
+import { matterCheckKind } from "./kinds/matterCheck.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
+import { questionKind } from "./kinds/question.ts";
+import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
 
 /** The kinds as they are, or an error that names every one that cannot be: checked once, when the process loads them. */
 export function wbRegistry(kinds: readonly WbKind[]): readonly WbKind[] {
@@ -42,4 +47,9 @@ export function assertComputed(kind: WbKind, keys: readonly string[], rows: read
 export const WB_KINDS = wbRegistry([
   pageKind,
   personKind,
+  matterCheckKind,
+  waitingOrdersKind,
+  questionKind,
+  heldSendKind,
+  matterKind,
 ]);

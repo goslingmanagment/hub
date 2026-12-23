@@ -113,6 +113,11 @@ export async function findTeamQuestion(db: Database, id: number): Promise<TeamQu
   return result.rows[0] === undefined ? null : questionOf(result.rows[0]);
 }
 
+export async function listTeamQuestionsById(db: Database, questionIds: readonly string[]): Promise<TeamQuestionRow[]> {
+  const result = await db.execute<Row>(sql`${SELECT} where q.id = any(${sql.param([...questionIds])}::bigint[])`);
+  return result.rows.map(questionOf);
+}
+
 /**
  * The questions a reader sees: asked by any of `askerUserIds` since `since`, those `deciderUserIds` decide (open, or
  * answered since `since`), and — `everyOpen` (the owner) — every open one. Newest first.

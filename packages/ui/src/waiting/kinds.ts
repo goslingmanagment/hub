@@ -50,7 +50,7 @@ export function uncheckedWords(kinds: readonly string[]): string[] {
   return words;
 }
 
-/** Since when a matter waits — since its reason began: the one function (contracts waiting-groups.ts). */
+/** Since when a matter waits — since its reason began: the one function (shared waiting-groups.ts). */
 export { waitingSinceOf as waitingSince } from "@agency_hub_core/contracts";
 
 /** A person's own line in quotes: «…», the quotes inside it as „…“ (never «…«…»»). */

@@ -3,6 +3,7 @@ import { findPageSummaryByLabel, listClientSendCustody } from "@agency_hub_core/
 
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireDashboardUser, type AuthPrincipal } from "./auth.ts";
+import { heldSendItem } from "./client-held-send-item.ts";
 import { ForbiddenError, NotFoundError } from "./errors.ts";
 
 /**
@@ -51,37 +52,7 @@ export async function listClientHeldSendsForStaff(
     offset: query.offset,
   });
   return {
-    items: list.items.map((item) => ({
-      attemptId: item.attemptId,
-      pageLabel: item.pageLabel,
-      fanRef: item.fanRef,
-      userId: item.userId,
-      username: item.username,
-      instanceId: item.instanceId,
-      purpose: item.purpose,
-      state: item.state,
-      generationRef: item.generationRef,
-      variant: item.variant,
-      partIndex: item.partIndex,
-      partCount: item.partCount,
-      createdAt: item.createdAt.toISOString(),
-      updatedAt: item.updatedAt.toISOString(),
-      ticketExpiresAt: item.ticketExpiresAt?.toISOString() ?? null,
-      greeting: {
-        state: item.greeting ? "confirmed" : "none",
-        at: item.greeting?.at.toISOString() ?? null,
-        source: item.greeting?.source ?? null,
-        firstPartIsThisAttempt: item.greeting?.firstPartIsThisAttempt ?? false,
-      },
-      resolution: item.resolution && {
-        outcome: item.resolution.outcome,
-        at: item.resolution.at.toISOString(),
-        userId: item.resolution.userId,
-        username: item.resolution.username,
-        note: item.resolution.note,
-        platformMessageId: item.resolution.platformMessageId,
-      },
-    })),
+    items: list.items.map(heldSendItem),
     limit: query.limit,
     offset: query.offset,
     total: list.total,

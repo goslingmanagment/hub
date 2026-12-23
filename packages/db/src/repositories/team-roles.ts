@@ -53,6 +53,9 @@ function roleOf(row: Row): TeamRoleRow {
   };
 }
 
+/** Of the facts, what «who decides» is computed from. */
+export type DeciderFacts = Pick<TeamFacts, "roles" | "logins" | "people">;
+
 /**
  * A login that LEADS: it has signed in (its password is set: the invitation was opened) and still may (not disabled or
  * deleted). THE rule of «who may lead a model, decide, take a step», for the facts below and for the matters' SQL
@@ -70,11 +73,23 @@ export function personLeadsSql(personId: SQL): SQL {
 }
 
 export async function loadTeamFacts(db: Database): Promise<TeamFacts> {
-  const [pages, models, working, roles, logins, people] = await Promise.all([
+  const [pages, models, working, deciders] = await Promise.all([
     db.execute<Row>(sql`select id, model_id, label from pages`),
     db.execute<Row>(sql`select id, slug, name from models order by id`),
     db.execute<Row>(sql`
       select w.person_id, w.page_id from person_working_pages w join people p on p.id = w.person_id where p.state <> 'left'`),
+    loadDeciderFacts(db),
+  ]);
+  return {
+    pages: pages.rows.map((row) => ({ pageId: Number(row.id), modelId: Number(row.model_id), label: String(row.label) })),
+    models: models.rows.map((row) => ({ modelId: Number(row.id), slug: String(row.slug), name: String(row.name ?? row.slug) })),
+    working: working.rows.map((row) => ({ personId: Number(row.person_id), pageId: Number(row.page_id) })),
+    ...deciders,
+  };
+}
+
+export async function loadDeciderFacts(db: Database): Promise<DeciderFacts> {
+  const [roles, logins, people] = await Promise.all([
     db.execute<Row>(sql`
       select t.id, t.person_id, t.model_id, t.kind, t.granted_by_user_id, t.granted_at
         from team_roles t join people p on p.id = t.person_id
@@ -86,9 +101,6 @@ export async function loadTeamFacts(db: Database): Promise<TeamFacts> {
     db.execute<Row>(sql`select id, display_name, role from people where state <> 'left'`),
   ]);
   return {
-    pages: pages.rows.map((row) => ({ pageId: Number(row.id), modelId: Number(row.model_id), label: String(row.label) })),
-    models: models.rows.map((row) => ({ modelId: Number(row.id), slug: String(row.slug), name: String(row.name ?? row.slug) })),
-    working: working.rows.map((row) => ({ personId: Number(row.person_id), pageId: Number(row.page_id) })),
     roles: roles.rows.map(roleOf),
     logins: logins.rows.map((row) => ({ userId: Number(row.user_id), personId: Number(row.person_id), role: String(row.role), signedIn: row.signed_in === true })),
     people: people.rows.map((row) => ({ personId: Number(row.id), name: String(row.display_name ?? ""), role: String(row.role ?? "") })),

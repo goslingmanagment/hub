@@ -345,18 +345,29 @@ export async function listPageCustomOrdersInWork(db: Database, input: { pageId: 
   return result.rows.map(orderOf);
 }
 
-/**
- * The orders that wait to be given to the fan: paid (a payment, or the state) or shot, and not given — what
- * «Кастомы оплачены, не отданы» counts. The oldest payment first.
- */
+/** An order that waits to be given to the fan: paid (a payment that stands, or the state) or shot, and not given. */
+const awaitsGivingSql = (order: SQL, payments: SQL) => sql`(${order}.state in ('paid', 'checked', 'at_model', 'partly', 'shot', 'revision')
+      and (${order}.state in ('paid', 'shot') or ${payments} > 0))`;
+
+/** What «Кастомы оплачены, не отданы» counts (`awaitsGivingSql`), the oldest payment first. */
 export async function listCustomOrdersAwaitingGiving(db: Database, input: { pageIds: "all" | readonly number[]; limit: number }): Promise<CustomOrderRow[]> {
   const pages = input.pageIds === "all" ? sql`true` : input.pageIds.length === 0 ? sql`false` : sql`o.page_id = any(${ids(input.pageIds)})`;
   const result = await db.execute<Row>(sql`${ORDER_SELECT}
-    where ${pages} and o.state in ('paid', 'checked', 'at_model', 'partly', 'shot', 'revision')
-      and (o.state in ('paid', 'shot') or coalesce(pay.n, 0) > 0)
+    where ${pages} and ${awaitsGivingSql(sql`o`, sql`coalesce(pay.n, 0)`)}
     order by coalesce(pay.first_at, o.state_at) asc, o.id asc
     limit ${input.limit}`);
   return result.rows.map(orderOf);
+}
+
+/** How many orders of each page wait to be given (`listCustomOrdersAwaitingGiving`); page 0 — orders of no known page. */
+export async function countCustomOrdersAwaitingGiving(db: Database, pages?: readonly string[]): Promise<Map<string, number>> {
+  const result = await db.execute<{ page: string; orders: string | number }>(sql`
+    select coalesce(o.page_id, 0)::text as page, count(*) as orders from custom_orders o
+    where ${pages === undefined ? sql`true` : sql`coalesce(o.page_id, 0) = any(${sql.param([...pages])}::bigint[])`}
+      and ${awaitsGivingSql(sql`o`, sql`(select count(*) from custom_order_payments cp join transactions t on t.id = cp.transaction_id
+        where cp.order_id = o.id and t.is_active)`)}
+    group by 1`);
+  return new Map(result.rows.map((row) => [row.page, Number(row.orders)]));
 }
 
 /** Every order in a state of `states`: what the checks read. */
@@ -1365,17 +1376,24 @@ export async function resolveCustomFinding(
   return (result.rowCount ?? 0) > 0;
 }
 
-/** The live logins of the people who hold a narrow right (person_rights), the lowest id first. */
+/** The live logins of the people who hold a narrow right (person_rights), as `r` and `u`. */
+const rightLoginsSql = (right: string) => sql`person_rights r
+    join person_logins pl on pl.person_id = r.person_id
+    join users u on u.id = pl.user_id and u.deleted_at is null and u.disabled_at is null and r."right" = ${right}`;
+
+/** Whether anybody who can sign in holds the right. */
+export async function isPersonRightHeld(db: Database, right: string): Promise<boolean> {
+  return (await db.execute(sql`select 1 from ${rightLoginsSql(right)} limit 1`)).rows.length > 0;
+}
+
+/** The live logins of the people who hold a narrow right, the lowest id first. */
 export async function listUsersWithPersonRight(
   db: Database,
   right: string,
 ): Promise<Array<{ userId: number; username: string; role: string; displayName: string }>> {
   const result = await db.execute<Row>(sql`
-    select u.id, u.username, u.role, p.display_name from person_rights r
+    select u.id, u.username, u.role, p.display_name from ${rightLoginsSql(right)}
     join people p on p.id = r.person_id
-    join person_logins pl on pl.person_id = r.person_id
-    join users u on u.id = pl.user_id
-    where r."right" = ${right} and u.deleted_at is null and u.disabled_at is null
     order by u.id`);
   return result.rows.map((row) => ({ userId: Number(row.id), username: String(row.username), role: String(row.role), displayName: String(row.display_name) }));
 }

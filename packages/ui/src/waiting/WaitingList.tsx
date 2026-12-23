@@ -398,7 +398,7 @@ function LineRow({ line, now }: { line: Line; now: number }) {
 /** A long group shows its longest waiting lines and the rest on a press. */
 const GROUP_SHOWN = 10;
 
-/** A group's dot, as the console Home's chip draws it: red broken, orange outcome unknown (contracts waiting-groups.ts). */
+/** A group's dot, as the console Home's chip draws it: red broken, orange outcome unknown (shared waiting-groups.ts). */
 const TONE_WORDS: Readonly<Record<WaitingTone, { tone: "danger" | "warning"; label: string }>> = {
   bad: { tone: "danger", label: "Что-то сломано" },
   warn: { tone: "warning", label: "Исход неизвестен или не проверено" },
