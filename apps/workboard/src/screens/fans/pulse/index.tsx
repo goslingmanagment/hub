@@ -1,8 +1,8 @@
-import { lazy, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, Link } from "react-router";
+import { lazy, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams, Link, Navigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
+  ArrowDownWideNarrow,
   FileSearch,
   Layers,
   MessageCircleReply,
@@ -22,15 +22,16 @@ import {
   X,
 } from "lucide-react";
 import type { FanPulseList, FanPulsePage } from "@agency_hub_core/contracts";
+import { carryParams } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
-import { Selector, Inventory } from "./Selector.js";
+import { PageSelector, Network, Coverage, pulseParams } from "./Selector.js";
 import { pageQuery } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
-import { Details, ActivityBars } from "./Details.js";
-import { accessLost, usd, when } from "../sources/model.js";
+import { Details, ActivityBars, type DetailTab } from "./Details.js";
+import { accessLost, clock, usd, when } from "../sources/model.js";
 import {
   action,
   collections,
@@ -59,15 +60,19 @@ const Sources = lazy(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
 );
 
-function Modes({ sources }: { sources: boolean }) {
+// Memory only. Check the last successful selection against this viewer's current directory on re-entry.
+type Visit = { label: string; queue: Collection | undefined };
+const lastVisits = new Map<number, Visit>();
+
+function Modes({ sources, resume }: { sources: boolean; resume?: Visit | undefined }) {
+  const [params] = useSearchParams();
+  const next = resume ? pulseParams(params, resume.label, resume.queue) : carryParams(params);
+  if (!sources) next.set("mode", "sources");
+  const link = { search: next.toString() };
   return (
     <nav className="fp-modes" aria-label="Режим реактивации">
-      <Link to="/reactivation" aria-current={!sources ? "page" : undefined}>
-        Спендеры
-      </Link>
-      <Link to="/reactivation?mode=sources" aria-current={sources ? "page" : undefined}>
-        Источники
-      </Link>
+      {sources ? <Link to={link}>Спендеры</Link> : <span aria-current="page">Спендеры</span>}
+      {sources ? <span aria-current="page">Источники</span> : <Link to={link}>Источники</Link>}
     </nav>
   );
 }
@@ -80,12 +85,24 @@ export function PulseScreen() {
   const privacy = useMask();
   const directory = pages.isError || pages.isPaused ? [] : (pages.data?.pages ?? []);
   const hasSources = !!links.data?.sources.length && !links.isError;
-  const source =
-    params.has("source") || params.get("mode") === "sources" || (!pages.isPending && !directory.length && hasSources);
+  const requested = params.has("pulsePage") || params.has("pulseModel");
+  const source = params.has("source") || params.get("mode") === "sources" ||
+    (!requested && pages.isSuccess && !pages.isPaused && !directory.length && hasSources);
   if (!canReactivate || !user) return <Sources />;
-  if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
+  const last = lastVisits.get(user.id);
+  const resume = directory.some((p) => p.pageLabel === last?.label) ? last : undefined;
+  if (source) return <Sources modes={directory.length ? <Modes sources resume={resume} /> : undefined} privacy={privacy} />;
   if (!params.has("pulsePage") && directory.length) {
-    return <Selector directory={directory} user={user.id} extra={hasSources && <Modes sources={false} />} />;
+    // Resolve the old model links too. Back must return to this page even after a later switch.
+    const model = params.get("pulseModel");
+    const choices = model === null ? directory : directory.filter((p) => p.model === model);
+    const scoped = params.get("page");
+    const start = choices.find((p) => p.pageLabel === scoped) ?? choices.find((p) => p.pageLabel === resume?.label) ?? choices[0];
+    if (start) {
+      const queue = requestedQueue(params) ?? (start.pageLabel === resume?.label ? resume.queue : undefined);
+      const next = pulseParams(params, start.pageLabel, queue);
+      return <Navigate replace to={{ search: next.toString() }} />;
+    }
   }
   const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
   const refresh = () => {
@@ -106,7 +123,7 @@ export function PulseScreen() {
                   ? "Эта страница недоступна"
                   : "Нет доступных страниц"}
             {directory.length ? (
-              <button onClick={() => setParams({})}>К доступным страницам</button>
+              <button onClick={() => setParams(carryParams(params), { replace: true })}>Открыть доступную страницу</button>
             ) : (
               !pages.isPending && <button onClick={refresh}>Проверить ещё раз</button>
             )}
@@ -116,7 +133,7 @@ export function PulseScreen() {
     );
   return (
     <Page
-      key={user.id + ":" + page.pageLabel}
+      key={user.id}
       page={page}
       pages={directory}
       user={user.id}
@@ -144,65 +161,45 @@ function Page({
   toggle: () => void;
   reload: () => void;
 }) {
-  const [, setParams] = useSearchParams();
+  const [params, go] = useSearchParams();
+  const [selection, reset] = useState(0);
   const pageLabel = page.pageLabel;
+  const queue = requestedQueue(params);
+  const fromOverview = (label: string, view?: Collection) => {
+    // A total opens the whole group, even when this same page has a search or filters applied.
+    if (label === pageLabel) reset((n) => n + 1);
+    go(pulseParams(params, label, view));
+  };
   const list = useQuery(pageQuery(user, pageLabel));
   useEffect(() => {
-    document.title = "@" + page.account + " — Пульс — Workboard";
+    document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
-  }, [page.account]);
+  }, [page.account, pageLabel]);
   const denied = accessLost(list.error);
   const data = list.isError || list.isPaused ? undefined : list.data;
+  useEffect(() => {
+    if (data) lastVisits.set(user, { label: pageLabel, queue });
+  }, [user, pageLabel, queue, data]);
   const refresh = () => {
     reload();
     void list.refetch();
   };
-  const names = [...new Set(pages.map((p) => p.model))];
   const maskTitle = mask ? "Показать имена и текст" : "Скрыть имена и текст";
   return (
-    <div className="wb-content fp-content pulse-shell">
-      <div className="desktitle">
-        <div className="deskidentity">
-          <div className="bread">
-            <button onClick={() => setParams({})}>
-              <ArrowLeft size={15} />
-              Модели
-            </button>
-            <ChevronRight size={13} />
-            <button onClick={() => setParams({ pulseModel: page.model })}>{page.model}</button>
-          </div>
-          <div className="deskname">
-            <span className={"neticon " + page.platform} aria-hidden>
-              {page.platform === "fansly" ? "F" : "OF"}
-            </span>
+    <div className="wb-content fp-content">
+      <header className="fp-heading">
+        <div className="fp-identity">
+          <Network page={page} />
+          <div>
             <h1>@{page.account}</h1>
-            <label className="switchpage">
-              {pageLabel}
-              <ChevronDown size={14} />
-              <select
-                value={pageLabel}
-                aria-label="Сменить страницу"
-                onChange={(event) => setParams({ pulsePage: event.target.value })}
-              >
-                {names.map((name) => (
-                  <optgroup key={name} label={name}>
-                    {pages
-                      .filter((p) => p.model === name)
-                      .map((p) => (
-                        <option key={p.pageLabel} value={p.pageLabel}>
-                          {p.platform === "fansly" ? "Fansly" : "OnlyFans"} · @{p.account} · {p.pageLabel}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            {data && <Coverage board={data} />}
+            <span>{page.model} · {pageLabel}</span>
           </div>
+          {data && <Coverage key={pageLabel} board={data} />}
+          {data && <small title={"Данные Hub на " + when(data.asOf) + " МСК"}>{clock(data.asOf)} МСК</small>}
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
-          {data && <PulseStudy board={data} />}
+          {data && <PulseStudy key={pageLabel} board={data} />}
           <button aria-pressed={mask} aria-label={maskTitle} title={maskTitle} onClick={toggle}>
             {mask ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
@@ -215,42 +212,32 @@ function Page({
             <RotateCw size={16} />
           </button>
         </div>
-      </div>
-      {data ? (
-        <Board board={data} mask={mask} user={user} />
-      ) : (
-        <div className="fp-blank" role="status">
-          {list.isPending && !list.isPaused ? (
-            <>
-              <Radio size={24} />
-              Сверяем диалоги и покупки…
-            </>
+      </header>
+      <div className="fp-workspace">
+        {pages.length > 1 && (
+          <PageSelector pages={pages} active={pageLabel} user={user} queue={queue} fromOverview={fromOverview} />
+        )}
+        <div className="fp-desk">
+          {data ? (
+            <Board key={pageLabel + ":" + selection} board={data} mask={mask} user={user} />
           ) : (
-            <>
-              {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
-              <button onClick={refresh}>Повторить</button>
-            </>
+            <div className="fp-blank" role="status">
+              {list.isPending && !list.isPaused ? (
+                <>
+                  <Radio size={24} />
+                  Сверяем диалоги и покупки…
+                </>
+              ) : (
+                <>
+                  {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
+                  <button onClick={refresh}>Повторить</button>
+                </>
+              )}
+            </div>
           )}
         </div>
-      )}
-    </div>
-  );
-}
-
-function Coverage({ board }: { board: FanPulseList }) {
-  const active = board.rows.filter(visible);
-  return (
-    <details className="fp-coverage">
-      <summary>
-        Spenders {board.loaded} · видны {active.length}
-        <ChevronDown size={14} />
-      </summary>
-      <div>
-        <b>Сверка с рейтингом</b>
-        <Inventory board={board} />
-        <p>Данные Hub на {when(board.asOf)} МСК</p>
       </div>
-    </details>
+    </div>
   );
 }
 
@@ -272,19 +259,22 @@ const tileName = {
   check: "Проверить",
   all: "Все",
 };
-const tileTone = {
-  shift: "shift",
-  risk: "risk",
-  answer: "answer",
-  return: "now",
-  personal: "care",
-  check: "check",
-  all: "all",
-};
 const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
 const extra = ["whaleRisk", "afterGoal", "whales", "important", "written", "upcoming", "returns", "soon", "tips", "tasks", "mine",
   "guard", "sent", "cohort", "reviewed", "pause", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
+const requestedQueue = (params: URLSearchParams) => options.find((opt) => params.get("queue") === opt);
+const defaultSort = (view: Collection): Sort =>
+  view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" ? "due" : "priority";
+
+// The phone reader covers the list. Do not fetch a hidden conversation on entry.
+const readerQuery = "(max-width: 1100px)";
+function subscribeToReader(update: () => void) {
+  const media = window.matchMedia(readerQuery);
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
+const isOverlay = () => window.matchMedia(readerQuery).matches;
 
 function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user: number }) {
   const [params, setParams] = useSearchParams();
@@ -292,10 +282,11 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
   const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("priority");
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
-  const view = options.find((opt) => params.get("queue") === opt) ?? (board.rows.some((r) => r.shift) ? "shift" : "all");
+  const view = requestedQueue(params) ?? (board.rows.some((r) => r.shift) ? "shift" : "all");
+  const [order, setOrder] = useState<{ view: Collection; sort: Sort }>();
+  const sort = order?.view === view ? order.sort : defaultSort(view);
   const key = mask ? "" : query.trim().toLowerCase();
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
   const narrowed = !!key || segment > 0 || applied(filters).length > 0;
@@ -316,22 +307,31 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     filtered(r, { ...filters, state: "sent" }, marks) && (!cut || cut(r))) : [];
   const verified = receipts.filter(confirmed).length;
   const uncertain = receipts.filter(reconcile).length;
+  const overlay = useSyncExternalStore(subscribeToReader, isOverlay);
+  const [lastRead, setLastRead] = useState<number>();
+  const [tab, choose] = useState<DetailTab>("review");
   const asked = params.get("member");
-  const index = asked ? rows.findIndex((r) => String(r.member) === asked) : 0;
+  const index = asked ? rows.findIndex((r) => String(r.member) === asked)
+    : overlay ? rows.findIndex((r) => r.member === lastRead) : 0;
   const row = rows[index];
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
   const elsewhere = key && view !== "all" ? groups.all.rows.filter((r) => matches(r, key, mask) && !rows.includes(r)) : [];
   const frozen = view === "reviewed" || view === "cohort";
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const parent = list.current;
     const selected = parent?.querySelector<HTMLButtonElement>(".fp-person[aria-pressed=true]");
     if (!parent || !selected) return;
+    if (overlay) {
+      if (asked) setLastRead(row?.member);
+      else selected.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const listBox = parent.getBoundingClientRect();
     const item = selected.getBoundingClientRect();
     if (item.top < listBox.top) parent.scrollTop += item.top - listBox.top;
     else if (item.bottom > listBox.bottom) parent.scrollTop += item.bottom - listBox.bottom;
-  }, [row?.member, index, view, sort, conditions]);
+  }, [row?.member, index, view, sort, conditions, asked, overlay]);
   const update = (next: Collection, member?: number, replace = false) => {
     const changed = new URLSearchParams(params);
     changed.set("pulsePage", board.page.pageLabel);
@@ -342,13 +342,16 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   };
   const select = (next: Collection, member?: number, keepQuery = false) => {
     if (!keepQuery) setQuery("");
+    choose("review");
+    setLastRead(undefined);
     setLimit(60);
-    setSort(next === "tips" ? "tip" : next === "written" ? "author" : next === "upcoming" ? "due" : "priority");
+    setOrder(undefined);
     setConditions(undefined);
     update(next, member);
   };
   const refine = (value: Filters, nextSegment = segment) => {
     setConditions({ view, filters: value, segment: nextSegment });
+    setLastRead(undefined);
     setLimit(60);
     if (asked) update(view, undefined, true);
   };
@@ -358,24 +361,17 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     const id = markKey(row);
     if (updated.get(id) === value) updated.delete(id);
     else updated.set(id, value);
-    setMarks(updated);
     const next = rows[index + 1] ?? rows[index - 1];
-    if (view === "shift" || view === "later" || view === "seen" || filters.mark !== "any") {
-      update(view, next?.member, true);
-    } else if (next && updated.has(id)) update(view, next.member, true);
+    startTransition(() => {
+      setMarks(updated);
+      if (view === "shift" || view === "later" || view === "seen" || filters.mark !== "any") {
+        update(view, next?.member, true);
+      } else if (next && updated.has(id)) update(view, next.member, true);
+    });
   };
   const done = groups.seen.rows.filter((r) => r.shift).length;
   const remaining = groups.shift.rows.length;
   const shiftTotal = remaining + done;
-  const hints = {
-    shift: done ? "Готово " + done + " из " + shiftTotal : "По приоритету",
-    risk: groups.whaleRisk.rows.length + " от $600",
-    answer: "Открытый диалог",
-    return: "Сверить тему",
-    personal: "Без продажи",
-    check: "Есть вопросы",
-    all: groups.all.rows.filter((r) => r.hasChat).length + " с чатом",
-  };
   const more = !main.some((v) => v === view);
   function step(delta: 1 | -1) {
     const selected = rows[index + delta];
@@ -383,7 +379,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   }
   return (
     <>
-      <nav className="quick actionnav with-care" aria-label="Группы спендеров">
+      <nav className="fp-groups" aria-label="Группы спендеров">
         {main.map((v) => {
           const Icon = tileIcon[v];
           return (
@@ -391,30 +387,16 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               key={v}
               title={v === "personal" ? "Личное без продажи" : groups[v].label}
               aria-pressed={v === view}
-              onClick={(e) => {
-                select(v);
-                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-              }}
-              className={"qt tone " + tileTone[v]}
+              onClick={() => select(v)}
             >
-              <span className="topline">
-                <span className="qticon">
-                  <Icon />
-                </span>
-                <span className="navname">{tileName[v]}</span>
-                {v === "risk" && <span className="navshort">Риск</span>}
-                <b>{groups[v].rows.length}</b>
-              </span>
-              <small>{hints[v]}</small>
+              <Icon size={16} />
+              <span>{tileName[v]}</span>
+              <b>{groups[v].rows.length}</b>
             </button>
           );
         })}
-        <label className="qt morelists" data-picked={more || undefined}>
-          <span className="topline">
-            <span>Ещё</span>
-            <ChevronDown size={15} />
-          </span>
-          <small>{more ? groups[view].label + " · " + groups[view].rows.length : "Задания, паузы"}</small>
+        <label data-picked={more || undefined}>
+          Ещё <ChevronDown size={15} />
           <select
             value={more ? view : ""}
             aria-label="Дополнительные группы"
@@ -437,7 +419,6 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
             {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{groups[name].rows.length}</b>
           </button>)}
-        <small title="Последнее обновление данных Hub">{when(board.asOf)} МСК</small>
       </div>
       <div className="fp-split" data-picked={(!!asked && !!row) || undefined}>
         <section
@@ -501,11 +482,13 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               <Search size={16} />
               <input
                 aria-label="Поиск по списку"
-                placeholder={mask ? "Имена скрыты" : "Фан, чаттер, тема, # или ссылка"}
+                placeholder={mask ? "Имена скрыты" : "Фан, тема, # или ссылка"}
+                title={mask ? undefined : "Поиск по фану, чаттеру, теме, месту в рейтинге или ссылке на чат"}
                 disabled={mask}
                 value={mask ? "" : query}
                 onChange={(e) => {
                   setQuery(e.target.value);
+                  setLastRead(undefined);
                   setLimit(60);
                   if (asked) update(view, undefined, true);
                 }}
@@ -517,13 +500,14 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               )}
             </label>
             <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found} />
-            <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              {Object.entries(sortLabels).map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <span className="fp-sort" title={sortLabels[sort]} data-active={sort !== defaultSort(view) || undefined}>
+              <ArrowDownWideNarrow size={17} />
+              <select aria-label="Сортировка" value={sort} onChange={(e) => setOrder({ view, sort: e.target.value as Sort })}>
+                {Object.entries(sortLabels).map(([v, label]) => (
+                  <option key={v} value={v}>{label}</option>
+                ))}
+              </select>
+            </span>
           </div>
           {elsewhere.length > 0 && <div className="fp-moved">
             За пределами списка найдено ещё {elsewhere.length}
@@ -535,7 +519,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             <span>Фан · траты</span>
             <span>{frozen ? "После среза" : "Диалог"}</span>
             <span>14 дней</span>
-            <span>Действие · кто писал лично</span>
+            <span title="Действие и кто писал лично">Действие · автор</span>
           </div>
           <div ref={list} className="fp-list" key={view + sort + key + JSON.stringify(conditions)}>
             {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
@@ -567,9 +551,11 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             )}
           </div>
         </section>
-        {row ? (
+        {row && (!overlay || asked) && (
           <Details
-            key={view + ":" + row.member}
+            tab={tab}
+            choose={choose}
+            overlay={overlay}
             row={row}
             board={board}
             user={user}
@@ -581,8 +567,6 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             close={() => update(view, undefined, true)}
             step={(n) => step(n < 0 ? -1 : 1)}
           />
-        ) : (
-          <div className="fp-blank">Выберите диалог</div>
         )}
       </div>
     </>

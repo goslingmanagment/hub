@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, EyeOff, MessageCircle, ShieldCheck } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useFocusScope } from "@agency_hub_core/ui";
 import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
@@ -271,19 +272,26 @@ function Summary(props: Context & Conversation & { open: () => void }) {
 }
 
 const tabs = { review: "Разбор", history: "История", facts: "Расчёт" };
+export type DetailTab = keyof typeof tabs;
 export function Details(props: Context & {
+  tab: DetailTab; choose: (value: DetailTab) => void;
   mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: number) => void;
-  index: number; count: number;
+  index: number; count: number; overlay: boolean;
 }) {
-  const { row, mask, board, step, close, index, count, mark, setMark } = props;
-  const [tab, choose] = useState<keyof typeof tabs>("review");
+  const { row, mask, board, step, close, index, count, mark, setMark, overlay } = props;
+  const panel = useRef<HTMLElement>(null);
+  useFocusScope(panel, overlay);
+  const { tab, choose } = props;
   const history = tab === "history";
   const active = history && !row.hasChat ? "review" : tab;
   const conversation = useConversation(props, active !== "facts");
   const { pageLabel, platform } = board.page;
-  return <aside className="fp-details" aria-label="Карточка спендера">
+  return <aside ref={panel} className="fp-details" aria-label="Карточка спендера"
+    role={overlay ? "dialog" : undefined} aria-modal={overlay || undefined} tabIndex={overlay ? -1 : undefined}
+    onKeyDown={(e) => { if (overlay && e.key === "Escape") close(); }}>
     <div className="fp-prev">
       <button onClick={close}><ArrowLeft size={16}/>К списку</button>
+      {overlay && <small>{pageLabel}</small>}
       <span>{index + 1} из {count}</span>
       <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
       <button aria-label="Следующий фан" disabled={index >= count - 1} onClick={() => step(1)}><ChevronRight size={18}/></button>
@@ -296,7 +304,7 @@ export function Details(props: Context & {
       <div><b>{usd(row.grossMills)}</b><span>За всё время</span></div>
     </div>
     <div className="fp-tabs" role="group" aria-label="Разделы карточки">
-      {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => <button key={key} aria-pressed={key === active}
+      {(Object.keys(tabs) as DetailTab[]).map((key) => <button key={key} aria-pressed={key === active}
         disabled={key === "history" && !row.hasChat} onClick={() => choose(key)}>
         {key === "history" && <MessageCircle size={15}/>}{tabs[key]}</button>)}
     </div>
