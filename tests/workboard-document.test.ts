@@ -38,7 +38,7 @@ let closed: string[];
 let finished: string[];
 let root: string;
 let port: number;
-const server = Fastify();
+const server = Fastify({ forceCloseConnections: "idle" });
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "hub-wb-document-"));
@@ -175,7 +175,7 @@ describe("the streamed page", () => {
     answers["/api/v1/team/shift-sales"]!.until = new Promise((resolve) => { release = resolve; });
     const began = Date.now();
     // Over a connection, as a tab opens it: its page has ended well, so nothing says «the person left».
-    const body = await (await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1" } })).text();
+    const body = await (await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1", connection: "close" } })).text();
     expect(Date.now() - began).toBeLessThan(2_500);
     expect(body.endsWith("</body></html>")).toBe(true);
     const { got, window } = run(body);
