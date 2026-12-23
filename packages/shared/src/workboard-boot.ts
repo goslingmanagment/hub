@@ -168,13 +168,13 @@ const SCREENS: readonly BootScreen[] = [
       const window = shiftDays(address, today);
       return viewer.role === "chatter"
         ? { reads: [NAV, read("/api/v1/account/shift-journal", window)], chunks: [screen("my-shifts/index")] }
-        : { reads: [NAV, read("/api/v1/team/shift-sales", { ...window, ...pageOf(address.search) })], chunks: [screen("shifts/index")] };
+        : { reads: [NAV, read("/api/v1/team/shift-sales", { ...window, ...pageOf(address.search), with: "numbers" })], chunks: [screen("shifts/index")] };
     },
   },
   {
     at: /^\/shifts\/team$/,
     chunks: [screen("shifts/index")],
-    plan: ({ address, today }) => ({ reads: [NAV, read("/api/v1/team/shift-sales", { ...shiftDays(address, today), ...pageOf(address.search) })], chunks: [] }),
+    plan: ({ address, today }) => ({ reads: [NAV, read("/api/v1/team/shift-sales", { ...shiftDays(address, today), ...pageOf(address.search), with: "numbers" })], chunks: [] }),
   },
   {
     // «Разбор смены».

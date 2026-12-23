@@ -235,6 +235,14 @@ describe("the long poll", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("seeds the first request with the page's booted cursor and marks live active immediately", () => {
+    const seenAnswers: WorkboardLiveResponse[] = [];
+    start(silent, { initial: answerOf("boot-c"), onAnswer: (answer) => seenAnswers.push(answer) });
+    expect(active).toEqual([true]);
+    expect(seenAnswers).toEqual([answerOf("boot-c")]);
+    expect(asked[0]?.query).toEqual({ since: "boot-c", wait: 10 });
+  });
+
   it("ends when the session is over (401)", async () => {
     start(async () => { throw failure(401); });
     await tick(600_000);

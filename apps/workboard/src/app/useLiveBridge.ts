@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { consumeBootLive } from "@/shared/bootFetch";
 import { kernel, queryClient } from "@/shared/hub";
 import { createBuildWatch, createTopicRefresher, isScreenRead, reloadForBuild, setLiveActive, setStaleBuild, startLivePoll, useStaleBuild } from "@/shared/live";
 
@@ -64,6 +65,7 @@ export function useLiveBridge(screenKey: string): void {
       },
       onActive: setLiveActive,
       openMs: () => openMs,
+      initial: consumeBootLive(),
     });
     return () => {
       stopPoll();

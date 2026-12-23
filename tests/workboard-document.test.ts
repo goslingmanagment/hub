@@ -94,7 +94,7 @@ describe("the streamed page", () => {
     });
     expect(calls.map((one) => one.url).slice(0, 2)).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
     const { got, window } = run(page.body);
-    const sales = "/api/v1/team/shift-sales?days=7&until=2026-12-20";
+    const sales = "/api/v1/team/shift-sales?days=7&until=2026-12-20&with=numbers";
     expect(got).toEqual({
       "/api/v1/workboard/live?wait=0": { status: 200, body: { cursor: "c", changed: [], build: "b" } },
       "/api/v1/auth/me": { status: 200, body: { user: { role: "owner", username: "kate" } } },
