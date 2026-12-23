@@ -8,6 +8,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
+import { useWorkboardNav } from "@/shared/nav";
 import { useMe } from "@/shared/useMe";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
 import { PeriodQualityLine } from "../my-shifts/MyQuality";
@@ -279,10 +280,11 @@ function Week({ rows, totals, loading, failed }: {
 /**
  * The person's own day. A leader with no shift of their own this week and no money of the week with no shift sees none
  * of it (their «Ждут вас» is «Решить») but «Общак»: a pot's participants are its page's workers, shifts or not. A read
- * that failed is said, never taken for an empty week.
+ * that failed is said, never taken for an empty week. A leader who never had a shift (the menu's read says) is not asked for.
  */
 export function OwnToday({ leader }: { leader: boolean }) {
-  const shifts = useTodayShifts();
+  const nav = useWorkboardNav();
+  const shifts = useTodayShifts(WEEK_DAYS, undefined, false, !leader || nav.data?.hasOwnShifts === true || (nav.isError && !nav.data));
   const today = useToday();
   const rows = shifts.data ? rowsOf(shifts.data.rows) : undefined;
   const works = (rows ?? []).some((row) => row.shift !== null);

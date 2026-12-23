@@ -17,8 +17,13 @@ import { useNowOnShift, type NowShift } from "./data.js";
  * a team lead, who has no review, gets the person's card). Nobody on a shift:
  * one muted line with the last shift's end, which opens that shift.
  */
-export function NowOnShift({ page, only = null }: { page: string | null; only?: ReadonlySet<number> | null }) {
-  const read = useNowOnShift(page);
+export function NowOnShift({ page, only = null, held }: {
+  page: string | null;
+  only?: ReadonlySet<number> | null;
+  /** The period's read of the same page (`useNowOnShift`). */
+  held?: Parameters<typeof useNowOnShift>[1];
+}) {
+  const read = useNowOnShift(page, held);
   const { sales } = read;
   const people = usePeopleIndex();
   // «Мои смены» of the owner: their own shifts alone. Each named by its person.

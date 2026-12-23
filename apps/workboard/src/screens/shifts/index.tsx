@@ -20,7 +20,7 @@ import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { sentence } from "@/shared/words";
 import { AuthorlessLine } from "./Authorless.js";
-import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
+import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, salesHoldQuality, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
 import { HowItCounts } from "./HowItCounts.js";
 import { Journal } from "./Journal.js";
 import { NowOnShift } from "./NowOnShift.js";
@@ -60,7 +60,9 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const [search] = useSearchParams();
   const queryClient = useQueryClient();
   const asked = useMemo(() => shiftsWindow(period), [period]);
-  const { sales, numbers } = useShiftsPeriod({ window: asked, period, page, current: period.current, keepPrevious: true });
+  // The old board has nothing of the slower numbers but the quality; a picked page's outliers are still the whole team's.
+  const qualityOnly = !studio && page === null;
+  const { sales, numbers } = useShiftsPeriod({ window: asked, period, page, current: period.current, keepPrevious: true, qualityOnly });
   // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
   const answers = useMemo(() => periodAnswers(
     asked,
@@ -71,7 +73,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const own = useOwnLogins(mine);
   const people = usePeopleIndex();
   const { window } = answers;
-  const full = useMemo(() => (answers.sales ? buildModel(answers.sales, answers.numbers, answers.window, people) : undefined), [answers, people]);
+  const full = useMemo(() => (answers.sales ? buildModel(answers.sales, answers.numbers, answers.window, people, false, page === null) : undefined), [answers, people, page]);
   const cut = useMemo(() => (full && own ? {
     ...full,
     chatters: full.chatters.filter((row) => row.userId !== null && own.has(row.userId)),
@@ -88,7 +90,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const everyone = new URLSearchParams(location.search);
   everyone.delete("mine");
 
-  const quality = answers.numbers ? "ready" : numbers.isError ? "failed" : "loading";
+  const quality = answers.numbers || (qualityOnly && answers.sales && salesHoldQuality(answers.sales)) ? "ready" : numbers.isError ? "failed" : "loading";
   const versus = stale ? "Сравнение с предыдущим периодом" : spec.kind === "week" && period.current ? "Сравнение с прошлой неделей на это же время" : `Сравнение с ${period.previousLabel}`;
   const authorshipDays = Math.min(AUTHORSHIP_MAX_DAYS, daysInRange(period.from, today));
   const empty = model !== undefined && model.journal.length === 0 && model.chatters.length === 0;
@@ -221,7 +223,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         )}
         <div className="shifts-top">
           {/* What waits has one place, «Ждут вас» with its number in the menu: no line of it here. */}
-          <NowOnShift page={page} only={own} />
+          <NowOnShift page={page} only={own} held={{ sales, window: asked }} />
         </div>
         {/* Cut off only days before Hub counted: the header's «Hub считает смены с …» says it all, no advice to pick them. */}
         {window.clipped && model !== undefined && !cutBeforeCounting && (

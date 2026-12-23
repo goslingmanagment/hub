@@ -7,6 +7,7 @@ import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReview";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import "./shift-live.css";
 
 /**
@@ -16,7 +17,7 @@ import "./shift-live.css";
  * «Сейчас никто не ждёт», the pace beside it. «Моя смена» on «Сегодня» shows it whole, with the fans when the session may
  * name them; the going card of «Мои смены» a line of its marks.
  *
- * Asked each minute while a shift goes on, never otherwise; a poll that failed keeps the last answer for
+ * Asked each minute while a shift goes on (with the live channel: when something of it changes), never otherwise; a poll that failed keeps the last answer for
  * LIVE_KEEP_MS with the time it is of, then says it did not come (a timer of its own: failed polls after the first
  * notify nothing new).
  */
@@ -32,7 +33,7 @@ export function useShiftLive(hasOngoing: boolean) {
     queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
     enabled: hasOngoing,
     staleTime: 30_000,
-    refetchInterval: MINUTE,
+    refetchInterval: useLivePollInterval(MINUTE),
     refetchIntervalInBackground: false,
   });
 }

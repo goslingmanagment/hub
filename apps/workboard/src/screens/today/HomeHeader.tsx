@@ -4,24 +4,26 @@ import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useEffect } from "react";
 import "@/studio/studio.css";
-import { useOwnName, useWaitingCount } from "@/shared/identity";
+import { useOwnName } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
+import { navWaiting, useWorkboardNav } from "@/shared/nav";
 import { useMe } from "@/shared/useMe";
 import { previewId } from "@/app/edition";
 import { rowsOf, todayShiftsOf } from "../my-shifts/model";
-import { useToday, useTodayShifts } from "./data";
+import { useToday, useTodayShifts, WEEK_DAYS } from "./data";
 import "./home.css";
 
 export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; both: boolean }) {
-  const { isOwner, user } = useMe();
+  const { user } = useMe();
   const [params] = useSearchParams();
   const other = new URLSearchParams(params);
   other.set("home", leadsTeam ? "mine" : "team");
-  const waiting = useWaitingCount(leadsTeam, isOwner);
+  const waiting = navWaiting(useWorkboardNav());
   const name = useOwnName();
   const { back } = useBackState("Сегодня");
   const home = useToday();
-  const journal = useTodayShifts();
+  // Their own shift is named only in the header of their own numbers.
+  const journal = useTodayShifts(WEEK_DAYS, undefined, false, !leadsTeam);
   const teams = home.data?.team?.teams;
   const live = new Set(teams?.flatMap((one) => one.onShift.map((shift) => shift.userId))).size;
   const current = journal.data && todayShiftsOf(rowsOf(journal.data.rows)).row?.shift;

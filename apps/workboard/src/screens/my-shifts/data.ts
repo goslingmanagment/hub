@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { shiftParams } from "@/shared/shiftsWindow";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
 
@@ -25,13 +26,14 @@ export * from "./model.js";
  * Hub not answering fails the read (the screen's error state); the ledger not answering is `reportsRead: false`.
  */
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
+  const poll = useLivePollInterval(60_000);
   const query = shiftParams(window);
   return useQuery({
     queryKey: ["my-shifts", "period", query],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,
-    // While a shift goes on, its worked time and sales move: a fresh read every minute (only while the tab is seen).
-    refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? 60_000 : false),
+    // While a shift goes on, its worked time and sales move: read again every minute, or as the live channel says (only while the tab is seen).
+    refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? poll : false),
   });
 }
 
@@ -63,7 +65,7 @@ export function useShiftNow(enabled: boolean) {
     queryFn: async ({ signal }): Promise<StatsShift | null> => (await kernel.accountCurrentShift({ signal })).shift,
     enabled,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: useLivePollInterval(60_000),
   });
 }
 
@@ -74,11 +76,12 @@ export function useShiftNow(enabled: boolean) {
  * from the shifts: the numbers take longer, and the journal never waits for them.
  */
 export function useMyNumbers(window: MyShiftsWindow, current: boolean) {
+  const poll = useLivePollInterval(5 * 60_000);
   const query = shiftParams(window);
   return useQuery({
     queryKey: ["my-shifts", "numbers", query],
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query }, { signal }),
     staleTime: 5 * 60_000,
-    refetchInterval: current ? 5 * 60_000 : false,
+    refetchInterval: current ? poll : false,
   });
 }

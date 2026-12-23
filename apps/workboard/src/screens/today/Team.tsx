@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router";
 import { studio } from "@/app/edition";
 import { useQuery } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { ShiftLink, useSectionPath } from "@/shared/links";
+import { useLivePollInterval } from "@/shared/live";
 import { mattersListQuery } from "@/shared/myMatters";
 import { useMe } from "@/shared/useMe";
 import { boardNumbers, useCustomBoard } from "../customs/data";
@@ -122,7 +123,7 @@ function TeamCard({ team, owner }: { team: Team["teams"][number]; owner: boolean
 
 /** «Отчёты»: the reports' matters that wait for the viewer (not handed in, to confirm, in dispute), from the one list. */
 function Reports() {
-  const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
+  const list = useQuery({ ...mattersListQuery, refetchInterval: useLivePollInterval(MINUTE) });
   const reports = (list.data?.matters ?? []).filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && waitingGroupOf(matter.kind) === "reports");
   return (
     <section className="today-card" aria-labelledby="today-reports">
@@ -225,23 +226,19 @@ function Newcomers() {
   );
 }
 
-const loadOwner = () => import("./Owner");
-const Owner = lazy(loadOwner);
+const Owner = lazy(() => import("./Owner"));
 
 export function TeamToday() {
   const today = useToday();
   const { isOwner } = useMe();
   const team = today.data?.team ?? null;
-  useEffect(() => {
-    // The new board's part is asked for beside its data, not after it (a failure is said where it is drawn).
-    if (studio && isOwner) loadOwner().catch(() => undefined);
-  }, [isOwner]);
+  // The new board reads its own numbers beside the teams, not after them.
+  if (studio && (today.isPending || team !== null)) return <>
+    {team?.firstDay && <FirstDay team={team} />}
+    <Suspense fallback={<Skeleton height={352} radius={16} />}><Owner team={team ?? undefined} now={today.data?.serverNow} /></Suspense>
+  </>;
   if (today.isPending) return <div className="today-grid"><Skeleton height={160} radius={12} /><Skeleton height={160} radius={12} /></div>;
   if (team === null) return null;
-  if (studio && today.data) return <>
-    {team.firstDay && <FirstDay team={team} />}
-    <Suspense fallback={<Skeleton height={352} radius={16} />}><Owner team={team} now={today.data.serverNow} /></Suspense>
-  </>;
   const unled = isOwner ? team.teams.filter((one) => one.leadName === null) : [];
   return (
     <div className="today-grid">

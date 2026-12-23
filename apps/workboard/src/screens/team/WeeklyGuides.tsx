@@ -10,6 +10,7 @@ import { mondayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { previewHref } from "@/app/edition";
 import { useChatters } from "@/app/Preview";
 import { shiftPath, useBackState } from "@/shared/links";
+import { useLivePollInterval } from "@/shared/live";
 import { shiftSalesQuery } from "@/shared/reads";
 import { clock, money } from "@/studio/format";
 import { Avatar } from "@/studio/ui";
@@ -137,7 +138,7 @@ function Board({ table, shifts, at, stale }: { table: Table; shifts: Shifts; at:
 /** The current Moscow week on all pages, independent of the roster's filters. Only mounted while open. */
 export default function WeeklyGuides() {
   const day = moscowToday();
-  const read = useQuery({ ...shiftSalesQuery({ days: 7, until: day }), staleTime: 60_000, refetchInterval: 60_000 });
+  const read = useQuery({ ...shiftSalesQuery({ days: 7, until: day }), staleTime: 60_000, refetchInterval: useLivePollInterval(60_000) });
   const table = read.data?.weeklyPace;
   if (read.isPending) return <Skeleton height={120} />;
   if (!table || table.from !== mondayOf(day) || !read.data) return (

@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@kernel/sdk";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
 import { kernel as sessionKernel } from "@/shared/hub";
+import { setLiveActive } from "@/shared/live";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
+import { startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
-import { rereadOnShow } from "./reread";
+import { openedAgain, rereadOnChange } from "./reread";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
@@ -104,6 +106,23 @@ export function ReportScreen() {
   );
 }
 
+/**
+ * Whether the frame is seen now. The extension folds it with `display: none` and keeps it loaded: Firefox then gives it
+ * no size, Chromium leaves it the last one and says only that nothing of it is on screen.
+ */
+function watchFrameSeen(): { seen: () => boolean; shown: () => void; stop: () => void } {
+  let onScreen = true;
+  const observer = new IntersectionObserver((entries) => { onScreen = entries.at(-1)?.isIntersecting ?? onScreen; });
+  observer.observe(document.documentElement);
+  return {
+    seen: () => onScreen && document.visibilityState === "visible" && window.innerWidth > 0 && window.innerHeight > 0,
+    /** The extension says it opened the frame. */
+    shown: () => { onScreen = true; },
+    stop: () => observer.disconnect(),
+  };
+}
+const NOTHING_KNOWN = () => Promise.resolve(null);
+
 /** `/frame/report[?shift=<id>]`: the board in the extension's frame, its requests over the extension's port (handshake v2). */
 export function FrameReportScreen() {
   const [search] = useSearchParams();
@@ -117,10 +136,33 @@ export function FrameReportScreen() {
   // The board's API client in the frame: no credentials, every request over the port.
   const transport = link.kind === "port" ? link.transport : null;
   const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
-  // The extension keeps the frame loaded while folded: each open reads the board again (and which shift is current), in
-  // one request. A find answered in place posts `show` too: one read more, nothing lost.
+  // The extension keeps the frame loaded while folded: each open asks what changed and reads the board again (and which
+  // shift is current) in one request when something did. A find answered in place posts `show` too.
   const queryClient = useQueryClient();
-  useRereadOnShow(transport, useCallback(() => void rereadOnShow(queryClient, shiftId), [queryClient, shiftId]));
+  const live = useRef<(FrameLive & { shown: () => void }) | null>(null);
+  useEffect(() => {
+    if (kernel === null) return;
+    const place = watchFrameSeen();
+    const channel = startFrameLive({
+      ask: (query) => kernel.shiftReportLive({ query }),
+      seen: place.seen,
+      onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics),
+      onActive: setLiveActive,
+    });
+    live.current = { ...channel, shown: place.shown };
+    return () => {
+      live.current = null;
+      channel.stop();
+      place.stop();
+    };
+  }, [kernel, queryClient, shiftId]);
+  useRereadOnShow(transport, useCallback(
+    () => {
+      live.current?.shown();
+      void openedAgain(queryClient, shiftId, () => live.current?.check() ?? NOTHING_KNOWN());
+    },
+    [queryClient, shiftId],
+  ));
   if (link.kind === "waiting") return <Gate waiting>Открываем отчёт…</Gate>;
   if (link.kind === "version") return <UpdateExtension port={link.port} />;
   if (transport === null || kernel === null) return <Gate><b>Откройте отчёт из ChatGoose</b>Отчёт смены открывается кнопкой «Отчёт» в ChatGoose на Fansly или в ChatSpace.</Gate>;

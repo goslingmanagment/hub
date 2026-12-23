@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
+import { useLivePollInterval } from "@/shared/live";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";
 
 /**
@@ -24,19 +25,22 @@ export const WEEK_DAYS = 7;
 const ownScope = (key: readonly unknown[]) => [key[1], key[4] ?? null];
 
 /** `keepPrevious`: only for a block that shows the period before under its own dates (`Personal.tsx`). */
-export function useTodayShifts(days = WEEK_DAYS, until?: string, keepPrevious = false) {
+export function useTodayShifts(days = WEEK_DAYS, until?: string, keepPrevious = false, enabled = true) {
+  const poll = useLivePollInterval(MINUTE);
   // Hub includes the weekly guide only when the rolling read omits until.
   const queryKey = ["today", "shifts", days, until ?? { today: moscowToday() }];
   return useQuery({
     queryKey,
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, ownScope) } : {}),
+    enabled,
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days, ...(until && { until }) } }, { signal }),
     staleTime: MINUTE,
-    refetchInterval: until ? false : MINUTE,
+    refetchInterval: until ? false : poll,
   });
 }
 
 export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true, keepPrevious = false) {
+  const poll = useLivePollInterval(5 * MINUTE);
   const queryKey = ["today", "numbers", days, until ?? { today: moscowToday() }, daily];
   return useQuery({
     queryKey,
@@ -44,7 +48,7 @@ export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false,
     enabled,
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days, ...(until && { until }), ...(daily && { groupBy: "day" }) } }, { signal }),
     staleTime: 5 * MINUTE,
-    refetchInterval: until ? false : 5 * MINUTE,
+    refetchInterval: until ? false : poll,
   });
 }
 
@@ -57,7 +61,7 @@ export function todayQuery() {
 }
 
 export function useToday() {
-  return useQuery({ ...todayQuery(), refetchInterval: MINUTE });
+  return useQuery({ ...todayQuery(), refetchInterval: useLivePollInterval(MINUTE) });
 }
 
 export function useTodayPots(window: { from: string; to: string }) {
@@ -65,7 +69,7 @@ export function useTodayPots(window: { from: string; to: string }) {
     queryKey: ["today", "pots", window.from, window.to],
     queryFn: ({ signal }) => kernel.accountPots({ query: window }, { signal }),
     staleTime: 5 * MINUTE,
-    refetchInterval: 5 * MINUTE,
+    refetchInterval: useLivePollInterval(5 * MINUTE),
     retry: false,
   });
 }

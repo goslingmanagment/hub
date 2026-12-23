@@ -7,6 +7,7 @@ import { Button, Textarea } from "@agency_hub_core/ui";
 import { formatDate } from "@agency_hub_core/ui/format";
 import { PasswordWayIn } from "./PasswordWayIn.js";
 import { kernel } from "./hub.js";
+import { NAV_KEY } from "./nav.js";
 import { START_KEY } from "./start.js";
 import { useMe } from "./useMe.js";
 import { previewId } from "@/app/edition";
@@ -17,7 +18,8 @@ function useSetPayoutDetails() {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (text: string) => kernel.accountPayoutDetailsSet({ body: { text } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: START_KEY, exact: true }),
+    // The step it closes is in the menu's read too.
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: START_KEY, exact: true }), qc.invalidateQueries({ queryKey: NAV_KEY })]),
   });
 }
 

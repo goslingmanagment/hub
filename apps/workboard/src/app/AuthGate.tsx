@@ -37,8 +37,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (me.isError) {
-    if (hubErrorStatus(me.error) === 401) {
+  // A later check that got no answer (a deploy's 502) keeps the app and what is typed in it; Hub's own refusal takes it.
+  const status = hubErrorStatus(me.error);
+  if (me.isError && (me.data === undefined || (status !== null && status >= 400 && status < 500))) {
+    if (status === 401) {
       return (
         <div className="wb-gate">
           <EmptyState title="Вход не выполнен" action={<Button variant="primary" onClick={() => window.location.assign(signInHref())}>Войти</Button>}>
