@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton, Tabs } from "@agency_hub_core/ui";
@@ -92,40 +92,13 @@ export interface PageFreshness {
   frozen?: boolean;
 }
 
-/**
- * The console's header of a screen, in Workboard's: the title (the row's, or the object's on a card), the period and
- * the page filter of the row, the dates and «Обновлено», the tabs of «Фаны» on its lists.
- */
-/** Whether the screen draws its header itself: the console's frame drew one for screens that do not (Ушли, a card's error). */
-const HeaderSeen = createContext<((seen: boolean) => void) | null>(null);
-
-/** The frame of a moved screen: its header when the screen draws none. */
+/** Each branch renders one header. Removing a temporary second header after scroll restoration moves the list. */
 export function FansFrame({ children }: { children: ReactNode }) {
-  const [seen, setSeen] = useState(false);
-  return (
-    <HeaderSeen.Provider value={setSeen}>
-      <div className="console-kit">
-        {!seen && <DefaultHeader />}
-        {children}
-      </div>
-    </HeaderSeen.Provider>
-  );
+  return <div className="console-kit">{children}</div>;
 }
 
-function DefaultHeader() {
-  return <HeaderView />;
-}
-
-export function PageHeader(props: Parameters<typeof HeaderView>[0]) {
-  const seen = useContext(HeaderSeen);
-  useLayoutEffect(() => {
-    seen?.(true);
-    return () => seen?.(false);
-  }, [seen]);
-  return <HeaderView {...props} />;
-}
-
-function HeaderView({ title, description, actions, window, fresh, back }: {
+/** The list or card title, period and page filter, freshness and the lists' tabs. */
+export function PageHeader({ title, description, actions, window, fresh, back }: {
   title?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;

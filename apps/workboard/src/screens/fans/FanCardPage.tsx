@@ -88,18 +88,19 @@ export function FanCardPage() {
 
   const site = PLATFORM_DISPLAY_NAME[platform as ExternalLinkPlatform] ?? PLATFORM_WORD[platform as "fansly"] ?? platform;
   const here = `${location.pathname}${location.search}`;
-  const back = hasRememberedReturn(location.state) ? <Link to={backTo} className="link fan-back">← Назад</Link> : null;
+  const back = hasRememberedReturn(location.state) ? { back: { to: backTo, label: "Фаны" } } : {};
+  const toList = () => navigate(backTo, { state: { restoreScroll: true } });
 
   if (!detail.data && detail.isError) {
     const missing = (detail.error instanceof KernelApiError && detail.error.status === 404);
     return (
       <div className="fan-screen">
-        {back}
+        <PageHeader {...back} />
         {missing ? (
           <StatusPanel
             title={`Такого фана нет на ${pageLabel}`}
             description="Он мог удалить аккаунт или никогда не быть на этой странице."
-            action={<button type="button" className="btn btn-sm" onClick={() => navigate(backTo)}>Назад к списку</button>}
+            action={<button type="button" className="btn btn-sm" onClick={toList}>Назад к списку</button>}
           />
         ) : (
           <NoAnswerPanel retry={detail.refetch} />
@@ -113,7 +114,8 @@ export function FanCardPage() {
   if (fan !== undefined && fan.platform !== platform) {
     return (
       <div className="fan-screen">
-        <StatusPanel title={`Такого фана нет на ${pageLabel}`} description="Он мог удалить аккаунт или никогда не быть на этой странице." action={<button type="button" className="btn btn-sm" onClick={() => navigate(backTo)}>Назад к списку</button>} />
+        <PageHeader {...back} />
+        <StatusPanel title={`Такого фана нет на ${pageLabel}`} description="Он мог удалить аккаунт или никогда не быть на этой странице." action={<button type="button" className="btn btn-sm" onClick={toList}>Назад к списку</button>} />
       </div>
     );
   }
@@ -137,7 +139,7 @@ export function FanCardPage() {
     <div className="fan-screen fan-card-screen">
       <PageHeader
         title={name?.label ?? nameOfList(location.state)}
-        {...(hasRememberedReturn(location.state) ? { back: { to: backTo, label: "Фаны" } } : {})}
+        {...back}
         description={
           <span className="fan-head-line">
             <Link className="fan-link" to={buildFansRoute("paying", pageLabel)}>{pageLabel}</Link>
