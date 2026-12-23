@@ -60,6 +60,53 @@ export function useRereadOnShow(transport: PortTransport | null, reread: () => v
   }, [transport, reread]);
 }
 
+export interface FrameSeen {
+  seen: () => boolean;
+  /** The extension says it opened the frame. */
+  shown: () => void;
+  stop: () => void;
+}
+
+/** How often a frame that is told of a change (`onChange`) looks whether it is folded: Firefox has no event for that. */
+const FOLDED_LOOK_MS = 5_000;
+
+/**
+ * Whether the frame is seen now. The extension folds it with `display: none` and keeps it loaded: Firefox then gives it
+ * no size (without an event; a `resize` when it opens), Chromium leaves it the last one and says only that nothing of it
+ * is on screen. `onChange` is told each time the answer becomes another one; the first one is taken as seen.
+ */
+export function watchFrameSeen(onChange?: (seen: boolean) => void): FrameSeen {
+  let onScreen = true;
+  let last = true;
+  const seen = () => onScreen && document.visibilityState === "visible" && window.innerWidth > 0 && window.innerHeight > 0;
+  const look = () => {
+    if (seen() === last) return;
+    last = !last;
+    onChange?.(last);
+  };
+  const observer = new IntersectionObserver((entries) => {
+    onScreen = entries.at(-1)?.isIntersecting ?? onScreen;
+    look();
+  });
+  observer.observe(document.documentElement);
+  window.addEventListener("resize", look);
+  document.addEventListener("visibilitychange", look);
+  const timer = onChange === undefined ? undefined : setInterval(look, FOLDED_LOOK_MS);
+  return {
+    seen,
+    shown: () => {
+      onScreen = true;
+      look();
+    },
+    stop: () => {
+      observer.disconnect();
+      window.removeEventListener("resize", look);
+      document.removeEventListener("visibilitychange", look);
+      clearInterval(timer);
+    },
+  };
+}
+
 /**
  * The frame's own states before its screen: waiting for the port, opened outside the extension, an older extension.
  * `opensFrom` — where in ChatGoose the screen opens, for the page opened outside it (the fan panel's by default).

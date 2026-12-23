@@ -1,8 +1,9 @@
 import { Minimize2 } from "lucide-react";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
+import { focusManager } from "@tanstack/react-query";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { FrameGate, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
+import { FrameGate, Gate, useFramePort, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
@@ -87,6 +88,28 @@ function FrameWaiting({ collapse }: { collapse: () => void }) {
 }
 
 /**
+ * Folded, the screen asks Hub nothing by itself: the browser calls such a frame visible, so its reads' timers are told
+ * to stop as in a hidden tab, and go on once it is seen. Each open from the launcher (`show`) reads all of it again.
+ */
+function useQuietWhileFolded(transport: PortTransport) {
+  const place = useRef<FrameSeen | null>(null);
+  useEffect(() => {
+    const watched = watchFrameSeen((seen) => focusManager.setFocused(seen ? undefined : false));
+    place.current = watched;
+    return () => {
+      place.current = null;
+      watched.stop();
+      focusManager.setFocused(undefined);
+    };
+  }, []);
+  const reread = useCustomsReread();
+  useRereadOnShow(transport, useCallback(() => {
+    place.current?.shown();
+    reread();
+  }, [reread]));
+}
+
+/**
  * «Кастомы» in the frame by the live switch `customsFacts`, as entry.tsx (the board's answer carries `factsOn`): on, the
  * facts screen; off, the column board as it was. Either with the port's way to fold it away.
  */
@@ -94,8 +117,7 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   const collapse = useCallback(() => transport.post({ t: "collapse" }), [transport]);
   const frame = useMemo(() => ({ collapse }), [collapse]);
   useEscapeFolds(collapse);
-  // The extension says `show` on each open from the launcher: what the screen shows is read again.
-  useRereadOnShow(transport, useCustomsReread());
+  useQuietWhileFolded(transport);
   const board = useCustomBoard(null);
   return (
     <main className="wb-main cus-frame-main">
