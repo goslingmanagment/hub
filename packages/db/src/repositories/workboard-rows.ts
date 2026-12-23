@@ -20,7 +20,10 @@ const date = (value: Stamp | null) => (value === null ? null : new Date(value));
 const iso = (value: Date | null) => (value === null ? null : value.toISOString());
 const texts = (values: readonly (number | null)[]) => values.map((value) => (value === null ? null : String(value)));
 
-/** A mark: something changed in this table, about this row, page, person. The projector's own has no table: `key`. */
+/** The projector's own mark: compute this one row (`ref` — the kind, `ref2` — its key). Taken after the marks of the data. */
+export const WB_KEY_MARK = "key";
+
+/** A mark: something changed in this table, about this row, page, person. */
 export interface WbMark {
   id: bigint;
   src: string;
@@ -36,18 +39,48 @@ export interface WbMark {
   markedAt: Date;
 }
 
-/** The oldest marks of the lane. */
-export async function readWbMarks(db: Database, lane: WbLane, limit: number): Promise<WbMark[]> {
+/** The oldest marks of the lane. `young`: of these tables only the marks made before the moment, the rest are still gathering. */
+export async function readWbMarks(
+  db: Database, lane: WbLane, limit: number, young: readonly { src: string; before: Date }[] = [],
+): Promise<WbMark[]> {
   const result = await db.execute<{
     id: Num; src: string; op: WbMark["op"]; row_id: Num | null; page_id: Num | null; user_id: Num | null;
     ref: string | null; ref2: string | null; at: Stamp | null; marked_at: Stamp;
   }>(sql`
     select id, src, op, row_id, page_id, user_id, ref, ref2, at, marked_at
-      from wb_dirty where lane = ${lane} order by id limit ${limit}`);
+      from wb_dirty where lane = ${lane} and src <> ${WB_KEY_MARK}
+       and not exists (
+         select 1 from unnest(${sql.param(young.map((one) => one.src))}::text[], ${sql.param(young.map((one) => iso(one.before)))}::timestamptz[]) as y(src, before)
+          where y.src = wb_dirty.src and wb_dirty.marked_at > y.before)
+     order by id limit ${limit}`);
   return result.rows.map((row) => ({
     id: BigInt(row.id), src: row.src, op: row.op, rowId: num(row.row_id), pageId: num(row.page_id), userId: num(row.user_id),
     ref: row.ref, ref2: row.ref2, at: date(row.at), markedAt: new Date(row.marked_at),
   }));
+}
+
+/** One row to compute, asked for by the projector itself. */
+export interface WbKeyMark {
+  id: bigint;
+  kind: string;
+  key: string;
+}
+
+/** The rows the projector asked itself for, oldest first; one put off (a failure's next try) waits for its moment. */
+export async function readWbKeyMarks(db: Database, lane: WbLane, now: Date, limit: number): Promise<WbKeyMark[]> {
+  const result = await db.execute<{ id: Num; kind: string; key: string }>(sql`
+    select id, ref as kind, ref2 as key from wb_dirty
+     where lane = ${lane} and src = ${WB_KEY_MARK} and marked_at <= ${iso(now)}::timestamptz order by id limit ${limit}`);
+  return result.rows.map((row) => ({ id: BigInt(row.id), kind: row.kind, key: row.key }));
+}
+
+/** Asks for these rows of a kind: a rebuild, a repair, the rest of a list too long for one step. `at` — not before. */
+export async function markWbKeys(db: Database, input: { lane: WbLane; kind: string; keys: readonly string[]; at: Date }): Promise<void> {
+  if (input.keys.length === 0) return;
+  await db.execute(sql`
+    insert into wb_dirty (lane, src, op, ref, ref2, marked_at)
+    select ${input.lane}, ${WB_KEY_MARK}, 'U', ${input.kind}::text, k.key, ${iso(input.at)}::timestamptz
+      from unnest(${sql.param([...input.keys])}::text[]) as k(key)`);
 }
 
 /**
@@ -58,6 +91,91 @@ export async function deleteWbMarks(db: Database, marks: readonly Pick<WbMark, "
   if (marks.length === 0) return 0;
   const result = await db.execute(sql`delete from wb_dirty where id = any(${sql.param(marks.map((mark) => String(mark.id)))}::bigint[])`);
   return result.rowCount ?? 0;
+}
+
+/** What a kind was last computed by, and whether all of it is. */
+export interface WbKindState {
+  kind: string;
+  lane: WbLane;
+  schema: number;
+  ruleHash: string;
+  /** A whole recomputation is under way. */
+  rebuilding: boolean;
+}
+
+export async function readWbKinds(db: Database): Promise<Map<string, WbKindState>> {
+  const result = await db.execute<{ kind: string; lane: WbLane; schema: number; rule_hash: string; rebuilding: boolean }>(sql`
+    select kind, lane, schema, rule_hash, rebuilding from wb_kinds`);
+  return new Map(result.rows.map((row) => [row.kind, {
+    kind: row.kind, lane: row.lane, schema: Number(row.schema), ruleHash: row.rule_hash, rebuilding: row.rebuilding,
+  }]));
+}
+
+/** The keys a kind has rows for: whatever of them its data no longer names has to go. */
+export async function listStoredWbKeys(db: Database, kind: string): Promise<string[]> {
+  const result = await db.execute<{ key: string }>(sql`select key from wb_rows where kind = ${kind} and not deleted`);
+  return result.rows.map((row) => row.key);
+}
+
+/** Every row of the kind is to be computed anew: it is not sure of itself until the last of `keys` is done. */
+export async function startWbRebuild(db: Database, input: {
+  lane: WbLane; kind: string; schema: number; ruleHash: string; keys: readonly string[]; at: Date;
+}): Promise<void> {
+  const at = sql`${iso(input.at)}::timestamptz`;
+  await db.execute(sql`
+    insert into wb_kinds (kind, lane, schema, rule_hash, rebuilding, dirty_since)
+    values (${input.kind}, ${input.lane}, ${input.schema}, ${input.ruleHash}, true, ${at})
+    on conflict (kind) do update set
+      lane = excluded.lane, schema = excluded.schema, rule_hash = excluded.rule_hash, rebuilding = true, verified = false,
+      dirty_since = coalesce(wb_kinds.dirty_since, excluded.dirty_since)`);
+  await db.execute(sql`delete from wb_dirty where lane = ${input.lane} and src = ${WB_KEY_MARK} and ref = ${input.kind}`);
+  await markWbKeys(db, input);
+}
+
+/** Of these kinds, the ones whose last asked row is done: they are whole again. A row that fails and is put off holds none. */
+export async function finishWbRebuilds(db: Database, lane: WbLane, kinds: readonly string[], now: Date): Promise<string[]> {
+  if (kinds.length === 0) return [];
+  const result = await db.execute<{ kind: string }>(sql`
+    update wb_kinds k set rebuilding = false
+     where k.rebuilding and k.kind = any(${sql.param([...kinds])}::text[])
+       and not exists (
+         select 1 from wb_dirty d
+          where d.lane = ${lane} and d.src = ${WB_KEY_MARK} and d.ref = k.kind and d.marked_at <= ${iso(now)}::timestamptz)
+     returning k.kind`);
+  return result.rows.map((row) => row.kind);
+}
+
+/**
+ * The rows of kinds this release does not know go, and the kinds forget their formula: their moments would come for ever
+ * with nobody to compute them, and a release that knows them again computes them anew.
+ */
+export async function retireWbKinds(db: Database, lane: WbLane, known: readonly string[]): Promise<void> {
+  const names = sql`${sql.param([...known])}::text[]`;
+  await db.execute(sql`update wb_kinds set rule_hash = '', verified = false where lane = ${lane} and kind <> all(${names})`);
+  await db.execute(sql`delete from wb_rows where lane = ${lane} and kind <> all(${names}) and kind <> ${WB_GONE_KIND}`);
+}
+
+/** The kind may be wrong somewhere: it is not «сверено» until a whole pass finds nothing. */
+export async function doubtWbKind(db: Database, kind: string, at: Date): Promise<void> {
+  await db.execute(sql`
+    update wb_kinds set verified = false, dirty_since = coalesce(dirty_since, ${iso(at)}::timestamptz)
+     where kind = ${kind} and (verified or dirty_since is null)`);
+}
+
+/** The row cannot be computed now: it keeps its last document and says since when. */
+export async function markWbRowFailed(db: Database, kind: string, key: string, at: Date): Promise<void> {
+  await db.execute(sql`
+    update wb_rows set failed_at = coalesce(failed_at, ${iso(at)}::timestamptz), due_at = null
+     where kind = ${kind} and key = ${key} and not deleted`);
+}
+
+/**
+ * The rows are switched off: the marks are thrown away as they come, and every kind forgets its formula, so the first
+ * step after the switch computes everything anew.
+ */
+export async function idleWbLane(db: Database, lane: WbLane): Promise<void> {
+  await db.execute(sql`delete from wb_dirty where lane = ${lane}`);
+  await db.execute(sql`update wb_kinds set rule_hash = '', verified = false where lane = ${lane} and (rule_hash <> '' or verified)`);
 }
 
 /** The rows of the lane whose time came, the most overdue first. */

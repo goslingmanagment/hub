@@ -47,5 +47,7 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
 - Platform money is BIGINT mills ($0.001), AI spend is micro-USD, made only by `packages/shared/src/money.ts`. Accruals
   and payouts are the ledger's: Hub shows them and computes none.
 - AI keys, prompts and AI spend live in Hub, never in a client.
+- A migration that changes the columns of a table tracked for Workboard's rows calls `wb_track` again and names every column
+  (`docs/domain-map.md`, Workboard's rows): one left out is a change nobody hears of.
 - `packages/db/src/schema.ts` holds only the tables the query builder uses; the rest are defined by their migration.
 - `docs/` is in `.gitignore`: a new file needs `git add -f`.

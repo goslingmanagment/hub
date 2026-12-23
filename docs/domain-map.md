@@ -19,14 +19,19 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
   screen asks; `api/own-writes.ts` drops the memory after a write. Nothing hears the ledger change: give its answers a
   lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
-- **Workboard's rows** (migration 0487) are the ground of the next way to read; nothing computes or serves them yet, and the
-  switch `workboardRows` is read by nobody. A write to a table under `wb_track` leaves a mark in `wb_dirty`; a kind of row
-  (`apps/runtime/src/workboard/kind.ts`, listed in `registry.ts`) turns marks into rows of `wb_rows`, under the role
-  `wb_projector`, which reads tracked columns alone, and with no clock in the SQL (`read.ts`). What the browser shares with it
-  (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written through
-  `packages/db/src/repositories/workboard-rows.ts` by the projector alone (ESLint); whatever writes money reads the source
-  tables, never these. A migration that adds a column to a tracked table calls `wb_track` again and names the column, tracked
-  or ignored.
+- **Workboard's rows** (migrations 0487, 0488) are the ground of the next way to read; nothing serves them yet. A write to a
+  table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
+  (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
+  rows of `wb_rows`, each lane under its own growing revision. What a row is made of is a kind (`kind.ts`, one file each in
+  `kinds/`, listed in `registry.ts`): pure rules, no clock in the SQL, and only the tracked columns, for it reads as the role
+  `wb_projector`. A build that computes a kind otherwise (`scripts/wb-rule-hashes.mjs`) computes its rows anew by itself. What
+  the browser shares with it (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written
+  by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
+  - The switch is `workboardRows`: `off` throws the marks away and computes nothing.
+  - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks).
+  - By hand: `cli workboard:rebuild [kinds…]`; `cli workboard:track off` when the marks slow the writers, `on` computes all anew.
+  - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
+    calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 
 ## Sales, shifts, reports, pay
 
