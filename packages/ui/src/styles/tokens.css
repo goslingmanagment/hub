@@ -102,7 +102,6 @@
     --ui-focus-offset: 2px;
     --ui-fast: 150ms;
     --ui-slide: 200ms;
-    /* What comes in or finds its place: most of the way at once, then settles. */
     --ui-ease: cubic-bezier(.2, .8, .2, 1);
 
     --ui-z-sticky: 4;

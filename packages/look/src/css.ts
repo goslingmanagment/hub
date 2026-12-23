@@ -87,6 +87,8 @@ export function renderUiTokensCss(): string {
   add("focus-offset", `${FOCUS.offset}px`);
   add("fast", MOTION.fast);
   add("slide", MOTION.slide);
+  // What comes in or finds its place: most of the way at once, then settles.
+  add("ease", MOTION.ease);
   blank();
   for (const [layer, z] of Object.entries(LAYERS)) add(`z-${layer}`, z);
   blank();
