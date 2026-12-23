@@ -377,6 +377,8 @@ export * from "./repositories/voice-provider-health.ts";
 export * from "./repositories/winback.ts";
 export * from "./repositories/workboard-catalog.ts";
 export * from "./repositories/workboard-home.ts";
+// The mirror of the agency ledger (0490), kept by the scheduler.
+export * from "./repositories/workboard-ledger.ts";
 export * from "./repositories/workboard-live.ts";
 // Workboard's rows computed ahead (0487): what their readers take, then the projector's marks, rows and revisions.
 export * from "./repositories/workboard-rows-read.ts";

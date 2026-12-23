@@ -54,6 +54,8 @@ export interface WbLaneOptions {
   ruleHashOf(kind: string): string;
   mode(): Promise<WorkboardRowsMode>;
   onFatal(error: unknown): void;
+  /** The tables whose marks a step took, after its commit. Quick, and throws nothing. */
+  heard?(tables: readonly string[]): void;
   now?: () => Date;
 }
 
@@ -69,6 +71,8 @@ export interface WbStepResult {
   rev: number | null;
   /** There is more to do right now. */
   more: boolean;
+  /** The tables whose marks were taken. */
+  tables: readonly string[];
 }
 
 /** What a lane does, one transaction for each call. `startWbLane` calls it in a loop. */
@@ -80,7 +84,7 @@ export class WbLaneSteps {
   /** Rows that fail now: the journal hears of each once. */
   private readonly failing = new Map<string, string>();
 
-  constructor(private readonly options: Omit<WbLaneOptions, "mode" | "onFatal">) {
+  constructor(private readonly options: Omit<WbLaneOptions, "mode" | "onFatal" | "heard">) {
     this.lane = options.lane;
     this.kinds = options.kinds.filter((kind) => kind.lane === options.lane).sort((left, right) => left.stage - right.stage);
     this.now = options.now ?? (() => new Date());
@@ -138,7 +142,7 @@ export class WbLaneSteps {
     const marks = await readWbMarks(db, lane, BATCH, this.gathering(now));
     const asked = marks.length < BATCH ? await readWbKeyMarks(db, lane, now, slice) : [];
     const due = marks.length < BATCH && asked.length < slice ? await listDueWbKeys(db, lane, now, slice) : [];
-    if (marks.length + asked.length + due.length === 0) return { rev: null, more: false };
+    if (marks.length + asked.length + due.length === 0) return { rev: null, more: false, tables: [] };
 
     const rev = (await readWbState(db))[lane].rev + 1;
     const changes: WbRowChange[] = [];
@@ -159,7 +163,11 @@ export class WbLaneSteps {
     const whole = await finishWbRebuilds(db, lane, this.kinds.filter((kind) => asked.some((one) => one.kind === kind.kind)), now);
     await recordWbAudit(db, whole.map((kind) => ({ kind, what: "rebuild" })));
     if (changes.length > 0) await publishWbRev(db, { lane, rev, at: now });
-    return { rev: changes.length > 0 ? rev : null, more: left || marks.length === BATCH || asked.length > 0 || due.length === slice };
+    return {
+      rev: changes.length > 0 ? rev : null,
+      more: left || marks.length === BATCH || asked.length > 0 || due.length === slice,
+      tables: [...new Set(marks.map((mark) => mark.src))],
+    };
   }
 
   /** The tables whose marks gather for a while, unless some kind wants them at once. */
@@ -314,7 +322,11 @@ export function startWbLane(options: WbLaneOptions): WbLaneRunner {
         await pause(SETTLE_MS[lane]);
         const until = Date.now() + RUN_MS;
         let more = true;
-        while (more && !stopped && Date.now() < until) more = (await steps.step()).more;
+        while (more && !stopped && Date.now() < until) {
+          const taken = await steps.step();
+          if (taken.tables.length > 0) options.heard?.(taken.tables);
+          more = taken.more;
+        }
         if (more) woken = true;
         if (Date.now() - beatAt >= BEAT_MS) {
           await steps.beat();

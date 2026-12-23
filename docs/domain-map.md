@@ -17,8 +17,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 - What is there to use: `remembered` (`read-memo.ts`) keeps an answer in the api's memory until one of its topics changes;
   `workboard-live.ts` tells an open tab which topics changed for this reader (a new source gets its topic and its rule in
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
-  screen asks; `api/own-writes.ts` drops the memory after a write. Nothing hears the ledger change: give its answers a
-  lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
+  screen asks; `api/own-writes.ts` drops the memory after a write. The memory does not hear the ledger change: give its answers
+  a lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
 - **Workboard's rows** (migrations 0487, 0488) are the ground of the next way to read; nothing serves them yet. A write to a
   table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
   (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
@@ -27,7 +27,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `wb_projector`. A build that computes a kind otherwise (`scripts/wb-rule-hashes.mjs`) computes its rows anew by itself. What
   the browser shares with it (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written
   by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
-  - The switch is `workboardRows`: `off` throws the marks away and computes nothing.
+  - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
+  - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
+    holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
+    they are cut into scopes that put any period together. Every body is of one moment, `readWbLedgerHealth` says of which.
+    The bodies hold rates and sums: they are neither logged nor served whole. Whatever pays asks the ledger itself.
+  - What the ledger reads from Hub is told to it at once (`workboard/ledger-nudge.ts`, by the marks of the tables): a table
+    that begins to change a feed of the ledger's is named there.
   - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks).
   - By hand: `cli workboard:rebuild [kinds…]`; `cli workboard:track off` when the marks slow the writers, `on` computes all anew.
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
@@ -48,7 +54,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 | Pots | `pots.ts`, `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |
 | Chargebacks, refunds | `payment-reversals.ts` (`recordReversal`), `fansly-refunds.ts` | The sale stays as it was; a negated row beside it counts only when tied to it for sure. Fansly names refunds only in the daily statistics buckets |
 | Deductions for them | `reversal-deductions.ts`, `reversal-deduction-rules.ts` | Only on the owner's decision; the ledger takes the whole snapshot |
-| Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`ledger-payouts.ts`). Hub computes no pay |
+| Accruals, payouts, debts | the ledger | Hub asks with `ledgerGet` and converts with `payMillsOf` (`ledger-payouts.ts`). Hub computes no pay; its mirror of the ledger (`wb_ledger_raw`) is for screens alone |
 
 **Locks**, always in this order: `lockSaleSettlements` → the day's refresh → `lockWorkboardPots` → `payment_reversals FOR UPDATE`.
 Whoever writes a decision, an agreement or a report's version takes `lockSaleSettlements` first in the transaction and reads

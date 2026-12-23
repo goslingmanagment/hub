@@ -207,13 +207,14 @@ const ledgerFetch = () => ledgerFetchShared ??= createKeepAliveFetch({ connectio
  * not answer or refuses. Its 404 is a 404 here only for a caller that names what was not found (`notFound`: an
  * unknown person); for anyone else it is a 503 like every other refusal — except the statuses a caller lists in
  * `absentOn`, which answer `undefined` (a read the ledger does not open to Hub yet). `client` names the caller in
- * the user agent, `timeoutMs` — for a caller that waits less than the 20 s. A parameter given a list is repeated.
+ * the user agent, `timeoutMs` — for a caller that waits less than the 20 s, or holds the request longer; `signal` — for one
+ * that stops before the answer. A parameter given a list is repeated.
  */
 export async function ledgerGet(
   app: LedgerReadApp,
   path: string,
   params: Record<string, string | readonly string[]>,
-  options: { fetchImpl?: typeof fetch; notFound?: string; client?: string; absentOn?: readonly number[]; timeoutMs?: number },
+  options: { fetchImpl?: typeof fetch; notFound?: string; client?: string; absentOn?: readonly number[]; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<unknown> {
   const key = app.config.ledgerPayoutsKey ?? null;
   if (key === null) throw new ServiceUnavailableError("The ledger is not connected: LEDGER_PAYOUTS_KEY is not set");
@@ -224,10 +225,11 @@ export async function ledgerGet(
     if (typeof value === "string") url.searchParams.set(name, value);
     else for (const item of value) url.searchParams.append(name, item);
   }
+  const limit = AbortSignal.timeout(options.timeoutMs ?? LEDGER_TIMEOUT_MS);
   try {
     const response = await fetchImpl(url, {
       headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": `agency-hub/${options.client ?? "workboard-payouts"}` },
-      signal: AbortSignal.timeout(options.timeoutMs ?? LEDGER_TIMEOUT_MS),
+      signal: options.signal === undefined ? limit : AbortSignal.any([options.signal, limit]),
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
@@ -450,6 +452,39 @@ export async function pingLedgerClawbacksSync(
   } catch (error) {
     app.logger?.warn({ err: error }, "ledger clawbacks sync ping failed; minutely job will sync");
     return false;
+  }
+}
+
+/** The feeds of Hub's the ledger reads, by its own names. */
+export type LedgerFeed = "team" | "decisions" | "saleHomes" | "reports" | "pots" | "clawbacks";
+
+/**
+ * Asks the ledger to read these feeds of Hub's now and accrue them (`POST /v1/hub/sync`), and not at its next job, up to
+ * five minutes later. Call it after the commit, through the one gatherer (workboard/ledger-nudge.ts). Never throws and
+ * says nothing itself: the job covers every failure. `late` — the ledger works longer than Hub waits, and goes on;
+ * `absent` — it has no such door yet.
+ */
+export async function nudgeLedger(
+  app: Pick<AppContext, "config">,
+  feeds: readonly LedgerFeed[],
+  options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<"done" | "late" | "absent" | "failed"> {
+  const key = app.config.ledgerPayoutsKey ?? null;
+  if (key === null || feeds.length === 0) return "absent";
+  const limit = AbortSignal.timeout(5_000);
+  try {
+    const response = await (options.fetchImpl ?? ledgerFetch())(new URL("/v1/hub/sync", app.config.ledgerUrl ?? "https://ledger.gosling-agency.ru"), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`, accept: "application/json", "content-type": "application/json", "user-agent": "agency-hub/workboard-nudge",
+      },
+      body: JSON.stringify({ feeds }),
+      signal: options.signal === undefined ? limit : AbortSignal.any([options.signal, limit]),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok ? "done" : response.status === 404 ? "absent" : "failed";
+  } catch {
+    return limit.aborted ? "late" : "failed";
   }
 }
 
