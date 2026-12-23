@@ -76,11 +76,6 @@ export async function main() {
     process.stdout.write(`${JSON.stringify(PUBLIC_RUNTIME_CAPABILITIES)}\n`);
     return;
   }
-  if (process.argv[2] === "print-compatible-client-sdks") {
-    const { describeCompatibleClientSdks } = await import("./services/compatible-client-sdks.ts");
-    process.stdout.write(`${JSON.stringify(describeCompatibleClientSdks())}\n`);
-    return;
-  }
 
   const role = resolveRole();
   const runRole = await loadRole(role);

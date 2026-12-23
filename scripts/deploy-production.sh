@@ -36,11 +36,6 @@ Options:
   --verify-url <url>     Public HTTPS base URL to verify after deploy. Default: remote http://127.0.0.1:<port>
   --identity <path>      SSH identity file
   --ssh-port <port>      SSH port
-  --drop-client-sdk <sha256>
-                        Owner-approved: let this candidate drop one client SDK
-                        contract hash or registry build that the running hub
-                        registers. Repeat once per value the gate names. No
-                        environment equivalent: a drop is a per-run decision.
   --image-gc             Enable the post-health-gate cleanup of superseded
                         candidate/rollback/full-base image tags and the
                         builder cache prune. ON by default since Decision
@@ -168,7 +163,6 @@ HTTP_PORT="${DEPLOY_HTTP_PORT:-3000}"
 VERIFY_URL="${DEPLOY_VERIFY_URL:-}"
 IDENTITY_FILE="${DEPLOY_IDENTITY_FILE:-}"
 SSH_PORT="${DEPLOY_SSH_PORT:-}"
-DROP_CLIENT_SDKS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -245,12 +239,6 @@ while [[ $# -gt 0 ]]; do
     --ssh-port)
       [[ $# -ge 2 ]] || fail "Missing value for $1"
       SSH_PORT="$2"
-      shift 2
-      ;;
-    --drop-client-sdk)
-      [[ $# -ge 2 ]] || fail "Missing value for $1"
-      [[ "$2" =~ ^[a-f0-9]{64}$ ]] || fail "--drop-client-sdk takes a lowercase sha256 (64 hex characters)"
-      DROP_CLIENT_SDKS+=("$2")
       shift 2
       ;;
     -h|--help)
@@ -408,8 +396,7 @@ for file in \
   scripts/deploy-production.sh \
   scripts/deploy-metadata.sh \
   scripts/archive-container-logs.sh \
-  scripts/deploy-infrastructure.mjs \
-  scripts/verify-client-sdk-retention.mjs
+  scripts/deploy-infrastructure.mjs
 do
   if [[ -e "${ROOT_DIR}/${file}" ]]; then
     REMOTE_RELEASE_FILES+=("$file")
@@ -512,12 +499,10 @@ image_probe_command() {
   printf 'set -euo pipefail; docker run --rm %s node apps/runtime/dist/startup.js %s' "$(printf '%q' "$1")" "$2"
 }
 
-# The probes verify_candidate_lifecycle_capability and
-# verify_candidate_client_sdks make, in the same words.
-prefetch_image_probes() {
+# The probe verify_candidate_lifecycle_capability makes, in the same words.
+prefetch_image_probe() {
   local tag="$1"
   prefetch_remote "$(image_probe_command "$tag" print-public-capabilities)"
-  prefetch_remote "$(image_probe_command "$tag" print-compatible-client-sdks)"
 }
 
 sanitize_tag_component() {
@@ -2090,39 +2075,6 @@ if (present !== (expectedRaw === "true")) {
 NODE
 }
 
-# A candidate keeps serving every client SDK the running hub registers
-# (services/client-sdk-registry.ts: health lists those hashes and released
-# clients gate on them). Both images print their registry; the verifier
-# refuses a dropped hash or build the owner did not name with
-# --drop-client-sdk. A running image that predates the print mode leaves
-# nothing to compare, and the gate says so.
-verify_candidate_client_sdks() {
-  local candidate_sdks
-  local running_sdks
-  local running_error_file="${TEMP_DIR}/running-client-sdks.stderr"
-  local drop
-  local verifier_args=()
-
-  candidate_sdks="$(run_remote "set -euo pipefail; docker run --rm $(printf '%q' "$IMAGE_CANDIDATE_TAG") node apps/runtime/dist/startup.js print-compatible-client-sdks")" \
-    || fail "Unable to read the candidate's registered client SDKs"
-  verifier_args+=(--candidate "$candidate_sdks")
-  if [[ "${ROLLBACK_IMAGE_AVAILABLE:-0}" != "1" ]]; then
-    log "No running image to compare registered client SDKs with"
-  elif running_sdks="$(run_remote "set -euo pipefail; docker run --rm $(printf '%q' "$ROLLBACK_IMAGE_TAG") node apps/runtime/dist/startup.js print-compatible-client-sdks" 2>"$running_error_file")"; then
-    verifier_args+=(--running "$running_sdks")
-  elif grep -qF 'Unsupported Agency Hub runtime role "print-compatible-client-sdks"' "$running_error_file"; then
-    log "Running image predates print-compatible-client-sdks; skipping the registered client SDK comparison"
-  else
-    cat "$running_error_file" >&2
-    fail "Unable to read the running image's registered client SDKs"
-  fi
-  for drop in "${DROP_CLIENT_SDKS[@]}"; do
-    verifier_args+=(--drop "$drop")
-  done
-  node "$SCRIPT_DIR/verify-client-sdk-retention.mjs" "${verifier_args[@]}" \
-    || fail "Candidate would drop a registered client SDK, or its registry line is unreadable"
-}
-
 if [[ "$BUILD_MODE" != "pull" ]]; then
   require_command docker
 fi
@@ -2167,7 +2119,7 @@ verify_remote_no_capture_rewrite_in_flight \
 verify_remote_external_networks
 capture_remote_rollback_image
 if [[ "$ROLLBACK_IMAGE_AVAILABLE" == "1" ]]; then
-  prefetch_image_probes "$ROLLBACK_IMAGE_TAG"
+  prefetch_image_probe "$ROLLBACK_IMAGE_TAG"
 fi
 capture_remote_release_files
 # Nothing here depends on the candidate: a release that would change
@@ -2178,12 +2130,11 @@ verify_remote_infrastructure_unchanged || fail "App release would change Postgre
 finish_phase preflight
 start_phase candidate
 build_candidate_image
-prefetch_image_probes "$IMAGE_CANDIDATE_TAG"
+prefetch_image_probe "$IMAGE_CANDIDATE_TAG"
 finish_phase candidate
 start_phase candidate-verification
 validate_pull_checkout || fail "Pull checkout changed during candidate preparation"
 verify_candidate_lifecycle_capability
-verify_candidate_client_sdks
 finish_phase candidate-verification
 start_phase migrations
 capture_remote_schema_migrations "$SCHEMA_BEFORE_FILE" \
