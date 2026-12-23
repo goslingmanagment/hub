@@ -1,7 +1,8 @@
+import { useEffect, useRef } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
-import { Button, EmptyState, Money, PageLabel, Section, Segmented, Table, cx, type Column } from "@agency_hub_core/ui";
+import { Button, EmptyState, Money, PageLabel, Section, Segmented, Skeleton, Table, cx, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime, formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
@@ -71,6 +72,17 @@ function useSalesList(input: { from: string; to: string; page: string | null; ho
     getNextPageParam: (last: TeamSalesListResponse) => last.nextOffset ?? undefined,
     staleTime: 60_000,
   });
+}
+
+type SaleCounts = TeamSalesListResponse["counts"];
+
+/** Every answer counts every filter of its days and page: another filter of the same ones is counted before its sales come. */
+function useCounts(scope: string, own: SaleCounts | null): SaleCounts | null {
+  const last = useRef<{ scope: string; counts: SaleCounts } | null>(null);
+  useEffect(() => {
+    if (own !== null) last.current = { scope, counts: own };
+  });
+  return own ?? (last.current?.scope === scope ? last.current.counts : null);
 }
 
 function HomeCell({ sale }: { sale: TeamSalesListSale }) {
@@ -145,18 +157,20 @@ export function ListTab() {
   const first = before && start?.counts.all === 0 ? null : start;
   const stale = first ? before : null;
   const rows = first && answer ? answer.pages.flatMap((one) => one.sales) : [];
-  const counts = first?.counts ?? null;
+  const counted = useCounts(`${period.from}:${period.to}:${page ?? ""}`, stale === null ? first?.counts ?? null : null);
+  const counts = first?.counts ?? counted;
   const shown = FILTERS.filter((one) => {
     if (one.value === "nobody" && !isOwner) return false;
     return one.value === "all" || one.value === home || (counts !== null && counts[one.value] > 0 && !(one.value === "mine" && isOwner));
   });
 
+  const waiting = query.isError
+    ? <NoAnswer onRetry={() => void query.refetch()} retrying={query.isFetching} />
+    : <Table label="Продажи" columns={skeletonColumns(columns())} rows={[]} rowKey={(sale) => String(sale.transactionId)} loading skeletonRows={8} fit={false} />;
   let body;
-  if (first === null) {
-    body = query.isError
-      ? <NoAnswer onRetry={() => void query.refetch()} retrying={query.isFetching} />
-      : <Table label="Продажи" columns={skeletonColumns(columns())} rows={[]} rowKey={(sale) => String(sale.transactionId)} loading skeletonRows={8} fit={false} />;
-  } else if (counts !== null && counts.all === 0) {
+  if (counts === null) {
+    body = query.isError ? waiting : <Section title={<Skeleton width={120} height={28} />} actions={<Skeleton width={280} height={36} radius={8} />}>{waiting}</Section>;
+  } else if (counts.all === 0) {
     body = (
       <EmptyState
         title={page ? `На ${page} за ${period.label} продаж нет` : `За ${period.label} продаж нет`}
@@ -166,7 +180,7 @@ export function ListTab() {
       </EmptyState>
     );
   } else {
-    const shownCount = counts?.[home] ?? rows.length;
+    const shownCount = counts[home];
     body = (
       <Section
         title={`${formatCount(shownCount)} ${ruPlural(shownCount, "продажа", "продажи", "продаж")}`}
@@ -174,20 +188,22 @@ export function ListTab() {
           ? (
             <div className="sales-list__filters">
               {/* The count is the segment's own quiet number, not glued to the words in their weight. */}
-              <Segmented<TeamSaleHomeFilterWire> label="Чьи продажи" value={home} onChange={setHome} options={shown.map((one) => ({ value: one.value, label: one.label, count: counts?.[one.value] ?? 0 }))} />
+              <Segmented<TeamSaleHomeFilterWire> label="Чьи продажи" value={home} onChange={setHome} options={shown.map((one) => ({ value: one.value, label: one.label, count: counts[one.value] }))} />
               {/* The owner's list of the sales nobody claimed: no longer a line of «Ждут вас» (owner, 2026-11-26). */}
               {isOwner && home === "nobody" && <Link to="/waiting?nobody=1" className="sales-list__link">Отдать или оставить ничьими</Link>}
             </div>
           )
           : undefined}
       >
-        <Table
-          label="Продажи"
-          columns={columns()}
-          rows={rows}
-          rowKey={(sale) => String(sale.transactionId)}
-          empty={<EmptyState compact title="Таких продаж нет">За эти дни под этот фильтр ничего не подошло.</EmptyState>}
-        />
+        {first === null ? waiting : (
+          <Table
+            label="Продажи"
+            columns={columns()}
+            rows={rows}
+            rowKey={(sale) => String(sale.transactionId)}
+            empty={<EmptyState compact title="Таких продаж нет">За эти дни под этот фильтр ничего не подошло.</EmptyState>}
+          />
+        )}
         {query.hasNextPage && (
           <div className="sales-after">
             <Button size="sm" variant="ghost" onClick={() => void query.fetchNextPage()} loading={query.isFetchingNextPage}>Показать ещё</Button>
