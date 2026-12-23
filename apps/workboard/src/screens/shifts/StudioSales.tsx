@@ -9,6 +9,7 @@ import { perHourMills } from "@/shared/metrics";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { NO_NORMS } from "@/shared/shiftNorms";
 import { shiftsWindow } from "@/shared/shiftsWindow";
+import type { PeriodDays } from "@/shared/stalePeriod";
 import type { UsePeriod } from "@/shared/usePeriod";
 import { TodaySales } from "@/studio/TodaySales";
 import { SalesFilters } from "@/studio/SalesFilters";
@@ -110,6 +111,7 @@ export default function StudioSales({
   refresh,
   refreshing,
   stale,
+  before,
   empty,
 }: {
   model?: ShiftsModel;
@@ -126,12 +128,16 @@ export default function StudioSales({
   refresh: () => void;
   refreshing: boolean;
   stale: boolean;
+  /** `model` is still of the period before: its days (shared/stalePeriod.ts). */
+  before: PeriodDays | null;
   empty?: ReactNode;
 }) {
   const [query, setQuery] = useSearchParams();
   const { spec, period: dates, today } = period;
-  const range = model?.window ?? shiftsWindow(dates);
-  const filters = <SalesFilters spec={spec} range={range} today={today} change={change} />;
+  const asked = shiftsWindow(dates);
+  const range = model?.window ?? asked;
+  // The control says and steps from the period picked, also while the rows are of the one before.
+  const filters = <SalesFilters spec={spec} range={before ? asked : range} today={today} change={change} />;
   function change(spec: PeriodSpec, row = "", parent = false) {
     const next = withPeriod(query, spec);
     for (const k of ["salesRow", "salesDay", "salesFrom", "salesTo", "salesShift", "salesMetric", "above", "all", "journalRows"]) next.delete(k);
@@ -154,8 +160,9 @@ export default function StudioSales({
   const columns = model?.columns.map(salesColumn) ?? [];
   const parentFrom = query.get("salesFrom");
   const parentTo = query.get("salesTo");
-  const previous =
-    dates.current && now
+  const previous = before
+    ? "Сравнение с предыдущим периодом"
+    : dates.current && now
       ? "Сравнение с " + dates.previousLabel + " до " + formatTimeOfDay(now) + " МСК"
       : "Сравнение с " + dates.previousLabel;
   return (
@@ -170,8 +177,10 @@ export default function StudioSales({
         full={!home}
         empty={empty ?? (model ? undefined : <Skeleton height={442} radius={16} />)}
         previous={previous}
-        offTotal={mine || !model ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
-        explanation={model && <SaleDetails outside={model.outside} mine={mine} />}
+        stale={before}
+        next={span(asked.from, asked.to)}
+        offTotal={mine || !model || before ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
+        explanation={model && !before && <SaleDetails outside={model.outside} mine={mine} />}
         filters={home ? filters : <span className="dailyFilters">{span(range.from, range.to)}</span>}
         openDays={(range, key) => change({ kind: "range", ...range }, key, true)}
         notice={

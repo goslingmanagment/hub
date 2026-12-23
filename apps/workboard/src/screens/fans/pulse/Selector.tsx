@@ -1,4 +1,4 @@
-import { startTransition, useState, useEffect, useCallback, useRef } from "react";
+import { startTransition, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, RotateCw, TableProperties } from "lucide-react";
@@ -224,7 +224,7 @@ function Counts({ board, columns, user, open }: { board: FanPulseList; columns: 
   const [expanded, expand] = useState(false);
   const { page, rows } = board;
   const [marks] = useBookmarks(user, page.pageLabel, rows);
-  const groups = collections(rows, marks, board.asOf);
+  const groups = useMemo(() => collections(rows, marks, board.asOf), [rows, marks, board.asOf]);
   return (
     <>
       {columns.map((key) => {

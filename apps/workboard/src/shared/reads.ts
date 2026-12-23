@@ -13,6 +13,9 @@ import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
  * send exactly the same request. Each screen keeps its own `enabled`,
  * `staleTime` and `refetchInterval`. Never reuse a previous key's answer
  * under new dates: the headings and the number of columns change immediately.
+ * A screen that keeps the numbers before on a period switch does it through
+ * `stalePeriod.ts` alone: under the dates of the answer itself, `inert`, and
+ * never across a page, a person or a filter.
  */
 
 export { SHIFT_SALES_KEY } from "./shiftSales";

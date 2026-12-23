@@ -129,7 +129,7 @@ const FACT_KINDS: ReadonlyArray<{ kind: string; title: string }> = [
 export function FanMemory({ pageLabel, platformUserId, platformName }: { pageLabel: string; platformUserId: string; platformName: (platform: string) => string }) {
   const card = useQuery({
     queryKey: ["pageFanCard", pageLabel, platformUserId],
-    queryFn: () => kernel.pageFanCard({ params: { pageLabel, platformUserId } as Parameters<typeof kernel.pageFanCard>[0]["params"] }),
+    queryFn: ({ signal }) => kernel.pageFanCard({ params: { pageLabel, platformUserId } as Parameters<typeof kernel.pageFanCard>[0]["params"] }, { signal }),
     meta: { suppressGlobalError: true },
     retry: false,
   });

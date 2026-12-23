@@ -21,7 +21,7 @@ export function homePath(_role?: Role | null): string {
 export function useMe() {
   const query = useQuery({
     queryKey: ["me"],
-    queryFn: () => kernel.me(),
+    queryFn: ({ signal }) => kernel.me({ signal }),
     staleTime: 5 * 60_000,
   });
   const user = query.data?.user;
@@ -45,6 +45,11 @@ export function useMe() {
       || user?.role === "chatter" || (query.data?.teams?.lead.length ?? 0) > 0),
     /** A person of the test team: the ledger is never asked about it, so its reports and money are none, not «away». */
     test: query.data?.test === true,
+    /**
+     * The person's right «видит свои деньги» (`sees_own_pay`), said by `me` itself: the menu lists «Деньги» for anyone
+     * but the owner only while it is on (screens.ts `when: "money"`).
+     */
+    ownMoney: query.data?.ownMoney === true,
     /** The person's teams by model id (products package T): in, given «видит», leading; null — the owner, or not read. */
     teams: query.data?.teams ?? null,
     /**

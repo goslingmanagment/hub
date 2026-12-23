@@ -4,6 +4,8 @@ import { Button, Disclosure, Drawer, EmptyState, Hint, LinkButton, Mark, Money, 
 import { formatCount, formatMills, formatOf, formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
+import { StaleArea } from "@/shared/StaleArea";
+import { shownPeriod } from "@/shared/stalePeriod";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import {
@@ -253,11 +255,15 @@ export function PriceTab() {
   const { page, setPage } = usePageFilter();
   const { by, open, setBy, setOpen } = useSalesParams();
   const window = readWindow(period, today, MAX_DAYS.sales);
-  const query = useSalesPpv(window);
+  const query = useSalesPpv(window, true);
   const people = usePeopleIndex();
-  const view = useMemo(() => (query.data ? priceView(query.data, page, people) : null), [query.data, page, people]);
+  // Another period picked: the one before stays under its own days until the answer comes. Nothing in it is no answer yet.
+  const { shown, stale: before } = shownPeriod(query, (data) => ({ from: data.from, to: data.to }));
+  const whole = useMemo(() => (shown ? priceView(shown, page, people) : null), [shown, page, people]);
+  const view = before && whole?.all.total.sent === 0 ? null : whole;
+  const stale = view ? before : null;
   const lines = view ? (by === "pages" ? view.pages : view.chatters) : [];
-  const openLine = view ? [...view.pages, ...view.chatters].find((line) => line.key === open) ?? null : null;
+  const openLine = view && !stale ? [...view.pages, ...view.chatters].find((line) => line.key === open) ?? null : null;
   const label = view ? windowWords(view.from, view.to) : "";
 
   let body;
@@ -320,20 +326,22 @@ export function PriceTab() {
     <>
       <SalesHeader updatedAt={query.dataUpdatedAt} stale={query.isRefetchError} onRefresh={() => void query.refetch()} refreshing={query.isFetching} />
       <div className="wb-content">
-        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />
-        {body}
+        {!stale && <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />}
+        <StaleArea stale={stale} next={windowWords(window.from, window.to)} layout="stack">{body}</StaleArea>
         <Folds>
           {view && view.all.total.sent > 0 && (
-            <Disclosure
-              summary="Первое платное в чате"
-              hint={firstBest && firstBestValue !== null
-                ? `больше всего денег — у ${firstBest.label}: ${formatMills(firstBestValue)} на сообщение`
-                : "купил ли фан своё первое платное, по его цене"}
-            >
-              <div className="sales-fold">
-                <Table label="Первое платное в чате по цене" columns={priceColumns(view.firstPpv)} rows={view.firstPpv} rowKey={(cell) => cell.bucket} stickyHeader={false} />
-              </div>
-            </Disclosure>
+            <StaleArea stale={stale} quiet>
+              <Disclosure
+                summary="Первое платное в чате"
+                hint={firstBest && firstBestValue !== null
+                  ? `больше всего денег — у ${firstBest.label}: ${formatMills(firstBestValue)} на сообщение`
+                  : "купил ли фан своё первое платное, по его цене"}
+              >
+                <div className="sales-fold">
+                  <Table label="Первое платное в чате по цене" columns={priceColumns(view.firstPpv)} rows={view.firstPpv} rowKey={(cell) => cell.bucket} stickyHeader={false} />
+                </div>
+              </Disclosure>
+            </StaleArea>
           )}
           <HowItCounts>
             <p>

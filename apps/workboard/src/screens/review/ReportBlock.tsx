@@ -36,7 +36,7 @@ function useShiftReportRow(userId: number, start: number, end: number, startedAt
   const day = moscowDayOf(start);
   const read = useQuery({
     queryKey: ["review", "report", userId, day],
-    queryFn: () => kernel.shiftReportsList({ query: { userId, from: addDays(day, -1), to: day } }),
+    queryFn: ({ signal }) => kernel.shiftReportsList({ query: { userId, from: addDays(day, -1), to: day } }, { signal }),
     staleTime: 60_000,
   });
   const list = read.data;
@@ -291,7 +291,7 @@ export function ReportBlock({ userId, start, end, startedAt, label }: { userId: 
   const report = useQuery({
     // The board's own key (screens/report/data.ts): the board opens from here at once, and its writes show here.
     queryKey: reportKey(row?.shiftId ?? 0),
-    queryFn: () => kernel.shiftReport({ params: { shiftId: row!.shiftId } }),
+    queryFn: ({ signal }) => kernel.shiftReport({ params: { shiftId: row!.shiftId } }, { signal }),
     enabled: row !== null,
     staleTime: 10_000,
   });

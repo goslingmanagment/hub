@@ -42,7 +42,7 @@ export function isNewcomerRow(person: Pick<RegistryPerson, "kind" | "role" | "st
 export function useOwnerCard(code: string, enabled: boolean) {
   return useQuery({
     queryKey: cardKey(code),
-    queryFn: () => kernel.adminPerson({ params: { code } }),
+    queryFn: ({ signal }) => kernel.adminPerson({ params: { code } }, { signal }),
     enabled: enabled && code !== "",
     staleTime: MINUTE,
   });
@@ -57,7 +57,7 @@ export function useTermsHubFrom(enabled: boolean): string | null | undefined {
   const today = moscowToday();
   const query = useQuery({
     queryKey: ["people", "terms-hub-from", today] as const,
-    queryFn: () => kernel.teamLedgerPayouts({ query: { from: today, to: today } }),
+    queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: { from: today, to: today } }, { signal }),
     enabled,
     staleTime: 10 * MINUTE,
     retry: false,
@@ -96,5 +96,5 @@ export function useSetPayTerm(code: string) {
 
 /** The pages of the catalog, for choosing working pages (`adminPages`, the owner's). */
 export function useCatalogPages(enabled = true) {
-  return useQuery({ queryKey: ["access", "pages"] as const, queryFn: () => kernel.adminPages(), enabled, staleTime: 5 * MINUTE });
+  return useQuery({ queryKey: ["access", "pages"] as const, queryFn: ({ signal }) => kernel.adminPages({ signal }), enabled, staleTime: 5 * MINUTE });
 }

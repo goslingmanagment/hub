@@ -14,7 +14,7 @@ export function ReviewNotes({ userId, at }: { userId: number; at: string }) {
   const { narrow, accountRole } = useMe();
   const queryClient = useQueryClient();
   const key = ["team", "review-notes", userId, at] as const;
-  const read = useQuery({ queryKey: key, queryFn: () => kernel.reviewNotes({ query: { userId, at } }) });
+  const read = useQuery({ queryKey: key, queryFn: ({ signal }) => kernel.reviewNotes({ query: { userId, at } }, { signal }) });
   const [text, setText] = useState("");
   const add = useMutation({
     mutationFn: () => kernel.reviewNoteAdd({ body: { userId, at, text: text.trim() } }),

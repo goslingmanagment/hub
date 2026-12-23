@@ -71,7 +71,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) ? requestedDay : moscowToday();
   const detailQuery = useQuery({
     queryKey: ["pot", pot.id, day] as const,
-    queryFn: () => kernel.potDetail({ params: { potId: pot.id }, query: { day } }),
+    queryFn: ({ signal }) => kernel.potDetail({ params: { potId: pot.id }, query: { day } }, { signal }),
   });
 
   const [editOpen, setEditOpen] = useState(false);

@@ -30,12 +30,10 @@ import { addDays, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReview";
 import { kernel } from "@/shared/hub";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
+import { keepPreviousPeriod } from "@/shared/stalePeriod";
 import { salesWindowQuery, type ReadWindow } from "./window.js";
 
-export { readWindow, type ReadWindow } from "./window.js";
-
-/** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90). */
-export const MAX_DAYS = { sales: 31, coverage: 31, winBack: 90 } as const;
+export { MAX_DAYS, readWindow, type ReadWindow } from "./window.js";
 
 /** The window of an answer: the read's own when it runs to today, else up to the day after the period. Pure. */
 function cutTo(whole: { to: string }, after: { from: string }): string {
@@ -247,8 +245,17 @@ export function ppvMinusAfter(whole: PpvResponse, after: PpvResponse): PpvRespon
   return { ...whole, to: cutTo(whole, after), pages, chatters };
 }
 
-export function useSalesPpv(window: ReadWindow) {
-  return useQuery(salesWindowQuery("ppv", window, (days, signal) => kernel.teamSalesPpv({ query: { days } }, { signal }), ppvMinusAfter));
+export function salesPpvQuery(window: ReadWindow) {
+  return salesWindowQuery("ppv", window, (days, signal) => kernel.teamSalesPpv({ query: { days } }, { signal }), ppvMinusAfter);
+}
+
+/** A window's read without its days: which read it is. A window beyond Hub's reach (`null`) keeps nothing. */
+export const salesScope = (key: readonly unknown[]) => (key[2] === null ? null : [key[0], key[1]]);
+
+/** `keepPrevious`: only for a tab that shows the period before under its own dates (`shownPeriod`, `StaleArea`). */
+export function useSalesPpv(window: ReadWindow, keepPrevious = false) {
+  const query = salesPpvQuery(window);
+  return useQuery({ ...query, ...(keepPrevious ? { placeholderData: keepPreviousPeriod(query.queryKey, salesScope) } : {}) });
 }
 
 // --------------------------------------------------------------------- Speed
@@ -364,8 +371,9 @@ export function repliesMinusAfter(whole: RepliesResponse, after: RepliesResponse
   };
 }
 
-export function useSalesReplies(window: ReadWindow) {
-  return useQuery(salesWindowQuery("replies", window, (days, signal) => kernel.teamSalesReplies({ query: { days } }, { signal }), repliesMinusAfter));
+export function useSalesReplies(window: ReadWindow, keepPrevious = false) {
+  const query = salesWindowQuery("replies", window, (days, signal) => kernel.teamSalesReplies({ query: { days } }, { signal }), repliesMinusAfter);
+  return useQuery({ ...query, ...(keepPrevious ? { placeholderData: keepPreviousPeriod(query.queryKey, salesScope) } : {}) });
 }
 
 // ------------------------------------------------------------------ Win-back

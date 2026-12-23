@@ -35,6 +35,8 @@ import { kernel } from "@/shared/hub";
 import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
+import { keepPreviousPeriod } from "@/shared/stalePeriod";
+export { periodAnswers } from "./periodAnswers.js";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
 type SalesShift = SalesResponse["shifts"][number];
@@ -369,15 +371,19 @@ export interface ShiftsParams {
   page: string | null;
   /** The period is still going: its numbers move. */
   current: boolean;
+  /** Keep the period before while another one loads: only for a screen that reads the answers through `periodAnswers`. */
+  keepPrevious?: boolean;
 }
 
 /**
  * The period: shifts with money (`teamShiftSales`), then their quality
  * (`teamChatterNumbers`, slower: the journal fills those columns when it answers).
  */
-export function useShiftsPeriod({ window, period, page, current }: ShiftsParams) {
+export function useShiftsPeriod({ window, period, page, current, keepPrevious = false }: ShiftsParams) {
+  const salesQuery = shiftSalesQuery(shiftParams(window, page));
   const sales = useQuery({
-    ...shiftSalesQuery(shiftParams(window, page)),
+    ...salesQuery,
+    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(salesQuery.queryKey, salesScope) } : {}),
     refetchInterval: current ? MINUTE : false,
   });
   // Hub keeps the shifts whose middle falls in [from, to) — the very shifts `teamShiftSales` puts on the window's days —
@@ -390,16 +396,25 @@ export function useShiftsPeriod({ window, period, page, current }: ShiftsParams)
   const lead = window.days < SHIFTS_MAX_DAYS ? 12 * HOUR : 0;
   const numbersFrom = new Date(Date.parse(moscowDayStart(window.from)) - lead).toISOString();
   const numbersTo = current ? undefined : moscowDayEnd(window.to);
-  const numbers = useQuery<NumbersResponse, Error, NumbersResponse, readonly unknown[]>({
-    ...(shared === null ? {
+  const numbersQuery = shared === null ? {
       queryKey: ["shifts", "numbers", numbersFrom, numbersTo ?? "now"],
-      queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: numbersTo === undefined ? { from: numbersFrom } : { from: numbersFrom, to: numbersTo } }, { signal }),
-    } : chatterNumbersQuery(shared)),
+      queryFn: ({ signal }: { signal: AbortSignal }) => kernel.teamChatterNumbers({ query: numbersTo === undefined ? { from: numbersFrom } : { from: numbersFrom, to: numbersTo } }, { signal }),
+    } : chatterNumbersQuery(shared);
+  const numbers = useQuery<NumbersResponse, Error, NumbersResponse, readonly unknown[]>({
+    ...numbersQuery,
+    // The whole team's numbers, whatever page: `periodAnswers` takes them only for the days they hold.
+    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(numbersQuery.queryKey, () => []) } : {}),
     staleTime: 5 * MINUTE,
     refetchInterval: current ? 5 * MINUTE : false,
   });
   return { sales, numbers };
 }
+
+/** A read of shifts without its dates: its page. */
+const salesScope = (key: readonly unknown[]) => {
+  const query = key.at(-1) as { pageLabel?: string } | undefined;
+  return [query?.pageLabel ?? null];
+};
 
 /**
  * What stands between the period's shifts and the reports they are paid by (`shiftReportNotes`): one request for the

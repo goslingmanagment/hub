@@ -106,7 +106,7 @@ function WhoAmI() {
 
 function Devices() {
   const queryClient = useQueryClient();
-  const devices = useQuery({ queryKey: DEVICES_KEY, queryFn: () => kernel.authListDevices() });
+  const devices = useQuery({ queryKey: DEVICES_KEY, queryFn: ({ signal }) => kernel.authListDevices({ signal }) });
   const settled = () => queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
   const revokeOne = useMutation({ mutationFn: (deviceId: number) => kernel.authRevokeDevice({ params: { deviceId } }), onSuccess: settled });
   const revokeAll = useMutation({ mutationFn: () => kernel.authRevokeAllDevices(), onSuccess: settled });
@@ -222,7 +222,7 @@ interface DayRow {
 function Spend() {
   const today = toBusinessDate(new Date(), MOSCOW_TIME_ZONE);
   const range = usageWindow(today);
-  const usage = useQuery({ queryKey: ["account", "usage", range], queryFn: () => kernel.authMyUsage({ query: range }) });
+  const usage = useQuery({ queryKey: ["account", "usage", range], queryFn: ({ signal }) => kernel.authMyUsage({ query: range }, { signal }) });
 
   if (usage.isPending) return <Card title="Мои траты на ИИ"><SkeletonText lines={4} /></Card>;
   if (!usage.data) {

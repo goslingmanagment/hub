@@ -19,7 +19,7 @@ export function FanAnyPageScreen() {
   const known = FAN_PLATFORMS.has(platform);
   const detail = useQuery({
     queryKey: ["crossPageFanDetail", platform, platformUserId],
-    queryFn: () => kernel.crossPageFanDetail({ params: { platform, platformUserId } as Parameters<typeof kernel.crossPageFanDetail>[0]["params"] }),
+    queryFn: ({ signal }) => kernel.crossPageFanDetail({ params: { platform, platformUserId } as Parameters<typeof kernel.crossPageFanDetail>[0]["params"] }, { signal }),
     meta: { suppressGlobalError: true },
     retry: false,
     enabled: known,

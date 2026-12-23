@@ -3,6 +3,7 @@ import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useStat
 import { Link, useHref, useNavigate } from "react-router";
 import { ruPlural } from "../plural.js";
 import { cx } from "./cx.js";
+import type { LinkIntent } from "./intent.js";
 import { Skeleton } from "./Skeleton.js";
 import { Tooltip } from "./Tooltip.js";
 
@@ -68,6 +69,8 @@ export interface TableProps<Row> {
    * here with the filters.
    */
   rowState?: (row: Row) => unknown;
+  /** What a row with a link listens to besides the click (a read made ahead under the pointer). */
+  rowIntent?: (row: Row) => LinkIntent | undefined;
   /** Instead of an address: a row that opens a panel. */
   onRowClick?: (row: Row) => void;
   /**
@@ -287,6 +290,7 @@ export function Table<Row>({
   rowKey,
   rowHref,
   rowState,
+  rowIntent,
   onRowClick,
   rowDetail,
   openKeys,
@@ -620,6 +624,7 @@ export function Table<Row>({
                   return (
                     <Fragment key={key}>
                       <tr
+                        {...(href !== undefined ? rowIntent?.(row) : undefined)}
                         className={cx(
                           clickable && "ui-table__row--link",
                           open && "ui-table__row--open",

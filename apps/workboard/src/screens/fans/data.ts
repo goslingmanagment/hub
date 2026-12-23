@@ -11,25 +11,29 @@ type QueryOptions = { enabled?: boolean; windowAt?: string };
  * viewer's teams (services/fan-reads.ts).
  */
 
+// `| undefined` per key: callers pass literals where undefined means "not
+// filtered", which exactOptionalPropertyTypes otherwise rejects.
+interface PageSubscribersParams {
+  limit?: number | undefined;
+  offset?: number | undefined;
+  query?: string | undefined;
+  expiringWithinDays?: number | undefined;
+  startedWithinHours?: number | undefined;
+  autoRenew?: boolean | undefined;
+  paid?: boolean | undefined;
+}
+
+export const pageSubscribersKey = (pageLabel: string, params: PageSubscribersParams) => ["pageSubscribers", pageLabel, params] as const;
+
 export function usePageSubscribers(
   pageLabel: string,
-  // `| undefined` per key: callers pass literals where undefined means "not
-  // filtered", which exactOptionalPropertyTypes otherwise rejects.
-  params: {
-    limit?: number | undefined;
-    offset?: number | undefined;
-    query?: string | undefined;
-    expiringWithinDays?: number | undefined;
-    startedWithinHours?: number | undefined;
-    autoRenew?: boolean | undefined;
-    paid?: boolean | undefined;
-  } = {},
+  params: PageSubscribersParams = {},
   options: QueryOptions & { suppressGlobalError?: boolean } = {},
 ) {
   return useQuery({
-    queryKey: ["pageSubscribers", pageLabel, params],
-    queryFn: () =>
-      kernel.pageSubscribers({ params: { pageLabel }, query: params }),
+    queryKey: pageSubscribersKey(pageLabel, params),
+    queryFn: ({ signal }) =>
+      kernel.pageSubscribers({ params: { pageLabel }, query: params }, { signal }),
     enabled: options.enabled ?? true,
     meta: { suppressGlobalError: options.suppressGlobalError ?? false },
   });
@@ -49,8 +53,8 @@ export function usePageFollowers(
 ) {
   return useQuery({
     queryKey: ["pageFollowers", pageLabel, params],
-    queryFn: () =>
-      kernel.pageFollowers({ params: { pageLabel }, query: params }),
+    queryFn: ({ signal }) =>
+      kernel.pageFollowers({ params: { pageLabel }, query: params }, { signal }),
   });
 }
 
@@ -65,11 +69,11 @@ export function usePageSpenderAutoLists(
 ) {
   return useQuery({
     queryKey: ["pageSpenderAutoLists", pageLabel, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.pageSpenderAutoLists({
         params: { pageLabel },
         query: params as Parameters<typeof kernel.pageSpenderAutoLists>[0]["query"],
-      }),
+      }, { signal }),
     enabled: options.enabled ?? true,
   });
 }
@@ -90,11 +94,11 @@ export function usePageSpenderAutoList(
 ) {
   return useQuery({
     queryKey: ["pageSpenderAutoList", pageLabel, bucketKey, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.pageSpenderAutoListDetail({
         params: { pageLabel, bucketKey } as Parameters<typeof kernel.pageSpenderAutoListDetail>[0]["params"],
         query: params as Parameters<typeof kernel.pageSpenderAutoListDetail>[0]["query"],
-      }),
+      }, { signal }),
     enabled: options.enabled ?? true,
   });
 }
@@ -109,8 +113,8 @@ export function usePageDeletedFans(
 ) {
   return useQuery({
     queryKey: ["pageDeletedFans", pageLabel, params],
-    queryFn: () =>
-      kernel.pageDeletedFans({ params: { pageLabel }, query: params }),
+    queryFn: ({ signal }) =>
+      kernel.pageDeletedFans({ params: { pageLabel }, query: params }, { signal }),
     enabled: options.enabled ?? true,
   });
 }
@@ -122,11 +126,11 @@ export function usePageFanTransactions(
 ) {
   return useQuery({
     queryKey: ["pageFanTransactions", pageLabel, platformUserId, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.pageFanTransactions({
         params: { pageLabel, platformUserId },
         query: params,
-      }),
+      }, { signal }),
     enabled: !!platformUserId,
   });
 }
@@ -134,8 +138,8 @@ export function usePageFanTransactions(
 export function usePageFanDetail(pageLabel: string, platformUserId: string) {
   return useQuery({
     queryKey: ["pageFanDetail", pageLabel, platformUserId],
-    queryFn: () =>
-      kernel.pageFanDetail({ params: { pageLabel, platformUserId } }),
+    queryFn: ({ signal }) =>
+      kernel.pageFanDetail({ params: { pageLabel, platformUserId } }, { signal }),
     enabled: !!platformUserId,
   });
 }
@@ -147,8 +151,8 @@ export function usePageFanProfile(
 ) {
   return useQuery({
     queryKey: ["pageFanProfile", pageLabel, platformUserId],
-    queryFn: () =>
-      kernel.pageFanProfile({ params: { pageLabel, platformUserId } }),
+    queryFn: ({ signal }) =>
+      kernel.pageFanProfile({ params: { pageLabel, platformUserId } }, { signal }),
     enabled: !!platformUserId && (options.enabled ?? true),
   });
 }
@@ -160,8 +164,8 @@ export function usePageFanProfileVersions(
 ) {
   return useQuery({
     queryKey: ["pageFanProfileVersions", pageLabel, platformUserId],
-    queryFn: () =>
-      kernel.pageFanProfileVersions({ params: { pageLabel, platformUserId } }),
+    queryFn: ({ signal }) =>
+      kernel.pageFanProfileVersions({ params: { pageLabel, platformUserId } }, { signal }),
     enabled: !!platformUserId && (options.enabled ?? true),
   });
 }
@@ -174,10 +178,10 @@ export function usePageFanProfileVersion(
 ) {
   return useQuery({
     queryKey: ["pageFanProfileVersion", pageLabel, platformUserId, version],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.pageFanProfileVersion({
         params: { pageLabel, platformUserId, version: version! },
-      }),
+      }, { signal }),
     enabled: !!platformUserId && version !== null && (options.enabled ?? true),
   });
 }
@@ -211,9 +215,9 @@ export function useSpenders(params: {
 }, options: QueryOptions = {}) {
   return useQuery({
     queryKey: ["spenders", params],
-    queryFn: () => kernel.spenders({
+    queryFn: ({ signal }) => kernel.spenders({
       query: params as Parameters<typeof kernel.spenders>[0]["query"],
-    }),
+    }, { signal }),
     enabled: options.enabled ?? true,
   });
 }
@@ -225,11 +229,11 @@ export function useSpenderDetail(
 ) {
   return useQuery({
     queryKey: ["spenderDetail", platform, platformUserId, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.spenderDetail({
         params: { platform, platformUserId } as Parameters<typeof kernel.spenderDetail>[0]["params"],
         query: params as Parameters<typeof kernel.spenderDetail>[0]["query"],
-      }),
+      }, { signal }),
     enabled: !!platformUserId,
   });
 }
@@ -242,11 +246,11 @@ export function useSpenderSeries(
 ) {
   return useQuery({
     queryKey: ["spenderSeries", platform, platformUserId, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.spenderSeries({
         params: { platform, platformUserId } as Parameters<typeof kernel.spenderSeries>[0]["params"],
         query: params as Parameters<typeof kernel.spenderSeries>[0]["query"],
-      }),
+      }, { signal }),
     enabled: (options.enabled ?? true) && !!platformUserId,
   });
 }
@@ -290,11 +294,11 @@ export function usePageConversationPreview(
 ) {
   return useQuery({
     queryKey: ["pageConversationPreview", pageLabel, platformConversationId, params],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kernel.pageConversationPreview({
         params: { pageLabel, platformConversationId: platformConversationId! },
         query: params,
-      }),
+      }, { signal }),
     enabled: !!platformConversationId,
   });
 }

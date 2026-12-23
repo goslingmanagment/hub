@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse, CustomOrderState,
 } from "@agency_hub_core/contracts";
@@ -45,34 +45,37 @@ export function useCustomsReread(): () => void {
   }, [qc]);
 }
 
-export function useCustomBoard(page: string | null) {
-  return useQuery({
+export function customBoardQuery(page: string | null) {
+  return queryOptions({
     queryKey: [...BOARD_KEY, page ?? "all"],
-    queryFn: () => kernel.customOrdersBoard({ query: page ? { pageLabel: page } : {} }),
-    refetchInterval: 60_000,
+    queryFn: ({ signal }) => kernel.customOrdersBoard({ query: page ? { pageLabel: page } : {} }, { signal }),
   });
 }
 
+export function useCustomBoard(page: string | null) {
+  return useQuery({ ...customBoardQuery(page), refetchInterval: 60_000 });
+}
+
 export function useCustomOrder(code: string, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: orderKey(code), queryFn: () => kernel.customOrder({ params: { code } }), enabled: options.enabled ?? true });
+  return useQuery({ queryKey: orderKey(code), queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }), enabled: options.enabled ?? true });
 }
 
 /** Start fetching an order's detail on pointer-down so the card usually opens straight to its body without a skeleton jump. */
 export function prefetchCustomOrder(qc: QueryClient, code: string) {
   void qc.prefetchQuery({
     queryKey: orderKey(code),
-    queryFn: () => kernel.customOrder({ params: { code } }),
+    queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }),
     staleTime: 10_000,
   });
 }
 
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: () => kernel.customOrdersDone({ query: { days: 30 } }), enabled, refetchInterval: 60_000 });
+  return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: { days: 30 } }, { signal }), enabled, refetchInterval: 60_000 });
 }
 
 export function useCustomFindings(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: () => kernel.customFindingsList(), enabled, refetchInterval: 60_000 });
+  return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), enabled, refetchInterval: 60_000 });
 }
 
 /**
@@ -82,7 +85,7 @@ export function useCustomFindings(enabled: boolean) {
 export function useCustomTakers(pageLabel: string | null, transactionRef: string | undefined, enabled = true) {
   return useQuery({
     queryKey: ["customTakers", pageLabel ?? "", transactionRef ?? ""],
-    queryFn: () => kernel.customOrderTakers({ query: { pageLabel: pageLabel!, ...(transactionRef === undefined ? {} : { transactionRef }) } }),
+    queryFn: ({ signal }) => kernel.customOrderTakers({ query: { pageLabel: pageLabel!, ...(transactionRef === undefined ? {} : { transactionRef }) } }, { signal }),
     enabled: enabled && pageLabel !== null && pageLabel !== "",
     staleTime: 60_000,
   });

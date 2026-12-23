@@ -16,7 +16,7 @@ const MINUTE = 60_000;
  */
 export const saleQuestionsQuery = queryOptions({
   queryKey: ["decisions", "sale-questions"] as const,
-  queryFn: () => kernel.teamLedgerQuestions(),
+  queryFn: ({ signal }) => kernel.teamLedgerQuestions({ signal }),
   staleTime: MINUTE,
 });
 
@@ -24,7 +24,7 @@ export const saleQuestionsQuery = queryOptions({
 export function heldSendsQuery(params: { limit: number; offset: number }) {
   return queryOptions({
     queryKey: ["decisions", "held", params] as const,
-    queryFn: () => kernel.clientSendCustodyList({ query: { state: "held", ...params } }),
+    queryFn: ({ signal }) => kernel.clientSendCustodyList({ query: { state: "held", ...params } }, { signal }),
     staleTime: 30_000,
   });
 }

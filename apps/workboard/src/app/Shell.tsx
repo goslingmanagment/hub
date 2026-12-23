@@ -11,11 +11,11 @@ import { useOwnName, useWaitingCount } from "@/shared/identity";
 import { startOpen, useAccountStart } from "@/shared/start";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useHasLearn } from "@/shared/learn";
-import { useOwnPayOn } from "@/shared/ownPay";
 import { useMe } from "@/shared/useMe";
 import { useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
+import { useNavPrefetch } from "./navPrefetch.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
 import { PRODUCT_BASE, studio, previewId } from "./edition.js";
@@ -58,20 +58,22 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   // «Начало» is listed while a newcomer has a step open (the address still opens it).
   const start = useAccountStart();
-  // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
-  // «видит свои деньги» is on.
-  const ownPay = useOwnPayOn(role !== null && !me.isOwner);
   // «Обучение»: listed while the viewer has a page there (the owner, a published one; anyone else, an approved one).
   const learn = useHasLearn();
   const sources = useSourceLinks(user?.id, me.canReactivate);
   const pulse = usePulsePages(user?.id, studio && me.canReactivate);
   const reactivation = me.canReactivate && (!!sources.data?.sources.length || (studio && !pulse.isError && !!pulse.data?.pages.length));
-  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation, money: me.fullOwner || ownPay, learn });
+  // «Деньги»: the agency owner's always (not the test team's: it has no money); anyone else's only while their right
+  // «видит свои деньги» is on.
+  const money = me.fullOwner || (!me.isOwner && me.ownMoney);
+  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation, money, learn });
   const waiting = useWaitingCount(menu.upper.some((item) => item.count === "waiting"), role === "owner");
   const ownName = useOwnName();
   const own = carryParams(location.search).toString();
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
+  const current = menuItemAt(`${PRODUCT_BASE}${location.pathname}`);
+  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", current);
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
@@ -89,8 +91,9 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
         tools={preview ? <PreviewFoot /> : <EditionSwitch {...edition} />}
         menu={menu}
-        current={menuItemAt(`${PRODUCT_BASE}${location.pathname}`)}
+        current={current}
         hrefOf={hrefOf}
+        intentOf={intentOf}
         counts={{ waiting }}
         account={preview ? null : { name: ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
         searchOpen={searchOpen}

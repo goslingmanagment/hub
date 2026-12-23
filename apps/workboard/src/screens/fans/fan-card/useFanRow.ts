@@ -11,12 +11,12 @@ export function useFanRow(input: { pageLabel: string | null; platform: string; p
   const { pageLabel, platform, platformUserId } = input;
   return useQuery<PayerRow | null>({
     queryKey: ["fanRow", pageLabel, platform, platformUserId],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const answer = await kernel.spenders({
         query: (pageLabel
           ? { scope: "page", pageLabel, period: "lifetime", query: platformUserId, limit: 20 }
           : { scope: "agency", platform, period: "lifetime", query: platformUserId, limit: 20 }) as Parameters<typeof kernel.spenders>[0]["query"],
-      });
+      }, { signal });
       return answer.items.find((item) => item.fan.platformUserId === platformUserId) ?? null;
     },
     enabled: (options.enabled ?? true) && platformUserId.length > 0,
@@ -29,8 +29,8 @@ export function useFanRow(input: { pageLabel: string | null; platform: string; p
 export function useFollowerChat(pageLabel: string, platformUserId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["followerChat", pageLabel, platformUserId],
-    queryFn: async () => {
-      const answer = await kernel.pageFollowers({ params: { pageLabel }, query: { query: platformUserId, limit: 5 } });
+    queryFn: async ({ signal }) => {
+      const answer = await kernel.pageFollowers({ params: { pageLabel }, query: { query: platformUserId, limit: 5 } }, { signal });
       return answer.items.find((item) => item.platformUserId === platformUserId) ?? null;
     },
     enabled,

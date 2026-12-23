@@ -29,7 +29,7 @@ const LIVE_KEEP_MS = 5 * MINUTE;
 export function useShiftLive(hasOngoing: boolean) {
   return useQuery({
     queryKey: ["shift-live"],
-    queryFn: () => kernel.accountShiftLive(),
+    queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
     enabled: hasOngoing,
     staleTime: 30_000,
     refetchInterval: MINUTE,

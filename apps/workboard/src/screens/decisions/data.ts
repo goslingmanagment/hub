@@ -41,7 +41,7 @@ export function useFanNames(fans: readonly FanRefOnPage[]): (fan: FanRefOnPage) 
   const results = useQueries({
     queries: unique.map((fan) => ({
       queryKey: ["decisions", "fan", fan.pageLabel, fan.fanRef] as const,
-      queryFn: () => kernel.pageFanCard({ params: { pageLabel: fan.pageLabel, platformUserId: fan.fanRef } }),
+      queryFn: ({ signal }) => kernel.pageFanCard({ params: { pageLabel: fan.pageLabel, platformUserId: fan.fanRef } }, { signal }),
       staleTime: 30 * MINUTE,
       select: (card: KernelOperationResponse<"pageFanCard">): KnownFan | null => {
         const account = card.accounts.find((one) => one.fanRef === fan.fanRef) ?? card.accounts[0];

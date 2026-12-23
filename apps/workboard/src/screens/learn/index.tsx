@@ -91,7 +91,7 @@ export function LearnPageScreen() {
   const { slug = "" } = useParams();
   const read = useQuery({
     queryKey: ["learn", "page", slug],
-    queryFn: () => kernel.learnPage({ params: { slug } }),
+    queryFn: ({ signal }) => kernel.learnPage({ params: { slug } }, { signal }),
     meta: { suppressGlobalError: true },
     retry: false,
   });

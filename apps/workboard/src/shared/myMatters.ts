@@ -11,7 +11,7 @@ import { kernel } from "./hub.js";
 function listQuery(query: MattersWaitingQuery) {
   return queryOptions({
     queryKey: ["matters", "list", "open", query.view ?? ""] as const,
-    queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500, ...query } }),
+    queryFn: ({ signal }) => kernel.mattersList({ query: { state: "open", limit: 500, ...query } }, { signal }),
     staleTime: 30_000,
   });
 }

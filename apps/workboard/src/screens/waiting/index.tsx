@@ -41,7 +41,7 @@ function DecidedChargebacks({ page }: { page: string | null }) {
   const [open, setOpen] = useState(false);
   const decided = useQuery({
     queryKey: ["reversal-deductions", "decided"] as const,
-    queryFn: () => kernel.reversalDeductionsQueue({ query: { state: "decided" } }),
+    queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "decided" } }, { signal }),
     enabled: open,
     refetchInterval: open ? MINUTE : false,
   });
@@ -91,7 +91,7 @@ export function WaitingScreen() {
   const hasChargebacks = fullOwner && has("chargeback.review");
   const chargebacks = useQuery({
     queryKey: ["reversal-deductions", "pending"] as const,
-    queryFn: () => kernel.reversalDeductionsQueue({ query: { state: "pending" } }),
+    queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "pending" } }, { signal }),
     enabled: hasChargebacks,
     refetchInterval: MINUTE,
   });

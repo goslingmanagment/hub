@@ -38,10 +38,10 @@ export function TransactionsPreviewPanel({ pageLabel, platform, platformUserId, 
   const one = usePageFanTransactions(pageLabel ?? "", pageLabel ? platformUserId : "", { limit });
   const all = useQuery({
     queryKey: ["crossPageFanTransactions", platform, platformUserId, limit],
-    queryFn: () => kernel.crossPageFanTransactions({
+    queryFn: ({ signal }) => kernel.crossPageFanTransactions({
       params: { platform, platformUserId } as Parameters<typeof kernel.crossPageFanTransactions>[0]["params"],
       query: { limit },
-    }),
+    }, { signal }),
     enabled: pageLabel === null,
     meta: { suppressGlobalError: true },
   });

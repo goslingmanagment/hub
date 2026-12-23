@@ -31,6 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CountBadge } from "./Badge.js";
+import type { LinkIntent } from "./intent.js";
 import { Kbd } from "./Kbd.js";
 import { Menu, type MenuEntry } from "./Menu.js";
 import { useFocusScope } from "./focus.js";
@@ -111,13 +112,15 @@ export interface PlaceSidebarProps {
   current: string | null;
   /** An item's address with what it carries (place.ts `carriedHref` for the other app's items). */
   hrefOf: (item: MenuItem) => string;
+  /** What an item's link listens to besides the click (a read made ahead under the pointer). */
+  intentOf?: (item: MenuItem) => LinkIntent | undefined;
   counts: Partial<Record<MenuCount, MenuCountView | null>>;
   /** Read-only previews have no account actions. */
   account: PlaceAccount | null;
 }
 
 /** A link of the frame: to an address of the app drawing it a router link, to the other app a page load. */
-function PlaceLink({ here, app, href, className, current, label, title, children }: {
+function PlaceLink({ here, app, href, className, current, label, title, intent, children }: {
   here: PlaceHere;
   /** The app at `href`. */
   app: ScreenApp;
@@ -126,12 +129,13 @@ function PlaceLink({ here, app, href, className, current, label, title, children
   current?: boolean;
   label?: string;
   title?: string;
+  intent?: LinkIntent | undefined;
   children: ReactNode;
 }) {
   const aria = { title, "aria-current": current ? ("page" as const) : undefined, "aria-label": label };
   if (app === here.app) {
     const to = here.basename && (href === here.basename || href.startsWith(`${here.basename}/`)) ? href.slice(here.basename.length) || "/" : href;
-    return <Link to={to} className={className} {...aria}>{children}</Link>;
+    return <Link to={to} className={className} {...aria} {...intent}>{children}</Link>;
   }
   return <a href={href} className={className} {...aria}>{children}</a>;
 }
@@ -210,7 +214,7 @@ function Items({ items, props }: { items: readonly MenuItem[]; props: PlaceSideb
       rows.push(<div key={"before-" + item.id} className="ui-side__rule" role="separator" />);
     }
     rows.push(
-      <PlaceLink key={item.id} here={props.here} app={item.app} title={props.tools ? item.label : undefined} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
+      <PlaceLink key={item.id} here={props.here} app={item.app} title={props.tools ? item.label : undefined} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id} intent={props.intentOf?.(item)}>
         <Icon size={18} strokeWidth={1.75} aria-hidden className="ui-side__icon" />
         <span className="ui-side__label">{item.label}</span>
         {item.count && <ItemCount view={props.counts[item.count]} label={item.label} />}

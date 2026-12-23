@@ -4,6 +4,8 @@ import { Button, Drawer, EmptyState, LinkButton, Mark, RateBar, Section, Table, 
 import { formatCount, formatOf, formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
+import { StaleArea } from "@/shared/StaleArea";
+import { shownPeriod } from "@/shared/stalePeriod";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import {
@@ -193,14 +195,18 @@ export function SpeedTab() {
   const { page, setPage } = usePageFilter();
   const { by, open, setBy, setOpen } = useSalesParams();
   const window = readWindow(period, today, MAX_DAYS.sales);
-  const query = useSalesReplies(window);
+  const query = useSalesReplies(window, true);
   const people = usePeopleIndex();
-  const view = useMemo(() => (query.data ? speedView(query.data, page, people) : null), [query.data, page, people]);
+  // Another period picked: the one before stays under its own days until the answer comes. Nothing in it is no answer yet.
+  const { shown, stale: before } = shownPeriod(query, (data) => ({ from: data.from, to: data.to }));
+  const whole = useMemo(() => (shown ? speedView(shown, page, people) : null), [shown, page, people]);
+  const view = before && whole?.all.total.replies === 0 ? null : whole;
+  const stale = view ? before : null;
   const lines = view ? (by === "pages" ? view.pages : view.chatters) : [];
-  const openLine = view ? [...view.pages, ...view.chatters].find((line) => line.key === open) ?? null : null;
+  const openLine = view && !stale ? [...view.pages, ...view.chatters].find((line) => line.key === open) ?? null : null;
   const label = view ? windowWords(view.from, view.to) : "";
   // The replies of the last 24 hours wait for their day: the line under the title says so only when they belong to the period.
-  const lastDayOut = view !== null && window.to === today;
+  const lastDayOut = view !== null && !stale && window.to === today;
 
   let body;
   if (window.beyond) {
@@ -265,8 +271,8 @@ export function SpeedTab() {
         refreshing={query.isFetching}
       />
       <div className="wb-content">
-        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />
-        {body}
+        {!stale && <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />}
+        <StaleArea stale={stale} next={windowWords(window.from, window.to)} layout="stack">{body}</StaleArea>
         <Folds>
           <HowItCounts>
             <p>

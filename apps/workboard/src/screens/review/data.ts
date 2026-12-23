@@ -1,9 +1,10 @@
-import { queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { ShiftReviewChat } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { kernel } from "@/shared/hub";
+import { reviewKey } from "@/shared/reviewTarget";
 import { chatBusyIn, chatMatches, reviewWaits, type ReviewWait } from "@agency_hub_core/ui/shiftReview";
 import type { ReviewIndex, ReviewTranscript } from "./contract.js";
 import { indexOf } from "./reviewIndex.js";
@@ -29,7 +30,7 @@ export * from "./contract.js";
 
 export function reviewQuery(userId: number, at: string) {
   return queryOptions({
-    queryKey: ["review", "shift", userId, at] as const,
+    queryKey: reviewKey(userId, at),
     queryFn: ({ signal }) => kernel.teamShiftReview({ query: { userId, at } }, { signal }),
     staleTime: ({ state: { data } }) => data && !shiftSettling(data.shift, data.serverNow) ? 5 * 60_000 : 60_000,
     // Going on, or ended under an hour ago (its last messages and sales still coming in): read again every 2 min.
@@ -38,11 +39,6 @@ export function reviewQuery(userId: number, at: string) {
       return data !== undefined && shiftSettling(data.shift, data.serverNow) ? 120_000 : false;
     },
   });
-}
-
-/** Neighbouring shifts are read only when the owner reaches for them (hover, focus), never all at once. */
-export function prefetchReview(client: QueryClient, userId: number, at: string | null) {
-  if (at !== null) void client.prefetchQuery(reviewQuery(userId, at));
 }
 
 export interface ReviewModel {
@@ -124,7 +120,7 @@ export function useShiftsAround(startedAt: string, enabled: boolean) {
   const to = new Date(Math.min(Date.now(), start + 24 * 3_600_000)).toISOString();
   return useQuery({
     queryKey: ["review", "around", startedAt] as const,
-    queryFn: () => kernel.teamShifts({ query: { from, to } }),
+    queryFn: ({ signal }) => kernel.teamShifts({ query: { from, to } }, { signal }),
     enabled,
     staleTime: 60_000,
   });

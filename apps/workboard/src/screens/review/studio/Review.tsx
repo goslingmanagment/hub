@@ -66,7 +66,10 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const people = usePeopleIndex();
   const own = me.user?.id === shift.userId;
   const name = people.nameOf(shift.userId, shift.username);
-  const { s, p, c } = useMemo(() => project(data, model, name), [data, model, name]);
+  // The whole shift is projected once per answer. The person's name comes later, from the registry, and is one field:
+  // it is put in beside, so `p` and `c` (and everything memoised on them) stay the same objects.
+  const { s: bare, p, c } = useMemo(() => project(data, model, shift.username), [data, model, shift.username]);
+  const s = useMemo(() => ({ ...bare, personName: name }), [bare, name]);
   const [query, writeQuery] = useSearchParams();
   const location = useLocation();
   const backHere = useBackState("Разбор смены");
@@ -75,11 +78,13 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const previous = useShiftReview(shift.userId, shift.previousAt ?? "", !!shift.previousAt && compare);
   const before = useMemo(
     () =>
-      compare && previous.query.data && previous.model ? project(previous.query.data, previous.model, name) : undefined,
-    [compare, previous.query.data, previous.model, name],
+      compare && previous.query.data && previous.model
+        ? project(previous.query.data, previous.model, shift.username)
+        : undefined,
+    [compare, previous.query.data, previous.model, shift.username],
   );
-  const prev = before?.p,
-    prior = before?.s;
+  const prev = before?.p;
+  const prior = useMemo(() => (before ? { ...before.s, personName: name } : undefined), [before, name]);
   const [width, setWidth] = useState<number>(() => readWidth(query));
   const [key, restart] = useState(0);
   const [pin, locate] = useState<number>();

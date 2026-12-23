@@ -29,7 +29,7 @@ function goSignIn() {
 const sessionClient = createHubClient({ onSessionExpired: goSignIn });
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
-export const previewChatters = () => sessionClient.workboardPreviewChatters();
+export const previewChatters = (signal?: AbortSignal) => sessionClient.workboardPreviewChatters({ signal });
 
 const previewFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);

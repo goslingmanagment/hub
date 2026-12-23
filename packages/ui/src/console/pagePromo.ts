@@ -9,7 +9,7 @@ export function pagePromoQuery(kernel: KernelClient, pageLabel: string) {
   return {
     meta: { suppressGlobalError: true },
     queryKey: ["pagePromo", pageLabel],
-    queryFn: () => kernel.pagePromo({ params: { pageLabel } }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.pagePromo({ params: { pageLabel } }, { signal }),
     enabled: pageLabel.length > 0,
     staleTime: 5 * 60_000,
   };

@@ -19,7 +19,7 @@ export function FanWorkedWith({ pageLabel, platformUserId }: { pageLabel: string
   const people = usePeopleIndex();
   const query = useQuery({
     queryKey: ["pageFanWorkedWith", pageLabel, platformUserId],
-    queryFn: () => kernel.pageFanWorkedWith({ params: { pageLabel, platformUserId } }),
+    queryFn: ({ signal }) => kernel.pageFanWorkedWith({ params: { pageLabel, platformUserId } }, { signal }),
     meta: { suppressGlobalError: true },
   });
   const data = query.data;

@@ -47,7 +47,7 @@ export function ReactivationScreen({ modes, privacy }: {
   const binding = source?.binding;
   const queryKey = useMemo(() => ["fanSourceList", user?.id, binding] as const, [user?.id, binding]);
   const board = useQuery({
-    ...automatic, queryKey, queryFn: () => kernel.fanSourceList({ params: { binding: String(binding) } }),
+    ...automatic, queryKey, queryFn: ({ signal }) => kernel.fanSourceList({ params: { binding: String(binding) } }, { signal }),
     enabled: allowed && !!binding && !accessLost(links.error), refetchInterval: 30_000,
   });
   const refresh = () => {

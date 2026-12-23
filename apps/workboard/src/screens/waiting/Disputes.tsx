@@ -79,9 +79,9 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   const done = useDone(onClose);
   const read = useQuery({
     queryKey: ["sale-claims", "dispute", transactionId, claimId],
-    queryFn: () => (transactionId !== null
-      ? kernel.saleDispute({ params: { transactionId } })
-      : kernel.saleDisputeOfClaim({ params: { claimId: claimId! } })),
+    queryFn: ({ signal }) => (transactionId !== null
+      ? kernel.saleDispute({ params: { transactionId } }, { signal })
+      : kernel.saleDisputeOfClaim({ params: { claimId: claimId! } }, { signal })),
   });
   const [why, setWhy] = useState("");
   /**
@@ -397,7 +397,7 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
 /** A report's «мимо площадки»: each line confirmed on a page of the report (it enters its sum) or rejected. */
 export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: ["sale-claims", "off-platform", shiftId], queryFn: () => kernel.offPlatformPending({ query: { shiftId } }) });
+  const read = useQuery({ queryKey: ["sale-claims", "off-platform", shiftId], queryFn: ({ signal }) => kernel.offPlatformPending({ query: { shiftId } }, { signal }) });
   const report = read.data?.reports[0];
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
@@ -430,7 +430,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
   const [picked, setPicked] = useState<Record<number, number>>({});
   const read = useQuery({
     queryKey: ["sale-claims", "nobody", week ?? "all"],
-    queryFn: () => kernel.saleNobody({ query: week ? { week } : {} }),
+    queryFn: ({ signal }) => kernel.saleNobody({ query: week ? { week } : {} }, { signal }),
   });
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
@@ -618,7 +618,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
 /** Decisions carried over from the ledger whose sale its text did not name: each with the sales it may be. */
 export function UnlinkedModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: ["sale-claims", "unlinked"], queryFn: () => kernel.saleDecisionsUnlinked() });
+  const read = useQuery({ queryKey: ["sale-claims", "unlinked"], queryFn: ({ signal }) => kernel.saleDecisionsUnlinked({ signal }) });
   const link = useMutation({
     mutationFn: (input: { decisionId: number; transactionId: number }) => kernel.saleDecisionLink({ params: { decisionId: input.decisionId }, body: { transactionId: input.transactionId } }),
     onSuccess: () => {

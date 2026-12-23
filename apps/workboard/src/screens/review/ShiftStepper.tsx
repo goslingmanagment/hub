@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -6,7 +5,9 @@ import { Menu, Tooltip, type MenuEntry } from "@agency_hub_core/ui";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
-import { prefetchReview, useShiftsAround, type ReviewShift } from "./data.js";
+import { usePrefetch } from "@/shared/prefetch";
+import { reviewTarget } from "@/shared/reviewTarget";
+import { useShiftsAround, type ReviewShift } from "./data.js";
 import { studio } from "@/app/edition";
 import { usePeopleIndex } from "@/shared/people";
 
@@ -24,7 +25,7 @@ const LONG_LABEL = 28;
 
 export function ShiftStepper({ shift }: { shift: ReviewShift }) {
   const people = usePeopleIndex();
-  const client = useQueryClient();
+  const prefetch = usePrefetch();
   const location = useLocation();
   const navigate = useNavigate();
   const [wanted, setWanted] = useState(false);
@@ -61,11 +62,10 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
         </Tooltip>
       );
     }
-    const prefetch = () => prefetchReview(client, shift.userId, at);
     const label = `${words}: ${formatWeekdayDay(at)}, ${formatTimeOfDay(at)}`;
     return (
       <Tooltip content={label}>
-        <Link to={pathTo(shift.userId, at)} state={state} className="review-stepper__arrow" aria-label={label} onMouseEnter={prefetch} onFocus={prefetch}>
+        <Link to={pathTo(shift.userId, at)} state={state} className="review-stepper__arrow" aria-label={label} {...prefetch(reviewTarget(shift.userId, at))}>
           <Icon size={18} strokeWidth={1.75} aria-hidden />
         </Link>
       </Tooltip>

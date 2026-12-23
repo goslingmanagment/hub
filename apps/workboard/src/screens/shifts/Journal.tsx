@@ -5,6 +5,8 @@ import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES } from "@agency_hub_core/contracts";
 import { shiftPath, useRowBackState } from "@/shared/links";
+import { usePrefetch } from "@/shared/prefetch";
+import { reviewTarget } from "@/shared/reviewTarget";
 import { METRICS, extensionSendsText, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import type { PlacedNote } from "@/shared/reportNotes";
@@ -304,6 +306,7 @@ export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuali
   const location = useLocation();
   const { sort, setSort, all, setAll } = useJournalAddress();
   const rowState = useRowBackState("Смены");
+  const prefetch = usePrefetch();
   const rows = sorted(model?.journal ?? [], sort);
   const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const columns = columnsOf(quality, model?.norms ?? NO_NORMS, page, reportNotes, ruled, mine, isOwner);
@@ -330,6 +333,7 @@ export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuali
         rowKey={(shift) => shift.key}
         rowHref={(shift) => shiftPath(shift.userId, shift.startedAt, location.search)}
         rowState={rowState}
+        rowIntent={(shift) => prefetch(reviewTarget(shift.userId, shift.startedAt))}
         sort={sort}
         onSortChange={setSort}
         loading={loading}

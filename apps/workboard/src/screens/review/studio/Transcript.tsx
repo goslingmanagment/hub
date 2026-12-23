@@ -37,6 +37,7 @@ import {
 import { useWorkspace } from "./Workspace";
 import { clock, atSecond, money, plural, secs, day, saleWords } from "@/studio/format";
 import type { Update } from "./Scope";
+import { messageSpan, moreMessages, type MessageSpan } from "./listWindow";
 export function Highlight({ text, q }: { text: string; q: string }) {
   const term = q.trim();
   if (!term) return <>{text}</>;
@@ -412,6 +413,33 @@ export function Transcript({
   const stop = list.findIndex((e) => e.m.at >= to && to < p.end);
   const visible = !!(lo || hi < t.messages.length || all);
   const classNames = "cDialog" + (mobile ? " cMobileOpen" : "");
+  // A long dialog is drawn from the chosen message outwards; the rest comes as the reader nears an edge (listWindow.ts).
+  const [kept, keep] = useState<MessageSpan | null>(null);
+  const drawn = messageSpan(kept, {
+    key: t.id + ":" + lo + ":" + hi,
+    from: lo,
+    to: hi,
+    at: activeIx >= 0 ? activeIx : start >= 0 ? lo + start : hi - 1,
+  });
+  if (drawn !== kept) keep(drawn);
+  // Messages added above push nothing: the distance to the end is the same after them.
+  const fromEnd = useRef<number | null>(null);
+  const grow = (side: "above" | "below") => {
+    const el = wrap.current;
+    if (side === "above" && el) fromEnd.current = el.scrollHeight - el.scrollTop;
+    keep(moreMessages(drawn, side, { from: lo, to: hi }));
+  };
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (el && fromEnd.current !== null) el.scrollTop = el.scrollHeight - fromEnd.current;
+    fromEnd.current = null;
+  }, [drawn.from]);
+  const nearEdge = () => {
+    const el = wrap.current;
+    if (!el || fromEnd.current !== null) return;
+    if (drawn.from > lo && el.scrollTop < 600) grow("above");
+    else if (drawn.to < hi && el.scrollHeight - el.scrollTop - el.clientHeight < 600) grow("below");
+  };
   const click = (ix: number) => {
     reveal(ix === activeIx && showInfo ? -1 : ix);
     select(ix);
@@ -600,20 +628,21 @@ export function Transcript({
         </span>
         {visible && <button onClick={() => setAll(!all)}>{all ? "К отрезку" : "Весь диалог"}</button>}
       </div>
-      <div ref={wrap} className="cMessages" tabIndex={0} aria-label="Сообщения диалога">
+      <div ref={wrap} className="cMessages" tabIndex={0} aria-label="Сообщения диалога" onScroll={drawn.to - drawn.from < hi - lo ? nearEdge : undefined}>
         {!list.length && (
           <div className="cNoMessages">
             {t.silent ? "Фан ждал до начала смены. Новых сообщений не было." : "Сообщений за смену нет."}
           </div>
         )}
-        {lo > 0 && (
-          <button className="cExpand" onClick={() => setAll(true)}>
+        {drawn.from > 0 && (
+          <button className="cExpand" onClick={() => (drawn.from > lo ? grow("above") : setAll(true))}>
             <ChevronUp />
-            Ещё {lo} выше
+            Ещё {drawn.from} выше
           </button>
         )}
-        {list.map((entry, j) => {
+        {list.slice(drawn.from - lo, drawn.to - lo).map((entry) => {
           const { ix, m } = entry,
+            j = ix - lo,
             prev = list[j - 1]?.m;
           const payments = t.payments.filter((v) => (!prev || v.at > prev.at) && v.at <= m.at);
           const gap = prev && m.at - prev.at > 600000;
@@ -654,11 +683,11 @@ export function Transcript({
           );
         })}
         {start < 0 && isWaiting && eventPause(row.during)}
-        {t.payments.filter((v) => !list.length || v.at > list[list.length - 1]!.m.at).map(payment)}
-        {hi < t.messages.length && (
-          <button className="cExpand" onClick={() => setAll(true)}>
+        {drawn.to === hi && t.payments.filter((v) => !list.length || v.at > list[list.length - 1]!.m.at).map(payment)}
+        {drawn.to < t.messages.length && (
+          <button className="cExpand" onClick={() => (drawn.to < hi ? grow("below") : setAll(true))}>
             <ChevronDown />
-            Дальше ещё {t.messages.length - hi}
+            Дальше ещё {t.messages.length - drawn.to}
           </button>
         )}
       </div>

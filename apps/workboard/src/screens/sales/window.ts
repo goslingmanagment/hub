@@ -2,6 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 
+/** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90). */
+export const MAX_DAYS = { sales: 31, coverage: 31, winBack: 90 } as const;
+
 export interface ReadWindow {
   /** What the operation gets: whole Moscow days back from today, today included. */
   days: number;
@@ -39,16 +42,22 @@ export function readWindow(period: Pick<ResolvedPeriod, "from" | "to">, today: M
 }
 
 /**
+ * Hub takes relative day counts. Bind the answer to the actual Moscow dates as well:
+ * a rolling read moves at midnight and a period beyond reach must have no cached totals.
+ */
+export function salesWindowKey(name: string, { days, minusDays, from, to, beyond }: ReadWindow) {
+  return ["sales", name, beyond ? null : { days, minusDays, from, to }] as const;
+}
+
+/**
  * One read of a window: for a period up to today the operation itself; for an
  * earlier one, the read from its first day and the read of the days after it,
  * fetched together (one moment, one answer), the second taken away.
  */
 export function salesWindowQuery<T>(name: string, window: ReadWindow, read: (days: number, signal: AbortSignal) => Promise<T>, minus: (whole: T, after: T) => T, enabled = true) {
-  // Hub takes relative day counts. Bind the answer to the actual Moscow dates as well:
-  // a rolling read moves at midnight and a period beyond reach must have no cached totals.
-  const { days, minusDays, from, to } = window;
+  const { days, minusDays } = window;
   return queryOptions({
-    queryKey: ["sales", name, window.beyond ? null : { days, minusDays, from, to }] as const,
+    queryKey: salesWindowKey(name, window),
     queryFn: async ({ signal }) => {
       if (minusDays === null) return read(days, signal);
       const [whole, after] = await Promise.all([read(days, signal), read(minusDays, signal)]);

@@ -56,7 +56,7 @@ export function ScheduleScreen() {
   const people = useTeamPeople();
   const today = useToday();
   const { role, leadsTeam, isOwner, user } = useMe();
-  const swaps = useQuery({ queryKey: ["team-swaps"], queryFn: () => kernel.teamSwaps(), staleTime: 60_000 });
+  const swaps = useQuery({ queryKey: ["team-swaps"], queryFn: ({ signal }) => kernel.teamSwaps({ signal }), staleTime: 60_000 });
   const [asking, setAsking] = useState<AskStart | null>(null);
   const meCode = user ? personOfLogin(people.data?.people ?? [], user.id)?.code ?? null : null;
   // A lead asks a swap for anyone of the team; anyone else for their own slot. The owner decides, he does not ask.

@@ -7,5 +7,5 @@ import { kernel } from "./hub";
  */
 export const usersQuery = queryOptions({
   queryKey: ["team", "users"] as const,
-  queryFn: () => kernel.adminListUsers(),
+  queryFn: ({ signal }) => kernel.adminListUsers({ signal }),
 });

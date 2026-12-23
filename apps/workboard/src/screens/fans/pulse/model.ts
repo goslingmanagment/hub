@@ -15,6 +15,20 @@ export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymen
 export const shortName = (r: Row, mask: boolean) => mask ? "Фан " + (r.rank ? "№" + r.rank : "· архив") : r.name;
 export const lastIsFan = (r: Row) => !!r.lastIn && (!r.lastOut || r.lastIn > r.lastOut);
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
+interface Times { lastIn: number; seenAt: number; lastTip: number; lastPaid: number; nextCheck: number; lastByMe: number }
+// A row's moments in numbers, parsed once per row of an answer: sorting and grouping read them many times over.
+const parsed = new WeakMap<Row, Times>();
+function timesOf(r: Row): Times {
+  let times = parsed.get(r);
+  if (!times) {
+    times = {
+      lastIn: millis(r.lastIn), seenAt: millis(r.seenAt), lastTip: millis(r.lastTip),
+      lastPaid: millis(r.lastPaid), nextCheck: millis(r.nextCheck), lastByMe: millis(r.lastByMe),
+    };
+    parsed.set(r, times);
+  }
+  return times;
+}
 export const accountLabel = {
   legacy: "Архив", deleted: "Удалён", blocked: "Блокировка", unchecked: "Требует проверки",
   seen: "Виден на странице", unknown: "Ещё не проверен",
@@ -131,9 +145,12 @@ export function action(r: Row) {
   if (r.lane === "check" && ["reaction", "social", "closed", "question"].includes(r.reason)) return "Сверить тему";
   return titles[r.reason];
 }
+// Every row of a list counts from the same moment: it is parsed once.
+let lastAsOf = { text: "", at: Number.NaN };
 export function elapsed(asOf: string, value: string | null) {
   if (!value) return "—";
-  const minutes = Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(value)) / 60_000));
+  if (asOf !== lastAsOf.text) lastAsOf = { text: asOf, at: Date.parse(asOf) };
+  const minutes = Math.max(0, Math.floor((lastAsOf.at - Date.parse(value)) / 60_000));
   if (minutes < 1) return "сейчас";
   if (minutes < 60) return minutes + " мин";
   if (minutes < 1440) return Math.floor(minutes / 60) + " ч";
@@ -150,56 +167,93 @@ export const sortLabels = {
 export type Sort = keyof typeof sortLabels;
 export function compare(key: Sort) {
   return (a: Row, b: Row) => {
-    if (key === "gap" && a.lastIn !== b.lastIn) return (millis(a.lastIn) || Infinity) - (millis(b.lastIn) || Infinity);
+    if (key === "gap" && a.lastIn !== b.lastIn) return (timesOf(a).lastIn || Infinity) - (timesOf(b).lastIn || Infinity);
     if (key === "rank" && a.rank !== b.rank) return (a.rank ?? Infinity) - (b.rank ?? Infinity);
-    if (key === "seen") return millis(b.seenAt) - millis(a.seenAt);
-    if (key === "tip") return millis(b.lastTip) - millis(a.lastTip);
-    if (key === "last") return millis(b.lastIn) - millis(a.lastIn);
-    if (key === "paid") return millis(b.lastPaid) - millis(a.lastPaid);
+    if (key === "seen") return timesOf(b).seenAt - timesOf(a).seenAt;
+    if (key === "tip") return timesOf(b).lastTip - timesOf(a).lastTip;
+    if (key === "last") return timesOf(b).lastIn - timesOf(a).lastIn;
+    if (key === "paid") return timesOf(b).lastPaid - timesOf(a).lastPaid;
     if (key === "active") return b.metrics.active28 - a.metrics.active28;
     if (key === "spend30") return b.metrics.spend30Mills - a.metrics.spend30Mills;
-    if (key === "due" && a.nextCheck !== b.nextCheck) return (millis(a.nextCheck) || Infinity) - (millis(b.nextCheck) || Infinity);
-    if (key === "author") return millis(b.lastByMe) - millis(a.lastByMe);
+    if (key === "due" && a.nextCheck !== b.nextCheck) return (timesOf(a).nextCheck || Infinity) - (timesOf(b).nextCheck || Infinity);
+    if (key === "author") return timesOf(b).lastByMe - timesOf(a).lastByMe;
     if (key === "priority" && a.priority !== b.priority) return b.priority - a.priority;
     return b.grossMills - a.grossMills || a.member - b.member;
   };
 }
 
+/** The queues of the page, from one walk over its rows (`rows` keeps its order in each; «На смену» goes by priority). */
 export function collections(rows: Row[], marks: Marks, asOf: string) {
-  const tipsFrom = millis(asOf) - 7 * 86_400_000;
-  const current = rows.filter(visible);
-  const paused = (r: Row) => marks.get(markKey(r)) === "later";
-  const focus = current.filter((r) => r.shift && !marks.has(markKey(r))).sort(compare("priority"));
-  const frozen = rows.filter((r) => r.review?.checkpoint);
-  const due = millis(asOf) + 2 * 86_400_000;
-  return {
-    shift: { label: "На смену", rows: focus },
-    risk: { label: "Риск потери", rows: current.filter(inRadar) },
-    answer: { label: "Ответить", rows: current.filter((r) => r.lane === "answer") },
-    return: { label: "Вернуть", rows: current.filter((r) => r.lane === "return") },
-    personal: { label: "Личное", rows: current.filter((r) => r.lane === "personal") },
-    check: { label: "Проверить", rows: current.filter((r) => r.lane === "check") },
-    all: { label: "Все видимые", rows: current },
-    soon: { label: "На подходе", rows: current.filter((r) => r.signal === "soon") },
-    whales: { label: "Киты от $600", rows: current.filter(whale) },
-    whaleRisk: { label: "Киты в риске", rows: current.filter((r) => whale(r) && inRadar(r)) },
-    afterGoal: { label: "Киты после сбора", rows: current.filter((r) => whale(r) && inRadar(r) && r.fundraiser?.afterDialogue) },
-    cohort: { label: "Исходная группа", rows: frozen },
-    reviewed: { label: "Ручной разбор", rows: frozen.filter((r) => r.review?.checkpoint?.outcome) },
-    important: { label: "От $250", rows: current.filter((r) => r.important) },
-    written: { label: "Я писал лично за 30 дней", rows: current.filter((r) => r.lastByMe) },
-    upcoming: { label: "Проверка за 48 ч", rows: current.filter((r) => millis(r.nextCheck) > millis(asOf) && millis(r.nextCheck) <= due) },
-    returns: { label: "Вернулись за 48 ч", rows: current.filter((r) => r.recentReturn) },
-    guard: { label: "Ограничения", rows: current.filter((r) => r.caution || r.reason === "boundary" || r.reason === "chargeback") },
-    sent: { label: "Отправки за 48 ч", rows: current.filter((r) => r.dispatch !== "none") },
-    tips: { label: "Чаевые за 7 дней", rows: current.filter((r) => r.lastTip && millis(r.lastTip) >= tipsFrom) },
-    tasks: { label: "С заданием", rows: current.filter((r) => r.queue) },
-    mine: { label: "Мои задания", rows: current.filter((r) => r.queue?.mine) },
-    pause: { label: "Пауза", rows: current.filter((r) => r.lane === "hold") },
-    later: { label: "Отложены", rows: current.filter(paused) },
-    seen: { label: "Просмотрено", rows: current.filter((r) => marks.get(markKey(r)) === "seen") },
-    other: { label: "Вне доступа", rows: rows.filter((r) => !visible(r) && r.account !== "legacy") },
-    archive: { label: "Архив", rows: rows.filter((r) => r.account === "legacy") },
+  const now = millis(asOf);
+  const tipsFrom = now - 7 * 86_400_000;
+  const due = now + 2 * 86_400_000;
+  const group = (label: string) => ({ label, rows: [] as Row[] });
+  const g = {
+    shift: group("На смену"),
+    risk: group("Риск потери"),
+    answer: group("Ответить"),
+    return: group("Вернуть"),
+    personal: group("Личное"),
+    check: group("Проверить"),
+    all: group("Все видимые"),
+    soon: group("На подходе"),
+    whales: group("Киты от $600"),
+    whaleRisk: group("Киты в риске"),
+    afterGoal: group("Киты после сбора"),
+    cohort: group("Исходная группа"),
+    reviewed: group("Ручной разбор"),
+    important: group("От $250"),
+    written: group("Я писал лично за 30 дней"),
+    upcoming: group("Проверка за 48 ч"),
+    returns: group("Вернулись за 48 ч"),
+    guard: group("Ограничения"),
+    sent: group("Отправки за 48 ч"),
+    tips: group("Чаевые за 7 дней"),
+    tasks: group("С заданием"),
+    mine: group("Мои задания"),
+    pause: group("Пауза"),
+    later: group("Отложены"),
+    seen: group("Просмотрено"),
+    other: group("Вне доступа"),
+    archive: group("Архив"),
   };
+  for (const r of rows) {
+    if (r.review?.checkpoint) {
+      g.cohort.rows.push(r);
+      if (r.review.checkpoint.outcome) g.reviewed.rows.push(r);
+    }
+    if (r.account === "legacy") g.archive.rows.push(r);
+    if (!visible(r)) {
+      if (r.account !== "legacy") g.other.rows.push(r);
+      continue;
+    }
+    g.all.rows.push(r);
+    const mark = marks.get(markKey(r));
+    const radar = inRadar(r);
+    if (r.shift && !mark) g.shift.rows.push(r);
+    if (radar) g.risk.rows.push(r);
+    if (r.lane === "answer" || r.lane === "return" || r.lane === "personal" || r.lane === "check") g[r.lane].rows.push(r);
+    else if (r.lane === "hold") g.pause.rows.push(r);
+    if (r.signal === "soon") g.soon.rows.push(r);
+    if (whale(r)) {
+      g.whales.rows.push(r);
+      if (radar) g.whaleRisk.rows.push(r);
+      if (radar && r.fundraiser?.afterDialogue) g.afterGoal.rows.push(r);
+    }
+    if (r.important) g.important.rows.push(r);
+    if (r.lastByMe) g.written.rows.push(r);
+    const { nextCheck, lastTip } = timesOf(r);
+    if (nextCheck > now && nextCheck <= due) g.upcoming.rows.push(r);
+    if (r.recentReturn) g.returns.rows.push(r);
+    if (r.caution || r.reason === "boundary" || r.reason === "chargeback") g.guard.rows.push(r);
+    if (r.dispatch !== "none") g.sent.rows.push(r);
+    if (r.lastTip && lastTip >= tipsFrom) g.tips.rows.push(r);
+    if (r.queue) g.tasks.rows.push(r);
+    if (r.queue?.mine) g.mine.rows.push(r);
+    if (mark === "later") g.later.rows.push(r);
+    if (mark === "seen") g.seen.rows.push(r);
+  }
+  g.shift.rows.sort(compare("priority"));
+  return g;
 }
 export type Collection = keyof ReturnType<typeof collections>;

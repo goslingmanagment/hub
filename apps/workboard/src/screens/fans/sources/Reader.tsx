@@ -39,7 +39,7 @@ export function Reader(props: Props) {
   const history = useQuery({
     queryKey: ["fanSourceHistory", props.user, binding, row.id], gcTime: 0, retry: false, refetchInterval: 15_000,
     refetchOnWindowFocus: "always", refetchOnReconnect: "always",
-    queryFn: () => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }),
+    queryFn: ({ signal }) => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }, { signal }),
   });
   const version = history.data?.version;
   const lost = accessLost(history.error);

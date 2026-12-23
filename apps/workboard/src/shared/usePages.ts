@@ -5,7 +5,7 @@ import { kernel } from "./hub.js";
 export function usePages(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["pages"],
-    queryFn: () => kernel.pages(),
+    queryFn: ({ signal }) => kernel.pages({ signal }),
     staleTime: 5 * 60_000,
     // The extension's frame names the page itself and reads no page list (packages R5).
     enabled: options.enabled ?? true,
