@@ -53,7 +53,7 @@ describe("the addresses of the first reads", () => {
     const period = resolvePeriod(parsePeriod(params, today), today);
     const window = shiftsWindow(period);
     const page = params.get("page") === "all" ? null : params.get("page");
-    const team = await asked((kernel) => [kernel.teamShiftSales({ query: shiftParams(window, page) })]);
+    const team = await asked((kernel) => [kernel.teamShiftSales({ query: { ...shiftParams(window, page), with: "numbers" } })]);
     const own = await asked((kernel) => [kernel.accountShiftJournal({ query: shiftParams(window) })]);
     expect(readsOf(`/shifts${search}`, OWNER)).toEqual([NAV, ...team]);
     expect(readsOf(`/shifts/team${search}`, CHATTER)).toEqual([NAV, ...team]);

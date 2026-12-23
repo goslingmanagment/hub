@@ -973,7 +973,7 @@ export async function buildApiServer(appContext: AppContext) {
       });
       // The home's page. A route of its own: @fastify/static answers a folder's address itself, past the not-found handler
       // below, where every other page of Workboard is sent from.
-      server.get(WORKBOARD_PREFIX, (request, reply) => sendWorkboardDocument(server, appContext, request, reply, workboardDist));
+      server.get(WORKBOARD_PREFIX, { schema: { hide: true } }, (request, reply) => sendWorkboardDocument(server, appContext, request, reply, workboardDist));
     }
     // A build's file that does not exist (a chunk of another build, asked for
     // around a deploy or rollback) must not get the app shell: nginx marks

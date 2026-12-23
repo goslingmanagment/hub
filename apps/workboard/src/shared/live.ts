@@ -219,10 +219,12 @@ export interface LivePollOptions {
    * change between the two is missed: the figure goes with the first request that has it.
    */
   openMs?: () => number | undefined;
+  /** First answer already embedded in the HTML page (`consumeBootLive`): seeds `since` without an extra RTT. */
+  initial?: WorkboardLiveResponse | null | undefined;
 }
 
 /** Runs until stopped. */
-export function startLivePoll({ ask, page, onAnswer, onActive, openMs }: LivePollOptions): () => void {
+export function startLivePoll({ ask, page, onAnswer, onActive, openMs, initial }: LivePollOptions): () => void {
   let stopped = false;
   let request: AbortController | null = null;
   /** The request on its way is a hidden tab's: seeing the tab again cuts it short. */
@@ -250,7 +252,11 @@ export function startLivePoll({ ask, page, onAnswer, onActive, openMs }: LivePol
   });
 
   async function run() {
-    let since: string | undefined;
+    let since: string | undefined = initial?.cursor;
+    if (initial != null) {
+      onActive(true);
+      onAnswer(initial);
+    }
     let failures = 0;
     let openSaid = false;
     let startedAt = Number.NEGATIVE_INFINITY;
