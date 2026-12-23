@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { startTransition, useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { addDays, mondayOf, type MoscowDay } from "../moscow.js";
 import { PERIOD_MAX_DAYS, resolvePeriod, stepWeek, type PeriodSpec } from "../period.js";
@@ -17,6 +17,49 @@ function modeOf(spec: PeriodSpec): Mode {
   return "range";
 }
 
+/** A press this soon after the one before belongs to the same series; the series is over when none came for as long as this. */
+const SERIES_MS = 350;
+const SETTLED_MS = 220;
+
+/**
+ * The period picked here, ahead of `value`: the app draws a whole screen of it before it comes back, and until then the
+ * dates and the next press go by the pick. A quick series of steps is one move over several weeks: the first is sent at
+ * once, the ones after it together, so the weeks passed over are not asked for.
+ */
+function usePicked(value: PeriodSpec, onChange: (spec: PeriodSpec) => void) {
+  const [picked, setPicked] = useState<PeriodSpec | null>(null);
+  const change = useRef(onChange);
+  useEffect(() => {
+    change.current = onChange;
+  });
+  const timer = useRef<number | undefined>(undefined);
+  const pressedAt = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function send(spec: PeriodSpec) {
+    change.current(spec);
+    // Let go in the very render that brings the new `value`: a router's change of the address is a transition too.
+    startTransition(() => setPicked(null));
+  }
+  return {
+    shown: picked ?? value,
+    pick(spec: PeriodSpec) {
+      window.clearTimeout(timer.current);
+      setPicked(spec);
+      send(spec);
+    },
+    step(spec: PeriodSpec) {
+      const now = performance.now();
+      const inSeries = now - pressedAt.current < SERIES_MS;
+      pressedAt.current = now;
+      window.clearTimeout(timer.current);
+      setPicked(spec);
+      if (inSeries) timer.current = window.setTimeout(() => send(spec), SETTLED_MS);
+      else send(spec);
+    },
+  };
+}
+
 /**
  * The one period control (spec §3): a Moscow calendar week, Monday to Sunday,
  * with arrows; the last 14 or 30 days; a range of one's own. Controlled: the app
@@ -25,13 +68,14 @@ function modeOf(spec: PeriodSpec): Mode {
  * The dates are always written («2–8 нояб.»), never a bare «Неделя». The arrows
  * step whole weeks and stop at the current one.
  */
-export function PeriodControl({ value, today, onChange, className }: {
+export function PeriodControl({ value: given, today, onChange, className }: {
   value: PeriodSpec;
   /** Today in Moscow (`moscowToday()`): the end of every period. */
   today: MoscowDay;
   onChange: (spec: PeriodSpec) => void;
   className?: string;
 }) {
+  const { shown: value, pick: change, step } = usePicked(given, onChange);
   const resolved = resolvePeriod(value, today);
   const mode = modeOf(value);
   const [customOpen, setCustomOpen] = useState(false);
@@ -43,15 +87,15 @@ export function PeriodControl({ value, today, onChange, className }: {
       setCustomOpen(true);
       return;
     }
-    if (next === "week") onChange({ kind: "week", monday: mondayOf(today) });
-    else onChange({ kind: "days", days: next === "14" ? 14 : 30 });
+    if (next === "week") change({ kind: "week", monday: mondayOf(today) });
+    else change({ kind: "days", days: next === "14" ? 14 : 30 });
   }
 
   return (
     <div className={["ui-period", className].filter(Boolean).join(" ")} role="group" aria-label="Период">
       <div className="ui-period__dates">
         {value.kind === "week" && (
-          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => onChange(stepWeek(value, -1, today))}>
+          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => step(stepWeek(value, -1, today))}>
             <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
           </button>
         )}
@@ -70,7 +114,7 @@ export function PeriodControl({ value, today, onChange, className }: {
             aria-label="Неделя позже"
             title={atCurrentWeek ? "Это текущая неделя" : "Неделя позже"}
             disabled={atCurrentWeek}
-            onClick={() => onChange(stepWeek(value, 1, today))}
+            onClick={() => step(stepWeek(value, 1, today))}
           >
             <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
           </button>
@@ -98,7 +142,7 @@ export function PeriodControl({ value, today, onChange, className }: {
           onClose={() => setCustomOpen(false)}
           onPick={(from, to) => {
             setCustomOpen(false);
-            onChange({ kind: "range", from, to });
+            change({ kind: "range", from, to });
           }}
         />
       )}
