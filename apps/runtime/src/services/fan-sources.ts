@@ -22,6 +22,7 @@ import { inConversationOf } from "./client-in-conversation.ts";
 import { loadClientSwitches } from "./client-switches.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import type { Keep } from "./fan-pulse.ts";
 import { automaticReview } from "./fan-source-review.ts";
 import { canTake, chatAccount, contactWork, type WorkContext } from "./fan-source-work.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
@@ -79,7 +80,7 @@ const absent = { revision: 0, preferences: { stars: [], seen: {}, notes: {}, lis
 // Share just these short-lived digests across readers. Access, roster, attributions, messages and
 // preferences are always read afresh, including when a second reader is already on this page.
 const digests = new WeakMap<Database, Map<number, { until: number; value: Promise<string[]> }>>();
-function frequentOn(db: Database, page: number) {
+function minuteOf(db: Database, page: number) {
   const cached = digests.get(db) ?? new Map<number, { until: number; value: Promise<string[]> }>();
   const hit = cached.get(page);
   if (hit && hit.until > Date.now()) return hit.value;
@@ -90,9 +91,21 @@ function frequentOn(db: Database, page: number) {
   return value;
 }
 
-async function members(db: Database, link: ReviewedLink, member?: number) {
+/**
+ * Where a memory of the page's mass templates plugs in, under `sources:templates:<page id>` for about an hour; absent —
+ * the minute above. A template decides which messages are evidence, and with them a row's `version`: the list, the hold and
+ * the history of one page take the same memory, or a hold would refuse the version its own list has just shown.
+ */
+export interface SourceKeep { templates?: Keep | undefined }
+
+/** Digests of the page's mass texts sent without an author (`sourceTemplateFingerprints`): the same for every reader. */
+export function sourceTemplates(db: Database, page: number, { templates }: SourceKeep = {}): Promise<string[]> {
+  return templates ? templates(`sources:templates:${page}`, () => sourceTemplateFingerprints(db, page)) : minuteOf(db, page);
+}
+
+async function members(db: Database, link: ReviewedLink, member?: number, keep?: SourceKeep) {
   const [rows, templates] = await Promise.all([
-    frequentOn(db, link.page).then((frequent) => sourceMembers(db, link, frequent, member)),
+    sourceTemplates(db, link.page, keep).then((frequent) => sourceMembers(db, link, frequent, member)),
     listAllAutomatedTexts(db),
   ]);
   const openings = autoOpenings(templates);
@@ -180,8 +193,8 @@ async function chatTarget(app: AppContext, link: ReviewedLink) {
   return chatAccount(link.pageLabel, report, switches.settings.hostBindings, Date.now());
 }
 
-async function currentRows(db: Database, link: ReviewedLink, user: number, now: Date, member?: number) {
-  const records = await members(db, link, member);
+async function currentRows(db: Database, link: ReviewedLink, user: number, now: Date, member?: number, keep?: SourceKeep) {
+  const records = await members(db, link, member, keep);
   if (!records.length) return [];
   // Reuse «Онлайн»'s cross-channel marks, attempts and presence instead of treating this source as an island.
   const [facts, authors] = await Promise.all([
@@ -201,11 +214,12 @@ async function currentRows(db: Database, link: ReviewedLink, user: number, now: 
   });
 }
 
-export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number): Promise<FanSourceBoard> {
+export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number,
+  options: { keep?: SourceKeep } = {}): Promise<FanSourceBoard> {
   const { link, user } = await resolve(app, principal, binding);
   const now = new Date();
   const [rows, view, sync, reconcileMinutes, target] = await Promise.all([
-    currentRows(app.db, link, user, now), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
+    currentRows(app.db, link, user, now, undefined, options.keep), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
     loadEffectiveConfigField(app.db, app.config, "ofapiDmReconcileIntervalMinutes"), chatTarget(app, link),
   ]);
   return {
@@ -220,11 +234,11 @@ export async function fanSourceList(app: AppContext, principal: AuthPrincipal, b
 // A turn opens a destination for the reader, never a platform request. Only an observed message
 // changes coverage. There is no "sent" transition here and nothing that needs a reaper.
 export async function fanSourceHold(app: AppContext, principal: AuthPrincipal, binding: number, member: number,
-  input: FanSourceHoldBody): Promise<FanSourceHoldResult> {
+  input: FanSourceHoldBody, options: { keep?: SourceKeep } = {}): Promise<FanSourceHoldResult> {
   const { user, link } = await resolve(app, principal, binding);
   const now = new Date();
   const [[r], account] = await Promise.all([
-    currentRows(app.db, link, user, now, member), input.action === "open" ? chatTarget(app, link) : null,
+    currentRows(app.db, link, user, now, member, options.keep), input.action === "open" ? chatTarget(app, link) : null,
   ]);
   if (!r) throw new NotFoundError("No such member");
   if (r.version !== input.version || r.work.revision !== input.revision || !canTake(r.work, input.action)
@@ -236,9 +250,10 @@ export async function fanSourceHold(app: AppContext, principal: AuthPrincipal, b
     chat: account ? { account, fan: r.ref } : null };
 }
 
-export async function fanSourceHistory(app: AppContext, principal: AuthPrincipal, binding: number, member: number): Promise<FanSourceHistory> {
+export async function fanSourceHistory(app: AppContext, principal: AuthPrincipal, binding: number, member: number,
+  options: { keep?: SourceKeep } = {}): Promise<FanSourceHistory> {
   const { link } = await resolve(app, principal, binding);
-  const [row] = await members(app.db, link, member);
+  const [row] = await members(app.db, link, member, options.keep);
   if (!row) throw new NotFoundError("No such member");
   return {
     member, version: evidenceVersion(row), payments: row.payments, periods: row.periods,

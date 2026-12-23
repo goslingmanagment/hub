@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import {
   MASS_SEND_MIN_CHATS,
   SHIFT_REVIEW_AI_LOOKBACK_MINUTES,
@@ -6,12 +8,20 @@ import {
   SHIFT_REVIEW_CONTEXT_MESSAGES,
   SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
   SHIFT_REVIEW_LATER_SALES_DAYS,
+  SHIFT_REVIEW_MARKS,
   SHIFT_REVIEW_NEIGHBOUR_DAYS,
   SHIFT_REVIEW_REPLY_NORM_SECONDS,
   SHIFT_REVIEW_SEAM_MINUTES,
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
   classifyShiftBreaks,
+  shiftReviewAiCounts,
+  shiftReviewCounts,
+  shiftReviewFansMessage,
   shiftReviewHi,
+  shiftReviewMedian,
+  shiftReviewMine,
+  shiftReviewMinePpv,
+  shiftReviewWaits,
   shiftSendBreaksOf,
   type ShiftReviewChat,
   type ShiftReviewMessage,
@@ -38,6 +48,7 @@ import {
   listSaleFacts,
   listSaleLastWriters,
   listTestPageIds,
+  type ShiftReviewFanRow,
   type ShiftReviewGenerationRow,
   type SaleFacts,
   type ShiftReviewMessageRow,
@@ -54,7 +65,8 @@ import {
 import { oldShiftCounts, saleKindOf, saleOriginOf, settleSale } from "./chatter-stats.ts";
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
 import { autoOpenings, isAutomatedText, normalizedText, wordsOf } from "./automated-texts.ts";
-import { NotFoundError } from "./errors.ts";
+import { BadRequestError, NotFoundError } from "./errors.ts";
+import { keptPacked, type Keep } from "./fan-pulse.ts";
 import { isTestPrincipal, userIsTest } from "./sandbox/realm.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
@@ -1030,19 +1042,21 @@ async function ruledReviewOf(app: AppContext, input: {
   };
 }
 
+/** The shift as this reader may open it: every read of the review (whole or in parts) goes through here. */
 export async function readTeamShiftReview(
   app: AppContext,
   principal: AuthPrincipal,
   query: TeamShiftReviewQuery,
+  options: ShiftReviewKeep = {},
 ): Promise<TeamShiftReviewResponse> {
   requireTeamReader(principal);
   // The wall (sandbox/realm.ts): a reviewer reads the shifts of their realm only.
   if ((await userIsTest(app, query.userId)) !== isTestPrincipal(principal)) throw new NotFoundError("The person has no shift at that time");
-  if (principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined) return (await computeShiftReview(app, query)).review;
+  if (principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined) return (await computeShiftReview(app, query, options)).review;
   // Anyone else reads the review WHOLE (transcripts, «откуда текст») on the pages of their teams (answer 4):
   // `teamPagesFor`, services/teams.ts. A shift with none of them is not theirs to open.
   const granted = (await teamPagesFor(app, principal)) ?? [];
-  const { review, pagesRead } = await computeShiftReview(app, query, { grantedPageIds: granted, hideNobody: true });
+  const { review, pagesRead } = await computeShiftReview(app, query, { ...options, grantedPageIds: granted, hideNobody: true });
   if (pagesRead === 0) throw new NotFoundError("The person has no shift at that time");
   return review;
 }
@@ -1069,6 +1083,206 @@ export function pageSalesOf(settled: readonly SettledSale[], start: number, end:
 }
 
 /**
+ * What was written in a shift (`readShiftTalk`): its chats with the messages, the authors, the origins and the waits. Not a
+ * word of its money: a chat's `fanLifetimeNetMills` and `shiftNetMills` are blank here, and the sales, their homes and
+ * the fans' sums are read by `computeShiftReview` every time (a message's own `bought` alone is as old as the talk). Plain JSON.
+ */
+interface ShiftTalk {
+  chats: ShiftReviewChat[];
+  /** The fan of each chat, in the order the chats were read; `sentPpv` — the chatter sent them a PPV in the shift. */
+  fans: Array<{ key: string; pageId: number; conv: string; fanId: number | null; sentPpv: boolean }>;
+  /** `<page id>:<fan id>` → the chat's key. */
+  chatOfFan: Array<[string, string]>;
+  waits: TeamShiftReviewResponse["waits"];
+  activity: TeamShiftReviewResponse["activity"];
+  follows: NonNullable<TeamShiftReviewResponse["follows"]>;
+  aiUse: NonNullable<TeamShiftReviewResponse["aiUse"]>;
+  unarchived: number;
+  deleted: number;
+}
+
+export interface ShiftReviewKeep {
+  /**
+   * Where a memory plugs in: a closed shift's talk under `review:closed:…`, for about ten minutes, packed. Absent, or a
+   * shift still going — everything is read. No sale, home or fan's sum is ever in it.
+   */
+  keep?: Keep | undefined;
+}
+
+interface ShiftTalkInput {
+  userId: number; start: number; end: number; pageIds: readonly number[]; workedWindows: ReadonlyArray<{ pageId: number; from: Date; to: Date }>;
+}
+
+/** The talk is told by the login, the shift's edges, the pages read (a reader's grants cut them) and who held them when. */
+function shiftTalkKey({ userId, start, end, pageIds, workedWindows }: ShiftTalkInput): string {
+  const windows = workedWindows.map((one) => `${one.pageId}@${one.from.getTime()}-${one.to.getTime()}`).sort();
+  return `review:closed:${userId}:${start}-${end}:${[...pageIds].sort((a, b) => a - b).join(",")}:${windows.join(",")}`;
+}
+
+async function readShiftTalk(app: AppContext, input: ShiftTalkInput & {
+  username: string; workedPageIds: readonly number[]; labelOf: ReadonlyMap<number, string>; realm: "live" | "test";
+}): Promise<{ talk: ShiftTalk; fans: ShiftReviewFanRow[] }> {
+  const { userId, username, start, end, pageIds, workedPageIds, workedWindows, labelOf, realm } = input;
+  const from = new Date(start);
+  const to = new Date(end + 1);
+  const [rows, sends, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
+    listShiftReviewMessages(app.db, {
+      userId, pageIds, workedPageIds, workedWindows, from, to, horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
+      deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS,
+    }),
+    listShiftReviewSends(app.db, { userId, pageIds, from, to }),
+    listShiftReviewGenerations(app.db, {
+      userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
+    }),
+    // The templates of the shift's realm only: a test page's never decides a live message, nor a live one a test one.
+    listAllAutomatedTexts(app.db, realm),
+    listChatterActivityMinutes(app.db, { from, to, pages: pageIds, userId }),
+    // The pages' new followers from the wait horizon before the shift (a chat's last follow says whether its fan was
+    // quiet) to its end, and the person's AI events of the shift (the shift audit's).
+    listShiftFollows(app.db, { pageIds, from: new Date(start - SHIFT_REVIEW_WAIT_HORIZON_HOURS * 3_600_000), to }),
+    listShiftAiUse(app.db, { userId, pageIds, from, to }),
+  ]);
+  const links = await listSentGenerationLinks(app.db, {
+    refs: sends.map((send) => send.ref), from: new Date(start - 5 * MINUTE_MS), to: new Date(end + 60 * MINUTE_MS),
+  });
+  const sendByRef = new Map(sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
+  // The chats, their messages oldest first, each page message's author, the waits.
+  const chats = shiftChatsOf({ rows, sends, userId, username, openings: autoOpenings(autoTexts), start, end });
+
+  // A chat where the chatter wrote Russian to a fan with no Russian in the window: the fan's last messages say.
+  const russianAsked = chats.filter((chat) => !chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text))
+    && chat.messages.some((message) => message.by === "me" && message.at.getTime() >= start && CYRILLIC_RE.test(message.text)));
+  const [fans, wroteRussian] = await Promise.all([
+    listShiftReviewFans(app.db, { chats: chats.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), from, to }),
+    listChatsFanWroteRussian(app.db, { chats: russianAsked.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), before: to }),
+  ]);
+  const fanOf = new Map(fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
+
+  // The chatter's texts of the shift by chat, for repeats. A Hi greeting is the page's A/B set: the same by design.
+  const mineText = new Map<string, Set<string>>();
+  for (const chat of chats) {
+    const key = `${chat.pageId}:${chat.conv}`;
+    for (const message of chat.messages) {
+      const atMs = message.at.getTime();
+      if (message.by !== "me" || atMs < start || atMs > end || !seenMessage(message)) continue;
+      if (sendByRef.get(`${message.pageId}:${message.ref}`)?.composedWith === "hi") continue;
+      const text = normalized(message.text);
+      if (text.split(" ").length < REPEAT_MIN_WORDS) continue;
+      const seen = mineText.get(text) ?? new Set<string>();
+      seen.add(key);
+      mineText.set(text, seen);
+    }
+  }
+
+  // Each chat's last follow (by its thread, else its fan), for whether its fan was quiet.
+  const followedAtOf = new Map<string, number>();
+  for (const follow of follows) {
+    const at = follow.at.getTime();
+    for (const key of [follow.conv === null ? null : `${follow.pageId}:${follow.conv}`, `${follow.pageId}|fan:${follow.fanId}`]) {
+      if (key !== null && at > (followedAtOf.get(key) ?? 0)) followedAtOf.set(key, at);
+    }
+  }
+
+  const out: ShiftReviewChat[] = [];
+  const fansOut: ShiftTalk["fans"] = [];
+  const waits: TeamShiftReviewResponse["waits"] = [];
+  const chatOfFan = new Map<string, string>();
+  for (const chat of chats) {
+    const key = `${chat.pageId}:${chat.conv}`;
+    const pageLabel = labelOf.get(chat.pageId) ?? String(chat.pageId);
+    const fan = fanOf.get(key);
+    const fanRef = fan?.fanRef ?? chat.messages.find((message) => !message.sent && message.fanNativeId !== null)?.fanNativeId ?? null;
+    const fanLastBefore = chat.messages.filter((message) => !message.sent && seenMessage(message) && message.at.getTime() < start).at(-1) ?? null;
+    const followedAt = followedAtOf.get(key) ?? (fan?.fanId == null ? undefined : followedAtOf.get(`${chat.pageId}|fan:${fan.fanId}`));
+    const aiByFeature = new Map<string, number>();
+    for (const generation of chatGenerationsOf(generations, chat, fanRef)) {
+      const made = generation.createdAt.getTime();
+      if (made >= start && made <= end) aiByFeature.set(generation.feature, (aiByFeature.get(generation.feature) ?? 0) + 1);
+    }
+    waits.push(...waitRowsOf(chat, pageLabel, start, end));
+    const facts = chat.shown.map((message) => ruleMessageOf(message, chat, start, end));
+    const origins = chatOriginsOf({
+      chat, mine: (index) => facts[index]!.mine !== null, sendByRef, generations, chatGenerations: chatGenerationsOf(generations, chat, fanRef), links,
+    });
+
+    const fanKey = fan === undefined || fan.fanId === null ? null : `${chat.pageId}:${fan.fanId}`;
+    if (fanKey !== null && !chatOfFan.has(fanKey)) chatOfFan.set(fanKey, chatKey(pageLabel, chat.conv));
+    fansOut.push({
+      key: chatKey(pageLabel, chat.conv), pageId: chat.pageId, conv: chat.conv, fanId: fan?.fanId ?? null,
+      sentPpv: chat.messages.some((message) => message.by === "me" && message.priceMills !== null
+        && message.at.getTime() >= start && message.at.getTime() <= end),
+    });
+    const fanWritesRussian = wroteRussian.has(key) || chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text));
+    out.push({
+      key: chatKey(pageLabel, chat.conv),
+      pageLabel,
+      platform: chat.platform,
+      conversationRef: chat.conv,
+      fanRef,
+      fanUsername: fan?.username ?? null,
+      fanDisplayName: fan?.displayName ?? null,
+      fanLifetimeNetMills: null,
+      shiftNetMills: 0,
+      earlierHidden: chat.earlierHidden,
+      fanLastBefore: fanLastBefore === null ? null : fanLastBefore.at.toISOString(),
+      followedAt: followedAt === undefined ? null : new Date(followedAt).toISOString(),
+      ai: [...aiByFeature].map(([feature, count]) => ({ feature, count })).sort((a, b) => a.feature.localeCompare(b.feature)),
+      messages: chat.shown.map((message, index): ShiftReviewMessage => {
+        const fact = facts[index]!;
+        const origin = origins[index] ?? null;
+        let mine: ShiftReviewMine | null = null;
+        if (fact.mine !== null && origin !== null) {
+          const hi = shiftReviewHi(origin);
+          mine = {
+            ...origin,
+            replySeconds: fact.mine.replySeconds,
+            ...(fact.mine.replyTail === undefined ? {} : { replyTail: fact.mine.replyTail }),
+            repeats: hi ? 0 : Math.max(0, (mineText.get(normalized(message.text))?.size ?? 1) - 1),
+            marks: marksOf(message.text, fanWritesRussian),
+          };
+        }
+        // The facts the shift's numbers read (`ruleMessageOf`), its text and where it came from.
+        return { ...fact, ref: message.ref, text: message.text, tipMills: message.tipMills, media: message.media, unarchived: message.unarchived, mine };
+      }),
+    });
+  }
+  out.sort((a, b) => firstInShift(a) - firstInShift(b) || a.key.localeCompare(b.key));
+  waits.sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
+
+  // A minute counts as active when any of the shift's pages had an action in it.
+  const activity = new Map<number, boolean>();
+  for (const minute of minutes) {
+    const ms = minute.minute.getTime();
+    activity.set(ms, (activity.get(ms) ?? false) || minute.input);
+  }
+  const chatKeyOf = (pageId: number, conv: string | null, fanId: number) => {
+    const byConv = conv === null ? undefined : out.find((chat) => chat.pageLabel === labelOf.get(pageId) && chat.conversationRef === conv);
+    return byConv?.key ?? chatOfFan.get(`${pageId}:${fanId}`) ?? null;
+  };
+  return {
+    fans,
+    talk: {
+      chats: out,
+      fans: fansOut,
+      chatOfFan: [...chatOfFan],
+      waits,
+      activity: [...activity].sort((a, b) => a[0] - b[0]).map(([ms, input]) => ({ at: new Date(ms).toISOString(), input })),
+      follows: follows.filter((follow) => follow.at.getTime() >= start && follow.at.getTime() <= end).map((follow) => ({
+        pageLabel: labelOf.get(follow.pageId) ?? String(follow.pageId),
+        fanRef: follow.fanRef,
+        fanUsername: follow.username,
+        chatKey: chatKeyOf(follow.pageId, follow.conv, follow.fanId),
+        at: follow.at.toISOString(),
+        kind: follow.kind,
+      })),
+      aiUse: aiUse.map((use) => ({ pageLabel: labelOf.get(use.pageId) ?? String(use.pageId), feature: use.feature, count: use.count })),
+      unarchived: sends.filter((send) => !send.inArchive && !send.inSocket).length,
+      deleted: sends.filter((send) => send.deleted).length,
+    },
+  };
+}
+
+/**
  * «Разбор смены» of one shift (the owner's screen, and an agent key's door
  * `agentShiftReview`). `grantedPageIds` — an agent key's pages: the review reads
  * only those (the shift's own boundaries still come from all its work), and
@@ -1077,7 +1291,7 @@ export function pageSalesOf(settled: readonly SettledSale[], start: number, end:
 export async function computeShiftReview(
   app: AppContext,
   query: TeamShiftReviewQuery,
-  options: { grantedPageIds?: readonly number[]; hideNobody?: boolean } = {},
+  options: { grantedPageIds?: readonly number[]; hideNobody?: boolean } & ShiftReviewKeep = {},
 ): Promise<{ review: TeamShiftReviewResponse; pagesLeftOut: string[]; pagesRead: number }> {
   const now = new Date();
   const at = Date.parse(query.at);
@@ -1149,138 +1363,43 @@ export async function computeShiftReview(
   const workedWindows = workedWindowsOf(pageWatches, workedPageIds, end);
   const labelOf = new Map(pages.map((page) => [page.id, page.label]));
 
-  const [rows, sends, generations, autoTexts, minutes, sales, before, follows, aiUse] = await Promise.all([
-    listShiftReviewMessages(app.db, {
-      userId: query.userId, pageIds, workedPageIds, workedWindows, from, to, horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
-      deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS,
-    }),
-    listShiftReviewSends(app.db, { userId: query.userId, pageIds, from, to }),
-    listShiftReviewGenerations(app.db, {
-      userId: query.userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
-    }),
-    // The templates of the shift's realm only: a test page's never decides a live message, nor a live one a test one.
-    listAllAutomatedTexts(app.db, realm),
-    listChatterActivityMinutes(app.db, { from, to, pages: pageIds, userId: query.userId }),
+  // What was written in the shift, apart from its money: over a closed shift it may come from a memory.
+  let fansJustRead: ShiftReviewFanRow[] | null = null;
+  const readTalk = async () => {
+    const { talk, fans } = await readShiftTalk(app, {
+      userId: query.userId, username: person.username, start, end, pageIds, workedPageIds, workedWindows, labelOf, realm,
+    });
+    fansJustRead = fans;
+    return talk;
+  };
+  const talkRead = options.keep === undefined || shift.ongoing
+    ? readTalk() : keptPacked(options.keep, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk);
+  const [talk, sales, before] = await Promise.all([
+    talkRead,
     shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
     shift.kind === "shift"
       ? nobodysBeforeShift(app, { start, previousEnd: found.previous?.endedAt ?? null, pageIds, everyone })
       : Promise.resolve({ sales: [], lastWriters: new Map<number, number>() }),
-    // The pages' new followers from the wait horizon before the shift (a chat's last follow says whether its fan was
-    // quiet) to its end, and the person's AI events of the shift (the shift audit's).
-    listShiftFollows(app.db, { pageIds, from: new Date(start - SHIFT_REVIEW_WAIT_HORIZON_HOURS * 3_600_000), to }),
-    listShiftAiUse(app.db, { userId: query.userId, pageIds, from, to }),
   ]);
-  const links = await listSentGenerationLinks(app.db, {
-    refs: sends.map((send) => send.ref), from: new Date(start - 5 * MINUTE_MS), to: new Date(end + 60 * MINUTE_MS),
-  });
-  const sendByRef = new Map(sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
-  // The chats, their messages oldest first, each page message's author, the waits.
-  const chats = shiftChatsOf({ rows, sends, userId: query.userId, username: person.username, openings: autoOpenings(autoTexts), start, end });
-
-  // A chat where the chatter wrote Russian to a fan with no Russian in the window: the fan's whole history says.
-  const russianAsked = chats.filter((chat) => !chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text))
-    && chat.messages.some((message) => message.by === "me" && message.at.getTime() >= start && CYRILLIC_RE.test(message.text)));
-  const [fans, wroteRussian] = await Promise.all([
-    listShiftReviewFans(app.db, { chats: chats.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), from, to }),
-    listChatsFanWroteRussian(app.db, russianAsked.map((chat) => ({ pageId: chat.pageId, conv: chat.conv }))),
-  ]);
-  const fanOf = new Map(fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
-
-  // The chatter's texts of the shift by chat, for repeats. A Hi greeting is the page's A/B set: the same by design.
-  const mineText = new Map<string, Set<string>>();
-  for (const chat of chats) {
-    const key = `${chat.pageId}:${chat.conv}`;
-    for (const message of chat.messages) {
-      const atMs = message.at.getTime();
-      if (message.by !== "me" || atMs < start || atMs > end || !seenMessage(message)) continue;
-      if (sendByRef.get(`${message.pageId}:${message.ref}`)?.composedWith === "hi") continue;
-      const text = normalized(message.text);
-      if (text.split(" ").length < REPEAT_MIN_WORDS) continue;
-      const seen = mineText.get(text) ?? new Set<string>();
-      seen.add(key);
-      mineText.set(text, seen);
-    }
+  const out = talk.chats;
+  // A fan's money is never kept: read with the talk just now, or on its own.
+  const fanMoney = new Map((fansJustRead ?? await listShiftReviewFans(app.db, { chats: talk.fans, from, to }))
+    .map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
+  const fanOf = new Map(talk.fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
+  const fanOfChat = new Map(talk.fans.map((fan) => [fan.key, fan]));
+  for (const chat of out) {
+    const fan = fanOfChat.get(chat.key)!;
+    const money = fanMoney.get(`${fan.pageId}:${fan.conv}`);
+    chat.fanLifetimeNetMills = money?.lifetimeNetMills ?? null;
+    chat.shiftNetMills = money?.shiftNetMills ?? 0;
   }
-
-  // Each chat's last follow (by its thread, else its fan), for whether its fan was quiet.
-  const followedAtOf = new Map<string, number>();
-  for (const follow of follows) {
-    const at = follow.at.getTime();
-    for (const key of [follow.conv === null ? null : `${follow.pageId}:${follow.conv}`, `${follow.pageId}|fan:${follow.fanId}`]) {
-      if (key !== null && at > (followedAtOf.get(key) ?? 0)) followedAtOf.set(key, at);
-    }
-  }
-
-  const out: ShiftReviewChat[] = [];
-  const waits: TeamShiftReviewResponse["waits"] = [];
-  const chatOfFan = new Map<string, string>();
-  for (const chat of chats) {
-    const key = `${chat.pageId}:${chat.conv}`;
-    const pageLabel = labelOf.get(chat.pageId) ?? String(chat.pageId);
-    const fan = fanOf.get(key);
-    const fanRef = fan?.fanRef ?? chat.messages.find((message) => !message.sent && message.fanNativeId !== null)?.fanNativeId ?? null;
-    const fanLastBefore = chat.messages.filter((message) => !message.sent && seenMessage(message) && message.at.getTime() < start).at(-1) ?? null;
-    const followedAt = followedAtOf.get(key) ?? (fan?.fanId == null ? undefined : followedAtOf.get(`${chat.pageId}|fan:${fan.fanId}`));
-    const aiByFeature = new Map<string, number>();
-    for (const generation of chatGenerationsOf(generations, chat, fanRef)) {
-      const made = generation.createdAt.getTime();
-      if (made >= start && made <= end) aiByFeature.set(generation.feature, (aiByFeature.get(generation.feature) ?? 0) + 1);
-    }
-    waits.push(...waitRowsOf(chat, pageLabel, start, end));
-    const facts = chat.shown.map((message) => ruleMessageOf(message, chat, start, end));
-    const origins = chatOriginsOf({
-      chat, mine: (index) => facts[index]!.mine !== null, sendByRef, generations, chatGenerations: chatGenerationsOf(generations, chat, fanRef), links,
-    });
-
-    const fanKey = fan === undefined || fan.fanId === null ? null : `${chat.pageId}:${fan.fanId}`;
-    if (fanKey !== null && !chatOfFan.has(fanKey)) chatOfFan.set(fanKey, chatKey(pageLabel, chat.conv));
-    const fanWritesRussian = wroteRussian.has(key) || chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text));
-    out.push({
-      key: chatKey(pageLabel, chat.conv),
-      pageLabel,
-      platform: chat.platform,
-      conversationRef: chat.conv,
-      fanRef,
-      fanUsername: fan?.username ?? null,
-      fanDisplayName: fan?.displayName ?? null,
-      fanLifetimeNetMills: fan?.lifetimeNetMills ?? null,
-      shiftNetMills: fan?.shiftNetMills ?? 0,
-      earlierHidden: chat.earlierHidden,
-      fanLastBefore: fanLastBefore === null ? null : fanLastBefore.at.toISOString(),
-      followedAt: followedAt === undefined ? null : new Date(followedAt).toISOString(),
-      ai: [...aiByFeature].map(([feature, count]) => ({ feature, count })).sort((a, b) => a.feature.localeCompare(b.feature)),
-      messages: chat.shown.map((message, index): ShiftReviewMessage => {
-        const fact = facts[index]!;
-        const origin = origins[index] ?? null;
-        let mine: ShiftReviewMine | null = null;
-        if (fact.mine !== null && origin !== null) {
-          const hi = shiftReviewHi(origin);
-          mine = {
-            ...origin,
-            replySeconds: fact.mine.replySeconds,
-            ...(fact.mine.replyTail === undefined ? {} : { replyTail: fact.mine.replyTail }),
-            repeats: hi ? 0 : Math.max(0, (mineText.get(normalized(message.text))?.size ?? 1) - 1),
-            marks: marksOf(message.text, fanWritesRussian),
-          };
-        }
-        // The facts the shift's numbers read (`ruleMessageOf`), its text and where it came from.
-        return { ...fact, ref: message.ref, text: message.text, tipMills: message.tipMills, media: message.media, unarchived: message.unarchived, mine };
-      }),
-    });
-  }
-  out.sort((a, b) => firstInShift(a) - firstInShift(b) || a.key.localeCompare(b.key));
-  waits.sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
+  const chatOfFan = new Map(talk.chatOfFan);
 
   // Each sale in its fan's chat: the ones the shift holds, and the rest to the fans of the chats shown; with its facts. And
   // the person's money around the shift: before it, no shift's; after it, their PPVs of the shift bought later.
   const chatOfSale = (one: SettledSale) => (one.sale.fanId === null ? null : chatOfFan.get(`${one.sale.pageId}:${one.sale.fanId}`) ?? null);
   const listedRaw = sales.filter((one) => one.held || chatOfSale(one) !== null);
-  const ppvFans = chats.flatMap((chat) => {
-    const fanId = fanOf.get(`${chat.pageId}:${chat.conv}`)?.fanId ?? null;
-    const sentPpv = chat.messages.some((message) => message.by === "me" && message.priceMills !== null
-      && message.at.getTime() >= start && message.at.getTime() <= end);
-    return fanId === null || !sentPpv ? [] : [{ pageId: chat.pageId, fanId }];
-  });
+  const ppvFans = talk.fans.flatMap(({ pageId, fanId, sentPpv }) => (fanId === null || !sentPpv ? [] : [{ pageId, fanId }]));
   // The facts of every sale the review weighs, in one read: the ones shown, the ones before it and the PPVs bought after it.
   const purchases = shift.kind === "shift" ? await purchasesAfterShift(app, { end, ppvFans, now }) : [];
   const rule = await readScreensRule(app.db);
@@ -1335,13 +1454,6 @@ export async function computeShiftReview(
   };
   const rowOf = (raw: SettledSale) => rowAsSettled(byRule === null ? raw : byRule.settle(raw));
 
-  // A minute counts as active when any of the shift's pages had an action in it.
-  const activity = new Map<number, boolean>();
-  for (const minute of minutes) {
-    const ms = minute.minute.getTime();
-    activity.set(ms, (activity.get(ms) ?? false) || minute.input);
-  }
-
   const salesOfPage = pageSalesOf(visibleSales, start, end);
   if (hidden.size > 0) {
     const hiddenNet = new Map<string, number>();
@@ -1356,10 +1468,6 @@ export async function computeShiftReview(
       if (fan?.fanId != null) chat.shiftNetMills -= hiddenNet.get(`${pageId}:${fan.fanId}`) ?? 0;
     }
   }
-  const chatKeyOf = (pageId: number, conv: string | null, fanId: number) => {
-    const byConv = conv === null ? undefined : out.find((chat) => chat.pageLabel === labelOf.get(pageId) && chat.conversationRef === conv);
-    return byConv?.key ?? chatOfFan.get(`${pageId}:${fanId}`) ?? null;
-  };
   const review: TeamShiftReviewResponse = {
     shift: {
       userId: query.userId,
@@ -1398,29 +1506,22 @@ export async function computeShiftReview(
     },
     previousAt: previous === null ? null : new Date(previous.startedAt).toISOString(),
     nextAt: found.next === null ? null : new Date(found.next.startedAt).toISOString(),
-    activity: [...activity].sort((a, b) => a[0] - b[0]).map(([ms, input]) => ({ at: new Date(ms).toISOString(), input })),
+    activity: talk.activity,
     chats: out,
     sales: (byRule === null ? listed : listed.sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId)).map(rowOf),
     beforeSales: (byRule === null ? beforeSales : beforeSales.filter((one) => !byRule.creditedToPerson(one.sale.transactionId))).map(rowOf),
     laterSales: laterSales.map(rowOf),
-    waits,
+    waits: talk.waits,
     colleagueSpans: colleagueSpans.map((span) => ({
       pageLabel: span.pageLabel,
       name: span.name,
       from: new Date(span.from).toISOString(),
       to: new Date(span.to).toISOString(),
     })),
-    follows: follows.filter((follow) => follow.at.getTime() >= start && follow.at.getTime() <= end).map((follow) => ({
-      pageLabel: labelOf.get(follow.pageId) ?? String(follow.pageId),
-      fanRef: follow.fanRef,
-      fanUsername: follow.username,
-      chatKey: chatKeyOf(follow.pageId, follow.conv, follow.fanId),
-      at: follow.at.toISOString(),
-      kind: follow.kind,
-    })),
-    aiUse: aiUse.map((use) => ({ pageLabel: labelOf.get(use.pageId) ?? String(use.pageId), feature: use.feature, count: use.count })),
-    unarchived: sends.filter((send) => !send.inArchive && !send.inSocket).length,
-    deleted: sends.filter((send) => send.deleted).length,
+    follows: talk.follows,
+    aiUse: talk.aiUse,
+    unarchived: talk.unarchived,
+    deleted: talk.deleted,
     ...(byRule === null ? {} : { ruleFrom: rule!.from, withoutShiftSales: withoutShift.map(rowAsSettled) }),
     serverNow: now.toISOString(),
   };
@@ -1430,4 +1531,237 @@ export async function computeShiftReview(
 function firstInShift(chat: ShiftReviewChat): number {
   const first = chat.messages.find((message) => message.inShift);
   return first === undefined ? Number.POSITIVE_INFINITY : Date.parse(first.at);
+}
+
+// ── The review in parts ──
+//
+// The screen opens with the summary, reads a conversation when it is opened and asks here for a word. Each part is cut
+// out of the one review above (`readTeamShiftReview`: the same reader, pages and hidden sales) and works nothing out
+// itself, so a part can neither say another number than the whole nor show what the whole would not.
+
+/** A chat of the summary: the fan, and what its messages come to; no message's words. */
+export type ShiftReviewChatLine = Omit<ShiftReviewChat, "messages"> & {
+  /** Of the shift: the chatter's messages (mass ones left out), the fan's, and everybody else's of the page. */
+  mine: number; fan: number; others: number;
+  /** The last message of the shift; null — none, the fan waited from before. */
+  lastAt: string | null;
+  /** The chatter's PPVs of the shift, and of them bought. */
+  ppv: number; ppvBought: number;
+  /** The chatter's messages of the shift by where the words came from. */
+  origins: Record<NonNullable<ShiftReviewMine["origin"]>, number>;
+  marks: ShiftReviewMine["marks"];
+  /** The chatter's messages of the shift that went to other chats too. */
+  repeated: number;
+};
+/** The shift's numbers over its pulse, as «Смены» counts them (`shiftReviewCounts`, `shiftReviewAiCounts`). */
+export interface ShiftReviewTotals {
+  messages: number; massMessages: number; replies: number; tailReplies: number;
+  replyMedianSeconds: number | null;
+  unanswered: number; waitingSilently: number;
+  ppvSent: number; ppvBought: number;
+  textMessages: number; aiUnedited: number;
+}
+export type ShiftReviewSummary = Omit<TeamShiftReviewResponse, "chats"> & { chats: ShiftReviewChatLine[]; totals: ShiftReviewTotals };
+
+/** Pure. */
+export function reviewChatLine({ messages, ...chat }: ShiftReviewChat): ShiftReviewChatLine {
+  const shift = messages.filter((message) => message.inShift);
+  const mine = shift.filter((message) => shiftReviewMine(message) && !message.mass);
+  const facts = mine.map((message) => message.mine!);
+  const ppv = mine.filter(shiftReviewMinePpv);
+  const from = (origin: ShiftReviewMine["origin"]) => facts.filter((one) => one.origin === origin).length;
+  return {
+    ...chat,
+    mine: mine.length,
+    fan: shift.filter(shiftReviewFansMessage).length,
+    others: shift.filter((message) => !message.mass && (message.by === "other" || message.by === "none")).length,
+    lastAt: shift.at(-1)?.at ?? null,
+    ppv: ppv.length,
+    ppvBought: ppv.filter((message) => message.bought === true).length,
+    origins: { ai: from("ai"), fix: from("fix"), own: from("own") },
+    marks: SHIFT_REVIEW_MARKS.filter((mark) => facts.some((one) => one.marks.includes(mark))),
+    repeated: facts.filter((one) => one.repeats > 0).length,
+  };
+}
+
+/** Pure. */
+export function reviewTotals(review: TeamShiftReviewResponse): ShiftReviewTotals {
+  const counts = shiftReviewCounts(review, shiftReviewWaits(review));
+  const personal = review.chats.flatMap((chat) => chat.messages).filter((message) => shiftReviewMine(message) && !message.mass);
+  return {
+    messages: counts.messages, massMessages: counts.massMessages, replies: counts.replyDelays.length, tailReplies: counts.tailReplies,
+    replyMedianSeconds: shiftReviewMedian(counts.replyDelays),
+    unanswered: counts.unanswered, waitingSilently: counts.waitingSilently, ppvSent: counts.ppvSent, ppvBought: counts.ppvBought,
+    ...shiftReviewAiCounts(personal.map((message) => message.mine!)),
+  };
+}
+
+/** The shift with its numbers, its pulse, its money and its chats counted; no transcript. */
+export async function readShiftReviewSummary(
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, options: ShiftReviewKeep = {},
+): Promise<ShiftReviewSummary> {
+  const review = await readTeamShiftReview(app, principal, query, options);
+  return { ...review, chats: review.chats.map(reviewChatLine), totals: reviewTotals(review) };
+}
+
+/** What of a conversation goes in one answer, as JSON bytes: its messages, up to this many. */
+const CHAT_PART_BYTES = 28_000;
+
+export interface ShiftReviewChatAsk {
+  /** The chat's `key`. */
+  chat: string;
+  /** The messages after this one, before it, or around it (a message's `ref`; one of the three). None — from the first. */
+  after?: string | undefined;
+  before?: string | undefined;
+  around?: string | undefined;
+}
+
+export interface ShiftReviewChatPart {
+  /** The chat as the review has it, with a run of its messages, oldest first. */
+  chat: ShiftReviewChat;
+  /** The `before` of the messages just before these, and the `after` of the ones just after; null — there are none. */
+  earlier: string | null;
+  later: string | null;
+  /** All the messages of the chat in the review. */
+  total: number;
+  serverNow: string;
+}
+
+/**
+ * A run of a chat's messages within `bytes`, at least one of them: from the first on, after or before a message, or
+ * around it, half of the room on each side at first. A message the chat does not have — 404. Pure.
+ */
+export function reviewChatPart(chat: ShiftReviewChat, ask: Omit<ShiftReviewChatAsk, "chat">, bytes = CHAT_PART_BYTES): Omit<ShiftReviewChatPart, "serverNow"> {
+  const { messages } = chat;
+  const asked = ask.around ?? ask.after ?? ask.before;
+  if ([ask.around, ask.after, ask.before].filter((one) => one !== undefined).length > 1) throw new BadRequestError("Ask for one of `after`, `before` and `around`");
+  const place = asked === undefined ? -1 : messages.findIndex((message) => message.ref === asked);
+  if (asked !== undefined && place < 0) throw new NotFoundError("No such message in the chat of the shift");
+  const sizes = messages.map((message) => Buffer.byteLength(JSON.stringify(message)) + 1);
+  // [from, to) grows from where it is asked, while there is room.
+  let from = ask.before !== undefined ? place : ask.after !== undefined ? place + 1 : Math.max(0, place);
+  let to = from;
+  let left = bytes;
+  const grow = (direction: "back" | "on", room: number) => {
+    for (let spent = 0; ;) {
+      const next = direction === "on" ? to : from - 1;
+      const size = sizes[next];
+      if (size === undefined || (to > from && (size > left || spent + size > room))) return;
+      if (direction === "on") to += 1; else from -= 1;
+      spent += size;
+      left -= size;
+    }
+  };
+  if (ask.before !== undefined) grow("back", bytes);
+  else {
+    if (ask.around !== undefined) {
+      grow("on", sizes[place]!);
+      grow("back", left / 2);
+    }
+    grow("on", bytes);
+    if (ask.around !== undefined) grow("back", bytes);
+  }
+  const shown = messages.slice(from, to);
+  return {
+    chat: { ...chat, messages: shown },
+    earlier: from > 0 && shown.length > 0 ? shown[0]!.ref : null,
+    later: to < messages.length && shown.length > 0 ? shown.at(-1)!.ref : null,
+    total: messages.length,
+  };
+}
+
+/** One conversation of the shift. A chat the review of this reader does not have — another shift's, another page's — is 404. */
+export async function readShiftReviewChat(
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery & ShiftReviewChatAsk, options: ShiftReviewKeep = {},
+): Promise<ShiftReviewChatPart> {
+  const { userId, at, chat: key, ...ask } = query;
+  const review = await readTeamShiftReview(app, principal, { userId, at }, options);
+  const chat = review.chats.find((one) => one.key === key);
+  if (chat === undefined) throw new NotFoundError("No such chat in the shift");
+  return { ...reviewChatPart(chat, ask), serverNow: review.serverNow };
+}
+
+/** The most hits a search gives, and of them chats found by the fan or the page. */
+const SEARCH_MAX = 50;
+const SEARCH_CHATS_MAX = 20;
+/** The characters shown on each side of the words found, and the most of an excerpt. */
+const SEARCH_SIDE = 40;
+const SEARCH_EXCERPT_MAX = 200;
+
+/** Where the words stand in the text beside them: [from, to) in UTF-16 units, as a browser slices. */
+export interface ShiftReviewMatch { from: number; to: number }
+
+export interface ShiftReviewSearch {
+  /** The chats whose fan or page the words name, in the review's order. */
+  chats: Array<{ chat: string; in: "name" | "username" | "fan" | "page"; text: string; match: ShiftReviewMatch }>;
+  /** The messages that hold the words, oldest first: with `chats`, at most SEARCH_MAX. */
+  found: Array<{ chat: string; ref: string; at: string; side: "fan" | "page"; inShift: boolean; excerpt: string; match: ShiftReviewMatch }>;
+  /** How many messages, and chats by the fan or the page, there are in all. */
+  total: number;
+  chatsTotal: number;
+}
+
+/** In small letters, every one in its place: a letter whose small form is longer stays. */
+function folded(text: string): string {
+  const small = text.toLowerCase();
+  return small.length === text.length ? small : text.replace(/[^]/g, (one) => (one.toLowerCase().length === 1 ? one.toLowerCase() : one));
+}
+
+/** The words with a little on each side, no surrogate pair cut in two. */
+function excerptOf(text: string, at: number, length: number): { excerpt: string; match: ShiftReviewMatch } {
+  const splits = (index: number) => /[\uDC00-\uDFFF]/.test(text[index] ?? "") && /[\uD800-\uDBFF]/.test(text[index - 1] ?? "");
+  let from = Math.max(0, at - SEARCH_SIDE);
+  if (splits(from)) from += 1;
+  let to = Math.min(text.length, at + length + SEARCH_SIDE, from + SEARCH_EXCERPT_MAX);
+  if (splits(to)) to -= 1;
+  return { excerpt: text.slice(from, to), match: { from: at - from, to: Math.min(at + length, to) - from } };
+}
+
+/**
+ * The words anywhere in the review: in a fan's names and ids, a page's label and the messages, whatever the case and as they
+ * are typed (no pattern in them means anything). Pure.
+ */
+export function searchReview(chats: readonly ShiftReviewChat[], words: string, side?: "fan" | "page"): ShiftReviewSearch {
+  const query = folded(words.trim());
+  if (query === "") return { chats: [], found: [], total: 0, chatsTotal: 0 };
+  const named: ShiftReviewSearch["chats"] = [];
+  const found: Array<{ chat: string; message: ShiftReviewMessage; at: number }> = [];
+  for (const chat of chats) {
+    const names = [["name", chat.fanDisplayName], ["username", chat.fanUsername], ["fan", chat.fanRef], ["page", chat.pageLabel]] as const;
+    const hit = names.find(([, text]) => text !== null && folded(text).includes(query));
+    if (hit !== undefined) {
+      const at = folded(hit[1]!).indexOf(query);
+      const { excerpt, match } = excerptOf(hit[1]!, at, query.length);
+      named.push({ chat: chat.key, in: hit[0], text: excerpt, match });
+    }
+    for (const message of chat.messages) {
+      if (side !== undefined && message.side !== side) continue;
+      const at = folded(message.text).indexOf(query);
+      if (at >= 0) found.push({ chat: chat.key, message, at });
+    }
+  }
+  found.sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at) || a.chat.localeCompare(b.chat));
+  const chatsShown = named.slice(0, SEARCH_CHATS_MAX);
+  return {
+    chats: chatsShown,
+    found: found.slice(0, SEARCH_MAX - chatsShown.length).map(({ chat, message, at }) => ({
+      chat, ref: message.ref, at: message.at, side: message.side, inShift: message.inShift, ...excerptOf(message.text, at, query.length),
+    })),
+    total: found.length,
+    chatsTotal: named.length,
+  };
+}
+
+/**
+ * The messages and fans of the shift that hold the words. What a person looks for is matched here, in the memory of this
+ * read: it goes into no SQL, no key of a memory, no log and no error.
+ */
+export async function readShiftReviewSearch(
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery & { q: string; side?: "fan" | "page" | undefined }, options: ShiftReviewKeep = {},
+): Promise<ShiftReviewSearch & { serverNow: string }> {
+  const { userId, at, q, side } = query;
+  const words = q.trim();
+  if (words.length < 1 || words.length > 200) throw new BadRequestError("A search is 1 to 200 characters");
+  const review = await readTeamShiftReview(app, principal, { userId, at }, options);
+  return { ...searchReview(review.chats, words, side), serverNow: review.serverNow };
 }

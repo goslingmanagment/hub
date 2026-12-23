@@ -2,16 +2,17 @@ import {
   MASS_SEND_MIN_CHATS,
   PPV_PRICE_BUCKETS,
   REPLY_DELAY_BUCKETS,
+  TEAM_SALES_MAX_DAYS,
   type TeamSalesPpvResponse,
-  type TeamSalesQuery,
   type TeamSalesRepliesResponse,
 } from "@agency_hub_core/contracts";
 import { listPpvFacts, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
-import { addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
+import { addUtcDays, businessDateToUtcStart, isValidBusinessDateString, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { readReplyDelayCounts } from "./automated-texts.ts";
+import { BadRequestError } from "./errors.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -22,6 +23,33 @@ import { requireTeamReader } from "./teams.ts";
  * repositories/team-sales.ts). A guide, not a basis for pay.
  * Database only and read-only.
  */
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The period of a read of «Продажи»: `days` whole Moscow days back from today, today included, or the days `from`–`to`,
+ * both included. A read that was given the pair may carry its length in `days` too; any other `days` beside it is refused.
+ */
+export interface SalesPeriod { days?: number | undefined; from?: string | undefined; to?: string | undefined }
+
+/** The period as [from, to): a day begins at Moscow midnight, and the one going on ends now. Pure. */
+export function salesWindow(period: SalesPeriod, now: Date, maxDays: number): { from: Date; to: Date } {
+  const { days, from, to } = period;
+  if (from === undefined && to === undefined) {
+    if (days === undefined) throw new BadRequestError("Name `days`, or `from` and `to`");
+    return { from: addUtcDays(startOfBusinessDay(now), -(days - 1)), to: now };
+  }
+  if (from === undefined || to === undefined) throw new BadRequestError("`from` and `to` go together");
+  if (!isValidBusinessDateString(from) || !isValidBusinessDateString(to)) throw new BadRequestError("`from` and `to` are days, YYYY-MM-DD");
+  if (from > to) throw new BadRequestError("`from` is after `to`");
+  const start = businessDateToUtcStart(from);
+  const end = addUtcDays(businessDateToUtcStart(to), 1);
+  const length = Math.round((end.getTime() - start.getTime()) / DAY_MS);
+  if (days !== undefined && days !== length) throw new BadRequestError("Name `days`, or `from` and `to`, not both");
+  if (length > maxDays) throw new BadRequestError(`At most ${maxDays} days`);
+  if (start > now) throw new BadRequestError("`from` is in the future");
+  return { from: start, to: end < now ? end : now };
+}
 
 type PpvCounts = TeamSalesPpvResponse["pages"][number]["total"];
 type PpvByPrice = TeamSalesPpvResponse["pages"][number]["byPrice"];
@@ -47,14 +75,14 @@ export function byPriceOf(rows: readonly PpvFactRow[]): PpvByPrice {
 export async function readTeamSalesPpv(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: TeamSalesQuery; pageScope: readonly number[] | undefined },
+  input: { query: SalesPeriod; pageScope: readonly number[] | undefined },
 ): Promise<TeamSalesPpvResponse> {
   // A cookie session of the owner or a team lead; a chatter and every device token are refused.
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
-  const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
-  const rows = await listPpvFacts(app.db, { from, to: now, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS });
+  const { from, to } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
+  const rows = await listPpvFacts(app.db, { from, to, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS });
 
   const pages = new Map<number, PpvFactRow[]>();
   const chatters = new Map<number, PpvFactRow[]>();
@@ -65,7 +93,7 @@ export async function readTeamSalesPpv(
 
   return {
     from: from.toISOString(),
-    to: now.toISOString(),
+    to: to.toISOString(),
     pages: [...pages.values()]
       .map((own) => ({
         pageLabel: own[0]!.pageLabel,
@@ -83,7 +111,6 @@ export async function readTeamSalesPpv(
   };
 }
 
-const DAY_MS = 86_400_000;
 /** The upper bounds of REPLY_DELAY_BUCKETS, seconds, as the repository takes them. */
 export const DELAY_BOUNDS = REPLY_DELAY_BUCKETS.flatMap((bucket) => (bucket.underSeconds === null ? [] : [bucket.underSeconds]));
 
@@ -108,14 +135,14 @@ function totalOf(byDelay: ReplyByDelay) {
 export async function readTeamSalesReplies(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: TeamSalesQuery; pageScope: readonly number[] | undefined },
+  input: { query: SalesPeriod; pageScope: readonly number[] | undefined },
 ): Promise<TeamSalesRepliesResponse> {
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
-  const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
+  const { from, to: end } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
   // A reply's day for a purchase must be over: the newest replies are left for later.
-  const to = new Date(now.getTime() - DAY_MS);
+  const to = new Date(Math.min(end.getTime(), now.getTime() - DAY_MS));
   const rows = to <= from ? [] : await readReplyDelayCounts(app.db, {
     from, to, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS,
   });

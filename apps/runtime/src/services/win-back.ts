@@ -8,7 +8,6 @@ import {
   type ClientWinBackResponse,
   type TeamWinBackApproachSaveBody,
   type TeamWinBackApproachesResponse,
-  type TeamWinBackResultsQuery,
   type TeamWinBackResultsResponse,
 } from "@agency_hub_core/contracts";
 import {
@@ -22,10 +21,10 @@ import {
   type Database,
   type WinBackRules,
 } from "@agency_hub_core/db";
-import { addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, requireOwner, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import { salesWindow, type SalesPeriod } from "./team-sales.ts";
 import { requireTeamReader } from "./teams.ts";
 import { requireClientGrantedPage } from "./client-switches.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
@@ -135,19 +134,22 @@ export async function recordClientWinBackAttempt(
   return { attemptId, list: await listOf(app, page, new Date()) };
 }
 
+/** The longest period of the results, days (`teamWinBackResults`). */
+const RESULTS_MAX_DAYS = 90;
+
 export async function readTeamWinBackResults(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: TeamWinBackResultsQuery; pageScope: readonly number[] | undefined },
+  input: { query: SalesPeriod; pageScope: readonly number[] | undefined },
 ): Promise<TeamWinBackResultsResponse> {
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
-  const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
-  const rows = await listWinBackResults(app.db, { from, to: now, now, pages: input.pageScope ?? "all" });
+  const { from, to } = salesWindow(input.query, now, RESULTS_MAX_DAYS);
+  const rows = await listWinBackResults(app.db, { from, to, now, pages: input.pageScope ?? "all" });
   return {
     from: from.toISOString(),
-    to: now.toISOString(),
+    to: to.toISOString(),
     rows: rows.map((row) => ({
       approachId: row.approachId,
       approach: row.approachLabel,
