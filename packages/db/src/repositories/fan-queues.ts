@@ -887,6 +887,28 @@ export async function noteFanQueueSendAct(
   return result.rows[0] === undefined ? null : { queueId: Number(result.rows[0].queue_id) };
 }
 
+/**
+ * A send that closed a fan from the chat was reported before its client knew how it was written, and now it does: the
+ * row says it. Only the row that very report closed (`observationId`), while nothing else has said it.
+ */
+export async function refineFanQueueSendActs(
+  db: Database,
+  input: { pageId: number; userId: number; now: Date; acts: ReadonlyArray<{ fanRef: string; observationId: number; act: string }> },
+): Promise<number> {
+  if (input.acts.length === 0) return 0;
+  const result = await db.execute<{ id: string | number }>(sql`
+    update fan_queue_items i set act = said.act, updated_at = ${ts(input.now)}
+    from unnest(
+      ${sql.param(input.acts.map((one) => one.fanRef))}::text[],
+      ${sql.param(input.acts.map((one) => String(one.observationId)))}::bigint[],
+      ${sql.param(input.acts.map((one) => one.act))}::text[]
+    ) as said(fan_ref, observation_id, act)
+    where i.page_id = ${input.pageId} and i.fan_ref = said.fan_ref and i.observation_id = said.observation_id
+      and i.state = 'sent' and i.done_by_user_id = ${input.userId} and i.reason = ${FAN_QUEUE_SENT_FROM_CHAT} and i.act = 'own'
+    returning i.id`);
+  return result.rows.length;
+}
+
 export async function releaseFanQueueLeases(
   db: Database,
   input: { queueId: number; userId: number; now: Date },

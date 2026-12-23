@@ -1816,7 +1816,8 @@ export const CLIENT_SEND_ATTRIBUTION_SOURCES = ["chatspace-extension", "fansly-e
 export const CLIENT_SEND_ATTRIBUTION_COMPOSED_WITH = ["hand", "reply", "fix", "hi", "ping", "coach", "unknown"] as const;
 /**
  * What the hub did with one fact; every one is final, nothing is retried:
- * - `recorded`: the first report of this message; it is stored.
+ * - `recorded`: the first report of this message; it is stored. Also (with `enriched`) the same person's later fact that
+ *   says how the text was written, when the first one could not.
  * - `duplicate`: the message was already reported by the same person for the same fan: a repeat.
  * - `conflict`: the message was already reported by another person, or for another fan. The first
  *   report stands.
@@ -1872,6 +1873,8 @@ export const clientSendAttributionsResponseSchema = z.object({
     platformMessageId: z.string(),
     /** Open token; known values: CLIENT_SEND_ATTRIBUTION_OUTCOMES. */
     outcome: clientOpenToken,
+    /** The message was reported before without how its text was written; this fact said it. Absent otherwise. */
+    enriched: z.boolean().optional(),
   })),
   serverNow: isoTimestamp,
 });
@@ -4083,7 +4086,10 @@ export const clientRouteSchemas = {
       + "Fansly: `fansly-extension`, whose every fact names its chat in `conversationRef`, else 400), else 409 "
       + "`client_feature_disabled` with the reason `platform_unsupported`. `composedWith` and `edited` say how "
       + "the text was written; an unknown `composedWith` is stored as `unknown`. "
-      + "One row per message of a page, the first report wins: each fact is answered "
+      + "One row per message of a page, the first report wins. A send reported with `composedWith` `unknown` (or none) "
+      + "may be reported once more by the same person for the same fan and chat with a known one: the row takes "
+      + "`composedWith` and `edited` from it once, nothing else, and the fact is answered `recorded` with `enriched`. "
+      + "Each fact is answered "
       + "`recorded`, `duplicate` (the same person already reported it for the same fan and chat), `conflict` "
       + "(another person, or another fan or chat, reported it first; nothing changes) or `out_of_range` (`observedAt` more than "
       + "5 minutes ahead of the hub's clock or more than 30 days old; nothing is stored). Every answer is final: "

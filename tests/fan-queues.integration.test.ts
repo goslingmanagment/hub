@@ -111,14 +111,14 @@ async function take(who: string, queueId: number, body: Record<string, unknown> 
 const done = (who: string, itemId: number, body: Record<string, unknown>) =>
   client(who, "POST", `/api/v1/client/pages/lora-1/fan-queues/items/${itemId}/done`, body);
 /** The extension's report of a send it saw go in the chat. */
-async function sentFromChat(who: string, fanRef: string, composedWith: string) {
-  messageSeq += 1;
+async function sentFromChat(who: string, fanRef: string, composedWith: string, again = false) {
+  if (!again) messageSeq += 1;
   const response = await client(who, "POST", "/api/v1/client/pages/lora-1/send-attributions", {
     source: "fansly-extension",
     facts: [{ platformMessageId: String(messageSeq), fanRef, conversationRef: `9${fanRef}`, observedAt: new Date().toISOString(), priced: false, withMedia: false, composedWith }],
   });
   expect(response.statusCode, response.body).toBe(200);
-  expect(response.json().results[0].outcome).toBe("recorded");
+  expect(response.json().results[0]).toMatchObject({ outcome: "recorded", ...(again ? { enriched: true } : {}) });
 }
 
 describe("fan queues", () => {
@@ -323,7 +323,10 @@ describe("fan queues", () => {
     expect(first.results).toEqual({ sent: 0, answered: 0, spentMills: 0 });
 
     // Max writes to his fan in the chat, with Ping: the queue counts it, and he is out of the portion.
-    await sentFromChat("max", "8301", "ping");
+    // The send is reported at once, before its button is known, and named a moment later: one send, with its act.
+    await sentFromChat("max", "8301", "unknown");
+    expect((await q("select state, act from fan_queue_items where queue_id = $1 and fan_ref = '8301'", [queueId])).rows[0]).toEqual({ state: "sent", act: "own" });
+    await sentFromChat("max", "8301", "ping", true);
     const sent = await q("select state, act, reason, done_by_user_id is not null as by from fan_queue_items where queue_id = $1 and fan_ref = '8301'", [queueId]);
     expect(sent.rows[0]).toEqual({ state: "sent", act: "ping", reason: "chat", by: true });
 
