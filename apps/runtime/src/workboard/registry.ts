@@ -2,6 +2,9 @@ import { WB_KIND_LANES } from "@agency_hub_core/shared";
 
 import type { WbComputed, WbKind } from "./kind.ts";
 import { heldSendKind } from "./kinds/heldSend.ts";
+import { ledgerPayKind } from "./kinds/ledgerPay.ts";
+import { ledgerQuestionKind } from "./kinds/ledgerQuestion.ts";
+import { ledgerReportKind } from "./kinds/ledgerReport.ts";
 import { matterKind } from "./kinds/matter.ts";
 import { matterCheckKind } from "./kinds/matterCheck.ts";
 import { moneyTaskKind } from "./kinds/moneyTask.ts";
@@ -78,4 +81,7 @@ export const WB_KINDS = wbRegistry([
   sourceSyncKind,
   sourceTextsKind,
   sourceViewKind,
+  ledgerPayKind,
+  ledgerReportKind,
+  ledgerQuestionKind,
 ]);

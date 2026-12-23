@@ -88,6 +88,15 @@ export async function listUsers(db: Database) {
   });
 }
 
+/** The living logins by name alone, for whoever has to tell which of them somebody is. */
+export async function listUserNames(db: Database): Promise<{ id: number; username: string }[]> {
+  return db.query.users.findMany({
+    columns: { id: true, username: true },
+    where: isNull(users.deletedAt),
+    orderBy: (table, { asc }) => [asc(table.username)],
+  });
+}
+
 export async function updateUserPasswordHash(
   db: Database,
   userId: number,

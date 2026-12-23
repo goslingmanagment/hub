@@ -1,4 +1,6 @@
 import { accountPotsCheck } from "./accountPots.ts";
+import { accountPayCheck } from "./accountPay.ts";
+import { accountReportsCheck } from "./accountReports.ts";
 import { accountStartCheck } from "./accountStart.ts";
 import type { AnyRowsCheck } from "./check.ts";
 import { clientSendCustodyListCheck } from "./clientSendCustodyList.ts";
@@ -17,6 +19,9 @@ import { potsListCheck } from "./potsList.ts";
 import { reversalDeductionsQueueCheck } from "./reversalDeductionsQueue.ts";
 import { saleDecisionsUnlinkedCheck } from "./saleDecisionsUnlinked.ts";
 import { saleNobodyCheck } from "./saleNobody.ts";
+import { teamLedgerPayoutsCheck } from "./teamLedgerPayouts.ts";
+import { teamLedgerQuestionsCheck } from "./teamLedgerQuestions.ts";
+import { teamLedgerReportsCheck } from "./teamLedgerReports.ts";
 import { teamPeopleCheck } from "./teamPeople.ts";
 import { teamQuestionsCheck } from "./teamQuestions.ts";
 import { teamRolesCheck } from "./teamRoles.ts";
@@ -25,6 +30,8 @@ import { teamSwapsCheck } from "./teamSwaps.ts";
 /** One for every builder: a read of Workboard answered from the rows with no check here is not served. */
 export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   accountPotsCheck,
+  accountPayCheck,
+  accountReportsCheck,
   accountStartCheck,
   clientSendCustodyListCheck,
   mattersListCheck,
@@ -42,6 +49,9 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   reversalDeductionsQueueCheck,
   saleDecisionsUnlinkedCheck,
   saleNobodyCheck,
+  teamLedgerPayoutsCheck,
+  teamLedgerQuestionsCheck,
+  teamLedgerReportsCheck,
   teamPeopleCheck,
   teamQuestionsCheck,
   teamRolesCheck,

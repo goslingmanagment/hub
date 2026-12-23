@@ -6,13 +6,17 @@ import {
   type TeamLedgerPayoutPrepareResponse,
   type TeamLedgerPayoutsResponse,
 } from "@agency_hub_core/contracts";
-import { listUsers, readLiveReversalDeductionsRev } from "@agency_hub_core/db";
-import { createKeepAliveFetch, microUsdFromDbInt, microUsdToMills, millsToNumber } from "@agency_hub_core/shared";
+import { listUserNames, readLiveReversalDeductionsRev } from "@agency_hub_core/db";
+import { createKeepAliveFetch, ledgerDebtsStale, ledgerPersonOf, ledgerSheetsStale, payMillsOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
+import { BUSINESS_DAY, hubUsersOf, list, micros, millsOf } from "./ledger-answers.ts";
+import { ledgerPayoutsSchema, ledgerPersonNowOf, ledgerSwitchesOf } from "./ledger-pay-rules.ts";
 import { listPendingChargebacksForPerson, payoutSaleBlockers } from "./payout-sale-blockers.ts";
 import { toReversalDeductionEventWire, type EvaluatedReversalEvent } from "./reversal-deductions-read.ts";
+
+export { hubUsersOf, list, micros, millsOf, payMillsOf };
 
 /**
  * Workboard «Выплаты» from the agency ledger (ledger release 2, H2): Hub's
@@ -30,129 +34,6 @@ export const LEDGER_DEADLINE_TIMEOUT_MS = 5_000;
 const LEDGER_KEEP_ALIVE_MS = 55_000;
 const LEDGER_CONNECTIONS = 8;
 const DAY_MS = 86_400_000;
-/** The ledger's own limits (payroll/payouts.go): the debts are rebuilt every hour, the sheets collected every hour. */
-const DEBTS_STALE_MS = 2 * 60 * 60_000;
-const SHEETS_STALE_MS = 3 * 60 * 60_000;
-
-/** Whether a ledger moment is older than `limit` at `now`; never (null) or unreadable — old. */
-export function olderThan(at: string | null, limit: number, now: Date): boolean {
-  if (at === null) return true;
-  const time = Date.parse(at);
-  return Number.isNaN(time) || now.getTime() - time > limit;
-}
-
-export const micros = z.number().int();
-/** Go writes an empty slice as null. */
-export const list = <T extends z.ZodTypeAny>(item: T) => z.array(item).nullable().transform((value): Array<z.output<T>> => value ?? []);
-
-const BUSINESS_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A paid day whose report changed since: the ledger's `date`/`reasonText` camelCase or legacy `day`/snake_case. */
-const pendingChange = z.preprocess((value) => {
-  // Only an absent day can be supplied by date. A malformed explicit day must fail the entire read.
-  if (value && typeof value === "object" && !Array.isArray(value) && !("day" in value) && "date" in value) {
-    return { ...value, day: value.date };
-  }
-  return value;
-}, z.object({
-  id: z.number().int().positive(),
-  day: z.string().regex(BUSINESS_DAY),
-  model: z.string().nullish(),
-  postedMicros: micros.optional(),
-  posted_micros: micros.optional(),
-  newMicros: micros.optional(),
-  new_micros: micros.optional(),
-  reason: z.string().nullish(),
-  reasonText: z.string().nullish(),
-})).transform((change, context) => {
-  const posted = change.postedMicros ?? change.posted_micros;
-  const fresh = change.newMicros ?? change.new_micros;
-  if (posted === undefined || fresh === undefined) {
-    context.addIssue({ code: "custom", message: "a pending change without its amounts" });
-    return z.NEVER;
-  }
-  const reason = (change.reasonText?.trim() || change.reason?.trim() || "");
-  return { id: change.id, day: change.day, model: change.model ?? "", postedMicros: posted, newMicros: fresh, reason };
-});
-
-const ledgerPayoutsSchema = z.object({
-  from: z.string(),
-  to: z.string(),
-  accrualFrom: z.string(),
-  generatedAt: z.string(),
-  people: list(z.object({
-    slug: z.string(),
-    name: z.string(),
-    aliases: list(z.string()),
-    status: z.string(),
-    days: list(z.object({
-      date: z.string(),
-      model: z.string(),
-      amountMicros: micros,
-      worked: z.boolean(),
-      source: z.string(),
-    })),
-    accruedMicros: micros,
-    paidMicros: micros,
-    balanceMicros: micros,
-    openDeductionsMicros: micros.optional(),
-    toPayMicros: micros.nullable(),
-    oldestUnpaidDate: z.string().nullable(),
-    unpaidDays: list(z.object({
-      date: z.string(),
-      kind: z.string(),
-      model: z.string().nullable().optional(),
-      unpaidMicros: micros,
-    })),
-    // A ledger before «не занесено» in /v1/payouts answers without it: none known.
-    unentered: z.object({ days: z.number().int().nonnegative(), shareMicros: micros, unknown: z.number().int().nonnegative() })
-      .default({ days: 0, shareMicros: 0, unknown: 0 }),
-    // The Hub user the ledger knows the person as, when it says (it beats the name match below).
-    hubUserId: z.number().int().positive().nullish(),
-    hub_user_id: z.number().int().positive().nullish(),
-    // A ledger before the reports' pay base answers without them: none known. Present, they are read in full.
-    pendingChanges: list(pendingChange).optional(),
-    pending_changes: list(pendingChange).optional(),
-  })),
-  // The switches of the accruals (`sheet` before both), in either spelling; absent — not switched or not said.
-  factsFrom: z.string().nullish(),
-  facts_from: z.string().nullish(),
-  reportsFrom: z.string().nullish(),
-  reports_from: z.string().nullish(),
-  // Which switches price the days (ledger: payroll_terms_hub_from, payroll_basis_hub_from); null or absent — off.
-  termsHubFrom: z.string().nullish(),
-  basisHubFrom: z.string().nullish(),
-  checks: z.object({
-    stale: z.boolean(),
-    lastSheetsCollectAt: z.string().nullable(),
-    lastRebuildAt: z.string().nullable(),
-  }),
-});
-
-/**
- * The ledger's micro-dollars of SALES (a report's pages and lines, a post's sums, a sale's net) as Hub's mills, the
- * thousandths kept as a sale has them. Never pay: a debt, an accrual or a payout is `payMillsOf`, the one conversion
- * of people's pay.
- */
-export function millsOf(value: number): number {
-  return millsToNumber(microUsdToMills(microUsdFromDbInt(value)));
-}
-
-/**
- * The ledger's micro-dollars of PAY as mills of the ledger's own whole cents (its money.RoundCents: half to even):
- * a debt, an accrual or a payout reads on the screen exactly as `ledger payables` and `ledger payout prepare` print
- * it, never a cent off by Hub's truncation of the thousandths. Pay only: the reports' drafts keep their thousandths.
- */
-export function payMillsOf(value: number): number {
-  let cents = Math.trunc(value / 10_000);
-  let rest = value % 10_000;
-  if (rest < 0) {
-    cents -= 1;
-    rest += 10_000;
-  }
-  if (rest > 5_000 || (rest === 5_000 && cents % 2 !== 0)) cents += 1;
-  return cents * 10;
-}
 
 /** A window of Moscow days the ledger takes: `from` not after `to`, at most `maxDays` of them; else a 400. */
 export function checkWindow(from: string, to: string, maxDays: number = TEAM_LEDGER_PAYOUTS_MAX_DAYS) {
@@ -162,31 +43,6 @@ export function checkWindow(from: string, to: string, maxDays: number = TEAM_LED
 }
 
 type LedgerApp = Pick<AppContext, "db" | "config" | "logger">;
-
-/**
- * Which Hub user a ledger person is: the Hub user id the ledger gives, when that user exists; else the user whose
- * username is one of their names (code, name, an alias; case aside). Built once per answer from the live users.
- */
-export function hubUsersOf(users: ReadonlyArray<{ id: number; username: string }>) {
-  const byId = new Map<number, { userId: number; username: string }>();
-  const byName = new Map<string, { userId: number; username: string }>();
-  for (const user of users) {
-    const hub = { userId: user.id, username: user.username };
-    byId.set(user.id, hub);
-    byName.set(user.username.toLowerCase(), hub);
-  }
-  return (hubUserId: number | null, names: readonly string[]): { userId: number; username: string } | null => {
-    if (hubUserId !== null) {
-      const user = byId.get(hubUserId);
-      if (user) return user;
-    }
-    for (const name of names) {
-      const user = byName.get(name.trim().toLowerCase());
-      if (user) return user;
-    }
-    return null;
-  };
-}
 
 /** What the ledger's GET helper needs from the app: where the ledger is, its key, a logger. */
 export type LedgerReadApp = Pick<AppContext, "config" | "logger">;
@@ -275,40 +131,19 @@ export async function readLedgerPayouts(
   const ledger = ledgerChecked(app.logger, ledgerPayoutsSchema, body, "/v1/payouts", "ledger payouts: unexpected answer");
   const now = options.now ?? new Date();
 
-  const hubUserOf = hubUsersOf(await listUsers(app.db));
-  const dayOrNull = (value: string | null | undefined) => (value !== null && value !== undefined && BUSINESS_DAY.test(value) ? value : null);
+  const hubUserOf = hubUsersOf(await listUserNames(app.db));
 
   return {
     from: ledger.from,
     to: ledger.to,
-    accrualFrom: ledger.accrualFrom,
-    factsFrom: dayOrNull(ledger.factsFrom ?? ledger.facts_from),
-    reportsFrom: dayOrNull(ledger.reportsFrom ?? ledger.reports_from),
-    termsHubFrom: dayOrNull(ledger.termsHubFrom),
-    basisHubFrom: dayOrNull(ledger.basisHubFrom),
+    ...ledgerSwitchesOf(ledger),
     generatedAt: ledger.generatedAt,
-    people: ledger.people.map((person) => ({
-      slug: person.slug,
-      name: person.name,
-      aliases: person.aliases,
-      status: person.status,
-      hubUser: hubUserOf(person.hubUserId ?? person.hub_user_id ?? null, [person.slug, person.name, ...person.aliases]),
-      days: person.days.map((day) => ({ date: day.date, model: day.model, amountMills: payMillsOf(day.amountMicros), worked: day.worked, source: day.source })),
-      accruedMills: payMillsOf(person.accruedMicros),
-      paidMills: payMillsOf(person.paidMicros),
-      balanceMills: payMillsOf(person.balanceMicros),
-      openDeductionsMills: payMillsOf(person.openDeductionsMicros ?? 0),
-      toPayMills: person.toPayMicros === null ? null : payMillsOf(person.toPayMicros),
-      oldestUnpaidDate: person.oldestUnpaidDate,
-      unpaidDays: person.unpaidDays.map((day) => ({ date: day.date, kind: day.kind, model: day.model ?? null, unpaidMills: payMillsOf(day.unpaidMicros) })),
-      unentered: { days: person.unentered.days, shareMills: payMillsOf(person.unentered.shareMicros), unknown: person.unentered.unknown },
-      pendingChanges: (person.pendingChanges ?? person.pending_changes ?? []).map((change) => ({ id: change.id, day: change.day, model: change.model, postedMills: payMillsOf(change.postedMicros), newMills: payMillsOf(change.newMicros), reason: change.reason })),
-    })),
+    people: ledger.people.map((person) => ledgerPersonOf(ledgerPersonNowOf(person, hubUserOf), person)),
     checks: {
       ...ledger.checks,
       // Each number names its own source: the debts are the ledger's rebuild, «в таблице» alone is the sheets'.
-      debtsStale: olderThan(ledger.checks.lastRebuildAt, DEBTS_STALE_MS, now),
-      sheetsStale: olderThan(ledger.checks.lastSheetsCollectAt, SHEETS_STALE_MS, now),
+      debtsStale: ledgerDebtsStale(ledger.checks.lastRebuildAt, now),
+      sheetsStale: ledgerSheetsStale(ledger.checks.lastSheetsCollectAt, now),
     },
     serverNow: now.toISOString(),
   };

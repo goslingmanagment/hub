@@ -143,3 +143,56 @@ export async function readWbLedgerHealth(db: Database, now: Date): Promise<WbLed
     behind: Object.entries(row.feeds).flatMap(([feed, marks]) => (marks.importedHub !== null && marks.importedHub !== marks.appliedHub ? [feed] : [])).sort(),
   };
 }
+
+// ── What the rows of Workboard are made of (apps/runtime/src/workboard/kinds/ledger*.ts)
+
+const texts = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
+const bigints = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
+
+/** «2026-11», in order: the months of pay kept. The last is the current one, and no month between them is missing. */
+export async function listWbLedgerMonths(db: Database): Promise<string[]> {
+  const result = await db.execute<{ scope: string }>(sql`select scope from wb_ledger_raw where feed = 'payouts' order by scope`);
+  return result.rows.map((row) => row.scope);
+}
+
+export async function readWbLedgerBodies(db: Database, feeds: readonly WbLedgerFeed[], scopes: readonly string[]): Promise<(WbLedgerPlace & { body: unknown })[]> {
+  const result = await db.execute<{ feed: WbLedgerFeed; scope: string; body: unknown }>(sql`
+    select feed, scope, body from wb_ledger_raw where feed = any(${texts(feeds)}) and scope = any(${texts(scopes)})`);
+  return result.rows;
+}
+
+/** The pages of pay of these months, and every page of these people (by the ledger's code). */
+export async function readWbLedgerPages(db: Database, input: { months: readonly string[]; codes: readonly string[] }): Promise<{ code: string; month: string; body: unknown }[]> {
+  const result = await db.execute<{ code: string; month: string; body: unknown }>(sql`
+    select left(scope, -8) as code, right(scope, 7) as month, body from wb_ledger_raw
+     where feed = 'person' and (right(scope, 7) = any(${texts(input.months)}) or left(scope, -8) = any(${texts(input.codes)}))`);
+  return result.rows;
+}
+
+/** How fresh the ledger's own inputs were when it was last read; ISO, null — it does not say. */
+export async function readWbLedgerInputsAt(db: Database): Promise<{ sheetsCollectedAt: string | null; debtsRebuiltAt: string | null }> {
+  const result = await db.execute<{ sheets: string | null; debts: string | null }>(sql`
+    select checks ->> 'lastSheetsCollectAt' as sheets, checks ->> 'lastRebuildAt' as debts from wb_ledger_state`);
+  return { sheetsCollectedAt: result.rows[0]?.sheets ?? null, debtsRebuiltAt: result.rows[0]?.debts ?? null };
+}
+
+/** The days with a report or a post, all of them. */
+export async function listWbLedgerReportDays(db: Database): Promise<string[]> {
+  const result = await db.execute<{ scope: string }>(sql`
+    select distinct scope from wb_ledger_raw where feed in ('reports', 'report_days', 'report_posts') order by scope`);
+  return result.rows.map((row) => row.scope);
+}
+
+/** Whose reports these days hold, of everybody in Hub's registry or of these people alone. */
+export async function listWbLedgerReporters(db: Database, input: { days?: readonly string[]; personIds?: readonly number[] }): Promise<{ day: string; personId: number }[]> {
+  const result = await db.execute<{ day: string; person_id: string }>(sql`
+    select distinct r.scope as day, p.id as person_id
+      from wb_ledger_raw r
+      cross join lateral (select r.body -> case r.feed when 'reports' then 'reports' else 'days' end as list) b
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(b.list) = 'array' then b.list else '[]' end) one
+      join people p on p.code = one ->> 'person'
+     where r.feed in ('reports', 'report_days')
+       ${input.days === undefined ? sql`` : sql`and r.scope = any(${texts(input.days)})`}
+       ${input.personIds === undefined ? sql`` : sql`and p.id = any(${bigints(input.personIds)})`}`);
+  return result.rows.map((row) => ({ day: row.day, personId: Number(row.person_id) }));
+}

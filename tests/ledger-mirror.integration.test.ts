@@ -53,7 +53,7 @@ describe("What is kept of the ledger", () => {
     const november = body("payouts", "2026-11", { people: [{ slug: "a", accruedMicros: 100 }] });
     const day = body("reports", "2026-11-28", { reports: [{ id: 1 }] });
     await saveWbLedgerReading(db, reading({ changed: [november, day] }));
-    expect(await marks()).toEqual({ marks: ["I payouts 2026-11", "I reports 2026-11-28"], tables: ["wb_ledger_raw"] });
+    expect(await marks()).toEqual({ marks: ["I payouts 2026-11", "I reports 2026-11-28"], tables: ["wb_ledger_raw", "wb_ledger_state"] });
     expect(await q("select feed, scope, body, instance, rev::int from wb_ledger_raw order by feed")).toEqual([
       { feed: "payouts", scope: "2026-11", body: november.body, instance: "one", rev: 7 },
       { feed: "reports", scope: "2026-11-28", body: day.body, instance: "one", rev: 7 },
@@ -65,6 +65,11 @@ describe("What is kept of the ledger", () => {
     await saveWbLedgerReading(db, reading({ rev: 8, changed: [november] }));
     expect(await marks()).toEqual({ marks: [], tables: [] });
     expect(await q("select rev::int from wb_ledger_raw where feed = 'payouts'")).toEqual([{ rev: 7 }]);
+    // Nor is there one of the moment, written every half a minute: only of when the ledger rebuilt the debts.
+    await keepWbLedger(db, { asOf: later(25), feeds: {} });
+    expect(await marks()).toEqual({ marks: [], tables: [] });
+    await saveWbLedgerReading(db, reading({ rev: 8, checks: { stale: false, lastRebuildAt: NOW.toISOString() } }));
+    expect(await marks()).toEqual({ marks: [], tables: ["wb_ledger_state"] });
 
     const changed = body("payouts", "2026-11", { people: [{ slug: "a", accruedMicros: 150 }] });
     await saveWbLedgerReading(db, reading({ rev: 9, changed: [changed], gone: [{ feed: "reports", scope: "2026-11-28" }] }));

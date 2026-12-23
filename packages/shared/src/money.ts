@@ -165,6 +165,22 @@ export function microUsdToMills(value: MicroUsd): Mills {
   return BigInt(Math.trunc(value / 1000));
 }
 
+/**
+ * The ledger's micro-dollars of PAY as mills of the ledger's own whole cents (its money.RoundCents: half to even):
+ * a debt, an accrual or a payout reads on the screen exactly as `ledger payables` and `ledger payout prepare` print
+ * it, never a cent off by Hub's truncation of the thousandths. Pay only: the reports' drafts keep their thousandths.
+ */
+export function payMillsOf(value: number): number {
+  let cents = Math.trunc(value / 10_000);
+  let rest = value % 10_000;
+  if (rest < 0) {
+    cents -= 1;
+    rest += 10_000;
+  }
+  if (rest > 5_000 || (rest === 5_000 && cents % 2 !== 0)) cents += 1;
+  return cents * 10;
+}
+
 // One formatter for both USD displays below: building it costs ~14 µs, using it ~0.3 µs.
 const USD_CENTS = new Intl.NumberFormat("en-US", {
   style: "currency",

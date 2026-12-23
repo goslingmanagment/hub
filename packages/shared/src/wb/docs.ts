@@ -1,4 +1,7 @@
 import type { WbHeldSendDoc } from "./kinds/heldSend.ts";
+import type { WbLedgerPayDoc } from "./kinds/ledgerPay.ts";
+import type { WbLedgerQuestionDoc } from "./kinds/ledgerQuestion.ts";
+import type { WbLedgerReportDoc } from "./kinds/ledgerReport.ts";
 import type { WbMatterDoc } from "./kinds/matter.ts";
 import type { WbMatterCheckDoc } from "./kinds/matterCheck.ts";
 import type { WbMoneyTaskDoc } from "./kinds/moneyTask.ts";
@@ -24,6 +27,9 @@ export interface WbWireDocs {
   customBoard: WbCustomBoardDoc;
   customDetail: WbCustomDetailDoc;
   finding: WbFindingDoc;
+  ledgerPay: WbLedgerPayDoc;
+  ledgerQuestion: WbLedgerQuestionDoc;
+  ledgerReport: WbLedgerReportDoc;
   page: WbPageDoc;
   person: WbPersonDoc;
   matter: WbMatterDoc;
