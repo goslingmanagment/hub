@@ -1310,6 +1310,12 @@
 
   /* ----------------------------------------------------- Modal and Confirm */
 
+  /* The page stays where it is under a window; its scrollbar's place is kept (`scrollbar-gutter`, base.css). A drawer's page stays in use. */
+  html:has(.ui-modal-backdrop),
+  html:has(.ui-palette[open]) {
+    overflow: hidden;
+  }
+
   .ui-modal-backdrop {
     position: fixed;
     inset: 0;
