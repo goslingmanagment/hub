@@ -14,6 +14,11 @@
   isolation: isolate;
   overflow-anchor: none;
 }
+/* The small chart in the large one's place: the space it leaves stays free above it, and the desk grows no taller than it was. */
+.wb-studio .dStudio.dScrolled {
+  padding-top: var(--plot-rest, 0px);
+  min-height: calc(var(--plot-rest, 0px) + min(var(--plot-height, 0px) + var(--desk-was, 100dvh), 100dvh - var(--review-edge, 10px)));
+}
 .wb-studio .dLocked > .cPlotHost {
   position: sticky;
   top: 0;

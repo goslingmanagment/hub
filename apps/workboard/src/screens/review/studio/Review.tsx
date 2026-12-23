@@ -15,6 +15,7 @@ import { Timeline, sum, type Range } from "./Timeline";
 import { Desk } from "./Desk";
 import { ReviewHeader, ShiftReport } from "./Header";
 import { SaveInterval } from "./IntervalCard";
+import { useAlign, usePlotHeight } from "./pinned";
 import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
 import type { Brush } from "./useBrush";
 import { minuteOf, focusTime, parseReview, reviewQuery, tabFrom, type Selection, type Moment, type Filter } from "./conversation";
@@ -32,6 +33,12 @@ type Props = {
   error: boolean;
   description: ReactNode;
 };
+
+/**
+ * How the chart stands over the chats: large, the page scrolling past it; small, since the page was scrolled past it
+ * (scrolling back brings the large one); small by choice (a tab, chosen time, the pin); large by choice, never pinned by itself.
+ */
+type Mode = "overview" | "scrolled" | "pinned" | "free";
 
 function readWidth(q: URLSearchParams) {
   const n = Number(q.get("tempo"));
@@ -77,12 +84,13 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const [pin, locate] = useState<number>();
   const studio = useRef<HTMLDivElement>(null);
   const plotHost = useRef<HTMLDivElement>(null);
+  const deskHost = useRef<HTMLDivElement>(null);
   const [live, preview] = useState<Brush | null>(null);
   const [tab, setTab] = useState<Tab>(() => tabFrom(query));
-  const [mode, setMode] = useState<"overview" | "pinned" | "free">(() =>
+  const [mode, setMode] = useState<Mode>(() =>
     tab === "chats" || (tab === "pulse" && query.has("span")) ? "pinned" : "overview",
   );
-  const locked = mode === "pinned";
+  const locked = mode === "pinned" || mode === "scrolled";
   const [align, requestAlign] = useState(() => (locked ? 1 : 0));
   const [selection, storeSelection] = useState(() => reviewQuery(parseReview(query, p, c), tab, p, c));
   const sel = useMemo(() => parseReview(selection, p, c), [selection, p, c]);
@@ -110,34 +118,42 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const mark =
     !live && sel.chat && sel.msg != null ? c?.threads.find((t) => t.id === sel.chat)?.messages[sel.msg] : undefined;
   const messageAt = mark && !mark.before && p ? minuteOf(p, mark.at) : undefined;
-  // Keep the time picker just below the sticky plot, even with an expanded plot,
-  // extra landmarks, a larger font or a window resize.
+  // The small chart's height: until it has been drawn, that of a usual window.
+  const small = useRef(220);
+  usePlotHeight(studio, plotHost, locked && (tab === "pulse" || tab === "chats"), small);
+  // Align on entry only. Repeated drags update the desk without scrolling the document.
+  useAlign(studio, align);
+  // Scrolled past, the large chart gives its place to the small one where that one hides it whole. What the small one does
+  // not take stays free above it (`rest`), so neither the chats nor the page's height move, there and back. Once it is
+  // pinned by choice the free space goes, and the page is scrolled by as much.
+  const large = useRef({ top: 0, desk: 0 });
+  const rest = useRef(0);
   useLayoutEffect(() => {
     const root = studio.current;
-    const plot = plotHost.current;
-    if (!locked || !root || !plot) return;
-    const size = () => root.style.setProperty("--plot-height", plot.getBoundingClientRect().height + "px");
-    size();
-    const observer = new ResizeObserver(size);
-    observer.observe(plot);
-    return () => observer.disconnect();
-  }, [locked, tab]);
-  // Align on entry only. Repeated drags update the desk without scrolling the document.
-  useLayoutEffect(() => {
-    if (!align) return;
-    const handle = requestAnimationFrame(() => {
-      if (!studio.current) return;
-      const delta = studio.current.getBoundingClientRect().top;
-      if (Math.abs(delta) > 3) window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(handle);
-  }, [align]);
+    const was = rest.current;
+    rest.current = mode === "scrolled" ? Math.max(0, large.current.top - small.current) : 0;
+    root?.style.setProperty("--plot-rest", rest.current + "px");
+    root?.style.setProperty("--desk-was", large.current.desk + "px");
+    if (mode === "pinned" && was > 0) window.scrollBy({ top: -was, behavior: "instant" });
+  }, [mode]);
   useEffect(() => {
-    if (mode !== "overview" || tab !== "pulse" || !c || live) return;
+    if ((mode !== "overview" && mode !== "scrolled") || tab !== "pulse" || !c || live) return;
+    // The free space left in sight when the small chart came (its height was a guess): it is not a way back.
+    let seen = 0;
+    if (mode === "scrolled" && studio.current)
+      seen = Math.max(0, studio.current.getBoundingClientRect().top + rest.current);
     const check = () => {
-      if (!studio.current || studio.current.querySelector(".rPlot[data-brushing]")) return;
+      if (!studio.current || !deskHost.current || studio.current.querySelector(".rPlot[data-brushing]")) return;
       const rect = studio.current.getBoundingClientRect();
-      if (rect.top <= 0 && rect.bottom > innerHeight * 0.5) setMode("pinned");
+      const desk = deskHost.current.getBoundingClientRect();
+      if (mode === "scrolled") {
+        const free = rect.top + rest.current;
+        if (free > seen + 1) setMode("overview");
+        else seen = Math.max(0, Math.min(seen, free));
+      } else if (desk.top <= small.current && rect.bottom > innerHeight * 0.5) {
+        large.current = { top: desk.top - rect.top, desk: desk.height };
+        setMode("scrolled");
+      }
     };
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
@@ -145,7 +161,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const beyond = s.sales.filter((x) => !inShift(x.at, s));
   function dock(force = false) {
     if (mode === "free" && !force) return;
-    if (!locked) setMode("pinned");
+    if (mode !== "pinned") setMode("pinned");
     // The title can be visible again after the reviewer scrolls to the shift tabs.
     // Bring back the reading area once, without re-scrolling an already pinned chart.
     const top = studio.current?.getBoundingClientRect().top ?? 0;
@@ -298,7 +314,10 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
         </>
       )}
       {!!p.points.length && (tab === "pulse" || tab === "chats") && (
-        <div ref={studio} className={"dStudio" + (locked ? " dLocked" : "") + (live ? " dLive" : "")}>
+        <div
+          ref={studio}
+          className={"dStudio" + (locked ? " dLocked" : "") + (mode === "scrolled" ? " dScrolled" : "") + (live ? " dLive" : "")}
+        >
           <div className="cPlotHost" ref={plotHost}>
             <Timeline
               p={p}
@@ -317,7 +336,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
               shiftSpan={shiftSpan}
             />
           </div>
-          <div className="cDeskHost">
+          <div className="cDeskHost" ref={deskHost}>
             <Desk
               key={key}
               p={p}
