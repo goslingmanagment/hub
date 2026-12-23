@@ -77,3 +77,14 @@ export async function withProjectorRead<T>(pool: Pool, run: (db: WbRead) => Prom
     client.release();
   }
 }
+
+/**
+ * The reads of a transaction that writes, as the projector: what of them nobody tracks is refused, and a change of it could
+ * not stay unheard. The caller's own role is back for the writes; a failure takes the role away with its savepoint.
+ */
+export async function readAsProjector<T>(tx: Database, read: () => Promise<T>): Promise<T> {
+  await tx.execute(sql`set local role wb_projector`);
+  const result = await read();
+  await tx.execute(sql`set local role none`);
+  return result;
+}

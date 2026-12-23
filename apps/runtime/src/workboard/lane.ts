@@ -9,8 +9,10 @@ import type { Pool } from "pg";
 
 import type { AppContext } from "../bootstrap.ts";
 import { wbContentHash } from "./content-hash.ts";
+import { WB_DAY_KIND, type SaleDays } from "./days.ts";
+import { detailOf, inSavepoint, isRowsFault, whatOf } from "./faults.ts";
 import type { WbKind } from "./kind.ts";
-import { WbTimeInSqlError, withProjectorRead, type WbRead } from "./read.ts";
+import { withProjectorRead, type WbRead } from "./read.ts";
 import { assertComputed } from "./registry.ts";
 
 /**
@@ -23,7 +25,7 @@ import { assertComputed } from "./registry.ts";
  *
  * THE ORDER INSIDE. The marks of the data first; then the rows the projector asked itself for (`WB_KEY_MARK`: a rebuild,
  * a repair, the tail of a long list), then those whose moment came. The kinds go by stage, a higher one reads what a lower
- * one has just written.
+ * one has just written. Stage 1 of `work`, the days of sales, is only asked for here (days.ts) and computed apart.
  *
  * A FAILURE is one row's. Each slice of keys has its savepoint; a slice that fails is tried key by key, and the key that
  * fails keeps its last document, says since when, and is tried again in a minute. The others go on. What is not a row's
@@ -52,7 +54,11 @@ export interface WbLaneOptions {
   kinds: readonly WbKind[];
   /** The formula a kind is computed by (scripts/wb-rule-hashes.mjs). */
   ruleHashOf(kind: string): string;
+  /** The lane `work` alone: which days' sales its marks ask for. */
+  days?: SaleDays | undefined;
   mode(): Promise<WorkboardRowsMode>;
+  /** Some day is to be computed at once. */
+  onDays?: (() => void) | undefined;
   onFatal(error: unknown): void;
   /** The tables whose marks a step took, after its commit. Quick, and throws nothing. */
   heard?(tables: readonly string[]): void;
@@ -73,6 +79,8 @@ export interface WbStepResult {
   more: boolean;
   /** The tables whose marks were taken. */
   tables: readonly string[];
+  /** Some day's sales were asked for, to be computed at once. */
+  days: boolean;
 }
 
 /** What a lane does, one transaction for each call. `startWbLane` calls it in a loop. */
@@ -84,7 +92,7 @@ export class WbLaneSteps {
   /** Rows that fail now: the journal hears of each once. */
   private readonly failing = new Map<string, string>();
 
-  constructor(private readonly options: Omit<WbLaneOptions, "mode" | "onFatal" | "heard">) {
+  constructor(private readonly options: Omit<WbLaneOptions, "mode" | "onDays" | "onFatal" | "heard">) {
     this.lane = options.lane;
     this.kinds = options.kinds.filter((kind) => kind.lane === options.lane).sort((left, right) => left.stage - right.stage);
     this.now = options.now ?? (() => new Date());
@@ -96,7 +104,9 @@ export class WbLaneSteps {
 
   /** A kind that is new, or is computed by another formula, is asked for whole. Its rows stay as they were meanwhile. */
   async prepare(): Promise<void> {
-    await this.transaction((db) => retireWbKinds(db, this.lane, this.kinds.map((kind) => kind.kind)));
+    const { days } = this.options;
+    await this.transaction((db) => retireWbKinds(db, this.lane, [...this.kinds.map((kind) => kind.kind), ...(days === undefined ? [] : [WB_DAY_KIND])]));
+    if (days !== undefined) await this.transaction((db) => days.prepare(db, this.now()));
     for (const kind of this.kinds) {
       const ruleHash = this.options.ruleHashOf(kind.kind);
       await this.transaction(async (db) => {
@@ -110,6 +120,8 @@ export class WbLaneSteps {
 
   /** By hand (`cli workboard:rebuild`): the running lane finds the keys asked for among its marks. */
   async ask(kindName: string): Promise<number | null> {
+    const { days } = this.options;
+    if (days !== undefined && kindName === WB_DAY_KIND) return this.transaction((db) => days.askAll(db, this.now()));
     const kind = this.kinds.find((one) => one.kind === kindName);
     return kind === undefined ? null : this.transaction((db) => this.rebuild(db, kind));
   }
@@ -140,9 +152,10 @@ export class WbLaneSteps {
     const now = this.now();
     const slice = SLICE[lane];
     const marks = await readWbMarks(db, lane, BATCH, this.gathering(now));
+    const days = await this.options.days?.take(db, marks, now) ?? false;
     const asked = marks.length < BATCH ? await readWbKeyMarks(db, lane, now, slice) : [];
     const due = marks.length < BATCH && asked.length < slice ? await listDueWbKeys(db, lane, now, slice) : [];
-    if (marks.length + asked.length + due.length === 0) return { rev: null, more: false, tables: [] };
+    if (marks.length + asked.length + due.length === 0) return { rev: null, more: false, tables: [], days };
 
     const rev = (await readWbState(db))[lane].rev + 1;
     const changes: WbRowChange[] = [];
@@ -167,12 +180,13 @@ export class WbLaneSteps {
       rev: changes.length > 0 ? rev : null,
       more: left || marks.length === BATCH || asked.length > 0 || due.length === slice,
       tables: [...new Set(marks.map((mark) => mark.src))],
+      days,
     };
   }
 
   /** The tables whose marks gather for a while, unless some kind wants them at once. */
   private gathering(now: Date): { src: string; before: Date }[] {
-    const wait = new Map<string, number>();
+    const wait = new Map<string, number>(this.options.days?.tables.map((table) => [table, 0]));
     for (const input of this.kinds.flatMap((kind) => kind.inputs)) {
       if (input.table !== undefined) wait.set(input.table, Math.min(wait.get(input.table) ?? Infinity, input.coalesceMs ?? 0));
     }
@@ -196,7 +210,7 @@ export class WbLaneSteps {
         keys.push(...await inSavepoint(db, (inner) => (input.table !== undefined ? input.keysOf(own, inner, now) : input.keysOf(below, inner, now))));
       } catch (error) {
         if (!isRowsFault(error)) throw error;
-        await this.journal(db, { kind: kind.kind, what: whatOf(error), detail: detailOf(error) }, error, now);
+        await this.journal(db, { kind: kind.kind, what: whatOf(error, "quarantine"), detail: detailOf(error) }, error, now);
         whole = true;
       }
     }
@@ -226,7 +240,7 @@ export class WbLaneSteps {
       const key = keys[0]!;
       await markWbRowFailed(db, kind.kind, key, now);
       await markWbKeys(db, { lane: this.lane, kind: kind.kind, keys: [key], at: new Date(now.getTime() + RETRY_ROW_MS) });
-      await this.journal(db, { kind: kind.kind, key, what: whatOf(error), detail: detailOf(error) }, error, now);
+      await this.journal(db, { kind: kind.kind, key, what: whatOf(error, "quarantine"), detail: detailOf(error) }, error, now);
       return [];
     }
   }
@@ -240,37 +254,6 @@ export class WbLaneSteps {
     await doubtWbKind(db, entry.kind, now);
     this.options.logger.error({ err: error, kind: entry.kind, key: entry.key }, "A row of Workboard could not be computed");
   }
-}
-
-const inSavepoint = <T>(db: WbRead, run: (inner: WbRead) => Promise<T>): Promise<T> =>
-  db.transaction((inner) => run(inner as unknown as WbRead));
-
-/** The database's own error under whatever wraps it. */
-function pgErrorOf(error: unknown): { code: string; message: string } | null {
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if ("code" in cause && typeof cause.code === "string") return { code: cause.code, message: cause.message };
-  }
-  return null;
-}
-
-/**
- * Whether the failure is of what was asked, so other rows can go on. Not: a lost connection (08, 57P), a conflict of
- * transactions (40), no room (53), the server's own trouble (58, XX), and anything of the socket (`ECONNRESET`).
- */
-function isRowsFault(error: unknown): boolean {
-  const code = pgErrorOf(error)?.code;
-  if (code === undefined) return !(error instanceof Error && /connection|client/i.test(error.message));
-  return /^[0-9A-Z]{5}$/.test(code) && !/^(08|40|53|57P|58|XX)/.test(code);
-}
-
-const whatOf = (error: unknown): WbAuditEntry["what"] => (pgErrorOf(error)?.code === "42501" ? "denied" : "quarantine");
-
-/** What failed, with nothing of the data: a refused column and a clock in the SQL are named, of the rest only the code. */
-function detailOf(error: unknown): string {
-  for (let cause = error; cause instanceof Error; cause = cause.cause) if (cause instanceof WbTimeInSqlError) return `the clock in SQL: ${cause.found}`;
-  const known = pgErrorOf(error);
-  if (known?.code === "42501") return known.message;
-  return known?.code ?? (error instanceof Error ? error.name : "unknown");
 }
 
 export function startWbLane(options: WbLaneOptions): WbLaneRunner {
@@ -325,6 +308,7 @@ export function startWbLane(options: WbLaneOptions): WbLaneRunner {
         while (more && !stopped && Date.now() < until) {
           const taken = await steps.step();
           if (taken.tables.length > 0) options.heard?.(taken.tables);
+          if (taken.days) options.onDays?.();
           more = taken.more;
         }
         if (more) woken = true;

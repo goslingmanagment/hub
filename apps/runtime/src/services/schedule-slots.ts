@@ -1,10 +1,10 @@
 import {
   listPersonDayLineRows,
-  listPersonLoginRows,
+  listPersonLoginLinks,
   listPersonScheduleSlotRows,
   listPersonWorkingPageRows,
   type Database,
-  type PersonLoginRow,
+  type PersonLoginLink,
   type PersonScheduleSlotRow,
   type PersonWorkingPageRow,
 } from "@agency_hub_core/db";
@@ -71,7 +71,7 @@ const WEEKDAYS: ReadonlySet<string> = new Set(RULE_WEEKDAYS);
  */
 export function ruleSlotsOf(input: {
   slots: readonly PersonScheduleSlotRow[];
-  logins: ReadonlyArray<Pick<PersonLoginRow, "personId" | "userId">>;
+  logins: ReadonlyArray<Pick<PersonLoginLink, "personId" | "userId">>;
   from: Date;
   to: Date;
 }): RuleSlot[] {
@@ -96,13 +96,13 @@ export function ruleSlotsOf(input: {
 /** What a schedule is read with whatever its window: the standing lines, the people's logins and their working pages. */
 export interface ScheduleRegistry {
   standing: readonly PersonScheduleSlotRow[];
-  logins: readonly PersonLoginRow[];
+  logins: readonly PersonLoginLink[];
   working: readonly PersonWorkingPageRow[];
 }
 
 /** The registry's part of a schedule: one read of it serves every window (`registryScheduleSpans`). Read through `db` in turn. */
 export async function readScheduleRegistry(db: Database): Promise<ScheduleRegistry> {
-  return { standing: await listPersonScheduleSlotRows(db), logins: await listPersonLoginRows(db), working: await listPersonWorkingPageRows(db) };
+  return { standing: await listPersonScheduleSlotRows(db), logins: await listPersonLoginLinks(db), working: await listPersonWorkingPageRows(db) };
 }
 
 /** The standing lines and the swaps' one-day lines of [from − 1 day, to] (Moscow days), read in turn. */
@@ -121,7 +121,7 @@ export function registrySlots(db: Database): SaleSlotProvider {
     slotsFor: async ({ from, to }) => {
       const slots = await registryLines(db, { from, to });
       if (slots.length === 0) return [];
-      return ruleSlotsOf({ slots, logins: await listPersonLoginRows(db), from, to });
+      return ruleSlotsOf({ slots, logins: await listPersonLoginLinks(db), from, to });
     },
   };
 }
@@ -275,7 +275,7 @@ export function scheduleSpansOf(runs: ReadonlyArray<{ start: number; end: number
 export async function registrySlotOccurrences(db: Database, input: { from: Date; to: Date }, known?: ScheduleRegistry): Promise<Map<number, SlotOccurrence[]>> {
   const lines = await registryLines(db, input, known);
   if (lines.length === 0) return new Map();
-  const logins = known?.logins ?? await listPersonLoginRows(db);
+  const logins = known?.logins ?? await listPersonLoginLinks(db);
   const working = known?.working ?? await listPersonWorkingPageRows(db);
   const slots = ruleSlotsOf({ slots: lines, logins, from: input.from, to: input.to });
   const pagesOf = new Map<number, number[]>();

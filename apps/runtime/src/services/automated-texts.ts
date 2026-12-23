@@ -2,10 +2,13 @@ import { createHash } from "node:crypto";
 
 import {
   REPLY_DELAY_LOOKBACK_DAYS,
+  countArchivedMessages,
   listAllAutomatedTexts,
   listAutomatedTextCandidates,
+  listAutomatedTextCandidatesOf,
   listReplyDelayCounts,
   type Database,
+  type PageStretch,
   type ReplyDelayCountRow,
 } from "@agency_hub_core/db";
 
@@ -50,9 +53,25 @@ export function openingsHashOf(openings: readonly string[]): string {
 }
 
 const DAY_MS = 86_400_000;
-/** How long the texts read of a window serve the same read again: a welcome new in the last minutes may wait this long. */
+const HOUR_MS = 3_600_000;
+
+/** A page's texts of one UTC day are kept by the process, whatever connection or transaction asks. Today's this long. */
+export const SENT_TEXTS_TODAY_MS = 60_000;
+/** Those of a day that is over, while the archive has as many messages of it as when they were read. */
+const SENT_TEXTS_PAST_MS = 6 * HOUR_MS;
+/** A day still fills for a while after its end. */
+const DAY_SETTLES_MS = 2 * HOUR_MS;
+const SENT_TEXT_DAYS_MAX = 400;
+/** A longer read (thirty days of every page) is kept whole, by its window: day by day it would push the others out. */
+const SENT_TEXT_DAYS_READ = 100;
+
+interface SentTextsOfDay { until: number; messages: number | null; texts: readonly string[] }
+/** By page, day and templates, the last used at the end. */
+const sentTextsOfDays = new Map<string, SentTextsOfDay>();
+
+/** How long the texts read of a long window serve the same read again: a welcome new in the last minutes may wait this long. */
 const SENT_TEXTS_TTL_MS = 5 * 60_000;
-/** The reads kept at most, per database (the api's memory has its own limits). */
+/** The long reads kept at most, per database (the api's memory has its own limits). */
 const SENT_TEXTS_MAX = 128;
 
 interface SentTextsEntry { until: number; texts: Promise<string[]> }
@@ -63,11 +82,12 @@ const sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
  * `listPageAuthorshipDays` and `listReplyDelayCounts` take them, `automatedTextPrefixSql`): the database narrows,
  * `isAutomatedText` decides. `pages` "all" — every page's.
  *
- * The texts are read for whole UTC days around the window and kept SENT_TEXTS_TTL_MS for the same days, pages and
- * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. In the api they are kept in the
- * process's one memory (read-memo.ts), the same for both its pools; with the memory switched off, in a map of the same
- * life. More days give more texts, never a wrong one: a text is decided by itself, so a message of the window with an
- * automated text is automated whatever window found the text.
+ * The texts are read for whole UTC days around the window. More days give more texts, never a wrong one: a text is decided
+ * by itself, so a message of the window with an automated text is automated whatever window found the text. Kept in two
+ * ways. A few days of the pages named (the sales of a day, a shift) — page by page and day by day in this process
+ * (`textsOfDays`). The 30-day reads of «Продажи» and «Статистика» — SENT_TEXTS_TTL_MS for the same days, pages and
+ * templates: in the api in the process's one memory (read-memo.ts), the same for both its pools; with the memory switched
+ * off, in a map of the same life.
  */
 export async function readAutomatedSentTexts(
   db: Database,
@@ -82,10 +102,14 @@ export async function readAutomatedSentTexts(
   const unicodeTemplates = templates.some((text) => /[\p{L}\p{N}]/u.test(text.replace(/[A-Za-z0-9]/g, "")));
   const from = new Date(Math.floor(input.from.getTime() / DAY_MS) * DAY_MS);
   const to = new Date(Math.ceil(input.to.getTime() / DAY_MS) * DAY_MS);
-  const pagesKey = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b).join(",");
-  const key = [pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings), unicodeTemplates ? "u" : "a"].join("|");
+  const pages = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b);
+  const rule = `${openingsHashOf(openings)}|${unicodeTemplates ? "u" : "a"}`;
+  if (pages !== "all" && pages.length * ((to.getTime() - from.getTime()) / DAY_MS) <= SENT_TEXT_DAYS_READ) {
+    return textsOfDays(db, { from, to, pages, rule, openings, unicodeTemplates });
+  }
+  const key = [pages === "all" ? "all" : pages.join(","), from.toISOString(), to.toISOString(), rule].join("|");
   const read = async () => {
-    const candidates = await listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings, unicodeTemplates });
+    const candidates = await listAutomatedTextCandidates(db, { from, to, pages, openings, unicodeTemplates });
     return candidates.filter((text) => isAutomatedText(text, openings));
   };
   return [...await remembered({ db }, `sentTexts|${key}`, {
@@ -96,7 +120,52 @@ export async function readAutomatedSentTexts(
   }, read)];
 }
 
-/** The texts without the api's memory: kept SENT_TEXTS_TTL_MS per `scope`. */
+/**
+ * The texts of a few whole days, those kept and those read now. Whoever computes a day's sales (the scheduler by its
+ * marks, the worker by its passes) has them alike within SENT_TEXTS_TODAY_MS: a message that reaches the archive days
+ * late changes its day's count, and the day is read again. Only what was read is kept, never a read under way: each
+ * reader has a transaction of its own, and its snapshot.
+ */
+async function textsOfDays(
+  db: Database,
+  input: { from: Date; to: Date; pages: readonly number[]; rule: string; openings: readonly string[]; unicodeTemplates: boolean },
+): Promise<string[]> {
+  const now = Date.now();
+  const parts: { key: string; stretch: PageStretch; past: boolean; kept: SentTextsOfDay | undefined }[] = [];
+  for (let at = input.from.getTime(); at < input.to.getTime(); at += DAY_MS) {
+    for (const pageId of input.pages) {
+      const key = `${pageId}|${at}|${input.rule}`;
+      const kept = sentTextsOfDays.get(key);
+      parts.push({
+        key, stretch: { pageId, from: new Date(at), to: new Date(at + DAY_MS) }, past: at + DAY_MS + DAY_SETTLES_MS <= now,
+        kept: kept !== undefined && kept.until > now ? kept : undefined,
+      });
+    }
+  }
+  const past = parts.filter((part) => part.past);
+  const counts = await countArchivedMessages(db, past.map((part) => part.stretch));
+  const messagesOf = new Map(past.map((part, at) => [part.key, counts[at]!]));
+  const missing = parts.filter((part) => part.kept === undefined || part.kept.messages !== (messagesOf.get(part.key) ?? null));
+  const read = await listAutomatedTextCandidatesOf(db, {
+    stretches: missing.map((part) => part.stretch), openings: input.openings, unicodeTemplates: input.unicodeTemplates,
+  });
+  const fresh = new Map(missing.map((part, at): [string, SentTextsOfDay] => [part.key, {
+    until: now + (part.past ? SENT_TEXTS_PAST_MS : SENT_TEXTS_TODAY_MS),
+    messages: messagesOf.get(part.key) ?? null,
+    texts: read[at]!.filter((text) => isAutomatedText(text, input.openings)),
+  }]));
+  const found = new Set<string>();
+  for (const { key, kept } of parts) {
+    const day = fresh.get(key) ?? kept!;
+    sentTextsOfDays.delete(key);
+    sentTextsOfDays.set(key, day);
+    for (const text of day.texts) found.add(text);
+  }
+  while (sentTextsOfDays.size > SENT_TEXT_DAYS_MAX) sentTextsOfDays.delete(sentTextsOfDays.keys().next().value!);
+  return [...found];
+}
+
+/** The texts of a long window without the api's memory: kept SENT_TEXTS_TTL_MS per `scope`. */
 function keptSentTexts(scope: object, key: string, read: () => Promise<string[]>): Promise<string[]> {
   const now = Date.now();
   let kept = sentTextsCache.get(scope);

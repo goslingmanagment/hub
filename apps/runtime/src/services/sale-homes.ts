@@ -1,5 +1,5 @@
 import { saleGaps } from "./send-coverage.ts";
-import type { AgentTeamSale, AgentTeamSalesResponse, AgentTeamWork } from "@agency_hub_core/contracts";
+import { CHATTER_SHIFT_END_IDLE_MINUTES, type AgentTeamSale, type AgentTeamSalesResponse, type AgentTeamWork } from "@agency_hub_core/contracts";
 import {
   completeSaleHomeRefreshDue,
   deleteVanishedSaleHomesInWindow,
@@ -13,7 +13,7 @@ import {
   listSaleHomeRefreshDue,
   listShiftRows,
   listUserLeaveFacts,
-  listVisiblePages,
+  listSalePages,
   lockSaleHomeRefreshDay,
   readSaleHomeRefreshGeneration,
   upsertSaleHomes,
@@ -29,7 +29,9 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { readAgentTeamSalesFacts, type AgentTeamSalesFacts } from "./agent-team-sales.ts";
+import { noteUnaskedDay } from "../workboard/days.ts";
+import { readAsProjector } from "../workboard/read.ts";
+import { readAgentTeamSalesFacts, type AgentTeamSalesFacts, type OngoingWork } from "./agent-team-sales.ts";
 import { dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
 import { ruleDecisionOf, ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import {
@@ -66,6 +68,8 @@ import { reconcilePotsOfDay } from "./pots.ts";
  * and where each share lands is `landShare` (`sale-rule-screens.ts`) — the same pure landing function screens use.
  *
  * One per-day advisory-locked refresh handler (`refreshSaleHomesForDay`) drives every refresh path:
+ *  - Workboard's days (workboard/days.ts, the switch `workboardRows`): the day an input changed, within seconds. In shadow:
+ *    the three passes below go on as before and tell `wb_audit` of a day whose change left no mark (`missed_mark`);
  *  - `SALE_HOMES_DUE_QUEUE` (every 5 minutes): drains `sale_home_refresh_due` populated in-transaction by input writers;
  *  - `SALE_HOMES_QUEUE` (hourly): refreshes this Moscow week and the previous week plus any queued days;
  *  - `SALE_HOMES_SWEEP_QUEUE` (nightly): refreshes every Moscow day from `SALE_RULE.since` through today;
@@ -436,14 +440,14 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 export async function computeSaleHomes(
   db: Database,
   input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[]; ignoreWordsOf?: number | undefined },
-): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>> }> {
+): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>>; ongoing: OngoingWork[] }> {
   const rule = input.rule ?? SALE_RULE;
   const [pages, loginPeople] = await together(db, [
-    () => listVisiblePages(db),
+    () => listSalePages(db),
     () => listLoginPeople(db),
   ]);
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
-  const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug ?? `page:${page.id}`]));
+  const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug]));
   const logins = peopleLoginsOf(loginPeople);
   const { answer, ...read } = await readAgentTeamSalesFacts(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), loginPeople });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
@@ -476,7 +480,7 @@ export async function computeSaleHomes(
     sales, ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
     { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
   );
-  return { answer, homes, pageIds, logins, reports, gaps };
+  return { answer, homes, pageIds, logins, reports, gaps, ongoing: read.ongoing };
 }
 
 /**
@@ -512,19 +516,56 @@ export function moscowDaysInRange(from: Date, to: Date): string[] {
   return days;
 }
 
+/** An action ends a work this long after it, unless the break lies in the person's own slot. */
+const WORK_ENDS_MS = CHATTER_SHIFT_END_IDLE_MINUTES * 60_000;
+/** A break in the person's own slot lasts as long as the slot: looked at again this often. */
+const SLOT_BREAK_MS = 10 * 60_000;
+
+/**
+ * When the homes of a day would change with nobody writing anything; null — never. A PPV's wait runs out; a work going on
+ * that began before the day was over, or holds a share of it, ends an hour after its last action, or becomes the next
+ * day's as its middle crosses midnight. Pure.
+ */
+export function homesChangeAt(input: { homes: readonly SaleHome[]; ongoing: readonly OngoingWork[]; dayEnd: number; now: number }): number | null {
+  const holding = new Set(input.homes.flatMap((home) => home.shares.map((share) => share.workRef)));
+  const moments = [
+    ...input.homes.flatMap((home) => (home.waitsUntil === null ? [] : [home.waitsUntil])),
+    ...input.ongoing.filter((work) => work.startedAt < input.dayEnd || holding.has(work.ref)).flatMap((work) => {
+      const ends = work.lastInputAt + WORK_ENDS_MS;
+      const midnight = Date.parse(`${dayOfWork({ startedAt: work.startedAt, endedAt: input.now })}T00:00:00+03:00`) + DAY_MS;
+      return [ends > input.now ? ends : input.now + SLOT_BREAK_MS, 2 * midnight - work.startedAt + 1];
+    }),
+  ].filter((at) => at > input.now);
+  return moments.length === 0 ? null : Math.min(...moments);
+}
+
+/** What one refresh of a day did. `changesAt` — when its homes change by time alone (`homesChangeAt`); null — they do not. */
+export interface DayRefresh {
+  sales: number;
+  written: number;
+  retracted: number;
+  changesAt: Date | null;
+}
+const NOTHING_TO_REFRESH: DayRefresh = { sales: 0, written: 0, retracted: 0, changesAt: null };
+
 /**
  * The ONE refresh handler for a single Moscow day: acquires the per-day advisory lock BEFORE reading any inputs, reads
  * the day's queued `generation` (if any), recomputes all homes in the day's window, upserts changed rows, retracts
  * vanished sales in that window, and deletes `sale_home_refresh_due` strictly `WHERE day = $1 AND generation = $2`.
- * Used by the 5-min due pass, hourly job, nightly sweep, manual CLI refresh, and post-decision refreshes.
+ * Used by Workboard's days (workboard/day-loop.ts), the 5-min due pass, hourly job, nightly sweep, manual CLI refresh, and
+ * post-decision refreshes. The first of them reads everything up to the first write as `wb_projector`, so an input that
+ * leaves no mark fails there (4.7 of the instant Workboard's spec): track it in a migration, and give it its days
+ * (workboard/day-inputs.ts). The others read as the application: a refusal would take a person's decision down with it.
  */
 export async function refreshSaleHomesForDay(
   db: Database,
   day: string,
   now?: Date | (() => Date),
-  options?: { /** Test seam: runs after reading inputs & generation, before writing/completing. */ afterRead?: () => Promise<void>; deferPots?: boolean },
-): Promise<{ sales: number; written: number; retracted: number }> {
-  if (day < moscowDayOf(SALE_RULE.since)) return { sales: 0, written: 0, retracted: 0 };
+  options?: { /** Test seam: runs after reading inputs & generation, before writing/completing. */ afterRead?: () => Promise<void>; deferPots?: boolean;
+    /** Read as the projector: what nobody tracks is refused. */ asProjector?: boolean;
+    /** Other homes were written: runs in the same transaction, before the pots. */ onWritten?: (tx: Database, result: { written: number; retracted: number; now: Date }) => Promise<void> },
+): Promise<DayRefresh> {
+  if (day < moscowDayOf(SALE_RULE.since)) return NOTHING_TO_REFRESH;
   const dayStart = new Date(`${day}T00:00:00+03:00`);
 
   return db.transaction(async (raw) => {
@@ -534,9 +575,29 @@ export async function refreshSaleHomesForDay(
     // PPV deadline or clears a current-day generation with a stale cutoff.
     const effectiveNow = typeof now === "function" ? now() : now ?? new Date();
     const dayEnd = new Date(Math.min(effectiveNow.getTime(), dayStart.getTime() + DAY_MS));
-    if (!(dayStart.getTime() < dayEnd.getTime())) return { sales: 0, written: 0, retracted: 0 };
+    if (!(dayStart.getTime() < dayEnd.getTime())) return NOTHING_TO_REFRESH;
+    const inputs = () => read(tx, effectiveNow, dayEnd);
+    const { generation, rows, pageIds, changesAt } = await (options?.asProjector ? readAsProjector(tx, inputs) : inputs());
+    const written = await upsertSaleHomes(tx, rows, effectiveNow);
+    const retracted = await deleteVanishedSaleHomesInWindow(tx, {
+      from: dayStart,
+      to: dayEnd,
+      pageIds,
+      keepTransactionIds: rows.map((row) => row.transactionId),
+    });
+    if (written + retracted > 0) await options?.onWritten?.(tx, { written, retracted, now: effectiveNow });
+    const result = { sales: rows.length, written, retracted, changesAt };
+    if (options?.deferPots) return result;
+    await reconcilePotsOfDay(tx, day, effectiveNow);
+    if (generation !== null) {
+      await completeSaleHomeRefreshDue(tx, { day, generation });
+    }
+    return result;
+  });
+
+  async function read(tx: Database, effectiveNow: Date, dayEnd: Date) {
     const generation = await readSaleHomeRefreshGeneration(tx, day);
-    const { answer, homes, pageIds, logins, reports, gaps } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
+    const { answer, homes, pageIds, logins, reports, gaps, ongoing } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
     const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);
     const shiftRows = await listShiftRows(tx, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) });
@@ -553,31 +614,29 @@ export async function refreshSaleHomesForDay(
     const suggestions = await soloPageSuggestions(tx, rows.map((row) => ({ ...row, day })));
     for (const row of rows) row.suggestedPersonId = row.reason === "authors_pending"
       ? gaps.get(row.transactionId)?.suggestion?.personId ?? null : suggestions.get(row.transactionId)?.personId ?? null;
-    const written = await upsertSaleHomes(tx, rows, effectiveNow);
-    const retracted = await deleteVanishedSaleHomesInWindow(tx, {
-      from: dayStart,
-      to: dayEnd,
-      pageIds: [...pageIds.values()],
-      keepTransactionIds: rows.map((row) => row.transactionId),
-    });
-    if (options?.deferPots) return { sales: rows.length, written, retracted };
-    await reconcilePotsOfDay(tx, day, effectiveNow);
-    if (generation !== null) {
-      await completeSaleHomeRefreshDue(tx, { day, generation });
-    }
-    return { sales: rows.length, written, retracted };
-  });
+    const changesAt = homesChangeAt({ homes, ongoing, dayEnd: dayStart.getTime() + DAY_MS, now: effectiveNow.getTime() });
+    return { generation, rows, pageIds: [...pageIds.values()], changesAt: changesAt === null ? null : new Date(changesAt) };
+  }
 }
 
+/** A pass of the worker: the net under Workboard's days, and what they are compared with while in shadow. */
+interface SaleHomesPass {
+  name: "due" | "hourly" | "nightly";
+  logger: AppContext["logger"];
+}
+const shadowOf = (pass: SaleHomesPass, day: string) => ({
+  onWritten: (tx: Database, result: { written: number; retracted: number; now: Date }) => noteUnaskedDay(tx, pass.logger, { ...result, day, pass: pass.name }),
+});
+
 /** Recomputes the homes of every Moscow day in [from, to) through the single per-day refresh handler. */
-export async function refreshSaleHomes(db: Database, input: { from: Date; to: Date; now?: Date; onDayError?: (day: string, err: unknown) => void }): Promise<{ sales: number; written: number; retracted: number }> {
+export async function refreshSaleHomes(db: Database, input: { from: Date; to: Date; now?: Date; pass?: SaleHomesPass; onDayError?: (day: string, err: unknown) => void }): Promise<{ sales: number; written: number; retracted: number }> {
   let sales = 0;
   let written = 0;
   let retracted = 0;
   const failures: unknown[] = [];
   for (const day of moscowDaysInRange(input.from, input.to)) {
     try {
-      const one = await refreshSaleHomesForDay(db, day, input.now);
+      const one = await refreshSaleHomesForDay(db, day, input.now, input.pass && shadowOf(input.pass, day));
       sales += one.sales;
       written += one.written;
       retracted += one.retracted;
@@ -610,7 +669,7 @@ export async function runSaleHomesDueTick(app: Pick<AppContext, "db" | "logger">
   let retracted = 0;
   for (const entry of due) {
     try {
-      const one = await refreshSaleHomesForDay(app.db, entry.day, now);
+      const one = await refreshSaleHomesForDay(app.db, entry.day, now, shadowOf({ name: "due", logger: app.logger }, entry.day));
       sales += one.sales;
       written += one.written;
       retracted += one.retracted;
@@ -626,7 +685,7 @@ export async function runSaleHomesDueTick(app: Pick<AppContext, "db" | "logger">
 export async function runSaleHomesTick(app: Pick<AppContext, "db" | "logger">, now?: Date): Promise<{ sales: number; written: number; retracted: number }> {
   const windowNow = now ?? new Date();
   const from = new Date(Math.max(SALE_RULE.since, moscowWeekStart(windowNow.getTime()) - 7 * DAY_MS));
-  const result = await refreshSaleHomes(app.db, { from, to: windowNow, onDayError: (day, err) => app.logger.warn({ day, err }, "Sale home refresh failed"), ...(now === undefined ? {} : { now }) });
+  const result = await refreshSaleHomes(app.db, { from, to: windowNow, pass: { name: "hourly", logger: app.logger }, onDayError: (day, err) => app.logger.warn({ day, err }, "Sale home refresh failed"), ...(now === undefined ? {} : { now }) });
   const due = await runSaleHomesDueTick(app, now);
   const total = { sales: result.sales + due.sales, written: result.written + due.written, retracted: result.retracted + due.retracted };
   if (total.written + total.retracted > 0) app.logger.info(total, "sale homes refreshed");
@@ -636,7 +695,7 @@ export async function runSaleHomesTick(app: Pick<AppContext, "db" | "logger">, n
 /** Nightly sweep: recomputes every Moscow day from `SALE_RULE.since` through today and retracts vanished sales. */
 export async function runSaleHomesSweepTick(app: Pick<AppContext, "db" | "logger">, now?: Date): Promise<{ sales: number; written: number; retracted: number }> {
   const windowNow = now ?? new Date();
-  const result = await refreshSaleHomes(app.db, { from: new Date(SALE_RULE.since), to: windowNow, onDayError: (day, err) => app.logger.warn({ day, err }, "Sale home refresh failed"), ...(now === undefined ? {} : { now }) });
+  const result = await refreshSaleHomes(app.db, { from: new Date(SALE_RULE.since), to: windowNow, pass: { name: "nightly", logger: app.logger }, onDayError: (day, err) => app.logger.warn({ day, err }, "Sale home refresh failed"), ...(now === undefined ? {} : { now }) });
   if (result.written + result.retracted > 0) app.logger.info(result, "sale homes nightly sweep complete");
   return result;
 }

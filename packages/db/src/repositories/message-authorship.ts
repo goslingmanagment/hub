@@ -80,11 +80,69 @@ function likeLiteral(text: string): string {
  */
 export async function listAutomatedTextCandidates(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[]; unicodeTemplates?: boolean },
+  input: { from: Date; to: Date; pages: "all" | readonly number[] } & AutomatedOpenings,
 ): Promise<string[]> {
   if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
   const pageIds = input.pages === "all" ? (await listAllPageIds(db)).map(String) : input.pages.map(String);
   if (pageIds.length === 0) return [];
+  const result = await db.execute<{ text: string }>(sql`
+    select distinct c.text from (${authorlessTextsSql(sql`m.account_id = any(${sql.param(pageIds)}::bigint[])
+      and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz`)}) c
+    where ${mayOpenSql(input)}`);
+  return result.rows.map((row) => row.text);
+}
+
+/** A page in a stretch of time, [from, to). */
+export interface PageStretch {
+  pageId: number;
+  from: Date;
+  to: Date;
+}
+
+const stretchesSql = (stretches: readonly PageStretch[]) => sql`unnest(${sql.param(stretches.map((one) => String(one.pageId)))}::bigint[],
+  ${sql.param(stretches.map((one) => one.from.toISOString()))}::timestamptz[], ${sql.param(stretches.map((one) => one.to.toISOString()))}::timestamptz[])
+  with ordinality as s(page_id, since, until, n)`;
+
+/** `listAutomatedTextCandidates` of each stretch by itself, in the order they are given. */
+export async function listAutomatedTextCandidatesOf(db: Database, input: { stretches: readonly PageStretch[] } & AutomatedOpenings): Promise<string[][]> {
+  const found = input.stretches.map((): string[] => []);
+  if (input.openings.length === 0 || found.length === 0) return found;
+  const result = await db.execute<{ n: string | number; text: string }>(sql`
+    select distinct s.n, c.text from ${stretchesSql(input.stretches)}
+      cross join lateral (${authorlessTextsSql(sql`m.account_id = s.page_id and m.occurred_at >= s.since and m.occurred_at < s.until`)}) c
+    where ${mayOpenSql(input)}`);
+  for (const row of result.rows) found[Number(row.n) - 1]!.push(row.text);
+  return found;
+}
+
+/** How many messages the archive has of each stretch, in the order they are given: a range of the (page, moment) index each. */
+export async function countArchivedMessages(db: Database, stretches: readonly PageStretch[]): Promise<number[]> {
+  if (stretches.length === 0) return [];
+  const result = await db.execute<{ n: string | number; messages: string | number }>(sql`
+    select s.n, (select count(*) from message_archive m where m.account_id = s.page_id and m.occurred_at >= s.since and m.occurred_at < s.until) as messages
+      from ${stretchesSql(stretches)} order by s.n`);
+  return result.rows.map((row) => Number(row.messages));
+}
+
+interface AutomatedOpenings {
+  openings: readonly string[];
+  unicodeTemplates?: boolean;
+}
+
+/** The texts of the pages' personal messages with no reported author, among those `where` takes of the archive `m`. */
+const authorlessTextsSql = (where: SQL) => sql`
+      select ${automatedTextPrefixSql("m")} as text
+      from message_archive m
+      where ${where}
+        and m.is_sent_by_me and m.text_plain is not null and coalesce(m.message_type, 1) <> 2
+        and not exists (
+          select 1 from client_send_attributions a
+          where a.platform = m.platform and a.page_id = m.account_id and a.platform_message_id = m.message_ref)
+      -- One prefix per row: "offset 0" keeps the planner from reckoning it in each test of \`mayOpenSql\`.
+      offset 0`;
+
+/** The narrowing itself, over `c.text`. */
+function mayOpenSql(input: AutomatedOpenings): SQL {
   const asciiOpenings = input.openings.filter((opening) => /^[a-z0-9_' ]+$/.test(opening));
   const unicode = (input.unicodeTemplates ?? false) || asciiOpenings.length < input.openings.length;
   const patterns = asciiOpenings.map((opening) => `${likeLiteral(opening.trimEnd())}%`);
@@ -95,22 +153,7 @@ export async function listAutomatedTextCandidates(
   const ascii = asciiOpenings.length === 0 ? sql`false` : sql`case when lower(c.text) like any(${sql.param(words)}::text[])
       then btrim(regexp_replace(lower(c.text), '[^a-z0-9_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])
       else false end`;
-  const result = await db.execute<{ text: string }>(sql`
-    select distinct c.text
-    from (
-      select ${automatedTextPrefixSql("m")} as text
-      from message_archive m
-      where m.account_id = any(${sql.param(pageIds)}::bigint[])
-        and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
-        and m.is_sent_by_me and m.text_plain is not null and coalesce(m.message_type, 1) <> 2
-        and not exists (
-          select 1 from client_send_attributions a
-          where a.platform = m.platform and a.page_id = m.account_id and a.platform_message_id = m.message_ref)
-      -- One prefix per row: "offset 0" keeps the planner from reckoning it in each test below.
-      offset 0
-    ) c
-    where ${ascii}${unicode ? sql` or c.text ~ '[^\\x00-\\x7f]'` : sql``}`);
-  return result.rows.map((row) => row.text);
+  return sql`${ascii}${unicode ? sql` or c.text ~ '[^\\x00-\\x7f]'` : sql``}`;
 }
 
 type DirectWindow = { from: Date; to: Date; pages: readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] };

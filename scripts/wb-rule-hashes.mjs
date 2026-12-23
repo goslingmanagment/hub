@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 // What each kind of row is computed by: a hash of kinds/<kind>.ts with everything it calls. The scheduler compares it
-// with the one the rows were computed by (`wb_kinds.rule_hash`) and computes the kind anew when they differ.
+// with the one the rows were computed by (`wb_kinds.rule_hash`) and computes the kind anew when they differ. `day` is the
+// sales of a day (workboard/days.ts): they have a table of their own, and one function that writes it.
 //
 // Unused exports are left out (`sideEffects: false`): otherwise one import from @agency_hub_core/db would bring the whole
 // package, and any edit in it would recompute every row. Comments, paths and the names of local variables do not count.
@@ -23,9 +24,12 @@ const ourCode = {
       const entry = path.join(workspaceRoot, "packages", name.split("/")[1], "src/index.ts");
       return existsSync(entry) ? { path: entry, sideEffects: false } : null;
     });
-    onResolve({ filter: /^\./ }, ({ path: file, resolveDir, kind }) => (
-      kind === "entry-point" ? null : { path: path.resolve(resolveDir, file), sideEffects: false }
-    ));
+    onResolve({ filter: /^\./ }, ({ path: name, resolveDir, kind }) => {
+      if (kind === "entry-point") return null;
+      const file = path.resolve(resolveDir, name);
+      // packages/look names its sources by what they are compiled to.
+      return { path: existsSync(file) ? file : file.replace(/\.js$/, ".ts"), sideEffects: false };
+    });
     onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) => (kind === "entry-point" ? null : { path: name, external: true }));
   },
 };
@@ -40,10 +44,13 @@ async function versionOf(name) {
   throw new Error(`${packageName} is imported by a kind of row and is not installed`);
 }
 
-async function ruleHash(file) {
+/** A file of the repository, or one export of it. */
+async function ruleHash(file, name) {
   const { outputFiles, metafile } = await build({
     absWorkingDir: workspaceRoot,
-    entryPoints: [file],
+    ...(name === undefined
+      ? { entryPoints: [file] }
+      : { stdin: { contents: `export { ${name} } from ${JSON.stringify(`./${path.basename(file)}`)};`, resolveDir: path.dirname(file) } }),
     bundle: true,
     format: "esm",
     logLevel: "error",
@@ -65,12 +72,13 @@ async function ruleHash(file) {
   };
 }
 
-/** `{ kind: { hash, bytes } }`: a kind is its file's name. */
+/** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`. */
 export async function wbRuleHashes() {
   const files = (await readdir(kindsDir)).filter((name) => name.endsWith(".ts")).sort();
-  return Object.fromEntries(await Promise.all(
-    files.map(async (name) => [name.slice(0, -".ts".length), await ruleHash(path.join(kindsDir, name))]),
-  ));
+  return Object.fromEntries(await Promise.all([
+    ...files.map(async (name) => [name.slice(0, -".ts".length), await ruleHash(path.join(kindsDir, name))]),
+    ruleHash(path.join(workspaceRoot, "apps/runtime/src/services/sale-homes.ts"), "refreshSaleHomesForDay").then((hash) => ["day", hash]),
+  ]));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
