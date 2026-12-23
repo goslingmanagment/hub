@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!--
+  What nginx answers instead of Workboard while Hub restarts (2–3 seconds of a deploy), with the code 503:
+  agency-site/deploy/server-nginx.sh. Nothing outside this file; it asks for the same address until Hub answers and opens it.
+-->
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Workboard</title>
+    <style>
+      :root { color-scheme: light dark; }
+      :root[data-theme="light"] { color-scheme: light; }
+      :root[data-theme="dark"] { color-scheme: dark; }
+      body {
+        margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px;
+        background: light-dark(#fafafa, #111113); color: light-dark(#5f5f66, #a5a5ad);
+        font: 500 15px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      i {
+        width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+        opacity: .7; animation: turn .9s linear infinite;
+      }
+      @keyframes turn { to { transform: rotate(1turn); } }
+      @media (prefers-reduced-motion: reduce) { i { animation-duration: 3s; } }
+    </style>
+  </head>
+  <body>
+    <i></i>
+    <span id="say" role="status">Обновляемся, секунду</span>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem(/^\/workboard\/frame\//.test(location.pathname) ? "hub-theme" : "workboard-beta-theme");
+          if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        } catch {
+          // With storage blocked, follow the system.
+        }
+        var since = Date.now();
+        function ask() {
+          fetch(location.href, { method: "HEAD", cache: "no-store", redirect: "manual" })
+            .then(function (answer) { return answer.status < 500; }, function () { return false; })
+            .then(function (ready) {
+              if (ready) return location.reload();
+              if (Date.now() - since > 60000) document.getElementById("say").textContent = "Hub не отвечает";
+              setTimeout(ask, 1000);
+            });
+        }
+        setTimeout(ask, 1000);
+      })();
+    </script>
+  </body>
+</html>

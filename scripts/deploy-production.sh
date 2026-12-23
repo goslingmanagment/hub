@@ -1661,6 +1661,14 @@ EOF
     || return 1
 }
 
+# The same files on the server's disk, for nginx (scripts/publish-workboard-assets.sh): before the containers are
+# switched, so a page of the new build finds its files whoever answers.
+publish_workboard_assets() {
+  log "Publishing the Workboard files of ${IMAGE_CANDIDATE_TAG} to the disk of ${REMOTE}"
+  ssh "${SSH_ARGS[@]}" "$REMOTE" "bash -s -- $(printf '%q' "$IMAGE_CANDIDATE_TAG") $(printf '%q' "${APP_DIR%/}/static/workboard")" \
+    <"${SCRIPT_DIR}/publish-workboard-assets.sh"
+}
+
 publish_remote_clean_full_base_image() {
   if [[ "${CANDIDATE_IS_FULL_BUILD:-0}" != "1" ]]; then
     return 0
@@ -1910,6 +1918,7 @@ prefetch_image_probe "$IMAGE_CANDIDATE_TAG"
 finish_phase candidate
 start_phase candidate-verification
 verify_candidate_lifecycle_capability
+publish_workboard_assets || fail "Unable to publish the Workboard files to the server's disk"
 finish_phase candidate-verification
 start_phase migrations
 capture_remote_schema_migrations "$SCHEMA_BEFORE_FILE" \
