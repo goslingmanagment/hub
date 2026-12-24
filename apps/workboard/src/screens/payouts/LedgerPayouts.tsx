@@ -6,8 +6,9 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { PersonLink } from "@/shared/links";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import type { LedgerDayState, TeamLedgerPayoutPerson, TeamLedgerPayoutPersonResponse } from "@agency_hub_core/contracts";
+import { millsFromInteger } from "@agency_hub_core/shared";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
-import { reportOfDay, useLedgerReports, usePayoutPerson, type LedgerRow, type LedgerView, type StripDay } from "./ledger";
+import { reportOfDay, useLedgerReports, usePayoutPerson, usePayoutPrepare, type LedgerRow, type LedgerView, type StripDay } from "./ledger";
 import { PayoutBrief } from "./PayoutBrief";
 import { ReportDetail } from "./ReportDetail";
 import { reportRowOf, sourceWord } from "./reportRows";
@@ -339,6 +340,9 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
   const people = usePeopleIndex();
   const shownName = person.hubUser ? people.nameOf(person.hubUser.userId, person.hubUser.username) : person.name;
   const pay = usePayoutPerson(person.slug, period);
+  const prepare = usePayoutPrepare(person.slug);
+  // The ledger's word of now in place of the rows', once it is here.
+  const owedNow = prepare.isSuccess ? millsFromInteger(prepare.data.amountMills) : row.owedMills;
   const days = panelDays(person, pay.data);
   const adjustments: readonly Adjustment[] = pay.data?.adjustments ?? [];
   const deductions: readonly OwnerDeduction[] = pay.data?.deductions ?? [];
@@ -393,13 +397,9 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
     return report === null ? null : <ReportDetail row={reportRowOf(report, reports.data)} panel />;
   };
   const sheets = sheetsReadWords(view.checks);
-  // What is owed day by day stands in only when the ledger gives no calculation.
-  const owedTable = person.unpaidDays.length > 0 ? (
-    <section className="payouts-block">
-      <h3 className="payouts-block__title">Не выплачено</h3>
-      <Table label={`Не выплачено ${person.name}`} columns={owedColumns} rows={person.unpaidDays} rowKey={(day) => `${day.kind}-${day.date}-${day.model ?? ""}`} dense stickyHeader={false} fit={false} />
-    </section>
-  ) : null;
+  const owedDays = person.unpaidDays.length > 0
+    ? <Table label={`Не выплачено ${person.name}`} columns={owedColumns} rows={person.unpaidDays} rowKey={(day) => `${day.kind}-${day.date}-${day.model ?? ""}`} dense stickyHeader={false} fit={false} />
+    : null;
   return (
     <Drawer
       open
@@ -413,7 +413,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
         <Facts
           label={`Выплаты ${person.name}`}
           items={[
-            { label: "К выплате", value: <Money mills={row.owedMills} />, strong: true },
+            { label: "К выплате", value: <Money mills={owedNow} />, strong: true },
             ...(row.waitingDays !== null && person.oldestUnpaidDate !== null ? [{ label: "Ждёт с", value: formatDay(person.oldestUnpaidDate) }] : []),
             ...(lastPayout !== null ? [{ label: "Последняя выплата", value: <><Money mills={lastPayout.amountMills} />, {formatDay(lastPayout.date)}</> }] : pay.isPending ? [{ label: "Последняя выплата", value: <span className="payouts-wait"><Skeleton width={120} /></span> }] : []),
             ...(row.sheetDiffMills !== null ? [{
@@ -428,7 +428,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
           ]}
         />
 
-        <PayoutBrief slug={person.slug} name={person.name} owed={row.owedMills > 0n} adjustments={adjustments} fallback={owedTable} />
+        <PayoutBrief prepare={prepare} slug={person.slug} name={person.name} owed={row.owedMills > 0n} adjustments={adjustments} owedDays={owedDays} />
 
         {row.pendingChanges.length > 0 && (
           <section className="payouts-block">

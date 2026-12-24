@@ -84,7 +84,12 @@ export const workboardSpeedBodySchema = z.object({
     view: z.string().max(30).regex(/^[a-z0-9 ]*$/),
     /** `open` — from the beginning of the page's navigation; `move` — from the press that led here. */
     kind: z.enum(["open", "move"]),
-    /** Until the window has no placeholder. */
+    /**
+     * `drawn` — the window had no placeholder left; `left` — the person went to another screen, tab or page before that;
+     * `timeout` — it still had one after a minute. The tab of an older build tells of the drawn ones alone, and does not say so.
+     */
+    ended: z.enum(["drawn", "left", "timeout"]).default("drawn"),
+    /** Until it ended. */
     ms: speedMs,
     /** Of them, on the screen already drawn: what was still asked of Hub. */
     waitMs: speedMs,

@@ -76,7 +76,7 @@ it("counts every queue as the screen does", () => {
       lastTip: i % 9 === 0 ? new Date(now - (i % 2 ? 1 : 8) * DAY).toISOString() : null, account: i % 11 === 0 ? "legacy" : i % 13 === 0 ? "unknown" : "seen",
     };
   });
-  const screen = collections(rows, new Map(), new Date(now).toISOString());
+  const screen = collections(rows, new Date(now).toISOString());
   for (const queue of Object.keys(PULSE_QUEUES) as WbPulseQueue[]) {
     expect([queue, pulseSlice(rows, { queue, now, limit: 200 }).matched]).toEqual([queue, screen[queue].rows.length]);
   }

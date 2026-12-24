@@ -93,8 +93,8 @@ export interface PayoutSaleBlockersInput {
   from?: string | null | undefined;
   /** Optional inclusive Moscow day upper bound (YYYY-MM-DD); null/undefined = unbounded. */
   to?: string | null | undefined;
-  /** Fallback display name when a ledger person has no Hub people-registry row yet. */
-  fallbackName?: string | null | undefined;
+  /** The display name of a ledger person with no Hub people-registry row yet: asked for only then. */
+  fallbackName?: (() => Promise<string>) | undefined;
   /**
    * Caller's page scope:
    * - `"owner"` (default): all pages, plus `page_id IS NULL` rows;
@@ -557,7 +557,7 @@ export async function payoutSaleBlockers(
   const person: BlockerPerson = resolved?.person ?? {
     personId: null,
     code: input.person.trim(),
-    displayName: input.fallbackName?.trim() || input.person.trim(),
+    displayName: (await input.fallbackName?.())?.trim() || input.person.trim(),
     reportTag: null,
     userIds: [],
     usernames: [],

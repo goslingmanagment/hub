@@ -46,10 +46,16 @@ const REVIEW = "/shifts/1/1";
 
 /** No items of the menu, but one press from an item's screen: its other tabs, and what a row of it opens. */
 const BESIDE: Readonly<Record<string, readonly string[]>> = {
+  today: ["/report/1", "/account"],
   shifts: [REVIEW, "/shifts/team", "/shifts/reports", "/shifts/schedule"],
   team: ["/team/newcomers", "/team/1"],
   fans: ["/fans/subscribers", "/fans/1/fansly/1"],
   sales: ["/sales/speed", "/sales/list"],
+};
+/** The owner's own of them. */
+const BESIDE_OWNER: typeof BESIDE = {
+  sales: ["/sales/mass"],
+  money: ["/money/debts", "/money/pots"],
 };
 
 /** A shift's review: the screen with what it opens with (routes.tsx), then the whole one. A link to a review asks for it, too. */
@@ -59,8 +65,9 @@ export const reviewCode = async (): Promise<boolean> =>
 const FIRST_MS = 1500;
 
 /** The person's own menu and what is one press from it. */
-export function useCodeAhead(items: readonly MenuItem[]): void {
-  const addresses = [...items.map((item) => item.to), ...items.flatMap((item) => (BESIDE[item.id] ?? []).map((path) => PRODUCT_BASE + path))].join(" ");
+export function useCodeAhead(items: readonly MenuItem[], owner: boolean): void {
+  const beside = items.flatMap(({ id }) => [...(BESIDE[id] ?? []), ...(owner ? BESIDE_OWNER[id] ?? [] : [])]);
+  const addresses = [...items.map((item) => item.to), ...beside.map((path) => PRODUCT_BASE + path)].join(" ");
   useEffect(() => {
     // The dev server has a file per module.
     if (import.meta.env.DEV || addresses === "") return undefined;

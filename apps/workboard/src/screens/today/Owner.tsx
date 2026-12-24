@@ -125,7 +125,8 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
                 </small>
               </span>
             </button>
-            <div className="track" style={{ gridTemplateColumns: "repeat(1440,minmax(0,1fr))" }}>
+            {/* A column a block, each as wide as its part of the day: together they are the whole of it. */}
+            <div className="track" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
               {!t.schedule || (t.noSchedule && !t.schedule.length) ? (
                 <button className="block rNoSchedule" onClick={() => setDetail(t)}>
                   Нет графика
@@ -155,7 +156,6 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
                         (miss ? "rMissing" : past ? "past" : !name ? "gapSlot" : working ? "working" : "future") +
                         (b.to - b.from <= 135 ? " narrow" : "")
                       }
-                      style={{ gridColumn: 1 + b.from + " / " + (1 + b.to) }}
                     >
                       {working && <i className="dot" />}
                       {!name && !past && <Plus size={13} />}

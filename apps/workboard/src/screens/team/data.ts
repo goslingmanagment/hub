@@ -366,8 +366,6 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
     queryKey: ["people", "person-shifts", query],
     queryFn: ({ signal }) => kernel.teamPersonShifts({ query: query! }, { signal }),
     staleTime: 30_000,
-    // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
-    retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
   });
 }
 

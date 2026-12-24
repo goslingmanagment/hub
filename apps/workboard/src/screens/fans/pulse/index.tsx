@@ -31,13 +31,14 @@ import { Details } from "./Details.js";
 import { Roster, type Column } from "./Roster.js";
 import { accessLost, when } from "../sources/model.js";
 import {
-  collections,
   compare,
+  marked,
   markKey,
   shortName,
   sortLabels,
   visible,
   type Collection,
+  type Collections,
   type Mark,
   type Row,
   type Sort,
@@ -181,7 +182,7 @@ function Page({
     window.scrollTo(0, 0);
   }, [page.account, pageLabel]);
   const denied = accessLost(desk.error);
-  const { view, board: data, figures } = desk;
+  const { view, board: data, groups, figures } = desk;
   useEffect(() => {
     if (data) lastPages.set(user, pageLabel);
   }, [user, pageLabel, data]);
@@ -211,8 +212,8 @@ function Page({
         </div>
       </header>
       <div className="fp-desk">
-        {data && figures ? (
-          <Board key={pageLabel} params={params} view={view} board={data} mask={mask} user={user} />
+        {data && groups ? (
+          <Board key={pageLabel} params={params} view={view} board={data} unmarked={groups} mask={mask} user={user} />
         ) : (
           <div className="fp-blank" role="status">
             {desk.pending ? (
@@ -257,8 +258,8 @@ const requestedQueue = (params: URLSearchParams) => options.find((opt) => params
 const defaultSort = (view: Collection): Sort =>
   view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" || view === "pause" ? "due" : "priority";
 
-function Board({ params, view, board, mask, user }: {
-  params: URLSearchParams; view: Collection; board: PulseBoard; mask: boolean; user: number;
+function Board({ params, view, board, unmarked, mask, user }: {
+  params: URLSearchParams; view: Collection; board: PulseBoard; unmarked: Collections; mask: boolean; user: number;
 }) {
   const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
@@ -267,7 +268,7 @@ function Board({ params, view, board, mask, user }: {
   const [query, setQuery] = useState("");
   const [lastRead, setLastRead] = useState<number>();
   const [limit, setLimit] = useState(60);
-  const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
+  const groups = useMemo(() => marked(unmarked, marks), [unmarked, marks]);
   // The marks of this tab are the browser's own.
   const done = useMemo(() => groups.seen.rows.reduce((n, r) => r.shift ? n + 1 : n, 0), [groups]);
   const size = (name: Collection) => groups[name].rows.length;

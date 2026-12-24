@@ -6,7 +6,7 @@ import { kernel } from "@/shared/hub";
 import { useAnswer } from "@/shared/rows/useBuilt";
 import { conversationEnd } from "./conversationEnd.js";
 import { figuresOf } from "./figures.js";
-import type { Collection, Row } from "./model.js";
+import { collections, type Collection, type Row } from "./model.js";
 
 /** A page's list, everyone in it at once. */
 export type PulseBoard = Omit<FanPulseList, "next">;
@@ -67,7 +67,8 @@ export function useLastLines(pageLabel: string, members: number[]) {
  */
 export function usePulseDesk(pageLabel: string, known: FanPulseCounts | undefined, requested: Collection | undefined) {
   const { data: board, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, { pageLabel });
-  const figures = useMemo(() => (board ? figuresOf(board) : undefined), [board]);
+  const groups = useMemo(() => (board ? collections(board.rows, board.asOf) : undefined), [board]);
+  const figures = useMemo(() => (board && groups ? figuresOf(board, groups) : undefined), [board, groups]);
   const view: Collection = requested ?? ((figures?.counts ?? known)?.shift === 0 ? "all" : "shift");
-  return { view, board, figures, error, pending, fetching, refetch };
+  return { view, board, groups, figures, error, pending, fetching, refetch };
 }

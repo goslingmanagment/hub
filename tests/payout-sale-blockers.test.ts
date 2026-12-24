@@ -633,7 +633,7 @@ describe("SQL pre-limit filtering and agentSaleQuestions delegation to payoutSal
     // Owner read (requirePerson=false) does not 404 for a ledger-only person; reports partial coverage.
     const ownerMissing = await payoutSaleBlockers(app, {
       person: "ledger-only",
-      fallbackName: "Вика",
+      fallbackName: async () => "Вика",
       pageScope: "owner",
     });
     expect(ownerMissing.person).toBeNull();

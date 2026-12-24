@@ -100,7 +100,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
   const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
-  useCodeAhead([...menu.upper, ...menu.lower]);
+  useCodeAhead([...menu.upper, ...menu.lower], me.isOwner);
   if (!user || role === null) return null;
   const preview = previewId !== null;
   return (
