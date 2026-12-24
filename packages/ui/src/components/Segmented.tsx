@@ -19,10 +19,12 @@ export interface SegmentedOption<V extends string> {
  * Two to five values of one filter of this list, all visible. Not for sections
  * (that is Tabs) and not for on/off. The picked one is raised on the track.
  */
-export function Segmented<V extends string>({ options, value, onChange, label, size = "md", reselect, className }: {
+export function Segmented<V extends string>({ options, value, onChange, onAhead, label, size = "md", reselect, className }: {
   options: readonly SegmentedOption<V>[];
   value: V;
   onChange: (value: V) => void;
+  /** The pointer or the focus is on a value: what it shows may be asked for before the press. */
+  onAhead?: (value: V) => void;
   /** Values that answer a press even when already picked (they open something). */
   reselect?: readonly V[];
   /** What the group chooses, for a screen reader: «Какие чаты». */
@@ -42,6 +44,8 @@ export function Segmented<V extends string>({ options, value, onChange, label, s
             className="ui-seg__item"
             aria-pressed={option.value === value}
             disabled={option.disabled}
+            onMouseEnter={() => onAhead?.(option.value)}
+            onFocus={() => onAhead?.(option.value)}
             onClick={() => {
               if (option.value !== value || reselect?.includes(option.value)) onChange(option.value);
             }}

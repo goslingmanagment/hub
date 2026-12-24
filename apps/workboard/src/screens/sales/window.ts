@@ -1,9 +1,9 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 
-/** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90). */
-export const MAX_DAYS = { sales: 31, coverage: 31, winBack: 90 } as const;
+/** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90, TEAM_SALES_LIST_MAX_DAYS). */
+export const MAX_DAYS = { sales: 31, coverage: 31, winBack: 90, list: 62 } as const;
 
 export interface ReadWindow {
   /** The first Moscow day read. */
@@ -51,3 +51,9 @@ export function salesWindowQuery<T extends { to: string }>(name: string, window:
     enabled: enabled && !window.beyond,
   });
 }
+
+/**
+ * A tab of «Продажи»: until the chosen days' own answer comes, the one of the days left stays, `isPlaceholderData`
+ * (SalesContent draws it pale). Beyond Hub's reach none is coming, and nothing stays.
+ */
+export const keepShown = ({ beyond }: ReadWindow) => (beyond ? {} : { placeholderData: keepPreviousData });

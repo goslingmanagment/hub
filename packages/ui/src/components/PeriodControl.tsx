@@ -68,11 +68,13 @@ function usePicked(value: PeriodSpec, onChange: (spec: PeriodSpec) => void) {
  * The dates are always written («2–8 нояб.»), never a bare «Неделя». The arrows
  * step whole weeks and stop at the current one.
  */
-export function PeriodControl({ value: given, today, onChange, className }: {
+export function PeriodControl({ value: given, today, onChange, onAhead, className }: {
   value: PeriodSpec;
   /** Today in Moscow (`moscowToday()`): the end of every period. */
   today: MoscowDay;
   onChange: (spec: PeriodSpec) => void;
+  /** The pointer or the focus is on what gives this period: it may be asked for before the press. */
+  onAhead?: ((spec: PeriodSpec) => void) | undefined;
   className?: string;
 }) {
   const { shown: value, pick: change, step } = usePicked(given, onChange);
@@ -82,20 +84,17 @@ export function PeriodControl({ value: given, today, onChange, className }: {
   const customAnchor = useRef<HTMLDivElement>(null);
   const atCurrentWeek = value.kind === "week" && value.monday >= mondayOf(today);
 
-  function pick(next: Mode) {
-    if (next === "range") {
-      setCustomOpen(true);
-      return;
-    }
-    if (next === "week") change({ kind: "week", monday: mondayOf(today) });
-    else change({ kind: "days", days: next === "14" ? 14 : 30 });
+  function specOf(next: Exclude<Mode, "range">): PeriodSpec {
+    return next === "week" ? { kind: "week", monday: mondayOf(today) } : { kind: "days", days: next === "14" ? 14 : 30 };
   }
+  /** What an arrow listens to besides its press. */
+  const ahead = (spec: () => PeriodSpec) => (onAhead ? { onMouseEnter: () => onAhead(spec()), onFocus: () => onAhead(spec()) } : {});
 
   return (
     <div className={["ui-period", className].filter(Boolean).join(" ")} role="group" aria-label="Период">
       <div className="ui-period__dates">
         {value.kind === "week" && (
-          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => step(stepWeek(value, -1, today))}>
+          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => step(stepWeek(value, -1, today))} {...ahead(() => stepWeek(value, -1, today))}>
             <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
           </button>
         )}
@@ -115,6 +114,7 @@ export function PeriodControl({ value: given, today, onChange, className }: {
             title={atCurrentWeek ? "Это текущая неделя" : "Неделя позже"}
             disabled={atCurrentWeek}
             onClick={() => step(stepWeek(value, 1, today))}
+            {...ahead(() => stepWeek(value, 1, today))}
           >
             <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
           </button>
@@ -124,7 +124,8 @@ export function PeriodControl({ value: given, today, onChange, className }: {
         <Segmented<Mode>
           label="Длина периода"
           value={mode}
-          onChange={pick}
+          onChange={(next) => (next === "range" ? setCustomOpen(true) : change(specOf(next)))}
+          onAhead={(next) => { if (next !== "range") onAhead?.(specOf(next)); }}
           reselect={["range"]}
           options={[
             { value: "week", label: "Неделя" },

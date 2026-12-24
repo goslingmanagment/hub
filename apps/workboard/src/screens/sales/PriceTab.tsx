@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useLocation } from "react-router";
 import { Button, Disclosure, Drawer, EmptyState, Hint, LinkButton, Mark, Money, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
@@ -11,17 +12,18 @@ import {
   MIN_SAMPLE,
   bestPrice,
   cheapShare,
+  keepShown,
   perMessageMills,
   priceView,
   readWindow,
+  salesPpvQuery,
   share,
-  useSalesPpv,
   type PpvCell,
   type PpvCounts,
   type PpvLine,
   type PriceView,
 } from "./data";
-import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, MoneyBar, NoAnswer, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, MoneyBar, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
 import { usePeopleIndex } from "@/shared/people";
 
 /**
@@ -253,7 +255,7 @@ export function PriceTab() {
   const { page, setPage } = usePageFilter();
   const { by, open, setBy, setOpen } = useSalesParams();
   const window = readWindow(period, today, MAX_DAYS.sales);
-  const query = useSalesPpv(window);
+  const query = useQuery({ ...salesPpvQuery(window), ...keepShown(window) });
   const people = usePeopleIndex();
   const { data } = query;
   const view = useMemo(() => (data ? priceView(data, page, people) : null), [data, page, people]);
@@ -320,8 +322,8 @@ export function PriceTab() {
   return (
     <>
       <SalesHeader read={query} />
-      <div className="wb-content">
-        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />
+      <SalesContent kept={query.isPlaceholderData}>
+        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label && !query.isPlaceholderData ? { shown: label } : {})} />
         {body}
         <Folds>
           {view && view.all.total.sent > 0 && (
@@ -364,7 +366,7 @@ export function PriceTab() {
             <p>Это ориентир, а не основание для оплаты.</p>
           </HowItCounts>
         </Folds>
-      </div>
+      </SalesContent>
       {openLine && view && <LineDrawer line={openLine} all={view.all} onClose={() => setOpen(null)} windowLabel={label} />}
     </>
   );

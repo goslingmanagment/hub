@@ -1,21 +1,25 @@
 /**
  * Что продаёт — the data layer (spec §4.5). The screens read only this file.
  *
- * An adapter over five operations, each asked for the Moscow days of the period (`from`–`to`, both included):
+ * An adapter over its operations, each asked for the Moscow days of the period (`from`–`to`, both included):
  *   - Цена: `teamSalesPpv` (≤ 31 days) — PPVs by page, by chatter (`chatters[]`) and price;
  *   - Скорость ответа: `teamSalesReplies` (≤ 31) — reply delay against a purchase within 24 h;
  *   - Возврат фанов: `teamWinBackResults` (≤ 90), `teamWinBackApproaches` (owner) and the
  *     one write here, `teamWinBackApproachSave` (the console's body and texts:
  *     apps/dashboard/src/pages/team/TeamWinBackPage.tsx:141-178, api/team.ts:89-98);
- *   - Приветствия и охват: `teamGreetings` (≤ 31), `teamEmptyHours` (≤ 31).
+ *   - Приветствия и охват: `teamGreetings` (≤ 31), `teamEmptyHours` (≤ 31);
+ *   - Список продаж: `teamSalesList`, a page of it at a time.
+ *
+ * Another period is drawn at once: what was shown stays, pale, while its answer comes (`keepShown`), and the answers one
+ * press away are asked for before it (./ahead.ts).
  *
  * `readWindow` cuts the period to what Hub reads. The page filter narrows the pages here, in the browser (Hub reads
  * every page the viewer reaches); a chatter's numbers cover all pages (Hub has no chatter × page split yet).
  *
  * Query keys start with "sales".
  */
-import { useQuery } from "@tanstack/react-query";
-import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { infiniteQueryOptions } from "@tanstack/react-query";
+import type { KernelOperationResponse, TeamSaleHomeFilterWire, TeamSalesListResponse } from "@agency_hub_core/contracts";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { addDays, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReply";
@@ -23,7 +27,7 @@ import { kernel } from "@/shared/hub";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { salesWindowQuery, type ReadWindow } from "./window.js";
 
-export { MAX_DAYS, readWindow, type ReadWindow } from "./window.js";
+export { MAX_DAYS, keepShown, readWindow, type ReadWindow } from "./window.js";
 
 // ------------------------------------------------------------- Shared shapes
 
@@ -191,9 +195,7 @@ export function priceView(data: PpvResponse, page: string | null, people: People
   return { from: data.from, to: data.to, all, pages, chatters, firstPpv };
 }
 
-export function useSalesPpv(window: ReadWindow) {
-  return useQuery(salesWindowQuery("ppv", window, (query, signal) => kernel.teamSalesPpv({ query }, { signal })));
-}
+export const salesPpvQuery = (window: ReadWindow) => salesWindowQuery("ppv", window, (query, signal) => kernel.teamSalesPpv({ query }, { signal }));
 
 // --------------------------------------------------------------------- Speed
 
@@ -281,9 +283,7 @@ export function speedView(data: RepliesResponse, page: string | null, people: Pe
   return { from: data.from, to: data.to, all: { key: "all", kind: "page", name: page ?? "Все страницы", userId: null, total: sumReplies(byDelay), byDelay }, pages, chatters };
 }
 
-export function useSalesReplies(window: ReadWindow) {
-  return useQuery(salesWindowQuery("replies", window, (query, signal) => kernel.teamSalesReplies({ query }, { signal })));
-}
+export const salesRepliesQuery = (window: ReadWindow) => salesWindowQuery("replies", window, (query, signal) => kernel.teamSalesReplies({ query }, { signal }));
 
 // ------------------------------------------------------------------ Win-back
 
@@ -437,9 +437,8 @@ export function lastMaturedWindow(today: MoscowDay): ReadWindow {
   return { from: addDays(today, -(LAST_MATURED_DAYS - 1)), to: today, exact: true, clipped: false, beyond: false };
 }
 
-export function useWinBackResults(window: ReadWindow, enabled = true) {
-  return useQuery(salesWindowQuery("win-back", window, (query, signal) => kernel.teamWinBackResults({ query }, { signal }), enabled));
-}
+export const winBackQuery = (window: ReadWindow, enabled = true) =>
+  salesWindowQuery("win-back", window, (query, signal) => kernel.teamWinBackResults({ query }, { signal }), enabled);
 
 // --------------------------------------------------- Greetings and coverage
 
@@ -532,10 +531,24 @@ export function coverageView(data: EmptyHoursResponse, page: string | null): Cov
   };
 }
 
-export function useGreetings(window: ReadWindow) {
-  return useQuery(salesWindowQuery("greetings", window, (query, signal) => kernel.teamGreetings({ query }, { signal })));
-}
+export const greetingsQuery = (window: ReadWindow) => salesWindowQuery("greetings", window, (query, signal) => kernel.teamGreetings({ query }, { signal }));
 
-export function useEmptyHours(window: ReadWindow) {
-  return useQuery(salesWindowQuery("empty-hours", window, (query, signal) => kernel.teamEmptyHours({ query }, { signal })));
-}
+export const emptyHoursQuery = (window: ReadWindow) => salesWindowQuery("empty-hours", window, (query, signal) => kernel.teamEmptyHours({ query }, { signal }));
+
+// ------------------------------------------------------------- Список продаж
+
+export interface SalesListAsked { from: MoscowDay; to: MoscowDay; page: string | null; home: TeamSaleHomeFilterWire }
+
+/**
+ * Until it comes, the same list of the days left stays: never another page's sales nor those under another filter, and
+ * not an empty one — it would say of the chosen days that nothing was sold.
+ */
+export const salesListQuery = ({ from, to, page, home }: SalesListAsked) => infiniteQueryOptions({
+  meta: { suppressGlobalError: true },
+  queryKey: ["sales", "list", from, to, page, home] as const,
+  queryFn: ({ pageParam, signal }) => kernel.teamSalesList({ query: { from, to, home, offset: pageParam, ...(page ? { pageLabel: page } : {}) } }, { signal }),
+  initialPageParam: 0,
+  getNextPageParam: (last: TeamSalesListResponse) => last.nextOffset ?? undefined,
+  placeholderData: (shown, query) => (query?.queryKey[4] === page && query.queryKey[5] === home && shown?.pages[0]?.counts.all ? shown : undefined),
+  staleTime: 60_000,
+});

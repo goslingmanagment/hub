@@ -22,7 +22,7 @@
  *     with the FIRST person: every answer is checked.
  *   - «Продажи → Цена, Скорость» read exactly what «Что продаёт» reads for its
  *     chatter panel — `teamSalesPpv` / `teamSalesReplies` through the sales
- *     group's data layer (`useSalesPpv`, `priceView`, `MIN_SAMPLE`…): one
+ *     group's data layer (`salesPpvQuery`, `priceView`, `MIN_SAMPLE`…): one
  *     window, one comparison (everyone together), one small-sample rule, so
  *     one chatter shows the same shares on both screens (X1).
  *
@@ -41,7 +41,7 @@ import { kernel } from "@/shared/hub";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
-import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
+import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, salesPpvQuery, salesRepliesQuery, speedView, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
 import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_core/ui/people/words";
@@ -517,8 +517,8 @@ export interface PersonRates {
  */
 export function usePersonRates(userIds: readonly number[], period: ResolvedPeriod, today: string, page: string | null): PersonRates {
   const window = readWindow(period, today, MAX_DAYS.sales);
-  const ppv = useSalesPpv(window);
-  const replies = useSalesReplies(window);
+  const ppv = useQuery(salesPpvQuery(window));
+  const replies = useQuery(salesRepliesQuery(window));
   const price = ppv.data ? priceView(ppv.data, page) : null;
   const speed = replies.data ? speedView(replies.data, page) : null;
   const own = (line: { userId: number | null }) => line.userId !== null && userIds.includes(line.userId);

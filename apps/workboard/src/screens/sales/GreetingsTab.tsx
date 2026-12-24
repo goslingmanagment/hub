@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { memo, useMemo, useState } from "react";
 import { Button, Card, Disclosure, Drawer, EmptyState, Facts, HeatGrid, Mark, Money, RateBar, Section, Table, TimeMsk, Tooltip, type Column, type HeatStep } from "@agency_hub_core/ui";
 import { formatCount, formatDay, formatDuration, formatOf, formatPercent } from "@agency_hub_core/ui/format";
@@ -10,10 +11,11 @@ import {
   MIN_SAMPLE,
   REPLY_NORM_MINUTES,
   coverageView,
+  emptyHoursQuery,
+  greetingsQuery,
   greetingsView,
+  keepShown,
   readWindow,
-  useEmptyHours,
-  useGreetings,
   type Broadcast,
   type CoverageView,
   type EmptyHoursLine,
@@ -21,7 +23,7 @@ import {
   type GreetingsTotals,
   type GreetingsView,
 } from "./data";
-import { barWidth, BeyondReach, Folds, HowItCounts, LineName, NoAnswer, SalesHeader, WindowNotice, openColumn, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { barWidth, BeyondReach, Folds, HowItCounts, LineName, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, skeletonColumns, useSalesParams, windowWords } from "./parts";
 
 /**
  * Приветствия и охват: are new subscribers greeted by a person and do they buy
@@ -415,8 +417,9 @@ export function GreetingsTab() {
   const { open, setOpen } = useSalesParams();
   const { isOwner } = useMe();
   const window = readWindow(period, today, MAX_DAYS.coverage);
-  const greetings = useGreetings(window);
-  const hours = useEmptyHours(window);
+  const greetings = useQuery({ ...greetingsQuery(window), ...keepShown(window) });
+  const hours = useQuery({ ...emptyHoursQuery(window), ...keepShown(window) });
+  const kept = greetings.isPlaceholderData || hours.isPlaceholderData;
   const greetingsShown = useMemo(() => (greetings.data ? greetingsView(greetings.data, page) : null), [greetings.data, page]);
   const coverage = useMemo(() => (hours.data ? coverageView(hours.data, page) : null), [hours.data, page]);
   const label = hours.data ? windowWords(hours.data.from, hours.data.to) : greetings.data ? windowWords(greetings.data.from, greetings.data.to) : "";
@@ -425,8 +428,8 @@ export function GreetingsTab() {
   return (
     <>
       <SalesHeader read={greetings.isRefetchError ? greetings : hours} />
-      <div className="wb-content">
-        <WindowNotice window={window} maxDays={MAX_DAYS.coverage} {...(label ? { shown: label } : {})} />
+      <SalesContent kept={kept}>
+        <WindowNotice window={window} maxDays={MAX_DAYS.coverage} {...(label && !kept ? { shown: label } : {})} />
         {window.beyond ? <BeyondReach maxDays={MAX_DAYS.coverage} /> : (
           <>
             <GreetingsBlock
@@ -488,7 +491,7 @@ export function GreetingsTab() {
             </p>
           </HowItCounts>
         </Folds>
-      </div>
+      </SalesContent>
       {openPage && <GreetingDrawer page={openPage} onClose={() => setOpen(null)} windowLabel={label} />}
     </>
   );

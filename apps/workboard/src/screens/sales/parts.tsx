@@ -1,6 +1,7 @@
 import { useMe } from "@/shared/useMe";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import type { TeamSaleHomeFilterWire } from "@agency_hub_core/contracts";
 import { useLocation, useMatch, useSearchParams } from "react-router";
 import { Bar, Button, Disclosure, EmptyState, ErrorState, Money, Notice, PageLabel, Person, Segmented, Tabs, Tooltip, cx, type Column } from "@agency_hub_core/ui";
 import { formatDayRange } from "@agency_hub_core/ui/format";
@@ -8,6 +9,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { ScreenHeader, type HubRead } from "@/shared/ScreenHeader";
 import { carryParams } from "@/shared/links";
 import { usePeriod } from "@/shared/usePeriod";
+import { useSalesAhead } from "./ahead";
 import type { ReadWindow, SalesBy } from "./data";
 import "./sales.css";
 
@@ -63,13 +65,15 @@ export function useSalesParams() {
  * nothing when the numbers cover the period on screen (X6), the words of an
  * other window when they do not («Ответы до 7 нояб. 01:20: последние сутки…»).
  */
-export function SalesHeader({ meta, read, period = true, pageFilter = true }: {
+export function SalesHeader({ meta, read, home = "all", period = true, pageFilter = true }: {
   meta?: ReactNode;
   /** «Рассылки» has no period of Workboard's and a filter of its own (one Fansly page). */
   period?: boolean;
   pageFilter?: boolean | ReactNode;
   /** The tab's read. */
   read?: HubRead;
+  /** «Список продаж»: whose sales it shows. */
+  home?: TeamSaleHomeFilterWire;
 }) {
   const location = useLocation();
   const current = useMatch("/sales/:tab")?.params.tab;
@@ -78,6 +82,8 @@ export function SalesHeader({ meta, read, period = true, pageFilter = true }: {
   if (by === "chatters") carried.set("by", by);
   const search = carried.toString();
   const { isOwner } = useMe();
+  const tabs = TABS.filter((item) => (!item.sleeping || item.tab === current) && (!("ownerOnly" in item) || isOwner));
+  const ahead = useSalesAhead(current ?? "", tabs.map((item) => item.tab), home);
   return (
     <ScreenHeader
       title="Продажи"
@@ -87,9 +93,18 @@ export function SalesHeader({ meta, read, period = true, pageFilter = true }: {
       // space keeps the line's height: the tabs do not jump when there is something to say in it.
       meta={meta ?? "\u00a0"}
       read={read}
-      tabs={<Tabs label="Разделы" items={TABS.filter((item) => (!item.sleeping || item.tab === current) && (!("ownerOnly" in item) || isOwner)).map((item) => ({ to: { pathname: `/sales/${item.tab}`, search: search ? `?${search}` : "" }, label: item.label }))} />}
+      onPeriodAhead={ahead.period}
+      tabs={<Tabs label="Разделы" items={tabs.map((item) => ({ to: { pathname: `/sales/${item.tab}`, search: search ? `?${search}` : "" }, label: item.label, onAhead: () => ahead.tab(item.tab) }))} />}
     />
   );
+}
+
+/**
+ * What stands under the header. While it is `kept` — of the days left, until the chosen ones' own numbers come — it is
+ * pale and nothing in it answers a press.
+ */
+export function SalesContent({ kept, children }: { kept: boolean; children: ReactNode }) {
+  return <div className={cx("wb-content", kept && "sales-kept")} aria-busy={kept || undefined} inert={kept}>{children}</div>;
 }
 
 /** «По страницам | По чаттерам»: one switch for the lists that have both cuts. */

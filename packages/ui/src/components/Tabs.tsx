@@ -10,6 +10,8 @@ export interface TabItem {
   count?: number | undefined;
   /** Current only on this exact address, not below it. */
   end?: boolean;
+  /** The pointer or the focus is on it: what it opens may be asked for before the press. */
+  onAhead?: () => void;
 }
 
 /**
@@ -22,7 +24,7 @@ export function Tabs({ items, label, className }: { items: readonly TabItem[]; l
   return (
     <nav ref={row} aria-label={label} className={cx("ui-tabs", className)}>
       {items.map((item, index) => (
-        <NavLink key={index} to={item.to} end={item.end} className="ui-tab">
+        <NavLink key={index} to={item.to} end={item.end} className="ui-tab" onMouseEnter={item.onAhead} onFocus={item.onAhead}>
           {item.label}
           {item.count !== undefined && item.count > 0 && <span className="ui-tab__count">{item.count.toLocaleString("ru-RU")}</span>}
         </NavLink>

@@ -1,7 +1,10 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { addDays } from "@agency_hub_core/ui/moscow";
-import { readWindow, salesWindowQuery } from "../apps/workboard/src/screens/sales/window.ts";
-import { QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+import { keepShown, readWindow, salesWindowQuery } from "../apps/workboard/src/screens/sales/window.ts";
+import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteQueryObserverOptions } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const teamSalesList = vi.hoisted(() => vi.fn());
+vi.mock("../apps/workboard/src/shared/hub.ts", () => ({ kernel: { teamSalesList } }));
 
 const today = "2026-12-22";
 
@@ -52,4 +55,34 @@ it("does not show a cached 31-day total for a period entirely beyond Hub's reach
   expect(observer.getCurrentResult().data).toBeDefined();
   observer.setOptions(sales(addDays(today, -45), addDays(today, -31)));
   expect(observer.getCurrentResult().data).toBeUndefined();
+});
+
+it("keeps the numbers of the days left until the chosen ones' own come, and none of them beyond Hub's reach", async () => {
+  const client = new QueryClient();
+  const week = readWindow({ from: addDays(today, -6), to: today }, today, 31);
+  await client.fetchQuery(sales(week.from, today));
+  const observer = new QueryObserver(client, { ...sales(week.from, today), ...keepShown(week) });
+  observer.setOptions({ ...sales(addDays(today, -29), today), ...keepShown(readWindow({ from: addDays(today, -29), to: today }, today, 31)) });
+  expect(observer.getCurrentResult()).toMatchObject({ isPlaceholderData: true, data: { days: `${week.from}/${today}` } });
+  observer.setOptions({ ...sales(addDays(today, -45), addDays(today, -31)), ...keepShown(readWindow({ from: addDays(today, -45), to: addDays(today, -31) }, today, 31)) });
+  expect(observer.getCurrentResult().data).toBeUndefined();
+});
+
+it("keeps the list of the days left for the same page and filter alone, and never an empty one", async () => {
+  const DATA = "../apps/workboard/src/screens/sales/data.ts";
+  const { salesListQuery } = await import(DATA) as { salesListQuery: (asked: { from: string; to: string; page: string | null; home: string }) => InfiniteQueryObserverOptions };
+  const week = { from: addDays(today, -6), to: today, page: "page-a", home: "all" };
+  const month = { ...week, from: addDays(today, -29) };
+  const kept = async (count: number, next: typeof week) => {
+    const client = new QueryClient();
+    teamSalesList.mockResolvedValue({ sales: [], counts: { all: count }, nextOffset: null });
+    const observer = new InfiniteQueryObserver(client, salesListQuery(week));
+    await observer.refetch();
+    observer.setOptions(salesListQuery(next));
+    return observer.getCurrentResult().isPlaceholderData;
+  };
+  expect(await kept(3, month)).toBe(true);
+  expect(await kept(3, { ...month, page: "page-b" })).toBe(false);
+  expect(await kept(3, { ...week, home: "owner" })).toBe(false);
+  expect(await kept(0, month)).toBe(false);
 });

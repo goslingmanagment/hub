@@ -5,12 +5,12 @@ import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale }
 import { Button, EmptyState, Money, PageLabel, Section, Segmented, Skeleton, Table, cx, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
-import { Folds, HowItCounts, NoAnswer, SalesHeader, skeletonColumns } from "./parts";
+import { salesListQuery } from "./data";
+import { Folds, HowItCounts, NoAnswer, SalesContent, SalesHeader, skeletonColumns } from "./parts";
 
 /**
  * Список продаж (products plan §2.3): every sale of the viewer's teams in the period, the newest first — whose it is
@@ -52,19 +52,6 @@ function useHomeFilter(): [TeamSaleHomeFilterWire, (value: TeamSaleHomeFilterWir
     return updated;
   }, { replace: true });
   return [value, set];
-}
-
-function useSalesList(input: { from: string; to: string; page: string | null; home: TeamSaleHomeFilterWire }) {
-  return useInfiniteQuery({
-    meta: { suppressGlobalError: true },
-    queryKey: ["sales", "list", input.from, input.to, input.page, input.home] as const,
-    queryFn: ({ pageParam, signal }) => kernel.teamSalesList({
-      query: { from: input.from, to: input.to, home: input.home, offset: pageParam, ...(input.page ? { pageLabel: input.page } : {}) },
-    }, { signal }),
-    initialPageParam: 0,
-    getNextPageParam: (last: TeamSalesListResponse) => last.nextOffset ?? undefined,
-    staleTime: 60_000,
-  });
 }
 
 type SaleCounts = TeamSalesListResponse["counts"];
@@ -145,11 +132,13 @@ export function ListTab() {
   const { isOwner } = useMe();
   // Nobody's sales are hidden from chatters and team leads (H8): never offer or query the «Ничьи» chip for them.
   const home: TeamSaleHomeFilterWire = !isOwner && rawHome === "nobody" ? "all" : rawHome;
-  const query = useSalesList({ from: period.from, to: period.to, page, home });
+  const query = useInfiniteQuery(salesListQuery({ from: period.from, to: period.to, page, home }));
   const answer = query.data;
   const first = answer?.pages[0] ?? null;
   const rows = useMemo(() => answer?.pages.flatMap((one) => one.sales) ?? [], [answer]);
-  const counts = useCounts(`${period.from}:${period.to}:${page ?? ""}`, first?.counts ?? null);
+  const kept = query.isPlaceholderData;
+  // The counts of the days left are not written down as these days'.
+  const counts = useCounts(`${period.from}:${period.to}:${page ?? ""}`, kept ? null : first?.counts ?? null) ?? first?.counts ?? null;
   const shown = FILTERS.filter((one) => {
     if (one.value === "nobody" && !isOwner) return false;
     return one.value === "all" || one.value === home || (counts !== null && counts[one.value] > 0 && !(one.value === "mine" && isOwner));
@@ -206,8 +195,8 @@ export function ListTab() {
 
   return (
     <>
-      <SalesHeader read={query} />
-      <div className="wb-content">
+      <SalesHeader read={query} home={home} />
+      <SalesContent kept={kept}>
         {body}
         <Folds>
           <HowItCounts>
@@ -226,7 +215,7 @@ export function ListTab() {
             </p>
           </HowItCounts>
         </Folds>
-      </div>
+      </SalesContent>
     </>
   );
 }
