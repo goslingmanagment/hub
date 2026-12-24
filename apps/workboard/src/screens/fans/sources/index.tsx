@@ -1,15 +1,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Clock3, Eye, EyeOff, Folder, ListChecks, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Star, MousePointer2, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
+import { fanSourceListBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { previewId } from "@/app/document";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useSourceLinks } from "@/shared/reactivation";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { useTurn } from "./useTurn.js";
 import { useMe } from "@/shared/useMe";
+import { useMinute } from "../useMinute.js";
 import { Avatar, Card } from "./Card.js";
 import { Reader } from "./Reader.js";
 import { accessLost, actionDetail, actionName, canChat, clock, compareRows, day, elapsed, groupMatches, lane, lastName,
@@ -31,6 +34,7 @@ function SyncClock({ label, at, sync, asOf }: {
   </span>;
 }
 
+const boardHere: WbBuilder<{ binding: number }, FanSourceBoard | null> = fanSourceListBuilder;
 const automatic = { retry: false, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 
 export function ReactivationScreen({ modes, privacy }: {
@@ -45,9 +49,10 @@ export function ReactivationScreen({ modes, privacy }: {
   const source = params.has("source") ? sources.find((s) => String(s.binding) === params.get("source")) : sources[0];
   const binding = source?.binding;
   const queryKey = useMemo(() => ["fanSourceList", user?.id, binding] as const, [user?.id, binding]);
-  const board = useQuery({
+  const open = allowed && !accessLost(links.error) ? binding : undefined;
+  const board = useAnswer(boardHere, open === undefined ? null : { binding: open }, {
     ...automatic, queryKey, queryFn: ({ signal }) => kernel.fanSourceList({ params: { binding: String(binding) } }, { signal }),
-    enabled: allowed && !!binding && !accessLost(links.error), refetchInterval: 30_000,
+    enabled: open !== undefined, refetchInterval: 30_000,
   });
   const refresh = () => {
     if (!allowed) return;
@@ -69,7 +74,7 @@ export function ReactivationScreen({ modes, privacy }: {
         <SyncClock label="Подписчики" at={data.walkedAt} sync={data.roster} asOf={data.asOf} />
         <SyncClock label="Чаты" at={data.dialogs.at} sync={data.dialogs} asOf={data.asOf} /> МСК
       </span> : null}
-      updatedAt={data ? Date.parse(data.asOf) : 0} stale={error} refreshing={board.isFetching || links.isFetching} onRefresh={refresh}
+      updatedAt={data && board.dataUpdatedAt ? Date.parse(data.asOf) : 0} stale={error} refreshing={board.isFetching || links.isFetching} onRefresh={refresh}
       actions={<div className="sf-head-actions">
         {!unavailable && sources.length > 1 && <select aria-label="Источник" value={binding} onChange={(e) => setParams({ source: e.target.value })}>
           {sources.map((s) => <option key={s.binding} value={s.binding}>{s.title}</option>)}</select>}
@@ -171,11 +176,23 @@ type Editing = { ids: number[]; mode: "list" | "note"; text: string; initial?: s
 type Props = { board: FanSourceBoard; user: number; offline: boolean; queryKey: readonly unknown[]; mask: boolean; refresh: () => void };
 function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
   const { rows, source, view } = board;
+  const asOf = useMinute(board.asOf);
   const prefs = view.preferences;
   const client = useQueryClient();
   const [list, setList] = useState("queue");
   const [topic, setTopic] = useState<QueueGroup>("");
   const { take, working } = useTurn(source.binding, queryKey);
+  const pending = useMutation({
+    mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
+    onSuccess: async (saved) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<FanSourceBoard>(queryKey, (old) => old && old.view.revision < saved.revision ? { ...old, view: saved } : old);
+    },
+    onError: (error) => {
+      if (hubErrorStatus(error) === 409 || accessLost(error)) void client.invalidateQueries({ queryKey });
+    },
+    retry: false,
+  });
   const [selected, select] = useState<number | null>(null);
   const [picked, pick] = useState<number[]>([]);
   const [preview, peek] = useState<number | null>(null);
@@ -204,7 +221,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchor = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const controls = useMemo(() => filters(prefs, board.asOf), [prefs, board.asOf]);
+  const controls = useMemo(() => filters(prefs, asOf), [prefs, asOf]);
   const current = controls.find((f) => f.key === list) ?? controls[0]!;
   const checked = useCallback((r: Row) => !r.archiveBehind && prefs.seen[r.id] === r.version, [prefs]);
   const visible = useMemo(() => {
@@ -213,14 +230,16 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
       && (!q || [shortId(r), ...(mask ? [] : [r.name, r.ref, r.handle, r.sender ?? "", r.lastSender ?? ""])].some((s) => s.toLowerCase().replace("–", "-").includes(q))))
       .sort(compareRows(order, mask));
   }, [checked, current, find, mask, order, rows, skip, topic]);
+  // Who the card was last of. On rows a command is seen in the list before its answer: until it comes the card stays theirs.
+  const cursor = useRef<{ id: number; pos: number; next?: number; previous?: number } | null>(null);
   const match = visible.find((r) => r.id === selected);
-  const focused = reading ? rows.find((r) => r.id === member) : match ?? visible[0];
+  const focused = reading ? rows.find((r) => r.id === member)
+    : match ?? ((working || pending.isPending) && rows.find((r) => r.id === cursor.current?.id) || visible[0]);
   const row = (!reading && hover && !pinned && visible.find((r) => r.id === preview)) || focused;
   const index = row ? visible.indexOf(row) : -1;
   // A chat can leave a live filter when it is taken, answered or put aside. Remember its
   // neighbours so the next click keeps the reader's place, including in a sorted subset.
   const navigation = useRef(0);
-  const cursor = useRef<{ id: number; pos: number; next?: number; previous?: number } | null>(null);
   useEffect(() => {
     if (row && index >= 0) cursor.current = { id: row.id, pos: index, next: visible[index + 1]?.id, previous: visible[index - 1]?.id };
   }, [row, index, visible]);
@@ -234,17 +253,6 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
   const stale = offline || (reading && !!chatVersion && chatVersion !== row?.version);
   const locked = previewId !== null || working || stale || !!row?.archiveBehind || (reading && !chatVersion);
   const active = useMemo(() => picked.filter((id) => visible.some((r) => r.id === id)), [picked, visible]);
-  const pending = useMutation({
-    mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
-    onSuccess: async (saved) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<FanSourceBoard>(queryKey, (old) => old && old.view.revision < saved.revision ? { ...old, view: saved } : old);
-    },
-    onError: (error) => {
-      if (hubErrorStatus(error) === 409 || accessLost(error)) void client.invalidateQueries({ queryKey });
-    },
-    retry: false,
-  });
   async function save(preferences: Prefs) {
     if (previewId !== null || pending.isPending) return false;
     try {
@@ -311,9 +319,9 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     const text = prefs.notes[row.id] ?? "";
     clearPeek(); select(row.id); edit({ ids: [row.id], mode: "note", text, initial: text });
   }
-  // An open editor must not silently overwrite a note refreshed from another window.
+  // An open editor must not silently overwrite a note refreshed from another window. While it saves, the new text is its own.
   const currentNote = editing?.mode === "note" ? prefs.notes[editing.ids[0]!] ?? "" : undefined;
-  const conflict = editing?.mode === "note" && editing.initial !== currentNote;
+  const conflict = editing?.mode === "note" && !pending.isPending && editing.initial !== currentNote;
   async function submit(name?: string) {
     if (!editing || conflict) return;
     const text = editing.text.trim();
@@ -470,7 +478,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
           <span className="sf-jump-col" />
         </div>
         <Rows rows={visible} covered={reading && !!row} selected={row?.id} ticked={active} stars={prefs.stars} seen={checked} mask={mask}
-          waiting={order[0]?.key === "waitingSince"} asOf={board.asOf} ready={board.chatReady} locked={locked} on={on} />
+          waiting={order[0]?.key === "waitingSince"} asOf={asOf} ready={board.chatReady} locked={locked} on={on} />
         {!visible.length && <div className="sf-empty">{find ? "Совпадений нет" : skip ? "Непросмотренных фанов нет" : list === "queue" ? "В этой очереди пока никого нет" : "Список пуст"}
           {list !== "all" && <button onClick={() => { choose("all"); search(find); }}>{find ? "Искать по всему трафику" : "Весь трафик"}</button>}
           {(find || skip || topic) && <button onClick={() => { search(""); setSkip(false); setTopic(""); }}>Сбросить фильтры</button>}</div>}
@@ -488,7 +496,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     </div>
     {row && !hidden && <Card row={row} mask={mask} reading={reading} preview={preview === row.id && preview !== focused?.id}
       pin={pinned} pinned={() => { select(row.id); setPinned(!pinned); clearPeek(); }} index={index} count={visible.length}
-      ready={board.chatReady} asOf={board.asOf} next={!!neighbour(1)} prev={!!neighbour(-1)}
+      ready={board.chatReady} asOf={asOf} next={!!neighbour(1)} prev={!!neighbour(-1)}
       launch={() => launch(row)} defer={() => void putAside(row)} release={() => void take(row, "release")}
       binding={source.binding} pageLabel={source.pageLabel} star={prefs.stars.includes(row.id)} toggle={toggleStar} check={mark} checked={checked(row)}
       stale={stale} busy={previewId !== null || pending.isPending} locked={locked} note={prefs.notes[row.id] ?? ""} edit={note} add={() => add([row.id])}

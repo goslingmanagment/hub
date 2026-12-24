@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
@@ -17,7 +17,17 @@ type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 function useConversation({ board, row, user, mask }: Context, ahead: Row | undefined) {
   const { pageLabel } = board.page;
   const client = useQueryClient();
-  const history = useInfiniteQuery({ ...historyQuery(user, pageLabel, row), enabled: row.hasChat && !mask });
+  // A message that comes while the chat is open is read into it: under the key of the row's next version the conversation
+  // would begin anew, and the place it is read at be lost.
+  const [opened] = useState(row);
+  const history = useInfiniteQuery({ ...historyQuery(user, pageLabel, opened), enabled: row.hasChat && !mask });
+  const { refetch } = history;
+  const read = useRef(row.version);
+  useEffect(() => {
+    if (read.current === row.version) return;
+    read.current = row.version;
+    if (row.hasChat && !mask) void refetch();
+  }, [row.version]);
   // The next fan's conversation comes while this one is read: once, and never before this one is here.
   const next = !mask && (history.isSuccess || !row.hasChat) && ahead?.hasChat ? ahead : undefined;
   useEffect(() => {

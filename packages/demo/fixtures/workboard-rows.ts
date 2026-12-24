@@ -6,6 +6,7 @@ import {
 
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
+import { fansRows } from "./rows-fans.ts";
 import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { shellHandlers } from "./shell.ts";
@@ -40,6 +41,7 @@ const KINDS: DemoRows = {
     });
   },
   ...waitingRows,
+  ...fansRows,
 };
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person"];

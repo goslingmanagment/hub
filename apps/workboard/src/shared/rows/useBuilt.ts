@@ -72,7 +72,7 @@ type Fields = "data" | "error" | "status" | "fetchStatus" | "isPending" | "isLoa
   | "isRefetchError" | "isPlaceholderData" | "isPaused" | "dataUpdatedAt" | "refetch";
 /** Case by case, so that «it is not pending and not an error» still says there is data. */
 type Read<Result, Answer> = Result extends unknown
-  ? Omit<Pick<Result, Fields & keyof Result>, "refetch"> & { refetch: () => Promise<{ data: Answer | undefined }> } : never;
+  ? Omit<Pick<Result, Fields & keyof Result>, "refetch"> & { refetch: (options?: { cancelRefetch?: boolean }) => Promise<{ data: Answer | undefined }> } : never;
 
 /** `fresh` — what is to be said of the answer's age; the old read says it with `dataUpdatedAt`. */
 export type Answered<Answer> = Read<UseQueryResult<Answer>, Answer> & { fresh: Fresh };

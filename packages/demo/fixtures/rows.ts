@@ -12,9 +12,9 @@ export type DemoRows = { [Kind in WbKindName]?: (request: DemoRequest) => Omit<W
  * no second copy of it to keep. Null — refused, as Hub refuses the reader: they have no such rows.
  */
 export function answerOf<Key extends KernelOperationKey>(
-  handlers: DemoHandlers, operation: Key, request: DemoRequest, query: Record<string, string> = {},
+  handlers: DemoHandlers, operation: Key, request: DemoRequest, query: Record<string, string> = {}, params: Record<string, string> = {},
 ): KernelOperationResponse<Key> | null {
-  const answer = handlers[operation]?.({ ...request, params: {}, query, body: null });
+  const answer = handlers[operation]?.({ ...request, params, query, body: null });
   if (answer === undefined) throw new Error(`demo: the rows are made of ${operation}, and it has no answer`);
   return isDemoReply(answer) ? null : answer as KernelOperationResponse<Key>;
 }

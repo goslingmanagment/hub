@@ -1,7 +1,9 @@
-import { infiniteQueryOptions, keepPreviousData, queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { FAN_PULSE_QUEUES, type FanPulseCounts, type FanPulseQueue } from "@agency_hub_core/contracts";
+import { infiniteQueryOptions, keepPreviousData, queryOptions, replaceEqualDeep, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import { FAN_PULSE_QUEUES, type FanPulseCounts, type FanPulseList, type FanPulsePreview, type FanPulseQueue } from "@agency_hub_core/contracts";
+import { fanPulseListBuilder, fanPulsePreviewsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
+import { useAnswer, useBuilt, useRowsTab } from "@/shared/rows/useBuilt";
 import { accessLost } from "../sources/model.js";
 import { figuresOf, joined } from "./figures.js";
 import type { Collection, Row } from "./model.js";
@@ -22,6 +24,9 @@ export function pageQuery(user: number, pageLabel: string) {
     gcTime: 0,
   });
 }
+
+/** The same of the rows of this tab: everyone is in it at once, so nothing below about parts is theirs. */
+const everyoneHere: WbBuilder<{ pageLabel: string }, Omit<FanPulseList, "next"> | null> = fanPulseListBuilder;
 
 /** The people of one answer of a queue. */
 const PART = 50;
@@ -56,6 +61,51 @@ export function historyQuery(user: number, pageLabel: string, { member, version 
   });
 }
 
+/**
+ * What the team's own messages came to (`calibration.reach`): the owner's alone, and no row's. Hub is asked for it when it is
+ * looked at, with the least part of a list that carries it.
+ */
+export function useReach(user: number, pageLabel: string, asked: boolean) {
+  return useQuery({
+    queryKey: ["fanPulseReach", user, pageLabel],
+    queryFn: async ({ signal }) =>
+      (await kernel.fanPulseList({ params: { pageLabel }, query: { queue: "all", limit: 1 } }, { signal })).calibration?.reach ?? null,
+    enabled: asked, retry: false, staleTime: 60_000, meta: { suppressGlobalError: true },
+  });
+}
+
+function previewsQuery(user: number, pageLabel: string, asOf: string, members: string) {
+  return queryOptions({
+    queryKey: ["fanPulsePreviews", user, pageLabel, asOf, members] as const,
+    queryFn: ({ signal }) => kernel.fanPulsePreviews({ params: { pageLabel }, query: { members } }, { signal }),
+    gcTime: 0, staleTime: 30_000, retry: false, refetchOnWindowFocus: "always",
+    meta: { suppressGlobalError: true },
+    // Filtering or marking a row can change the batch while the other conversations stay on screen.
+    placeholderData: (previous, query) => members && query?.queryKey[1] === user && query.queryKey[2] === pageLabel
+      && query.queryKey[3] === asOf ? previous : undefined,
+  });
+}
+
+const linesHere: WbBuilder<{ pageLabel: string; members: number[] }, { messages: FanPulsePreview[] } | null> = fanPulsePreviewsBuilder;
+type Lines = Readonly<Record<number, FanPulsePreview>>;
+
+/** The last message of each of these fans (`members` — their numbers through a comma). `asked` — Hub may be asked for them now; the rows have them all. */
+export function useLastLines(user: number, pageLabel: string, asOf: string, members: string, asked: boolean) {
+  const read = useAnswer(linesHere, members ? { pageLabel, members: members.split(",").map(Number) } : null,
+    { ...previewsQuery(user, pageLabel, asOf, members), enabled: asked && !!members });
+  // The newest stand first: by its fan and not by its place a line stays the same object when another one passes it.
+  const known = useRef<Lines>({});
+  const lines = useMemo(
+    () => (known.current = replaceEqualDeep(known.current, Object.fromEntries((read.data?.messages ?? []).map((line) => [line.member, line])))),
+    [read.data],
+  );
+  return {
+    lines, failed: read.isPaused || read.isError, loading: read.isFetching || read.isPending,
+    /** Read after the list and not with it: a line may be newer than what the list says of the fan. */
+    apart: useRowsTab() === null,
+  };
+}
+
 const served = (view: Collection): FanPulseQueue => FAN_PULSE_QUEUES.find((name) => name === view) ?? "shift";
 
 /**
@@ -68,13 +118,14 @@ export function usePulseDesk(user: number, pageLabel: string, known: FanPulseCou
   const [idle, setIdle] = useState<{ pageLabel: string; shift: boolean }>();
   const shiftIsEmpty = idle?.pageLabel === pageLabel ? idle.shift : known?.shift === 0;
   const view = requested ?? (shiftIsEmpty ? "all" : "shift");
-  const wanted = everyoneOf === pageLabel || view === "later" || view === "seen";
+  const ofRows = useBuilt(everyoneHere, { pageLabel }).state !== "absent";
+  const wanted = ofRows || everyoneOf === pageLabel || view === "later" || view === "seen";
 
-  const everyone = useQuery({ ...pageQuery(user, pageLabel), enabled: wanted });
+  const everyone = useAnswer(everyoneHere, { pageLabel }, { ...pageQuery(user, pageLabel), enabled: wanted });
   const all = wanted && !everyone.isError && !everyone.isPaused ? everyone.data : undefined;
   const parts = useInfiniteQuery({
     ...partsQuery(user, pageLabel, served(view)),
-    enabled: all === undefined,
+    enabled: !ofRows && all === undefined,
     // Another queue of the same page: its header and counters stay while the rows come.
     placeholderData: (previous, query) => (query?.queryKey[2] === pageLabel && query.queryKey[1] === user ? keepPreviousData(previous) : undefined),
   });
@@ -94,6 +145,8 @@ export function usePulseDesk(user: number, pageLabel: string, known: FanPulseCou
   const hasMore = !whole && served(view) === view && !parts.isPlaceholderData && parts.hasNextPage;
   return {
     view, board, figures,
+    /** When Hub counted what is shown; null — of rows, which are of this moment (their age is said over every screen, `RowsNote`). */
+    readAt: ofRows ? null : board?.asOf ?? null,
     /** `board.rows` is everyone on the page, not a part of the queue. */
     whole,
     /** The rows shown are still another queue's. */
@@ -109,12 +162,12 @@ export function usePulseDesk(user: number, pageLabel: string, known: FanPulseCou
     },
     needEveryone,
     everyoneFailed: wanted && !whole && (everyone.isError || everyone.isPaused),
-    error: lost ?? parts.error,
-    pending: board === undefined && !lost && parts.isPending && !parts.isPaused,
+    error: lost ?? (ofRows ? everyone.error : parts.error),
+    pending: ofRows ? everyone.isPending : board === undefined && !lost && parts.isPending && !parts.isPaused,
     fetching: whole ? everyone.isFetching : parts.isFetching || everyone.isFetching,
     refetch: () => {
       if (wanted) void everyone.refetch();
-      if (!whole) void parts.refetch();
+      if (!whole && !ofRows) void parts.refetch();
     },
   };
 }

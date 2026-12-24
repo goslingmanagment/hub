@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Link2, LockKeyhole, MessageSquare, Search, X } from "lucide-react";
 import type { FanSourceHistory, FanSourceMessage } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
+import { useRowsTab } from "@/shared/rows/useBuilt";
 import { accessLost, clock, day, nameOf, usd, when, type Row } from "./model.js";
 
 type Entry = { ref: string; at: string; label?: string; message?: FanSourceMessage };
@@ -36,10 +37,13 @@ export function Reader(props: Props) {
   const { row, binding, boardKey, onVersion } = props;
   const client = useQueryClient();
   // Keep the reader mounted across edits and new replies. Its version belongs to the result, not the key.
+  // On rows a change of the fan's row reads it again (shared/rows/signals.ts); the timer only makes up for a read that failed.
+  const ofRows = useRowsTab() !== null;
   const history = useQuery({
-    queryKey: ["fanSourceHistory", props.user, binding, row.id], retry: false, refetchInterval: 15_000,
-    refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+    queryKey: ["fanSourceHistory", props.user, binding, row.id], retry: false,
     queryFn: ({ signal }) => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }, { signal }),
+    refetchInterval: ({ state }) => (ofRows && state.status !== "error" && state.data?.version === row.version ? false : 15_000),
+    refetchOnWindowFocus: "always", refetchOnReconnect: "always",
   });
   const version = history.data?.version;
   const lost = accessLost(history.error);

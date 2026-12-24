@@ -1,13 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
-import { kernel } from "@/shared/hub";
 import { day, usd, when } from "../sources/model.js";
+import { useMinute } from "../useMinute.js";
 import {
   accessSignal, action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, teamContact, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
+import { useLastLines } from "./pageData.js";
 import "./roster.css";
 
 export type Column = "gross" | "spend30" | "last" | "seen";
@@ -61,8 +61,10 @@ function LastMessage({ message, row }: { message: Preview; row: Row }) {
   </>;
 }
 
-const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selected, open, mark, message }: Pick<Props, "asOf" | "mask" | "frozen" | "open" | "mark"> & {
+const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selected, open, mark, message, changed }: Pick<Props, "asOf" | "mask" | "frozen" | "open" | "mark"> & {
   row: Row; current: boolean; selected: Mark | undefined; message: Preview;
+  /** The message is not the one the row was counted with. */
+  changed: boolean;
 }) {
   const name = shortName(r, mask);
   const canRead = !mask && r.hasChat;
@@ -73,8 +75,6 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных",
   })[r.review.checkpoint.first] : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
   const cue = !mask && r.cue && cues[r.cue];
-  const changed = typeof message === "object" && (message.conversation !== r.conversation ||
-    message.kind !== "mass" && message.at > asOf);
   const contact = !frozen && !changed ? r.contact : undefined;
   const label = changed ? "Сверить чат" : action(r);
   const timing = contact && (contact.stage === "waiting" ? "До " + when(r.nextCheck)
@@ -159,7 +159,7 @@ function useMembers(rows: Row[], asOf: string, mask: boolean) {
 }
 
 /** One history read per visible group. A deep link near the end must not fetch previews for the entire queue. */
-const Group = memo(function Group({ rows, picked, user, pageLabel, searching, marks, ...props }: GroupProps) {
+const Group = memo(function Group({ rows, picked, user, pageLabel, searching, marks, asOf, ...props }: GroupProps) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -168,20 +168,15 @@ const Group = memo(function Group({ rows, picked, user, pageLabel, searching, ma
     observer.observe(body.current!);
     return () => observer.disconnect();
   }, [props.mask]);
-  const members = useMembers(rows, props.asOf, props.mask);
-  const previews = useQuery({
-    queryKey: ["fanPulsePreviews", user, pageLabel, props.asOf, members] as const,
-    queryFn: ({ signal }) => kernel.fanPulsePreviews({ params: { pageLabel }, query: { members } }, { signal }),
-    enabled: visible && !!members && !searching, gcTime: 0, staleTime: 30_000, retry: false, refetchOnWindowFocus: "always",
-    meta: { suppressGlobalError: true },
-    // Filtering or marking a row can change the batch while the other conversations stay on screen.
-    placeholderData: (previous, query) => members && query?.queryKey[1] === user && query.queryKey[2] === pageLabel
-      && query.queryKey[3] === props.asOf ? previous : undefined,
-  });
-  const failed = previews.isPaused || previews.isError;
-  const messages = useMemo(() => new Map(previews.data?.messages.map((line) => [line.member, line])), [previews.data]);
-  return <tbody ref={body}>{rows.map((row, i) => <Person {...props} key={row.member} row={row} current={i === picked} selected={marks.get(markKey(row))}
-    message={failed ? "error" : messages.get(row.member) ?? (previews.isFetching || previews.isPending ? "loading" : undefined)} />)}</tbody>;
+  const members = useMembers(rows, asOf, props.mask);
+  const { lines, failed, loading, apart } = useLastLines(user, pageLabel, asOf, members, visible && !searching);
+  const minute = useMinute(asOf);
+  return <tbody ref={body}>{rows.map((row, i) => {
+    const line = lines[row.member];
+    return <Person {...props} key={row.member} row={row} current={i === picked} selected={marks.get(markKey(row))} asOf={minute}
+      message={failed ? "error" : line ?? (loading ? "loading" : undefined)}
+      changed={!failed && !!line && (line.conversation !== row.conversation || apart && line.kind !== "mass" && line.at > asOf)} />;
+  })}</tbody>;
 });
 
 export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
