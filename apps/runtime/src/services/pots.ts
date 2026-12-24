@@ -64,6 +64,7 @@ import { ledgerChecked, ledgerGet, type LedgerReadApp } from "./ledger-payouts.t
 import { ledgerPotShowSchema, noPotsArchive, potsArchiveOf, type PotsArchive } from "./pots-archive.ts";
 import {
   computePotsSnapshot,
+  potHashOf,
   potParticipantsOn,
   potsCatalogOf,
   readPotCharges,
@@ -938,7 +939,10 @@ export async function postPotDistribution(
   app: PotsApp,
   principal: HumanAuthPrincipal,
   potId: number,
-  body: { day?: string | undefined; formula?: PotFormula | undefined; parts?: ReadonlyArray<{ transactionId: number; baseMills: number }> | undefined },
+  body: {
+    day?: string | undefined; formula?: PotFormula | undefined; parts?: ReadonlyArray<{ transactionId: number; baseMills: number }> | undefined;
+    expectedContentHash?: string | undefined;
+  },
   now: Date = new Date(),
   operator?: OperatorContext,
 ): Promise<{ distribution: PotDistributionItem; savedAt: string }> {
@@ -959,6 +963,16 @@ export async function postPotDistribution(
     if (potsFrom === null) throw new ConflictError("Общаки в Workboard ещё не включены", { reason: "pots_not_active" });
     if (day < potsFrom) {
       throw new ConflictError(`День раздачи ${day} раньше даты включения общаков ${potsFrom}`, { reason: "before_pots_from" });
+    }
+
+    // The pot as the owner saw it, before its debt is taken of it here: a sale come or gone since, a part of one given
+    // elsewhere, another participant of the day — and nothing is posted.
+    if (body.expectedContentHash !== undefined) {
+      const sales = (await computePotsSnapshot(tx)).routedSalesByPot.get(pot.id)!.map(toPotSale);
+      const people = potParticipantsOn(pot, await loadWorkingDays(tx, { from: day, to: day }), day);
+      if (body.expectedContentHash !== potHashOf(pot.id, day, sales, people)) {
+        throw new ConflictError("Общак изменился, посмотрите ещё раз", { reason: "report_changed" });
+      }
     }
 
     // Absorb any outstanding pot chargeback debt before preparing manual distribution parts.

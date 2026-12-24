@@ -20,21 +20,22 @@ import {
   type HandinVersionOffPlatform,
   type HandinVersionRow,
 } from "@agency_hub_core/db";
-import { reportContentHash, reportLineHash, type ReportContentLine, type WbReportStill, type WbShiftReportItem } from "@agency_hub_core/shared";
+import type { WbReportStill, WbShiftReportItem } from "@agency_hub_core/shared";
 
 import { readPeopleWork } from "./chatter-shifts.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, readReportClaims, type ReportClaims } from "./sale-claims.ts";
-import { SALE_RULE } from "./sale-rule.ts";
 import { goneFor, readGoneReport } from "./shift-handin-check.ts";
 import { postTexts } from "./shift-handin-rules.ts";
 import { boardOf, boardOn, nobodysNearLine, phaseOf, readBoardFacts, type BoardFacts, type BoardReport } from "./shift-report-board-view.ts";
 import {
   commentsOf,
+  contentHashOf,
   draftFacts,
   draftLines,
   ledgerStatementOf,
   lineDetails,
+  lineHashOf,
   modelsOfPages,
   offPlatformOfRows,
   pageModelOf,
@@ -280,20 +281,13 @@ export function listItemFor(facts: ReportFacts, reader: ReportReader, draftTotal
   };
 }
 
-/**
- * What a press on the report signs, by the lines its board stands on: the draft's, the candidate's to confirm, the
- * counted version's (packages/shared/src/wb/content-hash.ts).
- */
-export function reportHashesOf({ subject, handin, offPlatform }: BoardReport, lines: readonly HandinVersionLine[], proposals: ReadonlyArray<{ id: number; state: string }>) {
-  const content = lines.map((line): ReportContentLine => ({
-    transactionId: line.transactionId, amountMills: line.amountMills, group: line.group, owner: `${line.rule.home}:${line.rule.toUserId ?? ""}`,
-    shareWith: line.shareWithUserId ?? line.toUserId ?? null, statement: line.statement, settled: line.settled ?? null, disputed: line.disputed,
-  }));
+/** What the person's presses on this report sign now, whole and by the sale. `lines` — what its board stands on; null — it has none. */
+export function pressHashesOf(facts: ReportFacts, lines: readonly HandinVersionLine[] | null): { contentHash: string; lineHashes: Record<string, string> } {
+  const signed = lines ?? facts.draft ?? [];
+  const candidate = phaseOf(facts.handin) === "confirm" ? facts.board?.candidates.at(-1) : undefined;
   return {
-    contentHash: reportContentHash({
-      shiftId: subject.shift.id, reportDate: reportDateOf(subject.shift, handin), ruleVersion: SALE_RULE.version, lines: content, offPlatform, proposals,
-    }),
-    lineHashes: Object.fromEntries(content.flatMap((line) => (line.transactionId === null ? [] : [[String(line.transactionId), reportLineHash(line)]]))),
+    contentHash: contentHashOf(facts, signed, candidate === undefined ? [] : facts.board!.proposals.filter((one) => one.candidateId === candidate.id)),
+    lineHashes: Object.fromEntries(signed.flatMap((line) => (line.transactionId === null ? [] : [[String(line.transactionId), lineHashOf(line)]]))),
   };
 }
 

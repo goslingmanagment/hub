@@ -24,11 +24,11 @@ import {
   answerShiftReportCheck,
   answerShiftReportProposal,
   askShiftReport,
+  BoardConflictError,
   cancelShiftReportFix,
   confirmShiftReport,
   readCurrentShiftReport,
   markShiftReportPostCopied,
-  PhaseConflictError,
   readShiftReportChecks,
   reopenShiftReport,
   resendShiftReport,
@@ -90,17 +90,17 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     fromRows(appContext, principal, builder, query, () => Promise.resolve(null));
 
   /**
-   * A change of ticks or «чья» the phase does not take (`PhaseConflictError`): 409 with the fresh board, so the screen
-   * redraws what is true now. Any other error passes on.
+   * A press on a board that is not the one there is (`BoardConflictError`: the phase does not take it, the report or the
+   * line is another): 409 with the fresh board, so the screen redraws what is true now. Any other error passes on.
    */
   async function withFreshBoard<T>(reply: FastifyReply, actor: ReturnType<typeof handinActorOf>, shiftId: number, body: () => Promise<T>): Promise<T | FastifyReply> {
     try {
       return await body();
     } catch (error) {
-      if (!(error instanceof PhaseConflictError)) throw error;
+      if (!(error instanceof BoardConflictError)) throw error;
       await runReportDeadlines(appContext, new Date(), { shiftId });
       const report = await readShiftReport(appContext, actor, shiftId).catch(() => undefined);
-      return reply.code(409).send({ error: "Conflict", message: error.message, statusCode: 409, reason: "phase", ...(report === undefined ? {} : { report }) });
+      return reply.code(409).send({ error: "Conflict", message: error.message, statusCode: 409, reason: error.reason, ...(report === undefined ? {} : { report }) });
     }
   }
 
@@ -177,11 +177,13 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     });
   });
 
-  server.post("/api/v1/shift-reports/:shiftId/submit", { schema: routeSchemas.shiftReportSubmit }, async (request) => {
+  server.post("/api/v1/shift-reports/:shiftId/submit", { schema: routeSchemas.shiftReportSubmit }, async (request, reply) => {
+    const actor = await person(request);
     // What the person saw on the bar: equal to the candidate, the hand-in is their signature (an older client sends none).
-    return submitShiftReport(appContext, await person(request), {
+    return withFreshBoard(reply, actor, request.params.shiftId, () => submitShiftReport(appContext, actor, {
       shiftId: request.params.shiftId, seenTotalMills: request.body?.seenTotalMills, seenCount: request.body?.seenCount,
-    });
+      expectedContentHash: request.body?.expectedContentHash,
+    }));
   });
 
   // --- The «Отчёт» board (package R): shift-report-board.ts --------------------
@@ -194,10 +196,12 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     return { ...current, report: await withLivePartsOf(appContext, handinActorOf(principal), current.report, new Date()) };
   });
 
-  server.post("/api/v1/shift-reports/:shiftId/confirm", { schema: routeSchemas.shiftReportConfirm }, async (request) => {
-    return confirmShiftReport(appContext, await person(request), {
+  server.post("/api/v1/shift-reports/:shiftId/confirm", { schema: routeSchemas.shiftReportConfirm }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => confirmShiftReport(appContext, actor, {
       shiftId: request.params.shiftId, candidateId: request.body.candidateId, seenTotalMills: request.body.seenTotalMills, seenCount: request.body.seenCount,
-    });
+      expectedContentHash: request.body.expectedContentHash,
+    }));
   });
 
   server.post("/api/v1/shift-reports/:shiftId/post-copied", { schema: routeSchemas.shiftReportPostCopied }, async (request) => {

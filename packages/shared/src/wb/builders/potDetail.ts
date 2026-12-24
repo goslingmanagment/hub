@@ -10,6 +10,8 @@ export interface WbPotDetail {
   sales: WbPotSale[];
   distributions: WbPotDistribution[];
   charges: WbPotCharge[];
+  /** Of the rows alone: what «Провести» on that day gives. */
+  contentHash?: string | undefined;
   serverNow: string;
 }
 
@@ -37,6 +39,7 @@ export const potDetailBuilder: WbBuilder<{ potId: number; day?: string | undefin
       sales: days.flatMap((of) => of.sales),
       distributions: [...days].reverse().flatMap((of) => of.distributions),
       charges: pot.charges,
+      contentHash: participants.contentHash,
       serverNow: now.toISOString(),
     };
   },

@@ -1,4 +1,4 @@
-import { moscowDayOfMs, type WbPersonOwn } from "@agency_hub_core/shared";
+import { moscowDayOfMs, reversalContentHash, type WbPersonOwn } from "@agency_hub_core/shared";
 
 import type { DemoRequest } from "../core.ts";
 import { DEMO_USERS } from "../world.ts";
@@ -99,6 +99,7 @@ export const waitingRows: DemoRows = {
         x: {
           task: "rev" as const, event: { ...event, targets: event.targets.map((target) => ({ ...target, quote: null })) },
           deducted: event.targets.flatMap((target) => (target.activeDeductionId === null || target.personCode === null ? [] : [target.personCode])),
+          contentHash: reversalContentHash(event),
         },
       })),
       ...(nobody === null ? [] : [

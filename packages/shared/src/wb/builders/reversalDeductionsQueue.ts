@@ -27,7 +27,7 @@ export function reversalAsked(
 export const reversalDeductionsQueueBuilder: WbBuilder<WbReversalsQuery, { events: WbReversalEvent[]; serverNow: string }> = {
   operation: "reversalDeductionsQueue",
   build: (rows, query, _viewer, now) => ({
-    events: moneyTasks(rows, "rev").filter((task) => reversalAsked(task, query)).map((task) => task.event)
+    events: moneyTasks(rows, "rev").filter((task) => reversalAsked(task, query)).map(({ event, contentHash }) => ({ ...event, contentHash }))
       .sort((left, right) => Date.parse(left.firstSeenAt) - Date.parse(right.firstSeenAt) || left.reversalId - right.reversalId),
     serverNow: now.toISOString(),
   }),

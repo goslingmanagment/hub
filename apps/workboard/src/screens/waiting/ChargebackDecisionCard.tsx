@@ -103,6 +103,8 @@ export function ChargebackDecisionCard({
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [partialOpen, setPartialOpen] = useState(false);
+  /** What the editor opened on; null — a refusal said it is another now: the one shown. */
+  const [opened, setOpened] = useState<ChargebackGroup | null>(null);
   const [note, setNote] = useState("");
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(group.targets.map((entry) => [entry.key, formatDollarInput(initialBaseMills(entry))])),
@@ -200,6 +202,7 @@ export function ChargebackDecisionCard({
     },
     onError: (error) => {
       if (hubErrorStatus(error) === 409) {
+        setOpened(null);
         void queryClient.invalidateQueries({ queryKey: ["reversal-deductions"] });
         void queryClient.invalidateQueries({ queryKey: ["payouts"] });
       }
@@ -406,7 +409,10 @@ export function ChargebackDecisionCard({
           size="sm"
           variant="ghost"
           disabled={busy}
-          onClick={() => setPartialOpen((open) => !open)}
+          onClick={() => {
+            setOpened(group);
+            setPartialOpen((open) => !open);
+          }}
         >
           {partialOpen ? "Скрыть детали" : "Частично…"}
         </Button>
@@ -506,7 +512,7 @@ export function ChargebackDecisionCard({
               size="sm"
               variant="primary"
               disabled={busy || !parsedInputs.valid}
-              onClick={() => decideMutation.mutate(buildCustomDecision(group, parsedInputs.values, note))}
+              onClick={() => decideMutation.mutate(buildCustomDecision(group, parsedInputs.values, note, opened ?? group))}
             >
               Применить решение
             </Button>

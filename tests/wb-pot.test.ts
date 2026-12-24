@@ -7,7 +7,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { WorkingDays } from "../apps/runtime/src/services/page-workers.ts";
-import { postableDays, potParticipantsOn, potPeopleOf, type PendingPotSale } from "../apps/runtime/src/services/pots-books.ts";
+import { postableDays, potHashOf, potParticipantsOn, potPeopleOf, type PendingPotSale } from "../apps/runtime/src/services/pots-books.ts";
 import { potDueAt } from "../apps/runtime/src/workboard/kinds/pot.ts";
 
 // Who has what in a pot, split and summed; and the one moment a pot's row changes by itself, the Moscow midnight.
@@ -71,6 +71,18 @@ describe("a pot's row", () => {
     expect(postableDays([sale("2026-12-05", 0), sale("2026-12-08", 7, true), sale("2026-12-10", 7)], "2026-12-12")).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
     const long = postableDays([sale("2026-03-01", 7)], "2026-12-12");
     expect([long.length, long[0], long.at(-1)]).toEqual([62, "2026-10-12", "2026-12-12"]);
+  });
+
+  it("signs what a distribution of the day gives and between whom, and no sale that has nothing to give", () => {
+    const sale = (transactionId: number, remainingBaseMills: number, chargebackHeld = false) => ({ transactionId, remainingBaseMills, chargebackHeld });
+    const sales = [sale(7, 20_000), sale(8, 20_000)];
+    const hash = potHashOf(1, "2026-12-12", sales, ["anna", "bob"]);
+    expect(potHashOf(1, "2026-12-12", [sale(9, 0), ...[...sales].reverse(), sale(10, 5_000, true)], ["bob", "anna"])).toBe(hash);
+    const others = [
+      potHashOf(2, "2026-12-12", sales, ["anna", "bob"]), potHashOf(1, "2026-12-11", sales, ["anna", "bob"]), potHashOf(1, "2026-12-12", sales, ["anna"]),
+      potHashOf(1, "2026-12-12", [sale(7, 20_000), sale(9, 20_000)], ["anna", "bob"]), potHashOf(1, "2026-12-12", [sale(7, 19_000), sale(8, 21_000)], ["anna", "bob"]),
+    ];
+    expect(new Set([hash, ...others]).size).toBe(others.length + 1);
   });
 });
 

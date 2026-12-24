@@ -26,7 +26,7 @@ import {
   type PotSaleHomeRow,
   type ReversalDeductionRow,
 } from "@agency_hub_core/db";
-import { moscowDayOfMs, type WbPotMine } from "@agency_hub_core/shared";
+import { moscowDayOfMs, potContentHash, type WbPotMine } from "@agency_hub_core/shared";
 
 import { workersOn, type WorkingDays } from "./page-workers.ts";
 import { computePotDistributionLines, resolvePotParticipants, routePotOfSale, type PotRoutingSpec } from "./pots-rules.ts";
@@ -245,9 +245,18 @@ export function potPeopleOf(
 /** A pot that waited longer shows the participants of these days alone. */
 const POSTABLE_DAYS_MAX = 62;
 
+const toGive = (sale: Pick<PotEligibleSale, "remainingBaseMills" | "chargebackHeld">) => sale.remainingBaseMills > 0 && !sale.chargebackHeld;
+
+/** What «Провести» on a day gives, of the pot's sales and that day's participants (packages/shared/src/wb/content-hash.ts). */
+export const potHashOf = (
+  potId: number, day: string, sales: readonly Pick<PotEligibleSale, "transactionId" | "remainingBaseMills" | "chargebackHeld">[], participants: readonly string[],
+): string => potContentHash({
+  potId, day, participants, sales: sales.filter(toGive).map((sale) => ({ transactionId: sale.transactionId, baseMills: sale.remainingBaseMills })),
+});
+
 /** The days a distribution of these sales may be posted for: from the first one still to be given out to today. */
 export function postableDays(sales: readonly Pick<PotEligibleSale, "day" | "remainingBaseMills" | "chargebackHeld">[], today: string): string[] {
-  const first = sales.find((sale) => sale.remainingBaseMills > 0 && !sale.chargebackHeld)?.day ?? today;
+  const first = sales.find(toGive)?.day ?? today;
   const days = [today];
   const midnight = Date.parse(`${today}T00:00:00+03:00`);
   for (let back = 1; back < POSTABLE_DAYS_MAX; back += 1) {

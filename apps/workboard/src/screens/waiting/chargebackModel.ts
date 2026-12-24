@@ -214,16 +214,20 @@ export function groupChargebackEvents(events: readonly ReversalDeductionEvent[])
   return groups.sort((a, b) => a.earliestSeenAt.localeCompare(b.earliestSeenAt) || a.key.localeCompare(b.key));
 }
 
+/** The event as the card showed it (`contentHash`); nothing, when it was not read of Workboard's rows. */
+const seenOf = (event: ReversalDeductionEvent) => (event.contentHash === undefined ? {} : { expectedContentHash: event.contentHash });
+
 export function buildFullDeductDecision(group: ChargebackGroup, note?: string): ReversalDeductionsDecideBody {
   const trimmedNote = note?.trim();
   return {
     decisions: group.events.map((event) => {
       const actionableTargets = event.targets.filter((target) => target.maxBaseMills > 0);
       if (actionableTargets.length === 0) {
-        return { reversalId: event.reversalId, mode: "agency" as const };
+        return { reversalId: event.reversalId, mode: "agency" as const, ...seenOf(event) };
       }
       return {
         reversalId: event.reversalId,
+        ...seenOf(event),
         mode: "deduct" as const,
         targets: actionableTargets.map((target) => ({
           target: target.target,
@@ -245,19 +249,23 @@ export function buildAgencyDecision(group: ChargebackGroup, note?: string): Reve
     decisions: group.events.map((event) => ({
       reversalId: event.reversalId,
       mode: "agency" as const,
+      ...seenOf(event),
     })),
     ...(trimmedNote ? { note: trimmedNote } : {}),
   };
 }
 
+/** `opened` — the chargeback the editor opened on: the amounts were typed for it. */
 export function buildCustomDecision(
   group: ChargebackGroup,
   baseByTargetKey: Readonly<Record<string, number>>,
   note?: string,
+  opened: ChargebackGroup = group,
 ): ReversalDeductionsDecideBody {
   const trimmedNote = note?.trim();
   return {
     decisions: group.events.map((event) => {
+      const seen = seenOf(opened.events.find((one) => one.reversalId === event.reversalId) ?? event);
       const chosen = event.targets.map((target) => {
         const key = reversalTargetKey(event.reversalId, target);
         const raw = baseByTargetKey[key];
@@ -266,10 +274,11 @@ export function buildCustomDecision(
       });
       const positive = chosen.filter((item) => item.baseMills > 0);
       if (positive.length === 0) {
-        return { reversalId: event.reversalId, mode: "agency" as const };
+        return { reversalId: event.reversalId, mode: "agency" as const, ...seen };
       }
       return {
         reversalId: event.reversalId,
+        ...seen,
         mode: "deduct" as const,
         targets: chosen.map(({ target, baseMills }) => ({
           target: target.target,

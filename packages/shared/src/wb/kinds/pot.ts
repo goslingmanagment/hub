@@ -36,8 +36,8 @@ export interface WbPotHeadDoc {
     pot: WbPotSummary;
     /** Its days that have rows, in order. */
     days: string[];
-    /** Who takes part on each day a distribution may be posted for now. Another day is asked of the old read. */
-    participants: { day: string; codes: string[] }[];
+    /** Who takes part on each day a distribution may be posted for now, and what it would give (`potContentHash`). Another day is asked of the old read. */
+    participants: { day: string; codes: string[]; contentHash: string }[];
     charges: WbPotCharge[];
   };
 }

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 
-import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { businessDate, contentHash, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 
 // ── Matter kinds owned by the pots service ───────────────────────────────────
 
@@ -197,6 +197,8 @@ export const potDetailResponseSchema = z.object({
   sales: z.array(potEligibleSaleSchema),
   distributions: z.array(potDistributionItemSchema),
   charges: z.array(potChargeItemSchema).default([]),
+  /** What the pot has to give on the day asked, and between whom: a post's `expectedContentHash`. Absent — not read of Workboard's rows. */
+  contentHash: contentHash.optional(),
   serverNow: isoTimestamp,
 });
 
@@ -250,6 +252,11 @@ export const potDistributionRequestBodySchema = z.object({
   day: businessDate.optional(),
   formula: potFormulaSchema.optional(),
   parts: z.array(potDistributionPartInputSchema).min(1, "empty_parts").max(1000).optional(),
+});
+
+export const potDistributionPostBodySchema = potDistributionRequestBodySchema.extend({
+  /** The pot the owner saw on that day (`contentHash` of its read): another one now — 409 `report_changed`, nothing is posted. */
+  expectedContentHash: contentHash.optional(),
 });
 
 export const potDistributionPreviewResponseSchema = z.object({
@@ -473,7 +480,7 @@ export const potsRouteSchemas = {
     tags: ["pots"],
     summary: "Post an immutable pot distribution under the global pot lock",
     params: potIdParamsSchema,
-    body: potDistributionRequestBodySchema,
+    body: potDistributionPostBodySchema,
     response: { 200: potDistributionPostResponseSchema, ...ownerErrors },
   },
   potDistributionReverse: {

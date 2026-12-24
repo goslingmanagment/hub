@@ -33,12 +33,15 @@ import {
   type Column,
 } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ChainMoney } from "@/shared/saleChain";
 import { PotFormModal } from "./PotFormModal";
+
+type Previewed = PotDistributionPreviewResponse & { expectedContentHash: string | undefined };
 
 const FORMULA_LABEL: Readonly<Record<PotFormula["kind"], string>> = {
   equal: "Поровну",
@@ -92,7 +95,8 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
     return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, String(v)]));
   });
   const [manualInputs, setManualInputs] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<PotDistributionPreviewResponse | null>(null);
+  // With the pot it was made of (`contentHash`): another one by «Провести», and Hub posts nothing.
+  const [preview, setPreview] = useState<Previewed | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
 
   const detail = detailQuery.data;
@@ -150,10 +154,11 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   const previewMutation = useMutation({
     mutationFn: async () => {
       const formula = buildFormulaPayload();
-      return kernel.potDistributionPreview({
+      const expectedContentHash = detail?.contentHash;
+      return { ...await kernel.potDistributionPreview({
         params: { potId: currentPot.id },
         body: { day, formula, parts: selectedParts },
-      });
+      }), expectedContentHash };
     },
     onSuccess: (res) => {
       setComposerError(null);
@@ -166,12 +171,13 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   });
 
   const postMutation = useMutation({
-    mutationFn: (confirmed: PotDistributionPreviewResponse) => kernel.potDistributionPost({
+    mutationFn: (confirmed: Previewed) => kernel.potDistributionPost({
       params: { potId: confirmed.potId },
       body: {
         day: confirmed.day,
         formula: confirmed.formula,
         parts: confirmed.parts.map(({ transactionId, baseMills }) => ({ transactionId, baseMills })),
+        expectedContentHash: confirmed.expectedContentHash,
       },
     }),
     onSuccess: () => {
@@ -184,6 +190,10 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
     },
     onError: (err) => {
       setPostConfirm(false);
+      if (hubErrorStatus(err) === 409) {
+        setPreview(null);
+        void queryClient.invalidateQueries({ queryKey: ["pot", currentPot.id] });
+      }
       setComposerError(err instanceof Error ? err.message : "Не удалось провести раздачу");
     },
   });

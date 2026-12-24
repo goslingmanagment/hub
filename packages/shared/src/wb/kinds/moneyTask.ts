@@ -4,7 +4,8 @@ import type { WbRowSource } from "../rows.ts";
 export type WbMoneyTaskDoc =
   | { task: "off"; report: WbOffPlatformReport }
   | { task: "dec"; from: string | null; decision: WbUnlinkedDecision }
-  | { task: "rev"; event: WbReversalEvent; deducted: string[] }
+  /** `contentHash` — what the owner decides on (`reversalContentHash`). */
+  | { task: "rev"; event: WbReversalEvent; deducted: string[]; contentHash: string }
   | { task: "nobody"; day: string; sale: WbNobodySale | null }
   | { task: "wait"; decision: WbWaitingDecision }
   | { task: "to"; people: WbSaleRecipient[] };
@@ -94,6 +95,8 @@ export interface WbReversalEvent {
   mode: "pending" | "deduct" | "agency";
   decidedAt: string | null;
   targets: WbReversalTarget[];
+  /** In an answer made of the rows alone. */
+  contentHash?: string | undefined;
 }
 
 export interface WbReversalTarget {

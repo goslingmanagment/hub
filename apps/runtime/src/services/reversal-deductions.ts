@@ -35,7 +35,7 @@ import {
   type PotRow,
   type ReversalDeductionRow,
 } from "@agency_hub_core/db";
-import { reversalAsked, type WbReversalEvent, type WbReversalsQuery } from "@agency_hub_core/shared";
+import { reversalAsked, reversalContentHash, type WbReversalEvent, type WbReversalsQuery } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
@@ -57,6 +57,7 @@ import {
 import {
   evaluateReversalEvents,
   listPendingPotChargebackTransactionIds,
+  toReversalDeductionEventWire,
 } from "./reversal-deductions-read.ts";
 
 /**
@@ -525,6 +526,9 @@ export async function decideReversalsAs(
       if (toCancel.length === 0 && toInsert.length === 0) {
         // State idempotency: exact match -> clean no-op.
         continue;
+      }
+      if (item.expectedContentHash !== undefined && item.expectedContentHash !== reversalContentHash(toReversalDeductionEventWire(evaluated))) {
+        throw new ConflictError(`Возврат #${item.reversalId} изменился: посмотрите ещё раз`, { reason: "report_changed" });
       }
 
       changed = true;
