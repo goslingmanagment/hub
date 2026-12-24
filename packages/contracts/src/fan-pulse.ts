@@ -101,7 +101,7 @@ const row = z.object({
   stopAt: instant.optional(),
   /** Read-only evidence. An unanswered lookup has an attempt time, not an account verdict. */
   access: z.object({
-    issue: z.enum(["never", "omitted", "missing", "publicOnly", "notFound", "blocked", "deleted",
+    issue: z.enum(["never", "omitted", "pageUnavailable", "missing", "publicOnly", "notFound", "blocked", "deleted",
       "closed", "restricted", "permission", "noChat", "hidden", "unavailable"]),
     attemptedAt: instant, missingSince: instant, publicCheckedAt: instant,
     signal: z.enum(["message", "payment", "online", "permission"]).nullable(), signalAt: instant,

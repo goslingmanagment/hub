@@ -60,6 +60,26 @@ describe("access evidence in reactivation", () => {
     expect(lists.reconnect.rows).toEqual([]);
   });
 
+  it("keeps a page miss dated through later omissions and reopens review on evidence, never just presence", () => {
+    const miss = { platform: "onlyfans", accountProbeResolved: false, accountProbeAt: iso(at(6)),
+      accountLookupAt: iso(at(1)), accountMissSince: iso(at(6)), seen: new Date(at(0.5)) };
+    const quiet = row(regular, miss);
+    expect(quiet).toMatchObject({ account: "unchecked", checkedAt: iso(at(6)), lane: "archive", shift: false, reconnect: false,
+      access: { issue: "pageUnavailable", attemptedAt: iso(at(1)), signal: "online", publicCheckedAt: null } });
+    const list = collections([quiet], new Map(), iso(now));
+    expect(list.other.rows).toEqual([quiet]);
+    expect(list.access.rows).toEqual([]);
+    const permission = { chatAllowed: true, chatPermissionAt: iso(at(2)) };
+    for (const active of [row([fan(3)], miss), row(regular, { ...miss, lastPaid: new Date(at(4)) }), row(regular, { ...miss, ...permission })]) {
+      expect(collections([active], new Map(), iso(now)).access.rows).toEqual([active]);
+      expect(active).toMatchObject({ shift: false, reconnect: false, reason: "access" });
+    }
+    const back = row([team(4), fan(0.1, "Back?")], { ...miss, accountProbeAt: iso(at(0.1)),
+      accountProbeResolved: true, accountContactability: "contactable", accountMissSince: null });
+    expect(back).toMatchObject({ account: "seen", shift: true, lane: "answer" });
+    expect(back.access).toBeUndefined();
+  });
+
   it("distinguishes an omitted id, an unseen id and a closed channel, and never opens a chat on a hint", () => {
     const of = { platform: "onlyfans", accountProbeResolved: null, accountProbeAt: null };
     const incoming = [team(4), fan(0.1, "What happened?")];

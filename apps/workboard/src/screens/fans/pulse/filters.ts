@@ -155,6 +155,7 @@ const access = [
 const unavailable = (fansly: boolean) => [
   ["Все", () => true],
   ["Сверить доступ", pulseAccessPending],
+  ...fansly ? [] : [["Профиль недоступен", (r: Row) => r.access?.issue === "pageUnavailable"] as const],
   [fansly ? "Виден публично" : "Блокировка", (r: Row) => r.account === "blocked"],
   [fansly ? "Не найден" : "Удаление", (r: Row) => r.account === "deleted"],
 ] as const;

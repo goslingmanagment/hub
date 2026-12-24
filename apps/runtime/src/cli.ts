@@ -35,6 +35,7 @@ import {
   listAgentKeys,
   listPublicationPages,
   listWbTrackedTables,
+  replayOnlyfansProfileMisses,
   switchWbTracking,
 } from "@agency_hub_core/db";
 import {
@@ -1476,6 +1477,25 @@ export function buildProgram() {
       } catch (error) {
         const { formatOnlyfansRegistrationBackfillError } = await import("./services/onlyfans-registration-backfill.ts");
         console.error(formatOnlyfansRegistrationBackfillError(error));
+        process.exitCode = 1;
+      } finally {
+        await pool.end();
+      }
+    });
+
+  program.command("onlyfans:profile-misses")
+    .description("Preview or apply explicit page misses from selected journal entries without provider requests")
+    .requiredOption("--raw-ids <ids>", "comma-separated sync_raw_payloads IDs")
+    .option("--apply", "record eligible page misses")
+    .action(async ({ rawIds, apply }) => {
+      if (!/^[1-9][0-9]*(,[1-9][0-9]*)*$/.test(rawIds)) throw new InvalidArgumentError("Expected comma-separated raw IDs");
+      const pool = createPool(loadConfig().databaseUrl, { applicationName: "onlyfans-profile-misses", readOnly: !apply });
+      try {
+        console.log(JSON.stringify(await replayOnlyfansProfileMisses(createDb(pool), {
+          rawIds: rawIds.split(",").map(Number), apply: apply === true,
+        })));
+      } catch {
+        console.error("Could not replay OnlyFans profile misses");
         process.exitCode = 1;
       } finally {
         await pool.end();

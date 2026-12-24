@@ -572,7 +572,7 @@ function notNewerAnswerThan(answeredAt: Date) {
 
 /** Records, on the page links of the fans one account lookup through the page
  * asked about, that lookup's answer in the pair the DM partner probe keeps:
- * resolved when Fansly returned the account, unresolved when it did not. The
+ * resolved when the page returned the account, unresolved on a definite miss. The
  * answer is the page's own fact — a fan who blocked the page is not returned
  * to it either — so the shared fan row is not touched (arena "vanished chat"
  * D2). A fan not linked to the page keeps no answer. `answeredAt` is when the
@@ -677,6 +677,47 @@ export async function listOnlyfansFansDueForAccountCheck(
 }
 
 export type FanPageContactability = NonNullable<typeof fanPages.$inferSelect.accountContactability>;
+
+/** Project only a journaled upstream user miss for a previously unanswered
+ * page lookup. A list omission, a generic HTTP 404 and a missing provider
+ * account do not say this. No contact permission or deletion can be inferred.
+ * The regular list walk keeps its clock, including on replay. */
+export async function replayOnlyfansProfileMisses(db: Database, input: { rawIds: number[]; apply: boolean }) {
+  const ids = [...new Set(input.rawIds)];
+  if (!ids.length || ids.some(id => !Number.isSafeInteger(id) || id < 1)) throw new Error("Invalid raw payload selection");
+  return db.transaction(async tx => {
+    const result = await tx.execute<{ page: number; fan: number; at: string }>(sql`
+      select p.id::int as page, f.id::int as fan, x.b->>'receivedAt' as at
+      from sync_raw_payloads s
+      left join capture_json_hot_bodies c on c.bucket_month=s.payload_bucket_month and c.object_id=s.payload_object_id
+      cross join lateral (select coalesce(s.response_payload,c.body) as b) x
+      join pages p on p.id=s.page_id and p.platform='onlyfans' and p.ofapi_account_id=x.b->>'ofapiAccountId'
+      join fans f on f.platform='onlyfans' and f.platform_user_id=s.request_params->>'userId'
+      join page_fans pf on pf.platform_account_id=p.id and pf.fan_id=f.id
+      where s.id=any(${sql.param(ids.map(String))}::bigint[])
+        and s.endpoint='ofapi_user_detail' and s.mapper_version='ofapi-user-detail-v1'
+        and s.request_params->>'path'='/:accountId/users/:userId'
+        and p.status='active' and p.deleted_at is null and f.platform_user_id ~ '^[1-9][0-9]*$'
+        and x.b->>'userId'=f.platform_user_id and x.b @> '{"status":404,"body":{
+          "error":"ONLYFANS_COM_ERROR","onlyfans_response":{"status":404,"body":{"error":{"message":"User not found"}}}}}'::jsonb
+        and pf.account_probe_at is null and pf.account_probe_resolved is null and pf.account_contactability is null
+        and pf.account_lookup_at <= (x.b->>'receivedAt')::timestamptz
+        and (x.b->>'receivedAt')::timestamptz <= s.captured_at and s.captured_at <= now()
+      order by p.id, f.id, s.captured_at desc, s.id desc
+      ${input.apply ? sql`for update of pf for share of p, f` : sql``}
+    `);
+    const seen = new Set<string>();
+    for (const row of result.rows) {
+      const key = `${row.page}/${row.fan}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (input.apply) await recordFanPageAccountLookupAnswers(tx as unknown as Database, {
+        platformAccountId: row.page, answeredAt: new Date(row.at), resolvedFanIds: [], unresolvedFanIds: [row.fan],
+      });
+    }
+    return { selected: ids.length, eligible: seen.size, applied: input.apply ? seen.size : 0 };
+  });
+}
 
 /** Records one OnlyFans account check through a page: every asked fan gets
  * the ask time; an answered fan gets the page's answer — seen unless the

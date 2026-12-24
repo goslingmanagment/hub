@@ -86,8 +86,8 @@ function Breakdown({ row: r, board }: Context) {
       <dt>Сообщений / из них с вопросом</dt><dd>{r.personalMessages} / {r.personalQuestions}</dd>
       {r.fundraiser && <><dt>Ссылка на сбор</dt><dd>{when(r.fundraiser.at)}</dd></>}
       <dt>Статус</dt><dd>{r.access ? action(r) : accountLabel[r.account]}</dd>
-      {r.access && <AccessDates access={r.access} />}
-      {(!r.access || r.checkedAt && r.checkedAt !== r.access.attemptedAt)
+      {r.access && <AccessDates row={r} />}
+      {(!r.access || r.access.issue !== "pageUnavailable" && r.checkedAt && r.checkedAt !== r.access.attemptedAt)
         && <><dt>Последний ответ по профилю</dt><dd>{when(r.checkedAt)}</dd></>}
     </dl>
     <p>Активный фан писал хотя бы в 4 из 14 дней до паузы. Через 5 полных суток тишины подсвечиваем чат, через 7 повышаем приоритет. Если пауза началась в первые 30 дней с первой оплаты, первая проверка через 7 дней. Для редких контактов — через 14 дней.</p>
@@ -162,10 +162,10 @@ function ResponseHistory({ row: r, board }: Context) {
   </details>;
 }
 
-type Access = NonNullable<Row["access"]>;
-const accessNotes = {
+const accessNotes: Record<NonNullable<Row["access"]>["issue"], string> = {
   never: "Hub ещё не получил данных о проверке профиля на этой странице.",
-  omitted: "OnlyFans ответил на запрос, но пропустил этот ID. Причина неизвестна.",
+  omitted: "В общем ответе OnlyFans не хватило данных по этому ID. Hub проверит профиль снова.",
+  pageUnavailable: "OnlyFans не нашёл профиль для этой страницы. Причину сервис не раскрывает.",
   missing: "Страница не увидела профиль. Публичная проверка Fansly пока не уточнила причину.",
   publicOnly: "Профиль виден публично, но Fansly не показывает его этой странице. Возможна блокировка.",
   notFound: "Профиль не найден ни со страницы, ни публично. Возможно, аккаунт удалён.",
@@ -178,10 +178,14 @@ const accessNotes = {
   hidden: "Профиль виден, но диалог отсутствует в текущем списке чатов.",
   unavailable: "Страница видит профиль, но площадка не отдаёт этот диалог.",
 };
-function AccessDates({ access: a }: { access: Access }) {
+function AccessDates({ row }: { row: Row }) {
+  const a = row.access!;
+  const direct = a.issue === "pageUnavailable";
   return <>
-    {a.attemptedAt && <><dt>Последний запрос</dt><dd>{when(a.attemptedAt)}</dd></>}
-    {a.missingSince && <><dt>Не виден с</dt><dd>{when(a.missingSince)}</dd></>}
+    {direct && row.checkedAt && <><dt>Проверка по ID</dt><dd>{when(row.checkedAt)}</dd></>}
+    {a.attemptedAt && (!direct || a.attemptedAt !== row.checkedAt)
+      && <><dt>{direct ? "Повторно без ответа" : "Последний запрос"}</dt><dd>{when(a.attemptedAt)}</dd></>}
+    {a.missingSince && !direct && <><dt>Не виден с</dt><dd>{when(a.missingSince)}</dd></>}
     {a.publicCheckedAt && <><dt>Публичная проверка</dt><dd>{when(a.publicCheckedAt)}</dd></>}
     {a.signal && <><dt className="fp-evidence">{accessSignal[a.signal]}</dt><dd className="fp-evidence">{when(a.signalAt)}</dd></>}
   </>;
@@ -191,12 +195,14 @@ function AccessSummary({ row, board }: Context) {
   return <section className="fp-reason fp-access">
     <strong>{action(row)} <small>Пока не писать</small></strong>
     <p>{accessNotes[a.issue]}</p>
-    <dl><AccessDates access={a} /></dl>
+    <dl><AccessDates row={row} /></dl>
     {a.signal && <p>{a.signal === "online" ? "Онлайн не подтверждает доступ к чату."
       : a.signal === "permission" ? "Получены новые данные о правах чата. Нужна проверка профиля."
       : "Есть новая активность. Доступ нужно подтвердить повторно."}</p>}
-    {a.missingSince && <p>Профиль не виден {elapsed(board.asOf, a.missingSince)}.</p>}
-    <p>Когда доступ подтвердится, Hub заново проверит историю, ограничения и срок контакта.</p>
+    {a.issue === "pageUnavailable"
+      ? (!a.signal || a.signal === "online") && <p>Hub продолжит проверки. Сообщение фана, оплата или разрешение писать вернут карточку в «Сверить доступ».</p>
+      : a.missingSince && <p>Профиль не виден {elapsed(board.asOf, a.missingSince)}.</p>}
+    {a.issue !== "pageUnavailable" && <p>Когда доступ подтвердится, Hub заново проверит историю, ограничения и срок контакта.</p>}
   </section>;
 }
 

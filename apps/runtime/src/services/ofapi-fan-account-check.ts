@@ -8,7 +8,7 @@
 // asked over a week ago — and keeps the page's own answer where the Fansly
 // lookups keep theirs (page_fans.account_lookup_at / account_probe_*), plus
 // whether the page can message him (account_contactability):
-//   gone        a stub with no username: the account was deleted;
+//   gone        isDeleted; an empty username alone cannot establish deletion;
 //   blocked     isBlocked;
 //   restricted  isRestricted;
 //   contactable / unavailable  canReceiveChatMessage true / false (closed
@@ -82,11 +82,13 @@ export interface OfapiFanAccountCheckPageResult {
 }
 
 /** The page's answer for one returned profile, in the order it decides. */
-export function ofapiProfileContactability(profile: Record<string, unknown>): FanPageContactability {
+export function ofapiProfileContactability(profile: Record<string, unknown>): FanPageContactability | null {
   if (profile.isDeleted === true) return "gone";
-  if (typeof profile.username !== "string" || profile.username.trim().length === 0) return "gone";
   if (profile.isBlocked === true) return "blocked";
   if (profile.isRestricted === true) return "restricted";
+  // An incomplete stub is as inconclusive as an omitted ID. In particular it
+  // cannot replace a page miss or renew permission to start a conversation.
+  if (typeof profile.username !== "string" || !profile.username.trim()) return null;
   if (profile.canReceiveChatMessage === true) return "contactable";
   if (profile.canReceiveChatMessage === false) return "unavailable";
   return "unknown";
@@ -195,8 +197,9 @@ async function checkPage(
     const profiles = asRecord(asRecord(page.rawBody)?.data);
     const answers = batch.flatMap((fan) => {
       const profile = asRecord(profiles?.[fan.platformUserId]);
-      return profile && idToString(profile.id) === fan.platformUserId
-        ? [{ fanId: fan.fanId, contactability: ofapiProfileContactability(profile) }] : [];
+      if (!profile || idToString(profile.id) !== fan.platformUserId) return [];
+      const contactability = ofapiProfileContactability(profile);
+      return contactability === null ? [] : [{ fanId: fan.fanId, contactability }];
     });
     // The days bound by the answer's own keys (the client's items lose them): `rawBody` is the parsed body.
     const told = joinDatesFromUsersList(page.rawBody ?? null, userIds);
