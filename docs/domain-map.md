@@ -88,7 +88,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - `team` — a model's chat team with its schedule around today and who of it is on a shift, a row a model, for the owner and
     its lead. Who is late and which hours are nobody's are counted at the moment asked (`packages/shared/src/wb/today.ts`), so the row
     turns at a Moscow midnight alone. `workboardToday` is made of it, of `work`, of the word a report leaves to the next shift
-    (`handover` of `report`, for whoever was given a page of it) and of `custom`.
+    (`handover` of `reportCard`, for whoever was given a page of it) and of `custom`.
   - `shiftLive` — who waits for a person in their shift going on, by the rules of «Моя смена» (`shift-live-facts.ts`), theirs
     alone. Counted anew once a minute, as `shiftQuality` is; what is late at a moment, `packages/shared/src/wb/shift-live.ts`. It names fans: a page
     taken from the login changes it at once. `accountShiftLive` is made of it. Whether a page's events come is `wb_v_page_stops` (0515).
@@ -124,7 +124,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     moves with every minute, so it is in no row: `packages/shared/src/wb/rules/weekly-pace.ts` counts it at the moment asked.
   - A person's own journal (`accountShiftJournal`) and the shift going on (`accountCurrentShift`) have no kind: `own-stats-rows.ts`
     counts the statistics of every login of theirs of `work`, `sale` and `shift`, and `own-shift-rows.ts` pairs each shift with its
-    reports (`ledgerReport`, `report`), the one pairing there is. Counted from the tables: a login of nobody, days before the
+    reports (`ledgerReport`, `reportCard`), the one pairing there is. Counted from the tables: a login of nobody, days before the
     rule or before what the rows hold, and the journal also while the ledger's mirror stands still. Messages sent outside every
     piece of work are in no row, so they are missing from the rows' count of how one's messages were written.
   - `shiftReportNotes` has no kind either: a day's note is made at the moment asked of the shifts' money and of the report's sum
@@ -135,13 +135,17 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of
     (`reportFor`, both in `services/shift-report-read.ts`: a write's answer is made by the same two); `forViewer` cuts them for one. A
-    shift merged into another is the other's key, one the reader has no page of is `closed`. `shiftReport`, `shiftReportCurrent`,
-    `shiftReportsList` are made of it, and `teamShiftReports` of its `card` (`services/shift-report-card.ts`), cut to the pages of
-    the reader's teams, wider than the pages a report is opened by; the moment and the person's other shifts are put in by
-    `reportAt`, so no minute changes a row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
+    shift merged into another is the other's key, one the reader has no page of is `closed`. `shiftReport` and `shiftReportCurrent` are
+    made of it; the moment and the person's other shifts (`own` of their cards) are put in by `reportAt`, so no minute changes a row but
+    a going shift's. It weighs up to a hundred kilobytes and is read by its key alone, when it is opened or the pointer comes to its link. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
     browser brings nothing now — `services/shift-report-live.ts` puts them into the answer. A tab asks Hub for
     them only when the `ledger…` and `sourceHealth` rows do not tell (`apps/workboard/src/screens/report/beside.ts`). `contentHash`
     (`packages/shared/src/wb/content-hash.ts`) is what a signature would be put under: no command about money asks for it yet.
+  - `reportCard` — what the lists say of a shift and its report, a few kilobytes under the same key, made of the row of `report`
+    and of nothing else (`services/shift-report-row.ts`: `reportCardRowOf` keeps the facts, `reportCardRowFor` cuts them for one).
+    Its `item` makes `shiftReportsList` and the journals, its `card` (`services/shift-report-card.ts`) `teamShiftReports`, cut to the pages of
+    the reader's teams, wider than the pages a report is opened by. A list that lacks something of a report has it added here: no
+    list reads `report`. A draft's sum is counted when the card is made and given to its person alone (`tests/wb-report-card.test.ts`).
   - The rows that only look around at a mark, and mostly stay as they were, are an input's `later`: computed once in some
     minutes for all the marks that led to them (`report-keys.ts`).
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
@@ -159,7 +163,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     their stream ask again at their own pace.
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
-  - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with
+  - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, read by its key, `finding` — a custom with
     no order, for whoever resolves it, `customBoard` — what the board has besides them, one row. All orders are there, however
     old; a list takes them by day, one that has not ended by the day `WB_CUSTOM_LIVE_DAY`. The days left, the burning and the steps a
     reader may take are the builders' (`packages/shared/src/custom-order-rules.ts`), so midnight changes no row. «Сверено» is read
@@ -184,7 +188,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
     by `wireOf` alone. A new kind joins with one line in
-    `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.
+    `workboard/depths.ts` (how much of it a tab holds from the start; `asked` — nothing, a row is read by its key), and in
+    `snapshot.ts` when a first screen shows it. A kind made of another's rows is whole no earlier than that one is, so a list
+    says «Считаем» and is never a part of itself.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
     row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told so
@@ -223,7 +229,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
     `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step),
-    or whose form is open over it («Отдать…» of a report's sale).
+    or whose form is open over it («Отдать…» of a report's sale). What a link opens with and a tab does not hold is asked for when
+    the pointer or the focus comes to it: `shared/rows/ahead.ts`.
   - ChatGoose shows «Отчёт», «Кастомы» and its two forms over the site in one document, `/workboard/frame/host`
     (`apps/workboard/src/host`, protocol 3; the extension opens it where Hub has `workboard-host-frame-v1`, else a frame per screen,
     protocol 2: `shared/frameLive.ts` and `shared/framePoll.ts` are for them alone, and go with the last of them). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
