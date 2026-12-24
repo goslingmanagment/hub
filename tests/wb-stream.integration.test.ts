@@ -273,6 +273,50 @@ describe("Workboard's rows on the wire", () => {
     await q("update wb_state set floor_rev = 0");
   });
 
+  it("bring a tab that kept them up to date by one answer, of the kinds it holds alone", async (context) => {
+    if (!testDb) return context.skip();
+    const { from } = await held("anna");
+    const since = async (who: string, other: Partial<From> = {}) => {
+      const { cursor, epoch, rights } = { ...from, ...other };
+      const response = await get(who, `${ROWS}?${query({ epoch, rights })}&since=${cursor}`);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<WbRowsAnswer>();
+    };
+    expect(await since("anna")).toMatchObject({ rows: [], sets: [], more: null, changes: [] });
+    // More rows than the stream tells of at once, of a kind no tab holds, with the word that one of them left her.
+    const like = (kind: string, key: string, n: number, doc: string, deleted = false) => q(`
+      insert into wb_rows (kind, key, lane, page_id, rev, doc, audience, content_hash, rule_hash, computed_at, deleted)
+      select $1, $2 || n, 'work', page_id, (select rev + 1 from wb_state where lane = 'work'), $3::jsonb, audience, '', '', now(), $4
+        from wb_rows, generate_series(1, $5::int) n where kind = 'page' and doc ->> 'label' = 'mia-1'`, [kind, key, doc, deleted, n]);
+    await like("report", "x", 5_100, "{}");
+    await like("gone", "xr", 1, JSON.stringify({ k: "report", i: "7" }));
+    await q("update wb_state set rev = rev + 1 where lane = 'work'");
+    expect(await asked("anna", from)).toContainEqual({ t: "resync", why: "too_many" });
+    const quiet = await since("anna");
+    expect([quiet.changes, workOf(quiet.cursor)]).toEqual([[], workOf(from.cursor) + 1]);
+
+    const [hers, theirs] = [await rename("mia-1"), await rename("ada-1")];
+    await like("page", "xp", 1, "{}", true);
+    // A row that went to other readers.
+    await like("gone", "xg", 1, JSON.stringify({ k: "page", i: "left" }));
+    await q("update wb_state set rev = rev + 1 where lane = 'work'");
+    const { changes, cursor } = await since("anna");
+    const pages = changes!.filter(({ k }) => k === "page");
+    expect(pages.flatMap((change) => nameOf(change) ?? [])).toEqual([hers]);
+    expect(pages.filter((change) => "del" in change).sort((left, right) => left.i.localeCompare(right.i))).toEqual(["left", "xp1"].map((i) => ({ k: "page", i, r: workOf(cursor), del: 1 })));
+    expect(JSON.stringify(changes)).not.toContain(theirs);
+    await q("delete from wb_rows where key like 'x%'");
+
+    for (const other of [{ epoch: "another" }, { rights: "another" }, { cursor: "c:999999.w:999999" as const }]) expect(await since("anna", other)).toMatchObject({ changes: null });
+    // Another's copy, whatever is said of whose it is.
+    expect(await since("bella")).toMatchObject({ changes: null });
+    await q("update wb_state set floor_rev = rev where lane = 'work'");
+    expect(await since("anna")).toMatchObject({ changes: null });
+    await q("update wb_state set floor_rev = 0");
+    expect((await get("anna", `${ROWS}?scope=narrow&since=${from.cursor}`)).statusCode).toBe(400);
+    expect((await asChatGoose(`${ROWS}?since=${from.cursor}`)).statusCode).toBe(403);
+  }, 60_000);
+
   it("name the place of a write to a ChatGoose that listens, and to no other", async (context) => {
     if (!testDb) return context.skip();
     const ask = () => server.inject({
