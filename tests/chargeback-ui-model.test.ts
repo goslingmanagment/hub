@@ -185,6 +185,18 @@ describe("chargeback UI decision model", () => {
     expect(parseDollarInputToMills("abc", 40_000).error).not.toBeNull();
   });
 
+  it("says which chargeback the owner decided on: the one shown, or the one the amounts were typed for", () => {
+    const events = (hash: string) => [301, 302].map((reversalId) => ({ ...makeEvent({ reversalId, transactionId: 7000 + reversalId }), contentHash: `${hash}-${reversalId}` }));
+    const [opened] = groupChargebackEvents(events("opened"));
+    const [now] = groupChargebackEvents(events("now"));
+    const sent = ({ decisions }: { decisions: Array<{ expectedContentHash?: string | undefined }> }) => decisions.map((one) => one.expectedContentHash);
+    const typed = { [reversalTargetKey(301, now!.targets[0]!.target)]: 20_000 };
+    expect([buildFullDeductDecision(now!), buildAgencyDecision(now!), buildCustomDecision(now!, typed)].map(sent)).toEqual(Array(3).fill(["now-301", "now-302"]));
+    expect(sent(buildCustomDecision(now!, typed, "", opened!))).toEqual(["opened-301", "opened-302"]);
+    // One that came while the editor was open is on the card as it is now.
+    expect(sent(buildCustomDecision(now!, typed, "", { ...opened!, events: opened!.events.slice(0, 1) }))).toEqual(["opened-301", "now-302"]);
+  });
+
   it("marks a group whose person target has no ledger quote, so «Вычесть» is not offered as the default", () => {
     const quoted = makeEvent({ reversalId: 401, transactionId: 7101 });
     const [withQuote] = groupChargebackEvents([quoted]);

@@ -167,7 +167,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 
 **Locks**, always in this order: `lockSaleSettlements` → the day's refresh → `lockWorkboardPots` → `payment_reversals FOR UPDATE`.
 Whoever writes a decision, an agreement or a report's version takes `lockSaleSettlements` first in the transaction and reads
-under it what it writes from. Never hold a lock across a call to the ledger, and never take `lockSaleSettlements` under a
+under it what it writes from. A press that says what the person saw (`expectedContentHash`, `expectedLineHash`:
+`packages/shared/src/wb/content-hash.ts`) is compared there too, with the tables and never with `wb_rows`: another report,
+line, pot or chargeback is a 409 and nothing is written. Never hold a lock across a call to the ledger, and never take `lockSaleSettlements` under a
 page's money lock.
 
 ## People, sign-in, keys

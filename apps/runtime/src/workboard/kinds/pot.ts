@@ -10,7 +10,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { loadWorkingDays } from "../../services/page-workers.ts";
 import { potsArchiveOf } from "../../services/pots-archive.ts";
 import {
-  computePotsSnapshot, listPendingPotSales, potPageLabels, potParticipantsOn, potPeopleOf, potsCatalogOf, postableDays, readPotCharges,
+  computePotsSnapshot, listPendingPotSales, potHashOf, potPageLabels, potParticipantsOn, potPeopleOf, potsCatalogOf, postableDays, readPotCharges,
   toDistributionWires, toPotSale, toPotSummary, type PotsSnapshot,
 } from "../../services/pots-books.ts";
 import type { WbComputed, WbKind, WbTableInput } from "../kind.ts";
@@ -39,7 +39,7 @@ export const potKind: WbKind<PotStored, PotOwnerDoc> = {
   kind: "pot",
   lane: "work",
   stage: 4,
-  schema: 1,
+  schema: 2,
   inputs: [
     // Names, codes, the pots' own rules: a few changes a week, and each stands in rows of every sort.
     ...["pots", "pots_switch", "pages", "models", "people", "person_logins", "users"]
@@ -135,7 +135,8 @@ export const potDueAt = (now: Date) => new Date(Date.parse(`${moscowDayOfMs(now.
 async function headRows(db: WbRead, { snapshot, labelOf, personOf, now }: PotsBase, pots: readonly PotRow[]): Promise<PotRowComputed[]> {
   const today = moscowDayOfMs(now.getTime());
   const pending = await listPendingPotSales(db, snapshot);
-  const postable = new Map(pots.map((pot) => [pot.id, postableDays(snapshot.routedSalesByPot.get(pot.id)!.map(toPotSale), today)]));
+  const sales = new Map(pots.map((pot) => [pot.id, snapshot.routedSalesByPot.get(pot.id)!.map(toPotSale)]));
+  const postable = new Map(pots.map((pot) => [pot.id, postableDays(sales.get(pot.id)!, today)]));
   const days = [...postable.values()].flat().concat(pending.map((sale) => sale.day)).sort();
   const workers = await loadWorkingDays(db, { from: days[0]!, to: days.at(-1)! });
   const people = potPeopleOf(snapshot, pending, workers, today);
@@ -151,7 +152,10 @@ async function headRows(db: WbRead, { snapshot, labelOf, personOf, now }: PotsBa
     }, {
       pot: toPotSummary(pot, labelOf, stats),
       days: daysOf(snapshot, given, pot.id),
-      participants: postable.get(pot.id)!.map((day) => ({ day, codes: potParticipantsOn(pot, workers, day) })),
+      participants: postable.get(pot.id)!.map((day) => {
+        const codes = potParticipantsOn(pot, workers, day);
+        return { day, codes, contentHash: potHashOf(pot.id, day, sales.get(pot.id)!, codes) };
+      }),
       charges: charges.get(pot.id)!,
     }, { owner: true, persons: [...new Set([...had, ...Object.keys(mine).map(Number)])] }, potDueAt(now));
   });

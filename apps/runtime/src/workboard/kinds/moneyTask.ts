@@ -1,5 +1,5 @@
 import type { WbMark } from "@agency_hub_core/db";
-import type { WbMoneyTaskDoc } from "@agency_hub_core/shared";
+import { reversalContentHash, type WbMoneyTaskDoc } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 
 import {
@@ -22,7 +22,7 @@ export const moneyTaskKind: WbKind<Record<never, never>, WbMoneyTaskDoc> = {
   kind: "moneyTask",
   lane: "work",
   stage: 3,
-  schema: 1,
+  schema: 2,
   inputs: [
     { table: "off_platform_sales", keysOf: async (marks) => named("off", idsOf(marks, "ref")) },
     ...["shift_handins", "shift_handin_versions"].map((table) => ({
@@ -78,7 +78,9 @@ export const moneyTaskKind: WbKind<Record<never, never>, WbMoneyTaskDoc> = {
     const toLink = await decisionsToLink(db, asked("dec"));
     for (const [at, decision] of (await unlinkedDecisions(db, toLink)).entries()) tasks.push([`dec:${decision.id}`, { task: "dec", from: toLink[at]!.from, decision }]);
 
-    for (const { event, deducted } of await reversalTasks(db, asked("rev"))) tasks.push([`rev:${event.reversalId}`, { task: "rev", event, deducted }]);
+    for (const { event, deducted } of await reversalTasks(db, asked("rev"))) {
+      tasks.push([`rev:${event.reversalId}`, { task: "rev", event, deducted, contentHash: reversalContentHash(event) }]);
+    }
 
     const open = await openNobodySales(db, asked("nobody"));
     for (const { transactionId, day, sale } of await nobodySales(db, open, await storedSuggestions(db, open))) tasks.push([`nobody:${transactionId}`, { task: "nobody", day, sale }]);

@@ -6,7 +6,7 @@ import { HANDOVER_MS } from "./shift-handin-rules.ts";
 import { arrivingOf, homesOfShifts, ownShiftOf, phaseOf } from "./shift-report-board-view.ts";
 import { pageCatalog, personAccess, readSubjectOf, reportDateOf, shiftPageLabels, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { isTake, TAKE_NOTICE_MS } from "./shift-report-phases.ts";
-import { isGone, listItemFor, provisionalOf, readReportFacts, reportFor, reportHashesOf, type ReportFacts, type ReportReader } from "./shift-report-read.ts";
+import { isGone, listItemFor, pressHashesOf, provisionalOf, readReportFacts, reportFor, type ReportFacts, type ReportReader } from "./shift-report-read.ts";
 
 /**
  * A report as Workboard's row of it (workboard/kinds/report.ts): the same facts Hub's own read takes, read for every
@@ -95,14 +95,10 @@ export function reportRowFor({ facts, shift, arriving }: ReportRow, viewer: Pick
   };
   const { lines, ...still } = reportFor(facts, reader);
   const { view } = still.report;
-  const candidate = facts.board?.candidates.at(-1) ?? null;
   return {
     is: "report", ...person, ...still,
     item: listItemFor(facts, reader, view?.source === "draft" ? view.totalMills : null),
-    own: !own ? null : {
-      shift, arriving,
-      ...reportHashesOf(facts, lines ?? facts.draft ?? [], (facts.board?.proposals ?? []).filter((one) => one.candidateId === candidate?.id)),
-    },
+    own: !own ? null : { shift, arriving, ...pressHashesOf(facts, lines) },
   };
 }
 

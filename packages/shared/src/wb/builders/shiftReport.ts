@@ -29,9 +29,10 @@ export function reportDocOf(rows: WbRowSource, shiftId: number): WbReportOpenDoc
 }
 
 export function reportOf(rows: WbRowSource, doc: WbReportOpenDoc, now: Date): WbShiftReport {
-  const board = doc.report.board;
-  if (doc.own === null || board === null || board.preview === true) return reportAt(doc, null, now);
-  return reportAt(doc, ownShiftsOf(rows, doc, now), now);
+  const { own, report: { board } } = doc;
+  if (own === null) return reportAt(doc, null, now);
+  const { contentHash, lineHashes } = own;
+  return { ...reportAt(doc, board === null || board.preview === true ? null : ownShiftsOf(rows, doc, now), now), contentHash, lineHashes };
 }
 
 /** The person's shifts of the week, and the shares on their way: those are in the row of the newest shift there is. */

@@ -330,6 +330,9 @@ export interface WbShiftReport {
     moving?: boolean | undefined;
   } | null | undefined;
   provisional?: { leftMinutes: number; leftMessages: number } | null | undefined;
+  /** Own, and of the rows: what a press on the report, and on one sale of it, signs. */
+  contentHash?: string | undefined;
+  lineHashes?: Record<string, string> | undefined;
   serverNow: string;
 }
 

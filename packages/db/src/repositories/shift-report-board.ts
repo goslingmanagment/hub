@@ -124,8 +124,9 @@ export interface CandidateRow {
   /**
    * The person's signature at «Сдать смену» (0433): the total and count they saw, equal to the candidate's then. Null —
    * not signed (an agent's «со слов», a re-made candidate, a board that differed), or cleared because the check changed it.
+   * `contentHash` — the report they saw, whole (0514); null — their screen sent none.
    */
-  signed: { totalMills: number; count: number; at: Date } | null;
+  signed: { totalMills: number; count: number; contentHash: string | null; at: Date } | null;
   /** Expected reviewer agent person recorded at hand-in (0440); null — no review expected. */
   expectedReviewerPersonId: number | null;
 }
@@ -133,7 +134,7 @@ export interface CandidateRow {
 const CANDIDATE_COLUMNS = sql`c.id, c.handin_id, c.number, c.made_at, c.door, c.actor_user_id, c.agent_key_id, c.telegram_message_ref,
   c.telegram_sender_id, c.cutoff_at, c.total_mills, c.pages, c.lines, c.off_platform, c.comment, c.model_comments, c.rule_version, c.hub_check,
   c.hub_checked_at, c.gengar_answered_at, c.gengar_clean, c.superseded_at, c.superseded_by, c.confirmed_version, c.confirmed_at,
-  c.signed_total_mills, c.signed_count, c.signed_at, c.expected_reviewer_person_id`;
+  c.signed_total_mills, c.signed_count, c.signed_content_hash, c.signed_at, c.expected_reviewer_person_id`;
 
 function candidateOf(row: Row): CandidateRow {
   return {
@@ -164,7 +165,7 @@ function candidateOf(row: Row): CandidateRow {
     confirmedAt: nullableDate(row.confirmed_at),
     signed: row.signed_at === null || row.signed_at === undefined
       ? null
-      : { totalMills: num(row.signed_total_mills), count: num(row.signed_count), at: date(row.signed_at) },
+      : { totalMills: num(row.signed_total_mills), count: num(row.signed_count), contentHash: text(row.signed_content_hash), at: date(row.signed_at) },
     expectedReviewerPersonId: nullableNum(row.expected_reviewer_person_id),
   };
 }
@@ -192,7 +193,7 @@ export async function insertHandinCandidate(
     modelComments: Readonly<Record<string, string>>;
     ruleVersion: string;
     hubCheck: readonly CandidateHubPage[];
-    signed?: { totalMills: number; count: number } | null;
+    signed?: { totalMills: number; count: number; contentHash: string | null } | null;
     expectedReviewerPersonId: number | null;
     at: Date;
   },
@@ -201,15 +202,15 @@ export async function insertHandinCandidate(
   const signed = input.signed ?? null;
   const result = await db.execute<Row>(sql`
     insert into shift_handin_candidates (handin_id, number, made_at, door, actor_user_id, agent_key_id, telegram_message_ref, telegram_sender_id,
-      cutoff_at, total_mills, pages, lines, off_platform, comment, model_comments, rule_version, hub_check, signed_total_mills, signed_count, signed_at,
-      expected_reviewer_person_id)
+      cutoff_at, total_mills, pages, lines, off_platform, comment, model_comments, rule_version, hub_check, signed_total_mills, signed_count, signed_content_hash,
+      signed_at, expected_reviewer_person_id)
     values (${input.handinId},
       (select coalesce(max(number), 0) + 1 from shift_handin_candidates where handin_id = ${input.handinId}),
       ${at}::timestamptz, ${input.door}, ${input.actorUserId}, ${input.agentKeyId}, ${input.telegramMessageRef}, ${input.telegramSenderId},
       ${input.cutoffAt.toISOString()}::timestamptz, ${input.totalMills}, ${JSON.stringify(input.pages)}::jsonb, ${JSON.stringify(input.lines)}::jsonb,
       ${JSON.stringify(input.offPlatform)}::jsonb, ${input.comment}, ${JSON.stringify(input.modelComments)}::jsonb, ${input.ruleVersion},
-      ${JSON.stringify(input.hubCheck)}::jsonb, ${signed?.totalMills ?? null}, ${signed?.count ?? null}, ${signed === null ? null : at}::timestamptz,
-      ${input.expectedReviewerPersonId})
+      ${JSON.stringify(input.hubCheck)}::jsonb, ${signed?.totalMills ?? null}, ${signed?.count ?? null}, ${signed?.contentHash ?? null},
+      ${signed === null ? null : at}::timestamptz, ${input.expectedReviewerPersonId})
     returning ${sql.raw(CANDIDATE_COLUMNS_RAW)}`);
   const made = candidateOf(result.rows[0]!);
   await db.execute(sql`
@@ -221,7 +222,7 @@ export async function insertHandinCandidate(
 const CANDIDATE_COLUMNS_RAW = `id, handin_id, number, made_at, door, actor_user_id, agent_key_id, telegram_message_ref,
   telegram_sender_id, cutoff_at, total_mills, pages, lines, off_platform, comment, model_comments, rule_version, hub_check,
   hub_checked_at, gengar_answered_at, gengar_clean, superseded_at, superseded_by, confirmed_version, confirmed_at,
-  signed_total_mills, signed_count, signed_at, expected_reviewer_person_id`;
+  signed_total_mills, signed_count, signed_content_hash, signed_at, expected_reviewer_person_id`;
 
 /**
  * The report's open candidate (neither superseded nor confirmed) is void from now: «Вернуть в черновик» took the report
@@ -322,7 +323,7 @@ export async function setCandidateGengarAnswer(db: Database, input: { candidateI
  */
 export async function clearCandidateSignature(db: Database, input: { candidateId: number }): Promise<boolean> {
   const result = await db.execute(sql`
-    update shift_handin_candidates set signed_total_mills = null, signed_count = null, signed_at = null
+    update shift_handin_candidates set signed_total_mills = null, signed_count = null, signed_content_hash = null, signed_at = null
     where id = ${input.candidateId} and signed_at is not null and confirmed_at is null`);
   return (result.rowCount ?? 0) > 0;
 }

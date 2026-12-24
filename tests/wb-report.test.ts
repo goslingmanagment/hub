@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { reportAt, reportContentHash, reportLineHash, wbCanonicalJson, type ReportContent, type ReportContentLine, type WbReportStill } from "@agency_hub_core/shared";
+import {
+  reportAt, reportContentHash, reportLineHash, reversalContentHash, wbCanonicalJson, type ReportContent, type ReportContentLine, type ReversalContent,
+  type WbReportStill,
+} from "@agency_hub_core/shared";
 
 import { reportDue } from "../apps/runtime/src/services/shift-report-row.ts";
 import { pack, unpack } from "../apps/runtime/src/workboard/packed.ts";
@@ -106,6 +109,22 @@ describe("what is signed", () => {
       ...([{ amountMills: 12_001 }, { shareWith: 4 }, { statement: "share" }, { settled: "owner" }, { disputed: true }, { group: "near" }, { owner: "nobody" }] as const)
         .map((change) => content({ lines: [lines[0]!, line(change), lines[2]!] })),
     ].map(reportContentHash);
+    expect(new Set([hash, ...others]).size).toBe(others.length + 1);
+  });
+
+  it("is of a chargeback what may be taken back and of whom, not the words around it", () => {
+    const person = { target: "person", personId: 1, potId: null, potState: null, reportDate: "2026-12-20", countedBaseMills: 40_000, maxBaseMills: 40_000, activeBaseMills: null };
+    const pot = { ...person, target: "pot", personId: null, potId: 2, potState: "open", reportDate: null };
+    const event: ReversalContent = { reversalId: 9, saleNetMills: 80_000, mode: "pending", targets: [person, pot] };
+    const hash = reversalContentHash(event);
+    const told = { ...event, fanName: "Another name", targets: [{ ...pot, potName: "Another pot" }, { ...person, quote: null }] };
+    expect(reversalContentHash(told)).toBe(hash);
+    const others = [
+      { ...event, saleNetMills: 80_001 }, { ...event, mode: "agency" }, { ...event, targets: [person] },
+      ...[{ personId: 3 }, { reportDate: "2026-12-21" }, { countedBaseMills: 40_001 }, { maxBaseMills: 39_999 }, { activeBaseMills: 40_000 }]
+        .map((change) => ({ ...event, targets: [{ ...person, ...change }, pot] })),
+      { ...event, targets: [person, { ...pot, potState: "closed" }] },
+    ].map(reversalContentHash);
     expect(new Set([hash, ...others]).size).toBe(others.length + 1);
   });
 });

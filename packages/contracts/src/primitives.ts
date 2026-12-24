@@ -27,6 +27,8 @@ export const intId = z.number().int().positive();
 /** Money on the wire is always an INTEGER count of mills (1 mill = $0.001). */
 export const mills = z.number().int();
 export const isoTimestamp = z.string();
+/** What a person signs, as packages/shared/src/wb/content-hash.ts makes it. Opaque to a client: taken from the read, sent back with the press. */
+export const contentHash = z.string().regex(/^[0-9a-f]{64}$/);
 
 // zod 4.3's own ISO date-time pattern parts (core/regexes.ts): a leap-year-aware
 // date, then hh:mm with the seconds optional.

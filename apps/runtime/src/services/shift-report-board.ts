@@ -93,6 +93,7 @@ import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftRepor
 import {
   accessOf,
   commentsOf,
+  contentHashOf,
   draftFacts,
   draftLines,
   handinActorOf,
@@ -113,11 +114,11 @@ import {
   type Subject,
 } from "./shift-report-draft.ts";
 import {
-  cardSuperseded, checkLetsConfirm, isTake, mayAct, PhaseConflictError, proposalDelta, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
+  cardSuperseded, checkLetsConfirm, isTake, mayAct, PhaseConflictError, proposalDelta, requireSeen, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
   type BoardAction,
 } from "./shift-report-phases.ts";
 
-export { PhaseConflictError } from "./shift-report-phases.ts";
+export { BoardConflictError } from "./shift-report-phases.ts";
 
 /**
  * The «Отчёт» board's operations (products plan 2026-11-13, package R), one service behind every door: the person's
@@ -208,10 +209,11 @@ export async function resolveExpectedReviewer(
 
 // ── «Сдать смену»: a candidate ───────────────────────────────────────────────
 
-/** What the person saw on the draft's bar at «Сдать смену»: its total and its count. */
-export interface SeenTotals {
+/** What the person saw at the press: the total and the count of the bar, and the hash of the report they read it from. */
+export interface SeenReport {
   seenTotalMills?: number | undefined;
   seenCount?: number | undefined;
+  expectedContentHash?: string | undefined;
 }
 
 /**
@@ -222,7 +224,7 @@ export interface SeenTotals {
  * check that changes nothing counts the report by it (`applyHandInSignature`). The agent's «со слов» hand-in is never
  * signed: the person confirms on the board.
  */
-export async function handInShiftReport(app: BoardApp, actor: HandinActor, input: { shiftId: number } & SeenTotals, now: Date = new Date()): Promise<ShiftReportResponse> {
+export async function handInShiftReport(app: BoardApp, actor: HandinActor, input: { shiftId: number } & SeenReport, now: Date = new Date()): Promise<ShiftReportResponse> {
   if (actor.kind === "agent" && actor.sourceRef === null) throw new BadRequestError("A report is handed in «со слов» only with the message", { reason: "source_ref_required" });
   const { subject, catalog } = await boardFor(app, actor, input.shiftId, "handIn");
   const who = writer(actor);
@@ -246,6 +248,7 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
     const facts = await draftFacts(db, subject, handin, catalog, now, marks, [], agentGrant);
     const lines = draftLines(facts, marks);
     const offPlatform = offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf);
+    requireSeen(subject.shift.id, input.expectedContentHash, contentHashOf({ subject, handin, offPlatform }, lines, []), "report_changed");
     const sums = reportSums(lines, facts.pages, offPlatform);
     const hubCheck: CandidateHubPage[] = check.pages;
     // The signature: the person's own door, and what they saw is what «Подтверждаю» would compare against this candidate
@@ -259,7 +262,7 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
       handinId: handin.id, door: who.door, actorUserId: who.byUserId, agentKeyId: who.byAgentKeyId,
       telegramMessageRef: actor.kind === "agent" ? actor.sourceRef : null, telegramSenderId: actor.kind === "agent" ? actor.telegramUserId : null,
       cutoffAt: now, totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform, comment: handin.comment, modelComments: handin.modelComments, ruleVersion: SALE_RULE.version,
-      hubCheck, signed: signed ? { totalMills: sums.totalMills, count } : null, expectedReviewerPersonId, at: now,
+      hubCheck, signed: signed ? { totalMills: sums.totalMills, count, contentHash: input.expectedContentHash ?? null } : null, expectedReviewerPersonId, at: now,
     });
     await updateReportDeliveries(db, {
       transactionIds: lines.flatMap((line) => line.transactionId !== null && line.amountMills > 0 && line.alreadyIn == null ? [line.transactionId] : []),
@@ -293,7 +296,7 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
 export async function submitShiftReport(
   app: HandinApp,
   actor: HandinActor,
-  input: { shiftId: number } & SeenTotals,
+  input: { shiftId: number } & SeenReport,
 ): Promise<ShiftReportResponse> {
   return handInShiftReport(app, actor, input, new Date());
 }
@@ -310,7 +313,7 @@ const insertCandidateWithin = (db: Database, input: Parameters<typeof insertHand
 export async function confirmShiftReport(
   app: BoardApp,
   actor: HandinPersonActor,
-  input: { shiftId: number; candidateId: number; seenTotalMills?: number | undefined; seenCount?: number | undefined },
+  input: { shiftId: number; candidateId: number } & SeenReport,
   options: { now?: Date; dayPaid?: DayPaid } = {},
 ): Promise<ShiftReportConfirmResponse> {
   const now = options.now ?? new Date();
@@ -331,7 +334,7 @@ type DayPaid = (input: { personCode: string | null; reportDate: string }) => Pro
 async function confirmCandidate(
   app: BoardApp,
   actor: HandinPersonActor,
-  input: { shiftId: number; candidateId: number; seenTotalMills?: number | undefined; seenCount?: number | undefined },
+  input: { shiftId: number; candidateId: number } & SeenReport,
   options: { now: Date; dayPaid?: DayPaid | undefined; bySignature?: boolean },
 ): Promise<{ done: "confirmed" | "superseded" | "not_ready" | "changed"; subject: Subject | null }> {
   const now = options.now;
@@ -366,7 +369,9 @@ async function confirmCandidate(
       subject, catalog, handin: locked, candidate, bySignature: options.bySignature === true,
     });
     // «Подтверждаю» signs what the person saw: a colleague's answer or a decision since the board was drawn changes it,
-    // and then nothing is made — the fresh board says «Было …, стало …» and the person presses again.
+    // and then nothing is made — the fresh board says «Было …, стало …» and the person presses again. The whole report
+    // first, when their screen said which: two sales of one price that change places leave the total and the count.
+    requireSeen(subject.shift.id, input.expectedContentHash, contentHashOf({ subject, handin: locked, offPlatform }, lines, proposals), "report_changed");
     if ((input.seenTotalMills !== undefined && input.seenTotalMills !== sums.totalMills) || (input.seenCount !== undefined && input.seenCount !== count)) {
       return { done: "changed" as const };
     }
@@ -374,6 +379,9 @@ async function confirmCandidate(
     // proposal or a change to any signed amount still requires the person to confirm.
     if (options.bySignature === true && proposals.some((one) => one.state === "proposed")) return { done: "changed" as const };
     if (options.bySignature === true && !sameAsSigned(candidate, { lines, pages: sums.pages, offPlatform })) return { done: "changed" as const };
+    // The draft they signed had no cards; a comment of Gengar's changes nothing of it.
+    const signedHash = options.bySignature === true ? candidate.signed?.contentHash ?? null : null;
+    if (signedHash !== null && signedHash !== contentHashOf({ subject, handin: locked, offPlatform }, lines, [])) return { done: "changed" as const };
     const made = await insertHandinVersion(db, {
       handin: locked, door: actor.door, actorUserId: actor.userId, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null,
       totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform, comment: candidate.comment, modelComments: candidate.modelComments, dayPaid, ruleVersion: candidate.ruleVersion,
@@ -877,7 +885,7 @@ export async function answerShiftReportProposal(
       }
     }
   });
-  if (lateCard !== null) await acceptLateCard(app, actor, { board: { subject, handin, phase }, card: lateCard }, now);
+  if (lateCard !== null) await acceptLateCard(app, actor, { board: { subject, catalog, handin, phase }, card: lateCard }, now);
   if (card && released.length) await afterTakeSettled(app, released, card.transactionId, now);
   if (card) await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a card's answer"));
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after a card"));
@@ -895,7 +903,7 @@ export async function answerShiftReportProposal(
 async function acceptLateCard(
   app: BoardApp,
   actor: HandinPersonActor,
-  input: { board: Pick<Board, "subject" | "handin" | "phase">; card: { proposal: ProposalRow; line: HandinVersionLine | null } },
+  input: { board: Board; card: { proposal: ProposalRow; line: HandinVersionLine | null } },
   now: Date,
 ): Promise<void> {
   const { board, card: { proposal, line } } = input;

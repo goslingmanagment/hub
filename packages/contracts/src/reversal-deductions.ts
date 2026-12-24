@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 
-import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { businessDate, contentHash, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 
 export const REVERSAL_DEDUCTION_TARGETS = ["person", "pot", "agency"] as const;
 export const REVERSAL_DEDUCTION_STATES = ["active", "cancelled"] as const;
@@ -99,6 +99,8 @@ export const reversalDeductionEventSchema = z.object({
   mode: z.enum(["pending", "deduct", "agency"]),
   decidedAt: isoTimestamp.nullable(),
   targets: z.array(reversalDeductionTargetItemSchema),
+  /** What the decision stands on, for its `expectedContentHash`. Absent — not read of Workboard's rows. */
+  contentHash: contentHash.optional(),
 });
 export type ReversalDeductionEvent = z.infer<typeof reversalDeductionEventSchema>;
 
@@ -155,6 +157,8 @@ export const reversalDeductionDecisionItemSchema = z.object({
   reversalId: intId.max(Number.MAX_SAFE_INTEGER),
   mode: z.enum(REVERSAL_DEDUCTION_MODES),
   targets: z.array(reversalDeductionTargetWriteSchema).max(20).optional(),
+  /** The event the owner saw (`contentHash` of its read): another one now — 409 `report_changed`, and none of the batch is written. */
+  expectedContentHash: contentHash.optional(),
 }).strict()
   .refine(
     (item) => item.mode === "deduct" || item.targets === undefined || item.targets.length === 0,

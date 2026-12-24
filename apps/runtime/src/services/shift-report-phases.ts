@@ -62,15 +62,30 @@ export function mayAct(actor: BoardActor, action: BoardAction, phase: ShiftRepor
   return PERSON_ACTIONS[phase].includes(action);
 }
 
-/**
- * A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»): the route answers 409
- * with the fresh board. «Вернуть в черновик» is the way back from «Подтвердите»; a counted report changes one line at a
- * time (a move, «Спор»).
- */
-export class PhaseConflictError extends ConflictError {
-  constructor(readonly shiftId: number, phase: ShiftReportPhase) {
-    super(`Not now: the report is in «${phase}»`, { reason: "phase" });
+/** The board the person pressed on is not the one there is: nothing is written, and the route answers 409 with the fresh one. */
+export class BoardConflictError extends ConflictError {
+  constructor(readonly shiftId: number, message: string, reason: "phase" | "report_changed" | "line_changed") {
+    super(message, { reason });
   }
+}
+
+/**
+ * A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»). «Вернуть в черновик» is
+ * the way back from «Подтвердите»; a counted report changes one line at a time (a move, «Спор»).
+ */
+export class PhaseConflictError extends BoardConflictError {
+  constructor(shiftId: number, phase: ShiftReportPhase) {
+    super(shiftId, `Not now: the report is in «${phase}»`, "phase");
+  }
+}
+
+/**
+ * What the person saw (`expected`, the hash their screen had) against what is read now, under the caller's locks. A
+ * client that sends none (an older ChatGoose, a screen not read of the rows) is held by the other checks alone.
+ */
+export function requireSeen(shiftId: number, expected: string | undefined, now: string | null, what: "report_changed" | "line_changed"): void {
+  if (expected === undefined || expected === now) return;
+  throw new BoardConflictError(shiftId, "Отчёт изменился, посмотрите ещё раз", what);
 }
 
 /**

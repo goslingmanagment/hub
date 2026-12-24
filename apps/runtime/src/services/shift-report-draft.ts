@@ -38,6 +38,7 @@ import {
   type HandinVersionRow,
   type OffPlatformRow,
 } from "@agency_hub_core/db";
+import { reportContentHash, reportLineHash, type ReportContentLine } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
@@ -934,6 +935,28 @@ export function postPagesOf(version: Pick<HandinVersionRow, "pages" | "lines">, 
 export function reportDateOf(shift: { reportDate: string }, handin: { state: string; reportDate: string } | null): string {
   return handin !== null && handin.state === "submitted" ? handin.reportDate : shift.reportDate;
 }
+
+// ── What a press signs ───────────────────────────────────────────────────────
+
+const contentOf = (line: HandinVersionLine): ReportContentLine => ({
+  transactionId: line.transactionId, amountMills: line.amountMills, group: line.group, owner: `${line.rule.home}:${line.rule.toUserId ?? ""}`,
+  shareWith: line.shareWithUserId ?? line.toUserId ?? null, statement: line.statement, settled: line.settled ?? null, disputed: line.disputed,
+});
+
+/** One line of a report, as a press on that sale alone is checked by (packages/shared/src/wb/content-hash.ts). */
+export const lineHashOf = (line: HandinVersionLine): string => reportLineHash(contentOf(line));
+
+/**
+ * What a press on the report signs, by the lines its board stands on: the draft's, or the candidate's to confirm with
+ * Gengar's cards on it. The rows show it, the press is checked by it under the locks, the hand-in keeps it with the
+ * signature: one function.
+ */
+export const contentHashOf = (
+  { subject, handin, offPlatform }: { subject: Subject; handin: HandinRow | null; offPlatform: readonly HandinVersionOffPlatform[] },
+  lines: readonly HandinVersionLine[], cards: ReadonlyArray<{ id: number; state: string }>,
+): string => reportContentHash({
+  shiftId: subject.shift.id, reportDate: reportDateOf(subject.shift, handin), ruleVersion: SALE_RULE.version, lines: lines.map(contentOf), offPlatform, proposals: cards,
+});
 
 // ── Writes ───────────────────────────────────────────────────────────────────
 

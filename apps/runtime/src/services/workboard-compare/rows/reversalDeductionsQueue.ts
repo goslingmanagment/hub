@@ -1,4 +1,4 @@
-import { reversalDeductionsQueueBuilder, type WbReversalsQuery } from "@agency_hub_core/shared";
+import { reversalContentHash, reversalDeductionsQueueBuilder, type WbReversalsQuery } from "@agency_hub_core/shared";
 
 import { reversalTasks } from "../../owner-money-tasks.ts";
 import { readReversalEvents } from "../../reversal-deductions.ts";
@@ -15,5 +15,9 @@ export const reversalDeductionsQueueCheck = rowsCheck({
     if (person != null) queries.push({ state: "all", person });
     return queries;
   },
-  old: (app, _principal, query, now) => readReversalEvents(app.db, query, now),
+  async old(app, _principal, query, now) {
+    const { events, ...rest } = await readReversalEvents(app.db, query, now);
+    // Of the rows alone in an answer, and what a decision is checked by: said of the tables here.
+    return { ...rest, events: events.map((event) => ({ ...event, contentHash: reversalContentHash(event) })) };
+  },
 });

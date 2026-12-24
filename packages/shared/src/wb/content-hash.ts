@@ -1,10 +1,11 @@
 import { wbCanonicalJson } from "./canonical.ts";
 
 /**
- * What a person signs, as sixty-four characters: the row of a report says it, and a command that is to refuse a report
- * changed since makes the same of what it reads under its locks (none asks for it yet). One function for both sides, so
- * it is here and runs where it is called: the same text in the browser and in Hub, with nothing to wait for
- * (`crypto.subtle` is asynchronous, and there is none on a page opened without TLS).
+ * What a person signs, as sixty-four characters: the row they look at says it, the command sends it back
+ * (`expectedContentHash`, `expectedLineHash`), and Hub makes the same of what it reads under its locks: another one, and
+ * nothing is written. Sums alone would not tell: two sales of one price change places and every total stays. One function
+ * for both sides, so it is here and runs where it is called: the same text in the browser and in Hub, with nothing to
+ * wait for (`crypto.subtle` is asynchronous, and there is none on a page opened without TLS).
  */
 export interface ReportContentLine {
   transactionId: number | null;
@@ -24,7 +25,7 @@ export interface ReportContent {
   ruleVersion: string;
   lines: readonly ReportContentLine[];
   offPlatform: readonly { id: number; amountMills: number; state: string }[];
-  /** Gengar's cards the signature takes in or refuses. */
+  /** Gengar's cards the signature takes in or refuses; a draft has none. */
   proposals: readonly { id: number; state: string }[];
 }
 
@@ -46,6 +47,47 @@ export const reportLineHash = (line: ReportContentLine): string => sha256Hex(wbC
 /** The named fields alone, whatever else the caller's line has. */
 const lineOf = ({ transactionId, amountMills, group, owner, shareWith, statement, settled, disputed }: ReportContentLine): ReportContentLine =>
   ({ transactionId, amountMills, group, owner, shareWith, statement, settled, disputed });
+
+/** What a pot has to give on a day: the free part of each sale, and between whom. */
+export interface PotContent {
+  potId: number;
+  day: string;
+  sales: readonly { transactionId: number; baseMills: number }[];
+  /** By their codes. */
+  participants: readonly string[];
+}
+
+export const potContentHash = ({ potId, day, sales, participants }: PotContent): string => sha256Hex(wbCanonicalJson({
+  potId, day,
+  sales: sales.map(({ transactionId, baseMills }) => ({ transactionId, baseMills })).sort((left, right) => left.transactionId - right.transactionId),
+  participants: [...participants].sort(),
+}));
+
+/** What the decision on a chargeback stands on: of whom how much may be taken back, and what is taken now. */
+export interface ReversalContent {
+  reversalId: number;
+  saleNetMills: number;
+  /** How it is decided now, or that it waits. */
+  mode: string;
+  targets: readonly {
+    target: string;
+    personId: number | null;
+    potId: number | null;
+    potState: string | null;
+    reportDate: string | null;
+    countedBaseMills: number;
+    maxBaseMills: number;
+    activeBaseMills: number | null;
+  }[];
+}
+
+export const reversalContentHash = ({ reversalId, saleNetMills, mode, targets }: ReversalContent): string => sha256Hex(wbCanonicalJson({
+  reversalId, saleNetMills, mode,
+  targets: targets
+    .map(({ target, personId, potId, potState, reportDate, countedBaseMills, maxBaseMills, activeBaseMills }) =>
+      ({ target, personId, potId, potState, reportDate, countedBaseMills, maxBaseMills, activeBaseMills }))
+    .sort((left, right) => compare(wbCanonicalJson(left), wbCanonicalJson(right))),
+}));
 
 const compare = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 

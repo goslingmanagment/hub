@@ -21,7 +21,7 @@
 import { z } from "zod";
 
 import { CHATTER_SALE_KINDS, CHATTER_STATS_MAX_DAYS } from "./chatter-stats.ts";
-import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { businessDate, contentHash, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 import { shiftReportClaimSchema } from "./sale-claims.ts";
 import { shiftThresholdLeftSchema } from "./shift-live-rules.ts";
 import { shiftReportBoardSchema, shiftReportPhaseEnum, shiftReportWordEnum } from "./shift-report-board.ts";
@@ -255,11 +255,18 @@ export const shiftReportResponseSchema = z.object({
    * смену» is not held by it, only told. Null or absent — nothing lacks, or the shift is over.
    */
   provisional: shiftThresholdLeftSchema.nullable().optional(),
+  /**
+   * Own: what «Сдать смену» or «Подтверждаю» signs now, whole (`expectedContentHash`) and by the sale (`expectedLineHash`
+   * of a move, by transaction). Absent — the report was not read of Workboard's rows: the press sends none.
+   */
+  contentHash: contentHash.optional(),
+  lineHashes: z.record(z.string(), contentHash).optional(),
   serverNow: isoTimestamp,
 });
 
 /**
  * A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»): 409 with the fresh board.
+ * So does a press whose report (`report_changed`) or line (`line_changed`) is not what the person saw: nothing is written.
  * «Найти продажу» of a sale already the person's (`already_in_report`: its report's shift and day; `arriving`: a share
  * that waits for their next shift) says where it is instead.
  */
@@ -600,6 +607,8 @@ export const shiftReportSubmitBodySchema = z.object({
   seenTotalMills: mills.optional(),
   /** The count the bar showed. */
   seenCount: z.number().int().nonnegative().optional(),
+  /** The draft the person saw (`contentHash` of its read): another one now — 409 `report_changed`, nothing is handed in. */
+  expectedContentHash: contentHash.optional(),
 }).strict();
 
 /** «Подтверждаю»: signs one exact candidate — and what the board showed of it. */
@@ -609,6 +618,8 @@ export const shiftReportConfirmBodySchema = z.object({
   seenTotalMills: mills.optional(),
   /** The count the board showed. */
   seenCount: z.number().int().nonnegative().optional(),
+  /** The report the person saw (`contentHash` of its read): another one now — 409 `report_changed`, nothing is counted. */
+  expectedContentHash: contentHash.optional(),
 });
 
 export const shiftReportConfirmResponseSchema = z.object({
@@ -641,6 +652,8 @@ export const shiftReportGoneDecideBodySchema = z.object({
 export const shiftReportMoveBodySchema = z.object({
   transactionId: intId,
   expectedDecisionId: intId.nullable(),
+  /** The line the person saw (`lineHashes` of the report's read): another one now — 409 `line_changed`, nothing moves. */
+  expectedLineHash: contentHash.optional(),
   shares: z.array(z.object({ userId: intId, percent: z.number().int().min(1).max(100) }).strict()).min(1).max(10).optional(),
   word: z.enum(["not_mine", "pot"]).optional(),
 }).strict().refine((body) => (body.shares === undefined) !== (body.word === undefined), "name the shares or the word");
@@ -1090,11 +1103,12 @@ export const shiftHandinRouteSchemas = {
     description: `${ANY} Own shift, switched on; a shift still going may be handed in. Hub and Gengar check the candidate; `
       + "with `seenTotalMills` and `seenCount` equal to the candidate's it is signed, and a check that changes nothing makes "
       + "the version by that signature (no «Подтверждаю»). Unsigned, or changed by the check — the person confirms. A version "
-      + "made after the ledger paid the day is kept and raises a matter for the owner.",
+      + "made after the ledger paid the day is kept and raises a matter for the owner. A draft that is not the one the person "
+      + "saw (`expectedContentHash`) is not handed in: 409 `report_changed` with the fresh board.",
     params: shiftReportParamsSchema,
     // No body at all (an older client, a test, `inject` without payload) reaches the route as null: the same as none.
     body: shiftReportSubmitBodySchema.nullish(),
-    response: { 200: shiftReportResponseSchema, ...personErrors },
+    response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   agentShiftReport: {
     auth: { kind: "agentKey" }, tags: ["agent"],
@@ -1153,11 +1167,11 @@ export const shiftHandinRouteSchemas = {
   shiftReportConfirm: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "«Подтверждаю»: the named candidate, with Gengar's proposals not declined, becomes the report's next version",
-    description: `${ANY} Own shift, switched on, phase «Подтвердите». A superseded candidate is refused with the fresh board; `
-      + "no agent door confirms.",
+    description: `${ANY} Own shift, switched on, phase «Подтвердите». A superseded candidate is refused with the fresh board, `
+      + "and a report that is not the one the person saw (`expectedContentHash`) with 409 `report_changed`; no agent door confirms.",
     params: shiftReportParamsSchema,
     body: shiftReportConfirmBodySchema,
-    response: { 200: shiftReportConfirmResponseSchema, ...personErrors },
+    response: { 200: shiftReportConfirmResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   shiftReportPostCopied: {
     auth: { kind: "any" }, tags: ["client"],
@@ -1210,7 +1224,8 @@ export const shiftHandinRouteSchemas = {
     description: `${ANY} Own report, a draft or counted. A move takes effect at once (a decision of line 1): the person's `
       + "counted report gets a quiet version, the colleague's share lands in their current or next shift. Only the person's "
       + "own share falls (else 409); never over the owner's or the lead's decision (409 `owner_decision`), never on a paid "
-      + "day (409 `day_paid`), bound to the decision the board showed (409 `stale`).",
+      + "day (409 `day_paid`), bound to the decision the board showed (409 `stale`) and to its line (`expectedLineHash`: 409 "
+      + "`line_changed`).",
     params: shiftReportParamsSchema,
     body: shiftReportMoveBodySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },

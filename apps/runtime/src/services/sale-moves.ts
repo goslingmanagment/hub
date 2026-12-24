@@ -23,6 +23,7 @@ import {
   type Database,
   type HandinPerson,
   type HandinSaleRow,
+  type HandinVersionLine,
   type SaleDecisionRow,
 } from "@agency_hub_core/db";
 
@@ -47,10 +48,11 @@ import {
 import { appealSaleVerdict, arbiterUntilFor, closedByRule, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { SALE_RULE, validateShares } from "./sale-rule.ts";
 import { syncCheckMatters } from "./shift-handin-check.ts";
-import { boardFor } from "./shift-report-board.ts";
-import { lineWithWord } from "./shift-report-phases.ts";
+import { boardFor, type Board } from "./shift-report-board.ts";
+import { phaseOf } from "./shift-report-board-view.ts";
+import { lineWithWord, requireSeen } from "./shift-report-phases.ts";
 import { lockedBoard, readSubject, requireShiftStays, type HandinPersonActor } from "./shift-handins.ts";
-import { ledgerDayPaid, writer } from "./shift-report-draft.ts";
+import { draftFacts, draftLines, ledgerDayPaid, lineHashOf, writer } from "./shift-report-draft.ts";
 
 /**
  * The sale game's line 1 (PR-H2): the chatters move a sale's shares themselves. One service for a move («Отдать…»,
@@ -479,7 +481,7 @@ export async function moveShiftReportSale(
 export async function applyBoardMove(
   app: MovesApp,
   actor: HandinPersonActor,
-  board: Pick<Awaited<ReturnType<typeof boardFor>>, "subject" | "handin" | "phase">,
+  board: Board,
   body: ShiftReportMoveBody,
   now: Date,
   also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<void>,
@@ -493,7 +495,13 @@ export async function applyBoardMove(
       // The phase again in the move's turn (`boardFor` read it before; review 2026-12, R09): never a give once «Сдать
       // смену» closed the draft into the check meanwhile. Then the caller's own write.
       also: async (txDb: Database, info?: { idempotent?: boolean }) => {
-        await lockedBoard(txDb, subject, actor, "move");
+        const locked = await lockedBoard(txDb, subject, actor, "move");
+        // The very move standing already changed the line itself: a press twice is no other line.
+        if (body.expectedLineHash !== undefined && info?.idempotent !== true) {
+          const line = phaseOf(locked) === "counted" ? await countedLineOf(txDb, subject.shift.id, body.transactionId)
+            : await draftLineOf(txDb, { subject, catalog: board.catalog, handin: locked, transactionId: body.transactionId, now });
+          requireLineSeen(subject.shift.id, body.expectedLineHash, line);
+        }
         await also?.(txDb, info);
         return {};
       },
@@ -504,7 +512,7 @@ export async function applyBoardMove(
     throw new ConflictError("«Не моя» и «В общак» в черновике ставятся в строке", { reason: "use_line" });
   }
   await wordOnCounted(app, actor, { shiftId: subject.shift.id, userIds: subject.userIds, personCode: subject.person?.code ?? null, by }, {
-    transactionId: body.transactionId, word: body.word!, expectedDecisionId: body.expectedDecisionId,
+    transactionId: body.transactionId, word: body.word!, expectedDecisionId: body.expectedDecisionId, expectedLineHash: body.expectedLineHash,
   }, now, also);
 }
 
@@ -518,7 +526,7 @@ async function wordOnCounted(
   app: MovesApp,
   actor: HandinPersonActor,
   report: { shiftId: number; userIds: readonly number[]; personCode: string | null; by: SettleBy },
-  input: { transactionId: number; word: "not_mine" | "pot"; expectedDecisionId: number | null },
+  input: { transactionId: number; word: "not_mine" | "pot"; expectedDecisionId: number | null; expectedLineHash: string | undefined },
   now: Date,
   also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<void>,
 ): Promise<void> {
@@ -526,7 +534,7 @@ async function wordOnCounted(
   const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
   const received = active !== undefined && input.word === "not_mine" ? await receivedMoveOf(db, { transactionId: input.transactionId, userIds: report.userIds }) : null;
   // A sale this report holds no line of and no share came to the person from: the same 404 as none.
-  if (received === null && !(await reportHoldsSale(db, report.shiftId, input.transactionId))) throw new NotFoundError("This sale is not on your report");
+  if (received === null && (await countedLineOf(db, report.shiftId, input.transactionId)) === undefined) throw new NotFoundError("This sale is not on your report");
   if ((active?.id ?? null) !== input.expectedDecisionId) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
   if (active !== undefined) {
     if (received === null) {
@@ -539,6 +547,7 @@ async function wordOnCounted(
       // The shift read again in the settlements' turn (the ledger was asked meanwhile): gone since, nothing is written.
       also: async (txDb: Database, info?: { idempotent?: boolean }) => {
         await requireShiftStays(txDb, report.shiftId);
+        requireLineSeen(report.shiftId, input.expectedLineHash, await countedLineOf(txDb, report.shiftId, input.transactionId));
         await also?.(txDb, info);
       },
     }, now);
@@ -566,6 +575,7 @@ async function wordOnCounted(
     }
     const current = (await listCurrentHandinVersions(txDb, [handin.id])).get(handin.id);
     const line = current?.lines.find((one) => one.transactionId === input.transactionId);
+    requireLineSeen(report.shiftId, input.expectedLineHash, line);
     if (current === undefined || line === undefined || line.amountMills <= 0 || line.disputed || line.settled !== undefined || line.group !== "mine") {
       throw new ConflictError("«Не моя» и «В общак» ставятся только на свою продажу по правилу", { reason: "not_own_line" });
     }
@@ -595,11 +605,21 @@ async function wordOnCounted(
   if (input.word === "pot") await syncCheckMatters(app, now).catch((error: unknown) => warn(app, error, "the pot's matter after «В общак»"));
 }
 
-/** Whether this shift's report holds a line of the sale now (its current version, a «Рядом» at $0 too). */
-async function reportHoldsSale(db: Database, shiftId: number, transactionId: number): Promise<boolean> {
+/** The line the person's board showed (`lineHashes` of the report's row) against the one there is, in the settlements' turn. */
+const requireLineSeen = (shiftId: number, expected: string | undefined, line: HandinVersionLine | undefined) =>
+  requireSeen(shiftId, expected, line === undefined ? null : lineHashOf(line), "line_changed");
+
+/** The line of the sale the draft of this shift has now. */
+async function draftLineOf(db: Database, input: Pick<Board, "subject" | "catalog" | "handin"> & { transactionId: number; now: Date }): Promise<HandinVersionLine | undefined> {
+  const marks = input.handin === null ? [] : await listHandinMarks(db, input.handin.id);
+  return draftLines(await draftFacts(db, input.subject, input.handin, input.catalog, input.now, marks), marks).find((one) => one.transactionId === input.transactionId);
+}
+
+/** The line of the sale this shift's report holds now (its current version's, a «Рядом» at $0 too). */
+async function countedLineOf(db: Database, shiftId: number, transactionId: number): Promise<HandinVersionLine | undefined> {
   const handin = await findHandinByShift(db, shiftId);
-  if (handin === null) return false;
-  return (await listCurrentHandinVersions(db, [handin.id])).get(handin.id)?.lines.some((line) => line.transactionId === transactionId) === true;
+  if (handin === null) return undefined;
+  return (await listCurrentHandinVersions(db, [handin.id])).get(handin.id)?.lines.find((line) => line.transactionId === transactionId);
 }
 
 /**
@@ -607,7 +627,7 @@ async function reportHoldsSale(db: Database, shiftId: number, transactionId: num
  * or the move they made. Anything else is the same 404 as a sale that does not exist.
  */
 async function saleSeenBy(db: Database, input: { shiftId: number; userIds: readonly number[]; transactionId: number }): Promise<boolean> {
-  if (await reportHoldsSale(db, input.shiftId, input.transactionId)) return true;
+  if ((await countedLineOf(db, input.shiftId, input.transactionId)) !== undefined) return true;
   const sale = (await listHandinSalesByIds(db, [input.transactionId]))[0];
   if (sale === undefined) return false;
   const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);

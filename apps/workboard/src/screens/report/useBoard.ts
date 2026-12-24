@@ -52,8 +52,11 @@ export type Host = "tab" | "frame";
 /** The form of why under a row: the word chosen; the line itself is the form's own. */
 export interface AskOpen { key: string; choice: Choice; initial: string; preview?: boolean }
 /** «Не согласен» with Gengar's card. */
-/** «Отдать…» under a row: to whom first (the form keeps what is typed itself). */
-export interface GiveOpen { key: string; toUserId: number | null }
+/**
+ * «Отдать…» under a row: to whom first (the form keeps what is typed itself), and the line it opened on (`lineHashes`);
+ * null — Hub said it is another now and the form says so: the one shown at the next press.
+ */
+export interface GiveOpen { key: string; toUserId: number | null; lineHash: string | null | undefined }
 /** The toast's one press («Отменить» a move just made, «Открыть» a shift), alive while the toast is; `undo` — ⌘Z too. */
 export interface ToastAct { label: string; run: () => void; undo?: boolean }
 /** A sale's comment the board does not have yet; `over`: the board on screen when Hub took it, null while it is on its way. */
@@ -554,7 +557,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     pressing.current = true;
     setPressed("submit");
     try {
-      const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count };
+      const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count, expectedContentHash: report.contentHash };
       const [note, memos] = await Promise.all([commitNote(), flushMemos()]);
       // A comment for the next shift typed while those saves ran goes too: the hand-in takes what the fields show.
       if (note && memos && (await flushMemos())) await run({ op: "submit", ...seen });
@@ -574,13 +577,16 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     pressing.current = true;
     setPressed("confirm");
     try {
-      const seen = { total: board.totals.nowMills, count: board.totals.count };
+      const seen = { total: board.totals.nowMills, count: board.totals.count, hash: report.contentHash };
       if (!(await commitNote())) return;
       // Hub's refusals say themselves as every write's do (runWith: a phase that changed, a signed-out extension).
-      await run({ op: "confirm", candidateId: candidate.id, seenTotalMills: seen.total, seenCount: seen.count }, (answer) => {
+      await run({ op: "confirm", candidateId: candidate.id, seenTotalMills: seen.total, seenCount: seen.count, expectedContentHash: seen.hash }, (answer) => {
         const { confirmed, refused } = answer as { confirmed: boolean; refused: string | null };
         setSeenMills(!confirmed && (refused === "changed" || refused === "superseded") ? seen.total : null);
         return confirmed ? "Отчёт учтён" : refused === "changed" || refused === "superseded" ? "Отчёт изменился: проверьте его и подтвердите снова" : "Отчёт пока нельзя подтвердить";
+      }, (reason) => {
+        if (reason === "report_changed") setSeenMills(seen.total);
+        return false;
       });
     } finally {
       pressing.current = false;
@@ -684,6 +690,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   // ── the sale game ──
+  /** The row's line as the board has it; undefined — the board was not read of Workboard's rows. */
+  const lineHashOf = (row: Row) => report.lineHashes?.[String(row.transactionId)];
   /** «Отдать…» / «Другая доля…»: the form under the row, the colleague chosen when there is one. */
   const openGive = (row: Row, toUserId: number | null = null) => {
     const recipients = row.game?.recipients ?? [];
@@ -693,12 +701,13 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setAppealOpen(null);
     setSelected(row.key);
     setGive((one) => (one?.key === row.key && toUserId === null ? null
-      : { key: row.key, toUserId: toUserId ?? (recipients.length === 1 ? recipients[0]!.userId : null) }));
+      : { key: row.key, toUserId: toUserId ?? (recipients.length === 1 ? recipients[0]!.userId : null), lineHash: lineHashOf(row) }));
   };
   /**
    * `delta` whole percents of the whole sale to the colleague: «Всю» and «Пополам» of one's own sale in a draft are the
    * draft's words (Hub's «Отдать», «Пополам»); anything else is a move that takes effect at once, with «Отменить» in its
-   * toast while the move may still be taken back. Shares that changed meanwhile (409 `stale`) are said in the form itself.
+   * toast while the move may still be taken back. Shares that changed meanwhile (409 `stale`, `line_changed`) are said in
+   * the form itself.
    */
   const sendGive = async (row: Row, toUserId: number, delta: number): Promise<"ok" | "stale" | "failed"> => {
     const game = row.game;
@@ -707,7 +716,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     const transactionId = row.transactionId;
     let stale = false;
     const local = (reason: string | undefined) => {
-      stale = reason === "stale";
+      stale = reason === "stale" || reason === "line_changed";
+      if (stale) setGive((one) => one && { ...one, lineHash: null });
       return stale;
     };
     let ok: boolean;
@@ -717,7 +727,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     } else {
       const target = giveTarget(game, toUserId, delta);
       if (target === null) return "failed";
-      ok = await run({ op: "move", transactionId, expectedDecisionId: game.decisionId, shares: target.shares }, (answer) => {
+      const expectedLineHash = give?.lineHash === null ? lineHashOf(row) : give?.lineHash;
+      ok = await run({ op: "move", transactionId, expectedDecisionId: game.decisionId, expectedLineHash, shares: target.shares }, (answer) => {
         const fresh = boardOfAnswer(answer);
         const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
         const words = `Отдали ${name?.dat ?? "коллеге"} ${delta}%`;
@@ -760,7 +771,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       return;
     }
     if (word === "mine") return;
-    void run({ op: "move", transactionId, expectedDecisionId: decisionId, word }, done);
+    void run({ op: "move", transactionId, expectedDecisionId: decisionId, expectedLineHash: lineHashOf(row), word }, done);
   };
   /** «Отменить ход» of one's own move: the move the board shows (`expectedDecisionId`), never one made since. */
   const withdraw = (row: Row) => {

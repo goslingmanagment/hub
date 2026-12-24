@@ -76,15 +76,15 @@ export type Write =
   | { op: "ask"; transactionId: number; statement: "mine" | "share"; shareWithUserId: number | null; note: string }
   | { op: "unask"; transactionId: number }
   /** «Сдать смену» with what the bar showed: equal to what Hub hands in, it is the person's signature (no «Подтверждаю» after a clean check). */
-  | { op: "submit"; seenTotalMills: number; seenCount: number }
-  | { op: "confirm"; candidateId: number; seenTotalMills: number; seenCount: number }
+  | { op: "submit"; seenTotalMills: number; seenCount: number; expectedContentHash: string | undefined }
+  | { op: "confirm"; candidateId: number; seenTotalMills: number; seenCount: number; expectedContentHash: string | undefined }
   /** «Вернуть в черновик»: from «Подтвердите» only (a counted report is closed). */
   | { op: "reopen" }
   /**
    * The sale game: a part of one's own share to a colleague (`shares`: the sale's shares as they should be), or «Не моя» /
-   * «В общак» on a counted line (`word`); bound to the decision the board showed.
+   * «В общак» on a counted line (`word`); bound to the decision the board showed and to the line (`lineHashes`).
    */
-  | { op: "move"; transactionId: number; expectedDecisionId: number | null; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" }
+  | { op: "move"; transactionId: number; expectedDecisionId: number | null; expectedLineHash: string | undefined; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" }
   /** «Отменить» one's own move while the colleague has not got it yet. */
   | { op: "unmove"; transactionId: number; expectedDecisionId: number | null }
   /** «Спор» on a row: the decider's, nothing moves until the decision. */
@@ -108,14 +108,17 @@ function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unkn
     case "comment": return kernel.shiftReportCommentSet({ params, body: write.modelSlug === undefined ? { comment: write.comment } : { comment: write.comment, modelSlug: write.modelSlug } });
     case "ask": return kernel.shiftReportAsk({ params, body: { transactionId: write.transactionId, statement: write.statement, shareWithUserId: write.shareWithUserId, note: write.note } });
     case "unask": return kernel.shiftReportAskWithdraw({ params: { shiftId, transactionId: write.transactionId } });
-    case "submit": return kernel.shiftReportSubmit({ params, body: { seenTotalMills: write.seenTotalMills, seenCount: write.seenCount } });
-    case "confirm": return kernel.shiftReportConfirm({ params, body: { candidateId: write.candidateId, seenTotalMills: write.seenTotalMills, seenCount: write.seenCount } });
+    case "submit": return kernel.shiftReportSubmit({ params, body: { seenTotalMills: write.seenTotalMills, seenCount: write.seenCount, expectedContentHash: write.expectedContentHash } });
+    case "confirm": return kernel.shiftReportConfirm({ params, body: {
+      candidateId: write.candidateId, seenTotalMills: write.seenTotalMills, seenCount: write.seenCount, expectedContentHash: write.expectedContentHash,
+    } });
     case "reopen": return kernel.shiftReportReopen({ params });
     case "move": return kernel.shiftReportMove({
       params,
-      body: write.shares !== undefined
-        ? { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, shares: write.shares }
-        : { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, word: write.word ?? "not_mine" },
+      body: {
+        transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, expectedLineHash: write.expectedLineHash,
+        ...(write.shares !== undefined ? { shares: write.shares } : { word: write.word ?? "not_mine" }),
+      },
     });
     case "unmove": return kernel.shiftReportMoveWithdraw({
       params: { shiftId, transactionId: write.transactionId },
