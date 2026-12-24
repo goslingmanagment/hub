@@ -4,7 +4,6 @@ import {
   getReversalSaleRow,
   insertOnlyfansFeedMoneyClaim,
   listOnlyfansFeedMoneyCandidates,
-  enqueueSaleHomeRefreshForSales,
   refineOnlyfansFeedWsTransaction,
   settleOnlyfansFeedMoneyClaim,
   type Database,
@@ -310,7 +309,6 @@ export async function applyFeedMoneySighting(
         sourceObservationId: sighting.observationId,
       });
       refinedFrom = earliest(refined.saleAt, refined.reversalFrom);
-      await enqueueSaleHomeRefreshForSales(db, [match.id]);
     }
     const settled = await settle();
     const reversal = await reverse(match.id, match.source === "chatspace:ws" ? "ws_window" : "ledger_claim", "sale_not_settled");

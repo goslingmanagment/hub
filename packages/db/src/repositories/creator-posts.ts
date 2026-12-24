@@ -4,10 +4,9 @@
 // freshness is observed_at first with account_seq only as the deterministic
 // same-instant tie-break.
 
-import { moscowDayOfMs, type Platform } from "@agency_hub_core/shared";
+import type { Platform } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 
-import { enqueueSaleHomeRefreshDays } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 
 type LatestObservedProjectionTable = "creator_posts" | "creator_post_tips";
@@ -381,7 +380,7 @@ export async function upsertCreatorPostTip(
   input: UpsertCreatorPostTipInput,
 ): Promise<UpsertCreatorPostTipResult> {
   return db.transaction(async (tx) => {
-    const result = await tx.execute<{ id: string; first: boolean }>(sql`
+    const result = await tx.execute<{ id: string }>(sql`
       insert into creator_post_tips (
         account_id,
         platform,
@@ -461,10 +460,9 @@ export async function upsertCreatorPostTip(
           excluded.last_observed_at = creator_post_tips.last_observed_at
           and excluded.source_account_seq > creator_post_tips.source_account_seq
         )
-      returning id::text as id, first_observed_at = last_observed_at as first
+      returning id::text as id
     `);
     const row = result.rows[0];
-    if (row?.first) await enqueueSaleHomeRefreshDays(tx as unknown as Database, [moscowDayOfMs(input.occurredAt.getTime())]);
     return row === undefined
       ? { status: "unchanged", applied: false, id: null }
       : { status: "applied", applied: true, id: Number(row.id) };

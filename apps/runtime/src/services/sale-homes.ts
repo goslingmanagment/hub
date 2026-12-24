@@ -69,9 +69,10 @@ import { reconcilePotsOfDay } from "./pots.ts";
  * and where each share lands is `landShare` (`sale-rule-screens.ts`) — the same pure landing function screens use.
  *
  * One per-day advisory-locked refresh handler (`refreshSaleHomesForDay`) drives every refresh path:
- *  - Workboard's days (workboard/days.ts, the switch `workboardRows`): the day an input changed, within seconds. In shadow:
- *    the three passes below go on as before and tell `wb_audit` of a day whose change left no mark (`missed_mark`);
- *  - `SALE_HOMES_DUE_QUEUE` (every 5 minutes): drains `sale_home_refresh_due` populated in-transaction by input writers;
+ *  - Workboard's days (workboard/days.ts, the switch `workboardRows`): the day an input changed, within seconds. Off, the
+ *    passes below are all there is. On, they are the net, and tell `wb_audit` of a day whose change left no mark
+ *    (`missed_mark`);
+ *  - `SALE_HOMES_DUE_QUEUE` (every 5 minutes): drains `sale_home_refresh_due`, the days asked for by name;
  *  - `SALE_HOMES_QUEUE` (hourly): refreshes this Moscow week and the previous week plus any queued days;
  *  - `SALE_HOMES_SWEEP_QUEUE` (nightly): refreshes every Moscow day from `SALE_RULE.since` through today;
  *  - `sale-homes:refresh` CLI and immediate post-decision refreshes (`refreshSaleHomes`).
@@ -587,12 +588,12 @@ export async function refreshSaleHomesForDay(
   }
 }
 
-/** A pass of the worker: the net under Workboard's days, and what they are compared with while in shadow. */
+/** A pass of the worker: the net under Workboard's days, and what they are compared with. */
 interface SaleHomesPass {
   name: "due" | "hourly" | "nightly";
   logger: AppContext["logger"];
 }
-const shadowOf = (pass: SaleHomesPass, day: string) => ({
+const comparedOf = (pass: SaleHomesPass, day: string) => ({
   onWritten: (tx: Database, result: { written: number; retracted: number; now: Date }) => noteUnaskedDay(tx, pass.logger, { ...result, day, pass: pass.name }),
 });
 
@@ -604,7 +605,7 @@ export async function refreshSaleHomes(db: Database, input: { from: Date; to: Da
   const failures: unknown[] = [];
   for (const day of moscowDaysInRange(input.from, input.to)) {
     try {
-      const one = await refreshSaleHomesForDay(db, day, input.now, input.pass && shadowOf(input.pass, day));
+      const one = await refreshSaleHomesForDay(db, day, input.now, input.pass && comparedOf(input.pass, day));
       sales += one.sales;
       written += one.written;
       retracted += one.retracted;
@@ -637,7 +638,7 @@ export async function runSaleHomesDueTick(app: Pick<AppContext, "db" | "logger">
   let retracted = 0;
   for (const entry of due) {
     try {
-      const one = await refreshSaleHomesForDay(app.db, entry.day, now, shadowOf({ name: "due", logger: app.logger }, entry.day));
+      const one = await refreshSaleHomesForDay(app.db, entry.day, now, comparedOf({ name: "due", logger: app.logger }, entry.day));
       sales += one.sales;
       written += one.written;
       retracted += one.retracted;

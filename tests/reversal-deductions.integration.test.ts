@@ -36,6 +36,7 @@ import { closePot, postPotDistribution, readPotDetail, reconcilePotsOfDay } from
 import { decideReversalsAs } from "../apps/runtime/src/services/reversal-deductions.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { forgetSaleDays, saleDaysAsked } from "./helpers/sale-days.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -434,7 +435,7 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     expect(detailSelfAbs.pot.outstandingChargeMills).toBe(0);
     expect(detailSelfAbs.sales.find((s) => s.transactionId === s1)?.remainingBaseMills).toBe(0);
 
-    // 2. Distributed sale gets charged back -> negative balance -> donor absorbs -> void releases donor & enqueues day.
+    // 2. Distributed sale gets charged back -> negative balance -> donor absorbs -> void releases donor, whose day is asked for.
     const s2 = await potSale("2026-12-03", 50_000);
     await db.transaction((tx) => reconcilePotsOfDay(tx as unknown as Database, "2026-12-03", NOW));
     const rev2 = await createLinkedReversal({ pageId: livePage2Id, txId: s2, gross: 62_500n, net: 50_000n });
@@ -453,11 +454,11 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     expect(detailAfterDonor.pot.outstandingChargeMills).toBe(20_000);
     expect(detailAfterDonor.distributions).toHaveLength(1); // Only s2 was distributed; s3 went to debt!
 
-    // Voiding rev2 cancels deduction, releases absorption on s3, and enqueues 2026-12-04!
+    // Voiding rev2 cancels deduction and releases absorption on s3: 2026-12-04 is to be computed again.
+    await forgetSaleDays(testDb.pool);
     await voidPaymentReversal(app, { id: rev2, reason: "спор выигран", now: NOW });
     expect(await listActivePotChargeAbsorptions(db, { donorTransactionIds: [s3] })).toEqual([]);
-    const dueDays = (await q("select to_char(day, 'YYYY-MM-DD') as day from sale_home_refresh_due")).rows.map((r: { day: string }) => r.day);
-    expect(dueDays).toContain("2026-12-04");
+    expect(await saleDaysAsked(testDb)).toContain("2026-12-04");
 
     // Reconciling 2026-12-04 now auto-posts s3!
     await db.transaction((tx) => reconcilePotsOfDay(tx as unknown as Database, "2026-12-04", NOW));

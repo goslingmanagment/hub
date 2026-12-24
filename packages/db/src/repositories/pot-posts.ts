@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { findPotByCode, lockWorkboardPots, readPotsSwitch } from "./pots.ts";
-import { enqueueSaleHomeRefreshDays } from "./sale-homes.ts";
 
 export interface PotPost {
   pageLabel: string;
@@ -36,7 +35,6 @@ export async function bindPotPosts(db: Database, code: string, posts: readonly P
     await tx.execute(sql`
       insert into pot_post_bindings (page_id, platform_post_id, pot_id)
       values ${sql.join(fresh.map((r) => sql`(${String(r.page_id)}, ${r.ref}, ${pot.id})`), sql`, `)}`);
-    await enqueueSaleHomeRefreshDays(tx, [fresh[0]!.day]);
   });
 }
 

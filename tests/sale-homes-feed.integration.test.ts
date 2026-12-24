@@ -4,7 +4,6 @@ import {
   assignUserToPage,
   createFanslyPage,
   createModel,
-  enqueueSaleHomeRefreshDays,
   insertAgentKey,
   insertSaleDecision,
   listSaleHomeRefreshDue,
@@ -29,7 +28,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // - late commit ordering (slow transaction committing after a later one is served after cursor);
 // - `held` -> re-placed at end when granted, `limit` counts held places and `more` signals continuation;
 // - a deleted `sale_homes` row reaches the feed as a `retract` with its page and nothing else;
-// - old decision outside the 2-week window reaches the feed via `sale_home_refresh_due`;
+// - an old day asked for by hand (`sale_home_refresh_due`) reaches the feed, its sale's new decision with it;
 // - stale generation does not clear a newer queued generation.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -376,10 +375,8 @@ describe("the sale homes feed", () => {
     }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("routes an old decision through sale_home_refresh_due to the feed and never lets a stale generation clear a newer one", async (context) => {
+  it("computes an old day asked for by hand, its homes reach the feed, and a stale generation never clears a newer one", async (context) => {
     if (!testDb) return context.skip();
-    // Clear any prior queued days from earlier tests.
-    await testDb.pool.query("delete from sale_home_refresh_due");
     const start = (await feedHttp("?limit=500")).next;
 
     // An old sale from 2026-11-03 (well before a 2-week rolling window on 2026-11-24).
@@ -388,7 +385,7 @@ describe("the sale homes feed", () => {
     const oldTx = await insertSale({ pageId: pageOne, occurredAt: oldAt, netMills: 15_000, canonicalType: "tip" });
     const now = msk("2026-11-24 12:00");
 
-    // Recording a decision on that old sale enqueues `2026-11-03` into `sale_home_refresh_due` inside the writer's tx.
+    // Whoever writes asks for no day: the mark of its row does (tests/wb-day-actions.integration.test.ts).
     await insertSaleDecision(app.db, {
       transactionId: oldTx,
       pageId: pageOne,
@@ -406,13 +403,17 @@ describe("the sale homes feed", () => {
       ledgerRef: null,
     }, now);
 
+    expect(await listSaleHomeRefreshDue(app.db)).toEqual([]);
+    const ask = () => testDb!.pool.query(
+      "insert into sale_home_refresh_due (day) values ($1) on conflict (day) do update set generation = sale_home_refresh_due.generation + 1", [oldDay]);
+    await ask();
     const queuedBefore = await listSaleHomeRefreshDue(app.db);
     expect(queuedBefore.map((row) => ({ day: row.day, generation: row.generation }))).toEqual([{ day: oldDay, generation: 1 }]);
 
-    // Simulate a concurrent writer bumping `generation` from 1 to 2 AFTER the refresh pass read generation=1.
+    // Asked for again AFTER the refresh read generation 1.
     await refreshSaleHomesForDay(app.db, oldDay, now, {
       afterRead: async () => {
-        await enqueueSaleHomeRefreshDays(app.db, [oldDay]);
+        await ask();
       },
     });
 

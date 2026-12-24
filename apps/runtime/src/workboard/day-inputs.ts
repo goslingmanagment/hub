@@ -226,7 +226,7 @@ async function daysOfPeople(db: WbRead, people: { persons: readonly number[]; us
   const own = sql`any(${ids(logins)})`;
   const first = await daysIn(db, sql`
     select ${moscowDay(sql`least((select min(a.minute) from chatter_activity_minutes a where a.user_id = ${own}),
-      (select min(s.observed_at) from client_send_attributions s where s.user_id = ${own}))`)} as day`);
+      (select min(s.observed_at) from client_send_attributions s where s.user_id = ${own}), (select min(s.started_at) from shifts s where s.user_id = ${own}))`)} as day`);
   const homes = await daysIn(db, sql`
     select distinct ${moscowDay(sql`h.occurred_at`)} as day from sale_homes h
      where h.occurred_at >= ${time(RULE_FROM)}
@@ -299,8 +299,6 @@ export const DAY_INPUTS: readonly DayInput[] = [
     daysOf: (marks, _db, now) => ({ now: marks.flatMap((mark) => near(mark.at)), soon: marks.flatMap((mark) => (mark.at !== null && mark.at >= now ? near(mark.at) : [])) }),
   },
   { table: "creator_post_tips", daysOf: (marks) => ({ now: marks.flatMap((mark) => near(mark.at)) }) },
-  // The ledger's word on a purchase the socket had told of first: one write with the sale's new figures, when they differ.
-  { table: "onlyfans_feed_money_claims", daysOf: ofSale((mark) => mark.rowId) },
   { table: "page_dm_messages", daysOf: (marks) => ({ now: marks.flatMap((mark) => near(mark.at)) }) },
   {
     table: "message_media_offers",
@@ -421,4 +419,7 @@ export const DAY_INPUTS: readonly DayInput[] = [
   { table: "pot_auto_post_holds", daysOf: ofSale((mark) => mark.ref) },
   { table: "reversal_deductions", daysOf: ofSale((mark) => mark.ref) },
   { table: "payment_reversals", daysOf: ofSale((mark) => mark.ref2) },
+
+  // A day somebody asks for by name, with nothing of it changed (a migration, a hand in the database). Its refresh deletes the row.
+  { table: "sale_home_refresh_due", daysOf: (marks) => ({ now: known(marks.map((mark) => (mark.op === "D" ? null : mark.ref))) }) },
 ];

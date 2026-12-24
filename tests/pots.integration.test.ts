@@ -14,7 +14,6 @@ import {
   listPotDistributions,
   listWorkingPages,
   placePotDistributionChanges,
-  listSaleHomeRefreshDue,
   setAgentKeyPages,
 } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
@@ -44,6 +43,7 @@ import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { waitForRowLockWait } from "./helpers/lock-waits.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { forgetSaleDays, saleDaysAsked } from "./helpers/sale-days.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
@@ -343,12 +343,12 @@ describe("Workboard pots (0443, H11)", () => {
     expect(body.legacyArchive.available).toBe(true);
     expect(body.legacyArchive.pots.map((p) => p.slug)).toEqual(["legacy-nov"]);
 
-    // Insert a sale on 2026-11-19 (<= wall clock), turn switch ON then OFF before any distributions exist -> succeeds and queues refresh
+    // Insert a sale on 2026-11-19 (<= wall clock), turn switch ON then OFF before any distributions exist -> succeeds, and the days since are asked for
     await insertSale({ pageId: pageMia1, occurredAt: msk("2026-11-19 10:00"), netMills: 25_000, postTip: true });
+    await forgetSaleDays(testDb.pool);
     const turnedOn = await setPotsFromSwitch(app.db, { potsFrom: "2026-11-18", setBy: "test", at: msk("2026-11-19 11:00") });
     expect(turnedOn.potsFrom).toBe("2026-11-18");
-    const dueDays = await listSaleHomeRefreshDue(app.db);
-    expect(dueDays.map((row) => row.day)).toContain("2026-11-19");
+    expect(await saleDaysAsked(testDb)).toContain("2026-11-19");
 
     // Can turn OFF cleanly while zero active distributions exist
     const turnedOff = await setPotsFromSwitch(app.db, { potsFrom: null, setBy: "test", at: msk("2026-11-19 11:05") });
@@ -949,7 +949,7 @@ describe("Workboard pots (0443, H11)", () => {
     expect((await f.distributions())[0]?.reversedAt).toBeNull();
   });
 
-  it("commits cancellation before waiting for a pot editor that needs the same refresh day", async (context) => {
+  it("commits cancellation before waiting for a pot editor", async (context) => {
     if (!testDb) return context.skip();
     const f = await fixturePot("cancellation");
     const day = "2026-12-13";
@@ -972,8 +972,7 @@ describe("Workboard pots (0443, H11)", () => {
         check: async (row) => { if (!row) throw new Error("missing decision"); return row; },
       }, f.now);
       await waitForRowLockWait(testDb.pool, ["%pg_advisory_xact_lock%", "%workboard_pots%"], { blocked: cancel });
-      await editor.query(`insert into sale_home_refresh_due(day) values ($1)
-        on conflict (day) do update set generation = sale_home_refresh_due.generation + 1`, [day]);
+      expect((await testDb.pool.query("select state from sale_owner_decisions where id = $1", [decision.id])).rows).toEqual([{ state: "cancelled" }]);
       await editor.query("commit");
       await cancel;
       expect((await f.distributions())[0]?.reversedAt).toBeNull();

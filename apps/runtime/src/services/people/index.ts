@@ -38,9 +38,7 @@ import {
   deletePersonAgentKey,
   deletePersonLogin,
   endPersonScheduleSlot,
-  enqueueSaleHomeRefreshForPersonChange,
   markShiftBookDirtyDaysOfLogins,
-  enqueueSaleHomeRefreshForUsers,
   findPersonIdOfAgentKey,
   findPersonIdOfLogin,
   findPersonProposal,
@@ -574,16 +572,9 @@ async function markShiftBookOfChange(db: Db, personId: number, change: ResolvedC
 }
 
 /** Writes a resolved change of an existing person (the row is locked by the caller); moves updated_at. */
-async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, audit: AuditContext, fromDay: string): Promise<PersonRow> {
+async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, audit: AuditContext): Promise<PersonRow> {
   const byUserId = audit.actorUserId ?? null;
   try {
-    const prevWorkingPageIds = change.workingPageIds !== undefined
-      ? (await listPersonWorkingPageRows(db, [person.id])).map((row) => row.pageId)
-      : [];
-    const leaveChanged = change.patch.state !== undefined || change.patch.leftOn !== undefined;
-    const prevLoginIds = leaveChanged
-      ? (await listPersonLoginRows(db, [person.id])).map((row) => row.userId)
-      : [];
     for (const userId of change.loginsRemove) await deletePersonLogin(db, { personId: person.id, userId });
     for (const userId of change.loginsAdd) await insertPersonLogin(db, { personId: person.id, userId, linkedByUserId: byUserId });
     for (const agentKeyId of change.keysRemove) await deletePersonAgentKey(db, { personId: person.id, agentKeyId });
@@ -592,18 +583,6 @@ async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, au
     if (change.rights) await replacePersonRights(db, person.id, change.rights, byUserId);
     if (change.schedule) await applySchedule(db, person.id, change.schedulePageId ?? null, change.schedule, byUserId);
     const updated = await updatePersonRow(db, person.id, change.patch);
-    const affectedUsers = [...new Set([...change.loginsAdd, ...change.loginsRemove, ...prevLoginIds])];
-    const pageScopes: Array<{ pageIds: readonly number[] | null; fromDay: string | null }> = [];
-    if (change.workingPageIds !== undefined) {
-      pageScopes.push({ pageIds: [...new Set([...prevWorkingPageIds, ...change.workingPageIds])], fromDay });
-    }
-    if (change.schedule !== undefined) {
-      pageScopes.push({ pageIds: change.schedulePageId != null ? [change.schedulePageId] : null, fromDay: change.schedule.from });
-    }
-    if (change.leave) pageScopes.push({ pageIds: null, fromDay: change.leave.from });
-    if (affectedUsers.length > 0 || pageScopes.length > 0) {
-      await enqueueSaleHomeRefreshForPersonChange(db, { userIds: affectedUsers, pageScopes });
-    }
     await markShiftBookOfChange(db, person.id, change);
     return updated;
   } catch (error) {
@@ -687,7 +666,7 @@ async function updatePersonTx(db: Db, code: string, fields: ChangeFields, audit:
     change.leave = await changeLeave(db, person, fields.leave, audit, now);
     change.changed.push("leave");
   }
-  const updated = await applyChange(db, person, change, audit, fromDay);
+  const updated = await applyChange(db, person, change, audit);
   await recordAudit({ db }, { ...audit, eventType: "person.updated", metadata: changeMetadata(person.code, change) });
   return updated;
 }
@@ -769,7 +748,7 @@ async function createPersonTx(
     return conflictOf(error);
   }
   // The record is written; the rest hangs off it through the same edit.
-  row = await applyChange(db, row, { ...change, patch: {} }, audit, fromDay);
+  row = await applyChange(db, row, { ...change, patch: {} }, audit);
   // Money, in the same transaction: a refused term (a model that does not exist, not a human) leaves nothing behind.
   for (const term of payTerms ?? []) row = await setPayTermTx(db, row, term, audit);
   // «Ведёт команды»: the `lead` records in the same transaction (team-roles.ts' one record table).
@@ -788,7 +767,6 @@ async function createPersonTx(
       expiresInHours: invite.expiresInHours,
     }, audit);
     await insertPersonLogin(db, { personId: row.id, userId: created.user.id, linkedByUserId: audit.actorUserId ?? null }).catch(conflictOf);
-    await enqueueSaleHomeRefreshForUsers(db, [created.user.id]);
     row = await updatePersonRow(db, row.id, {});
   }
   await recordAudit({ db }, {

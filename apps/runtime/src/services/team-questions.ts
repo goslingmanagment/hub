@@ -14,7 +14,6 @@ import {
 import {
   answerTeamQuestion,
   closeMatter,
-  enqueueSaleHomeRefreshDays,
   markShiftBookDirtyDays,
   findPersonRowByCode,
   insertPersonDayLine,
@@ -375,13 +374,6 @@ async function slotPagesOf(
   return found;
 }
 
-/** The Moscow day(s) a swap's hours touch (including the next day when it crosses midnight). Pure. */
-function swapAffectedDays(swap: Pick<TeamQuestionSwapRow, "date" | "startMinute" | "endMinute">): string[] {
-  if (swap.endMinute > swap.startMinute) return [swap.date];
-  const next = new Date(Date.parse(`${swap.date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  return [swap.date, next];
-}
-
 /**
  * The swap's lines of its day, written by the registry's one writer of day lines (`insertPersonDayLine`): the covering
  * person's `cover` line and the absent person's `off` line on each page. In the caller's transaction.
@@ -392,15 +384,14 @@ async function writeSwapLines(db: Parameters<typeof insertPersonDayLine>[0], que
     await insertPersonDayLine(db, { ...line, personId: swap.coverPersonId, kind: "cover" });
     await insertPersonDayLine(db, { ...line, personId: swap.absentPersonId, kind: "off" });
   }
-  await enqueueSaleHomeRefreshDays(db, swapAffectedDays(swap));
   // A swap of a past day is the people's schedule of that day: the shift book computes it live (a coming day is no mark).
   await markShiftBookDirtyDays(db, swapBookDays(swap), "schedule swap");
 }
 
 /** The days a swap's lines can change a shift of: its own, the night into the next, and the evening before. Pure. */
 function swapBookDays(swap: TeamQuestionSwapRow): string[] {
-  const before = new Date(Date.parse(`${swap.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  return [before, ...swapAffectedDays(swap)];
+  const overnight = swap.endMinute <= swap.startMinute;
+  return daysAround(swap.date).slice(0, overnight ? 3 : 2);
 }
 
 /**
@@ -438,7 +429,6 @@ export async function revokeSwap(
   const taken = await app.db.transaction(async (tx) => {
     const count = await revokePersonDayLines(tx, { questionId: id, byUserId: principal.user.id, at: now });
     if (count > 0) {
-      await enqueueSaleHomeRefreshDays(tx, swapAffectedDays(row.swap!));
       await markShiftBookDirtyDays(tx, swapBookDays(row.swap!), "schedule swap revoked");
     }
     return count;
