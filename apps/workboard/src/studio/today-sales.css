@@ -1028,7 +1028,8 @@
     padding-top: 14px;
   }
   .wb-studio .dailyJournal > header {
-    padding-right: 110px;
+    /* .dsSortSmall stands there: 92 + 3 + 24, and the header's own gap. */
+    padding-right: 127px;
     gap: 8px;
     min-height: 31px;
     margin-bottom: 12px;
