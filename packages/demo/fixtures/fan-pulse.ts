@@ -23,7 +23,8 @@ function example(page: string, now: Date) {
     const old = i >= 20 && i % 10 === 3 && lane === "check";
     const lag = old ? 24 * (90 + i) : lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
       : i === 0 ? 146 : i === 2 ? 195 : 132 + 23 * (i % 16);
-    const lastIn = i === 88 ? at(2) : at(lag), lastOut = at(lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
+    const receipt = member === 27 || member === 37;
+    const lastIn = i === 88 ? at(2) : at(lag), lastOut = at(receipt ? 36 : lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [6, 9, 14, 16, 24].includes(i) ? at(15 + i) : null;
@@ -114,6 +115,16 @@ function example(page: string, now: Date) {
       row.lane = "hold";
       row.shift = false;
       row.nextCheck = null;
+    }
+    if (row.member === 27 || row.member === 37) {
+      row.dispatch = row.member === 27 ? "record" : "pending";
+      row.reason = "dispatch";
+      row.lastTaskAt = row.lastOut;
+      if (row.dispatch === "pending") {
+        row.contact = undefined;
+        row.author = row.lastByMe = null;
+        row.nextCheck = row.reviewAt = null;
+      } else row.window = "rhythm";
     }
     if (row.member === 77) {
       row.stopAt = row.lastIn;

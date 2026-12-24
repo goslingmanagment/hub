@@ -5,7 +5,7 @@ import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, typ
 export const fields = {
   amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
   tier: ["Группа Spenders", { any: "Все группы", Whale: "Whale · $600+", Top: "Top · $350–600", Prime: "Prime · $150–350", Base: "Base · $50–150", Low: "Low · $25–50", Micro: "До $25" }],
-  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Пора написать", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "После диалога был сбор", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
+  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Пора написать", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "После диалога был сбор", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", unmatched: "Задание без совпадения", unresolved: "Исход неизвестен", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
   mine: ["Мой контакт", { any: "Все", yes: "Я писал за 30 дней", no: "Не писал за 30 дней" }],
   subscription: ["Подписка", { any: "Все", yes: "Подписан", no: "Без подписки" }],
   task: ["Задание", { any: "Все", assigned: "С заданием", mine: "Мои задания", free: "Без задания" }],
@@ -29,7 +29,7 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
   if (f.state === "pending" && !r.metrics.pendingSince) return false;
   if (f.state === "fundraiser" && !r.fundraiser?.afterDialogue) return false;
   if (f.state === "sent" && r.dispatch === "none") return false;
-  if (f.state === "confirmed" && !confirmed(r)) return false;
+  if ((f.state === "confirmed" || f.state === "unmatched" || f.state === "unresolved") && !receiptKinds[f.state](r)) return false;
   if (f.state === "reconcile" && !reconcile(r)) return false;
   if (f.state === "restricted" && !r.caution && r.reason !== "boundary" && r.reason !== "chargeback") return false;
   if (f.state === "reading" && r.reason !== "reader") return false;
@@ -44,7 +44,10 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
 }
 
 export const confirmed = (r: Row) => r.dispatch === "sent" || r.dispatch === "post";
-export const reconcile = (r: Row) => r.dispatch === "record" || r.dispatch === "pending";
+export const receiptKinds = {
+  confirmed, unmatched: (r: Row) => r.dispatch === "record", unresolved: (r: Row) => r.dispatch === "pending",
+};
+export const reconcile = (r: Row) => receiptKinds.unmatched(r) || receiptKinds.unresolved(r);
 
 export function matches(r: Row, key: string, masked: boolean) {
   if (!key) return true;
@@ -105,7 +108,8 @@ const paused = (now: number) => [
   ["Без даты", (r: Row) => !r.nextCheck],
   ["С заданием", (r: Row) => !!r.queue],
   ["Сверить сроки", (r: Row) => taskConflict(r, now)],
-  ["Сверить отправку", reconcile],
+  ["Исход неизвестен", receiptKinds.unresolved],
+  ["Сверить задание", receiptKinds.unmatched],
   ["Ограничения", (r: Row) => ["boundary", "space", "withdrawn", "paused"].includes(r.reason)],
 ] as const;
 const assignments = (now: number) => [

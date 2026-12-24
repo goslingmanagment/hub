@@ -45,7 +45,9 @@ import {
 import "./pulse.css";
 import "./context.css";
 import { AppliedFilters, FilterButtons, Segments } from "./FilterControls.js";
-import { applied, confirmed, filtered, initial, matches, reconcile, segmentsFor, type Filters } from "./filters.js";
+import { applied, fields, filtered, initial, matches, receiptKinds, segmentsFor, type Filters } from "./filters.js";
+
+const receiptKeys = Object.keys(receiptKinds) as (keyof typeof receiptKinds)[];
 
 export const Sources = part(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
@@ -298,15 +300,14 @@ function Board({ params, view, board, mask, user }: {
     if (view === "shift" && sort === "priority" && !reverse) return cut ? pool.filter(cut) : pool;
     return (cut ? pool.filter(cut) : [...pool]).sort(compare(sort, reverse));
   }, [pool, cut, view, sort, reverse]);
-  const { receipts, verified, uncertain } = useMemo(() => {
-    const counts = { receipts: 0, verified: 0, uncertain: 0 };
+  const receipts = useMemo(() => {
+    const counts = { total: 0, confirmed: 0, unmatched: 0, unresolved: 0 };
     if (view !== "whaleRisk" && view !== "sent") return counts;
     const sent: Filters = { ...filters, state: "sent" };
     for (const r of found) {
       if (!filtered(r, sent, marks) || (cut && !cut(r))) continue;
-      counts.receipts++;
-      if (confirmed(r)) counts.verified++;
-      if (reconcile(r)) counts.uncertain++;
+      counts.total++;
+      for (const key of receiptKeys) if (receiptKinds[key](r)) counts[key]++;
     }
     return counts;
   }, [view, found, filters, marks, cut]);
@@ -493,15 +494,12 @@ function Board({ params, view, board, mask, user }: {
             </span>
           </div>
         </div>
-        {receipts > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
-          <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
-            Задания за 48 ч · {receipts}
-            <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
-              onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
-              Совпали с чатом · {verified}</button>
-            <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
-              onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
-              Сверить отправку · {uncertain}</button>
+        {receipts.total > 0 && ["any", "sent", "reconcile", ...receiptKeys].includes(filters.state) &&
+          <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки">
+            Задания за 48 ч и незавершённые отправки · {receipts.total}
+            {receiptKeys.map((key) => <button key={key} disabled={!receipts[key]} aria-pressed={filters.state === key}
+              onClick={() => refine({ ...filters, state: filters.state === key ? "any" : key })}>
+              {fields.state[1][key]} · {receipts[key]}</button>)}
           </div>}
         {view === "reconnect" && <div className="fp-frozen">
           Здесь часть чатов без дополнительных проверок. Все наступившие сроки видны во вкладке «По сроку».

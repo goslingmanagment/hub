@@ -139,7 +139,7 @@ export function resumeOn(r: Row) {
   switch (r.reason) {
     case "queued": return "После задания";
     case "hold": return "Пауза команды";
-    case "dispatch": return "После сверки отправки";
+    case "dispatch": return r.dispatch === "pending" ? "Исход неизвестен" : "После сверки отправки";
     case "confirmed": case "post": return "После проверки отправки";
     case "paused": case "boundary": return "До снятия ограничения";
     case "budget": case "space": case "withdrawn": return "Ждём инициативы фана";
@@ -270,7 +270,7 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     upcoming: group("Проверка за 48 ч"),
     returns: group("Вернулись за 48 ч"),
     guard: group("Ограничения"),
-    sent: group("Отправки за 48 ч"),
+    sent: group("Отправки"),
     tips: group("Чаевые за 7 дней"),
     tasks: group("С заданием"),
     mine: group("Мои задания"),

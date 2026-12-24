@@ -27,7 +27,7 @@ export const pulsePageKind: WbKind<PulsePageStored, { contacts: WbPulseContacts 
   kind: "pulsePage",
   lane: "chat",
   stage: 3,
-  schema: 3,
+  schema: 4,
   inputs: [
     { rows: "pulse", keysOf: async (changes) => [...new Set(changes.map((change) => change.key.split(":")[0]!))] },
     { table: "pages", keysOf: async (marks) => marks.map((mark) => String(mark.rowId)) },

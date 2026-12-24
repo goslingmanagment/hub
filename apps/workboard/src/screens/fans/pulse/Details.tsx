@@ -281,7 +281,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
           : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
         {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
         {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
-      </details> : !r.contact && <p>{reasons[r.reason]}</p>}
+      </details> : !r.contact && r.reason !== "dispatch" && <p>{reasons[r.reason]}</p>}
       {r.reconnect && !r.contact && <p>Фан молчит {elapsed(b.asOf, r.lastIn)}{r.median ? ", обычно " + r.median + " д" : ""}.
         Писал в {m.active28} из последних 28 дней.</p>}
       {!mask && (r.reminder || cue && !r.contact) && (source?.text
@@ -292,10 +292,13 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
       {r.reason === "repeat" && !r.contact && <p>После последней реплики фана · личных сообщений {r.personalMessages},
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
-      {r.lane === "check" && (r.dispatch === "sent" || r.dispatch === "pending") && <p>Сначала сверьте диалог с заданием.</p>}
+      {r.lane === "check" && r.dispatch === "sent" && <p>Сначала сверьте диалог с заданием.</p>}
+      {r.dispatch === "pending" && <p>Hub пока не получил результат отправки. Сверьте переписку на площадке. Не отправляйте повторно.</p>}
       {(r.dispatch === "record" || r.fundraiser?.similarTask) && r.lastTaskAt && <p>
         {r.fundraiser?.similarTask
           ? "Сбор и чаттер совпали, текст отличается. Сначала сверьте историю."
+          : r.reason === "dispatch" && r.nextCheck && r.window
+          ? "Срок рассчитан по личной переписке. Связь сообщения с заданием не подтверждена."
           : r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
           ? "В ту же минуту команда писала в этот чат. Связь сообщения с заданием не подтверждена."
           : "Для задания нет точного совпадения с сообщением в архиве."}

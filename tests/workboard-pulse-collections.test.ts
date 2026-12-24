@@ -55,7 +55,7 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
     upcoming: { label: "Проверка за 48 ч", rows: current.filter((r) => millis(r.nextCheck) > millis(asOf) && millis(r.nextCheck) <= due) },
     returns: { label: "Вернулись за 48 ч", rows: current.filter((r) => r.recentReturn) },
     guard: { label: "Ограничения", rows: current.filter((r) => r.caution || r.reason === "boundary" || r.reason === "chargeback") },
-    sent: { label: "Отправки за 48 ч", rows: current.filter((r) => r.dispatch !== "none") },
+    sent: { label: "Отправки", rows: current.filter((r) => r.dispatch !== "none") },
     tips: { label: "Чаевые за 7 дней", rows: current.filter((r) => r.lastTip && millis(r.lastTip) >= tipsFrom) },
     tasks: { label: "С заданием", rows: current.filter((r) => r.queue) },
     mine: { label: "Мои задания", rows: current.filter((r) => r.queue?.mine) },
