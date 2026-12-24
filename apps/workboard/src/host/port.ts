@@ -24,7 +24,9 @@ export interface HostCtx {
 export type HostWord = HostCtx | { t: "hide"; openId: string } | RowsWord;
 export type HostSays = RowsAsk
   /** The screen is drawn with what it has to say, so long after its `ctx`. */
-  | { t: "shown"; openId: string; ms: number };
+  | { t: "shown"; openId: string; ms: number }
+  /** Out of sight: whether something typed is left in the frame, on any screen of it. With it the frame is not given up. */
+  | { t: "typed"; typed: boolean };
 
 export interface ScreenPort extends PortLike {
   /** A message to the screen; also one the extension has not sent (`show` of a screen opened again). */

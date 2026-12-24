@@ -299,7 +299,7 @@ export async function buildApiServer(appContext: AppContext) {
   server.addHook("onSend", async (request, reply, payload) => {
     if (waitsForRows({ method: request.method, statusCode: reply.statusCode, url: request.url })) {
       try {
-        const own = await awaitOwnWrite(appContext, feed, request.auth, reply.elapsedTime);
+        const own = await awaitOwnWrite(appContext, feed, request.auth, { url: request.url, tookMs: reply.elapsedTime });
         if (own !== null) reply.header(WB_CURSOR_HEADER, own.cursor);
         if (own?.pending) reply.header(WB_PENDING_HEADER, "1");
       } catch (err) {

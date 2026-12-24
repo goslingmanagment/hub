@@ -18,7 +18,7 @@ export { shiftOf, type ReviewModel } from "./reviewIndex.js";
  * Two answers are asked for at once, one read in Hub: `teamShiftReviewSummary` (no message's words), which the screen
  * opens with, and the whole `teamShiftReview`, which the pulse minute by minute, the reasons to look and the desk are
  * derived from here. Until the whole is there a conversation is read by `teamShiftReviewChat`, a run at a time, and the
- * words are looked for by Hub (`teamShiftReviewSearch`). The review is read again when its shift changes (shared/rows/signals.ts).
+ * words are looked for by Hub (`teamShiftReviewSearch`). The review is read again when its shift changes (shared/rows/signals.ts), and by the clock while it settles.
  * Query keys start with "review".
  */
 
@@ -31,6 +31,9 @@ function reviewQuery(userId: number, at: string) {
     queryKey: reviewKey(userId, at),
     queryFn: ({ signal }) => kernel.teamShiftReview({ query: { userId, at } }, { signal }),
     staleTime: ({ state: { data } }) => data && !shiftSettling(data.shift, data.serverNow) ? 5 * 60_000 : 60_000,
+    // The end of a shift, the fans waiting now and the sales of its last hour are in no row of it: while it goes on, and
+    // until an hour after its end, it is read again every two minutes.
+    refetchInterval: ({ state: { data } }) => data && shiftSettling(data.shift, data.serverNow) ? 2 * 60_000 : false,
   });
 }
 

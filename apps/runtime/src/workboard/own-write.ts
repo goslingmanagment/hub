@@ -2,12 +2,14 @@ import { readWbUnanswered } from "@agency_hub_core/db";
 import { wbCursorOf, type WbCursor, type WbLane } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isAgentPrincipal, isOwnerAgentPrincipal, type AuthPrincipal } from "../services/auth.ts";
+import { isAgentPrincipal, isOwnerAgentPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "../services/auth.ts";
 import { WB_KINDS } from "./registry.ts";
 import { sessionKeyOf, type WorkboardFeed } from "./stream.ts";
 
 /** The answer of a write waits this long for the rows it changed; the projector gathers marks for 150 ms at most. */
 const WAIT_MS = 300;
+/** A frame that holds no rows cannot mark what is not there yet: it is waited for longer. */
+const NO_ROWS_WAIT_MS = 1_000;
 /** Between two looks when no lane says anything: the last marks may change no row. */
 const LOOK_MS = 40;
 /** The database's clock and this process's. */
@@ -29,6 +31,13 @@ export function waitsForRows({ method, statusCode, url }: { method: string; stat
 }
 
 /**
+ * A ChatGoose with a frame for every screen (to 3.34.3) holds no rows and hears no stream, yet its screens are answered from
+ * the rows, and are read again right after a press. Goes with the last of them, as `frameLive.ts` in Workboard does.
+ */
+export const holdsNoRows = (feed: Pick<WorkboardFeed, "hears">, principal: HumanAuthPrincipal): boolean =>
+  principal.authMethod !== "session" && !feed.hears(sessionKeyOf(principal));
+
+/**
  * Whoever writes from Workboard sees their own write: the answer leaves once the rows it changed are computed, and says up
  * to which cursor they are. `pending` — they are not yet: the tab marks what it wrote until its own cursor comes there.
  *
@@ -36,14 +45,15 @@ export function waitsForRows({ method, statusCode, url }: { method: string; stat
  * A few of somebody else's cost milliseconds; a handler that had to say what it wrote could forget to. The sales of a day
  * are computed apart and take longer than an answer may wait: until then the rows made of them say so themselves.
  *
- * Null — nobody waits: a ChatGoose that reads no rows (its stream is not open).
+ * Null — nobody waits: a ChatGoose without the rows, but for a step of a custom order (its report is read from the tables).
  */
 export async function awaitOwnWrite(
-  app: AppContext, feed: Pick<WorkboardFeed, "changed" | "hears">, principal: AuthPrincipal | null | undefined, tookMs: number,
+  app: AppContext, feed: Pick<WorkboardFeed, "changed" | "hears">, principal: AuthPrincipal | null | undefined, { url, tookMs }: { url: string; tookMs: number },
 ): Promise<{ cursor: WbCursor; pending: boolean } | null> {
   if (!principal || isAgentPrincipal(principal) || isOwnerAgentPrincipal(principal)) return null;
-  if (principal.authMethod !== "session" && !feed.hears(sessionKeyOf(principal))) return null;
-  const until = Date.now() + WAIT_MS;
+  const noRows = holdsNoRows(feed, principal);
+  if (noRows && !url.startsWith("/api/v1/custom-orders")) return null;
+  const until = Date.now() + (noRows ? NO_ROWS_WAIT_MS : WAIT_MS);
   let left = await readWbUnanswered(app.db, { since: new Date(Date.now() - tookMs - CLOCKS_MS), of: AT_ONCE });
   while (left.marks.length > 0 && Date.now() < until) {
     await feed.changed(Math.min(LOOK_MS, until - Date.now()));

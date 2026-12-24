@@ -38,6 +38,7 @@ import { withLivePartsOf } from "../../services/shift-report-live.ts";
 import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { runReportDeadlines } from "../../workboard/deadlines.ts";
+import { holdsNoRows } from "../../workboard/own-write.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -112,6 +113,8 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const principal = await human(request);
     const actor = handinActorOf(principal);
     const { shiftId } = request.params;
+    // It is read again right after a press, before the rows have it.
+    if (holdsNoRows(server.workboardFeed, principal)) return readShiftReport(appContext, actor, shiftId);
     const report = await fromRows(appContext, principal, shiftReportBuilder, { shiftId });
     // No such report, or not theirs: the read that answers every command tells them apart.
     return report === null ? readShiftReport(appContext, actor, shiftId) : withLivePartsOf(appContext, actor, report, new Date());

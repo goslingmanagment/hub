@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ComponentType } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -136,6 +136,10 @@ const Place = memo(function Place({ kept, opening, drawn }: { kept: Kept<Made>; 
 function HostFrame({ screens }: { screens: Screens<Made> }) {
   const { kept, now, opening } = useSyncExternalStore(screens.watch, screens.state);
   const drawn = useCallback((which: number) => screens.drawn(which), [screens]);
+  // Once what was sent has left the page with its form: `kept` changes after `now` when the answer comes to a closed one.
+  useEffect(() => {
+    if (now === null && opening !== 0) screens.post({ t: "typed", typed: !nothingTyped() });
+  }, [screens, kept, now, opening]);
   return (
     <>
       {kept.map((one) => <Place key={one.id} kept={one} opening={one === now ? opening : 0} drawn={drawn} />)}
