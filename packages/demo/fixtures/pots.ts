@@ -8,10 +8,11 @@ import type {
   PotUpdateBody,
 } from "@agency_hub_core/contracts";
 
-import { millsFromDollars, millsFromInteger, millsToNumber } from "@agency_hub_core/shared";
+import { accountPotsBuilder, millsFromDollars, millsFromInteger, millsToNumber } from "@agency_hub_core/shared";
 
 import { demoError, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
-import { DEMO_DATA_PAGES, DEMO_MODELS, DEMO_USERS, demoUserByRole } from "../world.ts";
+import { DEMO_DATA_PAGES, DEMO_MODELS, DEMO_USERS } from "../world.ts";
+import { builtOf } from "./workboard-rows.ts";
 
 /**
  * Workboard pots (0443, H11) in the demo, kept in memory until restart.
@@ -276,10 +277,7 @@ function computeDemoLines(baseMills: number, formula: PotFormula, participants: 
 const DAY_MS = 86_400_000;
 const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * «Из общака» on «Сегодня» (`accountPots`): the demo person's own lines of the window, invented by days back from `to`
- * on the page pots of their first two pages; the second pot also has a share still to come. The owner has none.
- */
+/** The demo person's own lines of the page pots of their first two pages, by days back from today; the second has a share still to come. */
 export const DEMO_OWN_SHARES = [
   {
     lines: [
@@ -305,35 +303,7 @@ function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots
   const to = queryString(request, "to") ?? "";
   if (!BUSINESS_DATE.test(from) || !BUSINESS_DATE.test(to) || to < from) return demoError(400, "Bad Request", "from и to — даты YYYY-MM-DD.");
   if ((Date.parse(to) - Date.parse(from)) / DAY_MS + 1 > 61) return demoError(400, "Bad Request", "At most 61 days");
-  const dayBack = (back: number) => new Date(Date.parse(`${to}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10);
-  const answer = { on: true, potsFrom: dayBack(20), from, to, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [], serverNow: request.now.toISOString() };
-  if (request.role === "owner") return answer;
-  const pages = demoUserByRole(request.role).pages.slice(0, DEMO_OWN_SHARES.length);
-  const pots = pages.map((label, index) => {
-    const share = DEMO_OWN_SHARES[index]!;
-    const lines = share.lines.filter((line) => dayBack(line.back) >= from);
-    return {
-      code: `page-${label}`,
-      name: `Общак ${label}`,
-      pageLabels: [label],
-      mineMills: lines.reduce((sum, line) => sum + line.baseMills, 0),
-      distributedMills: lines.reduce((sum, line) => sum + line.totalMills, 0),
-      balanceMills: share.balanceMills,
-      distributions: lines.length,
-      lastSplit: lines.at(-1)?.split ?? null,
-      lastFormula: lines.length > 0 ? "equal" as const : null,
-      pendingMills: share.pendingMills,
-      chargeOutstandingMills: 0,
-      participantToday: true,
-    };
-  });
-  return {
-    ...answer,
-    totalMills: pots.reduce((sum, pot) => sum + pot.mineMills, 0),
-    distributedMills: pots.reduce((sum, pot) => sum + pot.distributedMills, 0),
-    pendingMills: pots.reduce((sum, pot) => sum + pot.pendingMills, 0),
-    pots,
-  };
+  return builtOf(accountPotsBuilder, request, { from, to })!;
 }
 
 export const potsHandlers: DemoHandlers = {

@@ -19,16 +19,22 @@ const TeamSales = leadOnly(() => import("../shifts/index.js").then((module) => m
 const HomeHeader = part(() => import("./HomeHeader.js"));
 const Personal = part(() => import("./Personal.js"));
 
-/** What this viewer's «Сегодня» is made of. */
-export const todayParts = ({ role, leadsTeam }: Viewer) =>
-  [HomeHeader, ...(leadsTeam ? [TeamSales, TeamToday] : []), ...(role === "chatter" ? [Personal] : [])];
+/** Whoever leads a team and is not the owner switches between the team and their own work. */
+const ownOpen = ({ role, leadsTeam }: Viewer, params: URLSearchParams) =>
+  leadsTeam && role !== "owner" && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
+
+/** What this viewer's «Сегодня» is made of; with the address of a page being opened — of that half alone. */
+export function todayParts(viewer: Viewer, opened?: URLSearchParams) {
+  const own = opened === undefined ? viewer.role === "chatter" : !viewer.leadsTeam || ownOpen(viewer, opened);
+  const team = opened === undefined ? viewer.leadsTeam : !own;
+  return [HomeHeader, ...(team ? [TeamSales, TeamToday] : []), ...(own ? [Personal] : [])];
+}
 
 export function TodayScreen() {
-  const { leadsTeam, role } = useMe();
+  const me = useMe();
   const [params] = useSearchParams();
-  const both = leadsTeam && role !== "owner";
-  const personal = both && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
-  const team = leadsTeam && !personal;
+  const both = me.leadsTeam && me.role !== "owner";
+  const team = me.leadsTeam && !ownOpen(me, params);
   const days = params.get("personal") === "30" ? 30 : 7;
   return (
     <>

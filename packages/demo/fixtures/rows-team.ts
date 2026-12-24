@@ -3,6 +3,7 @@ import { DEMO_CHATTERS } from "../world.ts";
 import { chatterWorld } from "./account-model.ts";
 import { answerOf, type DemoRows } from "./rows.ts";
 import { demoShiftId } from "./sale-claims.ts";
+import { shellHandlers } from "./shell.ts";
 import { shiftReportHandlers } from "./shift-reports.ts";
 import { teamReportCards } from "./team-shift-reports.ts";
 import { mskDay } from "./team-world.ts";
@@ -43,6 +44,24 @@ function withCards(request: DemoRequest, rows: ReturnType<typeof reportsOf>): Re
   ];
 }
 
+const HANDOVER = "Фан из Техаса ждёт видео к выходным, ответ обещан ему до вечера. Новенький спрашивал про скидку, скидок не обещано.";
+
+/** The last shift over on the reader's pages, not their own: whose comment they read. The owner works no page. */
+function lastOfColleagues(rows: ReturnType<typeof reportsOf>, request: DemoRequest) {
+  const { user } = answerOf(shellHandlers, "me", request)!;
+  if (user.role === "owner" || request.scenario === "today-empty") return undefined;
+  const own = new Set(user.assignedPages.map((page) => page.label));
+  return rows.flatMap(({ i, x }) => {
+    if (x.is !== "report" || x.report.shift.ongoing || x.report.shift.userId === user.id) return [];
+    const pages = x.report.shift.pages.filter((page) => own.has(page));
+    return pages.length === 0 ? [] : [{ i, pages, endedAt: x.report.shift.endedAt }];
+  }).sort((left, right) => right.endedAt.localeCompare(left.endedAt))[0];
+}
+
 export const teamRows: DemoRows = {
-  report: (request) => withCards(request, DEMO_CHATTERS.flatMap((user) => reportsOf(request, user))),
+  report: (request) => {
+    const rows = DEMO_CHATTERS.flatMap((user) => reportsOf(request, user));
+    const last = lastOfColleagues(rows, request);
+    return withCards(request, rows).map((row) => (row.i === last?.i && row.x.is === "report" ? { ...row, x: { ...row.x, handover: { pages: last.pages, text: HANDOVER } } } : row));
+  },
 };

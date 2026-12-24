@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import {
+  WORKBOARD_BOOT_HOME,
   WORKBOARD_BOOT_LIVE,
   WORKBOARD_BOOT_ME,
   WORKBOARD_BOOT_NAV,
@@ -47,6 +48,8 @@ const BOOT_MS = 1_500;
 const PARALLEL_READS = 4;
 /** The snapshot, from the request to its end; what is later than this the tab asks for itself. */
 const SNAPSHOT_MS = 400;
+/** The rows of it are read so long, the most needed first: a slow database gives a page with fewer of them, not without. */
+const ROWS_MS = 250;
 const MARK = "<!--wb-boot-->";
 const ENTRY = /<script type="module"[^>]*\ssrc="([^"]+)"[^>]*><\/script>/;
 
@@ -173,23 +176,26 @@ function sendWithSnapshot(input: {
     if (out.writable) out.end(after + page.tail);
   }
 
-  /** `me` and the menu are the routes' own answers, letter for letter; the rows are read for the same person. */
+  /** `me`, the menu and the person's «Сегодня» are the routes' own answers, letter for letter; the rows are read for the same person. */
   async function snapshotText(signal: AbortSignal): Promise<{ json: string; links: string } | null> {
     const nobody = { json: JSON.stringify({ v: 1, me: null, build }), links: "" };
     if (principal === "nobody") return nobody;
     const headers = headersOf(request);
     const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
     const now = new Date();
-    const [me, nav, rows] = await Promise.all([
-      ask(WORKBOARD_BOOT_ME), ask(WORKBOARD_BOOT_NAV),
-      wbReaderOf(app, principal, { scope: "all" }).then((reader) => readSnapshotRows(app, reader, address, build, now)),
+    const asked = Promise.resolve(ask(WORKBOARD_BOOT_ME));
+    const planOf = (me: Awaited<typeof asked>) => workboardBootPlan(address, workboardBootViewer(me.json()), now.getTime());
+    const [me, home, nav, rows] = await Promise.all([
+      asked,
+      asked.then((me) => (me.statusCode === 200 && planOf(me).reads.includes(WORKBOARD_BOOT_HOME) ? ask(WORKBOARD_BOOT_HOME) : null)),
+      ask(WORKBOARD_BOOT_NAV),
+      wbReaderOf(app, principal, { scope: "all" }).then((reader) => readSnapshotRows(app, reader, address, build, now, startedAt + ROWS_MS)),
     ]);
     if (me.statusCode === 401) return nobody;
     if (me.statusCode !== 200 || nav.statusCode !== 200) return null;
-    const { chunks } = workboardBootPlan(address, workboardBootViewer(me.json()), now.getTime());
     return {
-      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${JSON.stringify(rows).slice(1)}`,
-      links: linksOf(page, chunks, preloaded),
+      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${home?.statusCode === 200 ? `"home":${home.payload},` : ""}${JSON.stringify(rows).slice(1)}`,
+      links: linksOf(page, planOf(me).chunks, preloaded),
     };
   }
 }

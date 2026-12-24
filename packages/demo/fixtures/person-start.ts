@@ -174,7 +174,7 @@ export const personStartHandlers: DemoHandlers = {
         payoutDetails: ownPayout(payoutDetails, request), submitsShift: false, serverNow: iso(now),
       };
     }
-    if (request.role !== "chatter") return { person: null, username: request.role === "owner" ? "owner" : "lead.marta", start: null, payoutDetails: null, submitsShift: false, serverNow: iso(now) };
+    if (request.role !== "chatter") return { ...(request.role === "owner" ? { person: { code: "owner", displayName: "Владелец" }, username: "owner" } : { person: { code: "marta", displayName: "Марта" }, username: "lead.marta" }), start: null, payoutDetails: null, submitsShift: false, serverNow: iso(now) };
     const payoutDetails = payoutOf("alex", { text: WORKING_PAYOUTS.alex!, updatedAt: iso(daysAgo(now, 40)) });
     return {
       person: { code: "alex", displayName: "Алекс" }, username: "alex.k", start: workingStart(["mia-1", "mia-2"], payoutDetails !== null, now),

@@ -2,12 +2,14 @@ import { goingNumbers, guideKeyOf, mondayOf, moscowDayOfMs, WB_MONEY_RULE_KEY, w
 
 import type { DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, DEMO_USERS, demoFanProfile, demoFans, demoPage, type DemoFan } from "../world.ts";
-import { pageIdOf, type DemoRows } from "./rows.ts";
+import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
+import { shellHandlers } from "./shell.ts";
 import { shiftNumbersRow } from "./team-review.ts";
 import {
   DAY, DEMO_RULE_FROM_DAYS, HOUR, MIN, TRANSACTION_TYPE, addDays, intBetween, isoAt, mskDay, mskMidnight, numericRef, pick, rng, teamViewerPages, teamWorld, workedPages,
   type DemoSale, type DemoShift, type DemoVisit,
 } from "./team-world.ts";
+import { demoNoted } from "./teams.ts";
 
 /** The rows of «Смены»: the demo team's work, what each shift came to, and every sale with whose it is. The old answers are made of the same rows (`builtOf`). */
 
@@ -93,12 +95,24 @@ function weekGuide(monday: string, pages: string[], targetMills: number): WbGuid
   };
 }
 
+/** What of a shift is told to its person alone, and to whoever leads a team. */
+function toldOf(shift: DemoShift, request: DemoRequest): Pick<WbWorkDoc, "ifClosedNow" | "review"> {
+  const { user, teams } = answerOf(shellHandlers, "me", request)!;
+  const calm = request.scenario === "shift-live-empty" || request.scenario === "shift-live-stale";
+  const leads = user.role === "owner" || (teams?.lead.length ?? 0) > 0;
+  return {
+    ...(shift.ongoing && shift.user.id === user.id && !calm ? { ifClosedNow: { workedMinutes: shift.workedMinutes, messages: shift.messages } } : {}),
+    ...(shift.ongoing || !leads ? {} : { review: demoNoted(shift.user.id) ? "noted" as const : "waits" as const }),
+  };
+}
+
 export const shiftsRows: DemoRows = {
   work: (request) => {
+    if (request.scenario === "today-empty") return [];
     const seen = seenBy(request);
     const { shifts, visits } = teamWorld(request.now);
     return [
-      ...shifts.filter((shift) => shift.pages.some((page) => seen.has(page.pageLabel))).map((shift) => ({ ...placeOf(shift), x: shiftWork(shift) })),
+      ...shifts.filter((shift) => shift.pages.some((page) => seen.has(page.pageLabel))).map((shift) => ({ ...placeOf(shift), x: { ...shiftWork(shift), ...toldOf(shift, request) } })),
       ...visits.filter((visit) => seen.has(visit.pageLabel)).map((visit) => ({ ...placeOf(visit), x: visitWork(visit) })),
     ];
   },

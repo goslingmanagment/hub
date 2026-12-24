@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { errorResponseSchema } from "./primitives.ts";
 import type { WorkboardNavResponse } from "./routes-workboard-live.ts";
+import type { WorkboardHomeView } from "./routes-workboard-today.ts";
 import type { authStateSchema } from "./routes.ts";
 
 /**
@@ -24,7 +25,7 @@ export const WORKBOARD_STREAM_MAX_WAIT_SECONDS = 25;
 
 /** The script of the page that holds its `WorkboardSnapshot`. */
 export const WORKBOARD_SNAPSHOT_ID = "wb-snapshot";
-export type WorkboardSnapshot = WbSnapshot<z.infer<typeof authStateSchema>, WorkboardNavResponse>;
+export type WorkboardSnapshot = WbSnapshot<z.infer<typeof authStateSchema>, WorkboardNavResponse, WorkboardHomeView>;
 
 const cursorSchema = z.string().regex(/^c:\d{1,15}\.w:\d{1,15}$/);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

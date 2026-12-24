@@ -261,7 +261,7 @@ export function MyShiftsScreen() {
   // смене», from the read of the last two days — a past period, or a night begun before its first day).
   const ongoing = rows?.find((row) => row.shift?.ongoing)?.shift ?? null;
   const now = useShiftNow(data !== undefined && ongoing === null);
-  const nowShift = ongoing === null ? now.data ?? null : null;
+  const nowShift = ongoing === null ? now : null;
 
   // The window before, cut at the same point while this one goes on (Hub's): its reports' sum, or nothing to compare with.
   const previousStarts = data ? Date.parse(data.previous.startsAt) : window.startsAt;
@@ -269,7 +269,11 @@ export function MyShiftsScreen() {
   const comparison = { label: formatDayRange(moscowDayOf(previousStarts), moscowDayOf(Math.max(previousStarts, previousEnds - 1))), sameTime: data?.previous.sameTime ?? false };
   const previousMills = data?.previous.reportedMills ?? null;
   const versus = `К ${comparison.label}${comparison.sameTime ? " на это же время" : ""}, по отчётам`;
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
+    // Of rows nothing of these is asked for: what did not come of them is.
+    void read.refetch({ cancelRefetch: false });
+  };
   const toggle = useCallback((row: MyShiftRow, next: boolean) => setOpen((current) => {
     const updated = new Set(current);
     if (next) updated.add(row.key);

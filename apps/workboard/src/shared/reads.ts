@@ -1,8 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import type { AccountShiftJournalResponse, AccountShiftLiveResponse, KernelOperationResponse } from "@agency_hub_core/contracts";
+import { accountShiftJournalBuilder, accountShiftLiveBuilder, type WbAccountShiftJournalQuery, type WbBuilder } from "@agency_hub_core/shared";
 import { addDays, moscowDayEnd } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "./hub";
+import { answerTarget } from "./prefetch";
+import { useAnswer } from "./rows/useBuilt";
 import { shiftParams, type ShiftsWindow } from "./shiftsWindow";
 import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
 
@@ -21,6 +24,8 @@ import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
 
 export { SHIFT_SALES_KEY } from "./shiftSales";
 
+const ALL = {};
+
 export function fanPagesQuery() {
   return queryOptions({
     queryKey: ["fanPages"],
@@ -29,14 +34,22 @@ export function fanPagesQuery() {
   });
 }
 
+const live: WbBuilder<object, AccountShiftLiveResponse | null> = accountShiftLiveBuilder;
+
 /** «Сейчас» can beat the journal. An empty answer must not mask a shift the journal found going on. */
-export function shiftLiveQuery() {
-  return queryOptions({
-    queryKey: ["shift-live"],
-    queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
-    staleTime: (query) => query.state.data?.shifts.length === 0 ? 0 : 30_000,
-  });
+const shiftLiveQuery = queryOptions({
+  queryKey: ["shift-live"],
+  queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
+  staleTime: (query) => query.state.data?.shifts.length === 0 ? 0 : 30_000,
+});
+
+/** Who waits in the person's shift going on; `asked` false — nothing is read. */
+export function useShiftLive(asked: boolean, old: Pick<typeof shiftLiveQuery, "refetchInterval" | "refetchIntervalInBackground" | "notifyOnChangeProps"> = {}) {
+  return useAnswer(live, asked ? ALL : null, { ...shiftLiveQuery, ...old });
 }
+
+/** The person's own shifts with their reports (`accountShiftJournal`), whatever days a screen asks. */
+export const shiftJournal: WbBuilder<WbAccountShiftJournalQuery, AccountShiftJournalResponse | null> = accountShiftJournalBuilder;
 
 export function myShiftsQuery(window: ShiftsWindow) {
   const query = shiftParams(window);
@@ -46,6 +59,9 @@ export function myShiftsQuery(window: ShiftsWindow) {
     staleTime: 60_000,
   });
 }
+
+/** «Мои смены» under the pointer. */
+export const myShiftsTarget = (window: ShiftsWindow) => answerTarget(shiftJournal, shiftParams(window), myShiftsQuery(window));
 
 export function shiftSalesQuery(params: ShiftSalesParams) {
   return teamShiftSalesQuery(kernel, params);

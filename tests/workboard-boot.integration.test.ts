@@ -232,14 +232,15 @@ describe("Workboard's page", () => {
     const serve = (value: string) => setConfigOverride(testDb!.db, { key: "workboardRows", value, userId: null, note: "test", groupId: randomUUID() });
     const snapshotOf = (html: string) => {
       const [, json] = /<script type="application\/json" id="wb-snapshot">([\s\S]*?)<\/script>/.exec(html) ?? [];
-      return json === undefined ? null : JSON.parse(json) as { v: 1; me: { user: { username: string } } | null; nav?: unknown; rows?: unknown[]; cursor?: string; rights?: string; sets?: WbNeed[] };
+      return json === undefined ? null : JSON.parse(json) as { v: 1; me: { user: { username: string } } | null; nav?: unknown; home?: unknown; rows?: unknown[]; cursor?: string; rights?: string; sets?: WbNeed[] };
     };
-    /** The switch is heard within three seconds; a snapshot later than its budget is left out, and the page is whole without it. */
+    /** The switch is heard within three seconds; a snapshot later than its budget is left out, or has fewer parts, and the page is whole without them. */
     const opened = (who: string | null, headers: Record<string, string> = {}) => vi.waitFor(async () => {
       const page = await get(who, "/workboard/", headers);
       expect(page.body.endsWith("</body></html>")).toBe(true);
       const snapshot = snapshotOf(page.body);
       expect(snapshot).not.toBeNull();
+      if (snapshot!.me !== null) expect(snapshot!.sets?.map((need) => need.kind)).toEqual(expect.arrayContaining(["page", "person", "matter"]));
       expect(page.body).not.toContain("__wb(");
       expect(page.body.indexOf("wb-snapshot")).toBeLessThan(page.body.indexOf("<script type=\"module\""));
       return snapshot!;
@@ -251,12 +252,13 @@ describe("Workboard's page", () => {
     await serve("serve");
     for (const who of ["boot-owner", "boot-chatter"]) {
       const snapshot = await opened(who);
-      expect(snapshot.sets?.map((need) => need.kind)).toEqual(expect.arrayContaining(["page", "person", "matter"]));
       const parts = snapshot.sets!.map((need) => `need=${encodeURIComponent(wbNeedText(need))}`).join("&");
       const rows = (await get(who, `/api/v1/workboard/rows?${parts}`)).json<{ rows: unknown[]; cursor: string; rights: string; sets: WbNeed[] }>();
       expect(rows.rows).not.toEqual([]);
       expect(snapshot).toMatchObject({ v: 1, rows: rows.rows, cursor: rows.cursor, rights: rows.rights, sets: rows.sets });
       expect(timeless([snapshot.me, snapshot.nav])).toEqual(timeless([(await get(who, "/api/v1/auth/me")).json(), (await get(who, "/api/v1/workboard/nav")).json()]));
+      // How the person arranged their own day; the owner's screen has nothing to arrange.
+      expect(snapshot.home).toEqual(who === "boot-owner" ? undefined : (await get(who, "/api/v1/account/home-preferences")).json());
     }
     expect(await opened(null, { cookie: `${cookies["boot-owner"]!.split("=")[0]}=dead` })).toMatchObject({ v: 1, me: null });
   }, 60_000);

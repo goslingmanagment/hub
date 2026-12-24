@@ -1,7 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import type { AccountCurrentShiftResponse, ShiftReportNotesResponse } from "@agency_hub_core/contracts";
+import { accountCurrentShiftBuilder, shiftReportNotesBuilder, type WbBuilder, type WbShiftReportNotesQuery } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
-import { myShiftsQuery, shiftLiveQuery } from "@/shared/reads";
+import { useOwnNumbers } from "@/shared/ownNumbers";
+import { myShiftsQuery, shiftJournal, useShiftLive } from "@/shared/reads";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { shiftParams } from "@/shared/shiftsWindow";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
@@ -24,6 +27,10 @@ export * from "./model.js";
  * it under the days it is of (shared/stalePeriod.ts).
  */
 
+const ALL = {};
+const reportNotes: WbBuilder<WbShiftReportNotesQuery, ShiftReportNotesResponse | null> = shiftReportNotesBuilder;
+const currentShift: WbBuilder<Record<never, never>, AccountCurrentShiftResponse | null> = accountCurrentShiftBuilder;
+
 /** Every read here is the session's person's own: only the dates tell one answer from another. */
 const own = () => [];
 
@@ -34,19 +41,15 @@ const own = () => [];
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(60_000);
   const journal = myShiftsQuery(window);
-  const read = useQuery({
+  const read = useAnswer(shiftJournal, shiftParams(window), {
     ...journal,
     placeholderData: keepPreviousPeriod(journal.queryKey, own),
     // While a shift goes on, its worked time and sales move: read again every minute, or as the live channel says (only while the tab is seen).
-    refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? poll : false),
+    refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift: StatsShift) => shift.ongoing) ? poll : false),
   });
   // Start «Сейчас» beside the current period, including in-app navigation. The going card joins this read and
   // owns its updates. Changes to live numbers alone need never render the journal again.
-  useQuery({
-    ...shiftLiveQuery(),
-    enabled: current && (read.isPending || read.isPlaceholderData),
-    notifyOnChangeProps: [],
-  });
+  useShiftLive(current && (read.isPending || read.isPlaceholderData), { notifyOnChangeProps: [] });
   return read;
 }
 
@@ -58,14 +61,14 @@ export function useMyShifts(window: MyShiftsWindow, current: boolean) {
 export function useMyShiftNotes(window: MyShiftsWindow) {
   const params = shiftParams(window);
   const queryKey = ["my-shifts", "report-notes", params];
-  const query = useQuery({
+  const read = useAnswer(reportNotes, params, {
     queryKey,
     queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
     placeholderData: keepPreviousPeriod(queryKey, own),
     staleTime: 60_000,
     retry: false,
   });
-  return query.data?.notes ?? null;
+  return read.data?.notes ?? null;
 }
 
 /**
@@ -75,13 +78,13 @@ export function useMyShiftNotes(window: MyShiftsWindow) {
  * minute while the tab is seen.
  */
 export function useShiftNow(enabled: boolean) {
-  return useQuery({
+  const read = useAnswer(currentShift, enabled ? ALL : null, {
     queryKey: ["my-shifts", "now"],
-    queryFn: async ({ signal }): Promise<StatsShift | null> => (await kernel.accountCurrentShift({ signal })).shift,
-    enabled,
+    queryFn: ({ signal }) => kernel.accountCurrentShift({ signal }),
     staleTime: 30_000,
     refetchInterval: useLivePollInterval(60_000),
   });
+  return read.data?.shift ?? null;
 }
 
 /**
@@ -94,7 +97,7 @@ export function useMyNumbers(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(5 * 60_000);
   const query = shiftParams(window);
   const queryKey = ["my-shifts", "numbers", query];
-  return useQuery({
+  return useOwnNumbers(query, {
     queryKey,
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query }, { signal }),
     placeholderData: keepPreviousPeriod(queryKey, own),

@@ -6,19 +6,29 @@ import type { WireRow } from "../types.ts";
 
 const DAY_MS = 86_400_000;
 
+interface WbShiftReportsQuery {
+  from: string;
+  to: string;
+  userId?: number | undefined;
+  /** Days the caller reads the reader's own reports of anyway: whose they are is told by any of them. */
+  beside?: { from: string; to: string };
+}
+
 /**
  * A person's shifts begun in a window of Moscow days, with their reports' state: the reader's own by default. Null — the
  * rows hold no shift of theirs at all, so nothing here knows their right.
  */
-export const shiftReportsListBuilder: WbBuilder<{ from: string; to: string; userId?: number | undefined }, WbShiftReports | null> = {
+export const shiftReportsListBuilder: WbBuilder<WbShiftReportsQuery, WbShiftReports | null> = {
   operation: "shiftReportsList",
   build(rows, query, viewer, now) {
     const own = query.userId === undefined || viewer.ownLogins.has(query.userId);
     const asked = own ? [...viewer.ownLogins] : [query.userId!];
-    // A shift's day is the one its report is of: a day off its start at most.
-    const days = { from: dayAfter(query.from, -1), to: dayAfter(query.to, 1) };
+    const days = reportDays(query);
     let found = rows.of("report", { users: asked, days });
-    const person = personOf(found) ?? (rows.whole("report", { users: asked, days }) ? personOf(rows.of("report", { users: asked })) : null);
+    // A window with no shift tells nothing of the person: the days beside it do, before every report they ever had.
+    const wide = query.beside === undefined ? days : reportDays(query.beside);
+    const person = personOf(found) ?? personOf(rows.of("report", { users: asked, days: wide }))
+      ?? (rows.whole("report", { users: asked, days: wide }) ? personOf(rows.of("report", { users: asked })) : null);
     if (person === null) return null;
     const { userIds, enabledSince } = person;
     if (userIds.some((userId) => !asked.includes(userId))) found = rows.of("report", { users: userIds, days });
@@ -39,4 +49,6 @@ export const shiftReportsListBuilder: WbBuilder<{ from: string; to: string; user
 };
 
 const personOf = (rows: readonly WireRow<"report">[]): WbReportPerson | null => rows.flatMap(({ x }) => (x.is === "joined" ? [] : [x]))[0] ?? null;
+/** A shift's day is the one its report is of: a day off its start at most. */
+const reportDays = ({ from, to }: { from: string; to: string }) => ({ from: dayAfter(from, -1), to: dayAfter(to, 1) });
 const dayAfter = (day: string, days: number) => moscowDayOfMs(Date.parse(`${day}T12:00:00+03:00`) + days * DAY_MS);
