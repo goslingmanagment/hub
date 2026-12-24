@@ -416,6 +416,8 @@ export function usePersonSold(userId: number, period: ResolvedPeriod) {
     /** Null — not here, or Hub answered of someone else (nobody's shifts on the reader's pages). */
     sold: read.data ?? null,
     fans: fans.data ?? null,
+    /** The fans are still being counted: their place is kept. */
+    counting: fans.isPending,
   };
 }
 

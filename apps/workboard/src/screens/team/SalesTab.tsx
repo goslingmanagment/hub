@@ -2,6 +2,7 @@ import { Button, Card, EmptyState, ErrorState, Hint, RateBar, Skeleton } from "@
 import { formatCount, formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { personSalesOf, usePersonRates, usePersonSold, type RateRow, type ReadState } from "./data.js";
@@ -22,7 +23,7 @@ export function SalesTab({ userId, userIds, name }: {
 }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
-  const { read, window, sold, fans } = usePersonSold(userId, period);
+  const { read, window, sold, fans, counting } = usePersonSold(userId, period);
   const rates = usePersonRates(userIds ?? [userId], period, today, page);
 
   if (window === null) {
@@ -66,8 +67,8 @@ export function SalesTab({ userId, userIds, name }: {
       <Card
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
-          ? `В сменах периода писали ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, ${formatCount(sales.fans.paid)} из них ${ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")}. На каждой странице фан считается один раз за период.`
-          : undefined}
+          ? <Hint content="На каждой странице фан считается один раз за период.">Писали {formatCount(sales.fans.written)} {ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, {ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")} {formatCount(sales.fans.paid)}</Hint>
+          : counting && page === null && sold.shifts > 0 ? <SkeletonLine width={220} /> : undefined}
       >
         <TopFans sales={sales} />
       </Card>
