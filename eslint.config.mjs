@@ -82,6 +82,7 @@ const kindServices = [
   "shift-review-facts.ts",
   "team-question-docs.ts",
   "team-rules.ts",
+  "weekly-pace.ts",
 ];
 
 const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { ComputedWork } from "../apps/runtime/src/services/chatter-shifts.ts";
-import { aiOf, liveNumbersJobs, periodQualityOf, personNowOf } from "../apps/runtime/src/services/team-people-stats.ts";
+import { liveNumbersJobs } from "../apps/runtime/src/services/team-people-stats.ts";
 import { numbersKey, teamWindowKey, type ShiftMoney, type TeamWindow } from "../apps/runtime/src/services/team-shift-sales.ts";
+import { aiOf, periodQualityOf, personNowOf } from "../packages/shared/src/index.ts";
 
 // «Команда»'s two reads cut one window (team-people-stats.ts): the window is one read whoever is asked about; a
 // period's numbers are never the average of an incomplete set; the AI spend not read is never $0.

@@ -4,6 +4,7 @@ import { readsByTimer, type WbComputed, type WbKind } from "./kind.ts";
 import { burstKind } from "./kinds/burst.ts";
 import { heldSendKind } from "./kinds/heldSend.ts";
 import { ledgerPayKind } from "./kinds/ledgerPay.ts";
+import { guideKind } from "./kinds/guide.ts";
 import { ledgerQuestionKind } from "./kinds/ledgerQuestion.ts";
 import { ledgerReportKind } from "./kinds/ledgerReport.ts";
 import { matterKind } from "./kinds/matter.ts";
@@ -106,4 +107,5 @@ export const WB_KINDS = wbRegistry([
   dayPageKind,
   shiftLiveKind,
   teamKind,
+  guideKind,
 ]);

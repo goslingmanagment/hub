@@ -49,10 +49,10 @@ export const teamPeopleBuilder: WbBuilder<Record<never, never>, WbTeamPeople> = 
   },
 };
 
-/** The database's order of names (`en_US.utf8`): it passes over spaces and signs, and Latin letters stand before Cyrillic. */
 const names = new Intl.Collator("en", { ignorePunctuation: true });
 
-function byName(left: WireRow<"person">, right: WireRow<"person">): number {
-  const compare = (a: string, b: string) => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
-  return compare(left.x.displayName, right.x.displayName) || compare(left.x.code, right.x.code);
-}
+/** The database's order of names (`en_US.utf8`): it passes over spaces and signs, and Latin letters stand before Cyrillic. */
+export const nameOrder = (a: string, b: string): number => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+
+const byName = (left: WireRow<"person">, right: WireRow<"person">) =>
+  nameOrder(left.x.displayName, right.x.displayName) || nameOrder(left.x.code, right.x.code);

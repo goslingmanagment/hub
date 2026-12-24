@@ -89,7 +89,8 @@ const read = (path: string, query: Record<string, string | number> = {}) => {
 
 const addDays = (day: string, days: number) => new Date(businessDateToUtcStart(day, "UTC").getTime() + days * 86_400_000).toISOString().slice(0, 10);
 
-function mondayOf(day: string): string {
+/** The Monday of the week a Moscow day belongs to. */
+export function mondayOf(day: string): string {
   const { year, month, day: date } = parseBusinessDate(day);
   return addDays(day, -((new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7));
 }

@@ -18,6 +18,7 @@ import { WbAuditor } from "../apps/runtime/src/workboard/audit.ts";
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import type { WbKind } from "../apps/runtime/src/workboard/kind.ts";
 import { dayPageKind } from "../apps/runtime/src/workboard/kinds/dayPage.ts";
+import { guideKind } from "../apps/runtime/src/workboard/kinds/guide.ts";
 import { pageKind } from "../apps/runtime/src/workboard/kinds/page.ts";
 import { personKind } from "../apps/runtime/src/workboard/kinds/person.ts";
 import { reportKind } from "../apps/runtime/src/workboard/kinds/report.ts";
@@ -136,7 +137,7 @@ describe("the rows of what a person wrote in a shift and of the days' money", ()
 
 describe("the shifts' money out of the rows", () => {
   let bench: RowsBench;
-  const KINDS = [pageKind, personKind, workKind, saleKind, shiftKind, shiftQualityKind, dayPageKind, reportKind];
+  const KINDS = [pageKind, personKind, workKind, saleKind, shiftKind, shiftQualityKind, dayPageKind, reportKind, guideKind];
 
   beforeAll(async () => {
     if (!testDb) return;
@@ -169,7 +170,7 @@ describe("the shifts' money out of the rows", () => {
     }
     expect([...new Set(wirePaths(await ofKind(bench, "anna", "shift")).map((path) => path.replace(/\d{4}-\d\d-\d\d/, "*")))]).toEqual(fields);
 
-    const rule = ["is", "knownSince", "logins[].displayName", "logins[].firstAt", "logins[].personId", "logins[].userId", "logins[].username", "ruleFrom"];
+    const rule = ["is", "knownSince", "logins[].displayName", "logins[].firstAt", "logins[].personCode", "logins[].personId", "logins[].userId", "logins[].username", "ruleFrom"];
     expect(wirePaths(await ofKind(bench, "boss", "dayPage"))).toEqual([...rule, "netMills", "sales"].sort());
     for (const login of LOGINS.filter((one) => one !== "boss")) {
       const rows = await ofKind(bench, login, "dayPage");

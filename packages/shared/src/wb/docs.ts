@@ -8,6 +8,7 @@ import type { WbMoneyTaskDoc } from "./kinds/moneyTask.ts";
 import type { WbDayPageDoc } from "./kinds/dayPage.ts";
 import type { WbCustomBoardDoc, WbCustomDetailDoc, WbCustomDoc } from "./kinds/custom.ts";
 import type { WbFindingDoc } from "./kinds/finding.ts";
+import type { WbGuideDoc } from "./kinds/guide.ts";
 import type { WbPageDoc } from "./kinds/page.ts";
 import type { WbPersonDoc } from "./kinds/person.ts";
 import type { WbPotDoc } from "./kinds/pot.ts";
@@ -62,6 +63,7 @@ export interface WbWireDocs {
   dayPage: WbDayPageDoc;
   shiftLive: WbShiftLiveDoc;
   team: WbTeamDoc;
+  guide: WbGuideDoc;
   work: WbWorkDoc;
   report: WbReportDoc;
 }

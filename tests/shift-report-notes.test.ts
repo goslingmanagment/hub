@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { SHIFT_REPORT_NOTE_SALES_MAX, type TeamLedgerReportDay, type TeamLedgerReportPage } from "../packages/contracts/src/index.ts";
-import type { PairLine } from "../apps/runtime/src/services/report-line-pairs.ts";
-import { peopleLoginsOf } from "../apps/runtime/src/services/sale-rule-screens.ts";
+import type { TeamLedgerReportDay, TeamLedgerReportPage } from "../packages/contracts/src/index.ts";
+import { ledgerWindows, readsEveryone } from "../apps/runtime/src/services/shift-report-notes.ts";
 import {
-  ledgerWindows,
+  peopleLoginsOf,
   personDayNotes,
-  readsEveryone,
   reportSumOf,
+  SHIFT_REPORT_NOTE_SALES_MAX,
   shiftReportNoteOf,
   type NoteReportDay,
   type NoteSale,
   type NoteShift,
-} from "../apps/runtime/src/services/shift-report-notes.ts";
+  type PairLine,
+} from "../packages/shared/src/index.ts";
 
 // «Смены» count a shift's sales by the rule «чья продажа»; people are paid by the day's report. What stands between
 // the two is said per person and report day as named things — sales no report pays, sums put in by word, a post

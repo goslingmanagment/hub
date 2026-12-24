@@ -23,7 +23,7 @@ export const dayPageKind: WbKind<WbDaySum | StoredRule, null> = {
   kind: "dayPage",
   lane: "work",
   stage: 4,
-  schema: 1,
+  schema: 2,
   since: SALE_RULE_SINCE_DAY,
   inputs: [
     {
@@ -95,9 +95,9 @@ async function moneyRule(db: WbRead): Promise<WbComputed<StoredRule, null>> {
       is: "rule",
       ruleFrom: rule.screensFrom,
       knownSince: firsts.length === 0 ? null : iso(Math.min(...firsts)),
-      logins: people.map(({ userId, username, personId, displayName }): RuleLogin => {
+      logins: people.map(({ userId, username, personId, personCode, displayName }): RuleLogin => {
         const one = worked.get(userId);
-        return { userId, username, personId, displayName, firstAt: one === undefined ? null : iso(one.first), pages: one?.pages ?? [] };
+        return { userId, username, personId, personCode, displayName, firstAt: one === undefined ? null : iso(one.first), pages: one?.pages ?? [] };
       }),
     },
     ownerDoc: null, audience: { all: true }, dueAt: null,
