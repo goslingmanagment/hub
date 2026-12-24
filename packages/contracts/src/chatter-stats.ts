@@ -538,7 +538,6 @@ export const teamPeopleSummaryResponseSchema = z.object({
     previous: workTotalsSchema.nullable(),
     /** From the stored table only: a finished shift with no stored numbers yet makes it `pending`. */
     quality: periodQualitySchema,
-    ai: teamAiSpendSchema.optional(),
   })),
 });
 

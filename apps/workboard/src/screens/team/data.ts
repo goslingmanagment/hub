@@ -7,7 +7,10 @@
  *     every person of the period over all of their logins (Hub joins them),
  *     who is on shift now, the period's work against the window before, the
  *     review's three numbers (from Hub's stored table: «считаются» until a
- *     finished shift has them, never a zero) and, for the owner, the AI spend.
+ *     finished shift has them, never a zero).
+ *   - `adminAiSpendLogins` { from, to } — the owner's column beside it: what
+ *     each login spent on the AI. It changes with every call and is in no row
+ *     of Workboard's, so it is asked of Hub on the spot.
  *   - `teamPersonShifts` { userId, from, to, pageLabel? } — a card's «Работа»
  *     and its header's status in ONE request: the login's row of «Смены» to the
  *     mill, every shift with its sales and numbers, the visits, who of the
@@ -31,12 +34,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { teamPeopleSummaryBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import { useReadAt } from "@/shared/readAt";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { daysOfSpan, keepPreviousPeriod, shownPeriod, type PeriodDays } from "@/shared/stalePeriod";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
@@ -198,10 +203,8 @@ function qualityOf(quality: QualityOf): PeriodQuality | null {
   return quality.value === null ? null : { ...quality.value };
 }
 
-type AiOf = PeopleSummaryAnswer["people"][number]["ai"];
-
 /** The AI spend as the screens take it: undefined — not read or not the viewer's; null — no request. */
-function aiOf(ai: AiOf): number | null | undefined {
+function aiOf(ai: PersonShiftsAnswer["ai"]): number | null | undefined {
   return ai?.status === "ready" ? ai.microUsd : undefined;
 }
 
@@ -218,21 +221,31 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 // ─────────────────────────────────────────────── «Люди»
 
 /**
- * «Команда»'s numbers of everyone (`teamPeopleSummary`), one request per window and page. The answer of the period
- * before stays while another period of the same page loads (`PeopleList.kept`).
+ * «Команда»'s numbers of everyone (`teamPeopleSummary`), one answer per window and page. Asked of Hub, the answer of the
+ * period before stays while another period of the same page loads (`PeopleList.kept`).
  */
 function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
   const poll = useLivePollInterval(2 * MINUTE);
   const window = periodWindow(period);
-  const query = { ...window!, ...(page ? { pageLabel: page } : {}) };
+  const query = window === null ? null : { ...window, ...(page ? { pageLabel: page } : {}) };
   const queryKey = ["people", "summary", window?.from ?? null, window?.to ?? null, page] as const;
-  return useQuery({
+  return useAnswer(teamPeopleSummaryBuilder, query, {
     queryKey,
-    queryFn: ({ signal }) => kernel.teamPeopleSummary({ query }, { signal }),
+    queryFn: ({ signal }) => kernel.teamPeopleSummary({ query: query! }, { signal }),
     placeholderData: keepPreviousPeriod(queryKey, (key) => (key[2] === null ? null : [key[4]])),
-    enabled: window !== null,
     // A period going on moves: a shift earns, a shift's numbers arrive. A closed one does not change.
     refetchInterval: period.current ? poll : false,
+  });
+}
+
+/** What each login spent on the AI in the period, the owner's alone (`adminAiSpendLogins`). */
+function useAiSpend(period: ResolvedPeriod, enabled: boolean) {
+  const window = periodWindow(period);
+  return useQuery({
+    queryKey: ["people", "ai-spend", window?.from ?? null, window?.to ?? null] as const,
+    queryFn: async ({ signal }) => new Map((await kernel.adminAiSpendLogins({ query: window! }, { signal })).logins.map((login) => [login.userId, login.microUsd])),
+    enabled: enabled && window !== null,
+    refetchInterval: period.current ? 5 * MINUTE : false,
   });
 }
 
@@ -259,8 +272,8 @@ export interface PeopleList {
   refresh: () => void;
   retryQuality: () => void;
   /**
-   * One person's numbers (the registry's person, registry.ts), as Hub summed them over every login of theirs: found by
-   * the person's code, else by any of their logins. `work` null — none of them worked the period or the window before.
+   * One person's numbers (the registry's person with every login they ever had, registry.ts), summed over the logins:
+   * found by the person's code, else by any of these. `work` null — none of them worked the period or the window before.
    */
   of: (person: { code: string; userIds: readonly number[] }) => PersonNumbers;
 }
@@ -278,39 +291,41 @@ export interface PersonNumbers {
 export function usePeopleList(period: ResolvedPeriod, page: string | null): PeopleList {
   const { isOwner } = useMe();
   const summary = usePeopleSummary(period, page);
+  const spend = useAiSpend(period, isOwner);
   const { shown: data, stale: kept } = shownPeriod(summary, (answer) => daysOfSpan(answer.meta.window));
   const tooLong = periodWindow(period) === null;
   const main = stateOfRead(summary, !tooLong);
+  // Never under the dates of another period (`kept`).
+  const spent = kept === null ? spend.data : undefined;
   // A registry row names a person by code first. A fallback over several logins must still
   // take the first match in Hub's answer, independent of the order of the person's logins.
-  const { of, spendFailed, withQuality } = useMemo(() => {
+  const { of, withQuality } = useMemo(() => {
     const people = data?.people ?? [];
     const byCode = new Map<string, number>();
     const byLogin = new Map<number, number>();
     let withQuality = 0;
-    let spendFailed = false;
     for (const [i, person] of people.entries()) {
       if (person.personCode !== null && !byCode.has(person.personCode)) byCode.set(person.personCode, i);
       for (const id of person.userIds) if (!byLogin.has(id)) byLogin.set(id, i);
       if (person.quality.value !== null) withQuality++;
-      if (person.ai?.status === "unavailable") spendFailed = true;
     }
     const of: PeopleList["of"] = ({ code, userIds }) => {
       const index = byCode.get(code) ?? userIds.reduce((first, id) => Math.min(first, byLogin.get(id) ?? people.length), people.length);
       const found = people[index];
-      if (data === undefined) return { now: NOBODY_NOW, work: null, quality: undefined, qualityPending: false, aiSpendMicroUsd: undefined };
-      // Not in Hub's list: no shift in the period nor the window before, not on shift now, no AI spend of the period.
-      if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd: isOwner && !spendFailed ? null : undefined };
+      const aiSpendMicroUsd = spentOf(spent, userIds);
+      if (data === undefined) return { now: NOBODY_NOW, work: null, quality: undefined, qualityPending: false, aiSpendMicroUsd };
+      // Not in the list: no shift in the period nor the window before, not on shift now.
+      if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd };
       return {
         now: found.now,
         work: found.work === null ? null : workOf(found.work, found.previous),
         quality: qualityOf(found.quality),
         qualityPending: found.quality.status === "pending",
-        aiSpendMicroUsd: aiOf(found.ai),
+        aiSpendMicroUsd,
       };
     };
-    return { of, spendFailed, withQuality };
-  }, [data, isOwner]);
+    return { of, withQuality };
+  }, [data, spent]);
 
   return {
     team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
@@ -319,16 +334,26 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     main,
     quality: main,
-    spend: !isOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
+    spend: stateOfRead(spend, isOwner && !tooLong),
     kept,
     tooLong,
     refreshing: summary.isFetching && data !== undefined,
     updatedAt: useReadAt(summary),
     stale: summary.isRefetchError,
-    refresh: () => void summary.refetch(),
+    refresh: () => {
+      void summary.refetch();
+      if (isOwner && !tooLong) void spend.refetch();
+    },
     retryQuality: () => void summary.refetch(),
     of,
   };
+}
+
+/** Of a person's logins together; undefined — not read, null — no request. */
+function spentOf(spent: ReadonlyMap<number, number> | undefined, userIds: readonly number[]): number | null | undefined {
+  if (spent === undefined) return undefined;
+  const theirs = userIds.flatMap((id) => spent.get(id) ?? []);
+  return theirs.length === 0 ? null : theirs.reduce((sum, one) => sum + one, 0);
 }
 
 // ─────────────────────────────────────────────── «Человек»

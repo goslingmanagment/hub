@@ -12,17 +12,12 @@ export interface WbTeamPeopleSummaryQuery {
   from: string;
   to: string;
   pageLabel?: string | undefined;
-  /**
-   * What the logins spent on the AI in the period, for the owner: it changes with every call of it and is in no row, so
-   * whoever asks brings it. Null — it could not be read; absent — not said.
-   */
-  ai?: ReadonlyMap<number, number> | null | undefined;
 }
 
 /** Everyone of the team over a period, a line a person. Null — the rows do not know (`teamMoneyFromRows`), or it has not begun. */
 export const teamPeopleSummaryBuilder: WbBuilder<WbTeamPeopleSummaryQuery, PeopleSummary | null> = {
   operation: "teamPeopleSummary",
-  build(rows, { from, to, pageLabel, ai }, viewer, now) {
+  build(rows, { from, to, pageLabel }, viewer, now) {
     const at = now.getTime();
     if (from > moscowDayOfMs(at)) return null;
     const pages = askedPages(rows, viewer, pageLabel);
@@ -39,6 +34,6 @@ export const teamPeopleSummaryBuilder: WbBuilder<WbTeamPeopleSummaryQuery, Peopl
       read: { response: result, money, withoutShift, rule: rule.rule, logins: rule.logins },
       // Of the period alone: the window before is compared by its money, and its numbers may be of days before the first kept.
       numbers: new Map(shiftsWithNumbers(rows, { from: window.from, to: read.to, now: at, pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one])),
-    }, viewer.owner ? ai : undefined);
+    });
   },
 };

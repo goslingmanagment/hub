@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, moscowDayOfMs, parseCustomOrderCode, workboardPeriodOf, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
+  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, parseCustomOrderCode, TEAM_NOW_DAYS, workboardPeriodOf, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -99,6 +99,19 @@ function mine({ viewer, search, now }: Shown): WbNeed[] {
   return [...ownWork(viewer, now, window), ...ownJournal(viewer, window).flat()];
 }
 
+/** «Команда»: the period beside the money of the one before it; the shifts' numbers, by far the heaviest, of the period alone and last. */
+function people({ search, now }: Shown): WbNeed[] {
+  const today = moscowDayOfMs(now.getTime());
+  const { from, to, days } = workboardPeriodOf(search, today);
+  const window = { from, to: to < today ? to : WB_LAST_DAY };
+  const compared = { from: before(from, days), to: window.to };
+  return [
+    // Who is on shift is said beside any period.
+    MONEY_RULE, ...byDays([around(compared), around(since(now, TEAM_NOW_DAYS + 1))], ["work"]), ...byDays([{ from: salesFrom(compared), to: around(compared).to }], ["sale"]),
+    ...byDays([around(window)], ["shiftQuality"]),
+  ];
+}
+
 /** An address → its parts beside the frame's; the first that matches. One that is not here comes with the frame alone. */
 const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; limits?: WbLimits }[] = [
   {
@@ -143,7 +156,8 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; limits?
       return [...all("customBoard"), ...order, ...all("custom", "finding")];
     },
   },
-  { at: /^\/team$/, needs: (at) => byDays(shown(at), ["work"]) },
+  { at: /^\/team$/, limits: WEEKS, needs: people },
+  { at: /^\/team\/newcomers$/, limits: WEEKS, needs: ({ now }) => byDays([around(since(now, NEWCOMER_NORM_DAYS))], ["work", "shiftQuality"]) },
   { at: /^\/money(?:\/mine)?$/, needs: () => all("ledgerPay", "guide") },
   { at: /^\/money\/(?:debts|reports)$/, needs: (at) => [...all("ledgerPay", "ledgerQuestion"), ...byDays(shown(at), ["ledgerReport"])] },
   { at: /^\/money\/pots$/, needs: () => all("pot") },

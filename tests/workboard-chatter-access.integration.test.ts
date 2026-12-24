@@ -59,6 +59,7 @@ function teamReads(chatterId: number): Array<[string, string]> {
     ["adminListUsers", "/api/v1/admin/users"],
     ["teamChatterStats", `/api/v1/team/chatter-stats?days=14&userId=${chatterId}`],
     ["adminAiSpend", "/api/v1/admin/ai/spend?from=2026-11-02&to=2026-11-08"],
+    ["adminAiSpendLogins", "/api/v1/admin/ai/spend/logins?from=2026-11-02&to=2026-11-08"],
     // Что продаёт
     ["teamSalesPpv", "/api/v1/team/sales/ppv?days=7"],
     ["teamSalesReplies", "/api/v1/team/sales/replies?days=7"],

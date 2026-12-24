@@ -327,10 +327,9 @@ function mskMidnightOf(day: string): number {
   return Date.parse(`${day}T00:00:00Z`) - 3 * 3_600_000;
 }
 
-// ── «Команда»'s list and a card's «Работа» (`teamPeopleSummary`, `teamPersonShifts`): the window of «Смены», cut ─────
+// ── A card's «Работа» (`teamPersonShifts`): the window of «Смены», cut; and what the list's logins spent on the AI ───
 
 type PersonShiftsResponse = KernelOperationResponse<"teamPersonShifts">;
-type PeopleSummaryResponse = KernelOperationResponse<"teamPeopleSummary">;
 /** A shift's numbers as Hub stores them: the review's three and its replies. */
 export type DemoShiftNumbers = NonNullable<PersonShiftsResponse["shifts"][number]["quality"]["value"]>;
 type PeriodQuality = PersonShiftsResponse["quality"];
@@ -370,7 +369,13 @@ function nowOf(world: ReturnType<typeof teamWorld>, userId: number, now: number)
 
 /** The demo's AI spend of a login over some days: steady, a few dollars a day of shifts. */
 function aiSpendOf(userId: number, shifts: number): number {
-  return shifts === 0 ? 0 : shifts * (1_200_000 + (userId % 7) * 180_000);
+  return shifts * (1_200_000 + (userId % 7) * 180_000);
+}
+
+/** The same of everyone (`adminAiSpendLogins`): whoever had no shift asked for nothing. */
+export function aiSpendLogins(request: DemoRequest, { days, until }: Pick<TeamPeriod, "days" | "until">): KernelOperationResponse<"adminAiSpendLogins"> {
+  const { chatters } = teamShiftSales(request, { days, until }) ?? { chatters: [] };
+  return { logins: chatters.filter((row) => row.shifts > 0).map(({ userId, shifts }) => ({ userId, microUsd: aiSpendOf(userId, shifts) })) };
 }
 
 /** The window of «Команда»'s reads: `days` ending on `until`, on one page or on every page of the viewer's (`labels`). */
@@ -381,7 +386,7 @@ export interface TeamPeriod {
   labels: readonly string[];
 }
 
-/** The window both reads cut, as «Смены» answers it, and each login's world shifts of it. */
+/** The window as «Смены» answers it, and each login's world shifts of it. */
 function windowOf(request: DemoRequest, { days, until, pageLabel }: TeamPeriod) {
   const sales = teamShiftSales(request, { days, until, pageLabel });
   if (sales === null) return null;
@@ -462,58 +467,7 @@ export function teamPersonShifts(
         sales: visit.sales.length,
       })),
     withoutShift: [],
-    ...(request.role === "owner" ? { ai: { status: "ready" as const, microUsd: row ? aiSpendOf(userId, row.shifts) : null } } : {}),
+    ...(request.role === "owner" ? { ai: { status: "ready" as const, microUsd: row !== undefined && row.shifts > 0 ? aiSpendOf(userId, row.shifts) : null } } : {}),
   };
 }
 
-/** «Команда»'s list (`teamPeopleSummary`): every chatter of the window, one line a person (one login each in the demo). */
-export function teamPeopleSummary(
-  request: DemoRequest, period: TeamPeriod, numbersOf: (shift: DemoShift) => DemoShiftNumbers,
-): PeopleSummaryResponse | null {
-  const window = windowOf(request, period);
-  if (window === null) return null;
-  const { sales, world, worldShift, meta } = window;
-  const people: PeopleSummaryResponse["people"] = sales.chatters.map((row) => {
-    const mine = sales.shifts.filter((shift) => shift.userId === row.userId);
-    const shiftSalesNetMills = mine.reduce((sum, shift) => sum + shift.salesNetMills, 0);
-    const done = mine.filter((shift) => !shift.ongoing).flatMap((shift) => {
-      const of = worldShift(row.userId, shift.startedAt);
-      return of === undefined ? [] : [numbersOf(of)];
-    });
-    return {
-      personId: row.userId,
-      personCode: null,
-      userIds: [row.userId],
-      now: nowOf(world, row.userId, request.now.getTime()),
-      work: {
-        shifts: row.shifts,
-        workedMinutes: row.workedMinutes,
-        salesNetMills: row.salesNetMills,
-        perHourMills: perHourOf(shiftSalesNetMills, row.workedMinutes),
-        shiftSalesNetMills,
-        withoutShiftNetMills: row.salesNetMills - shiftSalesNetMills,
-        overlapNetMills: row.overlapNetMills,
-      },
-      previous: row.previous,
-      quality: periodQualityOf(done),
-      ...(request.role === "owner" ? { ai: { status: "ready" as const, microUsd: aiSpendOf(row.userId, row.shifts) } } : {}),
-    };
-  });
-  const values = people.flatMap((one) => (one.quality.value === null ? [] : [one.quality.value]));
-  const median = (list: readonly number[]) => {
-    if (list.length === 0) return null;
-    const sorted = [...list].sort((a, b) => a - b);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-  };
-  const reply = median(values.flatMap((value) => (value.replyMedianSeconds === null ? [] : [value.replyMedianSeconds])));
-  return {
-    meta: meta(sales.knownSince),
-    comparable: sales.previous !== null && people.some((one) => one.previous !== null),
-    team: {
-      replyMedianSeconds: reply === null ? null : Math.round(reply),
-      unansweredAtEnd: median(values.flatMap((value) => (value.unansweredAtEnd === null ? [] : [value.unansweredAtEnd]))),
-    },
-    people,
-  };
-}

@@ -114,7 +114,6 @@ export const TOPIC_RULES: readonly TopicRule[] = [
   { key: ["people", "person-shifts"], topics: ["sales", "shifts", "report", "people"], every: MINUTE },
   { key: ["people", "stats"], topics: ["sales"], every: NUMBERS_EVERY },
   { key: ["team", "newcomers"], topics: ["people", "shifts"], every: MINUTE },
-  { key: ["team", "users"], topics: ["people"] },
   { key: ["team-swaps"], topics: ["people"] },
   // «Ждут вас»
   { key: ["team-questions"], topics: ["matters"] },

@@ -65,8 +65,8 @@ export const chatterStatsRouteSchemas = {
     tags: ["client"],
     summary: "The team's people of a period: each person's money over every login of theirs, numbers, who is on shift",
     description: "Workboard «Команда», in one read. Read-only, database only; the owner and team leads, on the pages the "
-      + "viewer reaches (`pageLabel` narrows the money to one page). The numbers come from the stored table only; the "
-      + "AI spend is the owner's alone. A guide, not a basis for pay.",
+      + "viewer reaches (`pageLabel` narrows the money to one page). The numbers come from the stored table only. A guide, "
+      + "not a basis for pay.",
     querystring: teamPeopleSummaryQuerySchema,
     response: { 200: teamPeopleSummaryResponseSchema, ...errors, 404: errorResponseSchema },
   },

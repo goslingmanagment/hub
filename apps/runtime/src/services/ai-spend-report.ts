@@ -1,4 +1,5 @@
 import type {
+  AdminAiSpendLoginsResponse,
   AdminAiSpendQuery,
   AdminAiSpendResponse,
   AiSpendRow,
@@ -13,6 +14,7 @@ import {
   listAiSpendTopCalls,
   listFirstChatterActivities,
   sumAiSpendBetween,
+  sumAiSpendByUser,
   type AiSpendCell,
   type AiSpendDimension,
 } from "@agency_hub_core/db";
@@ -264,6 +266,13 @@ export function resolveAiSpendRange(query: AdminAiSpendQuery, now: Date) {
     throw new BadRequestError(`The period is at most ${AI_SPEND_MAX_DAYS} days`);
   }
   return { from, toExclusive, until: new Date(Math.min(toExclusive.getTime(), now.getTime())) };
+}
+
+/** Of the period, by login (`adminAiSpendLogins`). */
+export async function getAdminAiSpendLogins(app: Pick<AppContext, "db">, query: AdminAiSpendQuery, now = new Date()): Promise<AdminAiSpendLoginsResponse> {
+  const { from, toExclusive } = resolveAiSpendRange(query, now);
+  const spent = await sumAiSpendByUser(app.db, { from, toExclusive });
+  return { logins: [...spent].map(([userId, microUsd]) => ({ userId, microUsd })) };
 }
 
 export async function getAdminAiSpendReport(

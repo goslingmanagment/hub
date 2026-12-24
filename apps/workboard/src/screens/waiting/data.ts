@@ -43,7 +43,10 @@ export function useHeldSends(enabled: boolean) {
 export const waitingCountsTarget = answerTarget(mattersWaitingBuilder, ALL, countsQuery);
 export const heldSendsTarget = answerTarget(heldSends, HELD, heldQuery);
 
-/** The chargebacks that wait for the owner's decision, drawn as cards inside the list. */
+/**
+ * The chargebacks that wait for the owner's decision, drawn as cards inside the list. Asked of Hub: a card says what the
+ * deduction comes to in pay and whether its day is paid, which is Ledger's answer and no row's.
+ */
 export const pendingChargebacksQuery = queryOptions({
   queryKey: ["reversal-deductions", "pending"] as const,
   queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "pending" } }, { signal }),

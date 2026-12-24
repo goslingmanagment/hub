@@ -63,7 +63,7 @@ export function TeamScreen() {
     const leadPages = isOwner ? null : new Set((visible.data ?? []).map((one) => one.label));
     for (const person of registry.data?.people ?? []) {
       if (person.kind !== "human") continue;
-      const own = numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) });
+      const own = numbers.of({ code: person.code, userIds: person.logins.map((login) => login.userId) });
       const worked = own.work !== null && own.work.shifts + (own.work.previous?.shifts ?? 0) > 0;
       if (!onPagesOf(person, leadPages, worked) || (!isChatTeamRole(person.role) && !worked)) continue;
       if (page !== null && !worked && !person.workingPages.some((one) => one.pageLabel === page)) continue;

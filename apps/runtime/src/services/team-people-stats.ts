@@ -7,7 +7,7 @@ import {
 } from "@agency_hub_core/contracts";
 import { findUserById, listUserPageAssignments, sumAiSpendByUser, type Database } from "@agency_hub_core/db";
 import {
-  aiOf, currentShiftsOf, metaOf, moscowDayOfMs, peopleSummaryOf, periodQualityOf, personNowOf, storedQualityOf, type CountedSale,
+  currentShiftsOf, metaOf, moscowDayOfMs, peopleSummaryOf, periodQualityOf, personNowOf, storedQualityOf, type CountedSale,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -59,7 +59,7 @@ export function teamPeriodOf(query: { from: string; to: string }, now: Date): { 
 }
 
 /** The owner: the AI spend is theirs alone. */
-export function readsAiSpend(principal: HumanAuthPrincipal): boolean {
+function readsAiSpend(principal: HumanAuthPrincipal): boolean {
   return principal.user.role === "owner";
 }
 
@@ -79,21 +79,14 @@ async function windowInputOf(
   };
 }
 
-/** The period's AI spend of these logins, by login; null — not read (never zero). */
-async function aiSpendOf(db: Database, period: { from: string; to: string }, userIds: readonly number[] | undefined, now: Date): Promise<Map<number, number> | null> {
+/** The login's AI spend of the period; one that could not be read says so, never $0. */
+async function aiSpendOf(db: Database, period: { from: string; to: string }, userId: number, now: Date): Promise<AiSpend> {
   try {
-    const range = resolveAiSpendRange(period, now);
-    return await sumAiSpendByUser(db, { from: range.from, toExclusive: range.toExclusive, ...(userIds === undefined ? {} : { userIds }) });
+    const { from, toExclusive } = resolveAiSpendRange(period, now);
+    return { status: "ready", microUsd: (await sumAiSpendByUser(db, { from, toExclusive, userIds: [userId] })).get(userId) ?? null };
   } catch {
-    return null;
+    return { status: "unavailable" };
   }
-}
-
-/** The AI spend of the period by login, for whoever reads it (`readsAiSpend`); undefined — not theirs to see, null — not read. */
-export async function readPeriodAiSpend(
-  app: AppContext, principal: HumanAuthPrincipal, period: { from: string; to: string }, now: Date,
-): Promise<Map<number, number> | null | undefined> {
-  return readsAiSpend(principal) ? aiSpendOf(analyticsAppOf(app).db, period, undefined, now) : undefined;
 }
 
 // ── Pure cuts of a window (of a period's people: shared wb/people-summary.ts) ──────────────────────────────────────
@@ -285,7 +278,7 @@ export async function readTeamPersonShifts(
     { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
     async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readLiveJobNumbers(reader, job, window.openings)] as const))),
   );
-  const ai = readsAiSpend(principal) ? aiOf(await aiSpendOf(reader.db, query, [user.id], window.now), [user.id]) : undefined;
+  const ai = readsAiSpend(principal) ? await aiSpendOf(reader.db, query, user.id, window.now) : undefined;
   return personShiftsOf(window, { userId: user.id, person, live, ...(ai === undefined ? {} : { ai }) });
 }
 
@@ -298,16 +291,16 @@ export async function readTeamPeopleSummary(
   requireTeamReader(principal);
   const windowInput = await windowInputOf(app, principal, input.query, input.pageScope);
   const window = await loadTeamWindow(app, windowInput, { signal: input.signal });
-  return peopleSummaryOf(window, await readPeriodAiSpend(app, principal, input.query, window.now));
+  return peopleSummaryOf(window);
 }
 
 /** `teamPeopleSummary` of one moment and one snapshot, past the budget: what the rows' answer is compared with. */
 export async function teamPeopleSummaryAt(
   app: AppContext,
   principal: HumanAuthPrincipal,
-  input: { query: TeamPeopleSummaryQuery; pageScope: readonly number[] | undefined; spend: ReadonlyMap<number, number> | null | undefined },
+  input: { query: TeamPeopleSummaryQuery; pageScope: readonly number[] | undefined },
   now: Date,
 ): Promise<TeamPeopleSummaryResponse> {
   const windowInput = await windowInputOf(app, principal, input.query, input.pageScope, now);
-  return peopleSummaryOf(await readTeamWindow(app.db, { ...windowInput, now }), input.spend);
+  return peopleSummaryOf(await readTeamWindow(app.db, { ...windowInput, now }));
 }

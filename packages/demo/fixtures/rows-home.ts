@@ -1,15 +1,17 @@
 import {
-  guideKeyOf, mondayOf, moscowDayOfMs, workKeyOf, type ScheduleLine, type WbGuideDoc, type WbShiftDoc, type WbShiftLiveChat, type WbShiftLiveDoc, type WbTeamMember,
+  guideKeyOf, mondayOf, moscowDayOfMs, workKeyOf,
+  type ScheduleLine, type WbGuideDoc, type WbPersonDoc, type WbPersonNewcomer, type WbShiftDoc, type WbShiftLiveChat, type WbShiftLiveDoc, type WbTeamMember,
 } from "@agency_hub_core/shared";
 
 import type { DemoRequest } from "../core.ts";
 import { DEMO_MODELS, DEMO_PAGES, demoPage, demoUserByRole } from "../world.ts";
 import { peopleHandlers } from "./people.ts";
+import { NEWCOMER, demoStartForCard, newcomerPages } from "./person-start.ts";
 import { shiftsRows } from "./rows-shifts.ts";
-import { readerOf } from "./rows-waiting.ts";
+import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { shellHandlers } from "./shell.ts";
-import { HOUR, MIN, addDays, isoAt, mskDay, mskHour, teamWorld, type DemoShift, type DemoVisit } from "./team-world.ts";
+import { DAY, HOUR, MIN, addDays, isoAt, mskDay, mskHour, teamWorld, type DemoShift, type DemoVisit } from "./team-world.ts";
 
 /** The rows of «Сегодня», of the person's own shifts and of the one going on. The old answers are made of them (`builtOf`). */
 
@@ -22,6 +24,17 @@ function modelsLed(request: DemoRequest) {
   const { user, teams } = answerOf(shellHandlers, "me", request)!;
   if (user.role === "owner") return DEMO_MODELS;
   return request.scenario === "today-noteam" ? [] : DEMO_MODELS.filter((model) => teams?.lead.includes(model.id));
+}
+
+/** «Новички» shows a first week too: hers, though the rest of the demo has her work for longer. */
+const FIRST_WEEK = { code: "kate", days: 6 } as const;
+
+/** What whoever leads their team is told of somebody new: Ника on her way to the first shift, by the scenario's stage, and the one above. */
+function newcomerOf({ code, kind, state, logins, workingPages }: WbPersonDoc, request: DemoRequest): WbPersonNewcomer | null {
+  if (request.scenario === "today-empty" || (code !== NEWCOMER.code && code !== FIRST_WEEK.code)) return null;
+  const pages = code === NEWCOMER.code ? newcomerPages(request.scenario) : workingPages.map((page) => page.pageLabel);
+  const { start } = demoStartForCard({ code, kind, state, pages, hasLogin: logins.length > 0 }, request);
+  return { start, firstActiveAt: code === FIRST_WEEK.code ? isoAt(request.now.getTime() - FIRST_WEEK.days * DAY) : start?.firstActivity?.at ?? null };
 }
 
 /** Somebody is always due and not at work, else nobody would see how it looks: their line began two hours ago. */
@@ -105,6 +118,14 @@ function guideOf(monday: string, pages: readonly string[]): WbGuideDoc {
 }
 
 export const homeRows: DemoRows = {
+  person: (request) => {
+    const led = new Set(modelsLed(request).map((model) => model.slug));
+    return waitingRows.person!(request).map((row) => {
+      const newcomer = row.x.workingPages.some((page) => led.has(page.modelSlug)) ? newcomerOf(row.x, request) : null;
+      return newcomer === null ? row : { ...row, x: { ...row.x, newcomer } };
+    });
+  },
+
   // The person's own alone.
   shift: (request) => {
     if (request.scenario === "today-empty") return [];

@@ -30,7 +30,7 @@ import {
 import { prepareAiFeatureStream } from "./features/index.ts";
 import { getAdminChatterUsageReport } from "../../services/ai-usage.ts";
 import { getAdminAiAccountsReport, updateAdminAiAccount } from "../../services/ai-provider-accounts-report.ts";
-import { getAdminAiSpendReport } from "../../services/ai-spend-report.ts";
+import { getAdminAiSpendLogins, getAdminAiSpendReport } from "../../services/ai-spend-report.ts";
 import { getAdminAiChatterLimits, updateAdminAiChatterLimit } from "../../services/ai-chatter-limits.ts";
 import { getAdminAiReconciliation } from "../../services/ai-provider-reconciliation.ts";
 import { importAnthropicCostCsv, setAnthropicKeyMapping } from "../../services/ai-provider-csv-import.ts";
@@ -507,6 +507,10 @@ export function registerAiAdminRoutes(server: ApiServer, ctx: ApiModuleContext) 
   }, async (request) => {
     return getAdminAiSpendReport(appContext, request.query);
   });
+
+  server.get("/api/v1/admin/ai/spend/logins", {
+    schema: routeSchemas.adminAiSpendLogins,
+  }, async (request) => getAdminAiSpendLogins(appContext, request.query));
 
   // The owner's personal daily AI limits (Moscow day, all pages, every feature).
   server.get("/api/v1/admin/ai/chatter-limits", {

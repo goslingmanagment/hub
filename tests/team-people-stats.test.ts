@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { ComputedWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { liveNumbersJobs } from "../apps/runtime/src/services/team-people-stats.ts";
 import { numbersKey, teamWindowKey, type ShiftMoney, type TeamWindow } from "../apps/runtime/src/services/team-shift-sales.ts";
-import { aiOf, periodQualityOf, personNowOf } from "../packages/shared/src/index.ts";
+import { periodQualityOf, personNowOf } from "../packages/shared/src/index.ts";
 
 // «Команда»'s two reads cut one window (team-people-stats.ts): the window is one read whoever is asked about; a
-// period's numbers are never the average of an incomplete set; the AI spend not read is never $0.
+// period's numbers are never the average of an incomplete set.
 
 const NOW = new Date("2026-12-18T12:00:00Z");
 const HOUR = 3_600_000;
@@ -53,15 +53,6 @@ describe("a period's numbers", () => {
 
   it("have no value without a finished shift", () => {
     expect(periodQualityOf([{ ongoing: true, quality: { status: "live", value } }])).toEqual({ status: "stored", value: null });
-  });
-});
-
-describe("the AI spend of a person", () => {
-  it("sums the person's logins; no request is null; not read is unavailable, never $0", () => {
-    const spend = new Map([[1, 1_500_000], [2, 500_000]]);
-    expect(aiOf(spend, [1, 2, 3])).toEqual({ status: "ready", microUsd: 2_000_000 });
-    expect(aiOf(spend, [4])).toEqual({ status: "ready", microUsd: null });
-    expect(aiOf(null, [1])).toEqual({ status: "unavailable" });
   });
 });
 

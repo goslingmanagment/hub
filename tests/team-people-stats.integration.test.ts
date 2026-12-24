@@ -177,14 +177,13 @@ describe("«Команда»: a person's card and the team's list", () => {
     if (!testDb || !server) return context.skip();
     const response = await get("owner", `/api/v1/team/people-summary?${period}`);
     expect(response.statusCode, response.body).toBe(200);
-    type Line = { personCode: string | null; userIds: number[]; work: { shifts: number; salesNetMills: number; perHourMills: number | null } | null; quality: { status: string; value: unknown }; ai?: unknown };
+    type Line = { personCode: string | null; userIds: number[]; work: { shifts: number; salesNetMills: number; perHourMills: number | null } | null; quality: { status: string; value: unknown } };
     const people = response.json<{ people: Line[] }>().people;
     const line = people.find((one) => one.personCode === "ps-person")!;
     expect(line.userIds).toEqual([users.main, users.alt].sort((a, b) => a - b));
     expect(line.work).toMatchObject({ shifts: 2, salesNetMills: NET.overlap });
     // A finished shift with no stored numbers yet: «считаются», no average of the rest.
     expect(line.quality).toEqual({ status: "pending", value: null });
-    expect(line.ai).toEqual({ status: "ready", microUsd: null });
     expect(people.find((one) => one.personCode === "ps-other")?.work).toMatchObject({ salesNetMills: NET.other });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -201,7 +200,6 @@ describe("«Команда»: a person's card and the team's list", () => {
     expect("ai" in own.json<object>()).toBe(false);
     const list = await get("main", `/api/v1/team/people-summary?${period}`);
     expect(list.statusCode, list.body).toBe(200);
-    expect(list.json<{ people: object[] }>().people.every((one) => !("ai" in one))).toBe(true);
     // A period that begins after today, or longer than Hub reads, is refused.
     expect((await get("owner", `/api/v1/team/people-summary?from=${dayBack(-1)}&to=${dayBack(-1)}`)).statusCode).toBe(400);
     expect((await get("owner", `/api/v1/team/people-summary?from=${dayBack(40)}&to=${dayBack(0)}`)).statusCode).toBe(400);

@@ -31,6 +31,7 @@ export const kernelOperations = {
   adminAiReconciliationImport: { method: "POST", path: "/api/v1/admin/ai/reconciliation/import" },
   adminAiReconciliationKeyUpdate: { method: "PUT", path: "/api/v1/admin/ai/reconciliation/keys" },
   adminAiSpend: { method: "GET", path: "/api/v1/admin/ai/spend" },
+  adminAiSpendLogins: { method: "GET", path: "/api/v1/admin/ai/spend/logins" },
   adminAssignPage: { method: "POST", path: "/api/v1/admin/users/by-id/:userId/pages" },
   adminChatterUsage: { method: "GET", path: "/api/v1/admin/usage/chatters" },
   adminClientHealth: { method: "GET", path: "/api/v1/admin/client-health" },
