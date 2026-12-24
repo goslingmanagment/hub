@@ -6,22 +6,23 @@ import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, heldAttemptOf, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
-import { waitingQuery } from "@agency_hub_core/ui/place";
 import { saleQuestionsQuery } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
 import { Keep } from "@/shared/Keep";
 import { useLivePollInterval } from "@/shared/live";
 import { previewId } from "@/app/document";
-import { mattersListQuery } from "@/shared/myMatters";
+import { useMatters } from "@/shared/myMatters";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import type { HubPage } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
-import { pendingChargebacksQuery, readsHeldSends, waitingSendsQuery } from "./ahead";
+import { readsHeldSends } from "./ahead";
 import { dropMatters } from "./answered";
 import { ChargebackDecisionList } from "./ChargebackDecisionCard";
+import { pendingChargebacksQuery, useHeldSends, useWaitingCounts } from "./data";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
 import { lineLink, titleLink } from "./links";
 import { LoadingLines } from "./LoadingLines";
@@ -80,10 +81,10 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const poll = useLivePollInterval(MINUTE);
-  const list = useQuery({ ...mattersListQuery, refetchInterval: poll });
+  const list = useMatters("all");
   // «Ждут вас» by its groups, the menu's own read (one answer for the badge and the list): the custom orders, a count
   // without matters, are a line here too.
-  const waitingRead = useQuery({ ...waitingQuery(kernel), refetchInterval: poll });
+  const waitingRead = useWaitingCounts();
   const listed = list.data?.matters;
   const matters = listed ?? [];
   const has = (kind: string) => matters.some((matter) => matter.kind === kind);
@@ -96,8 +97,9 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
   // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue. Read
   // together with the list (ahead.ts), not after it; the list then says which of them go on.
   const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && (list.isPending || has("ledger.sale_question")), refetchInterval: useLivePollInterval(5 * MINUTE) });
-  const held = useQuery({ ...waitingSendsQuery, enabled: (list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null, refetchInterval: poll });
+  const held = useHeldSends((list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null);
   const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: isOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
+  const moneyOff = useMoneyOff();
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
     onSuccess: (_answer, id) => {
@@ -139,7 +141,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
     titleLink,
     ...(isOwner ? {
       ackChargeback: (id: number) => (
-        <Button size="sm" variant="secondary" disabled={ackChargeback.isPending} onClick={() => ackChargeback.mutate(id)}>
+        <Button size="sm" variant="secondary" disabled={moneyOff || ackChargeback.isPending} onClick={() => ackChargeback.mutate(id)}>
           {ackChargeback.isPending && ackChargeback.variables === id ? "Отмечаем…" : "Проверено"}
         </Button>
       ),

@@ -30,10 +30,13 @@ import { WAITING_GROUPS, contentopsLink, groupOf, quoted, uncheckedWords, waited
  */
 
 
+/** A matter as the list draws it: Workboard's rows have no more of one. */
+export type WaitingMatter = Pick<Matter, "id" | "kind" | "title" | "object" | "pageLabels" | "owner" | "mine" | "evidence" | "link" | "openedAt">;
+
 interface Line {
   /** Unique on the screen: the matter's id, or a count row's id (`row:customs`). */
   key: string;
-  matter: Matter | null;
+  matter: WaitingMatter | null;
   group: WaitingGroupId;
   since: string;
   title: ReactNode;
@@ -80,7 +83,7 @@ export interface WaitingContext {
   /** «Проверено» on a chargeback or a refund to review (its event's number): the owner's own step for out-of-scope events. */
   ackChargeback?: (eventId: number) => ReactNode;
   /** Optional inline decision cards rendered above review-only rows inside the «Чарджбэки» group (Workboard). */
-  renderChargebackDecisions?: (matters: readonly Matter[]) => ReactNode;
+  renderChargebackDecisions?: (matters: readonly WaitingMatter[]) => ReactNode;
 }
 type Context = WaitingContext;
 
@@ -88,7 +91,7 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 const number = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
 /** The attempt a held send's matter speaks of. */
-export function heldAttemptOf(matter: Matter): string {
+export function heldAttemptOf(matter: Pick<WaitingMatter, "object" | "evidence">): string {
   return text(matter.evidence.attemptId) ?? matter.object?.id ?? "";
 }
 
@@ -116,7 +119,7 @@ const REVERSAL_STATE_WORDS: Readonly<Record<string, string>> = {
 };
 
 /** One line of a matter: the kinds the list knows get their words; any other shows its own title and link. */
-function lineOf(matter: Matter, context: Context): Line {
+function lineOf(matter: WaitingMatter, context: Context): Line {
   const evidence = matter.evidence;
   const pages = matter.pageLabels;
   const base: Line = {
@@ -448,7 +451,7 @@ function Group({
 
 /** Whom a matter waits for, as the line of «Ждут других» says it. */
 const ROLE_WORD: Readonly<Record<string, string>> = { owner: "владелец", team_lead: "тимлид", chatter: "чаттеры" };
-function whoseWord(matter: Matter): string {
+function whoseWord(matter: WaitingMatter): string {
   // The person's name (as «Люди» and «Кастомы» say it), the login of a login that is nobody's.
   return matter.owner.kind === "user" ? matter.owner.displayName ?? (matter.owner.username || `вход №${matter.owner.userId}`) : ROLE_WORD[matter.owner.role] ?? matter.owner.role;
 }
@@ -470,7 +473,7 @@ function orderLines(orders: number, now: number, context: Context): Line[] {
 
 export interface WaitingListProps {
   /** The viewer's matters (`mattersList`): what waits for them (`mine`) and, below, what waits for others. */
-  matters: readonly Matter[];
+  matters: readonly WaitingMatter[];
   /** Whether each kind's source answered (`mattersList.kinds`). */
   kinds: readonly { kind: string; checked: string }[];
   now: number;
@@ -504,7 +507,7 @@ export interface WaitingSummary {
 function arrange(props: WaitingListProps) {
   const { matters, page, only, context, cut, now } = props;
   const inCut = (kind: string) => cut === undefined || waitingProductOf(kind) === cut;
-  const onPage = (matter: Matter) => page === null || matter.pageLabels.length === 0 || matter.pageLabels.includes(page);
+  const onPage = (matter: WaitingMatter) => page === null || matter.pageLabels.length === 0 || matter.pageLabels.includes(page);
   // What waits for the viewer themself is the list; what waits for someone else is oversight below, counted nowhere.
   const mine = matters.filter((matter) => matter.mine && inCut(matter.kind));
   const orders = page === null && inCut("custom.order") ? orderLines(props.customOrders, now, context) : [];
@@ -556,7 +559,7 @@ export function WaitingList(props: WaitingListProps) {
         const decisionMatters = group.id === "chargebacks" && props.context.renderChargebackDecisions !== undefined
           ? group.lines
             .map((line) => line.matter)
-            .filter((matter): matter is Matter => matter !== null && matter.kind === "chargeback.review" && matter.evidence.needsDecision === true)
+            .filter((matter): matter is WaitingMatter => matter !== null && matter.kind === "chargeback.review" && matter.evidence.needsDecision === true)
           : [];
         const customChargebacks = decisionMatters.length > 0
           ? props.context.renderChargebackDecisions?.(decisionMatters) ?? null

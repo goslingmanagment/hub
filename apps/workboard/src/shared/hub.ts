@@ -1,6 +1,6 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { createClient, kernelOperations, type KernelClientOptions } from "@kernel/sdk";
-import { parseWbCursor, WB_CURSOR_HEADER, type WbCursor } from "@agency_hub_core/shared";
+import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } from "@agency_hub_core/shared";
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/document";
@@ -28,9 +28,13 @@ export function goSignIn() {
   window.location.assign(signInHref());
 }
 
-let written: (cursor: WbCursor) => void = () => undefined;
-/** Hears of every write of this tab: the rows of the screens have it from this cursor on. */
-export const onWritten = (listener: (cursor: WbCursor) => void): void => { written = listener; };
+type Written = (cursor: WbCursor, pending: boolean) => Promise<void>;
+let written: Written = async () => undefined;
+/**
+ * Hears of every write of this tab: the rows of the screens have it from this cursor on (`pending` — or later, or never: it
+ * may move none). Whoever wrote gets their answer when the listener is done: by then the rows have it.
+ */
+export const onWritten = (listener: Written): void => { written = listener; };
 
 const sessionFetch = bootFetch(hubFetch);
 const sessionClient = createHubClient({
@@ -38,7 +42,7 @@ const sessionClient = createHubClient({
   fetch: async (input, init) => {
     const response = await sessionFetch(input, init);
     const cursor = response.headers.get(WB_CURSOR_HEADER);
-    if (cursor !== null && parseWbCursor(cursor) !== null) written(cursor as WbCursor);
+    if (cursor !== null && parseWbCursor(cursor) !== null) await written(cursor as WbCursor, response.headers.has(WB_PENDING_HEADER));
     return response;
   },
 });

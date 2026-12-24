@@ -13,11 +13,11 @@ import type { RowStore } from "./store.js";
 const KEPT = 8;
 
 export type Built<Answer> =
-  | { state: "here"; value: Answer }
+  | { state: "here"; value: NonNullable<Answer> }
   /** Not all of it is here: never a number made of a part. */
   | { state: "waiting"; needs: readonly WbNeed[] }
   | { state: "failed"; needs: readonly WbNeed[]; error: Error; asking: boolean }
-  /** The rows do not have it: it is read as before. */
+  /** The rows do not have it, or the builder says `null`, they do not tell: it is read as before, and Hub says what it is. */
   | { state: "absent" };
 
 /** The moment an answer is made for: it moves by itself once a minute, for every answer at once, and never in a drawing. */
@@ -56,6 +56,7 @@ const kindsOf = ({ entry }: Question): ReadonlySet<WbKindName> => new Set(entry?
 
 const WAITING: Built<never> = { state: "waiting", needs: [] };
 const ABSENT: Built<never> = { state: "absent" };
+const builtOf = (value: unknown): Built<unknown> => (value === null || value === undefined ? ABSENT : { state: "here", value });
 
 /** Null — the builder failed on rows that are all here: its mistake must not take the screen, which is read as before. */
 function make(...asked: Parameters<typeof wbBuild<unknown, unknown>>): ReturnType<typeof wbBuild<unknown, unknown>> | null {
@@ -159,7 +160,7 @@ export class RowAnswers {
       },
     }, question.query, store.base.viewer, clock.now());
     question.entry = {
-      built: same(entry?.built, made === null ? ABSENT : made.ok ? { state: "here", value: made.value } : this.lacking(made.needs)),
+      built: same(entry?.built, made?.ok === false ? this.lacking(made.needs) : builtOf(made?.value)),
       versions: new Map(reads.map(({ kind }) => [kind, store.version(kind)])),
       reads, era: store.era, tick: clock.tick, loads: made?.ok === false ? loader.version : null,
     };
@@ -175,11 +176,13 @@ export class RowAnswers {
 
 /** The answer before, where it says the same: nobody draws it again. */
 function same(before: Built<unknown> | undefined, after: Built<unknown>): Built<unknown> {
-  if (before === undefined || before.state !== after.state) return after;
+  if (before === undefined) return after;
   if (before.state === "here" && after.state === "here") {
     const value = replaceEqualDeep(before.value, after.value);
     return value === before.value ? before : { state: "here", value };
   }
-  if (before.state === "failed" && after.state === "failed" && (before.error !== after.error || before.asking !== after.asking)) return after;
-  return "needs" in before && "needs" in after && hashKey(before.needs) !== hashKey(after.needs) ? after : before;
+  if (!("needs" in before && "needs" in after) || hashKey(before.needs) !== hashKey(after.needs)) return after;
+  if (before.state === "failed" ? after.state === "failed" && before.error === after.error && before.asking === after.asking : after.state === "waiting") return before;
+  // The same parts, whatever became of them: whoever holds them lets go at another list, and would ask for a failed one at once.
+  return { ...after, needs: before.needs };
 }

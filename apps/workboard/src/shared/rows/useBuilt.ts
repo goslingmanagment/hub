@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { hashKey, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
-import type { WbBuilder, WbKindName } from "@agency_hub_core/shared";
+import type { WbBuilder, WbKindName, WireRow } from "@agency_hub_core/shared";
 import { numbersHere } from "../openMs.js";
 import { isScreenRead } from "../live.js";
 import type { Built, Reading } from "./answers.js";
@@ -40,7 +40,23 @@ function useRowsRead<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Qu
   const built = useSyncExternalStore(reading.watch, reading.read, reading.read);
   const needs = "needs" in built ? built.needs : null;
   useEffect(() => (tab === null || needs === null ? undefined : tab.loader.want(needs)), [tab, needs]);
-  return { tab, built, kinds: reading.kinds };
+  return { tab, built, reading };
+}
+
+/** What the rows of this tab answer now, outside of a drawing; «absent» — Hub is asked. */
+export function builtNow<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Query): Built<Answer> {
+  return current === null ? ABSENT : current.answers.reading(builder, query).read();
+}
+
+/** Hub's next pass is within a minute: what it still has after two was not dealt with. */
+const TAKEN_OFF_MS = 2 * 60_000;
+
+/**
+ * For the few writes whose row Hub takes away later, in its next pass: the row leaves the screen with the press. Everything
+ * else a write changes is in the rows by the time its answer is (`RowsTab.wrote`), and needs nothing of its screen.
+ */
+export function hideRows<Kind extends WbKindName>(kind: Kind, dealtWith: (row: WireRow<Kind>) => boolean): void {
+  current?.store.hide(kind, dealtWith, TAKEN_OFF_MS);
 }
 
 /**
@@ -55,10 +71,11 @@ export function useBuilt<Query, Answer>(builder: WbBuilder<Query, Answer>, query
 type Fields = "data" | "error" | "status" | "fetchStatus" | "isPending" | "isLoading" | "isFetching" | "isSuccess" | "isError"
   | "isRefetchError" | "isPlaceholderData" | "isPaused" | "dataUpdatedAt" | "refetch";
 /** Case by case, so that «it is not pending and not an error» still says there is data. */
-type Read<Result> = Result extends unknown ? Omit<Pick<Result, Fields & keyof Result>, "refetch"> & { refetch: () => Promise<unknown> } : never;
+type Read<Result, Answer> = Result extends unknown
+  ? Omit<Pick<Result, Fields & keyof Result>, "refetch"> & { refetch: () => Promise<{ data: Answer | undefined }> } : never;
 
 /** `fresh` — what is to be said of the answer's age; the old read says it with `dataUpdatedAt`. */
-export type Answered<Answer> = Read<UseQueryResult<Answer>> & { fresh: Fresh };
+export type Answered<Answer> = Read<UseQueryResult<Answer>, Answer> & { fresh: Fresh };
 
 const FIELDS = [
   "data", "error", "status", "fetchStatus", "isPending", "isLoading", "isFetching", "isSuccess", "isError", "isRefetchError",
@@ -75,17 +92,17 @@ const FIELDS = [
 export function useAnswer<Query, Answer, OldData extends Answer, Key extends QueryKey>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- what the old read asks for before its `select` is its own matter
   builder: WbBuilder<Query, Answer>, query: Query | null, old: UseQueryOptions<any, Error, OldData, Key>,
-): Answered<Answer> {
-  const { tab, built, kinds } = useRowsRead(builder, query);
+): Answered<NonNullable<Answer>> {
+  const { tab, built, reading } = useRowsRead(builder, query);
   const served = built.state !== "absent";
   const read = useQuery(served || query === null ? { ...old, enabled: false } : old);
-  const fresh = useFresh(kinds);
+  const fresh = useFresh(reading.kinds);
   const here = built.state === "here";
   useEffect(() => {
     if (here && isScreenRead(old.queryKey)) numbersHere();
   }, [here, old.queryKey]);
-  const answer = useMemo(() => (tab === null || built.state === "absent" ? null : ofRows(built, fresh, tab)), [built, fresh, tab]);
-  return (answer ?? ofOld(read, fresh)) as Answered<Answer>;
+  const answer = useMemo(() => (tab === null || built.state === "absent" ? null : ofRows(built, fresh, tab, reading)), [built, fresh, tab, reading]);
+  return (answer ?? ofOld(read, fresh)) as Answered<NonNullable<Answer>>;
 }
 
 /** Field by field when they are asked for: `useQuery` draws the screen again for the ones it reads, and no others. */
@@ -95,16 +112,23 @@ function ofOld(read: UseQueryResult, fresh: Fresh): object {
   return answer;
 }
 
-function ofRows(built: Exclude<Built<unknown>, { state: "absent" }>, fresh: Fresh, tab: RowsTab): object {
+const dataOf = (built: Built<unknown>) => (built.state === "here" ? built.value : undefined);
+
+function ofRows(built: Exclude<Built<unknown>, { state: "absent" }>, fresh: Fresh, tab: RowsTab, reading: Reading<unknown>): object {
   const here = built.state === "here";
   const failed = built.state === "failed";
   const asking = built.state === "waiting" || (failed && built.asking);
   return {
-    data: here ? built.value : undefined, error: failed ? built.error : null,
+    data: dataOf(built), error: failed ? built.error : null,
     status: here ? "success" : failed ? "error" : "pending", fetchStatus: asking ? "fetching" : "idle",
     isPending: built.state === "waiting", isLoading: built.state === "waiting", isFetching: asking,
     isSuccess: here, isError: failed, isRefetchError: false, isPlaceholderData: false, isPaused: false, dataUpdatedAt: 0,
-    refetch: async () => tab.retry(), fresh,
+    // After a write: the rows have it already.
+    refetch: async () => {
+      tab.retry();
+      return { data: dataOf(reading.read()) };
+    },
+    fresh,
   };
 }
 

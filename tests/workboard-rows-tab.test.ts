@@ -114,17 +114,17 @@ function screen<Query, Answer>({ tab }: Opened, builder: WbBuilder<Query, Answer
     drawn.push(built);
     const needs = "needs" in built ? built.needs : null;
     if (needs === held) return;
-    const before = letGo;
+    // As an effect does: the old one is let go of before the new one begins.
+    letGo();
     letGo = needs === null ? () => {} : tab.loader.want(needs);
     held = needs;
-    before();
   };
   draw();
   const stop = reading.watch(draw);
   return {
     drawn,
     get now() { return drawn.at(-1)!; },
-    get sum() { return drawn.map((one) => (one.state === "here" ? (one.value as { sum: number }).sum : one.state)); },
+    get sum() { return drawn.map((one) => (one.state === "here" ? (one.value as unknown as { sum: number }).sum : one.state)); },
     close() {
       stop();
       letGo();
@@ -277,14 +277,23 @@ describe("what is loaded beside the stream", () => {
     expect(asked()).toBe(2);
   });
 
-  it("leaves to the old read what the rows do not have, and a builder that failed", async () => {
+  it("leaves to the old read what the rows do not have, what they do not tell, and a builder that failed", async () => {
     const hub = start();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const old = screen(hub, total, { from: "2024-01-01", to: "2024-01-01" });
     const broken = screen(hub, { operation: "broken", build: () => { throw new Error("no"); } }, {});
+    const third = screen(hub, {
+      operation: "third",
+      build: (rows) => {
+        const row = rows.of("sale", { days: { from: TODAY, to: TODAY } })[2];
+        return row === undefined ? null : { sum: Number(row.x) };
+      },
+    }, {});
     await settle();
     hub.rows[0]!.answer(answerOf({ absent: [days("2024-01-01")] }));
+    hub.frame("c:1.w:1", "c:1.w:2", sale("c", 9, TODAY, 2));
     await settle();
+    expect(third.sum).toEqual(["absent", 9]);
     expect(old.sum).toEqual(["waiting", "absent"]);
     expect(broken.sum).toEqual(["absent"]);
     expect(errors).toHaveBeenCalledTimes(1);
@@ -478,10 +487,107 @@ describe("what is said of the data's age", () => {
       "Проверяем, данные на 11:05", "Обновляется", "Данные ledger на 10:30", "",
     ]);
     hub.beat();
-    hub.tab.status.setWritten("c:0.w:4");
+    hub.tab.status.setWritten("c:0.w:4", false);
     expect([of("page"), of("presence")]).toEqual(["Обновляется", ""]);
     hub.frame("c:1.w:1", "c:1.w:4");
     expect(of("page")).toBe("");
+  });
+});
+
+describe("the person's own write", () => {
+  const TODAYS = { from: TODAY, to: TODAY };
+  /** The write is answered by Hub now; `done` — whoever pressed has their answer. */
+  const press = (hub: Opened, cursor: WbCursor, pending = false) => {
+    const write = { done: false };
+    void hub.tab.wrote(cursor, pending).then(() => { write.done = true; });
+    return write;
+  };
+
+  it("is answered once the rows have it, and a second later when they are late", async () => {
+    const hub = start();
+    const today = screen(hub, total, TODAYS);
+    await settle();
+    hub.beat();
+    const early = press(hub, "c:1.w:1");
+    await settle();
+    expect(early.done).toBe(true);
+    const written = press(hub, "c:1.w:3");
+    hub.frame("c:1.w:1", "c:1.w:2");
+    await settle(500);
+    expect(written.done).toBe(false);
+    hub.frame("c:1.w:2", "c:1.w:3", sale("a", 50, TODAY, 3));
+    await settle();
+    expect([written.done, today.sum]).toEqual([true, [12, 57]]);
+    const late = press(hub, "c:1.w:9");
+    await settle(SECOND);
+    expect(late.done).toBe(true);
+    expect(hub.tab.status.of(new Set(["sale"])).state).toBe("updating");
+  });
+
+  it("asks at once where the frames come as answers", async () => {
+    const hub = start();
+    await settle(8 * SECOND);
+    hub.polls[0]!.answer([]);
+    await settle();
+    expect(hub.polls).toHaveLength(1);
+    press(hub, "c:1.w:2");
+    await settle();
+    expect(hub.polls).toHaveLength(2);
+  });
+
+  it("that moved no row of theirs is waited for until Hub has answered everything written before it", async () => {
+    const hub = start();
+    await settle();
+    hub.beat();
+    press(hub, "c:1.w:2", true);
+    const state = () => hub.tab.status.of(new Set(["sale"])).state;
+    await settle(700);
+    hub.beat({ chat: 0, work: 900 });
+    expect(state()).toBe("updating");
+    await settle(5 * SECOND);
+    hub.beat({ chat: 6_000, work: 100 });
+    expect(state()).toBe("ok");
+    // Hub said for sure: it is on its way, whatever the lanes say.
+    press(hub, "c:1.w:2");
+    await settle(5 * SECOND);
+    hub.beat();
+    expect(state()).toBe("updating");
+  });
+
+  it("takes off the screen the row Hub is late to take off: its next word stands, and none brings the row back", async () => {
+    const hidden = async () => {
+      const hub = start(stateOf({ sets: [{ kind: "sale" }], rows: [sale("a", 5), sale("b", 7), sale("c", 1), { ...sale("d", 3), p: 11 }] }));
+      const today = screen(hub, total, TODAYS);
+      await settle();
+      hub.tab.store.hide("sale", (row) => row.i !== "c", 60 * SECOND);
+      expect(today.sum).toEqual([16, 1]);
+      return { hub, today };
+    };
+    const { hub, today } = await hidden();
+    hub.frame("c:1.w:1", "c:1.w:2", gone("a", 2));
+    await settle(60 * SECOND);
+    // «a» is gone for good, «b» and «d» Hub has said nothing of.
+    expect(today.sum.at(-1)).toBe(11);
+
+    const taken = await hidden();
+    taken.hub.say({ t: "revoke", what: { pages: [11] } });
+    await settle(60 * SECOND);
+    // What was taken from the reader meanwhile is not given back.
+    expect(taken.today.sum.at(-1)).toBe(1);
+  });
+
+  it("is in what the screen reads again after it", async () => {
+    const hub = start();
+    setRowsTab(hub.tab);
+    let again: () => Promise<{ data: { sum: number } | undefined }> = async () => ({ data: undefined });
+    const Screen = () => {
+      again = useAnswer(total, TODAYS, { queryKey: ["old", "total"], queryFn: async () => ({ sum: 1, at: "" }) }).refetch;
+      return "";
+    };
+    renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Screen)));
+    await settle();
+    hub.frame("c:1.w:1", "c:1.w:2", gone("b", 2));
+    expect((await again()).data?.sum).toBe(5);
   });
 });
 

@@ -234,7 +234,7 @@ function six(seeds: readonly Seed[]): Seed[] {
 function visible(request: DemoRequest): Matter[] {
   const now = request.now.getTime();
   const scenario = request.scenario ?? "";
-  const all = standing(request);
+  const all = standing(request).filter((seed) => !(seed.kind === "chargeback.review" && acknowledged.has(Number(seed.evidence?.eventId))));
   let seeds: Seed[];
   if (scenario === "matters-0") seeds = [];
   else if (scenario === "matters-6") seeds = six(all);
@@ -371,8 +371,12 @@ function mattersWaiting(request: DemoRequest): WaitingAnswer {
 }
 
 /** «Проверено» on a chargeback: the demo answers as Hub would, the line stays (the demo writes nothing). */
+/** «Проверено», in memory. */
+const acknowledged = new Set<number>();
+
 function paymentReversalAck(request: DemoRequest): KernelOperationResponse<"paymentReversalAck"> {
   const id = Number(request.params.id);
+  acknowledged.add(id);
   return {
     event: { id, state: "linked", acknowledgedAt: request.now.toISOString() },
     matter: { key: `chargeback.review:${id}`, transition: "closed" },

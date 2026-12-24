@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { hashKey, useQueryClient, type FetchQueryOptions, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { WbBuilder } from "@agency_hub_core/shared";
 import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
+import { builtNow } from "./rows/useBuilt.js";
 
 /**
  * Reading a screen a moment before it opens: the pointer or the focus rests on its link, its main read starts, and the
@@ -25,6 +27,17 @@ export interface PrefetchTarget {
 
 export function queryTarget(query: AnyQuery): PrefetchTarget {
   return { queryKey: query.queryKey, query: () => query };
+}
+
+/** The same for a read `useAnswer` makes: of rows there is nothing to ask ahead, they are here. */
+export function answerTarget<Query, Answer>(builder: WbBuilder<Query, Answer>, asked: Query, old: AnyQuery): PrefetchTarget {
+  return { queryKey: old.queryKey, query: () => (builtNow(builder, asked).state === "absent" ? old : null) };
+}
+
+/** A screen is opening: its read goes beside its code, and waits for nothing. */
+export async function readAhead(client: QueryClient, target: PrefetchTarget): Promise<void> {
+  const query = await target.query();
+  if (query !== null) await client.prefetchQuery(query);
 }
 
 export interface Prefetcher {

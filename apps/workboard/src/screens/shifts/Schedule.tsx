@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import { teamsOf, type ScheduleSlot } from "./scheduleTeams";
 import { Button, Card, EmptyState, ErrorState, Person, PageLabels, SkeletonText } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { slotWords } from "@agency_hub_core/ui/people/words";
-import { kernel } from "@/shared/hub";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { SkeletonLine } from "@/shared/SkeletonLine";
@@ -13,6 +11,7 @@ import { useMe } from "@/shared/useMe";
 import { personOfLogin, useTeamPeople } from "../team/teamPeople";
 import { useToday } from "../today/data";
 import { AskModal, type AskStart } from "../waiting/Questions";
+import { useTeamSwaps } from "../waiting/myQuestions";
 import "./shifts.css";
 
 /**
@@ -57,7 +56,7 @@ export function ScheduleScreen() {
   const people = useTeamPeople();
   const today = useToday();
   const { role, leadsTeam, isOwner, user, teams: own } = useMe();
-  const swaps = useQuery({ queryKey: ["team-swaps"], queryFn: ({ signal }) => kernel.teamSwaps({ signal }), staleTime: 60_000 });
+  const swaps = useTeamSwaps();
   const [asking, setAsking] = useState<AskStart | null>(null);
   const meCode = user ? personOfLogin(people.data?.people ?? [], user.id)?.code ?? null : null;
   // A lead asks a swap for anyone of the team; anyone else for their own slot. The owner decides, he does not ask.

@@ -83,6 +83,18 @@ export class RowStore {
     this.turn();
   }
 
+  /**
+   * A row the person has just dealt with and Hub itself takes away later: off the screen now (of a kind that is here whole).
+   * Whatever Hub says of it meanwhile stands; it has said nothing for `ms` — the row is back.
+   */
+  hide<K extends WbKindName>(kind: K, dealtWith: (row: WireRow<K>) => boolean, ms: number): void {
+    const rows = (this.rows.read(kind) ?? []).filter(dealtWith);
+    this.wake(this.rows.apply(rows.map(({ k, i, r }) => ({ k, i, r, del: 1 }))));
+    const { era } = this;
+    // Another era: the memory was read anew, or something was taken from the reader.
+    setTimeout(() => { if (this.era === era) this.wake(this.rows.apply(rows)); }, ms);
+  }
+
   watch(watcher: RowWatcher): () => void {
     this.watchers.add(watcher);
     return () => { this.watchers.delete(watcher); };

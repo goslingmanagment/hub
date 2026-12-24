@@ -1,13 +1,11 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
 import { Button, ErrorState } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
 import { previewId } from "@/app/document";
-import { useLivePollInterval } from "@/shared/live";
-import { personalMattersQuery } from "@/shared/myMatters";
+import { useMatters } from "@/shared/myMatters";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe, type Viewer } from "@/shared/useMe";
@@ -29,8 +27,6 @@ import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./
  */
 export const waitingParts = ({ leadsTeam }: Viewer) => (leadsTeam ? [TeamWaiting] : []);
 
-const MINUTE = 60_000;
-
 const NOTHING_TO_OPEN = () => undefined;
 
 function OwnWaiting() {
@@ -38,7 +34,7 @@ function OwnWaiting() {
   const [search, setParam] = useSearchParam();
   const questionParam = Number(search.get("question"));
   const asked = useMyOpenQuestions();
-  const list = useQuery({ ...personalMattersQuery, refetchInterval: useLivePollInterval(MINUTE) });
+  const list = useMatters("inbox");
   const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
   const findings = (only === null || only === "customs")

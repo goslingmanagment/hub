@@ -1,14 +1,14 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { isMatterInfoKind, waitingProductOf } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
 import { previewId } from "@/app/document";
 import { useMe } from "@/shared/useMe";
-import { useLivePollInterval } from "@/shared/live";
 import { kernel } from "@/shared/hub";
-import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
+import { useMatters, type OpenMatter } from "@/shared/myMatters";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
 import { dropMatters } from "./answered";
 import { rowLink, titleLink } from "./links";
@@ -18,8 +18,6 @@ import { rowLink, titleLink } from "./links";
  * «Сегодня» (products package W): the longest waiting first, a colleague's question on their sale before all; the whole
  * list is «Ждут вас». Nothing waits: one quiet line. Hub never serves a chatter another person's matter or one with money.
  */
-
-const MINUTE = 60_000;
 
 /**
  * A colleague wrote your sale to themself (or half): it counts as written at once, you are told (owner, 2026-11-21).
@@ -45,7 +43,7 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
     // A failure is said once, by the common words (shared/hub.ts `writeFailed`): never a second toast of its own.
   });
   // An answer is given once: recorded, the two stay off for as long as the line is still here.
-  const off = answer.isPending || answer.isSuccess || previewId !== null;
+  const off = useMoneyOff() || answer.isPending || answer.isSuccess || previewId !== null;
   return (
     <span className="wt-answer">
       <Button size="sm" disabled={off} onClick={() => answer.mutate("agree")}>Понятно</Button>
@@ -54,7 +52,7 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
   );
 }
 
-function Row({ matter, now }: { matter: Matter; now: number }) {
+function Row({ matter, now }: { matter: OpenMatter; now: number }) {
   const since = waitingSince(matter);
   const claim = matter.kind === CLAIM_KIND;
   const claimId = claim && typeof matter.evidence.claimId === "number" ? matter.evidence.claimId : null;
@@ -86,7 +84,7 @@ const SHOWN = 3;
 /** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
 export function useMyMatters(workboardOnly: boolean) {
   const { leadsTeam } = useMe();
-  const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: useLivePollInterval(MINUTE) });
+  const list = useMatters(leadsTeam ? "all" : "inbox");
   const matters = useMemo(() => (list.data?.matters ?? [])
     .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
     .map((matter) => ({ matter, since: waitingSince(matter) }))

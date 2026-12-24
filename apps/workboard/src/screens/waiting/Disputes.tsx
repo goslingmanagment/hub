@@ -11,6 +11,7 @@ import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
 import { useMe } from "@/shared/useMe";
 import { dropMatters } from "./answered";
+import { useNobodySales, useOffPlatform, useUnlinkedDecisions } from "./data";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
 /**
@@ -414,7 +415,7 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
 /** A report's «мимо площадки»: each line confirmed on a page of the report (it enters its sum) or rejected. */
 export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: ["sale-claims", "off-platform", shiftId], queryFn: ({ signal }) => kernel.offPlatformPending({ query: { shiftId } }, { signal }) });
+  const read = useOffPlatform(shiftId);
   const report = read.data?.reports[0];
   const refresh = async () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
@@ -444,10 +445,7 @@ export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClos
 export function NobodyModal({ week, onClose }: { week?: string | undefined; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<Record<number, number>>({});
-  const read = useQuery({
-    queryKey: ["sale-claims", "nobody", week ?? "all"],
-    queryFn: ({ signal }) => kernel.saleNobody({ query: week ? { week } : {} }, { signal }),
-  });
+  const read = useNobodySales(week);
   // Ends when the list is read again (its key is under the claims'): until then the decided sale is still in it, the buttons off.
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["matters"] });
@@ -631,7 +629,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
 /** Decisions carried over from the ledger whose sale its text did not name: each with the sales it may be. */
 export function UnlinkedModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: ["sale-claims", "unlinked"], queryFn: ({ signal }) => kernel.saleDecisionsUnlinked({ signal }) });
+  const read = useUnlinkedDecisions();
   const link = useMutation({
     mutationFn: (input: { decisionId: number; transactionId: number }) => kernel.saleDecisionLink({ params: { decisionId: input.decisionId }, body: { transactionId: input.transactionId } }),
     onSuccess: () => {

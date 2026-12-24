@@ -5,6 +5,7 @@
  *
  * Reads:
  *   - `teamPeople` — the owner everyone, anyone else the people of their teams (products package T).
+ *   - `teamRoles` — who leads what in the viewer's teams (never the owner's: he gives every record in Hub «Люди»).
  *   - `adminPerson` { code } — the owner's card of one person: every slot with its dates, the pay terms by model.
  *     Money: never asked for in anyone else's session.
  *   - `teamLedgerPayouts` { today } — the owner's: only the ledger's word on which terms price the days.
@@ -14,10 +15,12 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
+import { teamRolesBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { PEOPLE_REGISTRY_KEY } from "@agency_hub_core/ui/people";
 import type { OwnerCard, RegistryPerson, TeamPeople } from "@agency_hub_core/ui/people/registry";
 import { kernel } from "@/shared/hub";
+import { useAnswer } from "@/shared/rows/useBuilt";
 
 export {
   lastSeenOf, liveLogins, onPagesOf, personOfLogin, refusal, slotSummary, unsettledNotes,
@@ -36,6 +39,13 @@ export { useTeamPeople } from "./teamPeople";
  */
 export function isNewcomerRow(person: Pick<RegistryPerson, "kind" | "role" | "state">): boolean {
   return person.kind === "human" && person.role === "chatter" && (person.state === "invited" || person.state === "set_up");
+}
+
+export const TEAM_ROLES_KEY = ["team", "roles"] as const;
+const ALL = {};
+
+export function useTeamRoles() {
+  return useAnswer(teamRolesBuilder, ALL, { queryKey: TEAM_ROLES_KEY, queryFn: ({ signal }) => kernel.teamRoles({ signal }) });
 }
 
 /** The owner's card of one person (`adminPerson`): never enabled for anyone else. */

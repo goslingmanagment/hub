@@ -28,7 +28,7 @@ const INSTALL_HREF = `${CHATTER_SITE_ORIGIN}/#install`;
  */
 export function StartScreen() {
   const { role } = useMe();
-  const read = useAccountStart(true);
+  const read = useAccountStart();
   const data = read.data;
 
   if (!data) {

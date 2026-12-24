@@ -70,7 +70,7 @@ const DEVICES_KEY = ["account", "devices"] as const;
 
 /** «Куда переводить выплаты»: a person's own (`accountStart`); a login no person holds has none, so no card. */
 function Payout() {
-  const start = useAccountStart(true);
+  const start = useAccountStart();
   if (start.isPending) return <Card title="Куда переводить выплаты"><SkeletonText lines={2} /></Card>;
   if (!start.data || start.data.person === null) return null;
   return (

@@ -378,14 +378,15 @@ function nobodyWeek(now: Date) {
   return {
     from, to,
     days: [from, mskDay(Date.parse(`${from}T12:00:00+03:00`) + DAY_MS), mskDay(Date.parse(`${from}T12:00:00+03:00`) + 2 * DAY_MS)],
-    sales: sales.filter((sale) => !kept.has(demoLineId(sale))).map((sale, index) => ({
+    sales: sales.map((sale, index) => ({
       transactionId: demoLineId(sale), pageLabel: index % 3 === 0 ? "mia-2" : "mia-1", platform: sale.platform, kind: kindOf(sale),
       occurredAt: new Date(Math.min(sale.at, now.getTime() - DAY_MS)).toISOString(), netMills: sale.netMills,
       fan: { fanRef: sale.fan.platformUserId, name: sale.fanName ?? sale.fan.displayName, username: sale.fan.username },
       home: index === 4 ? "decide" : "nobody",
       words: index === 4 ? "держали несколько смен, фану никто из них не писал" : "страницу никто не держал",
       suggestion: index % 3 === 0 ? { personId: alex.id, userId: alex.id, code: "alex", name: alex.name } : null,
-    })),
+    })).filter((sale) => !kept.has(sale.transactionId))
+      .sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt) || right.transactionId - left.transactionId),
     candidates: [
       { userId: alex.id, code: "alex", name: alex.name, workingPageLabels: ["mia-1", "mia-2"] },
       { userId: kate.id, code: "kate", name: kate.name, workingPageLabels: ["mia-1"] },
@@ -395,9 +396,10 @@ function nobodyWeek(now: Date) {
   };
 }
 
+/** The newest first, as Hub gives them. */
 const UNLINKED = [
-  { id: 71, ledgerDecisionId: 41, pageLabel: "mia-3", words: "фан «sunset_k», сумма не названа: «тир дороже базового, договаривалась я»", saidBy: "Катя", kind: "split" as const, user: "kate.v" },
   { id: 72, ledgerDecisionId: 44, pageLabel: "mia-1", words: "фан «blue_harbor», $275.00: кастом оплачен частями, вёл Алекс", saidBy: "владелец", kind: "split" as const, user: "alex.k" },
+  { id: 71, ledgerDecisionId: 41, pageLabel: "mia-3", words: "фан «sunset_k», сумма не названа: «тир дороже базового, договаривалась я»", saidBy: "Катя", kind: "split" as const, user: "kate.v" },
 ];
 
 // ── The handlers ────────────────────────────────────────────────────────────

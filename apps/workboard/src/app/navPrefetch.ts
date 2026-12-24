@@ -4,9 +4,8 @@ import { resolvePeriod } from "@agency_hub_core/ui/period";
 import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
 import type { MenuItem } from "@agency_hub_core/ui/screens";
 import { queryTarget, usePrefetch, type PrefetchTarget } from "@/shared/prefetch";
-import { teamPeopleQuery } from "@agency_hub_core/ui/people";
-import { kernel } from "@/shared/hub";
 import { learnPagesQuery } from "@/shared/learn";
+import { teamPeopleTarget } from "@/shared/people";
 import { fanPagesQuery, myShiftsQuery, shiftSalesQuery } from "@/shared/reads";
 import { shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { periodOfAddress } from "@/shared/usePeriod";
@@ -31,7 +30,7 @@ export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, 
     case "learn":
       return queryTarget(learnPagesQuery());
     case "team":
-      return viewer.team ? queryTarget(teamPeopleQuery(kernel)) : null;
+      return viewer.team ? teamPeopleTarget : null;
     case "shifts": {
       const window = shiftsWindow(periodNow(carried, today));
       return queryTarget(viewer.team ? shiftSalesQuery(shiftParams(window, pageOf(carried))) : myShiftsQuery(window));

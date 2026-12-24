@@ -9,6 +9,7 @@ import type { Link } from "./feed.js";
 
 /** Rows this far behind the data are «обновляется»; less is a blink. */
 const BEHIND_MS = 2_000;
+const LANES: readonly WbLane[] = ["chat", "work"];
 
 export interface Fresh {
   state:
@@ -49,6 +50,8 @@ export class RowStatus {
   private anew = false;
   /** What the person wrote themselves is in the rows from this cursor on. */
   private written: Record<WbLane, number> = { chat: 0, work: 0 };
+  /** Since when a write is waited for whose rows may never come (`pending`: it may move none); null — they are sure to. */
+  private pendingSince: number | null = null;
   private reached: Record<WbLane, number> = { chat: 0, work: 0 };
   private readonly listeners = new Set<() => void>();
   private readonly said = new Map<string, Fresh>();
@@ -93,6 +96,9 @@ export class RowStatus {
 
   setBehind(behind: Record<WbLane, number>): void {
     this.behind = behind;
+    // Every lane it waits for has answered what was written before it: none of it was a row of this reader.
+    const age = this.pendingSince === null ? 0 : Date.now() - this.pendingSince;
+    if (LANES.every((lane) => this.written[lane] <= this.reached[lane] || behind[lane] < age)) this.written = this.reached;
     this.tell();
   }
 
@@ -102,12 +108,27 @@ export class RowStatus {
     if (waited) this.tell();
   }
 
-  setWritten(cursor: WbCursor): void {
+  setWritten(cursor: WbCursor, pending: boolean): void {
     this.written = parseWbCursor(cursor) ?? this.written;
+    this.pendingSince = pending ? Date.now() : null;
     if (this.waiting()) this.tell();
   }
 
-  private waiting(lanes: readonly WbLane[] = ["chat", "work"]): boolean {
+  /** Once the rows have what the person wrote; no longer than `ms`. */
+  caughtUp(ms: number): Promise<void> {
+    if (!this.waiting()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(end, ms);
+      const stop = this.subscribe(() => { if (!this.waiting()) end(); });
+    });
+  }
+
+  private waiting(lanes = LANES): boolean {
     return lanes.some((lane) => this.written[lane] > this.reached[lane]);
   }
 
