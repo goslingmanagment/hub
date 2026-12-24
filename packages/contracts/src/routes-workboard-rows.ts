@@ -20,8 +20,9 @@ import type { authStateSchema } from "./routes.ts";
 /** The longest wait of the stream's JSON form, seconds. */
 export const WORKBOARD_STREAM_MAX_WAIT_SECONDS = 25;
 
-/** The script of the page that holds its `WorkboardSnapshot`. */
+/** The script of the page that holds its `WorkboardSnapshot`, and the one after it with the rest (`WbSnapshotRest`). */
 export const WORKBOARD_SNAPSHOT_ID = "wb-snapshot";
+export const WORKBOARD_REST_ID = "wb-rest";
 export type WorkboardSnapshot = WbSnapshot<z.infer<typeof authStateSchema>, WorkboardNavResponse, WorkboardHomeView>;
 
 const cursorSchema = z.string().regex(/^c:\d{1,15}\.w:\d{1,15}$/);

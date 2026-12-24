@@ -1,4 +1,4 @@
-import { WbRowSet, type WbCursor, type WbEvent, type WbRowsState, type WireChange } from "@agency_hub_core/shared";
+import { WbRowSet, type WbCursor, type WbEvent, type WbNeed, type WbRowsState, type WbSnapshotRest, type WireChange } from "@agency_hub_core/shared";
 import { RowAnswers, type RowClock } from "./answers.js";
 import { startFeed, statusOf, type Feed, type FeedAt, type FeedOptions, type FeedPage, type FeedPort, type LinkState } from "./feed.js";
 import { RowLoader, type AskRows } from "./load.js";
@@ -63,9 +63,13 @@ export class RowsTab {
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
   }
 
-  /** `first` — the rows the page came with; null — it came without: everything is asked for now. */
-  start(first: WbRowsState | null): void {
+  /**
+   * `first` — the rows the page came with, null — it came without: everything is asked for now. `rest` — those of its parts
+   * that come behind them (`first.rest`).
+   */
+  start(first: (WbRowsState & { rest?: readonly WbNeed[] }) | null, rest: Promise<WbSnapshotRest | null> = Promise.resolve(null)): void {
     const { page, port } = this.host;
+    let brought = Promise.resolve();
     if (first !== null) {
       const rows = new WbRowSet();
       rows.load(first.sets, first.rows);
@@ -74,6 +78,7 @@ export class RowsTab {
       this.store.replace(baseOf(first), rows);
       this.status.setReached(first.cursor);
       this.setReady();
+      if (first.rest !== undefined) brought = this.loader.expect([...first.sets, ...first.rest], rest);
     }
     let state: LinkState | null = null;
     const options: Parameters<HeldFeed>[0] = {
@@ -95,7 +100,7 @@ export class RowsTab {
     }));
     this.nextMinute();
     if (first === null) void this.fill();
-    else this.host.onceDrawn(() => void this.fill());
+    else this.host.onceDrawn(() => void brought.then(() => this.fill()));
   }
 
   stop(): void {

@@ -1,10 +1,22 @@
 import path from "node:path";
 
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./tests/helpers/timeouts.ts";
 import { WeightedShardSequencer } from "./tests/helpers/weighted-shard-sequencer.ts";
 
+/** `@/` is the source of the app whose file says it; a test's is the dashboard's. */
+const ownSource: Plugin = {
+  name: "own-source",
+  enforce: "pre",
+  resolveId(source, importer, options) {
+    if (!source.startsWith("@/")) return null;
+    const app = importer?.includes("/apps/workboard/") === true ? "workboard" : "dashboard";
+    return this.resolve(path.resolve("apps", app, "src", source.slice(2)), importer, { ...options, skipSelf: true });
+  },
+};
+
 export default defineConfig({
+  plugins: [ownSource],
   resolve: {
     alias: {
       "@agency_hub_core/contracts": path.resolve("packages/contracts/src/index.ts"),
@@ -14,7 +26,6 @@ export default defineConfig({
       "@agency_hub_core/fansly": path.resolve("packages/fansly/src/index.ts"),
       "@agency_hub_core/ui": path.resolve("packages/ui/src"),
       "@agency_hub_core/look": path.resolve("packages/look/src"),
-      "@/": path.resolve("apps/dashboard/src") + "/",
       "react": path.resolve("apps/dashboard/node_modules/react"),
       "react-dom": path.resolve("apps/dashboard/node_modules/react-dom"),
       "react-router": path.resolve("apps/dashboard/node_modules/react-router"),

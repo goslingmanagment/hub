@@ -134,6 +134,7 @@ export * from "./wb/kinds/team.ts";
 export * from "./wb/kinds/work.ts";
 export * from "./wb/money-rows.ts";
 export * from "./wb/need.ts";
+export * from "./wb/opener.ts";
 export * from "./wb/kinds/source.ts";
 export * from "./wb/kinds/sourceFan.ts";
 export * from "./wb/kinds/sourceHealth.ts";

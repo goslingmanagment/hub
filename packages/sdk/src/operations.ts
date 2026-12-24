@@ -665,6 +665,7 @@ export const kernelOperations = {
   workboardNav: { method: "GET", path: "/api/v1/workboard/nav" },
   workboardPreviewChatters: { method: "GET", path: "/api/v1/workboard/preview-chatters" },
   workboardRows: { method: "GET", path: "/api/v1/workboard/rows" },
+  workboardSpeed: { method: "POST", path: "/api/v1/workboard/speed" },
   workboardStream: { method: "GET", path: "/api/v1/workboard/stream" },
   workboardToday: { method: "GET", path: "/api/v1/workboard/today" },
 } as const satisfies Record<KernelOperationKey, KernelOperationDef>;

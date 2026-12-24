@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 
 import Fastify, { type FastifyPluginCallback, type FastifyRequest } from "../apps/runtime/node_modules/fastify/fastify.js";
@@ -9,7 +10,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import type * as AuthModule from "../apps/runtime/src/services/auth.ts";
 
-const reads = vi.hoisted(() => ({ principal: null as unknown, rows: (): Promise<object> => Promise.resolve({}) }));
+interface Rows {
+  first: object;
+  rest: { over: Promise<unknown>; soFar: () => object } | null;
+}
+const reads = vi.hoisted(() => ({ principal: null as unknown, rows: (): Promise<Rows> => Promise.reject(new Error("not set")) }));
 vi.mock("../apps/runtime/src/services/auth.ts", async (original) => ({
   ...(await original<typeof AuthModule>()),
   authenticateSessionToken: async () => {
@@ -74,7 +79,7 @@ afterAll(async () => {
 const SESSION = "agency_hub_core_session=1";
 beforeEach(() => {
   reads.principal = { user: { id: 1, role: "owner" } };
-  reads.rows = async () => ({ rows: [TRICKY], cursor: "c", build: "b" });
+  reads.rows = async () => ({ first: { rows: [TRICKY], cursor: "c", build: "b" }, rest: null });
   calls = [];
   closed = [];
   answers = { "/api/v1/auth/me": { body: ME }, "/api/v1/workboard/nav": { body: TRICKY } };
@@ -83,10 +88,11 @@ beforeEach(() => {
 const open = (url = "/workboard/shifts?week=2026-12-14", headers: Record<string, string> = { cookie: SESSION }, method: "GET" | "HEAD" = "GET") =>
   server.inject({ method, url, headers });
 
-const snapshotOf = (html: string) => {
-  const [, json] = /<script type="application\/json" id="wb-snapshot">([\s\S]*?)<\/script>/.exec(html) ?? [];
+const scriptOf = (html: string, id: string) => {
+  const [, json] = new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`).exec(html) ?? [];
   return json === undefined ? null : JSON.parse(json) as unknown;
 };
+const snapshotOf = (html: string) => scriptOf(html, "wb-snapshot");
 
 describe("the page with its snapshot", () => {
   it("carries the person, the menu and the rows before the code that draws them", async () => {
@@ -108,6 +114,37 @@ describe("the page with its snapshot", () => {
       ["modulepreload", "/workboard/assets/journal.js"],
     ]);
     expect(body.indexOf("shifts-entry.js")).toBeLessThan(body.indexOf("</head>"));
+  });
+
+  it("does not hold the first screen for what stands behind it", async () => {
+    let release = () => {};
+    const waited = new Promise<void>((resolve) => { release = resolve; });
+    reads.rows = async () => ({ first: { rows: [], rest: [{ kind: "custom" }] }, rest: { over: waited, soFar: () => ({ rows: [TRICKY], sets: [{ kind: "custom" }] }) } });
+    const response = await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: SESSION } });
+    const reader = response.body!.getReader();
+    let html = "";
+    while (!html.includes(ENTRY)) html += new TextDecoder().decode((await reader.read()).value);
+    expect(snapshotOf(html)).toMatchObject({ rest: [{ kind: "custom" }] });
+    expect(html).not.toContain("wb-rest");
+    release();
+    for (let part = await reader.read(); !part.done; part = await reader.read()) html += new TextDecoder().decode(part.value);
+    expect(scriptOf(html, "wb-rest")).toEqual({ rows: [TRICKY], sets: [{ kind: "custom" }] });
+    expect(html.endsWith("</body></html>")).toBe(true);
+  });
+
+  it.each([
+    ["is late", () => new Promise(() => undefined)], ["broke off", () => Promise.reject(new Error("away"))],
+  ])("sends what is read of the rows behind it when their reading %s", async (_what, over) => {
+    reads.rows = async () => ({ first: { rows: [], rest: [{ kind: "custom" }, { kind: "pot" }] }, rest: { over: over(), soFar: () => ({ rows: [TRICKY], sets: [{ kind: "custom" }] }) } });
+    const { body } = await open();
+    expect(scriptOf(body, "wb-rest")).toEqual({ rows: [TRICKY], sets: [{ kind: "custom" }] });
+    expect(body.endsWith("</body></html>")).toBe(true);
+  });
+
+  it("is the same page to a browser that takes brotli", async () => {
+    const packed = await open("/workboard/shifts", { cookie: SESSION, "accept-encoding": "gzip, br" });
+    expect(packed.headers["content-encoding"]).toBe("br");
+    expect(brotliDecompressSync(packed.rawPayload).toString()).toBe((await open("/workboard/shifts")).body);
   });
 
   it("asks as the person: their cookie and address, marked as Hub's own", async () => {

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
-import { WORKBOARD_SNAPSHOT_ID } from "@agency_hub_core/contracts";
+import { WORKBOARD_REST_ID, WORKBOARD_SNAPSHOT_ID } from "@agency_hub_core/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -17,12 +17,13 @@ import { wbReaderOf } from "../workboard/reader.ts";
 import {
   workboardAddressOf, workboardChunksFor, workboardChunksOf, workboardFrameChunks, workboardOpenerOf, workboardOwnDay, type WorkboardAddress,
 } from "../workboard/screens.ts";
-import { readSnapshotRows } from "../workboard/snapshot.ts";
+import { readSnapshotRows, type SnapshotRest } from "../workboard/snapshot.ts";
+import { brotliStream, takesBrotli } from "./brotli.ts";
 import { internalRequestHeaders } from "./internal-request.ts";
 
 /**
  * Workboard's page with one snapshot of the rows inside (`WorkboardSnapshot`): the page as it is at once, then everything
- * its first screen is made of, then the code that draws it.
+ * its first screen is made of, then the code that draws it, then the rows behind that screen (`WbSnapshotRest`).
  *
  * `me`, the menu and how the person arranged «Сегодня» are the routes' own answers: `server.inject` with the person's cookie goes through the same sign-in,
  * policy, narrow session and hidden fields as the tab's request would.
@@ -32,6 +33,9 @@ import { internalRequestHeaders } from "./internal-request.ts";
 const SNAPSHOT_MS = 400;
 /** The rows of it are read so long, the most needed first: a slow database gives a page with fewer of them, not without. */
 const ROWS_MS = 250;
+/** What follows a whole first screen, by the same rule. Whatever is read by the end of its time is sent, the tab asks for the others. */
+const REST_ROWS_MS = 800;
+const REST_MS = 950;
 const ME = "/api/v1/auth/me";
 const NAV = "/api/v1/workboard/nav";
 /** How the person arranged «Сегодня». */
@@ -134,67 +138,93 @@ async function openedBy(app: AppContext, request: FastifyRequest): Promise<Human
 
 /**
  * The page with its snapshot, as one document: the head and the empty page go at once, so the browser has the code on its way
- * while the rows are read; the entry script comes last, so it always finds them. The snapshot not there in time: the page ends
- * without it.
+ * while the rows are read; the entry script comes after the first screen's, so it always finds them, and before the rest, so it
+ * does not wait for that. The snapshot not there in time: the page ends without it. Whatever fails here fails alone: a promise
+ * nobody listens to would end the process.
  */
 function sendWithSnapshot(input: {
   server: Pick<ApiServer, "inject">; app: AppContext; request: FastifyRequest; reply: FastifyReply; page: Page;
   address: WorkboardAddress; principal: HumanAuthPrincipal | "nobody"; build: string; startedAt: number;
 }): FastifyReply {
   const { server, app, request, reply, page, address, principal, build, startedAt } = input;
-  const out = new PassThrough();
+  const packed = takesBrotli(request) ? brotliStream() : null;
+  const out = packed ?? new PassThrough();
   // The tab closed: Fastify destroys the stream, and nothing more is written to it.
   out.on("error", () => undefined);
   const write = (text: string) => {
-    if (out.writable) out.write(text);
+    if (!out.writable) return;
+    out.write(text);
+    // Each piece is something the browser can begin with.
+    packed?.flush();
   };
   const preloaded = new Set<string>();
   const entry = ENTRY.exec(page.body);
   const [before, after] = entry === null ? [page.body, ""] : [page.body.slice(0, entry.index), page.body.slice(entry.index)];
   const code = entry === null ? "" : `<link rel="modulepreload" crossorigin href="${entry[1]!}">`;
-  reply.headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no" });
+  reply.headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no", ...(packed && { "content-encoding": "br" }) });
   write(`${page.head}${code}${linksOf(page, workboardChunksOf(address), preloaded)}${before}`);
-  void fill();
+  fill().catch((err: unknown) => { request.log.error({ err }, "Workboard's page broke off"); });
   return reply.send(out);
 
   async function fill() {
     const closed = replyAbortSignal(reply);
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<"late">((resolve) => { timer = setTimeout(resolve, Math.max(0, startedAt + SNAPSHOT_MS - Date.now()), "late"); });
-    const snapshot = await Promise.race([snapshotText(closed.signal), late]).catch((err: unknown) => {
-      if (!closed.signal.aborted) request.log.warn({ err }, "Workboard's page: no snapshot");
+    try {
+      const snapshot = await inTime(SNAPSHOT_MS, firstScreen(closed.signal));
+      if (snapshot !== null) write(jsonScript(WORKBOARD_SNAPSHOT_ID, snapshot.json));
+      write(after);
+      if (snapshot?.rest) {
+        await inTime(REST_MS, snapshot.rest.over);
+        write(jsonScript(WORKBOARD_REST_ID, JSON.stringify(snapshot.rest.soFar())));
+      }
+    } finally {
+      closed.dispose();
+      if (out.writable) out.end(page.tail);
+    }
+
+    /** Null — it failed, or is not there so long after the request came. */
+    async function inTime<T>(ms: number, coming: Promise<T | null>): Promise<T | null> {
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<"late">((resolve) => { timer = setTimeout(resolve, Math.max(0, startedAt + ms - Date.now()), "late"); });
+      const came = await Promise.race([coming, late]).catch((err: unknown) => {
+        if (!closed.signal.aborted) request.log.warn({ err, ms }, "Workboard's page: no snapshot");
+        return null;
+      });
+      clearTimeout(timer);
+      if (came !== "late") return came;
+      request.log.info({ ms }, "Workboard's page: the snapshot was late");
       return null;
-    });
-    clearTimeout(timer);
-    closed.dispose();
-    if (snapshot === "late") request.log.info("Workboard's page: the snapshot was late");
-    else if (snapshot !== null) write(`${snapshot.links}<script type="application/json" id="${WORKBOARD_SNAPSHOT_ID}">${scriptLiteral(snapshot.json)}</script>\n`);
-    if (out.writable) out.end(after + page.tail);
+    }
   }
 
   /** `me`, the menu and the person's «Сегодня» are the routes' own answers, letter for letter; the rows are read for the same person. */
-  async function snapshotText(signal: AbortSignal): Promise<{ json: string; links: string } | null> {
-    const nobody = { json: JSON.stringify({ v: 1, me: null, build }), links: "" };
+  async function firstScreen(signal: AbortSignal): Promise<{ json: string; rest: SnapshotRest | null } | null> {
+    const nobody = { json: JSON.stringify({ v: 1, me: null, build }), rest: null };
     if (principal === "nobody") return nobody;
     const headers = headersOf(request);
     const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
     const now = new Date();
     const asked = Promise.resolve(ask(ME));
-    const openerOf = (me: Awaited<typeof asked>) => workboardOpenerOf(me.json());
-    const [me, home, nav, rows] = await Promise.all([
+    const opener = asked.then((me) => (me.statusCode === 200 ? workboardOpenerOf(me.json()) : null));
+    // The code of their screen loads while its rows are read.
+    const code = opener.then((who) => { if (who !== null) write(linksOf(page, workboardChunksFor(address, who), preloaded)); });
+    const [me, home, nav, { first, rest }] = await Promise.all([
       asked,
-      asked.then((me) => (me.statusCode === 200 && workboardOwnDay(address, openerOf(me)) ? ask(HOME) : null)),
+      opener.then((who) => (who !== null && workboardOwnDay(address, who) ? ask(HOME) : null)),
       ask(NAV),
-      wbReaderOf(app, principal, { scope: "all" }).then((reader) => readSnapshotRows(app, reader, address, build, now, startedAt + ROWS_MS)),
+      wbReaderOf(app, principal, { scope: "all" }).then((reader) =>
+        readSnapshotRows(app, reader, address, build, now, { first: startedAt + ROWS_MS, rest: startedAt + REST_ROWS_MS })),
+      code,
     ]);
     if (me.statusCode === 401) return nobody;
     if (me.statusCode !== 200 || nav.statusCode !== 200) return null;
     return {
-      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${home?.statusCode === 200 ? `"home":${home.payload},` : ""}${JSON.stringify(rows).slice(1)}`,
-      links: linksOf(page, workboardChunksFor(address, openerOf(me)), preloaded),
+      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${home?.statusCode === 200 ? `"home":${home.payload},` : ""}${JSON.stringify(first).slice(1)}`,
+      rest,
     };
   }
 }
+
+const jsonScript = (id: string, json: string) => `<script type="application/json" id="${id}">${scriptLiteral(json)}</script>\n`;
 
 export async function sendWorkboardDocument(
   server: Pick<ApiServer, "inject">,

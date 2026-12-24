@@ -40,9 +40,10 @@ export const teamShiftSalesBuilder: WbBuilder<WbTeamShiftSalesQuery, WbTeamShift
   build(rows, query, viewer, now) {
     const counted = teamMoneyFromRows(rows, query, viewer, now);
     if (counted === null) return null;
-    const { result, read, outsideMoney, rule } = counted;
+    const { result, window, read, outsideMoney, rule } = counted;
+    // Of the period alone: of the one before it nothing but the money is told.
     const numbers = query.with !== "numbers" ? null
-      : new Map(shiftsWithNumbers(rows, { ...read, now: now.getTime(), pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.row]));
+      : new Map(shiftsWithNumbers(rows, { from: window.from, to: read.to, now: now.getTime(), pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.row]));
     const qualityOf = (shift: TeamShiftWithMoney): TeamShiftQuality => {
       const row = numbers!.get(workKeyOf(shift.userId, Date.parse(shift.startedAt)));
       return row === undefined ? { status: "pending", value: null }

@@ -1,6 +1,6 @@
 import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
 import {
-  packViewer, parseWbCursor, parseWbNeed, visible, wbNeedText, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState,
+  packViewer, parseWbCursor, parseWbNeed, visible, wbNeedText, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -37,16 +37,28 @@ interface Portion extends Pick<WbRowsState, "rows" | "sets" | "absent"> {
   whole: number;
 }
 
-export async function readPortion(tx: Database, { viewer }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION): Promise<Portion> {
-  const portion: Portion = { rows: [], sets: [], absent: [], rest: null, whole: 0 };
-  const given = new Set<string>();
+export const emptyPortion = (): Portion => ({ rows: [], sets: [], absent: [], rest: null, whole: 0 });
+
+/** The parts of it that are here whole. */
+export const wholeOf = ({ rows, sets, whole }: Portion): Pick<Portion, "rows" | "sets"> => ({ rows: rows.slice(0, whole), sets: [...sets] });
+
+/**
+ * `before` — rows of the same moment the reader has already: they are not sent again. `portion` is filled as the rows are
+ * read: whoever cannot wait for the end takes what is whole by then.
+ */
+export async function readPortion(
+  tx: Database, { viewer }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION,
+  { before = [], portion = emptyPortion() }: { before?: readonly WireRow[]; portion?: Portion } = {},
+): Promise<Portion> {
+  const given = new Set(before.map((row) => `${row.k}:${row.i}`));
   let bytes = 0;
+  const late = () => limits.until !== undefined && Date.now() > limits.until;
 
   /** The rows of these keys, in their order. The last one that went in; null — all of them did. */
   const give = async (need: WbNeed, keys: readonly string[]): Promise<{ stoppedAfter: string | null } | null> => {
     let last: string | null = null;
     for (let from = 0; from < keys.length; from += READ_AT_ONCE) {
-      if (limits.until !== undefined && Date.now() > limits.until) return { stoppedAfter: last };
+      if (late()) return { stoppedAfter: last };
       const slice = keys.slice(from, from + READ_AT_ONCE);
       const stored = new Map((await readWbRows(tx, [{ kind: need.kind, keys: slice }])).map((row) => [row.key, row]));
       for (const key of slice) {
@@ -67,6 +79,10 @@ export async function readPortion(tx: Database, { viewer }: WbReader, moment: Wb
 
   for (const [at, need] of asked.needs.entries()) {
     const later = asked.needs.slice(at + 1);
+    if (late()) {
+      portion.rest = { needs: [need, ...later], after: null };
+      return portion;
+    }
     if (!filled(moment.kinds, need.kind)) {
       portion.absent.push(need);
       continue;

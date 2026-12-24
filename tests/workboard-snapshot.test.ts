@@ -1,78 +1,198 @@
-import { describe, expect, it } from "vitest";
+import { createElement, type ComponentType } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  accountCurrentShiftBuilder, accountPayBuilder, accountPotsBuilder, accountShiftJournalBuilder, accountShiftLiveBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, moscowDayOfMs, ownStatsFromRows,
-  shiftReportNotesBuilder, teamChatterNumbersBuilder, teamNewcomersBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftSalesBuilder, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbBuild, WbRowSet, workboardTodayBuilder, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow,
-} from "@agency_hub_core/shared";
+import { opensOwnDay, opensOwnShifts, unpackViewer, WB_KIND_LANES, wbNeedText, type WbKindName, type WbNeed, type WbRowsState } from "@agency_hub_core/shared";
 
-import { workboardAddressOf } from "../apps/runtime/src/workboard/screens.ts";
+import { workboardAddressOf, workboardOpenerOf } from "../apps/runtime/src/workboard/screens.ts";
 import { snapshotNeeds } from "../apps/runtime/src/workboard/snapshot.ts";
+import { QueryClientProvider } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
+import { setRowsTab } from "../apps/workboard/src/shared/rows/useBuilt.ts";
+import type { DemoRequest } from "../packages/demo/core.ts";
+import { workboardRowsHandlers, workboardSnapshot } from "../packages/demo/fixtures/workboard-rows.ts";
+import { screenEntryPath, SCREENS, screenVisible } from "../packages/ui/src/screens.ts";
 
-// The page comes with the parts its screen reads: a part named narrower than the builder asks is a request and an empty place at every opening.
+// The page comes with the parts its screen reads: a part it does not name, or names narrower than the screen asks, is a
+// request and an empty place at every opening. So the app itself is drawn here at every address of the menu, on the demo's
+// rows cut to what the page names, and whatever a builder still lacks must be on the lists below.
+
+/** It draws in a browser alone. */
+vi.mock("../apps/workboard/src/app/ThemeSwitch.tsx", () => ({ ThemeSwitch: () => null }));
 
 const NOW = new Date("2026-12-24T09:00:00Z");
-const DAY_MS = 86_400_000;
 const KINDS = new Map((Object.keys(WB_KIND_LANES) as WbKindName[]).map((kind) => [kind, { filledFrom: null }]));
 
-const chatter = {
-  userId: 4, role: "chatter", owner: false, personId: 40, ownLogins: new Set([4, 5]), pages: new Set([11]), assignedPages: new Set([11]), ledPages: new Set(), teamPages: new Set(), teamLogins: new Set(),
-} as unknown as WbViewer;
-const lead = { ...chatter, role: "team_lead", ledPages: new Set([11]) } as WbViewer;
-const owner = { ...chatter, role: "owner", owner: true, pages: null, assignedPages: null } as WbViewer;
+const READERS = {
+  owner: { role: "owner" }, "team lead": { role: "team_lead" }, chatter: { role: "chatter" }, "chatter who leads a team": { role: "chatter", scenario: "chatter-lead" },
+} as const;
 
-const read = <Query>(builder: WbBuilder<Query, unknown>, query: Query) => ({ builder, query });
-const today = [
-  read(workboardTodayBuilder, {}), read(accountShiftLiveBuilder, {}), read(accountPotsBuilder, { from: "2026-12-18", to: "2026-12-24" }),
-  read(accountShiftNumbersBuilder, { days: 7 }), read(accountShiftNumbersBuilder, { days: 7, until: "2026-12-17" }),
+/** Beside the menu's own: screens behind a tab of one, and periods, halves and people an address may name. */
+const FURTHER = [
+  "/shifts/schedule", "/shifts/mine", "/report", "/money/mine",
+  "/today?home=mine", "/today?home=team", "/today?personal=30", "/today?days=30", "/today?week=2026-12-07",
+  "/shifts/mine?days=30", "/shifts/mine?week=2026-12-07",
 ];
-const journal = [read(accountShiftJournalBuilder, { days: 7 }), read({ operation: "accountShiftJournal", build: ownStatsFromRows }, { days: 7, until: "2026-12-17" })];
-const week = (until: string) => [
-  read(accountShiftJournalBuilder, { days: 7, until }), read(accountShiftNumbersBuilder, { days: 7, until }), read(shiftReportNotesBuilder, { days: 7, until }),
-  read(accountCurrentShiftBuilder, {}), read(accountShiftLiveBuilder, {}),
-];
-/** «Продажи по дням» with the journal under it, the teams' day and their orders. */
-const team = [
-  today[0]!, read(teamShiftSalesBuilder, { days: 7, until: "2026-12-24", with: "numbers" as const }), read(shiftReportNotesBuilder, { days: 7 }),
-  read(teamChatterNumbersBuilder, { from: "2026-12-17T09:00:00.000Z", to: "2026-12-24T21:00:00.000Z" }), read(customOrdersBoardBuilder, {}),
-];
-const pay = read(accountPayBuilder, { from: "2026-12-01", to: "2026-12-24" });
+const OF_TEAMS = ["/team/newcomers", "/shifts/team", "/shifts/team?days=30", "/shifts/team?week=2026-12-07", "/shifts/reports?week=2026-12-07", "/team?days=30", "/team?week=2026-12-07", "/team/den", "/team/den?days=30", "/team/den/sales?days=14"];
+
+interface Lacking {
+  /** The builder with its question. */
+  what: string;
+  /** The parts it lacks. */
+  needs: string[];
+}
+
+/** The first drawing does without it: it stands below the window, or comes into its place and moves nothing. */
+const later = (teamDay: boolean, { what, needs }: Lacking) =>
+  // Hub's own answer, in the page too, stands for the menu until its rows are here.
+  /^workboardNav /.test(what)
+  // The average of the team beside the person's own numbers.
+  || (/^accountShiftNumbers /.test(what) && needs.every((need) => !need.includes("users=")))
+  // The boards under the team's day, and the own weeks of whoever leads a team.
+  || (teamDay && /^(?:teamNewcomers|customOrdersBoard|accountPots|accountPay|accountShift(?:Journal|Live|Numbers)) /.test(what));
+
+/** Not worth its weight in every page: the tab asks for it itself. */
+const asked = ({ what, needs }: Lacking) =>
+  // A week of everybody's whole reports for one number below the window.
+  /^teamShiftReports .*"only":"totals"/.test(what)
+  // Whoever has no report of the days read is looked for further back.
+  || needs.every((need) => /^report;users=\d+$/.test(need));
+
+const nothing = () => undefined;
+const location = { href: "", origin: "http://hub.test", protocol: "http:", host: "hub.test", hostname: "hub.test", pathname: "/", search: "", hash: "", assign: nothing, replace: nothing, reload: nothing };
+const goTo = (url: string) => {
+  const { href, pathname, search } = new URL(url, "http://hub.test");
+  Object.assign(location, { href, pathname, search });
+};
+
+/** As much of a browser as the app looks at before its effects. */
+function browser() {
+  const element = () => ({ style: {}, dataset: {}, setAttribute: nothing, appendChild: nothing, classList: { add: nothing, remove: nothing, toggle: nothing } });
+  const document = {
+    documentElement: element(), body: element(), createElement: element, createTextNode: element, getElementById: () => null, getElementsByTagName: () => [element()],
+    querySelector: () => null, querySelectorAll: () => [], addEventListener: nothing, removeEventListener: nothing, visibilityState: "visible", hidden: false, cookie: "", referrer: "",
+  };
+  const storage = { getItem: () => null, setItem: nothing, removeItem: nothing };
+  const history = { state: null, pushState: nothing, replaceState: (_: unknown, __: string, url?: string) => { if (url !== undefined) goTo(url); } };
+  const shared = { document, location, history, localStorage: storage, sessionStorage: storage, requestAnimationFrame: nothing, cancelAnimationFrame: nothing };
+  const window = {
+    ...shared, addEventListener: nothing, removeEventListener: nothing, matchMedia: () => ({ matches: false, addEventListener: nothing, removeEventListener: nothing }),
+    innerWidth: 1440, innerHeight: 900, scrollY: 0, setTimeout, clearTimeout,
+  };
+  Object.assign(document, { defaultView: window });
+  for (const [name, value] of Object.entries({ window, ...shared })) vi.stubGlobal(name, value);
+}
+
+interface Router {
+  state: { initialized: boolean; navigation: { state: string }; matches: { route: { path?: string } }[] };
+  subscribe(listener: (state: Router["state"]) => void): () => void;
+  dispose(): void;
+}
+interface App {
+  createWorkboardRouter(page: unknown): Router;
+  RouterProvider: ComponentType<{ router: Router }>;
+  queryClient: { clear(): void; setQueryData(key: unknown, data: unknown): void };
+  ME_KEY: unknown;
+  NAV_KEY: unknown;
+  homeKeyOf(userId: number, preview: null): unknown;
+}
+let app: App;
+
+/** The app's own files are checked by its own types: these are read past ours. */
+const ofApp = (file: string) => import(/* @vite-ignore */ `../apps/workboard/src/${file}`) as Promise<Partial<App>>;
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  browser();
+  const parts = ["app/routes.tsx", "shared/hub.ts", "shared/useMe.ts", "shared/nav.ts"].map(ofApp);
+  const router: string = "react-router";
+  app = Object.assign({}, ...await Promise.all([...parts, import(router)])) as App;
+});
+afterAll(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+interface Page {
+  me: { user: { role: string }; teams?: { lead: readonly unknown[] } };
+  nav: unknown;
+  home: { userId: number } | null;
+  viewer: Parameters<typeof unpackViewer>[0];
+}
+
+/** What the app lacks of these rows once it is drawn at the address, and the builders it asked. */
+async function drawn(url: string, page: Page, state: WbRowsState): Promise<{ lacking: Lacking[]; builders: Set<string> }> {
+  const port = () => ({ stop: nothing, wait: nothing }) as never;
+  const tab = new RowsTab({
+    ask: () => new Promise(nothing), port: { stream: port, poll: port }, page: { hidden: () => false, onReturn: () => nothing, onHidden: () => nothing },
+    onceDrawn: nothing, onChanges: nothing, onOtherBuild: nothing, onSignedOut: nothing,
+  });
+  const lacks = new Map<string, Lacking>();
+  const builders = new Set<string>();
+  const reading = tab.answers.reading.bind(tab.answers);
+  tab.answers.reading = (builder, query) => {
+    const one = reading(builder, query);
+    builders.add(builder.operation);
+    const read = () => {
+      const built = one.read();
+      const what = `${builder.operation} ${JSON.stringify(query)}`;
+      if (built.state === "waiting" || built.state === "failed") lacks.set(what, { what, needs: built.needs.map(wbNeedText) });
+      else if (built.state === "absent" && !built.told) lacks.set(what, { what, needs: ["the rows do not have it"] });
+      return built;
+    };
+    return { ...one, read };
+  };
+  tab.start(state);
+  setRowsTab(tab);
+  app.queryClient.clear();
+  app.queryClient.setQueryData(app.ME_KEY, page.me);
+  app.queryClient.setQueryData(app.NAV_KEY, page.nav);
+  if (page.home) app.queryClient.setQueryData(app.homeKeyOf(page.home.userId, null), page.home);
+
+  goTo(url);
+  const router = app.createWorkboardRouter(page);
+  await new Promise<void>((done) => {
+    const look = ({ initialized, navigation }: Router["state"]) => { if (initialized && navigation.state === "idle") done(); };
+    router.subscribe(look);
+    look(router.state);
+  });
+  const errors: unknown[] = [];
+  const stream = await renderToReadableStream(
+    createElement(QueryClientProvider, { client: app.queryClient as never }, createElement(app.RouterProvider, { router })), { onError: (error: unknown) => { errors.push(error); } },
+  );
+  await new Response(stream).text();
+  tab.stop();
+  router.dispose();
+  expect(errors, `${url} is drawn`).toEqual([]);
+  expect(router.state.matches.at(-1)?.route.path, `${url} is a screen's address`).not.toBe("*");
+  return { lacking: [...lacks.values()], builders };
+}
 
 describe("the rows a page comes with", () => {
-  it.each([
-    ["/workboard/today", chatter, [...today, ...journal, pay]],
-    // The team's day is their first screen; their own weeks stand under it.
-    ["/workboard/today", lead, [...team, ...today, pay]],
-    ["/workboard/today?home=mine", lead, [...today, ...journal, pay]],
-    ["/workboard/today", { ...lead, role: "chatter" }, [...today, ...journal, pay]],
-    ["/workboard/today?home=team", { ...lead, role: "chatter" }, [...team, ...today, pay]],
-    ["/workboard/today", owner, team],
-    ["/workboard/shifts/mine", chatter, [...week("2026-12-27"), pay]],
-    // «Сейчас» beside a past period is asked for apart.
-    ["/workboard/shifts/mine?week=2026-11-30", lead, week("2026-12-06").filter(({ builder }) => builder !== accountCurrentShiftBuilder)],
-    ["/workboard/team", lead, [read(teamPeopleSummaryBuilder, { from: "2026-12-21", to: "2026-12-27" }), read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-21", to: "2026-12-27" })]],
-    ["/workboard/team?days=30", owner, [read(teamPeopleSummaryBuilder, { from: "2026-11-25", to: "2026-12-24" }), read(teamPersonShiftsBuilder, { userId: 6, from: "2026-11-25", to: "2026-12-24" })]],
-    ["/workboard/team/nina", lead, [read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-21", to: "2026-12-27" })]],
-    ["/workboard/team/nina/sales?days=14", owner, [read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-11", to: "2026-12-24" })]],
-    ["/workboard/team?week=2026-12-07", owner, [read(teamPeopleSummaryBuilder, { from: "2026-12-07", to: "2026-12-13" })]],
-    ["/workboard/team/newcomers", owner, [read(teamNewcomersBuilder, {})]],
-  ] as const)("%s holds all its screen reads", (path, viewer, reads) => {
-    const needs = snapshotNeeds(workboardAddressOf(path)!, viewer, KINDS, NOW);
-    const rows = new WbRowSet();
-    const long = moscowDayOfMs(NOW.getTime() - 60 * DAY_MS);
-    const reported = (day: string) => ({ k: "report", i: day, r: 1, u: 4, d: day, x: { is: "report", userIds: [4, 5], enabledSince: null, item: null } }) as unknown as WireRow;
-    // Without these the builders give up, or look for the person further, before they ask for the rest. One shift a fortnight is enough.
-    rows.load(needs, [
-      { k: "ledgerPay", i: "mirrored", r: 1, x: { mirrored: { from: long, to: "2026-12-31" } } },
-      { k: "dayPage", i: WB_MONEY_RULE_KEY, r: 1, x: { is: "rule", ruleFrom: long, knownSince: null, logins: [{ userId: 6, username: "nina", personId: 41, displayName: null, firstAt: null, card: { role: "chatter", state: "active", disabledAt: null, pages: [] } }] } },
-      { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } },
-      { k: "page", i: "11", r: 1, x: { label: "mia-1", model: { slug: "mia" } } },
-      { k: "person", i: "41", r: 1, x: { code: "nina", displayName: "", role: "chatter", state: "working", logins: [{ userId: 6, username: "nina", role: "chatter", state: "active" }], workingPages: [{ modelSlug: "mia", modelName: "" }], newcomer: { start: null, firstActiveAt: "2026-12-20T09:00:00.000Z" } } },
-      reported("2026-12-18"), reported("2026-11-25"),
-    ]);
-    const missing: WbNeed[] = reads.flatMap(({ builder, query }) => {
-      const built = wbBuild(builder as WbBuilder<unknown, unknown>, rows, query, viewer, NOW);
-      return built.ok ? [] : [...built.needs];
-    });
-    expect(missing).toEqual([]);
-  });
+  it.each(Object.entries(READERS))("of a %s hold all that the screens of the menu read", async (_, as) => {
+    const request: DemoRequest = { params: {}, query: {}, body: null, now: NOW, narrow: false, cookie: () => undefined, ...as };
+    const page = workboardSnapshot(request) as unknown as Page;
+    const viewer = unpackViewer(page.viewer);
+    const opener = workboardOpenerOf(page.me);
+    const rowsOf = (needs: readonly WbNeed[]) => workboardRowsHandlers.workboardRows!({ ...request, query: { need: needs.map(wbNeedText) } }) as unknown as WbRowsState;
+
+    const menu = SCREENS.filter((screen) => screen.product === "workboard" && screen.deep !== true && screenVisible(screen, as.role) && (screen.when !== "leads" || opener.leads))
+      .map((screen) => screenEntryPath(screen, as.role).slice("/workboard".length));
+    const ofAny = snapshotNeeds(workboardAddressOf("/workboard/nowhere")!, viewer, KINDS, NOW).first.length;
+    const wrong: string[] = [];
+    for (const address of new Set([...menu, ...FURTHER, ...(opener.leads ? OF_TEAMS : [])])) {
+      const { path, search } = workboardAddressOf(`/workboard${address}`)!;
+      const { first, rest } = snapshotNeeds({ path, search }, viewer, KINDS, NOW);
+      // `/shifts` and `/shifts/mine` lead to one another by an effect, which nothing here runs: the one that is drawn is opened.
+      const url = !/^\/shifts(?:\/mine)?$/.test(path) ? address : opensOwnShifts(opener) ? `/shifts/mine?${search}` : `/shifts?mine=1&${search}`;
+      const teamDay = /^\/(?:today)?$/.test(path) && !opensOwnDay(opener, search);
+      const say = (when: string, some: Lacking[]) => wrong.push(...some.map(({ what, needs }) => `${address}, ${when}: ${what} lacks ${needs.join(", ")}`));
+
+      const begun = await drawn(url, page, rowsOf(first));
+      if (first.length > ofAny) expect([...begun.builders].filter((builder) => builder !== "workboardNav"), `${address} is drawn of its rows`).not.toEqual([]);
+      say("first", begun.lacking.filter((one) => !later(teamDay, one) && !asked(one)));
+      if (begun.lacking.some((one) => !/^workboardNav /.test(one.what))) say("then", (await drawn(url, page, rowsOf([...first, ...rest]))).lacking.filter((one) => !asked(one)));
+    }
+    expect(wrong).toEqual([]);
+  }, 180_000);
 });

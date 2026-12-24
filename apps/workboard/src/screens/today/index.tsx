@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router";
+import { opensOwnDay, ownDayPeriod } from "@agency_hub_core/shared";
 import { Skeleton } from "@agency_hub_core/ui";
 import { leadOnly } from "@/shared/leadOnly";
 import { part, PartPlace } from "@/shared/part";
@@ -19,12 +20,11 @@ const HomeHeader = part(() => import("./HomeHeader.js"));
 const Personal = part(() => import("./Personal.js"));
 
 /** Whoever leads a team and is not the owner switches between the team and their own work. */
-const ownOpen = ({ role, leadsTeam }: Viewer, params: URLSearchParams) =>
-  leadsTeam && role !== "owner" && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
+const ownOpen = ({ role, leadsTeam: leads }: Viewer, params: URLSearchParams) => opensOwnDay({ role, leads }, params);
 
 /** What this viewer's «Сегодня» is made of; with the address of a page being opened — of that half alone. */
 export function todayParts(viewer: Viewer, opened?: URLSearchParams) {
-  const own = opened === undefined ? viewer.role === "chatter" : !viewer.leadsTeam || ownOpen(viewer, opened);
+  const own = opened === undefined ? viewer.role === "chatter" : ownOpen(viewer, opened);
   const team = opened === undefined ? viewer.leadsTeam : !own;
   return [HomeHeader, ...(team ? [TeamSales, TeamToday] : []), ...(own ? [Personal] : [])];
 }
@@ -33,8 +33,8 @@ export function TodayScreen() {
   const me = useMe();
   const [params] = useSearchParams();
   const both = me.leadsTeam && me.role !== "owner";
-  const team = me.leadsTeam && !ownOpen(me, params);
-  const days = params.get("personal") === "30" ? 30 : 7;
+  const team = !ownOpen(me, params);
+  const days = ownDayPeriod(params);
   return (
     <>
       <div className="today-head">

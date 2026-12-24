@@ -1,4 +1,4 @@
-import { WbRowSet, wbNeedQueries, wbNeedText, type WbNeed, type WbRowsAnswer, type WbViewer } from "@agency_hub_core/shared";
+import { WbRowSet, wbNeedQueries, wbNeedText, type WbNeed, type WbRowsAnswer, type WbSnapshotRest, type WbViewer } from "@agency_hub_core/shared";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
 /**
@@ -43,6 +43,8 @@ export class RowLoader {
   private readonly parts = new Map<string, Part>();
   private readonly queue = new Map<string, Part>();
   private flushing = false;
+  /** The parts the page is still bringing: whoever lacks one of them waits for it. */
+  private coming: WbRowSet | null = null;
   /** Which walk through everything it is: a later one ends the one before. */
   private walk = 0;
   /** Grows when a part failed, came back or turned out not to be there. */
@@ -74,6 +76,22 @@ export class RowLoader {
         if (part.holders === 0 && part.state === "failed") this.forget(part);
       }
     };
+  }
+
+  /**
+   * The page itself brings these parts (`parts`), some of them a moment after its first screen (`rest`): nobody asks for them
+   * meanwhile. What did not come with it is asked for then, in one request.
+   */
+  async expect(parts: readonly WbNeed[], rest: Promise<WbSnapshotRest | null>): Promise<void> {
+    const { store } = this.options;
+    const { era } = store;
+    const coming = new WbRowSet();
+    coming.load(parts, []);
+    this.coming = coming;
+    const brought = await rest;
+    this.coming = null;
+    if (brought !== null && store.era === era) store.add(brought.sets, brought.rows);
+    this.flushSoon();
   }
 
   /** Why these parts are not here; null — they are on their way. */
@@ -215,10 +233,14 @@ export class RowLoader {
     this.flushing = true;
     queueMicrotask(() => {
       this.flushing = false;
-      if (this.queue.size === 0) return;
-      const parts = [...this.queue.values()];
-      this.queue.clear();
-      void this.fetch(parts);
+      const parts: Part[] = [];
+      for (const [text, part] of this.queue) {
+        if (this.coming !== null && isWhole(this.coming, part.need)) continue;
+        this.queue.delete(text);
+        if (isWhole(this.options.store.source, part.need)) this.parts.delete(text);
+        else parts.push(part);
+      }
+      if (parts.length > 0) void this.fetch(parts);
     });
   }
 

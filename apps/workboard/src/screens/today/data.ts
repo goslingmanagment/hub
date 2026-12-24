@@ -1,5 +1,5 @@
 import type { WorkboardTodayResponse } from "@agency_hub_core/contracts";
-import { accountPotsBuilder, ownJournalOf, ownShiftsWindow, ownStatsFromRows, workboardTodayBuilder, type WbBuilder } from "@agency_hub_core/shared";
+import { accountPotsBuilder, ownJournalOf, ownShiftsWindow, ownStatsFromRows, teamsTodayBuilder, workboardTodayBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 import { useOwnNumbers } from "@/shared/ownNumbers";
@@ -45,7 +45,11 @@ export const useTodayNumbers = (days = WEEK_DAYS, until?: string, daily = false,
 
 const ALL = {};
 const day: WbBuilder<Record<never, never>, WorkboardTodayResponse> = workboardTodayBuilder;
+const teams: WbBuilder<Record<never, never>, Pick<WorkboardTodayResponse, "team">> = teamsTodayBuilder;
 
 export const useToday = () => useAnswer(day, ALL);
+
+/** The teams the person leads, without the day beside them. */
+export const useTeamsToday = () => useAnswer(teams, ALL);
 
 export const useTodayPots = (window: { from: string; to: string }) => useAnswer(accountPotsBuilder, window);

@@ -18,8 +18,8 @@ const CLOCKS_MS = 50;
 /** The tables whose marks a lane takes at once. Others gather for seconds, or move no row at all: no answer waits for them. */
 const AT_ONCE = WB_KINDS.flatMap((kind) => kind.inputs.flatMap((input) => (input.table !== undefined && (input.coalesceMs ?? 0) === 0 ? [{ lane: kind.lane, src: input.table }] : [])));
 
-/** Reads, though a POST keeps their words out of the address. */
-const READS = new Set(["/api/v2/spenders:batch", "/api/v1/team/shift-review/search", "/api/v1/auth/sso/check"]);
+/** Reads, though a POST keeps their words out of the address; and how long the screens took, which no row is made of. */
+const READS = new Set(["/api/v2/spenders:batch", "/api/v1/team/shift-review/search", "/api/v1/auth/sso/check", "/api/v1/workboard/speed"]);
 
 /**
  * Whether this answer waits for the rows: something is written, or refused because the thing has changed meanwhile — the

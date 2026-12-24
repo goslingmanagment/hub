@@ -13,6 +13,8 @@ import { businessDate, errorResponseSchema } from "./primitives.ts";
  * a print of the database, or Workboard's rows) simply reads as «everything changed».
  *
  * **Menu** (`workboardNav`): what Workboard's frame needs to draw the menu, in one small read.
+ *
+ * **Speed** (`workboardSpeed`): how long the screens take as the person waits for them, told by the site's tabs.
  */
 
 /** What a screen is made of, as the live door names it (packages/shared, wb/topics.ts). */
@@ -66,6 +68,30 @@ export const workboardNavResponseSchema = z.object({
   hasOwnShifts: z.boolean(),
 });
 
+const speedMs = z.number().int().min(0).max(60_000);
+
+/** Told at most once a minute and when the page is left. */
+export const workboardSpeedBodySchema = z.object({
+  /** The tab's own; null — the page came without its rows. */
+  build: z.string().min(1).max(40).nullable(),
+  times: z.array(z.object({
+    /** The route's pattern, `/shifts/:userId/:shiftStart`: no digit passes, so no address with an id in it does. */
+    screen: z.string().max(80).regex(/^\/[a-z:?*/_-]*$/i),
+    /**
+     * What of the screen its address named, in words: the period (`week`, `past week`, `30 d`, `range`) and whose «Сегодня»
+     * (`mine`, `team`). Never a date, a page or a person; empty — nothing.
+     */
+    view: z.string().max(30).regex(/^[a-z0-9 ]*$/),
+    /** `open` — from the beginning of the page's navigation; `move` — from the press that led here. */
+    kind: z.enum(["open", "move"]),
+    /** Until the window has no placeholder. */
+    ms: speedMs,
+    /** Of them, on the screen already drawn: what was still asked of Hub. */
+    waitMs: speedMs,
+  })).min(1).max(100),
+});
+
+export type WorkboardSpeedBody = z.infer<typeof workboardSpeedBodySchema>;
 export type WorkboardLiveTopic = (typeof WORKBOARD_LIVE_TOPICS)[number];
 export type WorkboardLiveQuery = z.infer<typeof workboardLiveQuerySchema>;
 export type WorkboardLiveResponse = z.infer<typeof workboardLiveResponseSchema>;
@@ -100,5 +126,13 @@ export const workboardLiveRouteSchemas = {
     summary: "What Workboard's menu shows for the reader: their name, «Начало», «Обучение», «Ждут вас» and the rest, in one read",
     description: "Any session; read-only, database only. No money, no names but the reader's own.",
     response: { 200: workboardNavResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
+  },
+  workboardSpeed: {
+    auth: { kind: "any-session" }, tags: ["client"],
+    summary: "How long Workboard's screens took in the caller's tab",
+    description: "Told by the site's visible tabs, in batches. Route patterns and milliseconds only; whose they are is the session's. "
+      + "Kept 30 days, read by `cli workboard:speed`.",
+    body: workboardSpeedBodySchema,
+    response: { 200: z.object({ ok: z.literal(true) }), 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
 } as const;

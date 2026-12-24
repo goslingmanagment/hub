@@ -16,6 +16,7 @@ import {
   deleteExpiredSyncEngineTelemetry,
   deleteExpiredSyncMediaHandoff,
   deleteExpiredConnectivity,
+  deleteOldWorkboardSpeed,
   deleteSpentHandoffCodes,
   deleteExpiredSyncObservability,
   getLatestScheduledReportDateOnOrBefore,
@@ -368,6 +369,8 @@ export async function startWorkerServices(
     // Connection diagnostics (0482): a report after 30 days, a ticket 7 days after its end, a VPN probe slot after its
     // hour. Hub's own diagnostics of its people's computers, not a captured fact.
     const connectivity = await timed("connectivity", () => deleteExpiredConnectivity(app.db, now));
+    // How long Workboard's screens took (0518): 30 days of Hub's own telemetry, not a captured fact.
+    const workboardSpeed = await timed("workboardSpeed", () => deleteOldWorkboardSpeed(app.db, now));
 
     const summary = {
       ...timings,
@@ -391,6 +394,7 @@ export async function startWorkerServices(
       voiceRetention,
       authHandoffCodes: { deleted: handoffCodes },
       connectivity,
+      workboardSpeed: { deleted: workboardSpeed },
     };
     if (observability.budgetExhausted || engineTelemetry.budgetExhausted) {
       // Not a failure — the sweep is resumable and tomorrow finds less to do.

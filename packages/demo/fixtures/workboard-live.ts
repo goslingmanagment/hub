@@ -48,4 +48,4 @@ function workboardNav(request: DemoRequest): KernelOperationResponse<"workboardN
   };
 }
 
-export const workboardLiveHandlers: DemoHandlers = { shiftReportLive: live, workboardNav };
+export const workboardLiveHandlers: DemoHandlers = { shiftReportLive: live, workboardNav, workboardSpeed: () => ({ ok: true }) };

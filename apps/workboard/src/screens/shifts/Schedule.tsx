@@ -9,7 +9,7 @@ import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { SkeletonLine } from "@/shared/SkeletonLine";
 import { useMe } from "@/shared/useMe";
 import { personOfLogin, useTeamPeople } from "../team/teamPeople";
-import { useToday } from "../today/data";
+import { useTeamsToday } from "../today/data";
 import { AskModal, type AskStart } from "../waiting/Questions";
 import { useTeamSwaps } from "../waiting/myQuestions";
 import "./shifts.css";
@@ -54,7 +54,7 @@ function SlotLine({ slot }: { slot: Slot }) {
 
 export function ScheduleScreen() {
   const people = useTeamPeople();
-  const today = useToday();
+  const today = useTeamsToday();
   const { role, leadsTeam, isOwner, user, teams: own } = useMe();
   const swaps = useTeamSwaps();
   const [asking, setAsking] = useState<AskStart | null>(null);
