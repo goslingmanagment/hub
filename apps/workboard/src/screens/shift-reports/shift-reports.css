@@ -103,6 +103,13 @@
     font-weight: 600;
   }
 
+  /* No room beside the money: «пауза с …» goes under the clock instead of over the sum's words. */
+  .mys-card__head--who .ui-person__end {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+
   /* The clock beside the name, the meta line under the name. */
   .mys-card__head--who .mys-card__meta {
     padding-left: 52px;

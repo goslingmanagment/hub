@@ -4,6 +4,7 @@ import { RowGlide } from "@agency_hub_core/ui";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import { usePrefetch } from "@/shared/prefetch";
 import { reviewTarget } from "@/shared/reviewTarget";
+import { noteParts } from "@/shared/reportNotes";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { Badge } from "./ui";
 import { clock, day, duration, fmt, money, pct, secs, time } from "./format";
@@ -71,8 +72,9 @@ const JournalLine = memo(function JournalLine({
   const chat = (show: ChatFocus) => open(s, show);
   const labels = s.pages.join(", ");
   const ai = s.quality?.aiUneditedShare;
+  const noted = s.note !== undefined && noteParts(s.note).length > 0;
   return (
-    <div className="dailyShift" role="listitem" {...prefetch(reviewTarget(s.userId, s.startedAt))}>
+    <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...prefetch(reviewTarget(s.userId, s.startedAt))}>
       <button className="dsPerson" onClick={details} title={"Открыть разбор смены"} aria-label={"Разбор смены · " + words}>
         <span className="dsLabel">
           {s.ongoing && <i className="dot mint" />}
@@ -103,7 +105,6 @@ const JournalLine = memo(function JournalLine({
       <button className="dsSales" onClick={() => open(s, "sales")} title={"Продажи · " + words}>
         <small>Продажи</small>
         <strong>{money(s.salesNetMills)}</strong>
-        {s.note && <ReportNoteLine placed={s.note} own={personal} />}
       </button>
       <button className="dsHourly" onClick={details}>
         <small>В час</small>
@@ -155,6 +156,11 @@ const JournalLine = memo(function JournalLine({
       <button className="dsOpen" onClick={details} aria-label={"Открыть · " + words}>
         <ChevronRight size={16} />
       </button>
+      {noted && (
+        <button className="dsNote" onClick={() => open(s, "sales")}>
+          <ReportNoteLine placed={s.note!} own={personal} />
+        </button>
+      )}
     </div>
   );
 });
