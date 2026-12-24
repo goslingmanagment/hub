@@ -1,5 +1,5 @@
 export const RETAIN_SECONDS: number;
-export function retainWorkboardAssets(
+export function retainWebAssets(
   running: string,
   candidate: string,
   now: number,

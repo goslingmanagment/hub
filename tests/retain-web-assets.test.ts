@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { RETAIN_SECONDS, retainWorkboardAssets } from "../scripts/retain-workboard-assets.mjs";
+import { RETAIN_SECONDS, retainWebAssets } from "../scripts/retain-web-assets.mjs";
 
 // The files of a replaced build live a week from the day they were replaced, through every deploy between, then go.
 
@@ -26,10 +26,10 @@ it("counts the week from the replacement, not from the last deploy", () => {
   const two = build("two", ["same.js", "two.js"]);
   const three = build("three", ["same.js", "three.js"]);
   const four = build("four", ["same.js", "four.js"]);
-  retainWorkboardAssets(one, two, 1_000);
+  retainWebAssets(one, two, 1_000);
   expect(assets(two)).toEqual(["one.js", "same.js", "two.js"]);
-  retainWorkboardAssets(two, three, 1_000 + RETAIN_SECONDS);
+  retainWebAssets(two, three, 1_000 + RETAIN_SECONDS);
   expect(assets(three)).toEqual(["one.js", "same.js", "three.js", "two.js"]);
-  expect(retainWorkboardAssets(three, four, 1_001 + RETAIN_SECONDS)).toMatchObject({ files: 2, expired: 1 });
+  expect(retainWebAssets(three, four, 1_001 + RETAIN_SECONDS)).toMatchObject({ files: 2, expired: 1 });
   expect(assets(four)).toEqual(["four.js", "same.js", "three.js", "two.js"]);
 });

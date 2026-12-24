@@ -6,7 +6,6 @@ export function useAuthMe() {
   return useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => kernel.me(),
-    retry: false,
   });
 }
 

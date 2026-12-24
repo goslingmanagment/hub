@@ -2,9 +2,11 @@ import {
   MutationCache,
   QueryClient,
 } from "@tanstack/react-query";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { toast } from "sonner";
 
 import { usePageFilterStore } from "@/stores/pageFilterStore";
+import { isHubBeta } from "./hubEdition.js";
 
 declare module "@tanstack/react-query" {
   interface Register {
@@ -57,6 +59,23 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// During a deploy the proxy can return 502 for several seconds. Let the
+// beta's home reads outlast that gap, including an initial session check.
+// React Query owns cancellation and deduplication. No mutation is retried.
+if (isHubBeta) {
+  const delays = [1_000, 2_500, 5_000];
+  for (const key of [
+    ["auth", "me"], ["pages"], ["admin", "config"],
+    ["overview"], ["overviewRevenue"], ["revenueChart"], ["pageRevenue"],
+    ["matters", "list", "open"], ["matters", "waiting", ""],
+  ]) {
+    queryClient.setQueryDefaults(key, {
+      retry: (count, error) => count < delays.length && hubErrorStatus(error) === 502,
+      retryDelay: (count) => delays[count] ?? 0,
+    });
+  }
+}
 
 export function clearDashboardSession() {
   queryClient.clear();
