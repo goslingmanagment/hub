@@ -286,7 +286,7 @@ describe("Workboard's rows on the wire", () => {
     // More rows than the stream tells of at once, of a kind no tab holds, with the word that one of them left her.
     const like = (kind: string, key: string, n: number, doc: string, deleted = false) => q(`
       insert into wb_rows (kind, key, lane, page_id, rev, doc, audience, content_hash, rule_hash, computed_at, deleted)
-      select $1, $2 || n, 'work', page_id, (select rev + 1 from wb_state where lane = 'work'), $3::jsonb, audience, '', '', now(), $4
+      select $1::text, $2::text || n, 'work', page_id, (select rev + 1 from wb_state where lane = 'work'), $3::jsonb, audience, '', '', now(), $4::boolean
         from wb_rows, generate_series(1, $5::int) n where kind = 'page' and doc ->> 'label' = 'mia-1'`, [kind, key, doc, deleted, n]);
     await like("report", "x", 5_100, "{}");
     await like("gone", "xr", 1, JSON.stringify({ k: "report", i: "7" }));
@@ -294,6 +294,7 @@ describe("Workboard's rows on the wire", () => {
     expect(await asked("anna", from)).toContainEqual({ t: "resync", why: "too_many" });
     const quiet = await since("anna");
     expect([quiet.changes, workOf(quiet.cursor)]).toEqual([[], workOf(from.cursor) + 1]);
+    await q("delete from wb_rows where key like 'x%'");
 
     const [hers, theirs] = [await rename("mia-1"), await rename("ada-1")];
     await like("page", "xp", 1, "{}", true);
