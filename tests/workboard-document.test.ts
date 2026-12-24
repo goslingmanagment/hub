@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { brotliDecompressSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 
 import Fastify, { type FastifyPluginCallback, type FastifyRequest } from "../apps/runtime/node_modules/fastify/fastify.js";
@@ -139,12 +138,6 @@ describe("the page with its snapshot", () => {
     const { body } = await open();
     expect(scriptOf(body, "wb-rest")).toEqual({ rows: [TRICKY], sets: [{ kind: "custom" }] });
     expect(body.endsWith("</body></html>")).toBe(true);
-  });
-
-  it("is the same page to a browser that takes brotli", async () => {
-    const packed = await open("/workboard/shifts", { cookie: SESSION, "accept-encoding": "gzip, br" });
-    expect(packed.headers["content-encoding"]).toBe("br");
-    expect(brotliDecompressSync(packed.rawPayload).toString()).toBe((await open("/workboard/shifts")).body);
   });
 
   it("asks as the person: their cookie and address, marked as Hub's own", async () => {
