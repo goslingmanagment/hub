@@ -2,7 +2,6 @@ import { Button, Card, EmptyState, ErrorState, Hint, RateBar, Skeleton } from "@
 import { formatCount, formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
-import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { personSalesOf, usePersonRates, usePersonSold, type RateRow, type ReadState } from "./data.js";
@@ -23,7 +22,7 @@ export function SalesTab({ userId, userIds, name }: {
 }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
-  const { read, window, sold, fans, counting } = usePersonSold(userId, period);
+  const { read, window, sold } = usePersonSold(userId, period);
   const rates = usePersonRates(userIds ?? [userId], period, today, page);
 
   if (window === null) {
@@ -43,7 +42,7 @@ export function SalesTab({ userId, userIds, name }: {
     );
   }
 
-  const sales = personSalesOf(sold, fans, page);
+  const sales = personSalesOf(sold, page);
   const sent = (rates.byPrice ?? []).reduce((sum, row) => sum + row.base, 0);
   const replied = (rates.byDelay ?? []).reduce((sum, row) => sum + row.base, 0);
   if (sales.totalNetMills === 0 && rates.byPrice !== null && rates.byDelay !== null && sent === 0 && replied === 0) {
@@ -68,7 +67,7 @@ export function SalesTab({ userId, userIds, name }: {
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
           ? <Hint content="На каждой странице фан считается один раз за период.">Писали {formatCount(sales.fans.written)} {ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, {ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")} {formatCount(sales.fans.paid)}</Hint>
-          : counting && page === null && sold.shifts > 0 ? <SkeletonLine width={220} /> : undefined}
+          : undefined}
       >
         <TopFans sales={sales} />
       </Card>

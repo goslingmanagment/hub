@@ -380,34 +380,20 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
 }
 
 /**
- * What a person sold in the period («Продажи»), by every login of theirs: made of the rows, at once. The fans written to
- * are Hub's (`teamChatterStats`) and come after; where the rows do not know the period, all of it is. A new period shows its
- * own numbers only: never the period before's under the new one's name.
+ * What a person sold in the period («Продажи»), by every login of theirs: made of the rows, at once; where the rows do not
+ * know the period, of Hub's statistics (`teamChatterStats`). A new period shows its own numbers only: never the period
+ * before's under the new one's name.
  */
 export function usePersonSold(userId: number, period: ResolvedPeriod) {
   const window = salesWindow(period);
   const days = periodWindow(period);
   const known = window !== null && days !== null && Number.isInteger(userId) && userId > 0;
-  const statistics = {
-    queryKey: ["people", "stats", userId, window?.days ?? null, window?.until ?? null] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
-    staleTime: MINUTE,
-  };
-  // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.
-  const theirs = ({ stats }: KernelOperationResponse<"teamChatterStats">) => (stats?.user.userId === userId ? stats : null);
   const read = useAnswerOrAsk(teamPersonSalesBuilder, known ? { userId, ...days, alone: true } : null, {
-    ...statistics,
-    select: (answer) => {
-      const stats = theirs(answer);
-      return stats === null ? null : soldOf(stats, period);
-    },
-  });
-  const fans = useQuery({
-    ...statistics, enabled: known,
-    select: (answer) => {
-      const totals = theirs(answer)?.totals;
-      return totals === undefined ? null : { written: totals.fansWritten, paid: totals.fansPaid };
-    },
+    queryKey: ["people", "stats", userId, window?.days ?? null, window?.until ?? null] as const,
+    queryFn: ({ signal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
+    staleTime: MINUTE,
+    // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.
+    select: ({ stats }: ChatterStatsAnswer) => (stats?.user.userId === userId ? soldOf(stats, period) : null),
   });
   return {
     read,
@@ -415,9 +401,6 @@ export function usePersonSold(userId: number, period: ResolvedPeriod) {
     window,
     /** Null — not here, or Hub answered of someone else (nobody's shifts on the reader's pages). */
     sold: read.data ?? null,
-    fans: fans.data ?? null,
-    /** The fans are still being counted: their place is kept. */
-    counting: fans.isPending,
   };
 }
 

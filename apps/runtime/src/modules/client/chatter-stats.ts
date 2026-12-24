@@ -49,8 +49,7 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamChatterStats", principal, pageScope: pageScope ?? "all", query: request.query },
-      (app) => readTeamChatterStats(app, principal, { query: request.query, pageScope }));
+    return analyticsReadShared(reply, (signal) => readTeamChatterStats(appContext, principal, { query: request.query, pageScope, signal }));
   });
 
   server.get("/api/v1/team/shift-sales", {

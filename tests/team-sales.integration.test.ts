@@ -7,6 +7,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { readReplyDelayCounts } from "../apps/runtime/src/services/automated-texts.ts";
 import { byDelayOf, byPriceOf } from "../apps/runtime/src/services/team-sales.ts";
+import { ppvCountOf } from "../apps/runtime/src/services/team-stat-days.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -155,7 +156,7 @@ describe("«Продажи»", () => {
     ]);
 
     // $25 is the top of the $10–25 bucket; every bucket is listed, empty ones too.
-    expect(byPriceOf(rows.filter((row) => row.userId === vanya))).toEqual([
+    expect(byPriceOf(rows.filter((row) => row.userId === vanya).map(ppvCountOf))).toEqual([
       { bucket: "upTo10", sent: 0, bought: 0, netMills: 0 },
       { bucket: "10to25", sent: 2, bought: 2, netMills: 32_000 },
       { bucket: "25to50", sent: 0, bought: 0, netMills: 0 },

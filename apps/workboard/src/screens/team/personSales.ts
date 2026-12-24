@@ -22,8 +22,7 @@ export interface PersonSales {
   pages: { pageLabel: string; platform: string | null; netMills: number; sales: number }[];
   /**
    * The fans written to in the period's shifts and, of them, who paid before a shift's end, a fan once a page over the
-   * period, every page. null — not known: not here yet, no shift in the period, or a page picked (Hub counts every page of
-   * the reader's).
+   * period, on every page of the reader's. null — no shift in the period, or a page picked.
    */
   fans: { written: number; paid: number } | null;
 }
@@ -37,17 +36,16 @@ export function soldOf(stats: Stats, period: Pick<ResolvedPeriod, "from" | "to">
   const shifts = stats.shifts.filter(within);
   return {
     shifts: shifts.length,
+    fans: { written: stats.totals.fansWritten, paid: stats.totals.fansPaid },
     sales: [...shifts.flatMap((shift) => shift.sales), ...(stats.withoutShift ?? []).filter(within)]
       .map(({ kind, netMills, pageLabel, fanName }) => ({ kind, netMills, pageLabel, fanName, platform: platformOf.get(pageLabel) ?? null })),
   };
 }
 
 /**
- * A person's period: the sales of their shifts and their money with no shift (the owner's decision on a day off). `fans` —
- * the fans written to and who paid, Hub's own count over the period (`totals` of the statistics, a fan once a page); null —
- * not here yet. Pure.
+ * A person's period: the sales of their shifts and their money with no shift (the owner's decision on a day off). Pure.
  */
-export function personSalesOf(sold: TeamPersonSales, fans: PersonSales["fans"], page: string | null): PersonSales {
+export function personSalesOf(sold: TeamPersonSales, page: string | null): PersonSales {
   const sales = sold.sales.filter((sale) => page === null || sale.pageLabel === page);
   const byKind = KIND_ORDER.map((kind) => ({ kind, netMills: millsToNumber(sumMills(sales.filter((sale) => sale.kind === kind).map((sale) => sale.netMills))) }));
   const totalNetMills = millsToNumber(sumMills(sales.map((sale) => sale.netMills)));
@@ -80,6 +78,6 @@ export function personSalesOf(sold: TeamPersonSales, fans: PersonSales["fans"], 
     topFans,
     restFans,
     pages: [...pages.values()].sort((a, b) => b.netMills - a.netMills),
-    fans: page !== null || sold.shifts === 0 ? null : fans,
+    fans: page !== null || sold.shifts === 0 ? null : sold.fans,
   };
 }

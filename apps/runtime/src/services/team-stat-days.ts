@@ -1,8 +1,8 @@
-import { CHATTER_SHIFT_END_IDLE_MINUTES, MASS_SEND_MIN_CHATS, REPLY_DELAY_BUCKETS } from "@agency_hub_core/contracts";
+import { CHATTER_SHIFT_END_IDLE_MINUTES, MASS_SEND_MIN_CHATS, PPV_PRICE_BUCKETS, REPLY_DELAY_BUCKETS } from "@agency_hub_core/contracts";
 import {
   forgetTeamStatDays, listAllPageIds, listBroadcasts, listFanHours, listNewSubscribers, listPageAuthors, listPageAuthorshipDays,
-  listTeamStatDayMarks, listTeamStatDays, saveTeamStatDays,
-  type BroadcastRow, type Database, type TeamStatDay, type TeamStatDayMark,
+  listPpvFacts, listTeamStatDayMarks, listTeamStatDays, saveTeamStatDays,
+  type BroadcastRow, type Database, type PpvFactRow, type TeamStatDay, type TeamStatDayMark,
 } from "@agency_hub_core/db";
 import { MOSCOW_UTC_OFFSET_MS, addUtcDays, moscowDayOfMs, moscowDayStartMs } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
@@ -13,7 +13,7 @@ import { readAutomatedSentTexts, readReplyDelayCounts } from "./automated-texts.
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 /**
- * The statistics of «Продажи» and «Смены» that read whole weeks of every page's messages, counted by the day and kept
+ * The statistics of «Продажи», «Смены» and a person's card that read whole weeks of every page's messages, counted by the day and kept
  * (0519 `team_stat_days`): a period is added up of its days, in milliseconds instead of seconds.
  *
  * - ONE COUNT. A day is what `count` gives for it, whoever asks: the worker, which keeps it, or a read that finds no day
@@ -78,6 +78,52 @@ export const REPLIES_STAT: TeamStat<RepliesDay> = {
 
 /** A reply's day for a purchase must be over: the newest replies are left for later. */
 export const repliesUntil = (end: Date, now: Date): Date => new Date(Math.min(end.getTime(), now.getTime() - DAY_MS));
+
+/** Personal PPVs of one kind together. */
+export interface PpvCount {
+  /** Whose; null — no author is recorded. */
+  userId: number | null;
+  /** The place of the price in PPV_PRICE_BUCKETS. */
+  bucket: number;
+  /** The first Hub knows of in their chats. */
+  firstPpv: boolean;
+  sent: number;
+  bought: number;
+  netMills: number;
+}
+
+/** The place in PPV_PRICE_BUCKETS of a price: up to and including each bound. Pure. */
+export const priceBucketOf = (priceMills: number): number =>
+  PPV_PRICE_BUCKETS.findIndex((bucket) => bucket.upToMills === null || priceMills <= bucket.upToMills);
+
+/** One PPV as a count. Pure. */
+export const ppvCountOf = ({ userId, priceMills, firstPpv, bought, netMills }: Pick<PpvFactRow, "userId" | "priceMills" | "firstPpv" | "bought" | "netMills">): PpvCount =>
+  ({ userId, bucket: priceBucketOf(priceMills), firstPpv, sent: 1, bought: bought ? 1 : 0, netMills: bought ? netMills : 0 });
+
+export const PPV_STAT: TeamStat<PpvCount[]> = {
+  key: "ppv",
+  revision: 1,
+  days: 31,
+  async count(db, { from, to, pages }) {
+    const days: PagesOfDays<PpvCount[]> = new Map();
+    for (const row of await listPpvFacts(db, { from, to, pages, burstMinFans: MASS_SEND_MIN_CHATS })) {
+      const own = placeOf(days, row.day, row.pageId, () => [] as PpvCount[]);
+      const one = ppvCountOf(row);
+      const known = own.find((count) => count.userId === one.userId && count.bucket === one.bucket && count.firstPpv === one.firstPpv);
+      if (known === undefined) {
+        own.push(one);
+        continue;
+      }
+      known.sent += 1;
+      known.bought += one.bought;
+      known.netMills += one.netMills;
+    }
+    for (const day of days.values()) {
+      for (const rows of Object.values(day)) rows.sort((a, b) => (a.userId ?? 0) - (b.userId ?? 0) || a.bucket - b.bucket || Number(a.firstPpv) - Number(b.firstPpv));
+    }
+    return days;
+  },
+};
 
 export interface AuthorshipDay {
   /** Null — no personal message that day. */
@@ -159,7 +205,7 @@ export const GREETINGS_STAT: TeamStat<GreetingsDay> = {
   },
 };
 
-export const TEAM_STATS: readonly TeamStat<unknown>[] = [REPLIES_STAT, AUTHORSHIP_STAT, EMPTY_HOURS_STAT, GREETINGS_STAT];
+export const TEAM_STATS: readonly TeamStat<unknown>[] = [REPLIES_STAT, PPV_STAT, AUTHORSHIP_STAT, EMPTY_HOURS_STAT, GREETINGS_STAT];
 
 // ─── How old a day may be ────────────────────────────────────────────────────
 

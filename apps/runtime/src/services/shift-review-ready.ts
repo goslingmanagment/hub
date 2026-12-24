@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
 import {
-  SHIFT_REVIEW_WAIT_HORIZON_HOURS, shiftReviewSummary,
+  SHIFT_REVIEW_WAIT_HORIZON_HOURS, shiftReviewSummary, teamShiftReviewResponseSchema, teamShiftReviewSummaryResponseSchema,
   type ShiftReviewChat, type TeamShiftReviewQuery, type TeamShiftReviewResponse, type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import {
@@ -39,6 +39,8 @@ import { together } from "./together.ts";
  *   bought since, the follows, the schedule. Late and deleted messages say so themselves: their marks (`stale_at`,
  *   workboard/reviews.ts). Anything else than the same — the review is computed as if there were no row.
  * - WHAT IS OF THE MOMENT is never kept: the fans' all-time money and names, the shifts beside this one, the clock.
+ * - A DEPLOY of another formula makes them all again, the newest first, some minutes long: meanwhile the ones made before it
+ *   are given while all the rest holds, shaped as the answer is now. A reader sees what they saw before the deploy.
  * - What no mark speaks of (an AI text the extension names later, the tables of the stand itself read a moment apart) is
  *   met by making the review again: ten minutes after, then each time it is twice as old.
  *
@@ -318,21 +320,25 @@ export async function giveReview(
   return { summary, whole: { ...rest, chats: chats.map((chat) => ({ ...chat, ...today(chat), shiftNetMills: moneyOf.get(chat.key)! })) } };
 }
 
+/** Whether a review made by the code before this one is shaped as this one answers. */
+const stillAnAnswer = ({ summary, whole }: { summary: Summary; whole: TeamShiftReviewResponse | null }): boolean =>
+  (whole === null ? teamShiftReviewSummaryResponseSchema.safeParse(summary) : teamShiftReviewResponseSchema.safeParse(whole)).success;
+
 /**
- * The ready review for this reader; null — there is none, or it does not stand: it is to be computed. It is a copy, so
- * whatever fails here fails nobody's screen.
+ * The ready review for this reader; `settling` — asked again in a moment it may be there; null — there is none, or it does
+ * not stand: it is to be computed. It is a copy, so whatever fails here fails nobody's screen.
  */
 async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery, chats: boolean) {
   requireTeamReader(principal);
   try {
     const now = new Date();
     const [kept, pages] = await Promise.all([
-      findShiftReview(app.db, { userId, at: new Date(at), ruleHash: wbRuleHash("review"), chats, now }),
+      findShiftReview(app.db, { userId, at: new Date(at), chats, now }),
       principal.user.role === "owner" ? undefined : teamPagesFor(app, principal),
     ]);
-    if (kept === null) return null;
+    if (kept === null || kept === "settling") return kept;
     const given = await giveReview(app.db, kept, { reader: pages === undefined ? "owner" : new Set(pages), at: Date.parse(at), now });
-    if (!("moved" in given)) return given;
+    if (!("moved" in given)) return kept.ruleHash === wbRuleHash("review") || stillAnAnswer(given) ? given : null;
     if (given.moved !== "pages") app.logger.info({ moved: given.moved }, "A ready shift review does not stand");
   } catch (error) {
     app.logger.warn({ err: error }, "A ready shift review could not be read");
@@ -340,11 +346,15 @@ async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at
   return null;
 }
 
-export const readReadySummary = async (app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<Summary | null> =>
-  (await readReady(app, principal, query, false))?.summary ?? null;
+export async function readReadySummary(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<Summary | "settling" | null> {
+  const given = await readReady(app, principal, query, false);
+  return given === "settling" ? given : given?.summary ?? null;
+}
 
-export const readReadyReview = async (app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<TeamShiftReviewResponse | null> =>
-  (await readReady(app, principal, query, true))?.whole ?? null;
+export async function readReadyReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<TeamShiftReviewResponse | "settling" | null> {
+  const given = await readReady(app, principal, query, true);
+  return given === "settling" ? given : given?.whole ?? null;
+}
 
 // ─── The job ─────────────────────────────────────────────────────────────────
 
@@ -425,8 +435,8 @@ export async function refreshShiftReviews(app: AppContext, input: { now: Date; p
       if (Date.now() >= until) pass.left += 1;
       else await make(shift, review === null || review.ruleHash !== ruleHash || review.staleAt !== null || review.endedAt.getTime() !== shift.endedAt.getTime());
     } else if (review?.computedAt != null && !rests && Date.now() < until && reviewToCheck(shift, now)) {
-      const kept = await findShiftReview(app.db, { userId: shift.userId, at: shift.startedAt, ruleHash, chats: false, now: new Date() });
-      if (kept !== null && "moved" in await giveReview(app.db, kept, { reader: "owner", at: shift.startedAt.getTime(), now: new Date() })) await make(shift, true);
+      const kept = await findShiftReview(app.db, { userId: shift.userId, at: shift.startedAt, chats: false, now: new Date() });
+      if (kept !== null && kept !== "settling" && "moved" in await giveReview(app.db, kept, { reader: "owner", at: shift.startedAt.getTime(), now: new Date() })) await make(shift, true);
     }
   }
   return pass;

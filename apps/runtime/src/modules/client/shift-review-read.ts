@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import type { TeamShiftReviewQuery, TeamShiftReviewResponse, TeamShiftReviewSummaryResponse } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../../bootstrap.ts";
@@ -9,13 +11,25 @@ import { analyticsRead } from "../analytics-read.ts";
 
 type Asked = [app: AppContext, reply: Parameters<typeof analyticsRead>[1], principal: AuthPrincipal, query: TeamShiftReviewQuery];
 
+/** A change on its way into the rows is there within a second; the review itself takes longer than that to compute. */
+const SETTLES_WITHIN_MS = 900;
+const LOOK_EVERY_MS = 75;
+
 /**
  * A ready review is read on the statistics' own connections, a few at a time, and one nobody waits for any more is called
- * off before its turn: a pointer going down a list of shifts asks for each of them.
+ * off before its turn: a pointer going down a list of shifts asks for each of them. While it settles, its turn is another's.
  */
-function ready<T>([app, reply, principal, { userId, at }]: Asked, op: string, read: (...asked: [AppContext, AuthPrincipal, TeamShiftReviewQuery]) => Promise<T>): Promise<T> {
+async function ready<T>(
+  [app, reply, principal, { userId, at }]: Asked, op: string, read: (...asked: [AppContext, AuthPrincipal, TeamShiftReviewQuery]) => Promise<T | "settling" | null>,
+): Promise<T | null> {
   requireTeamReader(principal);
-  return analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
+  const until = Date.now() + SETTLES_WITHIN_MS;
+  for (;;) {
+    const found = await analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
+    if (found !== "settling") return found;
+    if (Date.now() >= until) return null;
+    await delay(LOOK_EVERY_MS);
+  }
 }
 
 /** The review behind `teamShiftReview` and what is cut from it: the ready one while it stands, else computed. */

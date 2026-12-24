@@ -73,12 +73,14 @@ const decided = (transactionId: number, kind: "split" | "nobody", shares: { user
 
 const settled = ({ serverNow: _, ...review }: TeamShiftReviewResponse) => review;
 
-/** Null — it is not given; else the review given, held against the one computed right after it. */
+/** Null — it is not given, or not yet; else the review given, held against the one computed right after it. */
 async function given(who: AuthPrincipal, time?: string): Promise<Omit<TeamShiftReviewResponse, "serverNow"> | null> {
   const ready = await readReadyReview(app, who, query(time));
   const summary = await readReadySummary(app, who, query(time));
-  expect(summary === null).toBe(ready === null);
-  if (ready === null || summary === null) return null;
+  if (ready === null || ready === "settling" || summary === null || summary === "settling") {
+    expect(summary).toBe(ready);
+    return null;
+  }
   expect(settled(ready)).toEqual(settled(await readTeamShiftReview(app, who, query(time))));
   const { serverNow: _given, ...first } = summary;
   const { serverNow: _computed, ...computed } = await readShiftReviewSummary(app, who, query(time));
@@ -190,6 +192,18 @@ describe("a closed shift's ready review", () => {
     await job();
     expect(await given(owner())).not.toBeNull();
     expect(await given(lead())).toBeNull();
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("is given after a deploy of another formula, till the job has made it again", async (context) => {
+    if (!testDb) return context.skip();
+    await q("update shift_reviews set rule_hash = 'before'");
+    expect(await given(owner())).not.toBeNull();
+    expect((await job()).made).toBeGreaterThan(0);
+    expect(await q("select 1 from shift_reviews where rule_hash = 'before'")).toHaveLength(0);
+    // Told old and begun anew: nobody's till it is made.
+    await q("update shift_reviews set rule_hash = null");
+    expect(await given(owner())).toBeNull();
+    await job();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("is not given while nobody hears of changes: the marks switched off, the projector silent", async (context) => {

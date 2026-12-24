@@ -18,14 +18,16 @@ import {
   listUserPageAssignments,
   type AuthoredSendRow,
   type Database,
+  type ReplyDelayCountRow,
   type ShiftSale,
 } from "@agency_hub_core/db";
 import {
-  composedGroupOf, oldSettlementOf, ownCreditsOf, ownStatsOf, ownWindowHolds, statsWindow,
+  composedGroupOf, moscowDayOfMs, oldSettlementOf, ownCreditsOf, ownStatsOf, ownWindowHolds, statsWindow,
   type SaleHolder,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { analyticsAppOf, analyticsKey, runAnalytics } from "./analytics-budget.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { readReplyDelayCounts } from "./automated-texts.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
@@ -50,8 +52,8 @@ import {
   type PeopleLogins,
   type ScreensRule,
 } from "./sale-rule-screens.ts";
-import { byDelayOf, byPriceOf } from "./team-sales.ts";
-import { DELAY_BOUNDS } from "./team-stat-days.ts";
+import { byDelayOf, byPriceOf, ppvCountsOf } from "./team-sales.ts";
+import { DELAY_BOUNDS, PPV_STAT, REPLIES_STAT, ppvCountOf, readTeamStat, repliesUntil, type PpvCount } from "./team-stat-days.ts";
 
 /**
  * A chatter's statistics: Workboard's «Мои смены» (`accountChatterStats`,
@@ -192,32 +194,53 @@ export async function computeChatterStats(db: Database, input: ChatterStatsInput
  * slowest reads of the statistics, read apart from the core so a screen that shows none of them never waits for them.
  */
 export async function readChatterRates(db: Database, input: ChatterStatsInput): Promise<Pick<ChatterStats, "ppv" | "replies">> {
-  const { userId, now } = input;
-  const mine = new Set([userId, ...(input.userIds ?? [])]);
-  const detail = input.detailPageIds ?? null;
-  const shown = (pageId: number) => detail === null || detail.has(pageId);
   const { from, to } = statsWindow(input);
-  // A reply's day for a purchase must be over (as «Продажи»).
-  const repliesTo = new Date(Math.max(Math.min(to.getTime(), now.getTime() - DAY_MS), from.getTime()));
+  const repliesTo = repliesUntil(to, input.now);
   const pageIds = input.pages.map((page) => page.pageId);
-  const [ppvRows, replyRows] = await Promise.all([
+  const [ppvs, replies] = await Promise.all([
     listPpvFacts(db, { from, to, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS }),
     repliesTo <= from
       ? Promise.resolve([])
       : readReplyDelayCounts(db, { from, to: repliesTo, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS }),
   ]);
+  return ratesOf(input, { ppvs: ppvs.map((row) => ({ pageId: row.pageId, ...ppvCountOf(row) })), replies, repliesTo });
+}
+
+/** The same out of the days kept (team-stat-days.ts): in milliseconds. */
+async function readKeptChatterRates(app: AppContext, input: ChatterStatsInput, signal: AbortSignal | undefined): Promise<Pick<ChatterStats, "ppv" | "replies">> {
+  const { from, to } = statsWindow(input);
+  const period = { from, to, now: input.now, scope: input.pages.map((page) => page.pageId), signal };
+  const ppvs = await readTeamStat(app, PPV_STAT, period);
+  const replies = await readTeamStat(app, REPLIES_STAT, period);
+  return ratesOf(input, {
+    ppvs: ppvs.rows.flatMap(({ pageId, doc }) => doc.map((row) => ({ pageId, ...row }))),
+    replies: replies.rows.flatMap(({ pageId, doc }) => doc.map(([login, bucket, count, bought]) => ({ pageId, userId: login, bucket, replies: count, bought }))),
+    repliesTo: repliesUntil(to, replies.asOf),
+  });
+}
+
+type OfPage<Row> = Row & { pageId: number };
+
+function ratesOf(input: ChatterStatsInput, read: {
+  ppvs: readonly OfPage<PpvCount>[];
+  replies: readonly OfPage<Pick<ReplyDelayCountRow, "userId" | "bucket" | "replies" | "bought">>[];
+  repliesTo: Date;
+}): Pick<ChatterStats, "ppv" | "replies"> {
+  const { ppvs: ppvRows, replies: replyRows } = read;
+  const mine = new Set([input.userId, ...(input.userIds ?? [])]);
+  const detail = input.detailPageIds ?? null;
+  const shown = (pageId: number) => detail === null || detail.has(pageId);
+  const { from } = statsWindow(input);
+  const repliesTo = read.repliesTo < from ? from : read.repliesTo;
   // The person's own on every page of the statistics; the team's beside them only on the reader's pages (`teamRowsOf`).
   const mineRows = ppvRows.filter((row) => row.userId !== null && mine.has(row.userId));
-  const mineBought = mineRows.filter((row) => row.bought);
   const mineByPrice = byPriceOf(mineRows);
   const teamByPrice = byPriceOf(teamRowsOf(ppvRows, mine, shown));
   const mineByDelay = byDelayOf(replyRows.filter((row) => row.userId !== null && mine.has(row.userId)));
   const teamByDelay = byDelayOf(teamRowsOf(replyRows, mine, shown));
   return {
     ppv: {
-      sent: mineRows.length,
-      bought: mineBought.length,
-      netMills: mineBought.reduce((total, row) => total + row.netMills, 0),
+      ...ppvCountsOf(mineRows),
       byPrice: mineByPrice.map((cell, index) => ({ ...cell, teamSent: teamByPrice[index]!.sent, teamBought: teamByPrice[index]!.bought })),
     },
     replies: {
@@ -447,27 +470,35 @@ async function accountStatsInput(app: AppContext, principal: AuthPrincipal, inpu
 export async function readTeamChatterStats(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: TeamChatterStatsQuery; pageScope: readonly number[] | undefined },
+  input: { query: TeamChatterStatsQuery; pageScope: readonly number[] | undefined; signal?: AbortSignal | undefined },
 ): Promise<TeamChatterStatsResponse> {
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
+  const key = analyticsKey({ principal, pageScope: input.pageScope, query: input.query, today: moscowDayOfMs(now.getTime()) });
+  const { people, own } = await runAnalytics(app, key, { op: "teamChatterStats", signal: input.signal }, () => readTeamChatterCore(analyticsAppOf(app), input, now));
+  if (own === null) return { people, stats: null, serverNow: now.toISOString() };
+  return { people, stats: { ...own.core, ...await readKeptChatterRates(app, own.input, input.signal) }, serverNow: now.toISOString() };
+}
+
+/** Whose statistics the team's read shows, and all of them but the comparisons. */
+async function readTeamChatterCore(
+  app: AppContext, input: { query: TeamChatterStatsQuery; pageScope: readonly number[] | undefined }, now: Date,
+): Promise<{ people: TeamChatterStatsResponse["people"]; own: { input: ChatterStatsInput; core: ChatterStatsCore } | null }> {
   const scope = input.pageScope;
   const people = await listActivePeople(app.db, { pages: scope ?? "all", from: new Date(now.getTime() - CHATTER_STATS_MAX_DAYS * DAY_MS), to: now });
   const window = { days: input.query.days, until: input.query.until, now, scope };
   // A person with no minute of activity whose share the rule gave with no shift still has money of the window: theirs.
   const chosen = await chosenLogin(app, people, input.query.userId,
     async (userIds) => (await personStatsPages(app, { ...window, userIds, assigned: [] })).pages.length > 0);
-  if (chosen === null) return { people, stats: null, serverNow: now.toISOString() };
+  if (chosen === null) return { people, own: null };
   const { userIds } = chosen;
   const assigned = (await listUserPageAssignments(app.db, chosen.userId))
     .map((page) => ({ pageId: page.pageId, label: page.label, platform: page.platform }));
   // The viewer's pages are the reader's access: a page of theirs names its fans, whoever works it now.
   const { pages } = await personStatsPages(app, { ...window, userIds, assigned });
-  const stats = await computeChatterStats(app.db, {
-    userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now,
-  });
-  return { people, stats, serverNow: now.toISOString() };
+  const asked = { userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now };
+  return { people, own: { input: asked, core: await computeChatterStatsCore(app.db, asked) } };
 }
 
 /**
