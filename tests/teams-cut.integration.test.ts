@@ -365,10 +365,10 @@ describe("teams: who sees whom (package T)", () => {
       }
     }
     expect(ownerChanged, ownerChanged.join("; ")).toEqual([]);
-    // Only these may move by themselves between two of the owner's reads, by name: the live operations' minute
-    // («Сейчас»), the OnlyFans API credits and spend counted to the second, and an observation payload read by a fresh
+    // Only these may move by themselves between two of the owner's reads, by name: the hours «Сегодня» finds
+    // uncovered, counted from the next half hour by the clock, the live operations' minute («Сейчас»), the OnlyFans API credits and spend counted to the second, and an observation payload read by a fresh
     // id. Every team read is among the proven ones.
-    const MOVING = new Set(["opsLive", "adminOfapiCreditsSummary", "adminOfapiSpendComparison", "agentObservationPayload"]);
+    const MOVING = new Set(["workboardToday", "opsLive", "adminOfapiCreditsSummary", "adminOfapiSpendComparison", "agentObservationPayload"]);
     const moved = reads.filter((read) => unstable.has(read.url) && !MOVING.has(read.key))
       .map((read) => `${read.key} at ${answerDiff(ownerFirst.get(read.url) ?? "", ownerBefore.get(read.url) ?? "").join(", ")}`);
     expect(moved, moved.join("; ")).toEqual([]);
