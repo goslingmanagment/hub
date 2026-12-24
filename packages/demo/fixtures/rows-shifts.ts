@@ -138,8 +138,10 @@ export const shiftsRows: DemoRows = {
     ].filter(({ x }) => seen.has(x.pageLabel));
   },
 
-  dayPage: ({ now }) => {
+  dayPage: (request) => {
+    const { now, role } = request;
     const { activitySince } = teamWorld(now);
+    const seen = seenBy(request);
     const firstOf = (userId: number) => {
       const first = activitySince.get(userId);
       return first !== undefined && Number.isFinite(first) ? isoAt(first) : null;
@@ -148,7 +150,10 @@ export const shiftsRows: DemoRows = {
       i: WB_MONEY_RULE_KEY,
       x: {
         is: "rule", ruleFrom: addDays(mskDay(now.getTime()), -DEMO_RULE_FROM_DAYS), knownSince: isoAt(Math.min(...activitySince.values())),
-        logins: DEMO_USERS.map(({ id, username, name }) => ({ userId: id, username, personId: id, personCode: username, displayName: name, firstAt: firstOf(id) })),
+        logins: DEMO_USERS.map(({ id, username, name, ...user }) => ({
+          userId: id, username, personId: id, personCode: username, displayName: name, firstAt: firstOf(id),
+          ...(role === "chatter" ? {} : { card: { role: user.role, state: "active", disabledAt: null, pages: user.pages.filter((label) => seen.has(label)) } }),
+        })),
       },
     }];
   },

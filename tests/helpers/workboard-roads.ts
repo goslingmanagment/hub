@@ -2,7 +2,7 @@ import { expect, vi } from "vitest";
 
 import type { AccountShiftsQuery } from "@agency_hub_core/contracts";
 import {
-  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
+  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
   type WbBuilder, type WbTeamShiftReportsQuery, type WbTeamShiftSalesQuery,
 } from "@agency_hub_core/shared";
 
@@ -10,7 +10,7 @@ import type { AppContext } from "../../apps/runtime/src/bootstrap.ts";
 import type { HumanAuthPrincipal } from "../../apps/runtime/src/services/auth.ts";
 import { readAccountCurrentShift, readAccountShiftJournal } from "../../apps/runtime/src/services/own-shift-rows.ts";
 import { listPageSummaries } from "../../apps/runtime/src/services/reporting.ts";
-import { readTeamPeopleSummary } from "../../apps/runtime/src/services/team-people-stats.ts";
+import { readTeamPeopleSummary, readTeamPersonShifts } from "../../apps/runtime/src/services/team-people-stats.ts";
 import { readTeamShiftReports } from "../../apps/runtime/src/services/team-shift-reports.ts";
 import { readTeamShiftSales, withWeeklyPace } from "../../apps/runtime/src/services/team-shift-sales.ts";
 import { teamPagesFor } from "../../apps/runtime/src/services/teams.ts";
@@ -24,8 +24,8 @@ import { wbViewerOf } from "../../apps/runtime/src/workboard/viewer.ts";
 interface Roads<Query, Answer> {
   builder: WbBuilder<Query, Answer | null>;
   count(app: AppContext, reader: HumanAuthPrincipal, query: Query, now: Date): Promise<Answer>;
-  /** Without what tells the two apart by design. */
-  weighed?(answer: Answer): unknown;
+  /** Without what tells the two apart by design; `counted` — the one counted on the spot, which may not have got to everything. */
+  weighed?(answer: Answer, counted: Answer): unknown;
 }
 
 type Period = Pick<WbTeamShiftSalesQuery, "days" | "until" | "pageLabel">;
@@ -42,7 +42,8 @@ export async function sameByBoth<Query, Answer>(app: AppContext, { builder, coun
     expect(built?.value ?? null, what).not.toBeNull();
     vi.useFakeTimers({ toFake: ["Date"], now });
     try {
-      expect(onTheWire(weighed(built!.value!)), what).toEqual(onTheWire(weighed(await count(app, reader, query, now))));
+      const counted = await count(app, reader, query, now);
+      expect(onTheWire(weighed(built!.value!, counted)), what).toEqual(onTheWire(weighed(counted, counted)));
     } finally {
       vi.useRealTimers();
     }
@@ -80,11 +81,14 @@ export async function sameTeamPeriods(app: AppContext, reader: HumanAuthPrincipa
   }, reader, [...periods, { days: 7, only: "totals" }], now);
 }
 
+/** The same periods as «Команда» asks them. */
+const daysOf = async (app: AppContext, reader: HumanAuthPrincipal, now: Date) => (await periodsOf(app, reader, now)).map(({ days, until, pageLabel }) => {
+  const { from, to } = ownShiftsWindow({ days, until, now: now.getTime() });
+  return { from, to, pageLabel };
+});
+
 export async function samePeopleSummary(app: AppContext, reader: HumanAuthPrincipal, now: Date) {
-  const asked = (await periodsOf(app, reader, now)).map(({ days, until, pageLabel }) => {
-    const { from, to } = ownShiftsWindow({ days, until, now: now.getTime() });
-    return { from, to, pageLabel };
-  });
+  const asked = await daysOf(app, reader, now);
   await sameByBoth(app, {
     builder: teamPeopleSummaryBuilder,
     count: async (inApp, principal, query) => readTeamPeopleSummary(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) }),
@@ -92,6 +96,28 @@ export async function samePeopleSummary(app: AppContext, reader: HumanAuthPrinci
     weighed: ({ team: { replyMedianSeconds: _median, unansweredAtEnd: _unanswered, ...team }, ...answer }) =>
       ({ ...answer, team, people: answer.people.map(({ quality: _numbers, ...person }) => person) }),
   }, reader, asked, now);
+}
+
+/** The cards of these logins; how many shifts' numbers the count had to compare. */
+export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, users: readonly number[]): Promise<number> {
+  const periods = await daysOf(app, reader, now);
+  let numbers = 0;
+  await sameByBoth(app, {
+    builder: teamPersonShiftsBuilder,
+    count: async (inApp, principal, query) => {
+      const card = await readTeamPersonShifts(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) });
+      numbers += card.shifts.filter((shift) => shift.quality.value !== null).length;
+      return card;
+    },
+    // Where the numbers were taken from is not compared. The count takes those of two shifts anew, and says of the others,
+    // and of their period, that they wait for the job's table: the rows have them all.
+    weighed: ({ quality, shifts, ...card }, counted) => ({
+      ...card,
+      quality: counted.quality.status === "pending" ? "waits" : quality.value,
+      shifts: shifts.map((shift, at) => ({ ...shift, quality: counted.shifts[at]?.quality.status === "pending" ? "waits" : shift.quality.value })),
+    }),
+  }, reader, users.flatMap((userId) => periods.map((period) => ({ userId, ...period }))), now);
+  return numbers;
 }
 
 export async function sameOwnShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, asked: readonly AccountShiftsQuery[]) {

@@ -8,12 +8,12 @@ import {
   type TeamShiftSalesResponse,
 } from "@agency_hub_core/contracts";
 
-import { teamPeopleSummaryBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder } from "@agency_hub_core/shared";
+import { teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder } from "@agency_hub_core/shared";
 
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
-import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
+import { readTeamPeopleSummary, readTeamPersonShifts, withAiSpend } from "../../services/team-people-stats.ts";
 import { readTeamShiftReports } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales, withWeeklyPace } from "../../services/team-shift-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
@@ -72,8 +72,11 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
   }, async (request, reply): Promise<TeamPersonShiftsResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsReadShared(reply, (signal) => readTeamPersonShifts(appContext, principal, { query: request.query, pageScope, signal }));
+    const card = await fromRowsOr(appContext, principal, teamPersonShiftsBuilder, request.query, async () => {
+      const pageScope = await teamPagesFor(appContext, principal);
+      return analyticsReadShared(reply, (signal) => readTeamPersonShifts(appContext, principal, { query: request.query, pageScope, signal }));
+    });
+    return withAiSpend(appContext, principal, request.query, card);
   });
 
   server.get("/api/v1/team/people-summary", {

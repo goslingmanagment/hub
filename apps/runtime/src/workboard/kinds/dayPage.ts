@@ -1,5 +1,9 @@
-import { listLoginPeople, readSaleRuleSwitch, SALE_RULE_SINCE_DAY, STANDING_SALE, type WbMark } from "@agency_hub_core/db";
-import { moscowDayOfMs, moscowDayStartMs, WB_MONEY_RULE_KEY, type WbDayPageDoc, type WbDaySum, type WbMoneyRule } from "@agency_hub_core/shared";
+import {
+  listLoginPeople, listLoginStates, listUserPageAssignmentsForUsers, readSaleRuleSwitch, SALE_RULE_SINCE_DAY, STANDING_SALE, type WbMark,
+} from "@agency_hub_core/db";
+import {
+  cardStateOf, moscowDayOfMs, moscowDayStartMs, WB_MONEY_RULE_KEY, type WbDayPageDoc, type WbDaySum, type WbLoginCard, type WbMoneyRule, type WbViewer, type WbWorkedLogin,
+} from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { WbComputed, WbKind } from "../kind.ts";
@@ -9,15 +13,17 @@ import { SINCE_RULE } from "../sale-keys.ts";
 
 const DAY_MS = 86_400_000;
 
-/** A login with the pages it ever worked on: whoever reads one of them has it. */
-type RuleLogin = WbMoneyRule["logins"][number] & { pages: number[] };
+/** With every page the login was given. */
+type StoredCard = Omit<WbLoginCard, "pages"> & { pages: { id: number; label: string }[] };
+/** A login with the pages it ever worked on: whoever reads one of them has it. `card` is absent in a row made before it was told. */
+type RuleLogin = Omit<WbWorkedLogin, "card"> & { pages: number[]; card?: StoredCard };
 type StoredRule = Omit<WbMoneyRule, "logins"> & { logins: RuleLogin[] };
 
 /**
  * The money of the shifts, as far as no sale and no shift says it. A page's day: what its sales add up to, counted from
  * the transactions and not from the rows of the sales, so that one missing there shows (`WbAuditor.minute`). And one row
  * of what the money is counted by: since when by the rule of whose a sale is, whose each login is and since when Hub knows
- * its work. Of the minutes that row knows the first of each login and page alone.
+ * its work, and what its card says of it. Of the minutes that row knows the first of each login and page alone.
  */
 export const dayPageKind: WbKind<WbDaySum | StoredRule, null> = {
   kind: "dayPage",
@@ -31,7 +37,7 @@ export const dayPageKind: WbKind<WbDaySum | StoredRule, null> = {
       keysOf: async (marks) => marks.flatMap(({ pageId, at }) => (pageId === null || at === null ? [] : [`${moscowDayOfMs(at.getTime())}:${pageId}`])),
     },
     // A page is where the first minutes are looked for.
-    ...["sale_rule_switch", "people", "person_logins", "users", "pages"].map((table) => ({ table, keysOf: async () => [WB_MONEY_RULE_KEY] })),
+    ...["sale_rule_switch", "people", "person_logins", "users", "pages", "models", "user_page_assignments"].map((table) => ({ table, keysOf: async () => [WB_MONEY_RULE_KEY] })),
     { table: "chatter_activity_minutes", coalesceMs: 20_000, keysOf: ofFirstMinutes },
   ],
   async compute(db, keys) {
@@ -44,16 +50,21 @@ export const dayPageKind: WbKind<WbDaySum | StoredRule, null> = {
   forViewer({ doc }, viewer): WbDayPageDoc {
     if (doc.is === "day") return doc;
     const seen = new Set(doc.logins.flatMap(({ userId, pages }) =>
-      (viewer.pages === null || viewer.ownLogins.has(userId) || pages.some((page) => viewer.pages!.has(page)) ? [userId] : [])));
+      (viewer.pages === null || viewer.ownLogins.has(userId) || viewer.reportUsers.has(userId) || pages.some((page) => viewer.pages!.has(page)) ? [userId] : [])));
     // A share is its person's under any login of theirs.
     const people = new Set(doc.logins.flatMap(({ userId, personId }) => (personId !== null && seen.has(userId) ? [personId] : [])));
+    const leads = viewer.owner || viewer.ledPages.size > 0;
     return {
       ...doc,
       logins: doc.logins.filter(({ userId, personId }) => seen.has(userId) || (personId !== null && people.has(personId)))
-        .map(({ pages: _pages, ...login }) => login),
+        .map(({ pages: _pages, card, ...login }) => ({ ...login, ...(leads && card !== undefined && seen.has(login.userId) ? { card: cardSeen(card, viewer) } : {}) })),
     };
   },
 };
+
+/** Of the pages a login was given the reader is told their own. */
+const cardSeen = ({ pages, ...card }: StoredCard, viewer: WbViewer): WbLoginCard =>
+  ({ ...card, pages: pages.filter(({ id }) => viewer.pages === null || viewer.pages.has(id)).map(({ label }) => label) });
 
 async function daySums(db: WbRead, keys: readonly string[]): Promise<WbComputed<WbDaySum, null>[]> {
   const asked = keys.map((key) => ({ key, day: key.slice(0, 10), pageId: Number(key.slice(11)) })).filter(({ day }) => day >= SALE_RULE_SINCE_DAY);
@@ -77,6 +88,11 @@ async function daySums(db: WbRead, keys: readonly string[]): Promise<WbComputed<
 async function moneyRule(db: WbRead): Promise<WbComputed<StoredRule, null>> {
   const rule = await readSaleRuleSwitch(db);
   const people = await listLoginPeople(db);
+  const states = new Map((await listLoginStates(db)).map((login) => [login.userId, login]));
+  const given = new Map<number, StoredCard["pages"]>();
+  for (const { userId, pageId, label } of await listUserPageAssignmentsForUsers(db, [...states.keys()])) {
+    given.set(userId, [...given.get(userId) ?? [], { id: pageId, label }]);
+  }
   // One probe of the primary key a login and page, as `listFirstChatterActivities`.
   const result = await db.execute<{ user_id: string; page_id: string; first: Date | string }>(sql`
     select u.id::text as user_id, p.id::text as page_id, f.minute as first
@@ -97,7 +113,11 @@ async function moneyRule(db: WbRead): Promise<WbComputed<StoredRule, null>> {
       knownSince: firsts.length === 0 ? null : iso(Math.min(...firsts)),
       logins: people.map(({ userId, username, personId, personCode, displayName }): RuleLogin => {
         const one = worked.get(userId);
-        return { userId, username, personId, personCode, displayName, firstAt: one === undefined ? null : iso(one.first), pages: one?.pages ?? [] };
+        const login = states.get(userId)!;
+        return {
+          userId, username, personId, personCode, displayName, firstAt: one === undefined ? null : iso(one.first), pages: one?.pages ?? [],
+          card: { role: login.role, ...cardStateOf(login), pages: given.get(userId) ?? [] },
+        };
       }),
     },
     ownerDoc: null, audience: { all: true }, dueAt: null,

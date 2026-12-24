@@ -100,7 +100,7 @@ function mine({ viewer, search, now }: Shown): WbNeed[] {
   return [...ownWork(viewer, now, window), ...ownJournal(viewer, window).flat()];
 }
 
-/** «Команда»: the period beside the money of the one before it; the shifts' numbers, by far the heaviest, of the period alone and last. */
+/** «Команда» and a person's card: the period beside the money of the one before it; the shifts' numbers, by far the heaviest, of the period alone and last. */
 function people({ search, now }: Shown): WbNeed[] {
   const today = moscowDayOfMs(now.getTime());
   const { from, to, days } = workboardPeriodOf(search, today);
@@ -157,8 +157,9 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; limits?
       return [...all("customBoard"), ...order, ...all("custom", "finding")];
     },
   },
-  { at: /^\/team$/, limits: WEEKS, needs: people },
   { at: /^\/team\/newcomers$/, limits: WEEKS, needs: ({ now }) => byDays([around(since(now, NEWCOMER_NORM_DAYS))], ["work", "shiftQuality"]) },
+  // A person's card is told from what the list is, on every tab: who is on shift now stands in its header.
+  { at: /^\/team(?:\/[^/]+){0,2}$/, limits: WEEKS, needs: people },
   { at: /^\/money(?:\/mine)?$/, needs: () => all("ledgerPay", "guide") },
   { at: /^\/money\/(?:debts|reports)$/, needs: (at) => [...all("ledgerPay", "ledgerQuestion"), ...byDays(shown(at), ["ledgerReport"])] },
   { at: /^\/money\/pots$/, needs: () => all("pot") },

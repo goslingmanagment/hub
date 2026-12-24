@@ -161,7 +161,7 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
       {...(canOpen ? { rowHref: (row: PersonShift) => shiftPath(userId, row.startedAt, location.search), rowState, rowIntent: (row: PersonShift) => reviewAhead(userId, row.startedAt) } : {})}
       defaultSort={{ key: "when", direction: "desc" }}
       loading={card.main === "loading"}
-      refreshing={card.read.isFetching && card.main === "ready"}
+      refreshing={card.refreshing}
       skeletonRows={5}
     />
   );

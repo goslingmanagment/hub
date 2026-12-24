@@ -59,7 +59,7 @@ export function PersonCard({ code }: { code: string }) {
   const hidden = person !== null && person.kind !== "human";
   const first = useFirstTab(hidden ? null : person, bare);
   const current = bare ? first : asked;
-  // The open tab's own read: the header says when its numbers are old.
+  // The open tab's own read of Hub: the header says when its numbers are old.
   const [tabRead, setTabRead] = useState<HubRead | null>(null);
 
   // A card not asked for is no answer to wait for: an unknown code is «Нет такого человека» once the list has come.
@@ -187,10 +187,11 @@ interface TabProps {
   onRead: (read: HubRead | null) => void;
 }
 
-/** The tab gives its read to the card's header while it is open. */
-function useTabRead(onRead: TabProps["onRead"], { isRefetchError, dataUpdatedAt, isFetching, refetch }: HubRead) {
+/** The tab gives its read of Hub to the card's header while it is open; null — it is made of the rows. */
+function useTabRead(onRead: TabProps["onRead"], read: HubRead | null) {
+  const { isRefetchError = false, dataUpdatedAt = 0, isFetching = false, refetch } = read ?? {};
   useEffect(() => {
-    onRead({ isRefetchError, dataUpdatedAt, isFetching, refetch });
+    onRead(refetch === undefined ? null : { isRefetchError, dataUpdatedAt, isFetching, refetch });
   }, [onRead, isRefetchError, dataUpdatedAt, isFetching, refetch]);
   useEffect(() => () => onRead(null), [onRead]);
 }
@@ -245,7 +246,7 @@ function TooLong() {
   return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
 }
 
-/** «Работа» of one login: the login's card (`usePersonCard`, one request), its role and state from the registry. */
+/** «Работа» of one login: the login's card (`usePersonCard`), its role and state from the registry. */
 function WorkTabHost({ login, onRead }: { login: RegistryLogin } & TabProps) {
   const { period } = usePeriod();
   const { page } = usePageFilter();
@@ -275,13 +276,12 @@ function PersonMeta({ person }: { person: RegistryPerson }) {
   const { page } = usePageFilter();
   const [search] = useSearchParams();
   const logins = liveLogins(person);
-  // Who of the person is on shift now comes with «Работа»'s own read (`teamPersonShifts` of the login it shows): on that
-  // tab one request answers both, on the others it is the status's alone.
+  // Who of the person is on shift now comes with «Работа» of the login it shows (`teamPersonShifts`), on every tab.
   const asked = Number(search.get("login"));
   const login = logins.find((one) => one.userId === asked) ?? defaultLogin(logins);
-  const read = usePersonShifts(login?.userId ?? 0, period, page, login !== null);
+  const read = usePersonShifts(login?.userId ?? 0, period, page);
   const now = read.data?.now ?? { onShiftSince: null, onShiftUserId: null, lastShiftEnd: null, quietDays: 0 };
-  const known = read.data !== undefined || read.isError || read.fetchStatus === "idle";
+  const known = read.data !== undefined || read.isError || !read.isFetching;
   const shiftLogin = now.onShiftSince ? now.onShiftUserId : null;
   let status;
   if (now.onShiftSince && shiftLogin !== null && isOwner) {

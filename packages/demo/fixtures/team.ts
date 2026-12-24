@@ -1,13 +1,13 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { isValidBusinessDateString, shownNumbersOf, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
+import { isValidBusinessDateString, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage } from "../world.ts";
 import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team-extra.ts";
 import { ownerOnly } from "./settings-common.ts";
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
-import { aiSpendLogins, teamChatterStats, teamPersonShifts, teamShiftSales, type DemoShiftNumbers, type TeamPeriod } from "./team-stats.ts";
-import { shiftNumbersRow, teamShiftReview, teamShiftReviewChat, teamShiftReviewSearch, teamShiftReviewSummary } from "./team-review.ts";
+import { aiSpendLogins, teamChatterStats, teamShiftSales, type TeamPeriod } from "./team-stats.ts";
+import { teamShiftReview, teamShiftReviewChat, teamShiftReviewSearch, teamShiftReviewSummary } from "./team-review.ts";
 import {
   DAY,
   HOUR,
@@ -306,12 +306,6 @@ function parseInstant(value: string | undefined): number | null | undefined {
   return Number.isFinite(at) ? at : null;
 }
 
-
-/** The card takes the same counts as the demo's review. */
-function shiftNumbersFor(request: DemoRequest): (shift: DemoShift) => DemoShiftNumbers {
-  return (shift) => shownNumbersOf(shiftNumbersRow(shift, request.now.getTime()), shift.workedMinutes);
-}
-
 /**
  * The period of «Команда»'s reads (`from`…`to`, Moscow days, both included), as Hub checks it: at most 31 days, beginning
  * today at the latest; its pages (one asked, or the viewer's).
@@ -329,7 +323,7 @@ function teamPeriodOf(request: DemoRequest, scope: readonly string[]): TeamPerio
     if (!demoPage(pageLabel)) return demoError(404, "Not Found", `Страницы «${pageLabel}» нет.`);
     if (!scope.includes(pageLabel)) return demoError(403, "Forbidden", `Страница «${pageLabel}» вам не назначена.`);
   }
-  return { days, until: to, pageLabel, labels: pageLabel === undefined ? scope : [pageLabel] };
+  return { days, until: to, pageLabel };
 }
 
 export const teamHandlers: DemoHandlers = {
@@ -374,11 +368,12 @@ export const teamHandlers: DemoHandlers = {
     if (!scope) return FORBIDDEN();
     const period = teamPeriodOf(request, scope);
     if (isDemoReply(period)) return period;
+    const { from, to } = request.query as { from: string; to: string };
     const userId = queryNumber(request, "userId", Number.NaN);
-    const answer = Number.isInteger(userId) && userId > 0
-      ? teamPersonShifts(request, period, scope, userId, shiftNumbersFor(request))
-      : null;
-    return answer ?? demoError(404, "Not Found", "Такого человека на ваших страницах нет.");
+    const card = builtOf(teamPersonShiftsBuilder, request, { userId, from, to, pageLabel: period.pageLabel });
+    if (card === null) return demoError(404, "Not Found", "Такого человека на ваших страницах нет.");
+    if (request.role !== "owner") return card;
+    return { ...card, ai: { status: "ready", microUsd: aiSpendLogins(request, period).logins.find((login) => login.userId === userId)?.microUsd ?? null } };
   },
 
   teamPeopleSummary: (request) => {

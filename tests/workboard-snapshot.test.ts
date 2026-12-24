@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountCurrentShiftBuilder, accountPayBuilder, accountPotsBuilder, accountShiftJournalBuilder, accountShiftLiveBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, moscowDayOfMs, ownStatsFromRows,
-  shiftReportNotesBuilder, teamChatterNumbersBuilder, teamNewcomersBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbBuild, WbRowSet, workboardTodayBuilder, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow,
+  shiftReportNotesBuilder, teamChatterNumbersBuilder, teamNewcomersBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftSalesBuilder, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbBuild, WbRowSet, workboardTodayBuilder, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { workboardAddressOf } from "../apps/runtime/src/workboard/screens.ts";
@@ -49,8 +49,10 @@ describe("the rows a page comes with", () => {
     ["/workboard/shifts/mine", chatter, [...week("2026-12-27"), pay]],
     // «Сейчас» beside a past period is asked for apart.
     ["/workboard/shifts/mine?week=2026-11-30", lead, week("2026-12-06").filter(({ builder }) => builder !== accountCurrentShiftBuilder)],
-    ["/workboard/team", lead, [read(teamPeopleSummaryBuilder, { from: "2026-12-21", to: "2026-12-27" })]],
-    ["/workboard/team?days=30", owner, [read(teamPeopleSummaryBuilder, { from: "2026-11-25", to: "2026-12-24" })]],
+    ["/workboard/team", lead, [read(teamPeopleSummaryBuilder, { from: "2026-12-21", to: "2026-12-27" }), read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-21", to: "2026-12-27" })]],
+    ["/workboard/team?days=30", owner, [read(teamPeopleSummaryBuilder, { from: "2026-11-25", to: "2026-12-24" }), read(teamPersonShiftsBuilder, { userId: 6, from: "2026-11-25", to: "2026-12-24" })]],
+    ["/workboard/team/nina", lead, [read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-21", to: "2026-12-27" })]],
+    ["/workboard/team/nina/sales?days=14", owner, [read(teamPersonShiftsBuilder, { userId: 6, from: "2026-12-11", to: "2026-12-24" })]],
     ["/workboard/team?week=2026-12-07", owner, [read(teamPeopleSummaryBuilder, { from: "2026-12-07", to: "2026-12-13" })]],
     ["/workboard/team/newcomers", owner, [read(teamNewcomersBuilder, {})]],
   ] as const)("%s holds all its screen reads", (path, viewer, reads) => {
@@ -61,10 +63,10 @@ describe("the rows a page comes with", () => {
     // Without these the builders give up, or look for the person further, before they ask for the rest. One shift a fortnight is enough.
     rows.load(needs, [
       { k: "ledgerPay", i: "mirrored", r: 1, x: { mirrored: { from: long, to: "2026-12-31" } } },
-      { k: "dayPage", i: WB_MONEY_RULE_KEY, r: 1, x: { is: "rule", ruleFrom: long, knownSince: null, logins: [] } },
+      { k: "dayPage", i: WB_MONEY_RULE_KEY, r: 1, x: { is: "rule", ruleFrom: long, knownSince: null, logins: [{ userId: 6, username: "nina", personId: 41, displayName: null, firstAt: null, card: { role: "chatter", state: "active", disabledAt: null, pages: [] } }] } },
       { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } },
       { k: "page", i: "11", r: 1, x: { label: "mia-1", model: { slug: "mia" } } },
-      { k: "person", i: "41", r: 1, x: { code: "nina", displayName: "", role: "chatter", state: "working", logins: [], workingPages: [{ modelSlug: "mia", modelName: "" }], newcomer: { start: null, firstActiveAt: "2026-12-20T09:00:00.000Z" } } },
+      { k: "person", i: "41", r: 1, x: { code: "nina", displayName: "", role: "chatter", state: "working", logins: [{ userId: 6, username: "nina", role: "chatter", state: "active" }], workingPages: [{ modelSlug: "mia", modelName: "" }], newcomer: { start: null, firstActiveAt: "2026-12-20T09:00:00.000Z" } } },
       reported("2026-12-18"), reported("2026-11-25"),
     ]);
     const missing: WbNeed[] = reads.flatMap(({ builder, query }) => {

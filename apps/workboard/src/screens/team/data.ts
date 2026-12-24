@@ -11,11 +11,11 @@
  *     each login spent on the AI. It changes with every call and is in no row
  *     of Workboard's, so it is asked of Hub on the spot.
  *   - `teamPersonShifts` { userId, from, to, pageLabel? } — a card's «Работа»
- *     and its header's status in ONE request: the login's row of «Смены» to the
- *     mill, every shift with its sales and numbers, the visits, who of the
- *     person is on shift now; for a login no person holds, its name, role,
- *     pages and the owner's AI spend too. An unknown login is a 404.
- *     Hub reads the window once for every card and the list asking it at once.
+ *     and its header's status, of the rows «Команда» is made of: the login's
+ *     row of «Смены» to the mill, every shift with its sales and numbers, the
+ *     visits, who of the person is on shift now; for a login no person holds,
+ *     its name, role and pages too. What the rows do not know is asked of Hub:
+ *     a period from before them, a login that is not in them (unknown — a 404).
  *   - `teamChatterStats` { days, until?, userId } — «Продажи» only: every sale of
  *     the period's shifts, the fans, the pages, over every login of the person;
  *     the period's own window (both in the key). Hub answers an unknown `userId`
@@ -33,7 +33,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { teamPeopleSummaryBuilder, type PaceCounts } from "@agency_hub_core/shared";
+import { teamPeopleSummaryBuilder, teamPersonShiftsBuilder, type PaceCounts, type PersonShifts } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
@@ -48,7 +48,6 @@ import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_c
 
 const MINUTE = 60_000;
 
-type PersonShiftsAnswer = KernelOperationResponse<"teamPersonShifts">;
 type PeopleSummaryAnswer = KernelOperationResponse<"teamPeopleSummary">;
 type ChatterStatsAnswer = KernelOperationResponse<"teamChatterStats">;
 export type Stats = NonNullable<ChatterStatsAnswer["stats"]>;
@@ -194,11 +193,6 @@ type QualityOf = PeopleSummaryAnswer["people"][number]["quality"];
 /** A period's numbers as the screens take them: null — no finished shift, or Hub still counts one (`pending`). */
 function qualityOf(quality: QualityOf): PeriodQuality | null {
   return quality.value === null ? null : { ...quality.value };
-}
-
-/** The AI spend as the screens take it: undefined — not read or not the viewer's; null — no request. */
-function aiOf(ai: PersonShiftsAnswer["ai"]): number | null | undefined {
-  return ai?.status === "ready" ? ai.microUsd : undefined;
 }
 
 /** A read's state for the screen: still coming, here, or failed (not a zero). */
@@ -353,22 +347,23 @@ export interface PersonCard {
   main: ReadState;
   quality: ReadState;
   tooLong: boolean;
-  /** The request itself, for the screen's header. */
-  read: HubRead;
+  /** What is shown is read again. */
+  refreshing: boolean;
+  /** The request itself, for the screen's header; null — the rows answered. */
+  read: HubRead | null;
   refresh: () => void;
 }
 
 /**
- * One login's «Работа» (`teamPersonShifts`): ONE request for the card's numbers, shifts, sales, visits and its header's
- * status.
+ * One login's «Работа» (`teamPersonShifts`): the card's numbers, shifts, sales, visits and its header's status. Hub is
+ * asked for a period from before the rows begin, and for a login the rows do not tell this reader of.
  */
-export function usePersonShifts(userId: number, period: ResolvedPeriod, page: string | null, enabled = true) {
+export function usePersonShifts(userId: number, period: ResolvedPeriod, page: string | null) {
   const window = periodWindow(period);
-  const query = { userId, ...window!, ...(page ? { pageLabel: page } : {}) };
-  return useQuery({
-    queryKey: ["people", "person-shifts", userId, window?.from ?? null, window?.to ?? null, page] as const,
-    queryFn: ({ signal }) => kernel.teamPersonShifts({ query }, { signal }),
-    enabled: enabled && window !== null && Number.isInteger(userId) && userId > 0,
+  const query = window === null || !Number.isInteger(userId) || userId <= 0 ? null : { userId, ...window, ...(page ? { pageLabel: page } : {}) };
+  return useAnswerOrAsk(teamPersonShiftsBuilder, query, {
+    queryKey: ["people", "person-shifts", query],
+    queryFn: ({ signal }) => kernel.teamPersonShifts({ query: query! }, { signal }),
     staleTime: 30_000,
     // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
     retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
@@ -407,7 +402,7 @@ export interface KnownLogin {
   state: "active" | "invited" | "disabled" | "deleted";
 }
 
-type CardShift = PersonShiftsAnswer["shifts"][number];
+type CardShift = PersonShifts["shifts"][number];
 
 function shiftOf(shift: CardShift): PersonShift {
   return {
@@ -430,18 +425,22 @@ function shiftOf(shift: CardShift): PersonShift {
 
 /**
  * The card of one login (`WorkTab`), from `teamPersonShifts`. `login` — the people registry's (a person's card,
- * `PersonCard`): its name, role and state come from there; absent — a login no person holds (`LoginCard`): Hub's answer
- * names it, with the owner's AI spend.
+ * `PersonCard`): its name, role and state come from there; absent — a login no person holds (`LoginCard`): the answer
+ * names it, and the owner's AI spend comes beside it, later than the card.
  */
 export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, login?: KnownLogin): PersonCard {
+  const { isOwner } = useMe();
   const read = usePersonShifts(userId, period, page);
+  const spend = useAiSpend(period, isOwner && login === undefined);
   const { data } = read;
   const missing = read.isError && hubErrorStatus(read.error) === 404;
   const main = stateOfRead(read, periodWindow(period) !== null);
-  const shifts = useMemo(() => (data?.shifts ?? []).map(shiftOf), [data]);
+  // The answer is made anew every minute; what did not change in it keeps its identity.
+  const [worked, looked] = [data?.shifts, data?.visits];
+  const shifts = useMemo(() => (worked ?? []).map(shiftOf), [worked]);
   const visits = useMemo(
-    () => (data?.visits ?? []).map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages })),
-    [data],
+    () => (looked ?? []).map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages })),
+    [looked],
   );
 
   const person: PersonSummary | null = data === undefined ? null : {
@@ -456,7 +455,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     work: workOf(data.work, data.previous),
     quality: qualityOf(data.quality),
     qualityPending: data.quality.status === "pending",
-    aiSpendMicroUsd: aiOf(data.ai),
+    aiSpendMicroUsd: spentOf(spend.data, [userId]),
   };
 
   return {
@@ -471,7 +470,8 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     main: missing ? "failed" : main,
     quality: main,
     tooLong: periodWindow(period) === null,
-    read,
+    refreshing: data !== undefined && read.isFetching,
+    read: read.hub,
     refresh: () => void read.refetch(),
   };
 }

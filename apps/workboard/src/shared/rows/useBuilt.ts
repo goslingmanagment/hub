@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { hashKey, useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
+import { hashKey, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
 import type { WbBuilder, WbKindName, WireRow } from "@agency_hub_core/shared";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import type { Built, Reading } from "./answers.js";
@@ -122,8 +122,15 @@ function ofRows<Answer>(built: Built<Answer>, asked: boolean, fresh: Fresh, tab:
     : { ...common, data: undefined, error, isPending: false, isError: true };
 }
 
-/** `ofRows` — made of the rows. `kept` — their last word: they are gone, and Hub has not answered yet. */
-export type AnsweredOrAsked<Answer> = Answered<Answer> & { ofRows: boolean; kept: boolean };
+/**
+ * `ofRows` — made of the rows. `kept` — their last word: they are gone, and Hub has not answered yet. `hub` — the read of Hub in
+ * their place, for the screen's header: read again without success its answer stays, and `fresh` knows nothing of its age.
+ */
+export type AnsweredOrAsked<Answer> = Answered<Answer> & {
+  ofRows: boolean;
+  kept: boolean;
+  hub: Pick<UseQueryResult<Answer>, "isRefetchError" | "dataUpdatedAt" | "isFetching" | "refetch"> | null;
+};
 
 /**
  * The same, where Hub is still asked (`ask`) for what the rows cannot tell: a period before their first day, a figure that is
@@ -146,9 +153,11 @@ export function useAnswerOrAsk<Query, Answer, Asked extends Answer, Key extends 
   const read = useQuery(!asks ? { ...ask, enabled: false } : shown === null ? ask : { placeholderData: shown.value as never, ...ask });
   const fresh = useFresh(reading.kinds);
   const rows = useMemo(() => ofRows(built, asked, fresh, tab, reading), [built, asked, fresh, tab, reading]);
-  if (!asks) return { ...rows, ofRows: built.state === "here", kept: false };
-  const { data, error, isPending, isError, isFetching, isPlaceholderData, refetch } = read;
-  return { data, error, isPending, isError, isFetching, refetch, fresh, ofRows: false, kept: isPlaceholderData } as AnsweredOrAsked<NonNullable<Answer>>;
+  if (!asks) return { ...rows, ofRows: built.state === "here", kept: false, hub: null };
+  const { data, error, isPending, isError, isFetching, isPlaceholderData, isRefetchError, dataUpdatedAt, refetch } = read;
+  return {
+    data, error, isPending, isError, isFetching, refetch, fresh, ofRows: false, kept: isPlaceholderData, hub: { isRefetchError, dataUpdatedAt, isFetching, refetch },
+  } as AnsweredOrAsked<NonNullable<Answer>>;
 }
 
 /** How fresh what is made of these kinds is; none named — of everything on the screen. */
