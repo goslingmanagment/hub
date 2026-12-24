@@ -131,6 +131,28 @@ async function dayCredits() {
 }
 
 describe("OFAPI fan account check", () => {
+  it("uses only spare slots for a changed chat permission and consumes it even when the profile is omitted", async (context) => {
+    if (!testDb) return context.skip();
+    const page = await seedPage("fac-changes", "acct_changes");
+    await seedFans(page.id, [{ id: "106", netMills: 1 }]);
+    const calls: string[][] = [];
+    appContext = { ...appContext, ofapi: usersClient((_account, ids) => usersPage(ids, PROFILES), calls) };
+    const run = () => runOfapiFanAccountCheck(appContext);
+    await run();
+    await testDb.pool.query(`update page_fans set account_lookup_at=now()-interval '1 hour' where platform_account_id=$1`, [page.id]);
+    await testDb.pool.query(`insert into page_dm_threads (platform_account_id,fan_id,platform_conversation_id,partner_platform_user_id,metadata)
+      select $1,id,'106','106',jsonb_build_object('ofapiChatPermissionAt',$2::bigint,'ofapiChatAllowed',true)
+      from fans where platform='onlyfans' and platform_user_id='106'`, [page.id, Date.now() - 1000]);
+    await run();
+    expect(calls).toEqual([["106"]]);
+    await seedFans(page.id, [{ id: "101", netMills: 1 }]);
+    await run();
+    await seedFans(page.id, [{ id: "104", netMills: 1 }]);
+    await run();
+    expect(calls).toEqual([["106"], ["101", "106"], ["104"]]);
+    expect(await dayCredits()).toEqual({ global: 3, audience: 3 });
+  });
+
   it("records each paying fan's answer on the page, journaled, and asks again only after a week", async (context) => {
     if (!testDb) {
       context.skip();

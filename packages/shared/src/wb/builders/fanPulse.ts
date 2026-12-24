@@ -2,7 +2,7 @@ import type { WbPageDoc } from "../kinds/page.ts";
 import type { WbPulseFan } from "../kinds/pulse.ts";
 import type { WbPulsePageDoc, WbPulseStanding } from "../kinds/pulsePage.ts";
 import type { WbRowSource } from "../rows.ts";
-import { PULSE_STANDING, pulsePriority } from "../rules/pulse.ts";
+import { PULSE_STANDING, pulseAccessAt, pulsePriority } from "../rules/pulse.ts";
 import type { WireRow } from "../types.ts";
 
 /** What the reads of «Пульс» share: a page as they name it, its figures, its fans in their places. */
@@ -40,9 +40,10 @@ export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbP
       do place += 1; while (taken.has(place));
       if (place > PULSE_STANDING) return [];
       const seenAt = seen[fan.member] ?? null;
+      const access = pulseAccessAt(fan.access, seenAt, at);
       return [{
         ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
-        rank: legacy ? null : place, seenAt, priority: pulsePriority({ score, ...fan }, seenAt, at),
+        rank: legacy ? null : place, seenAt, access, priority: pulsePriority({ score, ...fan, access }, seenAt, at),
       }];
     });
   };

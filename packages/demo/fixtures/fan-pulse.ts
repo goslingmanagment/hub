@@ -1,5 +1,5 @@
 import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
-import { millsFromDollars, millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { millsFromDollars, millsToNumber, pulseAccessPending, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
 
@@ -15,13 +15,14 @@ function example(page: string, now: Date) {
   const anchor = new Date(now);
   anchor.setUTCMinutes(0, 0, 0);
   const at = (hours: number) => iso(hoursAgo(anchor, hours));
+  const of = DEMO_DATA_PAGES.find((p) => p.label === page)?.platform === "onlyfans";
   const lanes = ["personal", "answer", "return", "check", "wait", "return", "hold", "answer", "return", "check"] as const;
   const rows = demoFans(page).slice(0, 94).map((fan, i): FanPulseRow => {
     const member = i + 1;
-    const lane = i > 87 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
+    const lane = i > 85 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
     const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
       : i === 0 ? 146 : i === 2 ? 195 : 132 + 23 * (i % 16);
-    const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
+    const lastIn = i === 88 ? at(2) : at(lag), lastOut = at(lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [6, 9, 14, 16, 24].includes(i) ? at(15 + i) : null;
@@ -31,9 +32,17 @@ function example(page: string, now: Date) {
     const reminder = i === 3 || i === 4 ? { at: lastIn, kind: "request" as const, due: at(i === 3 ? 5 : -12) } : null;
     return {
       reconnect: !!cue && !goal, reminder,
-      member, ref: fan.platformUserId, conversation: i < 92 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
-      version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
-      account: i > 91 ? "legacy" : i > 87 ? "blocked" : "seen", hasChat: i < 92, partial: false,
+      member, ref: fan.platformUserId, conversation: i < 92 && i !== 86 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
+      version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
+      checkedAt: of && (i === 88 || i === 89) ? null : at(18),
+      account: i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of ? "unknown" : "unchecked" : "seen",
+      hasChat: i < 92 && i !== 86, partial: false,
+      access: i >= 86 && i < 92 ? {
+        issue: i === 86 ? "noChat" : i === 87 ? of ? "closed" : "unavailable" : i === 91 ? of ? "deleted" : "notFound"
+          : i === 90 ? of ? "blocked" : "publicOnly" : of ? "omitted" : "missing",
+        attemptedAt: at(18), missingSince: !of && i >= 88 ? at(96) : null, publicCheckedAt: !of && i >= 90 ? at(5) : null,
+        signal: i === 88 ? "message" : i === 89 ? "online" : null, signalAt: i === 88 ? lastIn : i === 89 ? at(1) : null,
+      } : undefined,
       queue: lane === "check" && !goal && !reminder ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
       lastIn, lastOut, author, lastPaid: at(235 + i), lastTip: null,
       lastTaskAt: goal, lastQuestion: asked ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
@@ -130,6 +139,7 @@ function queuesOf(rows: readonly FanPulseRow[], now: number): Record<FanPulseQue
     guard: seen.filter((r) => !!r.caution || r.reason === "boundary" || r.reason === "chargeback"), sent: seen.filter((r) => r.dispatch !== "none"),
     tips: seen.filter((r) => at(r.lastTip) >= now - 7 * day && r.lastTip !== null), tasks: seen.filter((r) => !!r.queue),
     mine: seen.filter((r) => !!r.queue?.mine), pause: seen.filter((r) => r.lane === "hold" || r.lane === "wait"),
+    access: rows.filter(pulseAccessPending), channel: seen.filter((r) => r.reason === "access"),
     other: rows.filter((r) => r.account !== "seen" && r.account !== "legacy"), archive: rows.filter((r) => r.account === "legacy"),
   };
 }

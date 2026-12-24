@@ -1,4 +1,4 @@
-import { spenderTierOf } from "@agency_hub_core/shared";
+import { pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 
 export type Row = FanPulseRow;
@@ -30,8 +30,15 @@ function timesOf(r: Row): Times {
 }
 export const accountLabel = {
   legacy: "Архив", deleted: "Удалён", blocked: "Блокировка", unchecked: "Требует проверки",
-  seen: "Виден на странице", unknown: "Ещё не проверен",
+  seen: "Виден на странице", unknown: "Нет ответа",
 };
+export const accessTitle = {
+  never: "Ещё не проверяли", omitted: "Нет ответа по ID", missing: "Профиль не виден",
+  publicOnly: "Виден публично", notFound: "Профиль не найден", blocked: "Блокировка", deleted: "Удаление",
+  closed: "Приём закрыт", restricted: "Ограничение", permission: "Доступ неясен",
+  noChat: "Нет чата", hidden: "Чат скрыт", unavailable: "Чат недоступен",
+};
+export const accessSignal = { message: "Входящее", payment: "Оплата", online: "Онлайн", permission: "Права чата" };
 export const signalLabel = {
   fade: "В приоритете", lost: "Долгая пауза", soon: "Пауза 5–6 дней", pay: "Пауза в оплатах",
   quiet: "Тихий подписчик", start: "Новый контакт", few: "Мало истории", stable: "В своём ритме",
@@ -165,6 +172,7 @@ export function teamContact(r: Row, mask: boolean) {
 }
 
 export function action(r: Row) {
+  if (r.access) return accessTitle[r.access.issue];
   const c = r.contact;
   if (c?.stage === "waiting") {
     if (r.otherContact || (r.lastOut && (!r.lastIn || r.lastOut > r.lastIn))) return "Уже писали";
@@ -262,6 +270,8 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     pause: group("Пауза"),
     later: group("Отложены"),
     seen: group("Просмотрено"),
+    access: group("Сверить доступ"),
+    channel: group("Чат недоступен"),
     other: group("Вне доступа"),
     archive: group("Архив"),
   };
@@ -271,11 +281,13 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
       if (r.review.checkpoint.outcome) g.reviewed.rows.push(r);
     }
     if (r.account === "legacy") g.archive.rows.push(r);
+    if (pulseAccessPending(r)) g.access.rows.push(r);
     if (!visible(r)) {
       if (r.account !== "legacy") g.other.rows.push(r);
       continue;
     }
     g.all.rows.push(r);
+    if (r.reason === "access") g.channel.rows.push(r);
     const mark = marks.get(markKey(r));
     const radar = inRadar(r);
     if (r.shift && !mark) g.shift.rows.push(r);

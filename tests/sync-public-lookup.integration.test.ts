@@ -252,10 +252,20 @@ describe("the public reader's gates: nothing is journaled or sent", () => {
 });
 
 describe("one request: the demand, the journal before the parse, the answer", () => {
+  it("asks for only one id by default even if several profiles are due", async () => {
+    await enable();
+    await withProxy();
+    await recheckMarks();
+    expect(await reader(scripted(found())).runOnce()).toMatchObject({ kind: "answered", ids: 1 });
+    expect(askedIds()).toHaveLength(1);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("asks each fan once across pages and reasons, journals the raw answer page-less, then writes found / not found and the marks", async () => {
     await enable();
     await withProxy();
     await recheckMarks();
+    // Multi-id support is opt-in. This fixture exercises mixed results.
+    await setConfigOverride(testDb!.db, { key: "fanslyPublicLookupBatchSize", value: 4, userId: null, groupId: randomUUID() });
     const pass = await reader(scripted(found(FOUND_MARKED, PARTNER))).runOnce();
     expect(pass).toMatchObject({ kind: "answered", ids: 4 });
 

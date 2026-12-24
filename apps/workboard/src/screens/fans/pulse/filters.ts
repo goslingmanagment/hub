@@ -1,4 +1,4 @@
-import { millsToDollarsNumber, spenderTierOf } from "@agency_hub_core/shared";
+import { millsToDollarsNumber, pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
@@ -118,7 +118,29 @@ const afterGoal = [
   ["Пауза", (r: Row) => !r.shift && r.lane === "hold"],
   ["Наблюдать", (r: Row) => !r.shift && r.lane !== "hold"],
 ] as const;
+const access = [
+  ["Все", () => true],
+  ["Входящее или оплата", (r: Row) => r.access?.signal === "message" || r.access?.signal === "payment"],
+  ["Был онлайн", (r: Row) => r.access?.signal === "online"],
+  ["Подписаны", (r: Row) => r.subscribed],
+  ["С чатом", (r: Row) => r.hasChat],
+] as const;
+const unavailable = [
+  ["Все", () => true],
+  ["Сверить доступ", pulseAccessPending],
+  ["Блокировка", (r: Row) => r.account === "blocked"],
+  ["Удаление", (r: Row) => r.account === "deleted"],
+] as const;
+const channel = [
+  ["Все", () => true],
+  ["Нет чата", (r: Row) => !r.hasChat],
+  ["Приём закрыт", (r: Row) => r.access?.issue === "closed"],
+  ["С чатом", (r: Row) => r.hasChat],
+] as const;
 export function segmentsFor(view: Collection) {
+  if (view === "access") return access;
+  if (view === "other") return unavailable;
+  if (view === "channel") return channel;
   if (view === "afterGoal") return afterGoal;
   if (view === "risk") return radar;
   if (view === "cohort" || view === "reviewed") return changes;

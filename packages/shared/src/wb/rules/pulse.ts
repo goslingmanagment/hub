@@ -1,4 +1,4 @@
-import { FAN_PULSE_QUEUES } from "../../spender-retention.ts";
+import { FAN_PULSE_QUEUES, pulseAccessPending } from "../../spender-retention.ts";
 import { spenderTierOf } from "../../spender-buckets.ts";
 import type { WbPulseDoc, WbPulseFan, WbPulseQueue } from "../kinds/pulse.ts";
 
@@ -12,7 +12,7 @@ const ms = (value: string | null) => (value ? Date.parse(value) : 0);
 export const PULSE_STANDING = 1_000;
 
 /** What the queues ask of a row. */
-export type WbPulseQueued = Pick<WbPulseFan, "account" | "shift" | "reconnect" | "lane" | "reason" | "signal" | "hasChat" | "grossMills" | "fundraiser"
+export type WbPulseQueued = Pick<WbPulseFan, "account" | "access" | "shift" | "reconnect" | "lane" | "reason" | "signal" | "hasChat" | "grossMills" | "fundraiser"
   | "review" | "important" | "lastByMe" | "teamDate" | "nextCheck" | "recentReturn" | "caution" | "dispatch" | "lastTip" | "queue">;
 
 const visible = (r: WbPulseQueued) => r.account === "seen";
@@ -49,6 +49,8 @@ export const PULSE_QUEUES = {
   tasks: seen((r) => !!r.queue),
   mine: seen((r) => !!r.queue?.mine),
   pause: seen((r) => r.lane === "hold" || r.lane === "wait"),
+  access: pulseAccessPending,
+  channel: seen((r) => r.reason === "access"),
   other: (r) => !visible(r) && r.account !== "legacy",
   archive: (r) => r.account === "legacy",
 } satisfies Record<WbPulseQueue, InQueue>;
@@ -82,14 +84,21 @@ export function pulseSlice<Row extends WbPulseQueued & Place>(
   return { rows: rest.slice(0, limit), matched: all.length, more: rest.length > limit };
 }
 
+/** Presence has a different clock. It changes neither permission nor queue membership. */
+export function pulseAccessAt(access: WbPulseFan["access"], seenAt: string | null, now: number): WbPulseFan["access"] {
+  if (!access || access.signal || !access.attemptedAt || ms(seenAt) <= ms(access.attemptedAt) || ms(seenAt) > now) return access;
+  return { ...access, signal: "online", signalAt: seenAt };
+}
+
 /** Ordering within a shift, not a probability: what the row decided (`score`), and what the clock says of it now — how long
  * the fan has been silent, whether they wait longer than they are used to, whether they are here this minute. */
-export function pulsePriority({ score, lastIn, metrics }: Pick<WbPulseDoc, "score" | "lastIn"> & { metrics: Pick<WbPulseDoc["metrics"], "pendingSince" | "usualReplyMinutes"> },
+export function pulsePriority({ score, lastIn, metrics, access }: Pick<WbPulseDoc, "score" | "lastIn" | "access"> & { metrics: Pick<WbPulseDoc["metrics"], "pendingSince" | "usualReplyMinutes"> },
   seenAt: string | null, now: number): number {
   const silent = lastIn ? (now - ms(lastIn)) / DAY : 90;
   const here = ms(seenAt) <= now && ms(seenAt) > now - 10 * 60_000;
   const waits = metrics.pendingSince && metrics.usualReplyMinutes && now - ms(metrics.pendingSince) > metrics.usualReplyMinutes * 60_000;
-  return Math.max(0, Math.round(score + (here ? 18 : 0) + (waits ? 20 : 0) - 1.5 * Math.log2(Math.max(1, silent / 2))));
+  const review = !access?.signal ? 0 : access.signal === "online" ? 100 : 200;
+  return review + Math.max(0, Math.round(score + (here ? 18 : 0) + (waits ? 20 : 0) - 1.5 * Math.log2(Math.max(1, silent / 2))));
 }
 
 /** So many rows of a queue when nobody says how many. */

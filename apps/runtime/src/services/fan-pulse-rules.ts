@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
 import { fanAccountState, type PulseAccount, type PulseEvent, type PulseMember, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulsePriority, SPENDER_TIERS } from "@agency_hub_core/shared";
+import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseAccessAt, pulsePriority, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
 import { findPulseCue } from "./fan-pulse-cues.ts";
 import { contactClock, contactStatus, type ContactClock } from "./fan-pulse-contact.ts";
@@ -227,6 +227,47 @@ function scoreOf(a: PulseAccount, w: Window, weight: number, returned: boolean) 
   return weight * 10 + boost + activity;
 }
 
+type Access = NonNullable<FanPulseRow["access"]>;
+
+/** Separate the page's answer, the public explanation for a miss and the
+ * actual chat. A new hint may withhold a suggestion but never grant access. */
+function accessIssue(a: PulseAccount, account: FanPulseRow["account"], incoming: number, attempted: number, now: number): Access | undefined {
+  if (account === "legacy") return undefined;
+  const of = a.platform === "onlyfans";
+  const after = attempted || now - 3 * DAY;
+  const fresh = (at: number) => at > after && at <= now ? at : 0;
+  const permission = of && a.chatAllowed != null && (account === "unknown" || !a.accountContactability
+    || a.accountContactability === "unknown" || a.chatAllowed !== (a.accountContactability === "contactable"))
+    ? fresh(ms(a.chatPermissionAt)) : 0;
+  const issue = (): Access["issue"] | undefined => {
+    if (account === "unknown") return attempted ? "omitted" : "never";
+    if (account === "unchecked") return of ? "omitted" : "missing";
+    if (account === "blocked") return of ? "blocked" : "publicOnly";
+    if (account === "deleted") return of ? "deleted" : "notFound";
+    if (of) {
+      if (a.accountContactability === "restricted") return "restricted";
+      if (a.accountContactability === "unavailable" || permission && !a.chatAllowed) return "closed";
+      if (a.accountContactability !== "contactable") return "permission";
+    }
+    if (!a.conversation) return "noChat";
+    if (a.unavailable) return "unavailable";
+    if (a.visible !== true) return "hidden";
+    return undefined;
+  };
+  const why = issue();
+  if (!why) return undefined;
+  const message = Math.max(fresh(incoming), fresh(ms(a.lastFanAt)));
+  const payment = fresh(ms(a.lastPaid));
+  const signalAt = Math.max(message, payment) || permission;
+  const signal = !signalAt ? null : signalAt === message ? "message" : signalAt === payment ? "payment"
+    : "permission";
+  return {
+    issue: why, attemptedAt: iso(attempted), missingSince: account === "seen" ? null : iso(ms(a.accountMissSince)),
+    publicCheckedAt: why === "publicOnly" || why === "notFound" ? iso(ms(a.publicCheckedAt)) : null,
+    signal, signalAt: iso(signalAt),
+  };
+}
+
 /** Whoever reads the row: `elsewhere` — the fan is being talked to on another of their pages, `otherContact` — the team's last
  * message on those, `mine` — the queued task is in their hand, `own` — the logins whose messages are theirs. Nothing else of
  * a row depends on them. */
@@ -237,7 +278,8 @@ export type PulseScored = Omit<FanPulseRow, "priority"> & { score: number };
 
 export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: number): FanPulseRow {
   const { score, ...row } = pulseReading(a, talk, now)({ elsewhere: a.elsewhere, otherContact: a.otherContact, mine: !!a.queue?.mine, own: new Set() });
-  return { ...row, priority: pulsePriority({ score, ...row }, row.seenAt, now) };
+  const access = pulseAccessAt(row.access, row.seenAt, now);
+  return { ...row, access, priority: pulsePriority({ score, ...row, access }, row.seenAt, now) };
 }
 
 /** The chat read at `now`, once for everybody; what it gives makes the row of each reader. */
@@ -254,10 +296,12 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
   const gross = millsToNumber(a.gross);
   const important = gross >= REVIEW;
   const state = fanAccountState(a);
-  const account = a.legacy ? "legacy" : state?.state ?? "unknown";
+  const attempted = Math.max(ms(a.accountProbeAt), a.platform === "onlyfans" ? ms(a.accountLookupAt) : 0);
+  // An omission keeps the old observation in storage, but cannot renew permission.
+  const account = a.legacy ? "legacy" : attempted > ms(a.accountProbeAt) ? "unknown" : state?.state ?? "unknown";
   const hasChat = !!a.conversation;
-  const blocked = account !== "seen" || !hasChat || a.visible !== true || a.unavailable
-    || (a.platform === "onlyfans" && a.accountContactability !== "contactable");
+  const access = accessIssue(a, account, incoming, attempted, now);
+  const blocked = a.legacy || !!access;
   const partial = !!talk?.partial;
   // A known hole before a later complete exchange cannot change who spoke first this week.
   // Never infer a fresh turn through an undated hole or one that overlaps the current exchange.
@@ -265,7 +309,7 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
   const floor = Math.min(incoming, outgoing);
   const recentTurn = incoming > outgoing && age <= 2 && outgoing > oldest;
   const holes = a.missingTimes ?? [];
-  const gap = a.incomplete || (!talk && ms(a.head) > now - 175 * DAY)
+  const gap = a.incomplete || !!a.historyPaused || (!talk && ms(a.head) > now - 175 * DAY)
     || holes.some((at) => at === null || at >= (recentTurn ? outgoing : Math.min(floor, now - 21 * DAY)))
     || (partial && (!incoming || !outgoing || !recentTurn && oldest > now - 21 * DAY))
     || (ms(a.head) > ms(talk?.last) && ms(a.head) > now - 175 * DAY)
@@ -308,7 +352,7 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
   };
   const row: PulseUndecided = {
     member: a.member, ref: a.ref, name: a.name, handle: a.handle, conversation: a.conversation, subscribed: a.subscribed, account,
-    seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
+    access, historyPaused: a.historyPaused || undefined, seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
     rank: a.legacy ? null : a.rank, grossMills: gross, hasChat, partial: partial || holes.length > 0 || tailOnly,
     lastIn: iso(incoming), lastOut: iso(outgoing), author: last?.[2] ?? earlier?.author ?? null, lastPaid: iso(ms(a.lastPaid)),
     lastTaskAt: iso(task), lastTip: iso(tip), lastQuestion: iso(context.questions.at(-1)?.[0] ?? 0),
@@ -399,7 +443,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       tail.map((e) => e.slice(0, 11).map((value, i) => (i === 9 ? theirs(e) : value))), w.gaps, context.caution, context.sessions, context.acknowledged,
       a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop, cue, reconnect, reminder, a.teamDate,
       // Even when the same urgent answer still leads, a new due date must outlive a local reading mark.
-      teamDue > 0 && teamDue <= now,
+      teamDue > 0 && teamDue <= now, ...(row.access ? [row.access.issue, row.access.signal] : []),
     ])).digest("hex").slice(0, 20);
     return {
       ...row, verifiedTopic, version, queue, lastByMe: iso(byMe?.[0] ?? 0),

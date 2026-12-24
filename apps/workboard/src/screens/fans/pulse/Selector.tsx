@@ -23,11 +23,13 @@ function Ranking({ stats, label, close }: { stats: Figures; label: string; close
           <dt>Служебные аккаунты</dt><dd>−{service}</dd>
           <dt>Только призы</dt><dd>−{awards}</dd>
           <dt>Без трат</dt><dd>−{zero}</dd>
-          <dt>Нет подтверждённого доступа</dt><dd>−{count - legacy - active}</dd>
-          <dt>Видимых</dt><dd>{active}</dd>
+          <dt>Страница не видит профиль</dt><dd>−{count - legacy - active}</dd>
+          <dt>Из них сверить доступ</dt><dd>{stats.counts.access ?? "—"}</dd>
+          <dt>Видимых профилей</dt><dd>{active}</dd>
           <dt>Из них с чатом</dt><dd>{withChat}</dd>
           <dt>В архиве отдельно</dt><dd>{legacyTotal > legacy ? legacy + " из " + legacyTotal : legacy}</dd>
           <dt>Видимы без чата</dt><dd>{active - withChat}</dd>
+          <dt>Писать нельзя, включая тех, у кого нет чата</dt><dd>{stats.counts.channel ?? "—"}</dd>
           <dt>С чатом, включая архив</dt><dd>{chats}</dd>
           <dt>Всего в Пульсе</dt><dd>{count}</dd>
         </dl>
@@ -109,6 +111,7 @@ const metrics = {
   shift: "На смену", reconnect: "Пора написать", answer: "Ответить", return: "Вернуть", risk: "По сроку", all: "Видны",
   whaleRisk: "Киты в риске", whales: "Киты от $600", written: "Я писал · 30 дн.", personal: "Личное",
   mine: "Мои задания", reviewed: "Ручной разбор", tips: "Чаевые · 7 дн.", pause: "Пауза", archive: "Архив",
+  access: "Сверить доступ", channel: "Чат недоступен", other: "Вне доступа",
 } satisfies Partial<Record<Collection, string>>;
 const headings = { ...metrics, ranking: "Spenders" };
 type Column = keyof typeof headings;

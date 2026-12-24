@@ -245,6 +245,7 @@ describe("a queue in parts", () => {
     const { rows, asOf } = await listed(FIRST);
     const marked = rows.map((row, i): FanPulseRow => ({
       ...row, important: i % 2 === 0, recentReturn: i % 5 === 0, reconnect: i % 6 === 1,
+      reason: i % 7 === 0 ? "access" : row.reason,
       lane: (["answer", "return", "personal", "check", "hold", "wait"] as const)[i % 6]!,
       signal: (["fade", "soon", "quiet"] as const)[i % 3]!, nextCheck: i % 4 === 0 ? new Date(now + (i % 8 ? 1 : 3) * DAY).toISOString() : null,
       lastTip: i % 9 === 0 ? new Date(now - (i % 2 ? 1 : 8) * DAY).toISOString() : null, account: i % 11 === 0 ? "legacy" : i % 13 === 0 ? "unknown" : "seen",

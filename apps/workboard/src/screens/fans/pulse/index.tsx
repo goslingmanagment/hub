@@ -255,7 +255,7 @@ const tileName = {
 };
 const main = ["shift", "risk", "answer", "check", "pause", "all"] as const;
 const extra = ["reconnect", "return", "personal", "whaleRisk", "afterGoal", "whales", "important", "written", "planned", "upcoming", "returns", "soon", "tips", "tasks", "mine",
-  "guard", "sent", "cohort", "reviewed", "later", "seen", "other", "archive"] as const;
+  "guard", "sent", "cohort", "reviewed", "later", "seen", "access", "channel", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 const requestedQueue = (params: URLSearchParams) => options.find((opt) => params.get("queue") === opt);
 const defaultSort = (view: Collection): Sort =>
@@ -461,7 +461,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         </label>
       </nav>
       <div className="fp-shortcuts" role="group" aria-label="Быстрые списки">
-        {(["planned", "upcoming", "later", "whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "seen"] as const)
+        {(["access", "planned", "upcoming", "later", "whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "seen", "channel"] as const)
           .filter((name) => size(name) || name === view || name === "whaleRisk")
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
             {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{size(name)}</b>
@@ -483,6 +483,9 @@ function Board({ params, desk, board, figures, mask, user }: {
               </div>
             )}
           </div>
+          {view === "access" && <p className="fp-access-note">Hub перепроверяет эти профили. Новые сообщения и оплаты идут первыми. Пока не пишите.</p>}
+          {view === "channel" && <p className="fp-access-note">Профиль виден, но отправка через эту страницу не подтверждена.</p>}
+          {view === "other" && <p className="fp-access-note">Профиль не виден этой странице. На Fansly причина может быть только предположительной.</p>}
           <div className="fp-tools">
             <label>
               <Search size={16} />

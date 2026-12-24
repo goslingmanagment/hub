@@ -37,6 +37,50 @@ const reviewed = {
   checkpoint: { at: at(4) / 1000, prior: "skip", outcome: "care" },
 };
 
+describe("access evidence in reactivation", () => {
+  it("uses only the current absence, keeps activity in review, then honors an intervening personal reply", () => {
+    const miss = { accountProbeResolved: false, accountProbeAt: iso(at(2)), accountMissSince: iso(at(4)),
+      publicFound: true, publicCheckedAt: iso(at(5)), seen: new Date(at(0.5)) };
+    const transcript = [...regular, fan(1, "Back again"), team(0.25)];
+    const unknown = row(transcript, miss);
+    expect(unknown).toMatchObject({ account: "unchecked", shift: false, reconnect: false, lane: "archive",
+      access: { issue: "missing", signal: "message", signalAt: iso(at(1)), publicCheckedAt: null } });
+    const absent = row(transcript, { ...miss, publicCheckedAt: iso(at(3)) });
+    expect(absent).toMatchObject({ account: "blocked", access: { issue: "publicOnly" }, shift: false });
+    const online = row([fan(5)], { ...miss, publicCheckedAt: iso(at(3)), publicFound: false });
+    expect(online.access).toMatchObject({ issue: "notFound", signal: "online" });
+    const paid = row([fan(5)], { ...miss, lastPaid: new Date(at(1)) });
+    expect(paid.access?.signal).toBe("payment");
+    const back = row(transcript);
+    expect(back).toMatchObject({ account: "seen", shift: false, reconnect: false, author: "Agent", lastOut: iso(at(0.25)) });
+    expect(back.access).toBeUndefined();
+    const lists = collections([unknown, absent, online, back, paid], new Map(), iso(now));
+    expect(lists.access.rows).toEqual([unknown, absent, paid]);
+    expect(lists.all.rows).toEqual([back]);
+    expect(lists.reconnect.rows).toEqual([]);
+  });
+
+  it("distinguishes an omitted id, an unseen id and a closed channel, and never opens a chat on a hint", () => {
+    const of = { platform: "onlyfans", accountProbeResolved: null, accountProbeAt: null };
+    const incoming = [team(4), fan(0.1, "What happened?")];
+    expect(row(incoming, of).access?.issue).toBe("never");
+    const tried = { ...of, accountLookupAt: iso(at(1)) };
+    expect(row(incoming, tried)).toMatchObject({ checkedAt: null, account: "unknown", shift: false,
+      access: { issue: "omitted", attemptedAt: iso(at(1)), signal: "message" } });
+    const seen = { ...tried, accountProbeAt: iso(at(1)), accountProbeResolved: true, accountContactability: "contactable" };
+    expect(row(incoming, { ...seen, accountLookupAt: iso(at(0.25)) })).toMatchObject({ shift: false, access: { issue: "omitted" } });
+    const hint = { chatAllowed: true, chatPermissionAt: iso(at(0.25)) };
+    const closed = row([fan(3)], { ...seen, ...hint, accountContactability: "unavailable" });
+    expect(closed).toMatchObject({ account: "seen", shift: false, access: { issue: "closed", signal: "permission" } });
+    const denied = row(incoming, { ...seen, ...hint, chatAllowed: false });
+    const noChat = pulseRow({ ...account, conversation: null }, undefined, now);
+    expect(denied.shift).toBe(false);
+    const answered = row(incoming, { ...seen, accountProbeAt: iso(at(0.05)), accountLookupAt: iso(at(0.05)) });
+    expect(answered).toMatchObject({ lane: "answer", shift: true });
+    expect(collections([noChat, closed, denied, answered], new Map(), iso(now)).channel.rows).toEqual([noChat, closed, denied]);
+  });
+});
+
 describe("Pulse conversation decisions", () => {
   it.each(["Спокойной ночи, я спать", "thanks 😊", "Nope 😂", "hmm well ok", "I told you 😅", "🤗"])(
     "distinguishes a closing or reaction from a request (%s)", (closing) => {

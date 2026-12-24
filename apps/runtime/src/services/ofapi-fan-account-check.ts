@@ -32,6 +32,7 @@ import {
   listOfapiMappedPages,
   listOnlyfansFansDueForAccountCheck,
   OfapiCollectionPolicyError,
+  onlyfansAccountRechecksByActivity,
   readOnlyfansJoinDays,
   recordOnlyfansAccountCheck,
   type Database,
@@ -126,13 +127,19 @@ async function checkPage(
   const result: OfapiFanAccountCheckPageResult = {
     pageLabel: input.pageLabel, status: "checked", reason: null, requests: 0, answers: {}, unanswered: 0,
   };
+  const now = new Date();
   const due = await listOnlyfansFansDueForAccountCheck(app.db, {
     platformAccountId: input.pageId,
-    now: new Date(),
+    now,
     recheckAfterDays: RECHECK_AFTER_DAYS,
     limit: input.maxRequests * FANS_PER_REQUEST,
   });
   if (due.length === 0) return result;
+  // Recheck earlier without ever starting another paid request or displacing a weekly check.
+  const spare = (FANS_PER_REQUEST - due.length % FANS_PER_REQUEST) % FANS_PER_REQUEST;
+  if (spare) due.push(...await onlyfansAccountRechecksByActivity(app.db, {
+    pageId: input.pageId, now, exclude: due.map((fan) => fan.fanId), limit: spare,
+  }));
 
   const egress = await resolveEgress(app, { kind: "vendor", vendor: "ofapi" });
   const context: OfapiRequestContext = {

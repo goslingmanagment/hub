@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 
@@ -243,7 +243,7 @@ export async function recordFanPageClientAccountSignals(
 // ── the page's re-check (`fan-profiles.recheck`) ────────────────────────────
 
 /** Why the page's re-check asks about a fan, in the order it asks. */
-export const FANSLY_ACCOUNT_RECHECK_REASONS = ["client_signal", "episode_partner", "payer"] as const;
+export const FANSLY_ACCOUNT_RECHECK_REASONS = ["client_signal", "episode_partner", "activity", "payer"] as const;
 export type FanslyAccountRecheckReason = (typeof FANSLY_ACCOUNT_RECHECK_REASONS)[number];
 
 /** A paying fan's page answer is due again once it is this old. */
@@ -252,6 +252,71 @@ export const FANSLY_ACCOUNT_RECHECK_PAYER_AFTER_MS = 72 * 60 * 60_000;
 export interface FanslyAccountRecheckCandidate {
   platformUserId: string;
   reason: FanslyAccountRecheckReason;
+}
+
+/** A dated, explicit chat permission from the same OnlyFans thread. */
+export const chatPermissionAtSql = (metadata: SQL) => sql`case when jsonb_typeof(${metadata}->'ofapiChatAllowed')='boolean'
+  and ${metadata}->>'ofapiChatPermissionAt' ~ '^[0-9]{13}$'
+  then to_timestamp((${metadata}->>'ofapiChatPermissionAt')::bigint / 1000.0) end`;
+
+/**
+ * An inbound or positive payment after a miss is a reason to ask the same page
+ * again. Never infer that a profile exists or that the chat may be contacted.
+ * The event clock rules out an old message imported today. The next answer
+ * settles every earlier event; on OnlyFans even an omission settles the ask.
+ */
+function activityAfterMiss(pageId: number, platform: "fansly" | "onlyfans", now: Date) {
+  const last = platform === "fansly" ? sql`pf.account_probe_at` : sql`greatest(pf.account_lookup_at, pf.account_probe_at)`;
+  const missing = platform === "fansly" ? sql`pf.account_probe_resolved is not true`
+    : sql`pf.account_contactability is distinct from 'contactable' or pf.account_lookup_at > pf.account_probe_at`;
+  const changedAt = chatPermissionAtSql(sql`d.metadata`);
+  const permission = platform === "fansly" ? sql`null::timestamptz` : sql`(
+    select max(${changedAt}) from page_dm_threads d
+    where d.platform_account_id=pf.platform_account_id and d.fan_id=pf.fan_id
+      and d.platform_conversation_id=f.platform_user_id and d.partner_platform_user_id=f.platform_user_id
+      and (${changedAt})>checked.at and (${changedAt})<=${now}::timestamptz
+      and (pf.account_lookup_at>pf.account_probe_at
+        or pf.account_contactability is null or pf.account_contactability='unknown'
+        or (d.metadata->>'ofapiChatAllowed'='true')<>(pf.account_contactability='contactable'))
+  )`;
+  return sql`
+    select f.id as fan_id, f.platform_user_id as ref, greatest(activity.since, activity.changed) as since
+      from page_fans pf join fans f on f.id=pf.fan_id
+      cross join lateral (select coalesce(${last}, ${now}::timestamptz - interval '72 hours') as at) checked
+      cross join lateral (
+        select ${permission} as changed, case when ${missing} then greatest(
+          (select max(d.last_fan_message_at) from page_dm_threads d
+            where d.platform_account_id=pf.platform_account_id and d.fan_id=pf.fan_id
+              and d.last_fan_message_at>checked.at and d.last_fan_message_at<=${now}::timestamptz),
+          (select m.occurred_at from message_archive m
+            where m.account_id=pf.platform_account_id and m.platform=f.platform and m.fan_native_id=f.platform_user_id
+              and m.sender_role='fan' and not m.is_sent_by_me and m.deleted_at is null
+              and m.occurred_at>checked.at and m.occurred_at<=${now}::timestamptz
+            order by m.occurred_at desc limit 1),
+          (select t.occurred_at from transactions t
+            where t.platform_account_id=pf.platform_account_id and t.fan_id=pf.fan_id and t.is_active
+              and t.transaction_state in ('posted','pending') and t.canonical_type<>'other' and t.gross_amount_mills>0
+              and t.occurred_at>checked.at and t.occurred_at<=${now}::timestamptz
+            order by t.occurred_at desc limit 1)
+        ) end as since offset 0
+      ) activity
+     where pf.platform_account_id=${pageId} and f.platform=${platform} and f.platform_user_id ~ '^[0-9]{1,30}$'
+       and pf.total_creator_net_mills>0 and (activity.since is not null or activity.changed is not null)`;
+}
+
+/** Fill spare places only in an already scheduled OnlyFans batch. */
+export async function onlyfansAccountRechecksByActivity(
+  db: Database,
+  input: { pageId: number; now: Date; exclude: readonly number[]; limit: number },
+) {
+  if (input.limit <= 0) return [];
+  const result = await db.execute<{ fanId: number; platformUserId: string }>(sql`
+    select a.fan_id::int as "fanId", a.ref as "platformUserId"
+      from (${activityAfterMiss(input.pageId, "onlyfans", input.now)}) a
+     where a.fan_id <> all(${sql.param(input.exclude.map(String))}::bigint[])
+     order by a.since, a.fan_id limit ${input.limit}
+  `);
+  return result.rows;
 }
 
 /**
@@ -267,7 +332,9 @@ export interface FanslyAccountRecheckCandidate {
  *    absent or older than the episode's opening (the oldest episode first).
  *    Only a partner linked to the page: the answer is kept on the link, so one
  *    without it could never be settled and would be asked at every pass;
- * 3. `payer` — a fan who paid the page (`total_creator_net_mills > 0`) whose
+ * 3. `activity` — a paying fan the page did not see, with a newer incoming
+ *    message or payment on that page;
+ * 4. `payer` — a fan who paid the page (`total_creator_net_mills > 0`) whose
  *    page answer is absent or older than 72 hours, a gone one too (never asked
  *    first, then the oldest answer).
  *
@@ -299,7 +366,9 @@ export async function listFanslyAccountRecheckDue(
          and e.ended_at is null
          and (pf.account_probe_at is null or pf.account_probe_at < e.opened_at)
       union all
-      select f.platform_user_id, 2, pf.account_probe_at
+      select a.ref, 2, a.since from (${activityAfterMiss(input.pageId, "fansly", input.now)}) a
+      union all
+      select f.platform_user_id, 3, pf.account_probe_at
         from page_fans pf
         join fans f on f.id = pf.fan_id
        where pf.platform_account_id = ${input.pageId}

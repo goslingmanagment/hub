@@ -5,7 +5,7 @@ import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/
 import { kernel } from "@/shared/hub";
 import { day, usd, when } from "../sources/model.js";
 import {
-  action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, teamContact, whale,
+  accessSignal, action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, teamContact, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
 import "./roster.css";
@@ -83,6 +83,8 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     : contact.attempts ? "Повторно · " + elapsed(asOf, contact.since)
     : "Тишина " + elapsed(asOf, contact.since));
   const context = changed ? "Есть изменения" : frozen ? status
+    : r.access?.signal ? accessSignal[r.access.signal] + " · " + elapsed(asOf, r.access.signalAt)
+    : r.access ? r.access.attemptedAt ? "Запрос · " + elapsed(asOf, r.access.attemptedAt) : "Нет запроса"
     : timing ? timing : r.reminder ? when(r.reminder.due)
     : r.teamDate?.schedule ? "Команда · " + day(r.teamDate.schedule.day)
     : onPause(r) ? resumeOn(r) ?? when(r.nextCheck)
@@ -127,7 +129,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
       <small>{sent}{team.page && " · " + team.page}</small>
     </td>
     <td className="fp-seen" title={when(r.seenAt)}>{elapsed(asOf, r.seenAt)}</td>
-    <td className="fp-action">
+    <td className="fp-action" data-access={r.access?.signal ?? undefined}>
       <b className="fp-lane" title={changed ? label : lanes[r.lane] + " · " + label}>{label}</b>
       <small className="fp-why-line" title={timing ? (contact?.stage === "waiting" ? context + " МСК" : context) : cue && !changed && !frozen ? cue.next : context}>{context}</small>
     </td>

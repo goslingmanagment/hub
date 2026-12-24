@@ -1,7 +1,7 @@
 import { PULSE_STANDING, sumMills } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
-import type { FanAccountStateFacts } from "./fan-account-state.ts";
+import { chatPermissionAtSql, type FanAccountStateFacts } from "./fan-account-state.ts";
 import { OFAPI_CAPTURE_PROOF_POLICY_VERSION } from "./ofapi-capture.ts";
 import { AWAITING_MASS_MIN_CHATS } from "./spender-stats.ts";
 import type { DmLiveAhead } from "./sync/live-messages.ts";
@@ -101,7 +101,12 @@ type PulseHand = { login: number; by: string | null };
 const CONTACT_WINDOW = 60 * DAY;
 
 /** What the team and the platform say of a fan, before a viewer and a moment. Instants are unix ms. */
-export type PulseFacts = FanAccountStateFacts & {
+type PulseAccessFacts = FanAccountStateFacts & {
+  accountLookupAt?: Date | string | null; lastFanAt?: Date | string | null;
+  chatAllowed?: boolean | null; chatPermissionAt?: Date | string | null; historyPaused?: boolean;
+};
+
+export type PulseFacts = PulseAccessFacts & {
   member: number; subscribed: boolean; seen: Date | null; conversation: string | null; visible: boolean | null;
   /** `awaited` — an OnlyFans chat is proven whole, and the archive has yet to take in what the proof was made of. */
   history: string | null; head: Date | null; unavailable: boolean; missingTimes: (number | null)[];
@@ -124,7 +129,7 @@ export type PulseFacts = FanAccountStateFacts & {
 export type PulseContact = { at: string; author: string | null; pageLabel: string };
 
 /** What is said of a fan at one moment to one viewer (`pulseOperationAt`). */
-export type PulseOperation = FanAccountStateFacts & {
+export type PulseOperation = PulseAccessFacts & {
   member: number; subscribed: boolean; seen: Date | null; conversation: string | null; visible: boolean | null;
   history: string | null; head: Date | null; unavailable: boolean; incomplete: boolean;
   queue: { name: string; by: string | null; leased: boolean; mine: boolean } | null;
@@ -277,7 +282,8 @@ export function pulseMemberAt(member: PulseMember, t: number): PulseMember {
 /** The chat of a fan on the page: the visible one first, then the latest. */
 function threadOf(page: number, fan: SQL) {
   return sql`(
-      select d.id,d.platform_conversation_id,d.history_state,d.is_visible,d.last_message_at
+      select d.id,d.platform_conversation_id,d.history_state,d.is_visible,d.last_message_at,d.last_fan_message_at,
+        d.partner_platform_user_id,d.metadata
       from page_dm_threads d where d.platform_account_id=${page} and d.fan_id=${fan}
       order by d.is_visible desc,d.last_message_at desc nulls last,d.id limit 1
     )`;
@@ -319,16 +325,22 @@ export async function pulseFacts(
   const result = await db.execute<PulseFacts & Record<string, unknown>>(sql`
     with members as materialized (
       select f.id as fan_id,f.platform_user_id as ref,f.platform,f.public_checked_at,f.public_found,t.id as thread,
-        t.platform_conversation_id as conversation,t.history_state,t.is_visible,t.last_message_at
-      from fans f left join lateral ${threadOf(page, sql`f.id`)} t on true
+        t.platform_conversation_id as conversation,t.history_state,t.is_visible,t.last_message_at,t.last_fan_message_at,
+        coalesce(t.metadata->>'messageSyncExcludedReason','')<>'' as paused,
+        case when f.platform='onlyfans' and t.platform_conversation_id=f.platform_user_id
+          and t.partner_platform_user_id=f.platform_user_id then t.metadata end as metadata
+      from fans f join pages p on p.id=${page} and p.platform=f.platform
+      left join lateral ${threadOf(page, sql`f.id`)} t on true
       where f.id=any(${ids(members)})
     ), ${pulseOtherPagesSql(page, others?.filter((id) => id !== page) ?? null)}${bursts === undefined ? sql`` : sql`, recurring as materialized (${recurringSql(bursts)})`}
-    select c.fan_id::int as member,c.platform,
+    select c.fan_id::int as member,c.platform,pf.account_lookup_at as "accountLookupAt",
       pf.account_probe_at as "accountProbeAt",pf.account_miss_since as "accountMissSince",
       pf.account_probe_resolved as "accountProbeResolved",pf.account_contactability as "accountContactability",
       c.public_checked_at as "publicCheckedAt",c.public_found as "publicFound",
       coalesce(pf.is_subscriber,false) as subscribed,${input.presence ? sql`pf.external_presence_at` : sql`null::timestamptz`} as seen,
-      c.conversation,c.is_visible as visible,c.last_message_at as head,
+      c.conversation,c.is_visible as visible,c.last_message_at as head,c.last_fan_message_at as "lastFanAt",
+      c.paused as "historyPaused", (c.metadata->>'ofapiChatAllowed'='true') as "chatAllowed",
+      ${chatPermissionAtSql(sql`c.metadata`)} as "chatPermissionAt",
       -- The same per-platform proof as client-coverage.ts. The thread chain only covers Fansly.
       case when c.platform<>'onlyfans' then c.history_state::text
         else coalesce((select case when coalesce(wm.high_seq,0)>=proof.required_serving_high_water then 'complete' else 'awaited' end
@@ -418,7 +430,7 @@ export function pulseOperationAt(
   const { hand, leased } = pulseHandAt(facts, t);
   return {
     ...rest,
-    incomplete: (quarantinedUntil ?? 0) > t || unheld.some(([ref, sent]) => sent > t - SEND_WAIT && !live.has(ref)),
+    incomplete: !!facts.historyPaused || (quarantinedUntil ?? 0) > t || unheld.some(([ref, sent]) => sent > t - SEND_WAIT && !live.has(ref)),
     held: (leasedUntil ?? 0) > t || (heldUntil ?? 0) > t,
     dispatched: sending || (outreachAt ?? 0) > t - SEND_WAIT,
     // The order of these fields is a part of the row's version.
