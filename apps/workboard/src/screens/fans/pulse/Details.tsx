@@ -22,12 +22,14 @@ function useConversation({ board, row, user, mask }: Context, ahead: Row | undef
   const [opened] = useState(row);
   const history = useInfiniteQuery({ ...historyQuery(user, pageLabel, opened), enabled: row.hasChat && !mask });
   const { refetch } = history;
-  const read = useRef(row.version);
+  // The version is of the decision: a broadcast, or a line edited or deleted further up, changes the tail alone.
+  const said = `${row.version}:${row.tail}`;
+  const read = useRef(said);
   useEffect(() => {
-    if (read.current === row.version) return;
-    read.current = row.version;
+    if (read.current === said) return;
+    read.current = said;
     if (row.hasChat && !mask) void refetch();
-  }, [row.version]);
+  }, [said]);
   // The next fan's conversation comes while this one is read: once, and never before this one is here.
   const next = !mask && (history.isSuccess || !row.hasChat) && ahead?.hasChat ? ahead : undefined;
   useEffect(() => {

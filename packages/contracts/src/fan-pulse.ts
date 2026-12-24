@@ -95,6 +95,8 @@ export type FanPulseDate = z.infer<typeof teamDate>;
 const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
+  /** Another one when a line at the chat's end came, changed or went, a broadcast too: `version` is what the decision goes by. */
+  tail: z.string().optional(),
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
   historyPaused: z.boolean().optional(),
   /** Timestamp only, of a fan line matching a possible stop request on this page. */

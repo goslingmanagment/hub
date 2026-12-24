@@ -1,6 +1,6 @@
 import {
   pulseBusyPagesAt, pulseChatAt, pulseChatsOfHours, pulseContactsAt, pulseFacts, pulseHandAt, pulseHands, pulseHeldLines, pulseKeysOf, pulseLastLines, pulseLinkFans, pulseMemberAt,
-  pulseMembers, pulseOperationAt, pulsePostFans, pulseQueued, pulseStandingKeys, pulseTaskAt, pulseTasks, pulseThreadFans, pulseWrittenBy,
+  pulseMembers, pulseOperationAt, pulsePostFans, pulseQueued, pulseStandingKeys, pulseTails, pulseTaskAt, pulseTasks, pulseThreadFans, pulseWrittenBy,
   PULSE_TALK_DAYS, readDmLiveAhead,
   type PulseAccount, type PulseChat, type PulseFacts, type PulseMember, type PulseRead, type PulseTask, type PulseTouched, type WbMark,
 } from "@agency_hub_core/db";
@@ -35,7 +35,7 @@ export interface PulseTally {
   peerWeeks: PulseFacts["peerWeeks"];
 }
 
-type Fan = Omit<WbPulseDoc, "last">;
+type Fan = Omit<WbPulseDoc, "last" | "tail">;
 interface PulseStored {
   /** The fan for whoever nothing of it is about; null — no fan of the list, only a place in the standings. */
   fan: WbPulseDoc | null;
@@ -59,8 +59,8 @@ const byThread = (table: string): WbTableInput => ({ table, keysOf: async (marks
 
 /**
  * The fans of «Пульс», a row a fan of a page: who they are, what is known of their chat, what the rule decided
- * (services/fan-pulse-rules.ts) and the chat's last line. A message leads to the one row of
- * its chat, and to the same fan's on the model's other pages.
+ * (services/fan-pulse-rules.ts), the chat's last line and, in a word, its end: an open chat is read again by it. A message
+ * leads to the one row of its chat, and to the same fan's on the model's other pages.
  *
  * A Fansly message is there from the socket on, before the archive has it; an OnlyFans one comes with the archive.
  */
@@ -142,7 +142,9 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read);
   const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))
     .map(({ member, ...task }) => [member, task]));
-  const lines = new Map((await pulseLastLines(db, page, spenders[0]?.platform ?? "", chats, bursts, read)).map((line) => [line.member, line]));
+  const platform = spenders[0]?.platform ?? "";
+  const lines = new Map((await pulseLastLines(db, page, platform, chats, bursts, read)).map((line) => [line.member, line]));
+  const tails = new Map((await pulseTails(db, page, platform, chats, read)).map(({ member, tail }) => [member, tail]));
 
   const talkOf = new Map(talks.map((talk) => [talk.conversation, talk]));
   const olderOf = new Map(older.map((one) => [one.conversation, new Date(one.at)]));
@@ -158,6 +160,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
       olderOut: known.conversation === null ? null : olderOutOf.get(known.conversation) ?? null,
       last: line === undefined ? null
         : { at: new Date(line.at).toISOString(), kind: line.kind, sender: line.sender, media: line.media, text: pulsePreviewText(line.text) },
+      tail: tails.get(member.member),
     }];
   });
   const senders = new Map(readings.map((one) => [one.member.member, loginsOf(one, now.getTime())]));
@@ -185,6 +188,7 @@ export interface FanReading {
   olderIn: Date | null;
   olderOut: { at: Date | string; author: string | null } | null;
   last: WbPulseLine | null;
+  tail: string | undefined;
 }
 
 const NOBODY = { logins: new Set<number>(), elsewhere: false, otherContact: null };
@@ -227,14 +231,14 @@ export function fanAnswersAt(one: FanReading, { hands, live }: FanSurroundings, 
 }
 
 export function fanRowOf(page: number, one: FanReading, around: FanSurroundings, now: Date): WbComputed<PulseStored, null> {
-  const { member, facts, chat, last } = one;
+  const { member, facts, chat, last, tail } = one;
   const { fan, patch, queues } = fanAnswersAt(one, around, now.getTime());
   const midnight = midnightOf(now.getTime());
   const account = accountAt(one, now.getTime(), chat ?? null, around.live);
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
-      fan: { ...fan, last }, patch,
+      fan: { ...fan, last, tail }, patch,
       tally: {
         ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
         share: pulseShare(account, chat, midnight), contacts: contactTries(account, chat, fan, midnight), peerWeeks: facts.peerWeeks,

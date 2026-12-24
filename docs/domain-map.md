@@ -67,8 +67,10 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     rows: a payout's brief, a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
   - «Реактивация» is four kinds of the lane `chat` (0511): `fanPulsePages`, `fanPulseList`, `fanPulsePreviews` are made of them.
     `pulse` — a fan of a page, one row for everybody: who they are, what `services/fan-pulse-rules.ts` decided, the chat's last
-    line. What is a reader's own (whether the fan is talked to on another page open to them, who wrote last there, their own
-    messages, the task in their hand) lies in it as ready answers, and `forViewer` takes one (`workboard/pulse-readers.ts`).
+    line, and `tail` — another word whenever one of its last seventy lines came, changed or went: an open chat is read again by
+    it, `version` is what the decision went by. What is a reader's own (whether the fan is talked to on another page open to
+    them, who wrote last there, their own messages, the task in their hand) lies in it as ready answers, and `forViewer` takes
+    one (`workboard/pulse-readers.ts`).
     The SQL gives moments (`pulseFacts`, `pulseMembers`, `pulseTasks`, `pulseTalks`), the pure `pulse…At(t)` beside it say what
     they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
   - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before
@@ -76,7 +78,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     midnight, the owner's «Контакт с базой» of thirty days with it (`contacts`: absent until every fan's row left its tries). `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
     OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. A chat's
-    history is in no row.
+    history is in no row: `pulseHistory` reads it, the archive by its own ids and the socket's lines on the page they stand on.
   - `work` — a piece of a person's work, a shift or a look-in, by its login and its start: all there is to tell of it, since
     15.10.2026. `teamShifts` is made of it. The rule is `chatter-work.ts` for everybody. One going on keeps moments (the
     last action, since when it is silent) and its reader counts the minutes (`workAt`), so the clock writes nothing; it ends at its `due_at`.

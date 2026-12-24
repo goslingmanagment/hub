@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { FanPulseDateBody, FanPulseHistory } from "@agency_hub_core/contracts";
 import {
-  listPulsePages, pulseConversation, savePulseDate, type PulsePage,
+  listPulsePages, pulseConversation, pulseFanChat, readDmLiveAhead, savePulseDate, type PulsePage,
 } from "@agency_hub_core/db";
 import {
   FAN_PULSE_QUEUES, millsToNumber, PULSE_PAGE_SIZE,
@@ -77,10 +77,16 @@ export function pulseWalk(app: Pick<AppContext, "config">, page: Pick<PulsePage,
   };
 }
 
+/** A page of a fan's conversation: the archive's lines and, on Fansly, the socket's ahead of it, as the fan's row has them. */
 export async function pulseHistory(app: AppContext, page: PulsePage, member: number, before?: string): Promise<FanPulseHistory> {
   const now = new Date();
-  const result = await pulseConversation(app.db, page.id, member, { asOf: now }, before);
-  if (!result) throw new NotFoundError("No such conversation");
+  const result = await app.db.transaction(async (tx) => {
+    const fan = await pulseFanChat(tx, page.id, member, now);
+    if (!fan) throw new NotFoundError("No such conversation");
+    // On every page: a deletion may be of any line, and OnlyFans has no socket's messages of its own.
+    const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [fan.conversation] }) : undefined;
+    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, before);
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
   return {
     member, before: result.before, asOf: now.toISOString(),
     messages: result.rows.map(({ id, at, kind, sender, text, media, price }) => ({
