@@ -52,7 +52,8 @@ function boundaryWords(e: PulseEvent, lastWords: number) {
 // A farewell is about this turn, not a standing request never to contact the person.
 const farewell = /\b(?:this (?:is|will be) (?:the )?last message you(?:'ll| will)? (?:ever )?(?:receive|get) from me|you (?:will never|won't) hear from me again)[\s\p{P}\p{S}\p{M}]*$/iu;
 const priceLimit = /\b(?:(?:do not|don'?t) have (?:the |that |a )?(?:type of |kind of )?budget for|nowhere near (?:doing (?:anything|that) in )?(?:that|this|your) (?:pay|price) range)\b/iu;
-const shortThanks = /^(?:ok(?:ay)? )?(?:thanks|thank you)(?: (?:love|dear|honey|sweetie))?$/iu;
+const shortThanks = /^(?:(?:ok(?:ay)?|no) )?(?:thanks|thank you)(?: (?:love|dear|honey|sweetie))?$/iu;
+const shortAnswer = /^(?:(?:yes|yeah|yep|yup|sure|absolutely|of course)(?: please)?|please do|да|ага|давай|конечно)$/iu;
 
 export function readContext(events: PulseEvent[], fallback: string[], incoming: number, outgoing: number, tip: number,
   now: number, saved: PulseAssessment) {
@@ -78,6 +79,12 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
     contactBoundary([{ kind: "fan", text: boundaryWords(event, lastWords), tipText: "" }], []) === "opt_out") : undefined;
   const ending = !open && (close.test(text) || /\bi(?:'m| am) off to bed\b/iu.test(text));
   const simple = plain(text);
+  // Only an adjacent exchange in the same session. A one-word answer can leave
+  // the team with the turn, but says nothing about a purchase or permission to send.
+  const prior = events.at(-2);
+  const answeredQuestion = !open && turn.length === 1 && last !== undefined && events.at(-1) === last
+    && prior?.[1] === "out" && prior[3] && !prior[4] && !prior[5] && !prior[6] && !prior[7]
+    && incoming - outgoing < 6 * HOUR && !last[5] && !last[7] && shortAnswer.test(simple);
   const tiny = !open && (!!text && (!simple || reaction.test(simple.replace(/ (?:lol|haha+)$/u, "")) || shortThanks.test(simple))
     || !!last?.[7] && /^https?:\/\/\S+$/iu.test(text));
   const closed = ending || tiny;
@@ -125,7 +132,7 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
   const social = !open && !closed && (still && slot.kind === "social" || /(?:\blol\b|\bhaha+\b|😂|😅|😉|😁)/iu.test(text));
   return {
     hardStop: boundary === "opt_out", stopAt: stop?.[0], sensitive: boundary === "end" && !ending || ended, ending, tiny, social, open, closed,
-    approaches, substantive,
+    approaches, substantive, answeredQuestion,
     held, reader: still && slot.intent === "reader", caution, acknowledged: !!acknowledgedAt, acknowledgedAt, tipReplyAt,
     topic, topicAt: source?.[0] ?? 0,
     fanPromise: nextTime.test(text) && !open, reactionOnly, thanked: thanks.test(teamText), sent, questions, sessions, refusal,
