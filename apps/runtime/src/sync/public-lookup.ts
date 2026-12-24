@@ -15,14 +15,13 @@ import {
   type FanslyPublicLookupState,
 } from "@agency_hub_core/db";
 import { FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS } from "@agency_hub_core/fansly";
-import type { AppConfig } from "@agency_hub_core/shared";
+import { FANSLY_PUBLIC_LOOKUP_DAY_BUDGET, type AppConfig } from "@agency_hub_core/shared";
 
 import { loadEffectiveConfig } from "../services/effective-config.ts";
 import { describeFanslyPublicEgress, type FanslyPublicEgressView } from "../services/egress/fansly-public.ts";
 import { applyLiveConfigPatches } from "../services/live-config.ts";
 import type { SyncLogger } from "./engine/commit.ts";
 import {
-  PUBLIC_LOOKUP_DAY_BUDGET,
   PUBLIC_LOOKUP_IN_FLIGHT_BOUND_MS,
   publicLookupIncidents,
   publicLookupNextSendAt,
@@ -89,7 +88,7 @@ export interface SyncPublicLookupStatus {
     nextSendAt: string;
     holdsBy: PublicLookupWaitReason | null;
   };
-  demand: { total: number; byDemand: Record<FanslyPublicLookupDemand, number> };
+  demand: { total: number; expedited: number; byDemand: Record<FanslyPublicLookupDemand, number> };
   progress: Awaited<ReturnType<typeof readFanslyPublicLookupProgress>>;
   /** What the reader does on its next pass, in words. */
   next: string;
@@ -108,14 +107,15 @@ export async function readSyncPublicLookupStatus(ctx: OwnerContext, input: { now
   const state = await readFanslyPublicLookupState(ctx.db);
   const egress = await describeFanslyPublicEgress(ctx);
   const clocks = await readFanslyPublicLookupClocks(ctx.db, { now, inFlightBoundMs: PUBLIC_LOOKUP_IN_FLIGHT_BOUND_MS });
+  const demand = await countFanslyPublicLookupDemand(ctx.db, fanslyPublicLookupDemandWindows(now));
   const next = publicLookupNextSendAt({
     now,
     clocks,
+    routine: demand.total > 0 && demand.expedited === 0,
     settingMs: effective.fanslyDefaultDelayMs,
     u: 0,
     retryNotBefore: state.retryNotBefore,
   });
-  const demand = await countFanslyPublicLookupDemand(ctx.db, fanslyPublicLookupDemandWindows(now));
   const progress = await readFanslyPublicLookupProgress(ctx.db);
   const enabled = effective.fanslyPublicLookupEnabled === true;
   const batch = batchSizeOf(effective);
@@ -139,7 +139,7 @@ export async function readSyncPublicLookupStatus(ctx: OwnerContext, input: { now
     state: stateView(state),
     budget: {
       sentLastDay: clocks.sentLastDay,
-      dayBudget: PUBLIC_LOOKUP_DAY_BUDGET,
+      dayBudget: FANSLY_PUBLIC_LOOKUP_DAY_BUDGET,
       lastSentAt: iso(clocks.lastSentAt),
       nextSendAt: next.at.toISOString(),
       holdsBy: next.why,

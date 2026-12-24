@@ -47,7 +47,13 @@ import {
   type FanslyWireRead,
 } from "@agency_hub_core/fansly";
 import type { EgressContext } from "@agency_hub_core/platform-core";
-import { parseRetryAfterInstant, sanitizeError, type AppConfig } from "@agency_hub_core/shared";
+import {
+  FANSLY_PUBLIC_LOOKUP_DAY_BUDGET,
+  FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES,
+  parseRetryAfterInstant,
+  sanitizeError,
+  type AppConfig,
+} from "@agency_hub_core/shared";
 import type { Dispatcher } from "undici";
 
 import { loadEffectiveConfig } from "../../services/effective-config.ts";
@@ -81,7 +87,7 @@ import { replaceJournalLoneSurrogates } from "./lib/journal-lone-surrogates.ts";
 //     default), with its proxy configured; one request in flight across every
 //     process (advisory lock (58216, 1) for the whole pass); at least
 //     S × (1 + u) between its own requests (S the owner's Fansly pause, u ∈
-//     [0, 0.2) drawn after each), and a budget of 1 a minute and 50 a day
+//     [0, 0.2) drawn after each), a minute floor, a slower routine cadence and a rolling cap
 //     counted from its own journal. No page's budget is touched: it journals
 //     with `page_id` null and holds no page.
 //   - WHOM: the owner's one-off queue (`recheck-marks`: the legacy deleted
@@ -111,10 +117,8 @@ import { replaceJournalLoneSurrogates } from "./lib/journal-lone-surrogates.ts";
 export const PUBLIC_LOOKUP_LOCK_NAMESPACE = FANSLY_PUBLIC_LOOKUP_LOCK_NAMESPACE;
 export const PUBLIC_LOOKUP_LOCK_KEY = FANSLY_PUBLIC_LOOKUP_LOCK_KEY;
 
-/** Its budget: one request a minute, fifty a day (rolling 24 hours). This is
- *  the hub's budget, not a known Fansly limit. */
+/** All requests share one minute floor and the same rolling Hub budget. */
 export const PUBLIC_LOOKUP_MINUTE_MS = 60_000;
-export const PUBLIC_LOOKUP_DAY_BUDGET = 50;
 export const PUBLIC_LOOKUP_DAY_MS = 24 * 60 * 60_000;
 /** The jitter u of its pause S × (1 + u): u ∈ [0, 0.2), as a page's. */
 export const PUBLIC_LOOKUP_JITTER_MAX = 0.2;
@@ -130,13 +134,13 @@ export const PUBLIC_LOOKUP_EGRESS_CLOSE_MS = 5_000;
 const FAILED_BODY_MAX_CHARS = 64 * 1024;
 const DETAIL_MAX_CHARS = 300;
 
-export type PublicLookupWaitReason = "in_flight" | "minute_budget" | "pace" | "day_budget" | "retry_after";
+export type PublicLookupWaitReason = "in_flight" | "minute_budget" | "routine_pace" | "pace" | "day_budget" | "retry_after";
 
 /**
  * When the reader may send next, and what holds it: the latest of — an
- * attempt still in flight, the minute budget (the newest SEND + 1 min), the
- * pause (the newest completion + S × (1 + u)), the day budget (the oldest of
- * 50 sends in 24 h + 24 h) and a Retry-After. A send is counted at the instant
+ * attempt still in flight, the gap from the newest SEND for the next batch,
+ * the pause (the newest completion + S × (1 + u)), the day budget (the oldest
+ * send in a full window + 24 h) and a Retry-After. A send is counted at the instant
  * its request headers went out (`sent_at`), not when it was journaled: a
  * proxy that held the request 19 s would otherwise leave 41 s between two
  * real requests. An attempt never marked sent counts at its completion, and
@@ -146,6 +150,7 @@ export type PublicLookupWaitReason = "in_flight" | "minute_budget" | "pace" | "d
 export function publicLookupNextSendAt(input: {
   now: Date;
   clocks: FanslyPublicLookupClocks;
+  routine: boolean;
   settingMs: number;
   u: number;
   retryNotBefore: Date | null;
@@ -156,12 +161,16 @@ export function publicLookupNextSendAt(input: {
     holds.push({ at: clocks.inFlightSince.getTime() + PUBLIC_LOOKUP_IN_FLIGHT_BOUND_MS, why: "in_flight" });
   }
   if (clocks.lastSentAt !== null) {
-    holds.push({ at: clocks.lastSentAt.getTime() + PUBLIC_LOOKUP_MINUTE_MS, why: "minute_budget" });
+    const minutes = input.routine ? FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES : 1;
+    holds.push({
+      at: clocks.lastSentAt.getTime() + minutes * PUBLIC_LOOKUP_MINUTE_MS,
+      why: input.routine ? "routine_pace" : "minute_budget",
+    });
   }
   if (clocks.lastCompletedAt !== null) {
     holds.push({ at: clocks.lastCompletedAt.getTime() + Math.ceil(input.settingMs * (1 + input.u)), why: "pace" });
   }
-  if (clocks.sentLastDay >= PUBLIC_LOOKUP_DAY_BUDGET && clocks.oldestLastDay !== null) {
+  if (clocks.sentLastDay >= FANSLY_PUBLIC_LOOKUP_DAY_BUDGET && clocks.oldestLastDay !== null) {
     holds.push({ at: clocks.oldestLastDay.getTime() + PUBLIC_LOOKUP_DAY_MS, why: "day_budget" });
   }
   if (input.retryNotBefore !== null) {
@@ -543,18 +552,22 @@ export class FanslyPublicLookupReader {
 
     const now = this.#now();
     const clocks = await readFanslyPublicLookupClocks(hold.db, { now, inFlightBoundMs: PUBLIC_LOOKUP_IN_FLIGHT_BOUND_MS });
+    const limit = Math.min(Math.max(Math.trunc(effective.fanslyPublicLookupBatchSize ?? 1), 1),
+      FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS);
+    // Re-pick on every pass so a fresh miss can interrupt a routine wait.
+    // Demand is priority-ordered. A mixed batch follows its first candidate.
+    const batch = await pickFanslyPublicLookupBatch(db, { limit, ...fanslyPublicLookupDemandWindows(now) });
+    const routine = batch[0]?.expedited === false;
     const next = publicLookupNextSendAt({
       now,
       clocks,
+      routine,
       settingMs: effective.fanslyDefaultDelayMs,
       u: this.#u,
       retryNotBefore: state.retryNotBefore,
     });
     if (next.why !== null) return { kind: "wait", until: next.at, why: next.why };
 
-    const limit = Math.min(Math.max(Math.trunc(effective.fanslyPublicLookupBatchSize ?? 1), 1),
-      FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS);
-    const batch = await pickFanslyPublicLookupBatch(db, { limit, ...fanslyPublicLookupDemandWindows(now) });
     if (batch.length === 0) return { kind: "idle" };
     const ids = batch.map((candidate) => candidate.platformUserId);
     const params = { ids };
@@ -619,6 +632,7 @@ export class FanslyPublicLookupReader {
         const at = this.#now();
         const admit = publicLookupNextSendAt({
           now: at,
+          routine,
           clocks: await readFanslyPublicLookupClocks(txDb, { now: at, inFlightBoundMs: PUBLIC_LOOKUP_IN_FLIGHT_BOUND_MS }),
           settingMs: effective.fanslyDefaultDelayMs,
           u: this.#u,

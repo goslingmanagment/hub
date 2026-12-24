@@ -19,10 +19,12 @@ import {
   type Database,
 } from "@agency_hub_core/db";
 import { FANSLY_PUBLIC_ACCOUNT_LOOKUP_KIND, fanslyWireSpec, FANSLY_SESSION_HEADER_NAMES, type FanslyWireOutcome } from "@agency_hub_core/fansly";
+import { FANSLY_PUBLIC_LOOKUP_DAY_BUDGET } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { saveFanslyPublicProxy } from "../apps/runtime/src/services/egress/fansly-public.ts";
 import { buildSyncPublicLookupCommandGroup } from "../apps/runtime/src/sync/cli/public-lookup.ts";
+import { readSyncPublicLookupStatus } from "../apps/runtime/src/sync/public-lookup.ts";
 import {
   FanslyPublicLookupReader,
   PUBLIC_LOOKUP_LOCK_KEY,
@@ -321,7 +323,7 @@ describe("one request: the demand, the journal before the parse, the answer", ()
     // Nothing is due again: the next pass waits a minute (its budget) and,
     // once the minute has passed, has nobody to ask (checked under 7 days).
     expect(await reader(scripted()).runOnce()).toMatchObject({ kind: "wait", why: "minute_budget" });
-    await testDb!.pool.query("update fansly_send_log set captured_at = captured_at - interval '2 minutes', sent_at = sent_at - interval '2 minutes', completed_at = completed_at - interval '2 minutes'");
+    await testDb!.pool.query("update fansly_send_log set captured_at = captured_at - interval '5 minutes', sent_at = sent_at - interval '5 minutes', completed_at = completed_at - interval '5 minutes'");
     expect(await reader(scripted()).runOnce()).toEqual({ kind: "idle" });
     // A week later the partner and the miss are asked again; the queue is done.
     await testDb!.pool.query("update fans set public_checked_at = public_checked_at - interval '8 days' where public_checked_at is not null");
@@ -351,17 +353,50 @@ describe("the budget and the pace, from the reader's own journal", () => {
   beforeEach(async () => {
     await enable();
     await withProxy();
-    await recheckMarks();
   });
 
+  it("a paying fan's first miss interrupts a routine wait even after the former daily cutoff", async () => {
+    const ctx = { db: db(), config: app.config, rawConfig: app.config };
+    await history(49);
+    await journalRow(121_000, 119_000, 120_000);
+    const waiting = await readSyncPublicLookupStatus(ctx);
+    expect(waiting.demand.expedited).toBe(0);
+    expect(waiting.budget.holdsBy).toBe("routine_pace");
+    const pass = await reader(scripted()).runOnce();
+    expect(pass).toMatchObject({ kind: "wait", why: "routine_pace", until: new Date(waiting.budget.nextSendAt) });
+    expect(sends).toEqual([]);
+    // Two pages and an episode name the same fan. Only one page knows he paid.
+    await testDb!.pool.query("update page_fans set total_creator_net_mills = 1 where platform_account_id = $1 and fan_id = $2",
+      [pages.lora1, (await fanRow(MISSED_TWICE)).id]);
+    const ready = await readSyncPublicLookupStatus(ctx);
+    expect(ready.demand.expedited).toBe(1);
+    expect(ready.budget.holdsBy).toBeNull();
+    expect(await reader(scripted(found(MISSED_TWICE))).runOnce()).toMatchObject({ kind: "answered" });
+    expect(askedIds()).toEqual([MISSED_TWICE]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("1 a minute", async () => {
+    await recheckMarks();
     await journalRow(30_000, 29_000);
     expect(await reader(scripted()).runOnce()).toMatchObject({ kind: "wait", why: "minute_budget" });
     expect(sends).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("50 a day: the 51st waits for the oldest to leave the 24 hours", async () => {
-    for (let index = 0; index < 50; index += 1) await journalRow(23 * 3_600_000 - index * 60_000, 23 * 3_600_000 - index * 60_000 - 500);
+  async function history(count: number) {
+    await testDb!.pool.query(
+      `insert into fansly_send_log (page_id, guard_token, source, operation, holder_host, holder_pid, holder_role,
+              holder_instance, captured_at, sent_at, completed_at, outcome, http_status)
+       select null, gen_random_uuid(), 'public_lookup', 'account_lookup_public', 'test', 1, 'sync',
+              gen_random_uuid(), t, t, t + interval '500 milliseconds', 'response', 200
+         from (select now() - interval '23 hours' + i * interval '2 minutes' as t
+                 from generate_series(0, $1::int - 1) as i) history`,
+      [count],
+    );
+  }
+
+  it("even owner requests wait until the oldest send leaves a full rolling window", async () => {
+    await recheckMarks();
+    await history(FANSLY_PUBLIC_LOOKUP_DAY_BUDGET);
     const pass = await reader(scripted()).runOnce();
     expect(pass).toMatchObject({ kind: "wait", why: "day_budget" });
     // The oldest was journaled 23 h ago: one more hour.

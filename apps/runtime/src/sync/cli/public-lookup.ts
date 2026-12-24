@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { Command, InvalidArgumentError } from "commander";
+import { FANSLY_PUBLIC_LOOKUP_DAY_BUDGET, FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES } from "@agency_hub_core/shared";
 
 import { createSyncContext, type SyncContext } from "../context.ts";
 import { cliActor, withSyncContext as withContext } from "./args.ts";
@@ -155,7 +156,8 @@ export function registerSyncPublicLookupCommands(sync: Command, deps: SyncPublic
         if (status.state.retryNotBefore !== null) deps.print(`Retry-After honoured until ${status.state.retryNotBefore}`);
         deps.print(`answers: first ${status.state.firstAnswerAt ?? "never"}, latest ${status.state.lastAnswerAt ?? "never"}`);
         deps.print(`budget: ${status.budget.sentLastDay}/${status.budget.dayBudget} requests in 24 h, last ${status.budget.lastSentAt ?? "never"}`);
-        deps.print(`demand: ${status.demand.total} fans (owner's re-check ${status.demand.byDemand.deleted_mark}, `
+        deps.print(`pace: expedited every 1 min, routine every ${FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES} min at most`);
+        deps.print(`demand: ${status.demand.total} fans, ${status.demand.expedited} expedited (owner's re-check ${status.demand.byDemand.deleted_mark}, `
           + `owner's list ${status.demand.byDemand.owner_list}, `
           + `episode partners ${status.demand.byDemand.episode_partner}, page lookup misses ${status.demand.byDemand.page_lookup_miss}, `
           + `renewed page misses ${status.demand.byDemand.page_miss_renewed}, marked fans a page sees ${status.demand.byDemand.marked_seen})`);
@@ -248,7 +250,7 @@ export function registerSyncPublicLookupCommands(sync: Command, deps: SyncPublic
       await withContext(deps, async (ctx) => {
         const result = await enqueueSyncPublicLookupFans(ctx, { platformUserIds: ids, note: options.note, actor: cliActor() });
         deps.print(`${result.asked} ids: ${result.known} known fans — ${result.enqueued} queued, ${result.alreadyPending} were already `
-          + `pending; about ${result.requests} request(s) of ${result.batchSize} ids in the reader's own pace (50 a day); `
+          + `pending; about ${result.requests} request(s) of ${result.batchSize} ids at the reader's pace (up to ${FANSLY_PUBLIC_LOOKUP_DAY_BUDGET} in 24 h); `
           + "audited as admin.fansly_public_lookup_enqueue");
         if (result.unknownIds.length > 0) {
           deps.print(`${result.unknownIds.length} id(s) have no Fansly fan in the hub and were skipped: `

@@ -1032,7 +1032,11 @@ without a public result for this absence, then established episodes and routine 
 seven days. A new absence can be checked once the previous answer is a day old. Keep `fanslyPublicLookupBatchSize`
 at **1** (default). Multiple ids can require authentication even when a single public profile works. A refusal
 stops the reader. Check the setting, the refusal and the route before resuming. Never supply a page session.
-The reader uses its own budget of one request per minute and 50 per rolling day, respecting the page pause S × (1 + u). What it writes: `fans.public_checked_at` and `public_found`; a found account loses its
+The reader waits at least four minutes after the last send for a routine refresh. An owner request or a paying
+fan without an answer for this absence can go after one minute. At most 360 routine requests fit in Hub's
+rolling 24-hour budget of 400 total. The configured pause S × (1 + u) and Retry-After also apply. Check
+`sync public-lookup status` for the expedited count, hold reason and earliest next send.
+It writes `fans.public_checked_at` and `public_found`. A found account loses its
 deleted mark, a missing one keeps it. The chat's banner and `hub thread-availability` then say «вероятно ЧС»
 (`probably_blocked`: found) or «вероятно удалён» (`probably_deleted`: not found); unchecked stays `unchecked`.
 
