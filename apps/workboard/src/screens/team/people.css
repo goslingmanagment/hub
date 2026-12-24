@@ -30,12 +30,12 @@
     vertical-align: top;
   }
 
-  /* Keep all nine owner columns together, including the scope under the headers when a page is selected. */
+  /* Keep the columns together, including the scope under the headers when a page is selected. */
   .people-table {
     --people-gap: 12px;
   }
 
-  @media (max-width: 1399px) {
+  @media (max-width: 1279px) {
     .people-table {
       --people-gap: 8px;
     }

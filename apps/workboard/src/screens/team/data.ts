@@ -238,8 +238,8 @@ function useAiSpend(period: ResolvedPeriod, enabled: boolean) {
 }
 
 export interface PeopleList {
-  /** The team's middle, for the outliers: the median of the people's averages. */
-  team: { replyMedianSeconds: number | null; unansweredAtEnd: number | null };
+  /** Median of the people's average reply times, for highlighting slow replies. */
+  teamReplyMedianSeconds: number | null;
   /** How many people have the review's numbers (the outliers are marked among three or more). */
   withQuality: number;
   /** Someone has a whole window before to compare with; false — nobody (Hub has not counted shifts that long). */
@@ -311,7 +311,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
   }, [data, spent]);
 
   return {
-    team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
+    teamReplyMedianSeconds: data?.team.replyMedianSeconds ?? null,
     withQuality,
     comparable: data === undefined || data.comparable,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,

@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * A table header in two set lines, so a narrow number column never breaks
- * its label word by word: «Без ответа / к концу». With `sub`, the second line
- * is a quiet qualifier under the whole label: «Ответ, медиана / в среднем за
- * смену» (D1: a period's average says so in its label).
+ * A narrow header splits at a chosen point («Темп / за 10 мин»).
+ * The optional line below it gives the scope, such as «вся смена».
  */
 export function Head({ lines, sub }: { lines: readonly [string, string?]; sub?: string | readonly string[] }): ReactNode {
   const [first, second] = lines;
