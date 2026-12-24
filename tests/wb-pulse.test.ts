@@ -5,7 +5,8 @@ import {
 } from "@agency_hub_core/db";
 import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
-import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { DAY, HOUR, midnightOf } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { readTalks } from "../apps/runtime/src/services/fan-pulse-read.ts";
 import type { WbInput } from "../apps/runtime/src/workboard/kind.ts";
 import { pageKind } from "../apps/runtime/src/workboard/kinds/page.ts";
 import { fanAnswersAt, fanRowOf, pulseKind, type FanReading } from "../apps/runtime/src/workboard/kinds/pulse.ts";
@@ -81,6 +82,42 @@ const cases: Record<string, { one: FanReading; turns: string[] }> = {
 };
 
 describe("a fan's row", () => {
+  it("reads beyond a busy chat's short tail before declaring a gap or omitting its contacts", async () => {
+    const tail = reading([fan(NOW - DAY), team(NOW - HOUR)]).chat!;
+    const clipped = { ...tail, partial: true };
+    const longer = reading([fan(NOW - 38 * DAY), team(NOW - 10 * DAY), fan(NOW - 9 * DAY), ...tail.events]).chat!;
+    const around = { hands: HANDS, live: new Set<string>() };
+    const doc = (chat: PulseChat) => fanRowOf(1, reading(tail.events, {}, { chat }), around, new Date(NOW)).doc!;
+    expect(doc(clipped)).toMatchObject({ fan: { reason: "history" }, tally: { contacts: null } });
+
+    const execute = vi.fn().mockResolvedValueOnce({ rows: [clipped] }).mockResolvedValueOnce({ rows: [longer] });
+    const { talks } = await readTalks({ execute }, 1, ["33"], [], { asOf: new Date(NOW) }, new Set(["33"]));
+    const restored = doc(talks[0]!);
+    expect(restored.fan?.reason).not.toBe("history");
+    expect(restored.fan?.reconnect).toBe(false);
+    expect(restored.tally.contacts).toEqual([{ by: "person 7", came: "reply" }]);
+  });
+
+  it("counts the three days of silence before the first Moscow day, including the exact boundary", async () => {
+    const start = midnightOf(NOW) - 33 * DAY;
+    for (const delta of [0, 1]) {
+      const clipped = { ...reading([fan(start + delta), team(NOW - HOUR)]).chat!, partial: true };
+      const execute = vi.fn().mockResolvedValue({ rows: [clipped] });
+      await readTalks({ execute }, 1, ["33"], [], { asOf: new Date(NOW) }, new Set(["33"]));
+      expect(execute).toHaveBeenCalledTimes(delta ? 2 : 1);
+    }
+  });
+
+  it("keeps a real gap and bounds the second read even if the longer tail is still short", async () => {
+    const clipped = { ...reading([fan(NOW - DAY), team(NOW - HOUR)]).chat!, partial: true };
+    for (const complete of [false, true]) {
+      const execute = vi.fn().mockResolvedValue({ rows: [clipped] });
+      const { talks } = await readTalks({ execute }, 1, ["33"], [], { asOf: new Date(NOW) }, new Set(complete ? ["33"] : []));
+      expect(talks).toEqual([clipped]);
+      expect(execute).toHaveBeenCalledTimes(complete ? 2 : 1);
+    }
+  });
+
   it("updates presence separately without turning a missed profile into contact or obscuring a fresh inbound", () => {
     const around = { hands: HANDS, live: new Set<string>() };
     const seen = new Date(NOW - MINUTE).toISOString();

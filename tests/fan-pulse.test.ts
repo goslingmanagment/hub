@@ -160,6 +160,8 @@ describe("Pulse conversation decisions", () => {
     const back = [team(3), fan(0.1, "Can we talk about yesterday?")];
     for (const past of [
       "He said he had to stop messaging me last winter. I never learned why.",
+      "I put up a fence so they will leave me alone in the garden.",
+      "I hid so she'd leave me alone for a while.",
       "But you don't message me? Is everything OK?",
       "You should stop messaging and get some sleep!",
     ]) {
@@ -170,7 +172,8 @@ describe("Pulse conversation decisions", () => {
       expect(row([fan(6, "Leave me alone."), fan(4, past), ...back])).toMatchObject({ reason: "boundary", stopAt: iso(at(6)) });
     }
     for (const refusal of ["Stop messaging me and go to sleep.", "Do not text me. Understood?", "Can you stop contacting me?",
-      "Better stop messaging and go to sleep. Never again.", "Can we agree and you don't text me?"]) {
+      "Better stop messaging and go to sleep. Never again.", "Can we agree and you don't text me?",
+      "I muted the chat so you will leave me alone.", "They called, so please leave me alone."]) {
       expect(row([fan(4, refusal), ...back])).toMatchObject({ reason: "boundary", stopAt: iso(at(4)), reconnect: false });
     }
     expect(row([fan(4, "Stop messaging and get some sleep!")]).reason).toBe("boundary");

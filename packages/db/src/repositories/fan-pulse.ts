@@ -526,7 +526,6 @@ export type PulseSentEvent = [
   until?: PulseEvent[11],
 ];
 export type PulseChat = Omit<PulseTalk, "events" | "incoming"> & { events: PulseSentEvent[]; /** The oldest message read. */ first?: Date | null };
-const MESSAGES = 1_200;
 /** How far back a chat's personal tail is read, days. */
 export const PULSE_TALK_DAYS = 175;
 
@@ -660,8 +659,10 @@ const recurringSql = (bursts: readonly (PulseBurst & Partial<PulsePageBurst>)[])
 
 export async function pulseTalks(
   db: Db, page: number, conversations: readonly string[], bursts: readonly PulseBurst[], { asOf, live }: PulseRead,
+  depth: "normal" | "extended" = "normal",
 ): Promise<PulseChat[]> {
   if (!conversations.length) return [];
+  const messages = depth === "extended" ? 8_000 : 1_200;
   const back = (days: number) => at(new Date(asOf.getTime() - days * DAY));
   const result = await db.execute<PulseChat>(sql`
     with selected as materialized (
@@ -686,7 +687,7 @@ export async function pulseTalks(
         m.media>0 as media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
         coalesce(m.price_mills,0) as price, md5(coalesce(m.text_plain,'')) as fingerprint,
         left(coalesce(m.text_plain,'') || ' ' || coalesce(m.tip_text_plain,''),2000) as words, m.text_plain, c.ref
-      from selected c cross join lateral ${latestMessages(page, sql`c.conversation`, MESSAGES + 1,
+      from selected c cross join lateral ${latestMessages(page, sql`c.conversation`, messages + 1,
         sql`m.occurred_at>=${back(PULSE_TALK_DAYS)} and m.occurred_at<=${at(asOf)}`, live)} m
     ), classified as (
       select f.*, pe.display_name as author, a.user_id::int as sender,
@@ -714,7 +715,7 @@ export async function pulseTalks(
           when kind in ('in','out') and pos<=48 then occurred_at+interval '336 hours' else '-infinity' end as until
       from ordered
     )
-    select conversation, max(occurred_at) as last, min(occurred_at) as first, count(*)>${MESSAGES} as partial,
+    select conversation, max(occurred_at) as last, min(occurred_at) as first, count(*)>${messages} as partial,
       coalesce(json_agg(json_build_array(${msOf(sql`occurred_at`)},kind,author,
         words ~ '[?？]',price>0,coalesce(content_pending,false),btrim(words)='',words ~* '(https?://|/post/)',media,sender,
         case when until>${at(asOf)} then words end,case when isfinite(until) and until>${at(asOf)} then ${msOf(sql`until`)} end)

@@ -10,6 +10,9 @@ export interface ContactTry { by: string | null; came: "reply" | "silence" | "pe
 /** How far back the tries are counted. */
 const WINDOW = 30 * DAY;
 
+/** Include the silence needed to recognise a first contact right at the start of the report. */
+export const contactHistoryStart = (midnight: number) => midnight - WINDOW - 3 * DAY;
+
 /** An observed reply is not necessarily caused by the send. Count the first message of the
  * series once, even if a colleague adds to it. An unsigned series belongs only to the team.
  * The 72-hour observation window is independent of the longer operational reminders.
@@ -19,9 +22,10 @@ export function contactTries(a: PulseAccount, talk: PulseTalk | PulseChat | unde
   const from = now - WINDOW;
   const paid = ms(a.firstPaid);
   if (fan.account !== "seen" || fan.signal === "missing" || fan.reason === "history" || !talk || !paid || a.incomplete || a.history !== "complete") return null;
-  if (talk.partial && (talk.events[0]?.[0] ?? now) > from - 3 * DAY
-    || a.missingTimes?.some((at) => at === null || at >= from - 3 * DAY)
-    || talk.events.some((e) => e[5] && e[0] >= from - 3 * DAY)) return null;
+  const since = contactHistoryStart(now);
+  if (talk.partial && (talk.events[0]?.[0] ?? now) > since
+    || a.missingTimes?.some((at) => at === null || at >= since)
+    || talk.events.some((e) => e[5] && e[0] >= since)) return null;
   const tries: ContactTry[] = [];
   let last = Math.max(ms(a.olderIn), ms(a.olderOut?.at));
   let observed: { since: number; one: ContactTry } | undefined;
