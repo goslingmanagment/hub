@@ -10,6 +10,7 @@ import {
 import type { Built, Reading } from "../apps/workboard/src/shared/rows/answers.ts";
 import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
 import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
+import { eraseKeptRows, RowsKeeper } from "../apps/workboard/src/shared/rows/keep.ts";
 import type { RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
 import { createRereader, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
 import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
@@ -42,7 +43,7 @@ const total: WbBuilder<{ from: string; to: string }, { sum: number; at: string }
 };
 
 const stateOf = (change: Partial<WbRowsState> = {}): WbRowsState => ({
-  schema: 1, build: "a", epoch: "e", cursor: "c:1.w:1", now: new Date().toISOString(), viewer: packViewer(VIEWER), rights: "r", rows: [], sets: [], absent: [],
+  schema: 1, build: "a", cut: "x", epoch: "e", cursor: "c:1.w:1", now: new Date().toISOString(), viewer: packViewer(VIEWER), rights: "r", rows: [], sets: [], absent: [],
   health: HEALTHY, ...change,
 });
 const refusal = (status: number) => Object.assign(new Error(String(status)), { status });
@@ -59,7 +60,7 @@ function line<Args, Answer>() {
   return { asked, ask: (args: Args) => new Promise<Answer>((resolve, reject) => { asked.push({ args, answer: resolve, fail: reject }); }) };
 }
 
-function open(first: (WbRowsState & { rest?: WbNeed[] }) | null, rest?: Promise<WbSnapshotRest | null>) {
+function open(first: (WbRowsState & { rest?: WbNeed[] }) | null, rest?: Promise<WbSnapshotRest | null>, kept?: RowsKeeper) {
   const rows = line<RowsQuery, WbRowsAnswer>();
   const streams = line<{ at: FeedAt; signal: AbortSignal }, void>();
   const polls = line<{ at: FeedAt; wait: number }, readonly WbEvent[]>();
@@ -82,7 +83,7 @@ function open(first: (WbRowsState & { rest?: WbNeed[] }) | null, rest?: Promise<
     },
     page: { hidden: () => page.hidden, onReturn: listen(page.back), onHidden: listen(page.away) },
     onChanges: (changes) => seen.changes.push(changes), onLink: (state) => seen.links.push(state), onOtherBuild: (build) => seen.otherBuilds.push(build),
-    onNothing: () => { seen.nothing += 1; }, onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); },
+    onNothing: () => { seen.nothing += 1; }, onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); }, kept,
   });
   tab.start(first, rest);
   return {
@@ -255,6 +256,20 @@ describe("the stream into the rows", () => {
     await settle();
     expect([today.sum.at(-1), team.sum.at(-1), hub.tab.store.taken]).toEqual([5, 1, 1]);
     expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:1.w:9", rights: "r2" });
+  });
+
+  it("takes no part given for other rights beside the rows it has, though the stream has said nothing yet", async () => {
+    const hub = start(stateOf({ viewer: chatter(10, 11), sets: [days(TODAY)], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }] }));
+    const month = screen(hub, total, { from: "2026-12-01", to: TODAY });
+    await settle();
+    const less = { cursor: "c:1.w:9", rights: "r2", viewer: chatter(10) } as const;
+    hub.rows[0]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    // It is asked for once: everything comes anew, and this with it.
+    expect([month.sum, hub.rows.slice(1).map(({ args }) => args)]).toEqual([["waiting"], [{ tier: "1" }]]);
+    hub.rows[1]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect([month.sum.at(-1), hub.tab.store.base?.rights]).toEqual([5, "r2"]);
   });
 
   it("keeps nothing of a reader whom Hub gives no rows any more", async () => {
@@ -749,6 +764,234 @@ describe("the page's own rows", () => {
     expect([lost.sum, other.sum]).toEqual([["waiting"], ["waiting"]]);
     expect(hub.rows.slice(1).map(({ args }) => args)).toEqual(expect.arrayContaining([{ need: [wbNeedText(days("2026-12-01"))] }, { tier: "1" }]));
     expect(hub.rows).toHaveLength(3);
+  });
+});
+
+describe("the rows of a visit before", () => {
+  /** Cache Storage as browsers have it: a cache that is deleted stays with whoever has opened it, and nobody else finds it. */
+  class Storage {
+    private readonly here = new Map<string, Map<string, Response>>();
+    readonly open = async (name: string) => {
+      const cache = this.here.get(name) ?? new Map<string, Response>();
+      this.here.set(name, cache);
+      return { match: async (key: string) => cache.get(key)?.clone(), put: async (key: string, answer: Response) => void cache.set(key, answer) } as unknown as Cache;
+    };
+    readonly delete = async (name: string) => this.here.delete(name);
+    /** What the next opening would find. */
+    async copy() {
+      const answer = [...this.here.values()].flatMap((cache) => [...cache.values()]);
+      return answer.length === 0 ? null : JSON.parse(await answer[0]!.clone().text()) as { cursor: WbCursor; readAt: number; sets: WbNeed[]; rows: WireChange[] };
+    }
+  }
+  const report = { k: "report", i: "7", r: 1, d: TODAY, x: 1 } as unknown as WireRow;
+  const PAGE = { sets: [days(TODAY)], rows: [sale("a", 5)] };
+  const MONTH = days("2026-11-24", TODAY);
+  /** The copy is written when the test says that nobody needs the machine. */
+  const world = () => {
+    const storage = new Storage();
+    const idle: (() => void)[] = [];
+    return {
+      storage,
+      write: async () => {
+        for (const then of idle.splice(0)) then();
+        await settle();
+      },
+      visit(change: Partial<WbRowsState> = {}, page: Partial<WbRowsState> | null = PAGE) {
+        const hub = open(page === null ? null : stateOf({ ...page, ...change }), undefined, new RowsKeeper(storage, (then) => { idle.push(then); }));
+        opened.push(hub);
+        return hub;
+      },
+    };
+  };
+  type World = ReturnType<typeof world>;
+  /** One visit, read whole and left: `a` 5 of today, `b` 7 and `c` 1 of the days before. */
+  const visited = async (at: World = world(), change: Partial<WbRowsState> = {}) => {
+    const hub = at.visit(change);
+    await settle(200);
+    hub.rows[0]!.answer(answerOf({ ...change, sets: [MONTH, { kind: "report", keys: ["7"] }], rows: [sale("b", 7, "2026-12-01"), sale("c", 1, "2026-12-02"), report] }));
+    await settle();
+    await at.write();
+    return { ...at, hub };
+  };
+  const asked = (hub: Opened) => hub.rows.map(({ args }) => args);
+  /** Without a silence of the stream meanwhile. */
+  const later = (ms: number) => { vi.setSystemTime(Date.now() + ms); };
+
+  it("join the page's once Hub has said what changed since, and nothing else is asked for", async () => {
+    const { storage, visit, write, hub: before } = await visited();
+    before.frame("c:1.w:1", "c:1.w:2", gone("c", 2));
+    before.hide();
+    // A minute has not passed since the copy was made.
+    await write();
+    expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:1", sets: [days(TODAY), MONTH], rows: [sale("a", 5), sale("b", 7, "2026-12-01"), sale("c", 1, "2026-12-02")] });
+    later(60 * SECOND);
+    before.hide();
+    await write();
+    expect(await storage.copy()).toEqual({ cursor: "c:1.w:2", readAt: NOW + 200, sets: [days(TODAY), MONTH], rows: [sale("a", 5), sale("b", 7, "2026-12-01"), gone("c", 2)] });
+
+    const hub = visit({ cursor: "c:1.w:5", rows: [sale("a", 6, TODAY, 5)] });
+    await settle(200);
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    const older = screen(hub, total, { from: "2026-11-01", to: "2026-11-01" });
+    await settle();
+    expect(asked(hub)).toEqual([{ since: "c:1.w:2", epoch: "e", rights: "r" }, { need: [wbNeedText(days("2026-11-01"))] }]);
+    // The stream goes on from the page's own place meanwhile, and what it says stands.
+    expect(hub.streams[0]!.args.at.cursor).toBe("c:1.w:5");
+    hub.frame("c:1.w:5", "c:1.w:7", sale("d", 100, "2026-12-03", 7), gone("b", 6));
+    expect(month.sum).toEqual(["waiting"]);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:6", changes: [sale("a", 6, TODAY, 5), sale("b", 8, "2026-12-01", 5), sale("e", 20, "2026-12-04", 4), gone("c", 2)] }));
+    await settle(SECOND);
+    expect([month.sum, older.sum]).toEqual([["waiting", 126], ["waiting"]]);
+    expect(hub.rows).toHaveLength(2);
+    later(60 * SECOND);
+    hub.hide();
+    await write();
+    // Of the visit that read them whole, however many went by.
+    expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:7", readAt: NOW + 200 });
+  });
+
+  it.each<[string, (question: Opened["rows"][number]) => void]>([
+    ["Hub does not go on from them", (question) => question.answer(answerOf({ changes: null }))],
+    ["Hub is of another build", (question) => question.answer(answerOf({ build: "b", changes: [] }))],
+    ["Hub refuses", (question) => question.fail(refusal(400))],
+  ])("are not shown when %s: everything is asked for as without them", async (_why, answer) => {
+    const { visit } = await visited();
+    const hub = visit();
+    await settle(200);
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    await settle(500);
+    expect(asked(hub)).toHaveLength(1);
+    answer(hub.rows[0]!);
+    await settle();
+    expect(asked(hub).slice(1)).toEqual(expect.arrayContaining([{ need: [wbNeedText(MONTH)] }, { tier: "1" }]));
+    expect(month.sum).toEqual(["waiting"]);
+  });
+
+  it.each<[string, Partial<WbRowsState>]>([
+    ["another login", { viewer: packViewer({ ...VIEWER, userId: 2 }) }],
+    ["other rights", { rights: "r2" }],
+    ["other revisions", { epoch: "e2" }],
+    ["rows of another shape", { schema: 2 }],
+    ["rows cut otherwise", { cut: "y" }],
+  ])("are erased by a page of %s, and the tab they were of writes to nobody", async (_whose, change) => {
+    for (const page of [PAGE, null]) {
+      const { storage, visit, write, hub: before } = await visited();
+      const hub = visit(change, page);
+      await settle(200);
+      // A page without rows learns whose it is from the first answer.
+      if (page === null) hub.rows[0]!.answer(answerOf({ ...change, more: "2" }));
+      await settle();
+      expect(asked(hub)).toEqual(page === null ? [{ tier: "1" }, { more: "2" }] : [{ tier: "1" }]);
+      expect(await storage.copy()).toBeNull();
+      later(60 * SECOND);
+      before.hide();
+      await write();
+      expect(await storage.copy()).toBeNull();
+    }
+  });
+
+  it.each<[string, (hub: Opened, storage: Storage) => void]>([
+    ["somebody signs out in another tab", (_hub, storage) => eraseKeptRows(storage)],
+    ["a page is taken from the reader", (hub) => hub.say({ t: "revoke", what: { pages: [10] } })],
+    ["the session is taken", (hub) => hub.say({ t: "revoke", what: "all" })],
+    ["the reader's rights are others", (hub) => hub.say({ t: "resync", why: "rights" })],
+    ["nobody is signed in any more", (hub) => hub.streams.at(-1)!.fail(refusal(401))],
+  ])("are erased when %s, with what a tab was about to write", async (_why, happen) => {
+    const { storage, write, visit, hub } = await visited();
+    later(60 * SECOND);
+    hub.hide();
+    const neighbour = visit();
+    await settle(200);
+    expect(await storage.copy()).not.toBeNull();
+    happen(hub, storage);
+    await settle();
+    await write();
+    neighbour.rows[0]!.answer(answerOf({ changes: [] }));
+    await settle();
+    later(60 * SECOND);
+    neighbour.hide();
+    await write();
+    expect(await storage.copy()).toBeNull();
+  });
+
+  it("are written of nothing that is not whole or not Hub's word, and once more after everything is read anew", async () => {
+    const { storage, write, visit } = world();
+    const hub = visit();
+    await settle(200);
+    hub.beat();
+    hub.hide();
+    await write();
+    // The rest is still on its way.
+    expect(await storage.copy()).toBeNull();
+    hub.rows[0]!.answer(answerOf({ sets: [{ kind: "sale" }], rows: [sale("b", 7)] }));
+    await settle();
+    hub.tab.store.hide("sale", (row) => row.i === "b", 5 * SECOND);
+    await write();
+    expect(await storage.copy()).toBeNull();
+    await settle(5 * SECOND);
+    hub.hide();
+    await write();
+    expect((await storage.copy())?.rows).toEqual([sale("a", 5), sale("b", 7)]);
+
+    later(60 * SECOND);
+    hub.frame("c:1.w:8", "c:1.w:9");
+    hub.hide();
+    await write();
+    expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:1" });
+    hub.rows.at(-1)!.answer(answerOf({ cursor: "c:1.w:9", sets: [{ kind: "sale" }], rows: [sale("b", 9, TODAY, 9)] }));
+    await settle();
+    await write();
+    expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:9", rows: [sale("b", 9, TODAY, 9)] });
+
+    hub.show();
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    hub.rows.at(-1)!.answer(answerOf({ rights: "r2", cursor: "c:1.w:9", sets: [{ kind: "sale" }], rows: [sale("a", 5)] }));
+    await settle();
+    await write();
+    const next = visit({ rights: "r2" });
+    await settle(200);
+    expect(asked(next)).toEqual([{ since: "c:1.w:9", epoch: "e", rights: "r2" }]);
+  });
+
+  it("do not come back when something is taken from the reader while Hub is asked", async () => {
+    const { visit } = await visited();
+    const hub = visit();
+    await settle(200);
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    expect(asked(hub)).toEqual([{ since: "c:1.w:1", epoch: "e", rights: "r" }, { tier: "1" }]);
+    hub.rows[1]!.answer(answerOf({ sets: [MONTH], rows: [] }));
+    await settle();
+    hub.rows[0]!.answer(answerOf({ changes: [] }));
+    await settle(SECOND);
+    expect(month.sum).toEqual(["waiting", 0]);
+    expect(hub.rows).toHaveLength(2);
+  });
+
+  it("are read whole again after a week, when they cannot be read, and where there is no place for them", async () => {
+    const { storage, visit } = await visited();
+    vi.setSystemTime(NOW + 8 * 86_400_000);
+    const late = visit();
+    await settle(200);
+    expect(asked(late)).toEqual([{ tier: "1" }]);
+    const broken = await visited();
+    const cache = await broken.storage.open("wb-rows");
+    const { headers } = (await cache.match("/workboard/rows"))!;
+    await cache.put("/workboard/rows", new Response("{\"cursor\":", { headers }));
+    const after = broken.visit();
+    await settle(200);
+    expect(asked(after)).toEqual([{ tier: "1" }]);
+    const refused = async () => { throw new Error("SecurityError"); };
+    const nowhere = open(stateOf(PAGE), undefined, new RowsKeeper({ open: refused, delete: refused }, (then) => then()));
+    opened.push(nowhere);
+    await settle(200);
+    expect(asked(nowhere)).toEqual([{ tier: "1" }]);
+    nowhere.rows[0]!.answer(answerOf({ sets: [MONTH] }));
+    await settle();
+    nowhere.say({ t: "revoke", what: { pages: [10] } });
+    await settle();
+    expect(await storage.copy()).not.toBeNull();
   });
 });
 

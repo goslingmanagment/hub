@@ -67,9 +67,12 @@ export interface WbChangedRow extends WbStoredRow {
   gone: { kind: WbKindName; key: string; audience: WbAudience | null } | null;
 }
 
-/** What changed after these revisions, in no order; null — more than `limit` rows did, and none of them is read. */
-export async function readWbChanges(db: Database, after: Readonly<Record<WbLane, number>>, limit: number): Promise<WbChangedRow[] | null> {
-  const since = sql`((r.lane = 'chat' and r.rev > ${after.chat}::bigint) or (r.lane = 'work' and r.rev > ${after.work}::bigint))`;
+/** What changed after these revisions but of the kinds `without`, in no order; null — more than `limit` rows did, and none of them is read. */
+export async function readWbChanges(
+  db: Database, after: Readonly<Record<WbLane, number>>, limit: number, without: readonly WbKindName[] = [],
+): Promise<WbChangedRow[] | null> {
+  const others = without.length === 0 ? sql`` : sql` and (case when r.kind = ${WB_GONE_KIND} then r.doc->>'k' else r.kind end) <> all(${sql.param([...without])}::text[])`;
+  const since = sql`((r.lane = 'chat' and r.rev > ${after.chat}::bigint) or (r.lane = 'work' and r.rev > ${after.work}::bigint))${others}`;
   const counted = await db.execute<{ n: number }>(sql`select count(*)::int as n from (select 1 from wb_rows r where ${since} limit ${limit + 1}) t`);
   if (counted.rows[0]!.n > limit) return null;
   const result = await db.execute<Row & { lane: WbLane; deleted: boolean; now_audience: WbAudience | null }>(sql`

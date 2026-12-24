@@ -190,8 +190,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
     by `wireOf` alone. A new kind joins with one line in
-    `workboard/depths.ts` (how much of it a tab holds from the start; `asked` — nothing, a row is read by its key), and in
-    `snapshot.ts` when a first screen shows it. A kind made of another's rows is whole no earlier than that one is, so a list
+    `workboard/depths.ts` (how much of it a tab holds from the start) or with its name in `WB_ASKED_KINDS`
+    (`packages/shared/src/wb/types.ts`: nothing, a row is read by its key), and in `snapshot.ts` when a first screen shows it. A kind made of another's rows is whole no earlier than that one is, so a list
     says «Считаем» and is never a part of itself.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
@@ -199,6 +199,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     (`revoke`), forgets every row they hold, for a row of several pages or people is named by none of them, and asks for the rows anew.
     Whoever has more keeps the screen, and what they type there, until the new rows are here. A tab that was away compares its
     rights with the first answer's itself (`wbLostBetween`, `packages/shared/src/wb/viewer.ts`, the one rule of what is a loss).
+  - A tab that kept its rows since a visit before asks for no more than what changed: `rows?since=` is the stream's own reading and
+    its own refusals (`changesSince`) as one answer, of every kind but `WB_ASKED_KINDS`, which are left out before they are counted: one
+    recomputation of `pulse` is more rows than anybody is told of at once. `changes: null` — ask for everything.
+    How a stored row is cut for its reader (`wireOf`, `forViewer`, `visible`) is no part of its revision: `cut` in every answer
+    is the print of that code, made at the build (`wire` of `scripts/wb-rule-hashes.mjs`).
   - «What changed» for whoever does not listen to the stream (`workboardLive`, the released ChatGoose's `shiftReportLive`) is
     `workboard/live.ts`: the topics (`packages/shared/src/wb/topics.ts`) of the rows that changed for this reader since their cursor.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
@@ -213,8 +218,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - A row that fails keeps its last document and is tried each minute: `wb_audit` (`denied` — a column nobody tracks). So does a day.
   - By hand: `cli workboard:rebuild [kinds…]` (`day` — every day's sales); `cli workboard:track off` when the marks slow the
     writers, `on` computes all anew.
-  - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory alone: the page's
-    `#wb-snapshot` (a page without one asks at once) and `#wb-rest`, one stream of changes, the rest loaded beside it. There is no other way:
+  - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory: the page's
+    `#wb-snapshot` (a page without one asks at once) and `#wb-rest`, one stream of changes, the rest loaded beside it. For the next
+    opening the tab keeps one copy of that memory in Cache Storage (`keep.ts`; not in the preview, nor in a frame): written when it is whole,
+    then every ten minutes and when the tab is left; read only by a page of the same login, rights, epoch, `schema` and `cut`; and joined to
+    the page's rows in one step with what changed since, so no screen shows it before Hub's word. A sign-out, a 401, `revoke` and
+    `resync` for the rights or the epoch erase it, and a page of anybody else does. Erased, it is gone for every tab: each writes only into
+    the cache it has opened itself. Without it everything is asked for. There is no other way:
     refused, the tab says so, goes on asking and shows «Повторить». A screen reads `useAnswer(builder, question)` in its
     `data.ts`: right to the moment and never of another period, so it has no query key, no timer and no «refresh».
     `useAnswerOrAsk(builder, question, query)` asks Hub where the rows tell nothing: a day before their first, the ledger's word

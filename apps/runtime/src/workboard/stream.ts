@@ -1,6 +1,6 @@
 import { readWbChanges, type Database, type WbChangedRow } from "@agency_hub_core/db";
 import {
-  parseWbCursor, visible, wbCursorOf, wbLostBetween, type WbCursor, type WbEvent, type WbKindName, type WbLane, type WbNeed, type WbResyncWhy, type WireChange,
+  parseWbCursor, visible, WB_ASKED_KINDS, wbCursorOf, wbLostBetween, type WbCursor, type WbEvent, type WbKindName, type WbLane, type WbNeed, type WbResyncWhy, type WireChange,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -288,8 +288,8 @@ export class WorkboardFeed {
       if (prev === moment.cursor) return;
       const rows = changes.get(prev);
       if (rows == null) return this.last(listener, resync("too_many"));
-      const told = rows.flatMap((row) => changeFor(row, ask.reader, moment.kinds) ?? []);
-      if (told.length > 50 && JSON.stringify(told).length > FRAME_MAX) return this.last(listener, resync("too_many"));
+      const told = toldOf(rows, ask.reader, moment.kinds, FRAME_MAX);
+      if (told === null) return this.last(listener, resync("too_many"));
       const at = new Date(Math.max(...LANES.map((lane) => moment.lanes[lane].appliedAt.getTime()))).toISOString();
       listener.revs = moment.revs;
       this.tell(listener, { t: "rows", prev, cursor: moment.cursor, changes: told, at });
@@ -401,8 +401,23 @@ export async function listenOnce(
 
 const resync = (why: WbResyncWhy): WbEvent => ({ t: "resync", why });
 
+/**
+ * The same as one answer, for whoever comes back with the rows of a visit before (`rows?since=`): what changed after `from.cursor`
+ * of the kinds a tab keeps. Null — those rows are not to be gone on from, or there is more than `max` letters of it.
+ */
+export async function changesSince(
+  tx: Database, ask: Pick<WbListenerAsk, "from" | "reader">, moment: WbMoment, max: number,
+): Promise<WireChange[] | null> {
+  const start = startOf(ask, moment, "");
+  if ("t" in start) return null;
+  const rows = (await changesAfter(tx, [start], moment.revs, WB_ASKED_KINDS)).get(wbCursorOf(start));
+  // Nobody has written anything since.
+  if (rows === undefined) return [];
+  return rows === null ? null : toldOf(rows, ask.reader, moment.kinds, max);
+}
+
 /** Where a reader who came goes on from; an event — what they hold is not to be gone on from. */
-function startOf({ from, reader }: WbListenerAsk, moment: WbMoment, build: string): WbRevs | WbEvent {
+function startOf({ from, reader }: Pick<WbListenerAsk, "from" | "reader">, moment: WbMoment, build: string): WbRevs | WbEvent {
   if (from.schema !== undefined && from.schema !== WB_SCHEMA) return { t: "upgrade", build, compatible: false };
   if (from.cursor === undefined) return moment.revs;
   const revs = parseWbCursor(from.cursor);
@@ -423,12 +438,14 @@ function lagOf(moment: WbMoment, queues: Awaited<ReturnType<typeof workboardQueu
 }
 
 /** What changed after each of these places, by the place's cursor; null — too much. One read for all of them. */
-async function changesAfter(tx: Database, starts: readonly (WbRevs | WbEvent)[], now: WbRevs): Promise<Map<WbCursor, WbChangedRow[] | null>> {
+async function changesAfter(
+  tx: Database, starts: readonly (WbRevs | WbEvent)[], now: WbRevs, without: readonly WbKindName[] = [],
+): Promise<Map<WbCursor, WbChangedRow[] | null>> {
   const places = new Map(starts.flatMap((start) => ("t" in start || LANES.every((lane) => start[lane] === now[lane]) ? [] : [[wbCursorOf(start), start] as const])));
   const changes = new Map<WbCursor, WbChangedRow[] | null>();
   const read = async (some: readonly (readonly [WbCursor, WbRevs])[]) => {
     const least = (lane: WbLane) => Math.min(...some.map(([, revs]) => revs[lane]));
-    const rows = await readWbChanges(tx, { chat: least("chat"), work: least("work") }, CHANGES_MAX);
+    const rows = await readWbChanges(tx, { chat: least("chat"), work: least("work") }, CHANGES_MAX, without);
     if (rows === null && some.length > 1) {
       // One who slept for long costs the others nothing.
       for (const one of some) await read([one]);
@@ -438,6 +455,12 @@ async function changesAfter(tx: Database, starts: readonly (WbRevs | WbEvent)[],
   };
   if (places.size > 0) await read([...places]);
   return changes;
+}
+
+/** What the changed rows are to this reader; null — more than `max` letters. */
+function toldOf(rows: readonly WbChangedRow[], reader: WbReader, kinds: { has(kind: WbKindName): boolean }, max: number): WireChange[] | null {
+  const told = rows.flatMap((row) => changeFor(row, reader, kinds) ?? []);
+  return told.length > 50 && JSON.stringify(told).length > max ? null : told;
 }
 
 /** What a changed row is to this reader; null — nothing. */

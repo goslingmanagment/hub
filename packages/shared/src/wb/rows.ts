@@ -91,8 +91,8 @@ export class WbRowSet {
     return changed;
   }
 
-  /** `rows` are everything there is of `needs` for this reader. */
-  load(needs: readonly WbNeed[], rows: readonly WireRow[]): Set<WbKindName> {
+  /** `rows` are everything there is of `needs` for this reader; with them may come the word of what is gone. */
+  load(needs: readonly WbNeed[], rows: readonly WireChange[]): Set<WbKindName> {
     const changed = this.apply(rows);
     for (const { kind, keys, ...where } of needs) {
       const kept = this.kept(kind);
@@ -102,6 +102,20 @@ export class WbRowSet {
       changed.add(kind);
     }
     return changed;
+  }
+
+  /** What `load` makes the same memory of, without these kinds: the parts that are whole, the rows, and the ones that are gone. */
+  copy(without: ReadonlySet<WbKindName>): { sets: WbNeed[]; rows: WireChange[] } {
+    const sets: WbNeed[] = [];
+    const rows: WireChange[] = [];
+    for (const [kind, kept] of this.kinds) {
+      if (without.has(kind)) continue;
+      for (const where of kept.whole) sets.push({ kind, ...where });
+      if (kept.asked.size > 0) sets.push({ kind, keys: [...kept.asked] });
+      for (const row of kept.rows.values()) rows.push(row);
+      for (const [i, r] of kept.gone) rows.push({ k: kind, i, r, del: 1 });
+    }
+    return { sets, rows };
   }
 
   /**

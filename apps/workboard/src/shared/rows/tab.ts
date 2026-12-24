@@ -1,6 +1,7 @@
 import { WbRowSet, type WbCursor, type WbEvent, type WbNeed, type WbRowsState, type WbSnapshotRest, type WireChange } from "@agency_hub_core/shared";
 import { RowAnswers, type RowClock } from "./answers.js";
 import { startFeed, statusOf, type Feed, type FeedAt, type FeedOptions, type FeedPage, type FeedPort, type LinkState } from "./feed.js";
+import type { RowsKeeper } from "./keep.js";
 import { RowLoader, type AskRows } from "./load.js";
 import { RowStatus } from "./status.js";
 import { baseOf, RowStore } from "./store.js";
@@ -15,6 +16,9 @@ const MINUTE = 60 * SECOND;
 const AGAIN_MS = [SECOND, 2 * SECOND, 5 * SECOND, 15 * SECOND] as const;
 /** A write's answer waits this long for its rows: Hub has computed them by the time it answers, and they are on their way. */
 const OWN_WRITE_MS = SECOND;
+/** The copy for the next opening is made again this rarely while the tab is seen, and no sooner than this when it is left. */
+const KEEP_EVERY_MS = 10 * MINUTE;
+const KEEP_GAP_MS = MINUTE;
 const pauseOf = (attempt: number) => AGAIN_MS[Math.min(attempt, AGAIN_MS.length - 1)]!;
 
 /** The stream is somebody else's, and its words are handed here (framed.ts). */
@@ -34,6 +38,8 @@ export interface RowsHost {
   onSignedOut: () => void;
   /** Calls back once the first screen is drawn and its code has had the network to itself. */
   onceDrawn: (then: () => void) => void;
+  /** Where the rows are kept for the next opening. None — nowhere: another's rows (the preview), or no place of its own (a frame). */
+  kept?: RowsKeeper | undefined;
 }
 
 export class RowsTab {
@@ -53,12 +59,15 @@ export class RowsTab {
   private ready: Promise<void>;
   private setReady: () => void = () => undefined;
   private schema: number | null = null;
+  /** Everything the moves between the screens need is here, and was read whole then: by this tab or by one before it. */
+  private wholeSince: number | null = null;
+  private keptAt = 0;
   private minute: ReturnType<typeof setTimeout> | undefined;
   private readonly stops: (() => void)[] = [];
 
   constructor(private readonly host: RowsHost) {
     this.clock = { now: () => new Date(Date.now() + this.ahead), tick: 0 };
-    this.loader = new RowLoader({ ask: this.ask, store: this.store, onEpoch: () => void this.renew() });
+    this.loader = new RowLoader({ ask: this.ask, store: this.store, onOther: () => void this.renew() });
     this.answers = new RowAnswers(this.store, this.loader, this.clock, () => this.status.tell());
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
   }
@@ -69,7 +78,7 @@ export class RowsTab {
    */
   start(first: (WbRowsState & { rest?: readonly WbNeed[] }) | null, rest: Promise<WbSnapshotRest | null> = Promise.resolve(null)): void {
     const { page, port } = this.host;
-    let brought = Promise.resolve();
+    let brought: Promise<unknown> = Promise.resolve();
     if (first !== null) {
       const rows = new WbRowSet();
       rows.load(first.sets, first.rows);
@@ -92,15 +101,17 @@ export class RowsTab {
         if (state === "up") this.loader.retry();
       },
       // Hub's client is on its way to the sign-in.
-      onSignedOut: () => this.stop(),
+      onSignedOut: () => this.signedOut(),
     };
     this.feed = typeof port === "function" ? port(options) : startFeed({ port, page, ...options });
     this.stops.push(page.onReturn(() => {
       if (Date.now() - this.minuteAt >= MINUTE) this.passMinute();
-    }));
+    }), page.onHidden(() => this.keep(KEEP_GAP_MS)));
     this.nextMinute();
-    if (first === null) void this.fill();
-    else this.host.onceDrawn(() => void brought.then(() => this.fill()));
+    if (first === null) return void this.fill();
+    const { era } = this.store;
+    // Thousands of rows at once: the first drawing goes before them. Another era: whoever began it reads everything.
+    this.host.onceDrawn(() => void Promise.all([brought, this.goOn()]).then(() => (this.wholeSince === null && this.store.era === era ? this.fill() : undefined)));
   }
 
   stop(): void {
@@ -159,9 +170,10 @@ export class RowsTab {
       case "revoke":
         if (event.what !== "all") return this.forget();
         this.store.drop();
-        this.stop();
+        this.signedOut();
         return this.host.onSignedOut();
       case "resync":
+        if (event.why === "rights" || event.why === "epoch") this.host.kept?.erase();
         return void this.renew();
       case "upgrade":
         return event.compatible ? undefined : this.outdate(event.build);
@@ -189,12 +201,34 @@ export class RowsTab {
       return answer;
     } catch (error) {
       const status = statusOf(error);
-      if (status === 401) this.stop();
+      if (status === 401) this.signedOut();
       // Of the rows as such, not of what is asked for: to a screen «404» says there is no such order.
       if (status !== null && status < 500) throw new Error("Hub gives no rows", { cause: error });
       throw error;
     }
   };
+
+  /**
+   * The rows of a visit before join the page's once Hub has said what changed since, in one step, as any part asked for beside
+   * the stream does: that goes on from the page's own place all the while. Then nothing else is to be asked for.
+   */
+  private async goOn(): Promise<void> {
+    const { base, era } = this.store;
+    // Something was taken from the reader before that.
+    if (base === null) return;
+    const kept = await this.host.kept?.take(base) ?? null;
+    if (kept === null || this.store.era !== era) return;
+    const { sets, rows, cursor: since, readAt } = kept;
+    const { epoch, rights, build } = base;
+    const brought = this.ask({ since, epoch, rights }).then(
+      // Hub of another build may count other kinds among the ones no tab holds, and says nothing of them.
+      (answer) => (answer.changes == null || answer.build !== build ? null : { sets, rows: [...rows, ...answer.changes] }),
+      () => null,
+    );
+    if (!await this.loader.expect(sets, brought)) return;
+    this.wholeSince = readAt;
+    this.keptAt = Date.now();
+  }
 
   /** Everything the moves between the screens need. */
   private async fill(): Promise<void> {
@@ -202,7 +236,8 @@ export class RowsTab {
     // Everything is being asked for anew: this is a part of it.
     for (let attempt = 0; !this.stopped && !this.renewing; attempt += 1) {
       try {
-        return await this.loader.tier();
+        if (await this.loader.tier()) this.setWhole();
+        return;
       } catch {
         const nothing = this.store.base === null;
         if (nothing) this.host.onNothing?.();
@@ -220,6 +255,7 @@ export class RowsTab {
         stop();
         this.status.setReached(this.store.base.cursor);
         this.setReady();
+        void this.host.kept?.open(this.store.base);
       },
     });
     return stop;
@@ -233,6 +269,7 @@ export class RowsTab {
   private async renew(): Promise<void> {
     if (this.renewing || this.stopped) return;
     this.renewing = true;
+    this.wholeSince = null;
     this.status.setAnew(true);
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
     this.feed?.restart();
@@ -249,6 +286,8 @@ export class RowsTab {
     this.status.setReached(this.store.base!.cursor);
     this.status.setAnew(false);
     this.setReady();
+    void this.host.kept?.open(this.store.base!);
+    this.setWhole();
     this.host.onChanges("all");
   }
 
@@ -258,6 +297,8 @@ export class RowsTab {
    * as one that came with nothing.
    */
   private forget(): void {
+    this.wholeSince = null;
+    this.host.kept?.erase();
     this.loader.stop();
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
     this.feed?.restart();
@@ -265,6 +306,27 @@ export class RowsTab {
     this.host.onChanges("all");
     // Once more when the rows are here: what changed before their cursor nobody has told the other reads.
     void this.fill().then(() => { if (!this.stopped) this.host.onChanges("all"); });
+  }
+
+  private signedOut(): void {
+    this.host.kept?.erase();
+    this.stop();
+  }
+
+  private setWhole(): void {
+    this.wholeSince = Date.now();
+    this.keep(0);
+  }
+
+  /** The copy for the next opening, unless there is one younger than this. */
+  private keep(gap: number): void {
+    if (this.wholeSince === null || this.stopped || Date.now() - this.keptAt < gap) return;
+    this.host.kept?.put(() => {
+      const copy = this.wholeSince === null || this.stopped ? null : this.store.copy();
+      if (copy === null) return null;
+      this.keptAt = Date.now();
+      return { ...copy, readAt: this.wholeSince! };
+    });
   }
 
   private outdate(build: string): void {
@@ -310,5 +372,6 @@ export class RowsTab {
     this.clock.tick += 1;
     this.store.wakeAll();
     this.nextMinute();
+    this.keep(KEEP_EVERY_MS);
   }
 }

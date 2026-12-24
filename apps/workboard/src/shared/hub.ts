@@ -4,6 +4,7 @@ import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } fro
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/document";
+import { eraseKeptRows } from "./rows/keep.js";
 import { steady } from "./steady.js";
 
 /**
@@ -25,6 +26,7 @@ export function goSignIn() {
   if (leaving) return;
   leaving = true;
   queryClient.clear();
+  eraseKeptRows();
   window.location.assign(signInHref());
 }
 

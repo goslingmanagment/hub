@@ -21,6 +21,15 @@ export const WB_KIND_LANES = {
 
 export type WbKindName = keyof typeof WB_KIND_LANES;
 
+/**
+ * The kinds no tab holds from the start: a screen names the row it needs. One is opened at a time (a report is up to a hundred
+ * kilobytes, an order's whole story ten), there are thousands of them (`pulse`), or other rows are made of them and no screen
+ * shows them (`sourceTexts`, `burst`). Nor does a tab keep them for the next visit, so what is told of the time between two
+ * visits (`rows?since=`) leaves them out. How much a tab holds of every other kind: apps/runtime/src/workboard/depths.ts.
+ */
+export const WB_ASKED_KINDS = ["report", "customDetail", "pulse", "sourceFan", "sourceSync", "sourceTexts", "burst"] as const satisfies readonly WbKindName[];
+export type WbHeldKind = Exclude<WbKindName, (typeof WB_ASKED_KINDS)[number]>;
+
 /** Who sees a row, written in the row itself: any one match is enough (`visible`, audience.ts). */
 export interface WbAudience {
   all?: true;

@@ -5,11 +5,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
+import ts from "typescript";
 
 // What each kind of row is computed by: a hash of kinds/<kind>.ts with everything it calls. The scheduler compares it
 // with the one the rows were computed by (`wb_kinds.rule_hash`) and computes the kind anew when they differ. `day` is the
 // sales of a day (workboard/days.ts), `review` the ready reviews of closed shifts (services/shift-review-ready.ts): they have
-// tables of their own, and one function each that computes them.
+// tables of their own, and one function each that computes them. `wire` is how a stored row is cut for its reader
+// (workboard/wire.ts: whether they see it, and every kind's `forViewer`): the row stays as it was, and its revision with it, so
+// no change tells of it whoever keeps rows cut the old way (`cut` of an answer).
 //
 // Unused exports are left out (`sideEffects: false`): otherwise one import from @agency_hub_core/db would bring the whole
 // package, and any edit in it would recompute every row. Comments, paths and the names of local variables do not count.
@@ -35,6 +38,43 @@ const ourCode = {
   },
 };
 
+/** The kinds no tab keeps the rows of: how these are cut is nothing to a kept copy (`WB_ASKED_KINDS`). */
+async function askedKinds() {
+  const [, list] = /WB_ASKED_KINDS = \[([^\]]*)\]/.exec(await readFile(path.join(workspaceRoot, "packages/shared/src/wb/types.ts"), "utf8")) ?? [];
+  const kinds = [...(list ?? "").matchAll(/"(\w+)"/g)].map(([, kind]) => kind);
+  if (kinds.length === 0) throw new Error("WB_ASKED_KINDS was looked for in packages/shared/src/wb/types.ts");
+  return new Set(kinds);
+}
+
+/** Of a kind's file its `forViewer` alone, with whatever that calls: what computes the row does not count. */
+const cutAlone = {
+  name: "cut-alone",
+  async setup({ onLoad }) {
+    const asked = await askedKinds();
+    onLoad({ filter: /\/workboard\/kinds\/\w+\.ts$/ }, async ({ path: file }) => {
+      let text = await readFile(file, "utf8");
+      const isCut = (member) => member.name?.getText() === "forViewer";
+      const cuts = [];
+      const look = (node) => (ts.isObjectLiteralExpression(node) && node.properties.some(isCut) ? cuts.push(node) : ts.forEachChild(node, look));
+      look(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+      if (cuts.length !== 1) throw new Error(`${file}: one kind with its forViewer was looked for`);
+      const [kind] = cuts;
+      const cut = asked.has(path.basename(file, ".ts")) ? "" : kind.properties.find(isCut).getText();
+      text = `${text.slice(0, kind.getStart())}{ ${cut} }${text.slice(kind.getEnd())}`;
+      return { contents: text, loader: "ts" };
+    });
+    // Of the contracts their constants alone: a schema says what an answer may be, and cuts nothing.
+    onLoad({ filter: /\/packages\/contracts\/src\/[\w-]+\.ts$/ }, async ({ path: file }) => {
+      let text = await readFile(file, "utf8");
+      const calls = (node) => ts.isCallExpression(node) || ts.forEachChild(node, calls) === true;
+      const made = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true).statements.filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations]).filter(({ initializer }) => initializer !== undefined && calls(initializer));
+      for (const { initializer } of made.reverse()) text = `${text.slice(0, initializer.getStart())}null${text.slice(initializer.getEnd())}`;
+      return { contents: text, loader: "ts" };
+    });
+  },
+};
+
 /** The version the runtime installs, by the nearest package that depends on it. */
 async function versionOf(name) {
   const packageName = name.startsWith("@") ? name.split("/").slice(0, 2).join("/") : name.split("/")[0];
@@ -46,7 +86,7 @@ async function versionOf(name) {
 }
 
 /** A file of the repository, or one export of it. */
-async function ruleHash(file, name) {
+async function ruleHash(file, name, { plugins = [ourCode], minifyIdentifiers = true } = {}) {
   const { outputFiles, metafile } = await build({
     absWorkingDir: workspaceRoot,
     ...(name === undefined
@@ -56,9 +96,11 @@ async function ruleHash(file, name) {
     format: "esm",
     logLevel: "error",
     metafile: true,
-    minify: true,
+    minifyIdentifiers,
+    minifySyntax: true,
+    minifyWhitespace: true,
     platform: "node",
-    plugins: [ourCode],
+    plugins,
     target: "node22",
     write: false,
   });
@@ -73,13 +115,15 @@ async function ruleHash(file, name) {
   };
 }
 
-/** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`, and `review`. */
+/** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`, `review` and `wire`. */
 export async function wbRuleHashes() {
   const files = (await readdir(kindsDir)).filter((name) => name.endsWith(".ts")).sort();
   return Object.fromEntries(await Promise.all([
     ...files.map(async (name) => [name.slice(0, -".ts".length), await ruleHash(path.join(kindsDir, name))]),
     ...Object.entries({ day: ["sale-homes.ts", "refreshSaleHomesForDay"], review: ["shift-review-ready.ts", "makeReview"] })
       .map(async ([kind, [file, name]]) => [kind, await ruleHash(path.join(workspaceRoot, "apps/runtime/src/services", file), name)]),
+    // By its names as they are written: a short one is given anew whenever anything before it changes, and every kept copy would go.
+    ruleHash(path.join(workspaceRoot, "apps/runtime/src/workboard/wire.ts"), "wireOf", { plugins: [cutAlone, ourCode], minifyIdentifiers: false }).then((hash) => ["wire", hash]),
   ]));
 }
 

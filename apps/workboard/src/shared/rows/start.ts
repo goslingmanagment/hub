@@ -7,6 +7,7 @@ import { setNewBuild } from "../newBuild.js";
 import { ME_KEY } from "../useMe.js";
 import { takeRest, takeSnapshot } from "./boot.js";
 import type { FeedPage, FeedPort } from "./feed.js";
+import { RowsKeeper } from "./keep.js";
 import { createRereader } from "./signals.js";
 import { RowsTab } from "./tab.js";
 import { setRowsTab } from "./useBuilt.js";
@@ -35,6 +36,13 @@ const page: FeedPage = {
 /** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
 const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
 
+/** Nobody needs the machine: Safari does not say when, a second is long enough. A tab that is left does not wait. */
+const whenIdle = (then: () => void) => {
+  if (page.hidden()) then();
+  else if (typeof requestIdleCallback === "function") requestIdleCallback(then, { timeout: 10_000 });
+  else setTimeout(then, 1_000);
+};
+
 /** Who opened a page that came with its rows, their menu, and the build of both. */
 export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav" | "build">;
 
@@ -52,6 +60,7 @@ export function startRows(): WholePage | null {
   const rereader = createRereader(queryClient, { hidden: page.hidden });
   const tab = new RowsTab({
     ask: (query) => kernel.workboardRows({ query }), port, page, onceDrawn,
+    kept: previewId === null && "caches" in window ? new RowsKeeper(caches, whenIdle) : undefined,
     onChanges: rereader.hear,
     onOtherBuild: setNewBuild,
     onSignedOut() {
