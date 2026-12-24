@@ -1,4 +1,4 @@
-import { pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
+import { comparePulsePriority, pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 
 export type Row = FanPulseRow;
@@ -248,7 +248,7 @@ export function compare(key: Sort, reverse = false) {
     if (key === "spend30") return direction * (b.metrics.spend30Mills - a.metrics.spend30Mills);
     if (key === "due" && a.nextCheck !== b.nextCheck) return (timesOf(a).nextCheck || Infinity) - (timesOf(b).nextCheck || Infinity);
     if (key === "author") return timesOf(b).lastByMe - timesOf(a).lastByMe;
-    if (key === "priority" && a.priority !== b.priority) return b.priority - a.priority;
+    if (key === "priority") return comparePulsePriority(a, b);
     return direction * (b.grossMills - a.grossMills) || a.member - b.member;
   };
 }

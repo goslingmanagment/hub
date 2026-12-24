@@ -9,11 +9,21 @@
 .fp-table th svg { opacity: .6; }
 .fp-table th[aria-sort] button, .fp-table th button:hover { color: var(--ui-accent); }
 .fp-table th[aria-sort] svg { opacity: 1; }
-.fp-table tbody tr { cursor: pointer; scroll-margin-top: 40px; }
-.fp-table tbody tr:hover { background: var(--ui-hover-soft); }
+.fp-table tbody tr[data-lane] { cursor: pointer; scroll-margin-top: 40px; }
+.fp-table tbody tr[data-lane]:hover { background: var(--ui-hover-soft); }
 .fp-table tbody tr[data-current] { background: var(--wb-wash); }
 .fp-table tbody tr[data-current] td:first-child { box-shadow: inset 3px 0 0 var(--ui-accent); }
 .fp-table td { border-bottom: 1px solid var(--ui-line-soft); height: 64px; }
+.fp-section { position: relative; }
+.fp-section td:first-child { height: 32px; border-bottom: 0; }
+/* The visible column count changes with the container. A fixed colspan would create extra columns. */
+.fp-section div {
+  position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; padding-inline: 18px;
+  white-space: nowrap; font-size: 12px; color: var(--ui-text-2); background: var(--ui-bg);
+}
+.fp-section span { color: var(--ui-text-3); font-weight: 500; }
+.fp-section[data-section=hour] strong { color: var(--ui-good-text); }
+.fp-section div small { margin: 0 0 0 6px; }
 .fp-table .fp-person { width: 100%; text-align: left; min-height: 46px; scroll-margin-top: 40px; }
 .fp-table :is(b, small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fp-table b { font-weight: 530; }
@@ -76,6 +86,7 @@
   .fp-table th { font-size: 12px; }
 }
 @container (max-width: 670px) {
+  .fp-section div { padding-inline: 12px; }
   .fp-table .fp-gross, .fp-table .fp-sub, .fp-quick > :is(div,span) { display: none; }
   .fp-table .fp-person .fp-compact, .fp-quick > svg { display: block; }
   .fp-table .fp-quick { width: 34px; padding: 0; color: var(--ui-text-3); }
@@ -86,6 +97,7 @@
   .fp-table :is(th,td):first-child { padding-left: 12px; }
 }
 @container (max-width: 515px) {
+  .fp-section div small { display: none; }
   .fp-table .fp-team, .fp-table .fp-last, .fp-action small { display: none; }
   .fp-table .fp-action { width: 41%; }
   .fp-table .fp-name :is(.fp-mini-team,.fp-mini-fan), .fp-table .fp-action .fp-why-line { display: block; }
@@ -152,6 +164,8 @@
   }
   .fp-table[data-previews] thead { position: sticky; top: 0; z-index: 1; background: var(--ui-hover-soft); }
   .fp-table[data-previews] thead tr { padding: 0; }
+  .fp-table[data-previews] .fp-section { display: block; padding: 0; }
+  .fp-table[data-previews] .fp-section td { display: flex; align-items: center; height: 32px; }
   .fp-table[data-previews] :is(th,td) { width: auto; height: auto; border: 0; }
   .fp-table[data-previews] th:first-child, .fp-table[data-previews] .fp-action { width: auto; }
   .fp-table[data-previews] th { position: static; padding-block: 8px; }

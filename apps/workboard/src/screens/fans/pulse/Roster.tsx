@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
-import { pulseTaskState } from "@agency_hub_core/shared";
+import { pulsePriorityGroup, pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
 import { useMinute } from "../useMinute.js";
 import {
@@ -15,6 +15,8 @@ export type Column = "gross" | "spend30" | "last" | "seen" | "team";
 type Props = {
   pageLabel: string;
   rows: Row[];
+  shownTo: number;
+  shift: boolean;
   picked: number;
   asOf: string;
   mask: boolean;
@@ -155,22 +157,61 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   </tr>;
 });
 
-type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy">;
+type Section = ReturnType<typeof pulsePriorityGroup>;
+const sectionTitles: Record<Section, string> = {
+  hour: "Входящие за последний час", day: "Входящие 1–24 ч назад",
+  earlier: "Ждут ответа сутки и дольше", review: "Важные проверки",
+  focus: "Реактивация", routine: "Остальные проверки",
+};
+type SectionHeader = { section: Section; count: number; answers: number };
+
+/** Counts are for the entire filtered queue, even when only its first part is on screen. */
+function sectionStarts(rows: Row[], now: number) {
+  const starts = new Map<number, SectionHeader>();
+  let current: SectionHeader | undefined;
+  for (const row of rows) {
+    const section = pulsePriorityGroup(row, now);
+    if (current?.section !== section) {
+      current = { section, count: 0, answers: 0 };
+      starts.set(row.member, current);
+    }
+    current.count++;
+    if (row.lane === "answer") current.answers++;
+  }
+  return starts;
+}
+
+type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy" | "shownTo" | "shift"> & { starts: ReturnType<typeof sectionStarts> | null };
 
 /** The last lines are made a group at a time: a message changes one group, not the whole list. */
-const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, ...props }: GroupProps) {
+const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, starts, ...props }: GroupProps) {
   const members = useMemo(() => (props.mask ? [] : rows.filter((r) => r.hasChat).map((r) => r.member)), [rows, props.mask]);
   const { lines, failed, loading } = useLastLines(pageLabel, members);
   const minute = useMinute(asOf);
   return <tbody>{rows.map((row, i) => {
     const line = lines[row.member];
-    return <Person {...props} key={row.member} row={row} current={i === picked} selected={marks.get(markKey(row))} asOf={minute}
-      message={failed ? "error" : line ?? (loading ? "loading" : undefined)}
-      changed={!failed && !!line && line.conversation !== row.conversation} />;
+    const header = starts?.get(row.member);
+    return <Fragment key={row.member}>
+      {header && <tr className="fp-section" data-section={header.section}>
+        <td>
+          <div role="heading" aria-level={3}>
+            <strong>{sectionTitles[header.section]}</strong>
+            <span>{header.count}</span>
+            {header.answers > 0 && header.answers < header.count && <>
+              <small>Ответить · {header.answers}</small>
+              <small>Проверить · {header.count - header.answers}</small>
+            </>}
+          </div>
+        </td>
+      </tr>}
+      <Person {...props} row={row} current={i === picked} selected={marks.get(markKey(row))} asOf={minute}
+        message={failed ? "error" : line ?? (loading ? "loading" : undefined)}
+        changed={!failed && !!line && line.conversation !== row.conversation} />
+    </Fragment>;
   })}</tbody>;
 });
 
-export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
+export function Roster({ rows, shownTo, shift, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
   // Moving through the reader changes two rows. Their actions still need the latest queue and filters.
   const current = useRef({ open, mark });
   useLayoutEffect(() => { current.current = { open, mark }; }, [open, mark]);
@@ -178,10 +219,12 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
     open: (row) => current.current.open(row),
     mark: (row, value) => current.current.mark(row, value),
   }), []);
-  const groups = useMemo(() => Array.from({ length: Math.ceil(rows.length / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
+  const starts = useMemo(() => shift && sort === "priority" ? sectionStarts(rows, Date.parse(props.asOf)) : null,
+    [shift, sort, rows, props.asOf]);
+  const groups = useMemo(() => Array.from({ length: Math.ceil(Math.min(rows.length, shownTo) / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
     const start = i * FAN_PULSE_PREVIEW_BATCH;
-    return { start, batch: rows.slice(start, start + FAN_PULSE_PREVIEW_BATCH) };
-  }), [rows]);
+    return { start, batch: rows.slice(start, Math.min(shownTo, start + FAN_PULSE_PREVIEW_BATCH)) };
+  }), [rows, shownTo]);
   function heading(column: Column, label: string) {
     const active = sort === column || (column === "last" && sort === "gap");
     const ascending = sort === "team" ? !reverse : reverse || sort === "gap";
@@ -194,7 +237,9 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
     if (event.altKey || event.metaKey || event.ctrlKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
     const current = (event.target as HTMLElement).closest<HTMLTableRowElement>("tbody tr");
     if (!current) return;
-    const next = event.currentTarget.rows[current.rowIndex + (event.key === "ArrowUp" ? -1 : 1)];
+    const step = event.key === "ArrowUp" ? -1 : 1;
+    let next = event.currentTarget.rows[current.rowIndex + step];
+    if (next?.classList.contains("fp-section")) next = event.currentTarget.rows[next.rowIndex + step];
     if (!next || next.rowIndex === 0) return;
     event.preventDefault();
     next.querySelector<HTMLButtonElement>(".fp-person")?.focus({ preventScroll: true });
@@ -213,7 +258,7 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
     {groups.map(({ start, batch }) => (
-      <Group {...props} {...actions} key={[props.pageLabel, props.mask, start].join(":")}
+      <Group {...props} {...actions} starts={starts} key={[props.pageLabel, props.mask, start].join(":")}
         rows={batch} picked={picked >= start && picked < start + batch.length ? picked - start : -1} />
     ))}
   </table>;

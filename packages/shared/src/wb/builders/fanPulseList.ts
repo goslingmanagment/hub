@@ -1,7 +1,7 @@
 import type { WbBuilder } from "../builder.ts";
 import type { WbPulseFan, WbPulseQueue } from "../kinds/pulse.ts";
 import type { WbPulseCalibration, WbPulsePageDoc, WbPulseStanding } from "../kinds/pulsePage.ts";
-import { PULSE_PAGE_SIZE, pulseQueueCounts, pulseSlice, type WbPulsePosition } from "../rules/pulse.ts";
+import { PULSE_PAGE_SIZE, pulsePosition, pulseQueueCounts, pulseSlice, type WbPulsePosition } from "../rules/pulse.ts";
 import { pulseBoardOf, pulseEveryoneOf, pulseFansOf, pulsePageOf, pulseStandingOf, type WbPulsePage } from "./fanPulse.ts";
 
 export interface WbPulseListQuery {
@@ -55,7 +55,7 @@ export const fanPulseListBuilder: WbBuilder<WbPulseListQuery, WbPulseListAnswer 
     return {
       ...answer, ...pulseEveryoneOf(board), counts: pulseQueueCounts(fans, at), queue: queue ?? "all", matched: part.matched, rows: part.rows,
       calibration: from === undefined ? studyOf(board, fans) : null,
-      next: part.more && last !== undefined ? { asOf: at, after: { priority: last.priority, gross: last.grossMills, member: last.member } } : null,
+      next: part.more && last !== undefined ? pulsePosition(last, at) : null,
     };
   },
 };
