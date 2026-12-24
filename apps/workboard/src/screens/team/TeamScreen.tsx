@@ -8,7 +8,7 @@ import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
 import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
-import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PACE_LABEL, PERIOD_PACE_HINT, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
+import { formatAiUnedited, formatReplyMedian, METRICS, PACE_LABEL, PERIOD_PACE_HINT, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { TeamTabs } from "./TeamTabs";
@@ -37,8 +37,8 @@ function GuideDisclosure() {
 /**
  * «Команда» (products plan §2.3): the team at work, one row per person of the registry (registry.ts) whatever logins
  * they hold — name, the pages they work, the slot — and the period's numbers of today's list (spec §4.3) summed over
- * the person's logins: money and its change, per hour, message pace, how fast they answer, who was left waiting at the end of a
- * shift, how much the AI wrote unedited, what the AI cost (the owner's). Working people first (without a shift in the
+ * the person's logins: money and its change, per hour, message pace, how fast they answer, how much the AI wrote
+ * unedited, what the AI cost (the owner's). Working people first (without a shift in the
  * period, the last rows); the rest of the team and «Ушли» folded with a count. The owner sees every team, a team lead
  * (or anyone who leads a team by its records) their teams (Hub cuts the reads, products package T), and nothing about
  * money but the sales. Who a person is and what they may — logins, page access, rights, the invite, agents' proposals —
@@ -161,7 +161,7 @@ export function TeamScreen() {
             )}
             {page && (
               <p className="people-note">
-                Фильтр {page} сужает смены и продажи. Темп, медиана ответа, число фанов без ответа и доля ИИ без правки считаются по всей смене.
+                Фильтр {page} сужает смены и продажи. Темп, медиана ответа и доля ИИ без правки считаются по всей смене.
                 {isOwner && " Траты на ИИ включают все страницы."}
               </p>
             )}
@@ -214,7 +214,7 @@ function CodeLink({ person, hint, status = "away" }: { person: RegistryPerson; h
   );
 }
 
-const SORT_KEYS = new Set(["who", "shifts", "sales", "hour", "pace", "reply", "unanswered", "ai", "spend"]);
+const SORT_KEYS = new Set(["who", "shifts", "sales", "hour", "pace", "reply", "ai", "spend"]);
 const DEFAULT_SORT: SortState = { key: "sales", direction: "desc" };
 
 /** The order in the address (`?sort=reply&dir=desc`): «←» from a person comes back to the same order. */
@@ -286,7 +286,7 @@ function qualityHint(key: keyof typeof METRICS): ReactNode {
 function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Column<Row>[] {
   const { period } = usePeriod();
   const versus = versusTitle(period);
-  const { team, comparable } = list;
+  const { teamReplyMedianSeconds, comparable } = list;
   const loading = list.main === "loading";
   // Outliers are marked only among three or more people with numbers (as before the registry).
   const crowd = list.withQuality >= 3;
@@ -424,24 +424,9 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
         sortFirst: "desc",
         cell: (row) => quality(row, (value) => {
           const text = formatReplyMedian(value.replyMedianSeconds);
-          const slow = crowd && value.replyMedianSeconds !== null && team.replyMedianSeconds !== null
-            && value.replyMedianSeconds >= 2 * team.replyMedianSeconds && value.replyMedianSeconds >= 120;
-          return slow ? <Mark hint={`Вдвое дольше середины команды (${formatReplyMedian(team.replyMedianSeconds)})`}>{text}</Mark> : text;
-        }),
-      },
-      {
-        key: "unanswered",
-        header: <Head lines={["Без ответа", "к концу"]} {...perShift} />,
-        headerWrap: false,
-        numeric: true,
-        hint: qualityHint("unanswered"),
-        sortValue: (row) => row.numbers.quality?.unansweredAtEnd ?? null,
-        sortFirst: "desc",
-        cell: (row) => quality(row, (value) => {
-          const text = formatUnanswered(value.unansweredAtEnd, { average: true });
-          const many = crowd && value.unansweredAtEnd !== null && team.unansweredAtEnd !== null
-            && value.unansweredAtEnd >= 3 && value.unansweredAtEnd >= 2 * Math.max(team.unansweredAtEnd, 1);
-          return many ? <Mark hint={`Вдвое больше середины команды (${formatUnanswered(team.unansweredAtEnd, { average: true })})`}>{text}</Mark> : text;
+          const slow = crowd && value.replyMedianSeconds !== null && teamReplyMedianSeconds !== null
+            && value.replyMedianSeconds >= 2 * teamReplyMedianSeconds && value.replyMedianSeconds >= 120;
+          return slow ? <Mark hint={`Вдвое дольше середины команды (${formatReplyMedian(teamReplyMedianSeconds)})`}>{text}</Mark> : text;
         }),
       },
       {
@@ -471,7 +456,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       });
     }
     return columns;
-  }, [isOwner, list.quality, list.spend, loading, crowd, comparable, team.replyMedianSeconds, team.unansweredAtEnd, versus, page]);
+  }, [isOwner, list.quality, list.spend, loading, crowd, comparable, teamReplyMedianSeconds, versus, page]);
 }
 
 function HowItCounts({ versus }: { versus: string }) {
@@ -492,9 +477,8 @@ function HowItCounts({ versus }: { versus: string }) {
       </p>
       <p><b>{PACE_LABEL}.</b> {PERIOD_PACE_HINT} В строке человека учитываем все его входы в Hub.</p>
       <p><b>{METRICS.reply.label}.</b> {METRICS.reply.hint}</p>
-      <p><b>{METRICS.unanswered.label}.</b> {METRICS.unanswered.hint}</p>
       <p><b>{METRICS.aiUnedited.label}.</b> {METRICS.aiUnedited.hint}</p>
-      <p>Медиану ответа, число фанов без ответа и долю ИИ без правки усредняем по завершённым сменам. Изменение {versus} показано для сравнения. Для расчёта оплаты его не используют.</p>
+      <p>Медиану ответа и долю ИИ без правки усредняем по завершённым сменам. Изменение {versus} показано для сравнения. Для расчёта оплаты его не используют.</p>
     </Disclosure>
   );
 }
