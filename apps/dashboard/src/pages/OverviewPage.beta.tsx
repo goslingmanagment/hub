@@ -67,12 +67,14 @@ function priorOf(row: Report["pages"][number] | Report["models"][number]) {
   };
 }
 
-function LoadingReport() {
+function LoadingReport({ reconnecting }: { reconnecting: boolean }) {
   return (
     <div role="status" className="space-y-6">
-      <span className="sr-only">Загружаем доход…</span>
-      <div className="card agency-loading" aria-hidden="true">
-        <Skeleton width="10rem" className="h-5" />
+      <div className="card agency-loading">
+        <span className={reconnecting ? "block text-sm text-text-secondary" : "sr-only"}>
+          {reconnecting ? "Восстанавливаем связь с Hub…" : "Загружаем доход…"}
+        </span>
+        {!reconnecting && <Skeleton width="10rem" className="h-5" />}
         <Skeleton width="14rem" className="h-8 mt-2 max-w-full" />
         <div className="trend-plot mt-5"><Skeleton width="100%" className="h-full" /></div>
       </div>
@@ -89,6 +91,7 @@ function AboutData({ frozen }: { frozen: boolean }) {
         Доход показан за вычетом комиссии площадок. В него входят операции, которые ждут подтверждения,
         возвраты и чарджбэки. Расходы агентства и выплаты команде здесь не учитываются.
       </p>
+      <p>Hub складывает суммы с учётом долей цента. В таблице видны только целые центы, поэтому сумма строк может немного отличаться от итога.</p>
       <p>
         Hub пересчитывает доход по сохранённым операциям каждую минуту. Часть операций может поступить с задержкой.
         Сутки начинаются в полночь по Москве. В среднее за день входят только завершённые сутки.
@@ -386,9 +389,9 @@ export function OverviewPage() {
 
   let body: ReactNode;
   if (!report && revenue.isError) {
-    body = <NoAnswerPanel retry={revenue.refetch} />;
+    body = <NoAnswerPanel retry={refreshHome} />;
   } else if (!report) {
-    body = <LoadingReport />;
+    body = <LoadingReport reconnecting={revenue.failureCount > 0} />;
   } else if (report.pages.length === 0) {
     body = isOwner
       ? <StatusPanel title="Страниц пока нет" description="Добавьте страницу в «Модели и страницы»." action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />
