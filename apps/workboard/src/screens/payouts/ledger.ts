@@ -6,11 +6,12 @@ import {
   type TeamLedgerReportDay,
   type TeamLedgerReportsResponse,
 } from "@agency_hub_core/contracts";
-import { millsFromInteger, sumMills, type Mills } from "@agency_hub_core/shared";
+import { millsFromInteger, sumMills, teamLedgerPayoutsBuilder, teamLedgerReportsBuilder, type Mills } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { daysInRange, moscowToday } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { keepPreviousPeriod, shownPeriod } from "@/shared/stalePeriod";
 import { useMe } from "@/shared/useMe";
 
@@ -23,7 +24,8 @@ import { useMe } from "@/shared/useMe";
  *     what the agency owes them now, and the paid days whose report changed;
  *   - `teamLedgerReports` — every chatter's reports of the period: the pay base
  *     by page (posted and drafted), the drafts, the posts it could not use.
- * A team lead never asks. Query keys start with "payouts".
+ * Both are made of the rows of this tab where they are served, else asked of Hub as before. A team lead never asks.
+ * Query keys start with "payouts".
  */
 
 /** One day of a person's strip: nothing, accrued and paid, accrued and still owed, or not come yet. */
@@ -143,12 +145,12 @@ export function useLedgerPayouts(period: ResolvedPeriod) {
   const { isOwner } = useMe();
   const problem = ledgerWindowProblem(period);
   const window = { from: period.from, to: period.to };
+  const asked = isOwner && problem === null;
   const queryKey = ["payouts", "ledger", window] as const;
-  const query = useQuery({
+  const query = useAnswer(teamLedgerPayoutsBuilder, asked ? window : null, {
     queryKey,
     placeholderData: keepPreviousPeriod(queryKey, ledgerScope),
     queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: window }, { signal }),
-    enabled: isOwner && problem === null,
     staleTime: 60_000,
   });
   // Another period picked: the debts of the one before stay under its own days until the ledger answers.
@@ -157,7 +159,7 @@ export function useLedgerPayouts(period: ResolvedPeriod) {
   const status = query.isError ? hubErrorStatus(query.error) : null;
   return {
     /** The owner's: a team lead sees the shift reports only. */
-    asked: isOwner && problem === null,
+    asked,
     problem,
     view: current && problem === null ? buildLedger(shown) : null,
     /** The days `view` is of while others load; null — it is of the period picked. */
@@ -165,7 +167,7 @@ export function useLedgerPayouts(period: ResolvedPeriod) {
     query,
     /** The ledger is not connected or did not answer (503). */
     unavailable: status === 503,
-    loading: isOwner && problem === null && !current && (query.isLoading || query.isFetching),
+    loading: asked && !current && (query.isLoading || query.isFetching),
   };
 }
 
@@ -209,11 +211,10 @@ export function useLedgerReports(period: ResolvedPeriod, enabled = true) {
   const window = { from: period.from, to: period.to };
   const asked = isOwner && problem === null && enabled;
   const queryKey = ["payouts", "reports", window] as const;
-  const query = useQuery({
+  const query = useAnswer(teamLedgerReportsBuilder, asked ? window : null, {
     queryKey,
     placeholderData: keepPreviousPeriod(queryKey, ledgerScope),
     queryFn: ({ signal }) => kernel.teamLedgerReports({ query: window }, { signal }),
-    enabled: asked,
     staleTime: 60_000,
   });
   const { shown, stale } = shownPeriod(query, daysOf);

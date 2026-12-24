@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   PotChargeItem,
   PotDistributionItem,
@@ -39,6 +39,7 @@ import { kernel } from "@/shared/hub";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ChainMoney } from "@/shared/saleChain";
+import { usePot } from "./data";
 import { PotFormModal } from "./PotFormModal";
 
 type Previewed = PotDistributionPreviewResponse & { expectedContentHash: string | undefined };
@@ -73,13 +74,11 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   const [search, setParam] = useSearchParam();
   const requestedDay = search.get("day") ?? "";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) ? requestedDay : moscowToday();
-  const detailQuery = useQuery({
-    queryKey: ["pot", pot.id, day] as const,
-    queryFn: ({ signal }) => kernel.potDetail({ params: { potId: pot.id }, query: { day } }, { signal }),
-  });
+  const detailQuery = usePot(pot.id, day);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [closeConfirm, setCloseConfirm] = useState(false);
+  /** The pot as it was when «Закрыть» was pressed: the debt the question names does not change under it. */
+  const [closing, setClosing] = useState<PotSummary | null>(null);
   const [postConfirm, setPostConfirm] = useState(false);
   const [reverseTarget, setReverseTarget] = useState<PotDistributionItem | null>(null);
   const [reverseReason, setReverseReason] = useState("");
@@ -199,12 +198,12 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   });
 
   const closeMutation = useMutation({
-    mutationFn: () => kernel.potClose({ params: { potId: currentPot.id } }),
-    onSuccess: () => {
-      setCloseConfirm(false);
+    mutationFn: ({ id }: PotSummary) => kernel.potClose({ params: { potId: id } }),
+    onSuccess: (_answer, { id, name }) => {
+      setClosing(null);
       void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot", currentPot.id] });
-      toast.success(`Общак «${currentPot.name}» закрыт`);
+      void queryClient.invalidateQueries({ queryKey: ["pot", id] });
+      toast.success(`Общак «${name}» закрыт`);
     },
   });
 
@@ -312,7 +311,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
           currentPot.state === "open" ? (
             <div className="pots-badges">
               <Button size="sm" variant="ghost" onClick={() => setEditOpen(true)}>Изменить</Button>
-              <Button size="sm" variant="ghost" onClick={() => setCloseConfirm(true)}>Закрыть</Button>
+              <Button size="sm" variant="ghost" onClick={() => setClosing(currentPot)}>Закрыть</Button>
             </div>
           ) : (
             <Badge tone="neutral">Закрыт</Badge>
@@ -648,20 +647,21 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
         />
       )}
 
-      {closeConfirm && (
+      {closing && (
         <Confirm
-          title={`Закрыть общак «${currentPot.name}»?`}
+          title={`Закрыть общак «${closing.name}»?`}
           message={
-            currentPot.outstandingChargeMills > 0
-              ? `Непогашенный чарджбэк ${formatMills(currentPot.outstandingChargeMills)} останется на агентстве. Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся.`
+            closing.outstandingChargeMills > 0
+              ? `Непогашенный чарджбэк ${formatMills(closing.outstandingChargeMills)} останется на агентстве. Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся.`
               : "Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся."
           }
           confirmLabel="Закрыть общак"
           pendingLabel="Закрываем…"
           isPending={closeMutation.isPending}
+          disabled={off}
           error={closeMutation.isError ? (closeMutation.error instanceof Error ? closeMutation.error.message : "Ошибка") : undefined}
-          onConfirm={() => closeMutation.mutate()}
-          onClose={() => setCloseConfirm(false)}
+          onConfirm={() => closeMutation.mutate(closing)}
+          onClose={() => setClosing(null)}
         />
       )}
 
@@ -679,6 +679,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
           confirmLabel="Провести"
           pendingLabel="Проводим…"
           isPending={postMutation.isPending}
+          disabled={off}
           onConfirm={() => postMutation.mutate(preview)}
           onClose={() => setPostConfirm(false)}
         />

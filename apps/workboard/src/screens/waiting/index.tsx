@@ -6,7 +6,7 @@ import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, heldAttemptOf, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
-import { saleQuestionsQuery } from "@/shared/decisions";
+import { useSaleQuestions } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
 import { Keep } from "@/shared/Keep";
 import { useLivePollInterval } from "@/shared/live";
@@ -96,7 +96,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
 
   // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue. Read
   // together with the list (ahead.ts), not after it; the list then says which of them go on.
-  const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && (list.isPending || has("ledger.sale_question")), refetchInterval: useLivePollInterval(5 * MINUTE) });
+  const questions = useSaleQuestions(isOwner && (list.isPending || has("ledger.sale_question")));
   const held = useHeldSends((list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null);
   const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: isOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
   const moneyOff = useMoneyOff();

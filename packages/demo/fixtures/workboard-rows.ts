@@ -7,6 +7,7 @@ import {
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
+import { moneyRows } from "./rows-money.ts";
 import { teamRows } from "./rows-team.ts";
 import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
@@ -44,6 +45,7 @@ const KINDS: DemoRows = {
   ...waitingRows,
   ...fansRows,
   ...teamRows,
+  ...moneyRows,
 };
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person"];
@@ -130,7 +132,8 @@ function viewerOf(request: DemoRequest) {
   const led = user.role === "team_lead" ? assigned : new Set(DEMO_PAGES.filter(({ modelSlug }) => ledModels.has(modelSlug)).map(({ id }) => id));
   return packViewer({
     userId: user.id, role: user.role, ownLogins: new Set([user.id]), personId: readerOf(request)?.id ?? null, owner, pages, assignedPages: assigned,
-    chatPages: pages, customsPages: pages, reportUsers: new Set([user.id]), ledPages: led, sourceBindings: owner ? null : new Set(),
+    // A chatter who leads the customs sees every page's (wb-customs.ts).
+    chatPages: pages, customsPages: request.cookie?.("hub-demo-customs-as") === "lead" ? null : pages, reportUsers: new Set([user.id]), ledPages: led, sourceBindings: owner ? null : new Set(),
     teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
   });
 }

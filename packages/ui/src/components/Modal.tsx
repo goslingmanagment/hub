@@ -113,6 +113,8 @@ export interface ConfirmProps {
   /** Hub's refusal in the screen's words: shown inside, with one button left. */
   error?: ReactNode;
   isPending: boolean;
+  /** The verb waits for something outside the question (no connection to Hub). */
+  disabled?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -134,6 +136,7 @@ export function Confirm({
   tone = "danger",
   error,
   isPending,
+  disabled = false,
   onConfirm,
   onClose,
 }: ConfirmProps) {
@@ -150,7 +153,7 @@ export function Confirm({
       ) : (
         <>
           <Button data-autofocus disabled={isPending} onClick={close}>{cancelLabel}</Button>
-          <Button variant={tone === "primary" ? "primary" : "danger"} loading={isPending} onClick={onConfirm}>
+          <Button variant={tone === "primary" ? "primary" : "danger"} loading={isPending} disabled={disabled} onClick={onConfirm}>
             {isPending && pendingLabel ? pendingLabel : confirmLabel}
           </Button>
         </>

@@ -139,7 +139,7 @@ const withAmount = (item: CustomFinding) => item.source === "sale" || (item.amou
 export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   const framed = frame !== undefined;
   const [params, setParams] = useSearchParams();
-  const board = useCustomBoard(null);
+  const board = useCustomBoard();
   const refresh = useCustomsReread();
   const data = board.data;
   const hasDone = Boolean(data?.done.closed || data?.done.given);

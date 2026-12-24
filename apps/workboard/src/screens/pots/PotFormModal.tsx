@@ -5,6 +5,7 @@ import type { PotFormula, PotParticipantPeriod, PotSummary, PotsListResponse } f
 import { Button, Checkbox, Field, Modal, Notice, Select, TextInput, toast } from "@agency_hub_core/ui";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 
 type CatalogModel = PotsListResponse["models"][number];
 type CatalogPerson = PotsListResponse["people"][number];
@@ -60,6 +61,7 @@ export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closed
   const [autoPost, setAutoPost] = useState<boolean>(pot?.autoPost ?? false);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const off = useMoneyOff();
   const activePeople = people.filter((p) => p.state !== "left");
 
   const mutation = useMutation({
@@ -184,7 +186,7 @@ export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closed
       actions={
         <>
           <Button variant="ghost" onClick={onClose} disabled={mutation.isPending}>Отмена</Button>
-          <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
+          <Button variant="primary" onClick={submit} disabled={off || mutation.isPending}>
             {mutation.isPending ? "Сохраняем…" : mode === "create" ? "Создать" : "Сохранить"}
           </Button>
         </>

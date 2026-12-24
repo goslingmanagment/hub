@@ -15,7 +15,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
-import { teamRolesBuilder } from "@agency_hub_core/shared";
+import { teamLedgerPayoutsBuilder, teamRolesBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { PEOPLE_REGISTRY_KEY } from "@agency_hub_core/ui/people";
 import type { OwnerCard, RegistryPerson, TeamPeople } from "@agency_hub_core/ui/people/registry";
@@ -65,10 +65,10 @@ export function useOwnerCard(code: string, enabled: boolean) {
  */
 export function useTermsHubFrom(enabled: boolean): string | null | undefined {
   const today = moscowToday();
-  const query = useQuery({
-    queryKey: ["people", "terms-hub-from", today] as const,
-    queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: { from: today, to: today } }, { signal }),
-    enabled,
+  const window = { from: today, to: today };
+  const query = useAnswer(teamLedgerPayoutsBuilder, enabled ? window : null, {
+    queryKey: ["people", "terms-hub-from", today],
+    queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: window }, { signal }),
     staleTime: 10 * MINUTE,
     retry: false,
   });

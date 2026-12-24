@@ -24,7 +24,7 @@ export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, 
       return { queryKey: ["today", "day"], query: () => import("@/screens/today/data").then((data) => data.todayQuery()) };
     case "customs":
       // CustomsEntry always chooses its board by the all-pages read.
-      return { queryKey: ["customOrders", "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardQuery(null)) };
+      return { queryKey: ["customOrders", "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardTarget.query()) };
     case "fans":
       return queryTarget(fanPagesQuery());
     case "learn":

@@ -70,6 +70,8 @@ function make(...asked: Parameters<typeof wbBuild<unknown, unknown>>): ReturnTyp
 
 export class RowAnswers {
   private readonly questions = new Map<WbBuilder<unknown, unknown>, Map<string, Question>>();
+  /** The kinds whose answers stand still, and how many want it. */
+  private readonly held = new Map<WbKindName, number>();
 
   constructor(
     private readonly store: RowStore, private readonly loader: RowLoader, private readonly clock: RowClock,
@@ -114,6 +116,18 @@ export class RowAnswers {
     return from;
   }
 
+  /**
+   * An answer already made of the kind stays as it is until it is let go of, whatever its rows become: something on the
+   * screen plays its leaving first. What is taken from the reader, or read anew, goes at once all the same.
+   */
+  hold(kind: WbKindName): () => void {
+    this.held.set(kind, (this.held.get(kind) ?? 0) + 1);
+    return () => {
+      this.held.set(kind, this.held.get(kind)! - 1);
+      this.store.wakeAll();
+    };
+  }
+
   /** What the open screens lack of these rows. */
   missing(rows: Pick<WbRowSet, "read">, viewer: WbViewer): WbNeed[] {
     const needs = new Map<string, WbNeed>();
@@ -148,6 +162,7 @@ export class RowAnswers {
     const { store, loader, clock } = this;
     const { entry } = question;
     if (store.base === null) return WAITING;
+    if (entry?.built.state === "here" && entry.era === store.era && [...entry.versions.keys()].some((kind) => (this.held.get(kind) ?? 0) > 0)) return entry.built;
     if (entry !== null && entry.era === store.era && entry.tick === clock.tick
       && (entry.loads === null || entry.loads === loader.version)
       && [...entry.versions].every(([kind, version]) => store.version(kind) === version)) return entry.built;

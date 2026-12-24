@@ -5,7 +5,7 @@ import { useCustomBoard } from "./data";
 import { CustomsFactsScreen } from "./facts";
 
 export function CustomsEntry() {
-  const board = useCustomBoard(null);
+  const board = useCustomBoard();
   if (board.data) return <CustomsFactsScreen />;
   return (
     <>
