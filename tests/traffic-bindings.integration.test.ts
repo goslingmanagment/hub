@@ -21,12 +21,14 @@ import {
   TrafficLinkAlreadyBoundError,
   type TrafficBindingsChangeSet,
 } from "@agency_hub_core/db";
+import { fanPulsePagesBuilder } from "@agency_hub_core/shared";
 
 import { NotFoundError } from "../apps/runtime/src/services/errors.ts";
-import { pulsePages, pulsePageFor } from "../apps/runtime/src/services/fan-pulse.ts";
+import { pulsePageFor } from "../apps/runtime/src/services/fan-pulse.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../apps/runtime/src/services/fan-sources.ts";
 import { teamPagesFor } from "../apps/runtime/src/services/teams.ts";
 import { bindNewTrafficLink, TRAFFIC_BINDINGS_FILE_FORMAT } from "../apps/runtime/src/services/traffic-bindings.ts";
+import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import {
   resetIntegrationDatabase,
   startIntegrationTestDatabase,
@@ -286,7 +288,7 @@ describe("two writers at once (П9.6)", () => {
     expect(await setSourceAccess(db, access)).toMatchObject({ change: false, written: false });
     expect((await fanSources(app, reader())).sources.map((s) => s.binding)).toEqual([binding]);
     expect(await teamPagesFor(app, reader())).toEqual([]);
-    expect(await pulsePages(app, reader())).toEqual({ pages: [] });
+    expect(await fromRows(app, reader(), fanPulsePagesBuilder, {})).toEqual({ pages: [] });
     await expect(pulsePageFor(app, reader(), "lora-vip-of")).rejects.toBeInstanceOf(NotFoundError);
     expect((await fanSources(app, reader(otherLogin))).sources).toEqual([]);
     await expect(fanSourceHistory(app, reader(), binding, member)).resolves.toMatchObject({ member });

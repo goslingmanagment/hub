@@ -8,9 +8,6 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { teamShiftReportsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShiftReports.ts";
-import { teamShiftSalesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShiftSales.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WbAuditor } from "../apps/runtime/src/workboard/audit.ts";
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
@@ -32,9 +29,10 @@ import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
+import { sameTeamPeriods } from "./helpers/workboard-roads.ts";
 
 // The shifts' money out of the rows: whose a sale is counted as, what is left outside every shift and what a report hands
-// in are the old reads' to the mill, for the owner, a lead of some of the pages and a chatter, who has nobody else's work
+// in are the plain count's to the mill, for the owner, a lead of some of the pages and a chatter, who has nobody else's work
 // and no sum of a page. The day's own count of its sales tells of one the rows lost.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -143,14 +141,12 @@ describe("the shifts' money out of the rows", () => {
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("is what the old reads count, to each reader", async (context) => {
+  it("is what is counted on the spot, to each reader", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
     const boss = await reader("boss");
     for (const one of [...await Promise.all(LOGINS.map(reader)), await previewPrincipal(app, boss, made.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 9, now: REPORTS_NOW }), [teamShiftSalesCheck, teamShiftReportsCheck]);
-      expect(reports.map(({ operation, asked, differs, unanswered, errors }) => ({ operation, asked: asked > 10, differs: [...differs], unanswered, errors })), `${one.user.username} ${one.previewOwnerId ?? ""}`)
-        .toEqual(["teamShiftSales", "teamShiftReports"].map((operation) => ({ operation, asked: true, differs: [], unanswered: 0, errors: [] })));
+      await sameTeamPeriods(app, one, REPORTS_NOW);
     }
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 

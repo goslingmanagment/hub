@@ -382,7 +382,7 @@ export const RETIRED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "ofapiDmReadthroughReconcileEnabled",
   "onlyFansTopSpendersEnabled",
   "onlyFansDmPollingEnabled",
-  // Closed shifts and their numbers are read from the shift book and `shift_numbers`.
+  // A closed shift's numbers are read from `shift_numbers`; the shift book is gone.
   "teamNumbersFromTable",
   "teamShiftsFromTable",
   // «Кастомы оплачены, не отданы» counts the custom orders everywhere: the old table fan_customs is read by nothing.

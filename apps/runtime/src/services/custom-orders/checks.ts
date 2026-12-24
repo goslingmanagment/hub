@@ -87,7 +87,7 @@ const OVERDUE_STATES: readonly CustomOrderRow["state"][] = ["recorded", "paid", 
 export function orderFindings(input: {
   orders: readonly CustomOrderRow[];
   now: Date;
-  /** Who leads customs: one owner, or by the page's model (`customsLeadOwner`, per model since 0415). */
+  /** Who leads customs: one owner, or by the page's model (per model since 0415). */
   lead: LeadOf;
   /** Who gives a shot order (`giverOf`); absent — its taker as stored, else the check's leader. */
   giverOf?: GiverOf;

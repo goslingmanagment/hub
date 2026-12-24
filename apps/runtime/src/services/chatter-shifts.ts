@@ -2,9 +2,7 @@ import {
   CHATTER_SHIFTS_MAX_WINDOW_DAYS,
   type ClientActivityBody,
   type ClientActivityResponse,
-  type TeamShift,
   type TeamShiftsQuery,
-  type TeamShiftsResponse,
 } from "@agency_hub_core/contracts";
 import {
   countAuthoredSendsByMinute,
@@ -28,7 +26,6 @@ import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { breakEndsStretch, readWorkAround, workOfMinutes, type ActivityMinute, type SentMinute, type WorkAround } from "./chatter-work.ts";
 import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
-import { requireTeamReader } from "./teams.ts";
 import { runReads } from "./together.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 
@@ -135,7 +132,7 @@ export interface PersonWork {
   inputMinutes?: readonly number[];
 }
 
-export interface PeopleWorkQuery {
+interface PeopleWorkQuery {
   from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
 }
 
@@ -183,7 +180,7 @@ export async function preparePeopleWork(
  * Everyone's whole work of a read — every page, not cut to any pages, the owner's sales not taken out — and what its
  * views are cut with (`cutWholeWork`).
  */
-export interface WholeWork {
+interface WholeWork {
   /** By login, in ascending order (the order of the minutes' read). */
   people: Map<number, KnownPerson>;
   /** Each login's pieces, oldest first. */
@@ -197,7 +194,7 @@ export interface WholeWork {
  * Everyone's whole work in [from, to) (of `userIds` only, when given) from the minutes and messages: each login's
  * `workOfMinutes` over everything they did.
  */
-export async function readWholeWork(
+async function readWholeWork(
   db: Database,
   input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
 ): Promise<WholeWork> {
@@ -226,7 +223,7 @@ export async function readWholeWork(
  * A view of the whole work: each login's pieces cut to `labels` (`workOnPages`; null — uncut), then the owner's logins'
  * sales taken out (`personWorkOf`, as `preparePeopleWork` does). Pure.
  */
-export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null): Map<number, PersonWork> {
+function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null): Map<number, PersonWork> {
   const out = new Map<number, PersonWork>();
   for (const [userId, person] of whole.people) {
     const all = whole.whole.get(userId) ?? [];
@@ -245,7 +242,7 @@ function peopleWorkOfWhole(whole: WholeWork, pages: "all" | readonly number[]): 
  * `readPeopleWork`'s view of some logins of a whole read, each asked alone (`userId`), in the order of `userIds`: named
  * pages are the ones that login's own minutes name.
  */
-export function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Map<number, PersonWork> {
+function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Map<number, PersonWork> {
   const out = new Map<number, PersonWork>();
   for (const userId of input.userIds) {
     const person = whole.people.get(userId);
@@ -264,20 +261,6 @@ export async function readPeopleWorkOfLogins(
   input: { from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userIds: readonly number[] },
 ): Promise<Map<number, PersonWork>> {
   return input.userIds.length === 0 ? new Map() : loginsWorkOfWhole(await readWholeWork(db, input), input);
-}
-
-/**
- * Two views of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
- * `scoped` — cut to `scope` as `readPeopleWork` with those pages cuts it, and `everyone` — every page (their colleagues:
- * `teamShiftJobs`). A piece is cut to the pages (`workOnPages`) before the owner's logins' sales are taken from it, as
- * `preparePeopleWork` does.
- */
-export async function readPeopleWorkViews(
-  db: Database,
-  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[] },
-): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork> }> {
-  const whole = await readWholeWork(db, input);
-  return { everyone: cutWholeWork(whole, null), scoped: peopleWorkOfWhole(whole, input.scope) };
 }
 
 /**
@@ -382,33 +365,4 @@ export async function teamReadPages(
   const allowed = input.pageScope === undefined ? canAccessPage(principal, page.id) : input.pageScope.includes(page.id);
   if (!allowed) throw new ForbiddenError("Page access denied");
   return [page.id];
-}
-
-export async function listTeamShifts(
-  app: AppContext,
-  principal: AuthPrincipal,
-  input: { query: TeamShiftsQuery; pageScope: readonly number[] | undefined },
-  now: Date = new Date(),
-): Promise<TeamShiftsResponse> {
-  // A cookie session of the owner or a team lead; a chatter and every device token are refused.
-  // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
-  requireTeamReader(principal);
-  const { from, to } = teamShiftsWindow(input.query, now);
-
-  const pages = await teamReadPages(app, principal, { pageLabel: input.query.pageLabel, pageScope: input.pageScope });
-
-  // A day more on each side, so a shift the window only touches is whole.
-  const people = await readPeopleWork(app.db, {
-    from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now, pages,
-  });
-
-  const shifts: TeamShift[] = [];
-  for (const [userId, person] of people) {
-    for (const shift of person.work) {
-      if (shift.kind !== "shift" || shift.startedAt >= to.getTime() || shift.endedAt <= from.getTime()) continue;
-      shifts.push(teamShiftOf(userId, person.username, shift));
-    }
-  }
-  shifts.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  return { from: from.toISOString(), to: to.toISOString(), shifts, serverNow: now.toISOString() };
 }

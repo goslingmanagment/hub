@@ -6,9 +6,8 @@ import {
 import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
-import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
-import { talkFor } from "../apps/runtime/src/services/fan-pulse.ts";
 import { fanAnswersAt, fanRowOf, pulseKind, type FanReading } from "../apps/runtime/src/workboard/kinds/pulse.ts";
+import { pulseRow } from "./helpers/pulse-rule.ts";
 
 // A fan of «Пульс» is one row for everybody: it has to turn by itself at every threshold of the rule, and to give each
 // reader what the rule says to THEM — of the pages open to them, of their own messages, of the task in their hand.
@@ -20,7 +19,7 @@ const [ANNA, ANNA_TOO, BOB, LENA] = [7, 17, 8, 9];
 const HANDS = [[ANNA, ANNA_TOO], [BOB]];
 
 const member: PulseMember = {
-  member: 1, ref: "501", name: "Fan", handle: "fan", platform: "fansly", rank: 0, total: 0, legacy: false, service: false, award: false,
+  member: 1, ref: "501", name: "Fan", handle: "fan", platform: "fansly", rank: 0, legacy: false, service: false, award: false,
   gross: String(millsFromDollars(700)), firstPaid: new Date(NOW - 300 * DAY), lastPaid: new Date(NOW - 40 * DAY), lastTip: null, payments: [], priorGross: "0",
 };
 const quiet: PulseFacts = {
@@ -137,18 +136,18 @@ describe("a fan's row", () => {
         const chat = one.chat && pulseChatAt(one.chat, now);
         const before = (kind: string) => (chat?.events.some((event) => event[1] === kind) ? undefined : one.chat?.events.findLast((event) => event[1] === kind));
         const [olderIn, olderOut] = [before("in"), before("out")];
-        const old = pulseRow({
+        const ruled = pulseRow({
           ...one.member, rank: 1, ...one.task, olderIn: olderIn ? new Date(olderIn[0]) : null, olderOut: olderOut ? { at: new Date(olderOut[0]), author: olderOut[2] } : null,
           ...pulseOperationAt(facts, now, {
             logins, elsewhere: pulseBusyPagesAt(facts, now).some((page) => open.has(page)),
             otherContact: pulseContactsAt(facts, now).find(({ page }) => open.has(page))?.contact ?? null,
           }),
-        }, chat ? talkFor(chat, logins) : undefined, now);
+        }, chat ?? undefined, now, logins);
         const stored = fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(now));
         const { score, last, contact, otherContact, ...fan } = pulseKind.forViewer(stored as never, viewer) as WbPulseDoc;
         const read = { ...fan, contact: contact ?? undefined, otherContact: otherContact ?? undefined, rank: 1, seenAt: null, priority: pulsePriority({ score, ...fan }, null, now) };
         expect(last).toBeNull();
-        expect(read, `${name} at ${new Date(now).toISOString()}`).toEqual(old);
+        expect(read, `${name} at ${new Date(now).toISOString()}`).toEqual(ruled);
         // The other pages are named to whoever has them open.
         const told = JSON.stringify(read);
         for (const page of [2, 3]) if (!open.has(page)) expect(told).not.toContain(`mia-${page}`);

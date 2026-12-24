@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { PulseAccount, PulseEvent, PulseTalk } from "@agency_hub_core/db";
-import { pulseRow, restarts } from "../apps/runtime/src/services/fan-pulse-rules.ts";
+import { restarts } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { sourceMembers, sourceSyncState, type ArchivedLine, type ChatspaceTabReport, type Database, type FanReachRow, type RecentPageAuthorRow, type SourceMember } from "@agency_hub_core/db";
 import { evidenceVersion, sourceFanFor, sourceFanOf } from "../apps/runtime/src/services/fan-source-rows.ts";
 import { canTake, chatAccount } from "../apps/runtime/src/services/fan-source-work.ts";
+import { pulseRow } from "./helpers/pulse-rule.ts";
 
 function line(ref: string, at: string, kind: ArchivedLine["kind"]): ArchivedLine {
   return { ref, at, kind, sender: kind === "hi" ? "Agent" : null, fingerprint: ref, text: "", reply: null, tipMills: null, priceMills: null, media: [], tipText: "" };
@@ -233,7 +234,7 @@ describe("spender review windows", () => {
   const account: PulseAccount = {
     platform: "fansly", accountProbeResolved: true, accountProbeAt: new Date(now), accountMissSince: null,
     publicFound: null, publicCheckedAt: null, accountContactability: null, member: 1, ref: "11",
-    name: "One", handle: null, rank: 1, total: 1, legacy: false, service: false, award: false,
+    name: "One", handle: null, rank: 1, legacy: false, service: false, award: false,
     gross: "600000", subscribed: true, seen: null, conversation: "22", visible: true, history: "complete",
     head: null, unavailable: false, incomplete: false, queue: null, lastTask: null, held: false,
     dispatched: false, reversal: false, custom: false, elsewhere: false, lastPaid: null, paidDays: [], lastTip: null,

@@ -263,7 +263,7 @@ export async function runAnalytics<T>(
  * password, a device token's profile) and the pages the person is given. An agent key by its id. Two callers
  * of the same key get the same answer.
  */
-export function principalKeyOf(principal: AuthPrincipal): string {
+function principalKeyOf(principal: AuthPrincipal): string {
   if (principal.kind === "agent") return `agent:${principal.agentKeyId}:${[...principal.pageIds].sort((a, b) => a - b).join(",")}`;
   if (principal.kind === "owner_agent") return `owner-agent:${principal.agentKeyId}:${principal.actsAsUserId}`;
   return [

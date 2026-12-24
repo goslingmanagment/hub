@@ -1,7 +1,7 @@
 /**
  * A shift's numbers as everything shows them: «Смены», «Мои смены», the person's card, «Разбор смены». How they are counted
- * from the messages is apps/runtime shift-count.ts; what follows from a counted shift is here, one rule for the old reads,
- * the rows and the screens. Pure.
+ * from the messages is apps/runtime shift-count.ts; what follows from a counted shift is here, one rule for the
+ * server, the rows and the screens. Pure.
  */
 
 const HOUR_SECONDS = 3600;

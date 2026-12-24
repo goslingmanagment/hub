@@ -4,7 +4,8 @@ import { createFanslyPage, createModel, listShiftReviewMessages, shiftInputsMark
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { chattersByPerson, numbersOf, readJobNumbers, readTeamChatterNumbers, shiftRowsOf, teamShiftJobs } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { numbersOf, readJobNumbers, shiftJobsOf, teamShiftJobs } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { readPeopleWorkScopes } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { compareShiftNumbers, refreshShiftNumbers, storedRowsFor } from "../apps/runtime/src/services/shift-numbers.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -13,8 +14,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // The stored numbers of closed shifts (0417 `shift_numbers`, products package N): a row is what the live count
 // (`readShiftNumbers`) gives for the shift, written by the same function; a late author report rewrites it, a merged
-// shift is counted again, a whose-sale decision moves nothing; the team's read takes the table and answers as the live
-// count does; a person with two logins is one line.
+// shift is counted again, a whose-sale decision moves nothing; a read takes a fresh row and counts the rest.
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -26,7 +26,6 @@ const MIN = 60_000;
 const start = new Date(Math.floor((Date.now() - 14 * 60 * MIN) / MIN) * MIN);
 const minute = (offset: number) => new Date(start.getTime() + offset * MIN);
 const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
-const OWNER = () => ({ authMethod: "session", user: { id: nina, role: "owner" } }) as never;
 
 const minutes = (user: number, fromMin: number, toMin: number) => q(
   `insert into chatter_activity_minutes (user_id, page_id, minute, input)
@@ -50,7 +49,7 @@ const window = () => ({ from: new Date(start.getTime() - 60 * MIN), to: new Date
 
 /** Every closed shift's stored numbers against its live count, as the reads show them (`numbersOf`). */
 async function storedEqualsLive(): Promise<number> {
-  const found = await teamShiftJobs(app, { ...window(), scope: "all" });
+  const found = await teamShiftJobs(app, window());
   const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await storedRowsFor(app, closed);
   for (const [job, row] of stored) {
@@ -60,15 +59,15 @@ async function storedEqualsLive(): Promise<number> {
   return stored.size;
 }
 
-/** The team's read: a closed shift from its stored row, one without a fresh row counted live. */
-async function teamAnswer() {
-  return (await readTeamChatterNumbers(app, OWNER(), { from: window().from.toISOString(), to: new Date().toISOString(), pageScope: undefined })).chatters;
-}
-
-/** The same lines with every shift counted live. */
-async function liveAnswer() {
-  const found = await teamShiftJobs(app, { ...window(), scope: "all" });
-  return chattersByPerson(app, found.jobs, (await shiftRowsOf(app, found, { fromTable: false })).map((row) => row!));
+/** Each closed shift's numbers by its login and start: the stored row's (null — no fresh one), or counted now. */
+async function closedNumbers(from: "table" | "facts") {
+  const found = await teamShiftJobs(app, window());
+  const closed = found.jobs.filter((job) => !job.shift.ongoing);
+  const stored = await storedRowsFor(app, { ...found, jobs: closed });
+  return new Map(await Promise.all(closed.map(async (job) => {
+    const row = from === "table" ? stored.get(job) ?? null : await readJobNumbers(app.db, job, found.openings);
+    return [`${job.userId} ${Math.round((job.shift.startedAt - start.getTime()) / MIN)}`, row && numbersOf([{ row, workedMinutes: 0 }])] as const;
+  })));
 }
 
 describe("stored shift numbers", () => {
@@ -127,10 +126,10 @@ describe("stored shift numbers", () => {
 
   it("rewrites a shift whose author report came late, and the check sees the difference until then", async (context) => {
     if (!testDb) return context.skip();
-    const before = (await liveAnswer())[0]!.shifts.find((shift) => shift.startedAt === minute(0).toISOString())!;
+    const messages = async () => (await closedNumbers("facts")).get(`${nina} 0`)!.messages;
+    const before = await messages();
     await authored(nina, "9953000004", 70, "7950000002");
-    const after = (await liveAnswer())[0]!.shifts.find((shift) => shift.startedAt === minute(0).toISOString())!;
-    expect(after.numbers.messages).toBe(before.numbers.messages + 1);
+    expect(await messages()).toBe(before + 1);
     expect(await compareShiftNumbers(app, { from: window().from, now: new Date() })).toMatchObject({ compared: 3, differ: 1 });
     // The report lies in the wait horizon of the later shifts too: the mark is a superset, they are counted again as well.
     expect((await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written).toBeGreaterThanOrEqual(1);
@@ -147,34 +146,32 @@ describe("stored shift numbers", () => {
     expect(await compareShiftNumbers(app, { from: window().from, now: new Date() })).toMatchObject({ differ: 0 });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("reads the table and answers as the live count does; one line a person", async (context) => {
+  it("reads a fresh row, and no row of another revision", async (context) => {
     if (!testDb) return context.skip();
-    const live = await liveAnswer();
-    expect(live).toHaveLength(1);
-    expect(live[0]).toMatchObject({ userId: nina, userIds: [nina, ninaNew] });
-    expect(live[0]!.shifts.map((shift) => shift.userId).sort()).toEqual([nina, nina, ninaNew].sort());
-    expect(await teamAnswer()).toEqual(live);
+    const live = await closedNumbers("facts");
+    expect([...live.keys()].sort()).toEqual([`${nina} 0`, `${nina} 260`, `${ninaNew} 520`].sort());
+    expect(await closedNumbers("table")).toEqual(live);
     // The answer is the stored row's (its pages' parts): a part changed by hand shows, and the check names it.
     await q("update shift_numbers set numbers = jsonb_set(numbers, array['byPage', $3::text, 'messages'], '999') where user_id = $1 and started_at = $2",
       [nina, minute(260), String(page)]);
-    expect((await teamAnswer())[0]!.shifts.find((shift) => shift.startedAt === minute(260).toISOString())!.numbers.messages).toBe(999);
+    expect((await closedNumbers("table")).get(`${nina} 260`)!.messages).toBe(999);
     const check = await compareShiftNumbers(app, { from: window().from, now: new Date() });
     expect(check).toMatchObject({ differ: 1 });
     expect(check.first[0]).toContain("messages");
-    // A row of another revision is counted again.
     await q("update shift_numbers set revision = 0 where user_id = $1 and started_at = $2", [nina, minute(260)]);
-    expect(await teamAnswer()).toEqual(live);
+    expect((await closedNumbers("table")).get(`${nina} 260`)).toBeNull();
     expect(await refreshShiftNumbers(app, { from: window().from, now: new Date() })).toMatchObject({ written: 1 });
+    expect(await closedNumbers("table")).toEqual(live);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("counts a merged shift again", async (context) => {
     if (!testDb) return context.skip();
     // Late activity fills the silence between A and B: one shift 0–439.
     await minutes(nina, 180, 259);
-    const live = await liveAnswer();
-    expect(live[0]!.shifts.filter((shift) => shift.userId === nina)).toHaveLength(1);
-    // The stored row of A is of a shift that ended earlier: not used, the answer is the live count's.
-    expect(await teamAnswer()).toEqual(live);
+    // The stored row of A is of a shift that ended earlier: not used.
+    const stored = await closedNumbers("table");
+    expect([...stored.keys()].sort()).toEqual([`${nina} 0`, `${ninaNew} 520`].sort());
+    expect(stored.get(`${nina} 0`)).toBeNull();
     expect(await refreshShiftNumbers(app, { from: window().from, now: new Date() })).toMatchObject({ closed: 2, written: 1, kept: 1 });
     expect(await storedEqualsLive()).toBe(2);
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -223,7 +220,9 @@ describe("stored shift numbers", () => {
     expect(stored!.numbers.byPage[String(pageB)]).toMatchObject({ ppvSent: 0, abandonedPpv: 0, replyDelays: [300] });
 
     // The read cut to model A's page (a team's norm): the row serves it with A's part, as A read alone counts it.
-    const cut = await teamShiftJobs(app, { ...window(), scope: [pageA], userIds: [tess] });
+    const { scoped: [onA], everyone } = await readPeopleWorkScopes(app.db, { ...window(), scopes: [[pageA]] });
+    const found = [...onA!].flatMap(([userId, { username, work }]) => work.map((shift) => ({ userId, username, shift })));
+    const cut = await shiftJobsOf(app.db, { found, everyone, around: window(), now: new Date() });
     expect(cut.jobs.map((job) => job.pages.map((one) => one.id))).toEqual([[pageA]]);
     const served = await storedRowsFor(app, cut);
     expect(served.size).toBe(1);

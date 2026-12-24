@@ -12,8 +12,7 @@ import { reviseSales, SALES_NOW, seedSales, type SalesFixture } from "./helpers/
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
-// The rows of sales: whose each is, what is said of it, and to whom. No old read answers from them yet: the shifts, the
-// reports and the days will be made of them.
+// The rows of sales: whose each is, what is said of it, and to whom.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 

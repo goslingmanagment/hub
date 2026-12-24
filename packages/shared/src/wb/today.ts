@@ -4,7 +4,7 @@ import { ruleSlotsOf, scheduleSpansOf, slotOccurrencesOf, slotRuns, type RuleSlo
 
 /**
  * A team on «Сегодня» at a moment: who is on a shift on its pages, whom the schedule names and who is not at work, the
- * hours nobody covers. One rule for Hub's read (apps/runtime services/workboard-today.ts) and the rows. Pure.
+ * hours nobody covers. Pure.
  */
 
 const MINUTE_MS = 60_000;

@@ -8,7 +8,7 @@ import { workFromRows, workKeyOf, type ComputedWork } from "../work.ts";
 
 const DAY_MS = 86_400_000;
 
-export interface WbTeamPeopleSummaryQuery {
+interface WbTeamPeopleSummaryQuery {
   from: string;
   to: string;
   pageLabel?: string | undefined;

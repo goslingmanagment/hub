@@ -239,22 +239,6 @@ export async function listCustomOrders(
   return result.rows.map(orderOf);
 }
 
-/**
- * «Отдано, ждём слово фана» and «Закрыто за месяц» of a board: the given orders (not closed yet, whatever their age) that
- * nothing stands against (those burn with the live ones), and the closed since `closedSince`, the newest step first.
- */
-export async function listCustomOrdersDone(
-  db: Database,
-  input: { pageIds: "all" | readonly number[]; unknownPage: boolean; closedSince: Date; limit: number },
-): Promise<CustomOrderRow[]> {
-  const result = await db.execute<Row>(sql`${ORDER_SELECT}
-    where ${boardScope(input)}
-      and ((o.state = 'given' and not ${GIVEN_STANDS}) or (o.state = 'closed' and o.state_at >= ${input.closedSince.toISOString()}::timestamptz))
-    order by o.state_at desc, o.id desc
-    limit ${input.limit}`);
-  return result.rows.map(orderOf);
-}
-
 /** How many of a board's orders are given (not closed) and closed since `closedSince`. */
 export async function countCustomOrdersDone(
   db: Database,

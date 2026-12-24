@@ -3,7 +3,7 @@ import type { WbPersonDoc, WbPersonLogin } from "../kinds/person.ts";
 import type { WireRow } from "../types.ts";
 
 /** Hub «Люди» shows these of a person, no screen of Workboard does: they are not in the rows, and the console reads them the old way. */
-export const PERSON_NOT_IN_ROWS = {
+const PERSON_NOT_IN_ROWS = {
   telegram: { userId: null, handle: null, reportTag: null },
   agentKeys: [], rights: [], onboarding: [], note: null, importNotes: [], openProposals: 0,
 };

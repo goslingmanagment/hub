@@ -88,7 +88,7 @@ function toSavedRowWire(row: ReversalDeductionRow): ReversalDeductionSavedRow {
 }
 
 /** What Hub itself knows of the queue; what each part comes to in pay is Ledger's to say (`readReversalDeductionsQueue`). */
-export async function readReversalEvents(db: Database, query: WbReversalsQuery, now: Date): Promise<{ events: WbReversalEvent[]; serverNow: string }> {
+async function readReversalEvents(db: Database, query: WbReversalsQuery, now: Date): Promise<{ events: WbReversalEvent[]; serverNow: string }> {
   const tasks = await reversalTasks(db, query.eventId === undefined ? undefined : [query.eventId]);
   return { events: tasks.filter((task) => reversalAsked(task, query)).map((task) => task.event), serverNow: now.toISOString() };
 }

@@ -21,7 +21,7 @@ import type { SlotOccurrence } from "./schedule-slots.ts";
 /**
  * What a shift is reviewed by, pure: its chats, whose each message is and where its text came from, the waits of its fans,
  * the pages it answers for. «Разбор смены» (shift-review.ts) shows them, a shift's numbers (shift-count.ts) and the live
- * panel (shift-live.ts) are counted from them.
+ * panel (shift-live-facts.ts) are counted from them.
  */
 
 const MINUTE_MS = 60_000;

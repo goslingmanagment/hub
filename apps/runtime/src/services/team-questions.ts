@@ -5,7 +5,6 @@ import {
   type TeamQuestionAskBody,
   type TeamQuestionCloseBody,
   type TeamQuestionKind,
-  type TeamQuestionsResponse,
   type TeamQuestionSwapBody,
   type TeamQuestionWriteResponse,
   type TeamSwapsResponse,
@@ -30,7 +29,6 @@ import {
   findTeamQuestion,
   insertTeamQuestion,
   listHandinNames,
-  listTeamQuestions,
   markTeamQuestionSeen,
   openMatter,
   withdrawTeamQuestion,
@@ -40,7 +38,7 @@ import {
   type TeamQuestionSwap as TeamQuestionSwapRow,
 } from "@agency_hub_core/db";
 import {
-  decidesQuestion, QUESTION_RECENT_MS, readsQuestion, readsSwapPages, swapDaysShown, teamQuestionAnswer, teamSwapAnswer, type QuestionReader,
+  decidesQuestion, readsQuestion, readsSwapPages, swapDaysShown, teamQuestionAnswer, teamSwapAnswer, type QuestionReader,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -51,8 +49,7 @@ import { slotMinute, slotTime } from "./people/index.ts";
 import { standingLinesOn, weekdayOfDay } from "./sale-rule.ts";
 import { deciderNow, questionParties, teamQuestionDocs } from "./team-question-docs.ts";
 import {
-  deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamReader, teamFactsFor, teamPagesFor,
-  teamsOfPerson, type Decider,
+  deciderOf, leadsModel, loginOfPerson, modelOfPageId, pagesOfModels, personOfLogin, personsOfLogins, requireTeamReader, teamFactsFor, teamPagesFor, type Decider,
 } from "./teams.ts";
 
 /**
@@ -128,28 +125,6 @@ async function openAsked(app: QuestionsApp, row: TeamQuestionRow, askerName: str
     link: linkOf(row.id),
   }, SYSTEM, now);
   return transition;
-}
-
-export async function readTeamQuestions(app: QuestionsApp, principal: AuthPrincipal, query: { id?: number | undefined }, now: Date = new Date()): Promise<TeamQuestionsResponse> {
-  requireTeamReader(principal);
-  const facts = await teamFactsFor(app, principal);
-  if (query.id !== undefined) {
-    const row = await findTeamQuestion(app.db, query.id);
-    if (row === null || !reads(facts, principal, row)) throw questionNotFound();
-    return { questions: await wireOf(app, facts, principal, [row]), serverNow: now.toISOString() };
-  }
-  const own = loginsOf(facts, principal.user.id);
-  const owner = principal.user.role === "owner";
-  const me = personOfLogin(facts, principal.user.id);
-  // The owner reads every question; anyone else their own, the ones of the models they lead now (the rule decides below,
-  // `reads`), the swaps they cover.
-  const led = me === null ? [] : teamsOfPerson(facts, me).lead;
-  const rows = await listTeamQuestions(app.db, {
-    askerUserIds: own, deciderUserIds: own, ownerDecides: owner, since: new Date(now.getTime() - QUESTION_RECENT_MS),
-    modelIds: led, coverPersonId: me,
-  });
-  const seen = rows.filter((row) => reads(facts, principal, row));
-  return { questions: await wireOf(app, facts, principal, seen), serverNow: now.toISOString() };
 }
 
 export async function askTeamQuestion(app: QuestionsApp, principal: AuthPrincipal, body: TeamQuestionAskBody, now: Date = new Date()): Promise<TeamQuestionWriteResponse> {

@@ -14,7 +14,6 @@ import { loadWireRows } from "../../apps/runtime/src/workboard/rows-read.ts";
 /**
  * The bench of Workboard's rows on a real database. A kind is right when
  *
- * - its row says what its old read says (services/workboard-compare/rows.ts, `runRowsChecks`);
  * - it LEARNS of every change: `touch` changes every tracked column of every row of the fixture, takes the row out and puts
  *   it back, each in a transaction that is rolled back, and after the projector's step the stored rows have to be what a
  *   fresh computation gives. A column that reaches a row by a road no mark goes is named in `missed`;

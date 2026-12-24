@@ -5,7 +5,7 @@ import type { WireRow } from "./types.ts";
 
 /**
  * A piece of a person's work as everything reads it. What a piece is, is found from the minutes and messages (apps/runtime
- * chatter-work.ts); here is what follows for a moment and for some of the pages, one rule for the old reads, the rows and
+ * chatter-work.ts); here is what follows for a moment and for some of the pages, one rule for the server, the rows and
  * the screens.
  */
 
@@ -177,7 +177,7 @@ export interface WorkOfRows {
 
 /**
  * The piece of a row at a moment, on these pages (null — on every one): cut to them first, and an owner's sales taken out
- * after, as the old reads do. Null — nothing of it there. Pure.
+ * after, as the server's own reads do. Null — nothing of it there. Pure.
  */
 export function workOfRow(row: Pick<WireRow<"work">, "i" | "x">, now: number, pages: ReadonlySet<number> | null): WorkOfRows | null {
   const labels = new Set(row.x.pages.filter((page) => pages === null || pages.has(page.id)).map((page) => page.label));

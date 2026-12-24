@@ -23,7 +23,7 @@ export interface TeamShiftQuality {
   value: ShiftNumbersShown | null;
 }
 
-export interface WbTeamShiftSales extends Omit<TeamShiftsMoney, "shifts"> {
+interface WbTeamShiftSales extends Omit<TeamShiftsMoney, "shifts"> {
   shifts: Array<TeamShiftWithMoney & { quality?: TeamShiftQuality | undefined }>;
   outside: OutsideMoney;
   ruleFrom?: string | undefined;

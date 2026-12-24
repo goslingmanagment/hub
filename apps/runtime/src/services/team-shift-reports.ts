@@ -8,13 +8,12 @@ import {
   listHandinsOfShifts,
   listLatestHandinCandidates,
   listTeamHandinShifts,
-  type Database,
   type HandinSaleFan,
 } from "@agency_hub_core/db";
 import { teamReportsOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
+import type { AuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { ownDraftTotals } from "./shift-handins.ts";
 import { boardOn, phaseOf } from "./shift-report-board-view.ts";
@@ -112,12 +111,4 @@ export async function readTeamShiftReports(
     }, { own: mine, cutTo: mine ? null : labels }, drafts.get(shift.id) ?? null);
   });
   return teamReportsOf(cards, { window, page: pageLabel ?? null, userId, money: rule?.money ?? null, now });
-}
-
-/**
- * Whether the reader's own shifts can carry a draft's total in this answer (`draftTotalMills`): they hand in on the
- * board. A draft is written every minute of a report: an answer with one is never kept in the api's memory.
- */
-export async function readsOwnDrafts(db: Database, principal: HumanAuthPrincipal): Promise<boolean> {
-  return (await listHandinPeopleOfUsers(db, [principal.user.id])).get(principal.user.id)?.submitsShiftSince != null;
 }

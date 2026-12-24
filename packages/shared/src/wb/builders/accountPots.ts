@@ -51,7 +51,7 @@ export function joinedPotShares(shares: readonly WbPotShare[]): WbPotShare | nul
 }
 
 /** Before the first day of the pots a person has nothing in them, whatever is counted since. */
-export const potsOnBy = (potsFrom: string | null, to: string): boolean => potsFrom !== null && potsFrom <= to;
+const potsOnBy = (potsFrom: string | null, to: string): boolean => potsFrom !== null && potsFrom <= to;
 
 /** The answer: the pots they had a line of in the window, have one to come from, or are in today; the most to them first. */
 export function accountPotsAnswer(

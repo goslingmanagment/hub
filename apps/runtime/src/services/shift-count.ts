@@ -220,8 +220,7 @@ export interface TeamShiftJobs {
 
 /**
  * The shifts found, each with what its numbers are read from, as the review reads a shift: colleagues' shifts (every
- * page, of `everyone`), schedule slots of `around`, pages, automated texts. `teamShiftJobs`' second half, and the live
- * read's (shift-live.ts) over the shared recent read.
+ * page, of `everyone`), schedule slots of `around`, pages, automated texts.
  */
 export async function shiftJobsOf(
   db: Database,

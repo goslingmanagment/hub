@@ -119,19 +119,6 @@ export function sumPulseShares(shares: readonly PulseShare[], now: number): Omit
 const windowsOf = (now: number) => ({ from: now - 60 * DAY, cut: now - 23 * DAY, until: now - 2 * DAY });
 const MIN_SPEND = millsToNumber(millsFromDollars(25));
 
-/** Replay complete future windows against the evidence available at each cutoff. The audience
- * is today's identifiable archive, so this is a descriptive check, never a causal estimate. */
-export function calibratePulse(accounts: readonly PulseAccount[], talks: ReadonlyMap<string, PulseTalk>, now: number): FanPulseCalibration {
-  const shares = accounts.flatMap((a) => {
-    const share = pulseShare(a, a.conversation ? talks.get(a.conversation) : undefined, now);
-    return share === null ? [] : [{ share, peerMask: a.peerMask ?? 0 }];
-  });
-  return {
-    ...sumPulseShares(shares.map((one) => one.share), now),
-    paymentTests: pulsePaymentTests(shares.map(({ share, peerMask }) => pulsePausesBeside(share.pauses, peerMask))),
-  };
-}
-
 /** A fan's own part of it; null — nothing of them counts. */
 export function pulseShare(a: PulseAccount, talk: PulseTalk | PulseChat | undefined, now: number): PulseShare | null {
   if (!talk || a.legacy || a.incomplete || a.unavailable || a.history !== "complete" || a.reversal) return null;

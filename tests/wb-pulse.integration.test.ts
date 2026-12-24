@@ -6,11 +6,6 @@ import { FAN_PULSE_QUEUES, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { fanPulseListCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanPulseList.ts";
-import { fanPulsePagesCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanPulsePages.ts";
-import { fanPulsePreviewsCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanPulsePreviews.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -20,7 +15,7 @@ import { PulseFans, type PulseFanName } from "./helpers/workboard-pulse.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
 
-// The rows of «Пульс»: a fan of a page is one row for everybody, and says to each reader what the old read says to them. A
+// The rows of «Пульс»: a fan of a page is one row for everybody, and says to each reader what is so for them. A
 // message moves the row of its chat at once, the fifth chat of one text the rows of the four before it, the clock the rest.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -30,7 +25,6 @@ const TOUCH_TIMEOUT_MS = 600_000;
 const HOUR = 3_600_000;
 const NOW = new Date("2026-12-14T09:30:30Z");
 const KINDS = ["page", "burst", "presence", "pulse", "pulsePage"];
-const CHECKS = [fanPulseListCheck, fanPulsePagesCheck, fanPulsePreviewsCheck];
 const FIVE = ["alex", "ben", "cole", "dan", "eve"] as const;
 
 let testDb: StartedTestDatabase | null = null;
@@ -51,18 +45,6 @@ async function fansOf(login: WaitingLogin): Promise<Record<PulseFanName, WireRow
   const rows = await bench.rows(await viewerOf(login), "pulse") as WireRow<"pulse">[];
   const names = new Map(Object.entries(fans.fans).map(([name, id]) => [id, name]));
   return Object.fromEntries(rows.filter((row) => row.p === fans.pages["mia-1"]).map((row) => [names.get(row.x.member)!, row.x])) as Record<PulseFanName, WireRow<"pulse">["x"]>;
-}
-/** The rows and the old reads of the bench's moment are asked the same, for every kind of reader. */
-async function sayTheSame(): Promise<void> {
-  await bench.settle();
-  const boss = await teams.reader("boss");
-  const readers = [boss, ...await Promise.all((["lena", "anna", "anna2", "carl", "boris"] as const).map((login) => teams.reader(login))), await previewPrincipal(app, boss, teams.users.anna)];
-  for (const principal of readers) {
-    const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 1, now: bench.now }), CHECKS);
-    expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), `${principal.user.username} at ${bench.now.toISOString()}`)
-      .toEqual(["fanPulseList", "fanPulsePages", "fanPulsePreviews"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-  }
-  expect(await bench.failed()).toEqual([]);
 }
 /** What the last lines of the five chats are taken for. */
 const lastOfFive = async () => {
@@ -88,7 +70,7 @@ describe("the rows of «Пульс»", () => {
     if (!testDb) return context.skip();
     expect(await benchOf("burst", "pulse").touch("pulse")).toMatchObject({
       missed: [], unseeded: [], unlisted: [], idle: [],
-      // Nobody writes an object of nothing there, and the old read fails of it just as well.
+      // Nobody writes an object of nothing there.
       broken: ["fan_pulse_reviews.assessment", "message_archive.media_metadata"],
     });
     expect(await bench.failed()).toEqual([]);
@@ -104,11 +86,6 @@ describe("the rows of «Пульс»", () => {
     const added = ["pages", "fan_spend_lifetime", "custom_orders", "fan_pulse_dates"];
     expect(await benchOf("burst", "pulse", "pulsePage").touch("pulsePage", { only: added })).toMatchObject({ missed: [], unseeded: [], unlisted: [], idle: [], broken: [] });
   }, TOUCH_TIMEOUT_MS);
-
-  it("say what the old reads say, to each reader", async (context) => {
-    if (!testDb) return context.skip();
-    await sayTheSame();
-  }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
@@ -135,7 +112,9 @@ describe("the rows of «Пульс»", () => {
       ...of("calibration.weeks[]", "early[]", "fans", "fixed3[]", "fixed7[]", "observations", "personal[]", "pulse[]", "silent"),
       ...of("calibration.paymentTests[]", "days", "earlier", "earlierFirst", "fanFirst", "later", "laterFirst", "members", "paid", "periods", "quiet", "replied", "teamFirst", "tied", "turns"),
     ].sort();
-    const seen = { pulse, pulsePage: page, presence: ["*"], burst: [] };
+    // What came of the reminders is the owner's to know.
+    const reach = of("contacts", "eligible", "from", "team[]", ...["attempts", "fans", "pending", "replies", "returned"].map((count) => `total.${count}`));
+    const seen = (login: WaitingLogin) => ({ pulse, pulsePage: login === "boss" ? [...page, ...reach].sort() : page, presence: ["*"], burst: [] });
     // Exercise both optional fields on the page all three readers have. Never send the thread metadata itself.
     const hide = (hidden: boolean) => teams.query(`update page_dm_threads set is_visible=not $3,
       metadata=case when $3 then '{"messageSyncExcludedReason":"test"}'::jsonb else '{}'::jsonb end
@@ -145,7 +124,7 @@ describe("the rows of «Пульс»", () => {
       expect((await fansOf("carl")).eve).toMatchObject({ historyPaused: true, access: { issue: "hidden" }, shift: false });
       for (const login of ["boss", "lena", "anna"] as const) {
         const viewer = await viewerOf(login);
-        for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen[kind]);
+        for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen(login)[kind]);
       }
     } finally {
       await hide(false);
@@ -231,7 +210,8 @@ describe("the rows of «Пульс»", () => {
     // then the quarantine, the day, the hold.
     for (const hours of [1, 2.01, 4, 14, 31]) {
       bench.now = new Date(NOW.getTime() + hours * HOUR);
-      await sayTheSame();
+      await bench.settle();
+      expect([await bench.stale("pulse"), await bench.failed()], String(hours)).toEqual([[], []]);
       if (hours < 2) continue;
       expect((await fansOf("carl")).ben.queue).toMatchObject({ mine: true, by: "carl by name", leased: false });
       expect((await fansOf("anna")).ben.queue).toMatchObject({ mine: false });
@@ -243,12 +223,10 @@ describe("the rows of «Пульс»", () => {
     // The server's own clock from here on.
     bench.now = new Date();
     await bench.settle();
-    const old = await fanPulseListCheck.old(app, await teams.reader("anna"), { pageLabel: "mia-1" }, bench.now) as Pick<FanPulseList, "rows">;
     const server = await buildApiServer(app);
     try {
       const get = async (login: WaitingLogin, url: string) => server.inject({ method: "GET", url: `/api/v1/fan-pulse${url}`, headers: { cookie: await teams.cookie(server, login) } });
-      const decided = (rows: FanPulseList["rows"]) => rows.map(({ member, lane, reason, version, rank }) => ({ member, lane, reason, version, rank }));
-      expect(decided((await get("anna", "/mia-1")).json<FanPulseList>().rows)).toEqual(decided(old.rows));
+      const { rows: whole } = (await get("anna", "/mia-1")).json<FanPulseList>();
       for (const login of ["anna", "boss"] as const) {
         const walked: number[] = [];
         let cursor = "";
@@ -258,7 +236,7 @@ describe("the rows of «Пульс»", () => {
           walked.push(...part.rows.map((row) => row.member));
           cursor = part.next ?? "";
         } while (cursor !== "");
-        expect([...walked].sort((a, b) => a - b)).toEqual(old.rows.filter((row) => row.account === "seen").map((row) => row.member).sort((a, b) => a - b));
+        expect([...walked].sort((a, b) => a - b)).toEqual(whole.filter((row) => row.account === "seen").map((row) => row.member).sort((a, b) => a - b));
       }
       expect((await get("boss", "/mia-1")).json<FanPulseList>().calibration).toHaveProperty("reach");
       expect((await get("anna", "/mia-1")).json<FanPulseList>().calibration).not.toHaveProperty("reach");

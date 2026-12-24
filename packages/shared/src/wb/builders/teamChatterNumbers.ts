@@ -17,7 +17,7 @@ export interface WbChatterNumbers {
   }>;
 }
 
-export interface WbTeamChatterNumbersQuery {
+interface WbTeamChatterNumbersQuery {
   from?: string | undefined;
   to?: string | undefined;
   userId?: number | undefined;
@@ -37,7 +37,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * login. A line's `userId` is the login that worked the most shifts (the first on a tie), its `userIds` every login of the
  * person in the answer; a login of nobody is a person of its own. Pure.
  */
-export function chattersOfShifts(shifts: readonly NumberedShift[]): WbChatterNumbers[] {
+function chattersOfShifts(shifts: readonly NumberedShift[]): WbChatterNumbers[] {
   const people = new Map<string, NumberedShift[]>();
   for (const shift of shifts) {
     const key = shift.personId === null ? `login:${shift.userId}` : `person:${shift.personId}`;

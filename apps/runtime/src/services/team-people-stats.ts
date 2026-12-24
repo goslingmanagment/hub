@@ -22,7 +22,6 @@ import { ruledWork } from "./sale-rule-screens.ts";
 import {
   loadTeamWindow,
   numbersKey,
-  readTeamWindow,
   teamWindowKey,
   type ShiftMoney,
   type TeamWindow,
@@ -69,9 +68,8 @@ async function windowInputOf(
   principal: HumanAuthPrincipal,
   query: { from: string; to: string; pageLabel?: string | undefined },
   pageScope: readonly number[] | undefined,
-  now = new Date(),
 ): Promise<Omit<TeamWindowInput, "now">> {
-  const { days, until } = teamPeriodOf(query, now);
+  const { days, until } = teamPeriodOf(query, new Date());
   const pages = await teamReadPages(app, principal, { pageLabel: query.pageLabel, pageScope });
   return {
     days, until, pages, scope: pageScope ?? "all",
@@ -292,15 +290,4 @@ export async function readTeamPeopleSummary(
   const windowInput = await windowInputOf(app, principal, input.query, input.pageScope);
   const window = await loadTeamWindow(app, windowInput, { signal: input.signal });
   return peopleSummaryOf(window);
-}
-
-/** `teamPeopleSummary` of one moment and one snapshot, past the budget: what the rows' answer is compared with. */
-export async function teamPeopleSummaryAt(
-  app: AppContext,
-  principal: HumanAuthPrincipal,
-  input: { query: TeamPeopleSummaryQuery; pageScope: readonly number[] | undefined },
-  now: Date,
-): Promise<TeamPeopleSummaryResponse> {
-  const windowInput = await windowInputOf(app, principal, input.query, input.pageScope, now);
-  return peopleSummaryOf(await readTeamWindow(app.db, { ...windowInput, now }));
 }

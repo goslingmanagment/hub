@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_hub_core/db";
 import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
-import { calibratePulse, peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
+import { peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { contactReport, contactTries } from "../apps/runtime/src/services/fan-pulse-report.ts";
-import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { collections, compare, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
+import { calibratePulse, ME, pulseRow } from "./helpers/pulse-rule.ts";
 
 const now = Date.parse("2026-04-04T13:00:00Z");
 const at = (days: number) => now - days * DAY;
@@ -15,17 +15,17 @@ const gross = (dollars: number) => String(millsFromDollars(dollars));
 const account: PulseAccount = {
   platform: "fansly", accountProbeResolved: true, accountProbeAt: new Date(now), accountMissSince: null,
   publicFound: null, publicCheckedAt: null, accountContactability: null, member: 1, ref: "2",
-  name: "Test", handle: "test", rank: 1, total: 1, legacy: false, service: false, award: false,
+  name: "Test", handle: "test", rank: 1, legacy: false, service: false, award: false,
   gross: gross(600), subscribed: true, seen: null, conversation: "33", visible: true, history: "complete",
   head: null, unavailable: false, incomplete: false, queue: null, lastTask: null, held: false,
   dispatched: false, reversal: false, custom: false, elsewhere: false, lastPaid: null, lastTip: null,
 };
 const line = (time: number, kind: PulseEvent[1], text: string, mine = false): PulseEvent =>
-  [time, kind, kind === "out" ? "Agent" : null, text.includes("?"), false, false, !text, text.includes("https:"), false, mine, text];
+  [time, kind, kind === "out" ? "Agent" : null, text.includes("?"), false, false, !text, text.includes("https:"), false, mine ? ME : null, text];
 const fan = (days: number, words = "A thought") => line(at(days), "in", words);
 const team = (days: number, words = "I remember", mine = false) => line(at(days), "out", words, mine);
 const campaign = (days: number): PulseEvent =>
-  [at(days), "fundraiser", "Staff", true, false, false, false, true, false, true, "Thank you for the support! https://fansly.com/post/9"];
+  [at(days), "fundraiser", "Staff", true, false, false, false, true, false, ME, "Thank you for the support! https://fansly.com/post/9"];
 const talk = (events: PulseEvent[]): PulseTalk => ({
   conversation: "33", events, incoming: [], last: new Date(events.at(-1)![0]), partial: false,
 });

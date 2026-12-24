@@ -4,11 +4,6 @@ import { reversalDeductionsQueueBuilder, saleDecisionsUnlinkedBuilder, saleNobod
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { offPlatformPendingCheck } from "../apps/runtime/src/services/workboard-compare/rows/offPlatformPending.ts";
-import { reversalDeductionsQueueCheck } from "../apps/runtime/src/services/workboard-compare/rows/reversalDeductionsQueue.ts";
-import { saleDecisionsUnlinkedCheck } from "../apps/runtime/src/services/workboard-compare/rows/saleDecisionsUnlinked.ts";
-import { saleNobodyCheck } from "../apps/runtime/src/services/workboard-compare/rows/saleNobody.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -24,7 +19,6 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 /** Every tracked column of the fixture is changed, one at a time: minutes, not seconds. */
 const TOUCH_TIMEOUT_MS = 240_000;
-const CHECKS = [offPlatformPendingCheck, reversalDeductionsQueueCheck, saleDecisionsUnlinkedCheck, saleNobodyCheck];
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -63,17 +57,6 @@ describe("the rows of what the owner decides about money", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  const agree = async () => {
-    const reports = await runRowsChecks(await rowsAskOf(app, await readerOf("boss"), { days: 1, now: SALES_NOW }), CHECKS);
-    expect(reports.map(({ asked, unanswered, differs, errors }) => ({ asked, unanswered, differs: [...differs], errors })))
-      .toEqual([2, 5, 1, 1].map((asked) => ({ asked, unanswered: 0, differs: [], errors: [] })));
-  };
-
-  it("say what the old reads say", async (context) => {
-    if (!testDb) return context.skip();
-    await agree();
-  });
-
   it("are the owner's: to anybody else there are none", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.rows(await wbViewerOf(app, await readerOf("boss")), "moneyTask")).toHaveLength(12);
@@ -107,7 +90,6 @@ describe("the rows of what the owner decides about money", () => {
     await reviseSales(testDb.pool, made);
     await bench.settle();
     expect(await bench.stale("moneyTask")).toEqual([]);
-    await agree();
     expect(await pending()).toEqual([reversals.person, reversals.pending, reversals.potPending]);
     // No report counts it any more.
     expect(await nobodys()).toEqual([sales.nobodysCounted, sales.undecided, sales.nobodys]);

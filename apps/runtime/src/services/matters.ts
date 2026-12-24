@@ -27,7 +27,6 @@ import {
   type MattersListQuery,
   type MattersListResponse,
   type MattersWaitingQuery,
-  type MattersWaitingResponse,
 } from "@agency_hub_core/contracts";
 import {
   closeMatter,
@@ -52,13 +51,12 @@ import {
   type MatterSource,
   type MatterViewer,
 } from "@agency_hub_core/db";
-import { matterWaitsFor, waitingAnswer } from "@agency_hub_core/shared";
+import { matterWaitsFor } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
-import { awaitingGivingOf, customsLeadOwner } from "./custom-orders/readers.ts";
 import { AppError, ConflictError, NotFoundError } from "./errors.ts";
-import { KEPT_MATTER_KINDS, matterKindChecked, matterKindRole, matterKindState } from "./matter-kinds.ts";
+import { KEPT_MATTER_KINDS, matterKindChecked, matterKindRole } from "./matter-kinds.ts";
 import { ledPagesFor, teamFactsFor } from "./teams.ts";
 
 /**
@@ -182,22 +180,6 @@ async function ledPagesOfAll(app: Pick<AppContext, "db">): Promise<Set<number>> 
   return new Set(facts.pages.filter((page) => led.has(page.modelId)).map((page) => page.pageId));
 }
 
-/**
- * «Кастомы»'s orders: the orders paid or shot and not given, of the viewer's pages (the owner every page); null — the
- * read failed; undefined — a chatter's, who has no such line. It is the lead's line: the viewer's only while customs
- * are led by the team lead's role they hold (`customsLeadOwner`). When a person leads customs it is nobody's (zero):
- * that person reads their own matters, the owner sees them under «Ждут других» and has the board.
- */
-async function customOrdersCount(app: MattersApp, viewer: MatterViewer): Promise<number | null | undefined> {
-  if (viewer.role === "chatter") return undefined;
-  if ("userId" in (await customsLeadOwner(app))) return 0;
-  try {
-    return (await awaitingGivingOf(app, { pageIds: viewer.role === "owner" ? "all" : viewer.pageIds, limit: 5000 })).length;
-  } catch {
-    return null;
-  }
-}
-
 async function pageIdOf(app: MattersApp, pageLabel: string | undefined, idOf: Map<string, number>): Promise<number | null> {
   if (pageLabel === undefined) return null;
   const id = idOf.get(pageLabel);
@@ -207,30 +189,6 @@ async function pageIdOf(app: MattersApp, pageLabel: string | undefined, idOf: Ma
 
 // Apply the same cut to the badge and rows, before a long backlog can displace a sale or a report.
 const excludedKind = (query: MattersWaitingQuery) => query.view === "inbox" ? CUSTOM_FINDING_KIND : undefined;
-
-/**
- * `mattersWaiting`: «Ждут вас» from matters, for a dashboard session — the list's groups for every role (the one
- * table), so the number, the chips and the list are one count: a team lead's number is what their list shows.
- */
-export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPrincipal, query: MattersWaitingQuery = {}, now: Date = new Date()): Promise<MattersWaitingResponse> {
-  const viewer = await matterViewerOf(app, principal);
-  const heldRoles = await heldRolesOf(app, viewer);
-  const [matters, checks] = await Promise.all([
-    // What waits for the viewer themself (a plain chatter holds no role: their own user's alone).
-    listVisibleMatters(app.db, { viewer, state: "open", heldRoles, excludeKind: excludedKind(query), limit: 5000 }),
-    listMatterChecks(app.db),
-  ]);
-  const checkOf = new Map(checks.map((check) => [check.kind, check]));
-  const orders = heldRoles.includes("team_lead") ? await customOrdersCount(app, viewer) : undefined;
-  // The kinds the viewer's own sources keep — the mirrored ones of the roles they hold, the owner's checks — so a
-  // group whose source failed shows even with nothing open in it. A chatter who leads no team has none, and no customs line.
-  const trackedKinds = keptKindsOf(heldRoles).filter((kind) => !isMatterInfoKind(kind));
-  return waitingAnswer({
-    matters: matters.map((matter) => ({ ...matter, openedAt: matter.openedAt.toISOString() })),
-    kindState: (kind) => matterKindState(kind, checkOf.get(kind), now),
-    trackedKinds, customOrders: orders, owner: viewer.role === "owner", now,
-  });
-}
 
 function matterWire(row: MatterRow, labelOf: Map<number, string>, usernameOf: Map<number, { username: string; displayName: string | null }>, mine: boolean): Matter {
   return {

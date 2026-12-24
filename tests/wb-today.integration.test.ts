@@ -12,12 +12,6 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshShiftNumbers } from "../apps/runtime/src/services/shift-numbers.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountShiftLiveExactly } from "../apps/runtime/src/services/workboard-compare/rows/accountShiftLive.ts";
-import { rowsCheck } from "../apps/runtime/src/services/workboard-compare/rows/check.ts";
-import { teamNewcomersCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamNewcomers.ts";
-import { workboardTodayCheck } from "../apps/runtime/src/services/workboard-compare/rows/workboardToday.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { teamKind } from "../apps/runtime/src/workboard/kinds/team.ts";
 import { workKind } from "../apps/runtime/src/workboard/kinds/work.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
@@ -39,7 +33,6 @@ const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 /** Every column of every table the fixture has a row in, one by one. */
 const TOUCH_TIMEOUT_MS = 240_000;
 const KINDS = ["page", "person", "work", "shiftQuality", "shiftLive", "team", "report", "custom"];
-const CHECKS = [workboardTodayCheck, teamNewcomersCheck, rowsCheck(accountShiftLiveExactly)];
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -101,18 +94,6 @@ async function fixture(): Promise<void> {
   await order("mia", "at_model", 4);
 }
 
-/** The rows and the old reads of the bench's moment are asked the same, for every kind of reader. */
-async function sayTheSame(): Promise<void> {
-  await bench.settle();
-  expect(await bench.failed()).toEqual([]);
-  const boss = await reader("boss");
-  for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("bob"), await previewPrincipal(app, boss, team.users.anna)]) {
-    const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 1, now: bench.now }), CHECKS);
-    expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-      .toEqual(["workboardToday", "teamNewcomers", "accountShiftLive"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-  }
-}
-
 describe("«Сегодня» and «Новички» of the rows", () => {
   beforeAll(async () => {
     testDb = await startIntegrationTestDatabase();
@@ -141,11 +122,6 @@ describe("«Сегодня» and «Новички» of the rows", () => {
     expect([...idle].sort()).toEqual(["chatter_activity_minutes", "client_send_attributions", "review_notes", "shift_handin_versions", "shift_handins", "shifts"]);
     expect(await alone.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
-
-  it("say what the old reads say, to each reader", async (context) => {
-    if (!testDb) return context.skip();
-    await sayTheSame();
-  }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("name whoever is late, the reviews nobody wrote, the word of the shift before, the orders to give", async (context) => {
     if (!testDb) return context.skip();
@@ -186,7 +162,7 @@ describe("«Сегодня» and «Новички» of the rows", () => {
     expect([await words("anna"), await words("lena"), await words("boss"), await words("bob")]).toEqual([[{ pages: ["mia-1"], text: "Fan two is back" }], [], [], []]);
   });
 
-  it("answer the old addresses, and leave to them whom they refuse", async (context) => {
+  it("answer the addresses, which refuse whom they should", async (context) => {
     if (!testDb) return context.skip();
     // The menu is made of the most kinds of all.
     const every = new RowsBench(testDb.pool);
@@ -223,7 +199,8 @@ describe("«Сегодня» and «Новички» of the rows", () => {
     if (!testDb) return context.skip();
     bench.now = new Date(team.now + 130 * MINUTE);
     await syncShiftRowsSince(app.db, { from: new Date(team.now - 6 * DAY), now: bench.now });
-    await sayTheSame();
+    await bench.settle();
+    expect([await bench.stale("team"), await bench.failed()]).toEqual([[], []]);
     const [mia] = (await today("lena")).team!.teams;
     expect([mia!.onShift, mia!.absent]).toEqual([[], []]);
   }, INTEGRATION_TEST_TIMEOUT_MS);

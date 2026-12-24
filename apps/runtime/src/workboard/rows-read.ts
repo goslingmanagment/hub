@@ -26,13 +26,9 @@ export function filled(states: ReadonlyMap<string, WbKindState>, name: WbKindNam
   return kind !== undefined && state !== undefined && state.schema === kind.schema && state.filledFrom !== null;
 }
 
-/**
- * The answer made of the rows of this snapshot; null — they are not computed yet. `arrange` is the check's: an answer must
- * not depend on the order the rows come in.
- */
+/** The answer made of the rows of this snapshot; null — they are not computed yet. */
 export async function buildFromRows<Query, Answer>(
   tx: Database, builder: WbBuilder<Query, Answer>, query: Query, viewer: WbViewer, now: Date,
-  arrange: (rows: WireRow[]) => WireRow[] = (rows) => rows,
 ): Promise<{ value: Answer; kinds: ReadonlySet<WbKindName> } | null> {
   const states = await readWbKinds(tx);
   const set = new WbRowSet();
@@ -40,7 +36,7 @@ export async function buildFromRows<Query, Answer>(
     const built = wbBuild(builder, set, query, viewer, now);
     if (built.ok) return built;
     if (!built.needs.every((need) => filled(states, need.kind))) return null;
-    set.load(built.needs, arrange(await loadWireRows(tx, viewer, built.needs)));
+    set.load(built.needs, await loadWireRows(tx, viewer, built.needs));
   }
   throw new Error(`Workboard's ${builder.operation} still asks for rows after ${ROUNDS_MAX} rounds`);
 }

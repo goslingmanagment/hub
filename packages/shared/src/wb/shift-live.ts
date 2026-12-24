@@ -2,7 +2,7 @@ import type { WbShiftLiveChat, WbShiftLiveDoc, WbShiftPace } from "./kinds/shift
 
 /**
  * The live numbers of a shift going on, as they are at a moment: what waits is found from the messages (apps/runtime
- * shift-live-facts.ts), here is which of it is late by now and which fans are named. One rule for the old read and the rows.
+ * shift-live-facts.ts), here is which of it is late by now and which fans are named.
  */
 
 /** A PPV that stood this long before the shift's end with no word after it is «брошенный»: the shift's `abandonedPpv`. */

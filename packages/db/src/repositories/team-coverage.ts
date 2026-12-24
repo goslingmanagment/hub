@@ -46,7 +46,7 @@ function outgoingCtes(input: { from: SQL; to: SQL; burstMinFans: number }): SQL 
     )`;
 }
 
-export interface PageEmptyHoursRow {
+interface PageEmptyHoursRow {
   pageId: number;
   pageLabel: string;
   platform: string;

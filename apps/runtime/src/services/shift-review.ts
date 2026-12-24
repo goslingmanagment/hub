@@ -454,7 +454,7 @@ interface ShiftTalk {
   deleted: number;
 }
 
-export interface ShiftReviewRead {
+interface ShiftReviewRead {
   /** A closed shift's talk may be the one of up to ten minutes ago (`heldTalk`): the parts of a review are asked one by one. */
   holdTalk?: boolean | undefined;
 }

@@ -139,15 +139,7 @@ export async function listShiftRows(db: Database, input: { from: Date; to: Date;
   return result.rows.map(recordOf);
 }
 
-/** Whether any login of the person has a shift or a look-in Hub keeps (`shifts`). */
-export async function hasShiftRows(db: Database, userIds: readonly number[]): Promise<boolean> {
-  if (userIds.length === 0) return false;
-  const result = await db.execute<{ some: boolean }>(sql`
-    select exists (select 1 from shifts where user_id = any(${sql.param([...userIds])}::bigint[])) as some`);
-  return result.rows[0]?.some === true;
-}
-
-/** Of these people, the ones `hasShiftRows` says yes of. */
+/** Of these people, the ones who have a shift row. */
 export async function listPeopleWithShiftRows(db: Database, personIds: readonly number[]): Promise<Set<number>> {
   const result = await db.execute<{ person_id: string | number }>(sql`
     select distinct l.person_id from person_logins l

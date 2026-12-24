@@ -10,11 +10,6 @@ import { accountStartBuilder, moscowDayOfMs, type WbViewer, type WireRow } from 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { assignPageToUser, createUserAccount, principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountStartCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountStart.ts";
-import { teamPeopleCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamPeople.ts";
-import { teamRolesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamRoles.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -35,7 +30,6 @@ const HOUR = 3_600_000;
 const TOUCH_TIMEOUT_MS = 180_000;
 const PAYOUT = "UID 55501-test-marker";
 const password = (name: string) => `${name}-password-for-tests`;
-const CHECKS = [accountStartCheck, teamPeopleCheck, teamRolesCheck];
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -125,20 +119,10 @@ describe("the rows of people", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the old reads say, to each reader", async (context) => {
+  it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
     await upsertPersonPayoutDetails(app.db, { personId: people.anna, details: PAYOUT, byUserId: users.anna });
     await bench.settle();
-    const boss = await reader("boss");
-    for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("vera"), await reader("bob"), await reader("guest"), await previewPrincipal(app, boss, users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 1, now: bench.now }), CHECKS);
-      expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-        .toEqual(["accountStart", "teamPeople", "teamRoles"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-    }
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("give each reader these fields and no others", async (context) => {
-    if (!testDb) return context.skip();
     const team = [
       "code", "createdAt", "displayName", "kind", "leftOn", "logins[]", "logins[].role", "logins[].state", "logins[].userId", "logins[].username", "origin",
       ...["pageSchedules[]", "schedule"].flatMap((slot) => ["endMinute", "end", "id", "pageId", "pageLabel", "personId", "startMinute", "start", "validFrom", "validTo", "weekdays[]"].map((field) => `${slot}.${field}`)),

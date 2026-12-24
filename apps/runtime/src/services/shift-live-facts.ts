@@ -36,8 +36,8 @@ import { pagesOfModels, teamsOfPerson } from "./team-rules.ts";
 import { together } from "./together.ts";
 
 /**
- * Who waits for a person in their shift going on, found the one way for «Моя смена» (shift-live.ts) and for Workboard's
- * rows of kind `shiftLive`. It reads the database it is given and keeps nothing.
+ * Who waits for a person in their shift going on: the facts of Workboard's rows of kind `shiftLive` («Моя смена»). It reads
+ * the database it is given and keeps nothing.
  *
  * The reads are the review's of a shift (`listShiftReviewMessages` with the socket's fan messages not archived yet,
  * `listShiftReviewSends`) and the fans' payments of the shift (`listShiftPaidEvents`: no amount, no seller), counted by the

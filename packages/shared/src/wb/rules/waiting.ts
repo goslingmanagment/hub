@@ -4,7 +4,7 @@ import {
 } from "../../waiting-groups.ts";
 
 /**
- * «Ждут вас» counted: the one rule of the old read (services/matters.ts) and of Workboard's rows. What a matter's kind means —
+ * «Ждут вас» counted: the one rule of the console's list (services/matters.ts) and of Workboard's rows. What a matter's kind means —
  * its group, its tone — is waiting-groups.ts.
  */
 

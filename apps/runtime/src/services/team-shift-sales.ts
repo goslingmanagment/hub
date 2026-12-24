@@ -154,7 +154,7 @@ export interface TeamShiftSalesRead {
  * a shift the window's edge cuts is whole. `workTo` — how far the work is read, for one begun before `readTo` to be whole
  * too: cut there, it would be reported on another day than the report that counted its sales. Pure.
  */
-export function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
+function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
   const window = shiftSalesWindow(input);
   const upTo = (at: number) => new Date(Math.min(input.now.getTime(), at));
   return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: upTo(window.to + DAY_MS), workTo: upTo(window.to + DAY_MS + WORK_LONGEST_MS) };
@@ -374,7 +374,7 @@ function wholeShiftOf(work: readonly ComputedWork[], startedAt: number): Compute
 }
 
 /** The team window, read now on `db` (no budget: `loadTeamWindow`'s). */
-export async function readTeamWindow(db: Database, input: TeamWindowInput): Promise<TeamWindow> {
+async function readTeamWindow(db: Database, input: TeamWindowInput): Promise<TeamWindow> {
   const { now } = input;
   const { window, readFrom, readTo, read, scoped, jobs, numbers } = await readTeamNumbers(db, input);
 

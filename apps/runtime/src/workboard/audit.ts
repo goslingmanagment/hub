@@ -10,11 +10,11 @@ import { moscowDayOfMs, type WbKindName, type WbLane } from "@agency_hub_core/sh
 import type { Pool } from "pg";
 
 import type { AppContext } from "../bootstrap.ts";
-import { differingPaths } from "../services/workboard-compare/paths.ts";
 import { sayWorkboardMistakes } from "../services/workboard-matters.ts";
 import { WB_CATALOG } from "../services/workboard-words.ts";
 import { wbContentHash } from "./content-hash.ts";
 import { WB_DAY_KIND } from "./days.ts";
+import { differingPaths } from "./differing-paths.ts";
 import { inSavepoint, isRowsFault } from "./faults.ts";
 import { isFilled, workboardQueues } from "./health.ts";
 import { readsByTimer, type WbComputed, type WbKind } from "./kind.ts";

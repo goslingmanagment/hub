@@ -59,7 +59,7 @@ const byThread = (table: string): WbTableInput => ({ table, keysOf: async (marks
 
 /**
  * The fans of «Пульс», a row a fan of a page: who they are, what is known of their chat, what the rule decided
- * (services/fan-pulse-rules.ts, the same for the old reads) and the chat's last line. A message leads to the one row of
+ * (services/fan-pulse-rules.ts) and the chat's last line. A message leads to the one row of
  * its chat, and to the same fan's on the model's other pages.
  *
  * A Fansly message is there from the socket on, before the archive has it; an OnlyFans one comes with the archive.
@@ -129,7 +129,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const spenders = members.filter(isPulseFan);
   const mailings = spenders.length === 0 ? [] : await modelBursts(db, page);
   const facts = new Map((await pulseFacts(db, page, read, {
-    others: null, weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member), presence: false,
+    weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member),
     bursts: mailings.filter((one) => one.page !== page),
   })).map((one) => [one.member, one]));
   const chats = spenders.flatMap(({ member, ref, legacy }) => {
@@ -140,7 +140,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   if (spenders[0]?.platform === "fansly") read.live = await readDmLiveAhead(db, page, { conversations: chats.map((chat) => chat.conversation) });
   const bursts = mailings.filter((one) => one.page === page);
   const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read);
-  const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), undefined, read))
+  const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))
     .map(({ member, ...task }) => [member, task]));
   const lines = new Map((await pulseLastLines(db, page, spenders[0]?.platform ?? "", chats, bursts, read)).map((line) => [line.member, line]));
 

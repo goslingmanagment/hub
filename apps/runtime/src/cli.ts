@@ -88,7 +88,6 @@ import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
 import { registerConnectivityCommands } from "./services/client-connectivity-cli.ts";
-import { registerRowsCompareCommand } from "./services/workboard-compare/rows.ts";
 import { registerPotsCommands } from "./services/pots-cli.ts";
 import { registerSyncChatsCommands } from "./sync/cli/chats.ts";
 import { registerSyncCheckCommands } from "./sync/cli/checks.ts";
@@ -4391,8 +4390,6 @@ export function buildProgram() {
   registerSaleRuleCommands(program);
   // The stored shift numbers' shadow check (shift-numbers-cli.ts).
   registerShiftNumbersCommands(program);
-  // Temporary: Workboard's reads against the same answers made of its rows, read-only (workboard-compare/).
-  registerRowsCompareCommand(program);
   // Claims and agreements: the one-off carry-over of the ledger's decisions and questions, the pass (sale-claims-cli.ts).
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).

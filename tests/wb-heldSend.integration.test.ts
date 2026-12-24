@@ -6,8 +6,6 @@ import { heldSendsBuilder } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { clientSendCustodyListCheck } from "../apps/runtime/src/services/workboard-compare/rows/clientSendCustodyList.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -90,16 +88,6 @@ describe("the rows of held sends", () => {
     expect(none).toMatchObject({ value: { items: [], total: 0 } });
   });
 
-  it("say what the old read says, to whoever may ask it", async (context) => {
-    if (!testDb) return context.skip();
-    expect(await bench.failed()).toEqual([]);
-    for (const [login, asked] of [["boss", 2], ["lena", 2], ["anna", 0]] as const) {
-      const reports = await runRowsChecks(await rowsAskOf(app, await teams.reader(login), { days: 1, now: bench.now }), [clientSendCustodyListCheck]);
-      expect(reports.map(({ asked: questions, unanswered, differs, errors }) => ({ questions, unanswered, differs: [...differs], errors })), login)
-        .toEqual([{ questions: asked, unanswered: 0, differs: [], errors: [] }]);
-    }
-  });
-
   it("give the owner and the pages' team lead these fields, and a chatter nothing", async (context) => {
     if (!testDb) return context.skip();
     expect(wirePaths(await rowsOf("boss"))).toEqual([
@@ -132,7 +120,7 @@ describe("the rows of held sends", () => {
     }
   });
 
-  it("answers the old address from the rows to whoever may ask it", async (context) => {
+  it("answers the address from the rows to whoever may ask it", async (context) => {
     if (!testDb) return context.skip();
     const server = await buildApiServer(app);
     await server.ready();
@@ -146,7 +134,7 @@ describe("the rows of held sends", () => {
       expect(list.statusCode, list.body).toBe(200);
       expect(list.json()).toMatchObject({ total: 2, items: [{ attemptId: sends.greeted, state: "uncertain-held", username: "from-the-row", resolution: null }, { attemptId: sends.desktop }] });
       expect((await get("anna", "?state=held")).statusCode).toBe(403);
-      // One page's list and the trail of the ended ones are the old read's.
+      // One page's list and the trail of the ended ones are read from their table.
       expect((await get("lena", "?state=held&pageLabel=mia-1")).json()).toMatchObject({ total: 1, items: [{ username: "anna" }] });
       expect((await get("lena", "?state=resolved")).json()).toMatchObject({ total: 0 });
     } finally {

@@ -4,7 +4,7 @@ import { createFanslyPage, createModel, listShiftReviewMessages, upsertTransacti
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { numbersOf, readShiftNumbers, readTeamChatterNumbers } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { numbersOf, readJobNumbers, readShiftNumbers, teamShiftJobs } from "../apps/runtime/src/services/chatter-numbers.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -254,52 +254,6 @@ describe("the numbers of a chatter's shift", () => {
     expect(review.filter((message) => message.sent).map((message) => message.mass)).toEqual([false, false, false, false, false]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("shows a lead one shift on the lead's page, though the shift went through another page", async (context) => {
-    if (!testDb) return context.skip();
-    // Коля works page A, then page B (not the lead's), then A again — one shift.
-    const model = await createModel(app.db, { slug: "split", name: "Split" });
-    const [a, b] = [
-      (await createFanslyPage(app.db, { modelId: model!.id, label: "split-a" }))!.id,
-      (await createFanslyPage(app.db, { modelId: model!.id, label: "split-b" }))!.id,
-    ];
-    await createUserAccount(app, { username: "kolya", role: "chatter" }, { source: "cli" });
-    const kolya = await fixtureUserId(app, "kolya");
-    const start = new Date(Math.floor((Date.now() - 6 * 60 * MIN) / MIN) * MIN);
-    const minutes = (page: number, fromMin: number, toMin: number) => q(
-      `insert into chatter_activity_minutes (user_id, page_id, minute, input)
-       select $1, $2, minute, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') minute`,
-      [kolya, page, new Date(start.getTime() + fromMin * MIN), new Date(start.getTime() + toMin * MIN)]);
-    await minutes(a, 0, 59);
-    await minutes(b, 60, 119);
-    await minutes(a, 120, 179);
-    // Enough messages to be a shift.
-    for (const [page, offset] of [[a, 0], [b, 60], [a, 120]] as const) {
-      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
-               select 'fansly', $1, ($2::bigint + n)::text, '7400000001', $3, 'fansly-extension', false, false, $4::timestamptz + interval '1 minute' * n, 'hand'
-               from generate_series(0, 29) n`, [page, 9400000000 + offset, kolya, new Date(start.getTime() + offset * MIN)]);
-    }
-    const lead = { authMethod: "session", user: { id: kolya, role: "owner" } } as never;
-    const response = await readTeamChatterNumbers(app, lead, {
-      from: new Date(start.getTime() - MIN).toISOString(), to: new Date().toISOString(), pageScope: [a],
-    });
-    const numbers = response.chatters.find((one) => one.username === "kolya")!;
-    // One shift, however little of it the lead's page holds: a view of a page does not cut it in two.
-    expect(numbers.shifts).toHaveLength(1);
-    // The confirmed shift reports are gone: no shift is confirmed and none has revenue; the fields stay, empty.
-    expect(numbers.shifts[0]).toMatchObject({ confirmed: false, numbers: { revenueMills: null, revenuePerHourMills: null } });
-    expect(numbers.week).toMatchObject({ shifts: 1, unconfirmedShifts: 1, revenueMills: null, revenuePerHourMills: null });
-
-    // One person asked: the same numbers, nobody else; the lead's pages still decide.
-    const window = { from: new Date(start.getTime() - MIN).toISOString(), to: new Date().toISOString() };
-    const one = await readTeamChatterNumbers(app, lead, { ...window, userId: kolya, pageScope: [a] });
-    expect(one.chatters.map((chatter) => chatter.username)).toEqual(["kolya"]);
-    expect(one.chatters[0]!.week).toEqual(numbers.week);
-    const offScope = await readTeamChatterNumbers(app, lead, { ...window, userId: kolya, pageScope: [pageId] });
-    expect(offScope.chatters).toEqual([]);
-    const someoneElse = await readTeamChatterNumbers(app, lead, { ...window, userId: vanya, pageScope: [a] });
-    expect(someoneElse.chatters).toEqual([]);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
   it("takes a PPV whose offer is stuck at 'unknown' for bought by this chat's fan's purchase after it, not another fan's", async (context) => {
     if (!testDb) return context.skip();
     // One offer sent to two fans (offers are reused); the platform never moved it past 'unknown'. Fan A bought it after his
@@ -444,12 +398,11 @@ describe("the numbers of a chatter's shift", () => {
              values ('fansly', $1, '9940000005', '8910000003', '7990000003', $2, 'fansly-extension', false, false, $3, 'hand')`, [mine, petya, minute(140)]);
     await archive(mine, "8910000003", "9940000006", true, 145, "7990000003");
 
-    const response = await readTeamChatterNumbers(app, { authMethod: "session", user: { id: petya, role: "owner" } } as never, {
-      from: minute(-1).toISOString(), to: new Date().toISOString(), userId: petya, pageScope: undefined,
-    });
-    const [shift] = response.chatters[0]!.shifts;
+    const { jobs, openings } = await teamShiftJobs(app, { from: minute(-1), to: new Date(), now: new Date() });
+    const job = jobs.find((one) => one.userId === petya)!;
+    const numbers = numbersOf([{ row: await readJobNumbers(app.db, job, openings), workedMinutes: job.shift.workedMinutes }]);
     // Two fans of kept-1 and one of kept-2 written to; our own page is none.
-    expect(shift!.numbers).toMatchObject({ messages: 1, replies: 1, replyMedianSeconds: 300, waitingAtEnd: 1, fansWritten: 3 });
+    expect(numbers).toMatchObject({ messages: 1, replies: 1, replyMedianSeconds: 300, waitingAtEnd: 1, fansWritten: 3 });
     const review = await listShiftReviewMessages(app.db, {
       userId: petya, pageIds: [mine], workedPageIds: [mine], from: minute(0), to: minute(180), horizonHours: 72, burstMinChats: 5,
       deletedUnseenSeconds: 60, broadcastOwnWords: 4,

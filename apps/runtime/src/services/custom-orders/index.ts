@@ -281,11 +281,6 @@ async function visibleOrder(app: CustomApp, viewer: CustomViewer, code: string):
   return order;
 }
 
-export async function readCustomOrder(app: CustomApp, principal: AuthPrincipal, code: string, now: Date = new Date()): Promise<CustomOrderDetailResponse> {
-  requireHumanPrincipal(principal);
-  return customOrderAs(app, principal, code, now);
-}
-
 /** An order as `principal` reads it, the door checked by the caller (the owner's agent door AS the owner). */
 export async function customOrderAs(app: CustomApp, principal: HumanAuthPrincipal, code: string, now: Date = new Date()): Promise<CustomOrderDetailResponse> {
   const viewer = await customViewerOf(app, principal);

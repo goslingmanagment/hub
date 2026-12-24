@@ -12,7 +12,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * What a shift came to, by its pages: its messages, replies, PPVs, who was left without an answer, how much of it is the
- * AI's. Counted as the old reads count (shift-count.ts), one row for every row of kind `work` that is a shift.
+ * AI's. Counted by shift-count.ts, one row for every row of kind `work` that is a shift.
  *
  * A CLOSED SHIFT is what the job stored of it (`shift_numbers`): the job looks every half an hour whether a message came
  * in late or a PPV was bought since, and its new row leaves a mark. Until the job has come to a new shift it is counted

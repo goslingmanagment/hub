@@ -4,7 +4,6 @@ import { workboardHomePreferencesSchema } from "@agency_hub_core/contracts";
 import type { PersonScheduleSlotRow, TeamFacts } from "@agency_hub_core/db";
 import { absentNow, scheduleGaps, todayTeams } from "@agency_hub_core/shared";
 import { membersOf, teamDocOf } from "../apps/runtime/src/services/team-rules.ts";
-import { ledModelsOf } from "../apps/runtime/src/services/workboard-today.ts";
 import { teamsOf } from "../apps/workboard/src/screens/shifts/scheduleTeams.ts";
 import { legacyHome } from "../apps/workboard/src/screens/today/legacyHome.ts";
 
@@ -154,13 +153,6 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
     modelId: model.modelId,
     team: teamDocOf(facts, model, { standing, swaps: [], going: new Set(shifts.map((shift) => shift.userId)), now: new Date(now) }),
   })), shifts, now);
-
-  it("a lead leads their own teams alone; the owner every team; a chatter none", () => {
-    expect(ledModelsOf(facts, { owner: false, personId: 2 })).toEqual([1]);
-    expect(ledModelsOf(facts, { owner: false, personId: 3 })).toEqual([2]);
-    expect(ledModelsOf(facts, { owner: false, personId: 1 })).toEqual([]);
-    expect(ledModelsOf(facts, { owner: true, personId: null }).sort()).toEqual([1, 2]);
-  });
 
   it("names who is on a shift now on the team's pages only, with those pages, and never another team's people", () => {
     const [alfa, ...rest] = teams([1], [going(11, "Чаттер 1", ["alfa-1", "beta-1"]), going(13, "Лид 2", ["beta-1"])]);

@@ -9,7 +9,7 @@ export interface HeldSendLine extends WbHeldSendDoc {
   resolution: null;
 }
 
-/** The sends that wait for a person, the longest held first. The ones ended by hand are the old read's. */
+/** The sends that wait for a person, the longest held first. The ones ended by hand are no rows: the tables are asked. */
 export const heldSendsBuilder: WbBuilder<{ limit: number; offset: number }, { items: HeldSendLine[]; limit: number; offset: number; total: number; serverNow: string }> = {
   operation: "clientSendCustodyList",
   build(rows, { limit, offset }, viewer, now) {

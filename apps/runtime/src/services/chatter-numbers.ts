@@ -1,19 +1,9 @@
-import { CHATTER_NUMBERS_MAX_DAYS, type TeamChatterNumbersResponse } from "@agency_hub_core/contracts";
-import type { Database } from "@agency_hub_core/db";
-import {
-  chattersOfShifts, lastDaysOf, mergeShiftNumbersParts, numbersOf, qualityOfRow, type ComputedWork, type ShiftNumbersRow,
-} from "@agency_hub_core/shared";
+import { CHATTER_NUMBERS_MAX_DAYS } from "@agency_hub_core/contracts";
+import { lastDaysOf, mergeShiftNumbersParts, numbersOf, qualityOfRow, type ComputedWork, type ShiftNumbersRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { type AuthPrincipal } from "./auth.ts";
-import { requireTeamReader } from "./teams.ts";
-import {
-  cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readPeopleWorkOfLogins, readPeopleWorkViews, readWholeWork,
-  type PersonWork, type WholeWork,
-} from "./chatter-shifts.ts";
-import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
-import { readJobNumbers, shiftJobsOf, type ShiftJob, type TeamShiftJobs } from "./shift-count.ts";
-import { storedRowsFor, type ShiftNumbersStore } from "./shift-numbers.ts";
+import { middleOfWork, readPeopleWork } from "./chatter-shifts.ts";
+import { shiftJobsOf, type TeamShiftJobs } from "./shift-count.ts";
 import { BadRequestError } from "./errors.ts";
 
 export * from "./shift-count.ts";
@@ -41,8 +31,6 @@ export { mergeShiftNumbersParts, numbersOf, qualityOfRow, type ShiftNumbersRow }
  */
 
 const DAY_MS = 86_400_000;
-/** Shifts read at once, one query at a time each: the API's pool holds ten connections for every request. */
-const SHIFT_READS_AT_ONCE = 6;
 
 /** `run` over `items`, at most `limit` at once; the results in the items' order. */
 export async function eachAtMost<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -59,89 +47,16 @@ export async function eachAtMost<T, R>(items: readonly T[], limit: number, run: 
   return out;
 }
 
-/**
- * The shifts whose middle falls in [from, to) (`holds`: the ones it says, of a shift read whole around the window), of
- * these pages (`"all"`: every page), of these logins or everyone's, each with what its numbers are read from. The
- * one place the team read, the chatter's own read, the job that stores the numbers and its shadow check take their
- * shifts from.
- */
-export async function teamShiftJobs(
-  app: Pick<AppContext, "db">,
-  input: {
-    from: Date; to: Date; now: Date; scope: "all" | readonly number[]; userIds?: readonly number[] | undefined;
-    /**
-     * Which of the shifts read count, in place of the middle in [from, to): the person's own window by report day
-     * (`ownWindowHolds`). A shift it may take begins no earlier than a day before `from` (a report day's night begins
-     * two hours before its midnight) and ends no later than a day after `to`: the read's margins.
-     */
-    holds?: ((shift: ComputedWork) => boolean) | undefined;
-    /** Everyone's whole work around this very window (`readWorkAroundShifts`), read already: several reads of one answer share it. */
-    whole?: WholeWork | undefined;
-  },
-): Promise<TeamShiftJobs> {
-  const { from, to, now, scope, userIds } = input;
-  const around = aroundShifts({ from, to, now });
-  const holds = input.holds ?? ((shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime());
-  const foundOf = (people: ReadonlyMap<number, PersonWork>) => [...people].flatMap(([userId, person]) => person.work
+/** Everyone's shifts whose middle falls in [from, to), each with what its numbers are read from: what the job stores and the check counts again. */
+export async function teamShiftJobs(app: Pick<AppContext, "db">, { from, to, now }: { from: Date; to: Date; now: Date }): Promise<TeamShiftJobs> {
+  // A day more on each side: the shifts the window's edges cut are whole.
+  const around = { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
+  const holds = (shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime();
+  const everyone = await readPeopleWork(app.db, { ...around, pages: "all" });
+  const found = [...everyone].flatMap(([userId, person]) => person.work
     .filter((shift) => shift.kind === "shift" && holds(shift))
     .map((shift) => ({ userId, username: person.username, shift })));
-
-  if (userIds === undefined) {
-    // Everyone's: the shifts on the pages asked and their colleagues on every page, from ONE read of the window. Each
-    // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
-    const views = await readPeopleWorkViews(app.db, { ...around, scope });
-    const found = foundOf(views.scoped);
-    return shiftJobsOf(app.db, { found, everyone: views.everyone, around, now });
-  }
-
-  // The person's shifts and their colleagues from one read of everyone's work, when there is one.
-  if (input.whole !== undefined) {
-    const found = foundOf(loginsWorkOfWhole(input.whole, { userIds, pages: scope }));
-    return shiftJobsOf(app.db, { found, everyone: cutWholeWork(input.whole, null), around, now });
-  }
-
-  const people = await readPeopleWorkOfLogins(app.db, { ...around, pages: scope, userIds });
-  const found = foundOf(people);
-  if (found.length === 0) return { jobs: [], openings: [] };
-  return shiftJobsOf(app.db, { found, everyone: readPeopleWork(app.db, { ...around, pages: "all" }), around, now });
-}
-
-/** A day more on each side of a window of shifts, so the ones its edges cut are whole. Pure. */
-function aroundShifts({ from, to, now }: { from: Date; to: Date; now: Date }): { from: Date; to: Date; now: Date } {
-  return { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
-}
-
-/** Everyone's whole work a read of the shifts of [from, to) is cut from (`teamShiftJobs`). */
-export function readWorkAroundShifts(db: Database, window: { from: Date; to: Date; now: Date }): Promise<WholeWork> {
-  return readWholeWork(db, aroundShifts(window));
-}
-
-/**
- * Each shift's numbers: with `fromTable`, a closed shift's stored row when it is of this shift as it is now
- * (`storedRowsFor`), else — a going shift, a shift with no fresh row — counted live.
- * `liveFallback: false` leaves a shift without a stored row out (null): the team's average reads only the table.
- */
-export async function shiftRowsOf(
-  app: Pick<AppContext, "db">,
-  found: TeamShiftJobs,
-  options: { fromTable: boolean; liveFallback?: boolean; store?: ShiftNumbersStore },
-): Promise<Array<ShiftNumbersRow | null>> {
-  const stored = options.fromTable ? await storedRowsFor(app, found, options.store) : new Map<ShiftJob, ShiftNumbersRow>();
-  const live = options.liveFallback ?? true;
-  return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readJobNumbers(app.db, job, found.openings) : null));
-}
-
-/** The answer's lines, one a person (`chattersOfShifts`): whose each login is, is the registry's (person-logins.ts). */
-export async function chattersByPerson(
-  app: Pick<AppContext, "db">,
-  jobs: readonly ShiftJob[],
-  rows: readonly ShiftNumbersRow[],
-): Promise<TeamChatterNumbersResponse["chatters"]> {
-  const groups = await groupLoginsByPerson(app.db, [...new Set(jobs.map((job) => job.userId))]);
-  const personOf = new Map(groups.flatMap((group) => group.userIds.map((userId) => [userId, group.personId] as const)));
-  return chattersOfShifts(jobs.map(({ userId, username, shift }, index) => ({
-    userId, username, personId: personOf.get(userId) ?? null, work: shift, row: rows[index]!,
-  })));
+  return shiftJobsOf(app.db, { found, everyone, around, now });
 }
 
 /** The window of a numbers read: [from, to), by default the last 7 days, at most CHATTER_NUMBERS_MAX_DAYS. */
@@ -154,20 +69,18 @@ export function numbersWindowOf(input: { from?: string | undefined; to?: string 
   return { from, to };
 }
 
-export async function readTeamChatterNumbers(
-  app: AppContext,
-  principal: AuthPrincipal,
-  input: { from?: string | undefined; to?: string | undefined; userId?: number | undefined; pageScope: readonly number[] | undefined },
-  now: Date = new Date(),
-): Promise<TeamChatterNumbersResponse> {
-  // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
-  requireTeamReader(principal);
-  const { from, to } = numbersWindowOf(input, now);
-  // One person: every login of theirs (person-logins.ts), on the viewer's pages.
-  const userIds = input.userId === undefined ? undefined : (await loginsOfPersonOf(app.db, input.userId)).userIds;
-  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds });
-  if (found.jobs.length === 0) return { from: from.toISOString(), to: to.toISOString(), chatters: [], serverNow: now.toISOString() };
-  const rows = await shiftRowsOf(app, found, { fromTable: true });
-  const chatters = await chattersByPerson(app, found.jobs, rows.map((row) => row!));
-  return { from: from.toISOString(), to: to.toISOString(), chatters, serverNow: now.toISOString() };
+interface AccountNumbersQuery {
+  from?: string | undefined;
+  to?: string | undefined;
+  days?: number | undefined;
+  until?: string | undefined;
+  groupBy?: "day" | undefined;
+}
+
+/** What cannot be asked of a person's own numbers. */
+export function checkAccountNumbersQuery({ from, to, days, until, groupBy }: AccountNumbersQuery, now: Date): void {
+  const byDay = days !== undefined || until !== undefined;
+  if (groupBy && !byDay) throw new BadRequestError("Daily numbers need days or until");
+  if (!byDay) numbersWindowOf({ from, to }, now);
+  else if (from !== undefined || to !== undefined) throw new BadRequestError("Ask either `days`/`until` or `from`/`to`");
 }

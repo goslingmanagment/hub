@@ -6,8 +6,8 @@ import { pagesBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { pagesCheck } from "../apps/runtime/src/services/workboard-compare/rows/pages.ts";
+import { pageScopeFor } from "../apps/runtime/src/services/page-scope.ts";
+import { listPageSummaries } from "../apps/runtime/src/services/reporting.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -15,10 +15,11 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
+import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of pages, and the pattern for the test of any kind: it learns of every change of what it is made of, its answer
-// is the old read's, and each reader gets the fields meant for them.
+// is that of the tables, and each reader gets the fields meant for them.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -55,12 +56,14 @@ describe("the rows of pages", () => {
     expect(await bench.failed()).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("say what the old read says, to each reader", async (context) => {
+  it("say what the console's list says, to each reader", async (context) => {
     if (!testDb) return context.skip();
     for (const reader of [readers.boss, readers.anna]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: new Date() }), [pagesCheck]);
-      expect(reports.map(({ asked, unanswered, differs, errors }) => ({ asked, unanswered, differs: [...differs], errors })))
-        .toEqual([{ asked: 1, unanswered: 0, differs: [], errors: [] }]);
+      await sameByBoth(app, {
+        builder: pagesBuilder,
+        count: async (inApp, one) => (await listPageSummaries(inApp, pageScopeFor(one)))
+          .map(({ id, label, platform, username, displayName, modelSlug, modelName }) => ({ id, label, platform, username, displayName, modelSlug, modelName })),
+      }, reader, [{}], new Date());
     }
   });
 

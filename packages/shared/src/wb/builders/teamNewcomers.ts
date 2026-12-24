@@ -11,7 +11,7 @@ import { ownPerson } from "./accountStart.ts";
 const DAY_MS = 86_400_000;
 /** Of the first shifts: the ones of so many days from the first minute, and no more than so many. */
 const FIRST_SHIFTS_DAYS = 8;
-export const FIRST_SHIFTS = 5;
+const FIRST_SHIFTS = 5;
 /** The team's norm beside them is of so many last days. */
 export const NEWCOMER_NORM_DAYS = 14;
 
@@ -35,10 +35,10 @@ export interface WbTeamNewcomers {
 }
 
 /** Up to when a newcomer's shifts are their first ones, ms. Pure. */
-export const firstShiftsUntil = (firstActiveAt: number, now: number): number => Math.min(now, firstActiveAt + FIRST_SHIFTS_DAYS * DAY_MS);
+const firstShiftsUntil = (firstActiveAt: number, now: number): number => Math.min(now, firstActiveAt + FIRST_SHIFTS_DAYS * DAY_MS);
 
 /** The newest first; who has not worked yet, before everybody. Pure. */
-export const newcomersInOrder = <One extends Pick<WbNewcomer, "firstActiveAt" | "name">>(newcomers: readonly One[]): One[] =>
+const newcomersInOrder = <One extends Pick<WbNewcomer, "firstActiveAt" | "name">>(newcomers: readonly One[]): One[] =>
   [...newcomers].sort((a, b) => (b.firstActiveAt ?? "9").localeCompare(a.firstActiveAt ?? "9") || a.name.localeCompare(b.name, "ru"));
 
 /** Null — the reader leads no team. */

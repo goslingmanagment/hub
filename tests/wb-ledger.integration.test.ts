@@ -2,17 +2,17 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { insertPersonLogin, insertPersonRow, replacePersonRights, type WbLedgerFeed } from "@agency_hub_core/db";
-import { accountPayBuilder, createLogger, teamLedgerPayoutsBuilder, type WbBuilder, type WbViewer, type WireRow } from "@agency_hub_core/shared";
+import {
+  accountPayBuilder, createLogger, teamLedgerPayoutsBuilder, teamLedgerQuestionsBuilder, teamLedgerReportsBuilder, type WbBuilder, type WbViewer, type WireRow,
+} from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountPayCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountPay.ts";
-import { accountReportsCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountReports.ts";
-import { teamLedgerPayoutsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamLedgerPayouts.ts";
-import { teamLedgerQuestionsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamLedgerQuestions.ts";
-import { teamLedgerReportsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamLedgerReports.ts";
+import { readLedgerPayouts } from "../apps/runtime/src/services/ledger-payouts.ts";
+import { readAccountPay } from "../apps/runtime/src/services/ledger-person-pay.ts";
+import { readTeamLedgerQuestions } from "../apps/runtime/src/services/ledger-questions.ts";
+import { readTeamLedgerReports } from "../apps/runtime/src/services/ledger-team-reports.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
@@ -22,6 +22,7 @@ import { FakeAgencyLedger, LEDGER_SECRETS, mirrorLedger } from "./helpers/fake-a
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
+import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of the agency ledger's pay, shift reports and questions. The ledger here is a journal in memory that answers for
@@ -34,7 +35,6 @@ const TOUCH_TIMEOUT_MS = 180_000;
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 3_600_000;
 const KINDS = ["ledgerPay", "ledgerReport", "ledgerQuestion"] as const;
-const CHECKS = [accountPayCheck, accountReportsCheck, teamLedgerPayoutsCheck, teamLedgerQuestionsCheck, teamLedgerReportsCheck];
 const password = (name: string) => `${name}-password-for-tests`;
 
 let testDb: StartedTestDatabase | null = null;
@@ -63,6 +63,21 @@ async function read(now = bench.now): Promise<void> {
   bench.now = now;
   await mirrorLedger(app.db, ledger);
   await bench.settle();
+}
+
+type Period = { from: string; to: string };
+/** The mirror's months and days put together are what the ledger says when it is asked itself, but for the moment it says it at. */
+async function sameAsAsked(principal: HumanAuthPrincipal, periods: readonly Period[], now: Date): Promise<void> {
+  await sameByBoth(app, {
+    builder: accountPayBuilder, count: (inApp, one, asked: Period, at) => readAccountPay(inApp, one, asked, { now: at }),
+    weighed: ({ pay, ...answer }) => ({ ...answer, pay: pay && { ...pay, generatedAt: null } }),
+  }, principal, periods, now);
+  if (principal.user.role !== "owner" || principal.previewOwnerId !== undefined) return;
+  await sameByBoth(app, {
+    builder: teamLedgerPayoutsBuilder, count: (inApp, _one, asked: Period, at) => readLedgerPayouts(inApp, asked, { now: at }), weighed: (answer) => ({ ...answer, generatedAt: null }),
+  }, principal, periods, now);
+  await sameByBoth(app, { builder: teamLedgerReportsBuilder, count: (inApp, _one, asked: Period, at) => readTeamLedgerReports(inApp, asked, { now: at }) }, principal, periods, now);
+  await sameByBoth(app, { builder: teamLedgerQuestionsBuilder, count: (inApp, _one, _asked: Record<never, never>, at) => readTeamLedgerQuestions(inApp, { now: at }) }, principal, [{}], now);
 }
 
 /** The bench tries the first rows of a table: the bodies of these feeds are written first. */
@@ -208,11 +223,10 @@ describe("the rows of the agency ledger", () => {
     const boss = await reader("boss");
     const readers = [boss, await reader("lena"), await reader("annushka"), await reader("vera"), await reader("bob"), await reader("guest"), await previewPrincipal(app, boss, users.annushka)];
     for (const principal of readers) {
-      const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 62, now: NOW }), CHECKS);
-      expect(reports.map(({ operation, asked, unanswered, differs, errors }) => ({ operation, asked: asked > 0, unanswered, differs: [...differs], errors })), principal.user.username)
-        .toEqual(["accountPay", "accountReports", "teamLedgerPayouts", "teamLedgerQuestions", "teamLedgerReports"].map((operation) => ({
-          operation, asked: operation === "accountPay" || (operation === "accountReports" ? principal.user.username !== "guest" : principal === boss), unanswered: 0, differs: [], errors: [],
-        })));
+      await sameAsAsked(principal, [
+        { from: "2026-12-10", to: "2026-12-10" }, { from: "2026-12-09", to: "2026-12-09" }, { from: "2026-12-04", to: "2026-12-10" }, { from: "2026-11-27", to: "2026-12-03" },
+        { from: "2026-10-12", to: "2026-12-10" },
+      ], NOW);
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -340,8 +354,7 @@ describe("the rows of the agency ledger", () => {
     expect(now).toEqual(["2027-01"]);
     expect(await keysOf("ledgerPay")).toContain(`${people.anna}/2027-01`);
     for (const name of ["boss", "annushka"] as const) {
-      const reports = await runRowsChecks(await rowsAskOf(app, await reader(name), { days: 40, now: january }), CHECKS);
-      expect(reports.flatMap(({ operation, unanswered, differs, errors }) => (unanswered + differs.size + errors.length > 0 ? [{ operation, unanswered, differs: [...differs], errors }] : []))).toEqual([]);
+      await sameAsAsked(await reader(name), [{ from: "2027-01-01", to: "2027-01-01" }, { from: "2026-12-26", to: "2027-01-01" }, { from: "2026-11-24", to: "2027-01-01" }], january);
     }
     await read(NOW);
     expect(await bench.stale("ledgerPay")).toEqual([]);
@@ -367,7 +380,7 @@ describe("the rows of the agency ledger", () => {
     await placed("payouts");
   });
 
-  it("answer the old addresses while the mirror follows the ledger, and leave them to the ledger otherwise", async (context) => {
+  it("answer the addresses while the mirror follows the ledger, and leave them to the ledger otherwise", async (context) => {
     if (!testDb || !door) return context.skip();
     const lines: string[] = [];
     app.logger = createLogger("trace", { write: (line: string) => void lines.push(line) });

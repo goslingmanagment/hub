@@ -151,7 +151,7 @@ export function ownShiftDay(rule: RuleFrom | null, shift: ComputedWork, first?: 
  * Whether a person's own window `[from, to)` holds a piece of work, as `accountShifts` lists it: one the rule counts
  * (`ruledWork`) by its report day (a shift's `shiftReportDay`, a look-in's day), one of the window's days, begun before
  * `to`; any other by its middle. The ONE choice of a person's own shifts: `computeChatterStats` (with the window before)
- * and `accountShiftNumbers` (account-shift-numbers.ts). Pure.
+ * and `accountShiftNumbers`. Pure.
  */
 export function ownWindowHolds(rule: RuleFrom | null, work: ComputedWork, window: { from: Date; to: Date }): boolean {
   if (ruledWork(rule, work)) return ownWindowHoldsDay(work, window);

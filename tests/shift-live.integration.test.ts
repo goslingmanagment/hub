@@ -4,10 +4,11 @@ import { MASS_SEND_MIN_CHATS, SHIFT_REVIEW_BROADCAST_OWN_WORDS, SHIFT_REVIEW_DEL
 import {
   createFanslyPage, createModel, createOnlyFansPage, insertPersonLogin, insertPersonRow, listShiftPaidEvents, listShiftReviewMessages,
 } from "@agency_hub_core/db";
+import { accountShiftLiveBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { readAccountShiftLive } from "../apps/runtime/src/services/shift-live.ts";
+import { createUserAccount, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -93,14 +94,14 @@ async function payment(page: number, fanRef: string, kind: "tip" | "message_purc
     at(extra.createdBefore ?? minutesBefore)]);
 }
 
-function principalOf(userId: number, username: string, pageIds: number[], extra: Partial<AuthPrincipal> = {}): AuthPrincipal {
+function principalOf(userId: number, username: string, pageIds: number[], extra: Partial<HumanAuthPrincipal> = {}): HumanAuthPrincipal {
   return {
     authMethod: "session",
     authSessionId: 1,
     user: { id: userId, username, role: "chatter", mustChangePassword: false, assignedPages: [] },
     assignedPageIds: pageIds,
     ...extra,
-  } as AuthPrincipal;
+  } as HumanAuthPrincipal;
 }
 
 async function personOf(userId: number, code: string, pageIds: readonly number[]) {
@@ -114,8 +115,17 @@ async function personOf(userId: number, code: string, pageIds: readonly number[]
   }
 }
 
-/** The live read as of T0. */
-const live = (principal: AuthPrincipal) => readAccountShiftLive(app, principal, NOW);
+/** The live read as of T0 of a login that holds the principal's pages. Its pages written anew have the row counted anew, as the next minute does. */
+async function live(principal: HumanAuthPrincipal) {
+  await q("delete from user_page_assignments where user_id = $1", [principal.user.id]);
+  await q("insert into user_page_assignments (user_id, platform_account_id) select $1, unnest($2::bigint[])", [principal.user.id, principal.assignedPageIds]);
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  try {
+    return (await fromRows(app, principal, accountShiftLiveBuilder, {}))!;
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 const chatter = () => principalOf(users.chatter, "lv-chatter", [pages.f, pages.o]);
 
