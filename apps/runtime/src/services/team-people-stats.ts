@@ -6,19 +6,15 @@ import {
   type TeamPersonShiftsResponse,
 } from "@agency_hub_core/contracts";
 import { findUserById, listUserPageAssignments, sumAiSpendByUser, type Database } from "@agency_hub_core/db";
-import {
-  currentShiftsOf, metaOf, moscowDayOfMs, peopleSummaryOf, periodQualityOf, personNowOf, storedQualityOf, type CountedSale,
-} from "@agency_hub_core/shared";
+import { cardStateOf, currentShiftsOf, moscowDayOfMs, peopleSummaryOf, personShiftsOf, seenInWindow, type PersonShifts } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics } from "./analytics-budget.ts";
 import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { readJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
-import { dayOfWork, middleOfWork, netOf, teamReadPages, teamShiftOf, type ComputedWork } from "./chatter-shifts.ts";
-import { perHour, saleKindOf } from "./chatter-stats.ts";
+import { teamReadPages } from "./chatter-shifts.ts";
 import { resolveAiSpendRange } from "./ai-spend-report.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
-import { ruledWork } from "./sale-rule-screens.ts";
 import {
   countTeamNumbers,
   loadTeamWindow,
@@ -40,27 +36,22 @@ import { pagesOfModels, personOfLogin, readModelsOf, requireTeamReader, teamFact
  * person hold counts once, on one of them: team-shift-sales.ts `teamShiftMoneyOf`). Per hour is the shifts' money alone.
  * The review's numbers of a period are the average of its finished shifts and never of an incomplete set: a finished
  * shift with no numbers yet makes the period `pending`. A card counts at most LIVE_NUMBERS_AT_ONCE shifts' numbers
- * itself. The list reads ongoing shifts for pace and uses stored numbers for finished ones. The AI spend is the owner's
- * alone (a full session). A guide, not a basis for pay. Database only and read-only.
+ * itself. The list reads ongoing shifts for pace and uses stored numbers for finished ones. A guide, not a basis for pay.
+ * Database only and read-only.
+ *
+ * Both are counted here of what Workboard's rows do not know; whatever they do is answered from them, by the same pure code
+ * (shared wb/person-shifts.ts, wb/people-summary.ts).
  */
 
 /** The shifts a card counts the numbers of itself when the table has none: the rest wait for the table (`pending`). */
 export const LIVE_NUMBERS_AT_ONCE = 2;
 
-type PeriodWork = TeamPersonShiftsResponse["work"];
 type AiSpend = NonNullable<TeamPersonShiftsResponse["ai"]>;
-
-const iso = (at: number) => new Date(at).toISOString();
 
 /** The window of a period asked (`from`…`to`, checked by the contract): its days up to `to`. 400 — it begins after today. */
 export function teamPeriodOf(query: { from: string; to: string }, now: Date): { days: number; until: string } {
   if (query.from > moscowDayOfMs(now.getTime())) throw new BadRequestError("The period begins after today");
   return { days: teamPeriodDays(query.from, query.to), until: query.to };
-}
-
-/** The owner: the AI spend is theirs alone. */
-function readsAiSpend(principal: HumanAuthPrincipal): boolean {
-  return principal.user.role === "owner";
 }
 
 /** What a viewer's team window is: the period, the money's pages (a page asked), the viewer's pages. */
@@ -88,8 +79,6 @@ async function aiSpendOf(db: Database, period: { from: string; to: string }, use
   }
 }
 
-// ── Pure cuts of a window (of a period's people: shared wb/people-summary.ts) ──────────────────────────────────────
-
 /**
  * The shifts whose numbers a card counts now, the table having none: the finished ones first (the period's average
  * waits for them), the newest first, then the one going on; at most LIVE_NUMBERS_AT_ONCE. Pure.
@@ -103,106 +92,6 @@ export function liveNumbersJobs(window: TeamWindow, shifts: readonly ShiftMoney[
   return missing.slice(0, LIVE_NUMBERS_AT_ONCE);
 }
 
-/** Whether the window holds a look-in in the period: one the rule counts by its day, any other by its middle. Pure. */
-function visitInPeriod(window: TeamWindow, work: ComputedWork): boolean {
-  const { window: w, read } = window;
-  if (ruledWork(read.rule, work)) return w.dates.includes(dayOfWork(work)) && work.startedAt < w.to;
-  return middleOfWork(work) >= w.from && middleOfWork(work) < w.to;
-}
-
-const saleOf = (sale: CountedSale) => ({
-  at: sale.occurredAt.toISOString(),
-  netMills: sale.netMills,
-  kind: saleKindOf(sale.kind),
-  pageLabel: sale.pageLabel,
-  fanName: sale.fanName,
-});
-
-/** The person's first minute Hub has, by any of their logins. Pure. */
-function knownSinceOf(window: TeamWindow, userIds: readonly number[]): string | null {
-  const firsts = userIds.flatMap((id) => {
-    const at = window.read.firstActivity.get(id);
-    return at === undefined ? [] : [at.getTime()];
-  });
-  return firsts.length === 0 ? null : iso(Math.min(...firsts));
-}
-
-/**
- * One login's card (`teamPersonShifts`) from the window: its row of `teamShiftSales`, its shifts with their sales and
- * numbers, its look-ins, its money with no shift; who of its person is on shift now. `live` — the numbers counted now
- * for it. Pure.
- */
-export function personShiftsOf(
-  window: TeamWindow,
-  input: { userId: number; person: TeamPersonShiftsResponse["person"]; live?: ReadonlyMap<string, ShiftNumbersRow>; ai?: AiSpend },
-): TeamPersonShiftsResponse {
-  const { userId } = input;
-  const { read } = window;
-  const row = read.response.chatters.find((one) => one.userId === userId);
-  const mine = currentShiftsOf(window, new Set([userId]));
-  const withoutShift = read.withoutShift.filter((one) => one.userId === userId);
-  const shiftSalesNetMills = mine.reduce((sum, one) => sum + one.salesNetMills, 0);
-  const withoutShiftNetMills = netOf(withoutShift.map((one) => one.sale));
-  const work: PeriodWork = {
-    shifts: row?.shifts ?? 0,
-    workedMinutes: row?.workedMinutes ?? 0,
-    salesNetMills: row?.salesNetMills ?? 0,
-    perHourMills: row?.perHourMills ?? null,
-    shiftSalesNetMills,
-    withoutShiftNetMills,
-    overlapNetMills: row?.overlapNetMills ?? 0,
-  };
-  const shifts = [...mine].reverse().map((one) => {
-    const shown = teamShiftOf(one.userId, one.username, one.work);
-    return {
-      userId: one.userId,
-      date: one.date,
-      startedAt: shown.startedAt,
-      endedAt: shown.endedAt,
-      ongoing: shown.ongoing,
-      workedMinutes: shown.workedMinutes,
-      pauses: shown.pauses,
-      pages: shown.pages.map((page) => page.pageLabel),
-      salesNetMills: one.salesNetMills,
-      overlapNetMills: one.overlapNetMills,
-      sales: one.own.length,
-      perHourMills: perHour(one.salesNetMills, one.work.workedMinutes),
-      quality: storedQualityOf(window, one, input.live),
-      saleList: one.own.map((sale) => ({ ...saleOf(sale), overlap: one.overlapIds.has(sale.transactionId) })),
-    };
-  });
-  const visits = read.visits
-    .filter((visit) => visit.userId === userId && visitInPeriod(window, visit.work))
-    .sort((a, b) => b.work.startedAt - a.work.startedAt)
-    .map((visit) => {
-      const own = read.outside.filter((one) => one.home === "visit" && one.visit === visit).map((one) => one.sale);
-      return {
-        date: dayOfWork(visit.work),
-        startedAt: iso(visit.work.startedAt),
-        endedAt: iso(visit.work.endedAt),
-        workedMinutes: visit.work.workedMinutes,
-        messages: [...visit.work.messages.values()].reduce((sum, count) => sum + count, 0),
-        salesNetMills: netOf(own),
-        sales: own.length,
-      };
-    });
-  const logins = read.logins.loginsOf(userId);
-  return {
-    meta: metaOf(window, knownSinceOf(window, logins)),
-    person: input.person,
-    now: personNowOf(window, logins),
-    work,
-    previous: row?.previous ?? null,
-    quality: periodQualityOf(shifts),
-    shifts,
-    visits,
-    withoutShift: withoutShift.map((one) => ({ ...saleOf(one.sale), date: one.day })),
-    ...(input.ai === undefined ? {} : { ai: input.ai }),
-  };
-}
-
-// ── The reads ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
 /** The login asked as the card names it: its name, role and state now, its pages the viewer reaches. */
 async function personOf(
   app: AppContext,
@@ -211,13 +100,11 @@ async function personOf(
 ): Promise<TeamPersonShiftsResponse["person"]> {
   const assigned = await listUserPageAssignments(app.db, user.id);
   const reach = scope === undefined ? null : new Set(scope);
-  const off = user.disabledAt ?? user.deletedAt;
   return {
     userId: user.id,
     username: user.username,
     role: user.role,
-    state: off !== null ? "disabled" : user.passwordHash === null ? "invited" : "active",
-    disabledAt: off === null ? null : off.toISOString(),
+    ...cardStateOf({ hasPassword: user.passwordHash !== null, disabledAt: user.disabledAt, deletedAt: user.deletedAt }),
     pages: assigned.filter((page) => reach === null || reach.has(page.pageId)).map((page) => page.label),
   };
 }
@@ -239,13 +126,6 @@ async function seesLogin(app: AppContext, principal: HumanAuthPrincipal, userId:
   return person !== null && members.has(person);
 }
 
-/** Whether the login worked or had money on the window's pages (its row, a look-in, a shift now). Pure. */
-function seenInWindow(window: TeamWindow, userId: number): boolean {
-  return window.read.response.chatters.some((one) => one.userId === userId)
-    || window.read.visits.some((one) => one.userId === userId)
-    || window.recent.has(userId);
-}
-
 const notFound = () => new NotFoundError("No such person on your pages");
 
 /**
@@ -256,7 +136,7 @@ export async function readTeamPersonShifts(
   app: AppContext,
   principal: AuthPrincipal,
   input: { query: TeamPersonShiftsQuery; pageScope: readonly number[] | undefined; signal?: AbortSignal | undefined },
-): Promise<TeamPersonShiftsResponse> {
+): Promise<PersonShifts> {
   requireTeamReader(principal);
   const { query } = input;
   const windowInput = await windowInputOf(app, principal, query, input.pageScope);
@@ -277,8 +157,13 @@ export async function readTeamPersonShifts(
     { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
     async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readJobNumbers(reader.db, job, window.openings)] as const))),
   );
-  const ai = readsAiSpend(principal) ? await aiSpendOf(reader.db, query, user.id, window.now) : undefined;
-  return personShiftsOf(window, { userId: user.id, person, live, ...(ai === undefined ? {} : { ai }) });
+  return personShiftsOf(window, { userId: user.id, person, live });
+}
+
+/** The card with the login's AI spend: the owner's alone, and in no row. */
+export async function withAiSpend(app: AppContext, principal: HumanAuthPrincipal, query: TeamPersonShiftsQuery, card: PersonShifts): Promise<TeamPersonShiftsResponse> {
+  if (principal.user.role !== "owner") return card;
+  return { ...card, ai: await aiSpendOf(analyticsAppOf(app).db, query, query.userId, new Date(card.meta.asOf)) };
 }
 
 /** `teamPeopleSummary`: «Команда»'s list, every person's numbers of the period in one read. */

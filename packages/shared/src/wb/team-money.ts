@@ -4,7 +4,7 @@ import { countedByRule, creditedSales, moneyRuleOf, type MoneyRule } from "./mon
 import type { WbRowSource } from "./rows.ts";
 import {
   outsideByRule, outsideMoneyByRule, shiftSalesWindow, teamShiftMoneyOf,
-  type OutsideMoney, type OutsideSale, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney, type WithoutShiftCredit,
+  type OutsideMoney, type OutsideSale, type PersonPiece, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney, type WithoutShiftCredit,
 } from "./shift-money.ts";
 import type { WbViewer } from "./types.ts";
 import { workFromRows, type WorkOfRows } from "./work.ts";
@@ -23,6 +23,8 @@ export interface TeamMoney {
   withoutShift: WithoutShiftCredit[];
   outside: OutsideSale[];
   outsideMoney: OutsideMoney;
+  /** Everyone's look-ins of the read: a sale outside points at the one that holds it. */
+  visits: PersonPiece[];
   /** Everyone's work of the read, on the pages asked. */
   works: WorkOfRows[];
 }
@@ -46,12 +48,13 @@ export function teamMoneyFromRows(
   if (!countedByRule(known, works, sales)) return null;
 
   const pieces = (kind: "shift" | "visit") => works.filter((one) => one.work.kind === kind).map(({ userId, username, work }) => ({ userId, username, work }));
+  const visits = pieces("visit");
   const all = sales.map((one) => one.sale);
   const rule: RuledShiftsInput = {
     rule: known.rule,
     homes: new Map(sales.map(({ sale, home }) => [sale.transactionId, home])),
     sales: new Map(all.map((sale) => [sale.transactionId, sale])),
-    visits: pieces("visit"),
+    visits,
     logins: known.logins,
   };
   // What a shift merely holds settles the old count alone.
@@ -62,5 +65,5 @@ export function teamMoneyFromRows(
   const outside = outsideByRule({ from: window.from, to: window.to, sales: all, rule, oldWay: [], credits, heldByRuled: new Set() })
     // Nobody's is the owner's alone to see, the rest of a sale claimed below its net too.
     .filter((one) => viewer.owner || one.home !== "nobody");
-  return { rule: known, window, read, result, money, withoutShift, outside, outsideMoney: outsideMoneyByRule(outside, window.dates), works };
+  return { rule: known, window, read, result, money, withoutShift, outside, outsideMoney: outsideMoneyByRule(outside, window.dates), visits, works };
 }

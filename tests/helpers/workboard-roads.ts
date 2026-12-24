@@ -2,7 +2,7 @@ import { expect, vi } from "vitest";
 
 import type { AccountShiftsQuery } from "@agency_hub_core/contracts";
 import {
-  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
+  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
   type WbBuilder, type WbTeamShiftReportsQuery, type WbTeamShiftSalesQuery,
 } from "@agency_hub_core/shared";
 
@@ -10,7 +10,7 @@ import type { AppContext } from "../../apps/runtime/src/bootstrap.ts";
 import type { HumanAuthPrincipal } from "../../apps/runtime/src/services/auth.ts";
 import { readAccountCurrentShift, readAccountShiftJournal } from "../../apps/runtime/src/services/own-shift-rows.ts";
 import { listPageSummaries } from "../../apps/runtime/src/services/reporting.ts";
-import { readTeamPeopleSummary } from "../../apps/runtime/src/services/team-people-stats.ts";
+import { readTeamPeopleSummary, readTeamPersonShifts } from "../../apps/runtime/src/services/team-people-stats.ts";
 import { readTeamShiftReports } from "../../apps/runtime/src/services/team-shift-reports.ts";
 import { readTeamShiftSales, withWeeklyPace } from "../../apps/runtime/src/services/team-shift-sales.ts";
 import { teamPagesFor } from "../../apps/runtime/src/services/teams.ts";
@@ -80,11 +80,14 @@ export async function sameTeamPeriods(app: AppContext, reader: HumanAuthPrincipa
   }, reader, [...periods, { days: 7, only: "totals" }], now);
 }
 
+/** The same periods as «Команда» asks them. */
+const daysOf = async (app: AppContext, reader: HumanAuthPrincipal, now: Date) => (await periodsOf(app, reader, now)).map(({ days, until, pageLabel }) => {
+  const { from, to } = ownShiftsWindow({ days, until, now: now.getTime() });
+  return { from, to, pageLabel };
+});
+
 export async function samePeopleSummary(app: AppContext, reader: HumanAuthPrincipal, now: Date) {
-  const asked = (await periodsOf(app, reader, now)).map(({ days, until, pageLabel }) => {
-    const { from, to } = ownShiftsWindow({ days, until, now: now.getTime() });
-    return { from, to, pageLabel };
-  });
+  const asked = await daysOf(app, reader, now);
   await sameByBoth(app, {
     builder: teamPeopleSummaryBuilder,
     count: async (inApp, principal, query) => readTeamPeopleSummary(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) }),
@@ -92,6 +95,17 @@ export async function samePeopleSummary(app: AppContext, reader: HumanAuthPrinci
     weighed: ({ team: { replyMedianSeconds: _median, unansweredAtEnd: _unanswered, ...team }, ...answer }) =>
       ({ ...answer, team, people: answer.people.map(({ quality: _numbers, ...person }) => person) }),
   }, reader, asked, now);
+}
+
+/** The cards of these logins. */
+export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, users: readonly number[]) {
+  const periods = await daysOf(app, reader, now);
+  await sameByBoth(app, {
+    builder: teamPersonShiftsBuilder,
+    count: async (inApp, principal, query) => readTeamPersonShifts(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) }),
+    // The count takes the numbers of two shifts anew, and says of the others that they wait for the job's table.
+    weighed: ({ quality: _period, ...card }) => ({ ...card, shifts: card.shifts.map(({ quality: _shift, ...shift }) => shift) }),
+  }, reader, users.flatMap((userId) => periods.map((period) => ({ userId, ...period }))), now);
 }
 
 export async function sameOwnShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, asked: readonly AccountShiftsQuery[]) {

@@ -147,11 +147,11 @@ export function currentShiftsOf(window: PeopleWindow, logins: ReadonlySet<number
   return window.read.money.filter((one) => one.current && logins.has(one.userId));
 }
 
-/** A shift's numbers from the window's stored table; `live` — counted now for this answer. Pure. */
+/** A shift's numbers from the window's (none is kept of one going on: they are up to now); `live` — counted now for this answer. Pure. */
 export function storedQualityOf(window: PeopleWindow, shift: ShiftMoney, live?: ReadonlyMap<string, ShiftNumbersRow>): TeamShiftQuality {
   const key = workKeyOf(shift.userId, shift.work.startedAt);
   const row = window.numbers.get(key)?.row ?? null;
-  if (row !== null) return { status: "stored", value: shownNumbersOf(row, shift.work.workedMinutes) };
+  if (row !== null) return { status: shift.work.ongoing ? "live" : "stored", value: shownNumbersOf(row, shift.work.workedMinutes) };
   const counted = live?.get(key);
   if (counted !== undefined) return { status: "live", value: shownNumbersOf(counted, shift.work.workedMinutes) };
   return { status: "pending", value: null };

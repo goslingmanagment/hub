@@ -292,6 +292,15 @@ export async function listPersonLoginStates(db: Database, personIds: readonly nu
   return result.rows.map(loginStateOf);
 }
 
+/** Every Hub login with its role and what stands against signing in with it. */
+export async function listLoginStates(db: Database): Promise<Omit<PersonLoginStateRow, "personId">[]> {
+  const result = await db.execute<Row>(sql`select id as user_id, username, role, has_password, disabled_at, deleted_at from users order by id`);
+  return result.rows.map((row) => {
+    const { personId: _nobody, ...login } = loginStateOf(row);
+    return login;
+  });
+}
+
 /** When these people's logins were last used; one never used has no row. */
 export async function listPersonLoginsSeen(db: Database, personIds: readonly number[]): Promise<{ userId: number; seenAt: Date }[]> {
   const result = await db.execute<Row>(sql`

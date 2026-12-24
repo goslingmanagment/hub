@@ -80,8 +80,8 @@ describe("the rows of what a person wrote in a shift and of the days' money", ()
     if (!testDb) return context.skip();
     const bench = benchOf([workKind, shiftKind, dayPageKind]);
     const clean = { unseeded: [], unlisted: [], broken: [] };
-    // A page nobody worked on yet says nothing, and one with minutes is never deleted.
-    expect(await bench.touch("dayPage")).toMatchObject({ ...clean, missed: [], idle: ["pages"] });
+    // A card names the pages in the order of their models, and nobody here has pages of two.
+    expect(await bench.touch("dayPage")).toMatchObject({ ...clean, missed: [], idle: ["models"] });
     expect(await bench.touch("shift")).toMatchObject({
       ...clean,
       // A fan is the same one of the site for ever, a page is of one site; a price that comes late waits for the row's next look (below).
@@ -165,11 +165,13 @@ describe("the shifts' money out of the rows", () => {
     expect([...new Set(wirePaths(await ofKind(bench, "anna", "shift")).map((path) => path.replace(/\d{4}-\d\d-\d\d/, "*")))]).toEqual(fields);
 
     const rule = ["is", "knownSince", "logins[].displayName", "logins[].firstAt", "logins[].personCode", "logins[].personId", "logins[].userId", "logins[].username", "ruleFrom"];
-    expect(wirePaths(await ofKind(bench, "boss", "dayPage"))).toEqual([...rule, "netMills", "sales"].sort());
+    const card = ["disabledAt", "pages[]", "role", "state"].map((field) => `logins[].card.${field}`);
+    expect(wirePaths(await ofKind(bench, "boss", "dayPage"))).toEqual([...rule, ...card, "netMills", "sales"].sort());
     for (const login of LOGINS.filter((one) => one !== "boss")) {
       const rows = await ofKind(bench, login, "dayPage");
       expect(rows.map((row) => row.i), login).toEqual([WB_MONEY_RULE_KEY]);
-      expect(wirePaths(rows), login).toEqual(rule);
+      // What a card says is for whoever leads a team, of the logins on their pages and of the pages they read.
+      expect(wirePaths(rows), login).toEqual(login === "lena" ? [...rule, ...card].sort() : rule);
     }
     // Nobody of another team, and a person under each login of theirs.
     const named = async (login: Login) => (await ofKind(bench, login, "dayPage")).flatMap((row) => (row.x.is === "rule" ? row.x.logins.map((one) => one.userId) : [])).sort((a, b) => a - b);

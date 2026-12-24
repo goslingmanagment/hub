@@ -1,3 +1,5 @@
+import type { CardLogin } from "../person-shifts.ts";
+
 /** The money of the shifts, as far as no single sale or shift says it. */
 export type WbDayPageDoc = WbDaySum | WbMoneyRule;
 
@@ -17,7 +19,7 @@ export interface WbMoneyRule {
   ruleFrom: string | null;
   /** The first minute of anybody's work Hub has; null — none. */
   knownSince: string | null;
-  /** The logins that worked on the reader's pages, whenever it was, their people's other ones and the reader's own. The owner — every login. */
+  /** The logins that worked on the reader's pages, whenever it was, or are of whom they lead, their people's other ones and the reader's own. The owner — every login. */
   logins: WbWorkedLogin[];
 }
 
@@ -31,4 +33,9 @@ export interface WbWorkedLogin {
   displayName: string | null;
   /** The login's first minute Hub has; null — it never worked. */
   firstAt: string | null;
+  /** For the owner, and for whoever leads a team of the logins they lead or that worked on their pages. */
+  card?: WbLoginCard;
 }
+
+/** What a login's card says of it: its role, whether it signs in, the pages it was given. */
+export type WbLoginCard = Omit<CardLogin, "userId" | "username">;

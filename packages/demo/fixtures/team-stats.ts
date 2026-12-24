@@ -323,49 +323,7 @@ const shiftSalesBuilder: WbBuilder<WbTeamShiftSalesQuery, ShiftSalesResponse | n
 /** «Команда → Смены»: everyone's shifts of the window with their money, and the window before (`teamShiftSales`), of the rows; null — a day before the rule. */
 export const teamShiftSales = (request: DemoRequest, query: WbTeamShiftSalesQuery) => builtOf(shiftSalesBuilder, request, query);
 
-function mskMidnightOf(day: string): number {
-  return Date.parse(`${day}T00:00:00Z`) - 3 * 3_600_000;
-}
-
-// ── A card's «Работа» (`teamPersonShifts`): the window of «Смены», cut; and what the list's logins spent on the AI ───
-
-type PersonShiftsResponse = KernelOperationResponse<"teamPersonShifts">;
-/** A shift's numbers as Hub stores them: the review's three and its replies. */
-export type DemoShiftNumbers = NonNullable<PersonShiftsResponse["shifts"][number]["quality"]["value"]>;
-type PeriodQuality = PersonShiftsResponse["quality"];
-
-const perHourOf = (netMills: number, minutes: number) => (minutes === 0 ? null : Number((BigInt(netMills) * 60n) / BigInt(minutes)));
-
-/** The period's numbers: the average of its finished shifts, as Hub's `averageShiftQuality`. */
-function periodQualityOf(values: readonly DemoShiftNumbers[]): PeriodQuality {
-  if (values.length === 0) return { status: "stored", value: null };
-  const mean = (list: readonly number[]) => (list.length === 0 ? null : list.reduce((sum, value) => sum + value, 0) / list.length);
-  const reply = mean(values.flatMap((value) => (value.replyMedianSeconds === null ? [] : [value.replyMedianSeconds])));
-  return {
-    status: "stored",
-    value: {
-      shifts: values.length,
-      replyMedianSeconds: reply === null ? null : Math.round(reply),
-      unansweredAtEnd: mean(values.map((value) => value.unansweredAtEnd)),
-      aiUneditedShare: mean(values.flatMap((value) => (value.aiUneditedShare === null ? [] : [value.aiUneditedShare]))),
-      replies: values.reduce((sum, value) => sum + value.replies, 0),
-      repliesWithinHour: values.reduce((sum, value) => sum + value.repliesWithinHour, 0),
-    },
-  };
-}
-
-/** Who of a login is on shift now and when their last shift ended: the shifts only. */
-function nowOf(world: ReturnType<typeof teamWorld>, userId: number, now: number): PersonShiftsResponse["now"] {
-  const mine = world.shifts.filter((shift) => shift.user.id === userId && shift.startedAt < now);
-  const going = mine.find((shift) => shift.ongoing) ?? null;
-  const ended = mine.filter((shift) => !shift.ongoing && shift.endedAt > now - 7 * DAY).map((shift) => shift.endedAt);
-  return {
-    onShiftSince: going === null ? null : isoAt(going.startedAt),
-    onShiftUserId: going === null ? null : userId,
-    lastShiftEnd: ended.length === 0 ? null : isoAt(Math.max(...ended)),
-    quietDays: 7,
-  };
-}
+// ── What the list's logins spent on the AI ────────────────────────────────────────────────────────────────────────
 
 /** The demo's AI spend of a login over some days: steady, a few dollars a day of shifts. */
 function aiSpendOf(userId: number, shifts: number): number {
@@ -378,96 +336,9 @@ export function aiSpendLogins(request: DemoRequest, { days, until }: Pick<TeamPe
   return { logins: chatters.filter((row) => row.shifts > 0).map(({ userId, shifts }) => ({ userId, microUsd: aiSpendOf(userId, shifts) })) };
 }
 
-/** The window of «Команда»'s reads: `days` ending on `until`, on one page or on every page of the viewer's (`labels`). */
+/** The window of «Команда»'s reads: `days` ending on `until`, on one page or on every page of the viewer's. */
 export interface TeamPeriod {
   days: number;
   until: string;
   pageLabel: string | undefined;
-  labels: readonly string[];
 }
-
-/** The window as «Смены» answers it, and each login's world shifts of it. */
-function windowOf(request: DemoRequest, { days, until, pageLabel }: TeamPeriod) {
-  const sales = teamShiftSales(request, { days, until, pageLabel });
-  if (sales === null) return null;
-  const world = teamWorld(request.now);
-  const worldShift = (userId: number, startedAt: string) => world.shifts.find((shift) => shift.user.id === userId && isoAt(shift.startedAt) === startedAt);
-  const firstDay = sales.team.daily[0]?.date ?? until;
-  const previous = {
-    startsAt: isoAt(mskMidnightOf(addDays(firstDay, -days))),
-    endsAt: isoAt(Date.parse(sales.to) - days * DAY),
-    sameTime: Date.parse(sales.to) < mskMidnightOf(addDays(until, 1)),
-  };
-  const meta = (knownSince: string | null) => ({
-    asOf: request.now.toISOString(), window: { from: sales.from, to: sales.to }, previous, ruleFrom: sales.ruleFrom ?? null, knownSince,
-  });
-  return { sales, world, worldShift, meta };
-}
-
-/** A card's «Работа» of one login (`teamPersonShifts`); null — no such chatter (Hub's 404). */
-export function teamPersonShifts(
-  request: DemoRequest, period: TeamPeriod, viewerScope: readonly string[], userId: number, numbersOf: (shift: DemoShift) => DemoShiftNumbers,
-): PersonShiftsResponse | null {
-  const user = DEMO_CHATTERS.find((one) => one.id === userId);
-  const window = windowOf(request, period);
-  if (user === undefined || window === null) return null;
-  const scope = period.labels;
-  const { sales, world, worldShift, meta } = window;
-  const row = sales.chatters.find((one) => one.userId === userId);
-  const shifts = sales.shifts.filter((shift) => shift.userId === userId).map((shift) => {
-    const of = worldShift(userId, shift.startedAt);
-    const list = of === undefined ? [] : salesIn(of, scope);
-    return {
-      userId,
-      date: shift.date,
-      startedAt: shift.startedAt,
-      endedAt: shift.endedAt,
-      ongoing: shift.ongoing,
-      workedMinutes: shift.workedMinutes,
-      pauses: shift.pauses,
-      pages: shift.pages.map((page) => page.pageLabel),
-      salesNetMills: shift.salesNetMills,
-      overlapNetMills: shift.overlapNetMills,
-      sales: shift.sales,
-      perHourMills: perHourOf(shift.salesNetMills, shift.workedMinutes),
-      quality: { status: shift.ongoing ? "live" as const : "stored" as const, value: of === undefined ? null : numbersOf(of) },
-      saleList: list.map((sale) => ({ at: isoAt(sale.at), netMills: sale.netMills, kind: sale.kind, pageLabel: sale.pageLabel, fanName: fanNameOf(sale.fan), overlap: sale.overlap })),
-    };
-  });
-  const shiftSalesNetMills = shifts.reduce((sum, shift) => sum + shift.salesNetMills, 0);
-  const from = Date.parse(sales.from);
-  const to = Date.parse(sales.to);
-  const since = world.activitySince.get(userId);
-  return {
-    meta: meta(since !== undefined && Number.isFinite(since) ? isoAt(since) : null),
-    person: { userId, username: user.username, role: user.role, state: "active", disabledAt: null, pages: user.pages.filter((page) => viewerScope.includes(page)) },
-    now: nowOf(world, userId, request.now.getTime()),
-    work: {
-      shifts: row?.shifts ?? 0,
-      workedMinutes: row?.workedMinutes ?? 0,
-      salesNetMills: row?.salesNetMills ?? 0,
-      perHourMills: perHourOf(shiftSalesNetMills, row?.workedMinutes ?? 0),
-      shiftSalesNetMills,
-      withoutShiftNetMills: (row?.salesNetMills ?? 0) - shiftSalesNetMills,
-      overlapNetMills: row?.overlapNetMills ?? 0,
-    },
-    previous: row?.previous ?? null,
-    quality: periodQualityOf(shifts.filter((shift) => !shift.ongoing).flatMap((shift) => (shift.quality.value === null ? [] : [shift.quality.value]))),
-    shifts,
-    visits: world.visits
-      .filter((visit) => visit.user.id === userId && scope.includes(visit.pageLabel) && visit.startedAt >= from && visit.startedAt < to)
-      .sort((a, b) => b.startedAt - a.startedAt)
-      .map((visit) => ({
-        date: mskDay(Math.floor((visit.startedAt + visit.endedAt - 1) / 2)),
-        startedAt: isoAt(visit.startedAt),
-        endedAt: isoAt(visit.endedAt),
-        workedMinutes: visit.workedMinutes,
-        messages: visit.messages,
-        salesNetMills: net(visit.sales),
-        sales: visit.sales.length,
-      })),
-    withoutShift: [],
-    ...(request.role === "owner" ? { ai: { status: "ready" as const, microUsd: row !== undefined && row.shifts > 0 ? aiSpendOf(userId, row.shifts) : null } } : {}),
-  };
-}
-

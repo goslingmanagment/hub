@@ -73,7 +73,6 @@ export function LoginCard({ userId: id }: { userId: number }) {
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
           </a>
         ) : undefined}
-        read={card.read}
         tabs={(
           <Tabs
             label="Разделы карточки"

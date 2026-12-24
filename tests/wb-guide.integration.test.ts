@@ -3,7 +3,7 @@ import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  guideKeyOf, shiftReportNotesBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_MONEY_RULE_KEY, type WbBuilder, type WireRow,
+  guideKeyOf, shiftReportNotesBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftSalesBuilder, WB_MONEY_RULE_KEY, type WbBuilder, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -30,7 +30,7 @@ import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
-import { samePeopleSummary, sameShiftSales } from "./helpers/workboard-roads.ts";
+import { samePeopleSummary, samePersonShifts, sameShiftSales } from "./helpers/workboard-roads.ts";
 
 // What the team reads of a week beside its shifts: how it goes against each chatter's estimate, the people of a period in a
 // line each, and what stands between a day's shifts and the report it is paid by. The first has rows of its own, the rest
@@ -218,6 +218,24 @@ describe("the week's pace and the people of a period out of the rows", () => {
     for (const one of await readers()) await samePeopleSummary(app, one, REPORTS_NOW);
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("make a card of each login as it is counted on the spot, for whoever leads, and leave to Hub whom the reader may not see", async (context) => {
+    if (!testDb) return context.skip();
+    const { users } = made;
+    // Vera never worked and is in no team, Nora left.
+    await samePersonShifts(app, await reader("boss"), REPORTS_NOW, [users.anna, users.annaSecond, users.bella, users.cora, users.vera, users.nora]);
+    await samePersonShifts(app, await reader("lena"), REPORTS_NOW, [users.anna, users.bella, users.lena]);
+    const week = { from: MONDAY, to: "2026-12-20" };
+    for (const [login, userId] of [["lena", users.cora], ["lena", users.vera], ["anna", users.bella], ["boss", 999_999]] as const) {
+      expect(await built(teamPersonShiftsBuilder, login, { ...week, userId }), `${login} ${userId}`).toBeNull();
+    }
+    const card = (await built(teamPersonShiftsBuilder, "lena", { ...week, userId: users.anna }))!;
+    expect(card.person).toEqual({ userId: users.anna, username: "anna", role: "chatter", state: "active", disabledAt: null, pages: ["mia-1", "mia-2"] });
+    // A shift going on has its numbers up to now, and is not in the period's average.
+    expect(card.shifts.map((shift) => [shift.ongoing, shift.quality.status])).toEqual(card.shifts.map((shift) => [shift.ongoing, shift.ongoing ? "live" : "stored"]));
+    expect(card.shifts.some((shift) => shift.ongoing)).toBe(true);
+    expect(card.quality).toMatchObject({ status: "stored", value: { shifts: card.shifts.filter((shift) => !shift.ongoing).length } });
+  }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
+
   it("say of every working chatter how the week goes, to the owner alone and of the week alone", async (context) => {
     if (!testDb) return context.skip();
     const { users } = made;
@@ -339,6 +357,14 @@ describe("the addresses", () => {
       // The days before that one are not counted by the rule: the plain count's.
       expect(await get("boss", "team/people-summary?from=2026-11-10&to=2026-11-12")).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-10-15" } } });
       expect((await get("boss", "team/people-summary?from=2026-12-14&to=2026-12-20&pageLabel=none-1")).status).toBe(404);
+
+      const card = `team/person-shifts?userId=${made.users.anna}&to=2026-12-20&from=`;
+      // The AI spend is in no row, and the owner's alone.
+      expect(await get("boss", `${card}2026-12-14`)).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-11-10" }, person: { username: "anna" }, ai: { status: "ready", microUsd: null } } });
+      expect(await get("boss", "team/person-shifts?userId=999999&from=2026-12-14&to=2026-12-20")).toMatchObject({ status: 404 });
+      const hers = await get("anna", `${card}2026-12-14`);
+      expect(hers).toMatchObject({ status: 200, body: { person: { username: "anna" } } });
+      expect(hers.body).not.toHaveProperty("ai");
     } finally {
       await server.close();
     }

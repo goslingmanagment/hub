@@ -98,13 +98,15 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
-    money is counted by: since when by the rule, whose each login is, since when it works.
+    money is counted by: since when by the rule, whose each login is, since when it works; for whoever leads a team, what its card
+    says of it too (role, state, the pages it was given).
   - The shifts' money is counted in one place, pure, for the plain count and for the rows: `packages/shared/src/wb/sale-credit.ts`
     (whom a home credits), `shift-money.ts` (a team's shifts, what is outside them), `own-stats.ts` (a person's), `team-reports.ts`
     (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
-    made so, and `teamPeopleSummary` (`people-summary.ts`: a line a person). Null — a day before the screens count by the rule
-    (`sale_rule_switch`), a page not this reader's — is counted from the tables. What the AI cost is in no row: the owner's
-    column of «Команда» is a read of its own (`adminAiSpendLogins`).
+    made so, and out of one window (`people-window.ts`) `teamPeopleSummary` (`people-summary.ts`: a line a person) and
+    `teamPersonShifts` (`person-shifts.ts`: a login's card). Null — a day before the screens count by the rule
+    (`sale_rule_switch`), a page or a login not this reader's — is counted from the tables. What the AI cost is in no row: the
+    owner's column of «Команда» and the line of a card are a read of their own (`adminAiSpendLogins`).
   - `guide` — a person's estimate of a week as the job left it, theirs and the owner's. How the week goes against it (`weeklyPace`)
     moves with every minute, so it is in no row: `packages/shared/src/wb/rules/weekly-pace.ts` counts it at the moment asked.
   - A person's own journal (`accountShiftJournal`) and the shift going on (`accountCurrentShift`) have no kind: `own-stats-rows.ts`
