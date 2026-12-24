@@ -20,11 +20,11 @@ function tableOf(alias: string): SQL {
  */
 export function notOwnAccountChatSql(columns: { pageId: string; platform: string; conv: string; fan: string }): SQL {
   const [pageId, platform, conv, fan] = [columns.pageId, columns.platform, columns.conv, columns.fan].map(columnOf);
-  // The threads with our pages are a set read once a query (a hashed subplan), not a lookup for every row: thousands of
-  // rows a shift. A row with no conversation ref (an OnlyFans send) is no thread's.
-  return sql`(not exists (
-    select 1 from pages own where own.platform = ${platform} and own.external_page_id in (${conv}, ${fan})
-  ) and coalesce((${pageId}, ${conv}) not in (
+  // Our pages and the threads with them are sets read once a query (hashed subplans), not a lookup for every row:
+  // thousands of rows a shift. A row with no conversation ref (an OnlyFans send) is no thread's.
+  const ours = sql`(select own.platform, own.external_page_id from pages own)`;
+  return sql`(coalesce((${platform}, ${conv}) not in ${ours}, true) and coalesce((${platform}, ${fan}) not in ${ours}, true)
+    and coalesce((${pageId}, ${conv}) not in (
     select t.platform_account_id, t.platform_conversation_id
     from page_dm_threads t
     join pages p on p.id = t.platform_account_id
@@ -61,14 +61,19 @@ export function wroteToFanSql(send: string, message: string, unseenSeconds: numb
 }
 
 /**
- * The files of the page's message_archive row aliased `alias` as one key: their platform ids, sorted; '' — none, or not
- * the page's. Two sends of one file set carry one key (a Fansly or OnlyFans media id is the file's, not the message's).
+ * The files of a message (`message_archive.media_metadata`, a qualified column) as one key: their platform ids, sorted;
+ * '' — none. Two sends of one file set carry one key (a Fansly or OnlyFans media id is the file's, not the message's).
  */
-export function sentMediaKeySql(alias: string): SQL {
-  const m = tableOf(alias);
-  return sql`(case when ${m}.is_sent_by_me and jsonb_typeof(${m}.media_metadata) = 'array' and jsonb_array_length(${m}.media_metadata) > 0
-    then coalesce((select string_agg(e->>'id', ',' order by e->>'id') from jsonb_array_elements(${m}.media_metadata) e), '')
+export function mediaKeySql(column: string): SQL {
+  const files = columnOf(column);
+  return sql`(case when jsonb_typeof(${files}) = 'array' and jsonb_array_length(${files}) > 0
+    then coalesce((select string_agg(e->>'id', ',' order by e->>'id') from jsonb_array_elements(${files}) e), '')
     else '' end)`;
+}
+
+/** `mediaKeySql` of the page's message_archive row aliased `alias`; '' for a fan's. */
+export function sentMediaKeySql(alias: string): SQL {
+  return sql`(case when ${tableOf(alias)}.is_sent_by_me then ${mediaKeySql(`${alias}.media_metadata`)} else '' end)`;
 }
 
 /**

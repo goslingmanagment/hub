@@ -37,11 +37,17 @@ export function automatedTextPrefixSql(alias: string): SQL {
   return sql.raw(`left(${aliasOf(alias)}.text_plain, ${AUTOMATED_TEXT_PREFIX_CHARS})`);
 }
 
+/** `alias`'s text is one of `texts` (as `automatedTextPrefixSql` reads them): automated, if the message has no reported author. */
+function automatedTextSql(alias: string, texts: readonly string[] | undefined): SQL {
+  if (texts === undefined || texts.length === 0) return sql`false`;
+  return sql`${automatedTextPrefixSql(alias)} = any(${sql.param([...texts])}::text[])`;
+}
+
 /** `alias`'s message is one of `texts` (as `automatedTextPrefixSql` reads them) and has no reported author. */
 export function automatedMessageSql(alias: string, texts: readonly string[] | undefined): SQL {
   const table = aliasOf(alias);
   if (texts === undefined || texts.length === 0) return sql`false`;
-  return sql`(${automatedTextPrefixSql(table)} = any(${sql.param([...texts])}::text[]) and not exists (
+  return sql`(${automatedTextSql(table, texts)} and not exists (
     select 1 from client_send_attributions auto_a
     where auto_a.platform = ${sql.raw(`${table}.platform`)} and auto_a.page_id = ${sql.raw(`${table}.account_id`)}
       and auto_a.platform_message_id = ${sql.raw(`${table}.message_ref`)}))`;
@@ -172,7 +178,7 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
       select m.account_id as page_id, m.platform, m.message_ref, m.fan_native_id, m.occurred_at, m.conversation_ref,
         md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
           || jsonb_array_length(m.media_metadata)::text) as shape,
-        ${automatedMessageSql("m", input.automatedTexts)} as automated
+        ${automatedTextSql("m", input.automatedTexts)} as automated_text
       from message_archive m
       where m.is_sent_by_me
         and m.occurred_at >= date_trunc('hour', ${input.from.toISOString()}::timestamptz)
@@ -200,7 +206,7 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
       left join client_send_attributions a
         on a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
       where o.occurred_at >= ${input.from.toISOString()}::timestamptz and o.occurred_at < ${input.to.toISOString()}::timestamptz
-        and not o.automated
+        and not (o.automated_text and a.platform_message_id is null)
         and not coalesce((o.page_id, o.shape, date_trunc('hour', o.occurred_at)) in (select b.page_id, b.shape, b.hour from bursts b), false)
     ),
     personal as (
