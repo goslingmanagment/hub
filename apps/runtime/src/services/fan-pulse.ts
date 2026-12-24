@@ -78,19 +78,21 @@ export function pulseWalk(app: Pick<AppContext, "config">, page: Pick<PulsePage,
 }
 
 /** A page of a fan's conversation: the archive's lines and, on Fansly, the socket's ahead of it, as the fan's row has them. */
-export async function pulseHistory(app: AppContext, page: PulsePage, member: number, before?: string): Promise<FanPulseHistory> {
+export async function pulseHistory(app: AppContext, page: PulsePage, member: number,
+  { before, showDeleted = false }: { before?: string | undefined; showDeleted?: boolean } = {}): Promise<FanPulseHistory> {
   const now = new Date();
   const result = await app.db.transaction(async (tx) => {
     const fan = await pulseFanChat(tx, page.id, member, now);
     if (!fan) throw new NotFoundError("No such conversation");
     // On every page: a deletion may be of any line, and OnlyFans has no socket's messages of its own.
-    const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [fan.conversation] }) : undefined;
-    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, before);
+    const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [fan.conversation], showDeleted }) : undefined;
+    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, { before, showDeleted });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   return {
     member, before: result.before, asOf: now.toISOString(),
-    messages: result.rows.map(({ id, at, kind, sender, text, media, price }) => ({
-      id, kind, sender, text, media, at: new Date(at).toISOString(), priceMills: price === null ? null : millsToNumber(price),
+    messages: result.rows.map(({ id, at, kind, deleted, sender, text, media, price }) => ({
+      id, kind: deleted ? "deleted" : kind, sender, text, media, at: new Date(at).toISOString(), priceMills: price === null ? null : millsToNumber(price),
+      ...(deleted && kind !== "deleted" && kind !== "pending" && { originalKind: kind }),
     })),
   };
 }

@@ -745,7 +745,7 @@ function mute(event: PulseSentEvent): PulseSentEvent {
 
 export type PulseLineKind = "fan" | "us" | "mass" | "fundraiser" | "deleted" | "pending" | "tip";
 export type PulseHistoryItem = {
-  id: string; at: Date; kind: PulseLineKind;
+  id: string; at: Date; kind: PulseLineKind; deleted: boolean;
   sender: string | null; text: string; media: number; price: string | null;
 };
 
@@ -800,8 +800,10 @@ const inConversation = (asOf: Date) => sql`m.occurred_at<=${at(asOf)} and m.plat
  * the page's, where the caller has them. `before` — the archive's id they are older than; with `beside` (`latestMessages`).
  */
 async function chatLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], limit: number, { asOf, live }: PulseRead,
-  input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean } = {}) {
+  input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean; showDeleted?: boolean } = {}) {
   const { before, bursts, beside } = input;
+  // The shared preview never carries deleted content. Pending bodies stay hidden even in the owner's conversation.
+  const hidden = input.showDeleted ? sql`m.content_pending is true` : sql`(m.deleted_at is not null or m.content_pending is true)`;
   const inOne = bursts === undefined ? burstProbe(sql`m`) : sql`exists(select 1 from recurring r where r.hour=date_trunc('hour',m.occurred_at)
           and r.fingerprint=md5(coalesce(m.text_plain,'')) and r.price=coalesce(m.price_mills,0))`;
   const result = await db.execute<PulseChatLine>(sql`
@@ -812,18 +814,19 @@ async function chatLines(db: Db, page: number, platform: string, fans: readonly 
             where a.id=${before} and a.account_id=${page} and a.conversation_ref=c.conversation)` : sql``}`, live, beside)} m
     )
     select c.member,c.conversation,m.message_ref as ref,m.id::text as archived,coalesce(m.id::text,m.message_ref) as id, m.occurred_at as at,
-      case when m.deleted_at is not null then 'deleted' when m.content_pending then 'pending'
+      m.deleted_at is not null as deleted,
+      case when ${hidden} then case when m.deleted_at is not null then 'deleted' else 'pending' end
         when not m.is_sent_by_me then case when m.is_tip then 'tip' else 'fan' end
         when m.message_type=2 then 'mass'
         when ${isFundraiser(page, sql`m.platform`, sql`m.text_plain`)} then 'fundraiser'
         when ${inOne} or (a.user_id is null and exists(select 1 from page_automated_messages t
             where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain)) then 'mass'
         else 'us' end as kind,
-      case when m.deleted_at is null and not coalesce(m.content_pending,false) then pe.display_name end as sender,
-      case when m.deleted_at is not null or m.content_pending then ''
+      case when not ${hidden} then pe.display_name end as sender,
+      case when ${hidden} then ''
         else left(coalesce(nullif(m.text_plain,''),m.tip_text_plain,''),8000) end as text,
-      case when m.deleted_at is not null or m.content_pending then 0 else m.media end as media,
-      case when m.deleted_at is null and not coalesce(m.content_pending,false) then
+      case when ${hidden} then 0 else m.media end as media,
+      case when not ${hidden} then
         case when m.is_tip then m.tip_amount_mills when m.is_sent_by_me then m.price_mills end::text end as price
     from chosen c join slice m on m.pulse_member=c.member
     left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
@@ -860,8 +863,9 @@ export async function pulseFanChat(db: Db, page: number, member: number, asOf: D
 }
 
 /** A page of the conversation. `read.live` — of this very snapshot: a message on its way to the archive is in one of the two. */
-export async function pulseConversation(db: Db, page: number, platform: string, fan: PulseFanChat, read: PulseRead, before?: string) {
-  return pulseHistoryPage(await chatLines(db, page, platform, [fan], PAGE_SIZE + 1, read, { before, beside: true }));
+export async function pulseConversation(db: Db, page: number, platform: string, fan: PulseFanChat, read: PulseRead,
+  options: { before?: string | undefined; showDeleted: boolean }) {
+  return pulseHistoryPage(await chatLines(db, page, platform, [fan], PAGE_SIZE + 1, read, { ...options, beside: true }));
 }
 
 /**

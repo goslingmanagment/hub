@@ -20,16 +20,22 @@ function byDay(messages: Message[]) {
 }
 
 function Bubble({ line, name }: { line: Message; name: string }) {
-  const { kind, at, sender, media, priceMills, text } = line;
+  const { at, sender, media, priceMills, text } = line;
+  const kind = line.originalKind ?? line.kind;
   if (kind === "deleted" || kind === "pending") return <p className="fp-event">
     {kind === "deleted" ? "Удалено" : "Сообщение ещё загружается"} · {clock(at)}
   </p>;
   const mine = kind === "us" || kind === "mass" || kind === "fundraiser";
   const author = kind === "mass" ? "Рассылка" : kind === "fundraiser" ? "Сбор · " + (sender ?? "Страница")
     : mine ? sender ?? "Страница" : name;
-  return <article data-mine={mine || undefined}>
-    <header><b>{author}</b><time dateTime={at}>{clock(at)}</time></header>
-    {text ? <p dir="auto">{text}</p> : !media && !priceMills && kind !== "tip" && <p>Без текста</p>}
+  const deleted = line.kind === "deleted";
+  return <article data-mine={mine || undefined} data-deleted={deleted || undefined}>
+    <header>
+      <b>{author}</b>
+      {deleted && <span>Удалено</span>}
+      <time dateTime={at}>{clock(at)}</time>
+    </header>
+    {text ? <p dir="auto">{text}</p> : !media && !priceMills && kind !== "tip" && <p>{deleted ? "Текст не сохранился" : "Без текста"}</p>}
     {(media > 0 || !!priceMills || kind === "tip") && <footer>
       {media > 0 && <span><Paperclip size={13} aria-hidden />Вложений · {media}</span>}
       {kind === "tip" ? <b>Чаевые{priceMills ? " · " + usd(priceMills) : ""}</b>

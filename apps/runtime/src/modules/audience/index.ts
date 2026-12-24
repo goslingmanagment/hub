@@ -104,7 +104,7 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     const member = Number(request.params.member);
     const { before } = request.query;
     return analyticsRead(appContext, reply, { op: "fanPulseHistory", lane: "fast", principal, pageScope: [page.id], query: { member, before } },
-      (app) => pulseHistory(app, page, member, before));
+      (app) => pulseHistory(app, page, member, { before, showDeleted: principal.authMethod === "session" && principal.user.role === "owner" }));
   });
 
   // The rows are for people alone: a device's token is refused as before, not answered with nothing.
