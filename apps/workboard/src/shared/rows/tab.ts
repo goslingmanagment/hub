@@ -144,9 +144,8 @@ export class RowsTab {
     switch (event.t) {
       case "hello":
         this.hear(event);
-        if (event.schema !== this.schema) return this.outdate(event.build);
-        if (event.epoch !== this.store.base?.epoch || event.cursor !== this.store.base.cursor) return void this.renew();
-        return;
+        // That these rows are not to be gone on from is Hub's next word, and why: what is taken goes at once, the rest stays till renewed.
+        return event.schema === this.schema ? undefined : this.outdate(event.build);
       case "rows":
         if (this.store.apply(event) === "gap") return void this.renew();
         this.status.setReached(event.cursor);
@@ -158,12 +157,12 @@ export class RowsTab {
         this.status.setBehind(event.dirtyMs);
         return this.host.onChanges([]);
       case "revoke":
-        this.store.drop(event.what);
-        if (event.what !== "all") return this.host.onChanges("all");
+        if (event.what !== "all") return this.forget();
+        this.store.drop();
         this.stop();
         return this.host.onSignedOut();
       case "resync":
-        return void this.renew();
+        return event.why === "rights" ? this.forget() : void this.renew();
       case "upgrade":
         return event.compatible ? undefined : this.outdate(event.build);
       case "bye":
@@ -247,6 +246,21 @@ export class RowsTab {
     this.status.setAnew(false);
     this.setReady();
     this.host.onChanges("all");
+  }
+
+  /**
+   * The reader's rights are others. A row of several pages or people (whose each login is, a shift, a pot) says more than they
+   * may know now, and nobody can tell which of the rows here do: all of them go within this very call, and the tab begins as
+   * one that came with nothing.
+   */
+  private forget(): void {
+    this.loader.stop();
+    this.ready = new Promise((resolve) => { this.setReady = resolve; });
+    this.feed?.restart();
+    this.store.drop();
+    this.host.onChanges("all");
+    // Once more when the rows are here: what changed before their cursor nobody has told the other reads.
+    void this.fill().then(() => { if (!this.stopped) this.host.onChanges("all"); });
   }
 
   private outdate(build: string): void {

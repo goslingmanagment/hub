@@ -14,7 +14,7 @@ import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
 
 const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
   userId: 2, role: "chatter", ownLogins: new Set([2, 3]), personId: 20, owner: false, pages: new Set([10, 11]), assignedPages: new Set([10]), chatPages: new Set([10]),
-  customsPages: new Set([10, 11]), reportUsers: new Set([2, 3]), ledPages: new Set(), sourceBindings: new Set(), teamPages: new Set(),
+  customsPages: new Set([10, 11]), reportUsers: new Set([2, 3]), ledPages: new Set(), cardLogins: new Set(), sourceBindings: new Set(), teamPages: new Set(),
   teamLogins: new Set(), relatedPages: new Map(), ...input,
 });
 const OWNER = viewer({ userId: 1, role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
@@ -75,6 +75,8 @@ describe("what a reader lost", () => {
     expect(wbLostBetween(OWNER, viewer({ userId: 1 }))).toEqual(everything);
     expect(wbLostBetween(viewer({ customsPages: null }), viewer())).toEqual(everything);
     expect(wbLostBetween(viewer({ ledPages: new Set([10]) }), viewer())).toEqual(everything);
+    expect(wbLostBetween(viewer({ cardLogins: new Set([2, 5]) }), viewer({ cardLogins: new Set([2]) }))).toEqual([{ users: [5] }]);
+    expect(wbLostBetween(viewer({ cardLogins: new Set([2, 5]) }), viewer())).toEqual(everything);
     expect(wbLostBetween(viewer(), viewer({ personId: null }))).toEqual(everything);
   });
 

@@ -16,7 +16,7 @@ export function packViewer(viewer: WbViewer): WbViewerWire {
     ...viewer,
     ownLogins: list(viewer.ownLogins), pages: listOrAll(viewer.pages), assignedPages: listOrAll(viewer.assignedPages),
     chatPages: listOrAll(viewer.chatPages), customsPages: listOrAll(viewer.customsPages), reportUsers: list(viewer.reportUsers),
-    ledPages: list(viewer.ledPages), sourceBindings: listOrAll(viewer.sourceBindings),
+    ledPages: list(viewer.ledPages), cardLogins: list(viewer.cardLogins), sourceBindings: listOrAll(viewer.sourceBindings),
     teamPages: list(viewer.teamPages), teamLogins: list(viewer.teamLogins),
     relatedPages: [...viewer.relatedPages].map(([page, pages]): [number, number[]] => [page, list(pages)]).sort(([left], [right]) => left - right),
   };
@@ -27,7 +27,7 @@ export function unpackViewer(wire: WbViewerWire): WbViewer {
     ...wire,
     ownLogins: new Set(wire.ownLogins), pages: setOrAll(wire.pages), assignedPages: setOrAll(wire.assignedPages),
     chatPages: setOrAll(wire.chatPages), customsPages: setOrAll(wire.customsPages), reportUsers: new Set(wire.reportUsers),
-    ledPages: new Set(wire.ledPages), sourceBindings: setOrAll(wire.sourceBindings),
+    ledPages: new Set(wire.ledPages), cardLogins: new Set(wire.cardLogins), sourceBindings: setOrAll(wire.sourceBindings),
     teamPages: new Set(wire.teamPages), teamLogins: new Set(wire.teamLogins),
     relatedPages: new Map(wire.relatedPages.map(([page, pages]) => [page, new Set(pages)])),
   };

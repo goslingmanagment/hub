@@ -108,8 +108,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
-    money is counted by: since when by the rule, whose each login is, since when it works; for whoever leads a team, what its card
-    says of it too (role, state, the pages it was given).
+    money is counted by: since when by the rule, whose each login is, since when it works; for whoever leads a team or was given
+    «видит команду» of one, what its card says of it too (role, state, the pages it was given).
   - The shifts' money is counted in one place, pure, for the plain count and for the rows: `packages/shared/src/wb/sale-credit.ts`
     (whom a home credits), `shift-money.ts` (a team's shifts, what is outside them), `own-stats.ts` (a person's), `team-reports.ts`
     (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
@@ -181,8 +181,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
-    row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told to
-    forget it (`revoke`) and asks for the rows anew.
+    row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told so
+    (`revoke`), forgets every row they hold, for a row of several pages or people is named by none of them, and asks for the rows anew.
   - «What changed» for whoever does not listen to the stream (`workboardLive`, the released ChatGoose's `shiftReportLive`) is
     `workboard/live.ts`: the topics (`packages/shared/src/wb/topics.ts`) of the rows that changed for this reader since their cursor.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it

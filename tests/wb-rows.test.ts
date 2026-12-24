@@ -5,6 +5,7 @@ import { narrowed, parseWbCursor, probeDue, sortedAudience, visible, wbCanonical
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import type { WbComputed, WbInput, WbKind } from "../apps/runtime/src/workboard/kind.ts";
 import { timeCheckedClient, timeInSql, WbTimeInSqlError } from "../apps/runtime/src/workboard/read.ts";
+import { dayPageKind } from "../apps/runtime/src/workboard/kinds/dayPage.ts";
 import { waitsForRows } from "../apps/runtime/src/workboard/own-write.ts";
 import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/registry.ts";
 
@@ -13,12 +14,12 @@ import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/regist
 
 const viewer = (input: Partial<WbViewer> = {}): WbViewer => ({
   userId: 1, role: "chatter", ownLogins: new Set([1]), personId: null, owner: false, pages: new Set(), assignedPages: new Set(), chatPages: new Set(), customsPages: new Set(),
-  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: new Set(), teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(), ...input,
+  reportUsers: new Set([1]), ledPages: new Set(), cardLogins: new Set(), sourceBindings: new Set(), teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(), ...input,
 });
 
 const OWNER = viewer({ role: "owner", owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null, sourceBindings: null, reportUsers: new Set([1, 2, 3]) });
 const CHATTER = viewer({ userId: 2, ownLogins: new Set([2, 3]), personId: 20, pages: new Set([10]), assignedPages: new Set([10]), customsPages: new Set([11]), sourceBindings: new Set([30]), reportUsers: new Set([2, 3]) });
-const LEAD = viewer({ role: "team_lead", userId: 4, chatPages: new Set([10]), ownLogins: new Set([4]), pages: new Set([10, 11]), assignedPages: new Set([10]), ledPages: new Set([10]), reportUsers: new Set([2, 4]) });
+const LEAD = viewer({ role: "team_lead", userId: 4, chatPages: new Set([10]), ownLogins: new Set([4]), pages: new Set([10, 11]), assignedPages: new Set([10]), ledPages: new Set([10]), reportUsers: new Set([2, 4]), cardLogins: new Set([2, 4]) });
 const NOBODY = viewer({ userId: 9, ownLogins: new Set([9]), reportUsers: new Set([9]) });
 
 describe("who sees a row", () => {
@@ -70,6 +71,25 @@ describe("who sees a row", () => {
     expect(narrowed({ pages: [1], lead: true }, { all: true })).toBe(false);
     expect(narrowed({ all: true }, { all: true })).toBe(false);
   });
+});
+
+it("tells what a login's card says to whoever opens the cards of its team, and of the pages they read", () => {
+  // Login 2 worked on page 10 and 5 never did, both of the lead's team; 6 looked in on their page once; 7 works elsewhere.
+  const login = (userId: number, worked: number[]) => ({
+    userId, username: `login-${userId}`, personId: null, displayName: null, firstAt: null, pages: worked,
+    card: { role: "chatter", state: "active" as const, disabledAt: null, pages: [{ id: 10, label: "mia-1" }, { id: 12, label: "ada-1" }] },
+  });
+  const doc = { is: "rule" as const, ruleFrom: null, knownSince: null, logins: [login(2, [10]), login(5, []), login(6, [10]), login(7, [12])] };
+  const row = { key: "rule", pageId: null, userId: null, day: null, doc, ownerDoc: null, audience: { all: true as const }, dueAt: null };
+  const cardsTo = (one: WbViewer) => {
+    const told = dayPageKind.forViewer(row, one) as { logins: { userId: number; card?: { pages: string[] } }[] };
+    return Object.fromEntries(told.logins.map(({ userId, card }) => [userId, card?.pages ?? null]));
+  };
+  expect(cardsTo(OWNER)).toEqual({ 2: ["mia-1", "ada-1"], 5: ["mia-1", "ada-1"], 6: ["mia-1", "ada-1"], 7: ["mia-1", "ada-1"] });
+  expect(cardsTo({ ...LEAD, cardLogins: new Set([2, 4, 5]) })).toEqual({ 2: ["mia-1"], 5: ["mia-1"], 6: ["mia-1"] });
+  // Given «видит команду» and leading nobody.
+  expect(cardsTo(viewer({ userId: 8, ownLogins: new Set([8]), pages: new Set([10]), cardLogins: new Set([2, 5, 8]) }))).toEqual({ 2: ["mia-1"], 5: ["mia-1"], 6: ["mia-1"] });
+  expect(cardsTo(CHATTER)).toEqual({ 2: null, 6: null });
 });
 
 describe("when a row changes by itself", () => {

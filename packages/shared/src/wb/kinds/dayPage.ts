@@ -19,7 +19,7 @@ export interface WbMoneyRule {
   ruleFrom: string | null;
   /** The first minute of anybody's work Hub has; null — none. */
   knownSince: string | null;
-  /** The logins that worked on the reader's pages, whenever it was, or are of whom they lead, their people's other ones and the reader's own. The owner — every login. */
+  /** The logins that worked on the reader's pages, whenever it was, or are of whom they lead or see the team of, their people's other ones and the reader's own. The owner — every login. */
   logins: WbWorkedLogin[];
 }
 
@@ -33,7 +33,7 @@ export interface WbWorkedLogin {
   displayName: string | null;
   /** The login's first minute Hub has; null — it never worked. */
   firstAt: string | null;
-  /** For the owner, and for whoever leads a team of the logins they lead or that worked on their pages. */
+  /** For the owner, and for whoever leads a team or was given «видит команду» of one: of the logins of their teams, and of any that worked on their pages. */
   card?: WbLoginCard;
 }
 

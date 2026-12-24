@@ -40,7 +40,7 @@ export function wbRightsOf(viewer: WbViewer, kinds: Iterable<WbKindName>): strin
 export function wbLostBetween(before: WbViewer, after: WbViewer): WbRevoked[] {
   const every: WbRevoked[] = [{ kinds: WB_KINDS.map((kind) => kind.kind) }];
   if (before.userId !== after.userId || before.role !== after.role || before.personId !== after.personId) return every;
-  if ((before.owner && !after.owner) || (before.ledPages.size > 0 && after.ledPages.size === 0)) return every;
+  if ((before.owner && !after.owner) || (before.ledPages.size > 0 && after.ledPages.size === 0) || (before.cardLogins.size > 0 && after.cardLogins.size === 0)) return every;
   const pages = new Set<number>();
   for (const list of ["pages", "assignedPages", "chatPages", "customsPages"] as const) {
     const lost = lostOf(before[list], after[list]);
@@ -48,7 +48,7 @@ export function wbLostBetween(before: WbViewer, after: WbViewer): WbRevoked[] {
     for (const page of lost) pages.add(page);
   }
   const bindings = lostOf(before.sourceBindings, after.sourceBindings);
-  const users = new Set([...lostOf(before.reportUsers, after.reportUsers) ?? [], ...lostOf(before.ownLogins, after.ownLogins) ?? []]);
+  const users = new Set((["reportUsers", "ownLogins", "cardLogins"] as const).flatMap((list) => lostOf(before[list], after[list]) ?? []));
   return [
     ...(pages.size > 0 ? [{ pages: [...pages] }] : []),
     ...(users.size > 0 ? [{ users: [...users] }] : []),
