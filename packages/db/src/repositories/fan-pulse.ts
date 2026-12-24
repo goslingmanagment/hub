@@ -803,7 +803,7 @@ const inConversation = (asOf: Date) => sql`m.occurred_at<=${at(asOf)} and m.plat
 async function chatLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], limit: number, { asOf, live }: PulseRead,
   input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean; showDeleted?: boolean } = {}) {
   const { before, bursts, beside } = input;
-  // The shared preview never carries deleted content. Pending bodies stay hidden even in the owner's conversation.
+  // The shared preview never carries deleted content. Pending bodies stay hidden for every reader.
   const hidden = input.showDeleted ? sql`m.content_pending is true` : sql`(m.deleted_at is not null or m.content_pending is true)`;
   const inOne = bursts === undefined ? burstProbe(sql`m`) : sql`exists(select 1 from recurring r where r.hour=date_trunc('hour',m.occurred_at)
           and r.fingerprint=md5(coalesce(m.text_plain,'')) and r.price=coalesce(m.price_mills,0))`;
