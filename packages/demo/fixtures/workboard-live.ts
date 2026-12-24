@@ -6,8 +6,7 @@ import { fanSourceHandlers } from "./fan-sources.ts";
 import { learnHandlers } from "./learn.ts";
 import { mattersHandlers } from "./matters.ts";
 import { personStartHandlers } from "./person-start.ts";
-import { addDays, mskDay } from "./team-world.ts";
-import { DEMO_RULE_FROM_DAYS } from "./team-stats.ts";
+import { DEMO_RULE_FROM_DAYS, addDays, mskDay } from "./team-world.ts";
 
 type Live = KernelOperationResponse<"workboardLive">;
 

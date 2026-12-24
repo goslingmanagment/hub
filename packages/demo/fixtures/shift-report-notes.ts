@@ -5,8 +5,7 @@ import { shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { demoError, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { demoPage, demoUserByRole, type DemoUser } from "../world.ts";
 import { chatterWorld } from "./account-model.ts";
-import { DEMO_RULE_FROM_DAYS } from "./team-stats.ts";
-import { addDays, mskDay, teamWorld, viewerPages, workedPages } from "./team-world.ts";
+import { DEMO_RULE_FROM_DAYS, TRANSACTION_TYPE, addDays, mskDay, teamWorld, viewerPages, workedPages } from "./team-world.ts";
 
 /**
  * What stands between a person's shifts of a day and the report it is paid by (`shiftReportNotes`): the line under a
@@ -66,9 +65,6 @@ const OWN_TWISTS: Twists = {
 const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const cents = (value: number) => millsToNumber(millsRoundedTo(value, "cent"));
 
-/** Hub's transaction type of a demo sale's kind. */
-const CANONICAL: Readonly<Record<string, string>> = { ppv: "message_purchase", tip: "tip", subscription: "subscription", post: "post_purchase" };
-
 /** A shift as the notes read it, from either of the demo's working lives. */
 interface DayShift {
   user: DemoUser;
@@ -91,7 +87,7 @@ function teamShifts(request: DemoRequest, scope: readonly string[]): DayShift[] 
         ongoing: shift.ongoing,
         sales: shift.sales
           .filter((sale) => pages.includes(sale.pageLabel) && scope.includes(sale.pageLabel))
-          .map((sale) => ({ saleId: Number(sale.ref), occurredAt: new Date(sale.at).toISOString(), pageLabel: sale.pageLabel, kind: CANONICAL[sale.kind] ?? sale.kind, netMills: sale.netMills })),
+          .map((sale) => ({ saleId: Number(sale.ref), occurredAt: new Date(sale.at).toISOString(), pageLabel: sale.pageLabel, kind: TRANSACTION_TYPE[sale.kind], netMills: sale.netMills })),
       };
     });
 }

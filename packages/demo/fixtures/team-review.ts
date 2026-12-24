@@ -1,5 +1,5 @@
-import { classifyShiftBreaks, shiftReviewChatRun, shiftReviewCounts, shiftReviewHi, shiftReviewSearch, shiftReviewSummary, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewSearchBody } from "@agency_hub_core/contracts";
-import { millsFromDollars, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
+import { classifyShiftBreaks, shiftPulseMinutes, shiftReviewChatRun, shiftReviewCounts, shiftReviewHi, shiftReviewSearch, shiftReviewSummary, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewSearchBody } from "@agency_hub_core/contracts";
+import { millsFromDollars, millsPercentOf, millsToNumber, type ShiftNumbersRow } from "@agency_hub_core/shared";
 import { myMessages, reviewWaits, shiftQuality, summariesOf, totalsOf, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
 import { demoError, intBetween, isDemoReply, pick, queryNumber, queryString, rng, type DemoReply, type DemoRequest } from "../core.ts";
@@ -698,6 +698,8 @@ export interface ReviewNumbers {
   textMessages: number;
   aiUnedited: number;
   fix: number;
+  /** How long the fan had waited for each reply, seconds. */
+  replyDelays: number[];
   replies: number;
   repliesWithinHour: number;
   /** The chatter's own PPVs, the bought ones, both average prices and the abandoned ones: the review's totals (`totalsOf`). */
@@ -750,6 +752,7 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     textMessages: totals.textMessages,
     aiUnedited: totals.aiUnedited,
     fix: totals.origin.fix,
+    replyDelays: [...delays],
     replies: totals.replies,
     repliesWithinHour: delays.filter((delay) => delay <= 3600).length,
     ppvSent: totals.ppvSent,
@@ -768,6 +771,21 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     numbersCache.set(shift, kept);
   }
   return numbers;
+}
+
+/** The same as Hub keeps them of a shift: what every number of a shift, or of several, is counted from (`numbersOf`). */
+export function shiftNumbersRow(shift: DemoShift, now: number): ShiftNumbersRow {
+  const review = shiftReviewNumbers(shift, now);
+  return {
+    paceMessages: review.paceMessages, paceMinutes: shiftPulseMinutes(shift.startedAt, shift.endedAt), paceSeries: review.paceSeries,
+    messages: review.messages, massMessages: 0, ppvSent: review.ppvSent, ppvBought: review.ppvBought, sentPrices: review.ppvSentPrices, boughtPrices: review.ppvBoughtPrices,
+    abandonedPpv: review.abandonedPpv, writtenFans: review.writtenFans, paidFans: review.paidFans, replyDelays: review.replyDelays,
+    // In the demo the Reply button's texts are exactly the unedited ones; the parts add up to the shift's messages, as Hub's do.
+    composed: {
+      hand: review.textMessages - review.aiUnedited - review.fix, reply: review.aiUnedited, fix: review.fix, other: Math.max(0, review.messages - review.textMessages),
+    },
+    waitingAtEnd: review.quality.unansweredAtEnd, textMessages: review.textMessages, aiUnedited: review.aiUnedited,
+  };
 }
 
 function fanMessage(ref: string, at: number, text: string, inShift: boolean): ShiftReviewMessage {

@@ -12,6 +12,7 @@ import { saleClaimHandlers } from "./sale-claims.ts";
 import { shellHandlers } from "./shell.ts";
 import { teamsHandlers } from "./teams.ts";
 import { wbHeldHandlers } from "./wb-admin.ts";
+import { workboardLiveHandlers } from "./workboard-live.ts";
 
 /** The rows of «Ждут вас», «Команда», «График» and «Начало», of the demo's own answers to them. */
 
@@ -26,7 +27,7 @@ export function readerOf(request: DemoRequest) {
 function ownOf(request: DemoRequest): WbPersonOwn {
   const { start, payoutDetails, submitsShift } = answerOf(personStartHandlers, "accountStart", request)!;
   const { models, records } = answerOf(teamsHandlers, "teamRoles", request)!;
-  const { hasOwnShifts: hasShifts } = answerOf(shellHandlers, "workboardNav", request)!;
+  const { hasOwnShifts: hasShifts } = answerOf(workboardLiveHandlers, "workboardNav", request)!;
   return { start, payoutWrittenAt: payoutDetails?.updatedAt ?? null, submitsShift, hasShifts, teams: { models, records } };
 }
 
