@@ -131,7 +131,7 @@ describe("SPA static serving: missing build assets", () => {
   });
 
   it("lets the browser keep the extension's frame pages, and no other page of the app", async () => {
-    for (const url of ["/workboard/frame/report", "/workboard/frame/report?shift=5", "/workboard/frame/customs"]) {
+    for (const url of ["/workboard/frame/report", "/workboard/frame/report?shift=5", "/workboard/frame/customs", "/workboard/frame/host"]) {
       const frame = await server.inject({ method: "GET", url, headers: { "accept-encoding": "br" } });
       expect(frame.statusCode).toBe(200);
       expect(frame.body).toBe(WORKBOARD_SHELL);

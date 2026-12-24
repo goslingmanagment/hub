@@ -8,6 +8,7 @@ import { createBuildWatch, createTopicRefresher, reloadForBuild, setLiveActive, 
 import { measuredOpen, openSaid, watchFirstNumbers } from "@/shared/openMs";
 import { onTopics } from "@/shared/rows/start";
 import { useRowsTab } from "@/shared/rows/useBuilt";
+import { nothingTyped } from "@/shared/typed";
 
 // Of the page load, whichever screens come and go: the build it met first.
 const buildOf = createBuildWatch();
@@ -16,13 +17,6 @@ const loadedAt = Date.now();
 const FILES_LAST_MS = 6 * 24 * 60 * 60_000;
 /** By then the first numbers are drawn, whatever the connection. */
 const SAY_OPEN_MS = 10_000;
-
-/** Nothing a reload would take away: no window open, nothing typed, no write on its way. */
-function nothingUnsaved(): boolean {
-  if (queryClient.isMutating() > 0 || document.querySelector('[role="dialog"]') !== null) return false;
-  const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input[type="text"], input[type="number"], input:not([type])');
-  return [...fields].every((field) => field.value.trim() === "");
-}
 
 /** The long poll of what changed, for whoever has no rows. */
 function pollTopics(refresh: (changed: readonly WorkboardLiveTopic[]) => void): () => void {
@@ -92,7 +86,7 @@ export function useLiveBridge(screenKey: string): void {
     shown.current = screenKey;
     // A build that reads the same rows needs no reload: the files of this one are there for days more.
     if (build === null && (!rows || Date.now() - loadedAt < FILES_LAST_MS)) return;
-    if (nothingUnsaved()) reloadForBuild(window, build ?? "aged");
+    if (queryClient.isMutating() === 0 && nothingTyped()) reloadForBuild(window, build ?? "aged");
     else if (hadRows.current) {
       toast("Вышла новая версия", { id: "new-build", duration: Infinity, action: { label: "Обновить", onClick: () => window.location.reload() } });
     }

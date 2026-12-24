@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useScreenShown } from "@agency_hub_core/ui";
 import { stickOf } from "./floating";
 import { CommentText, Memos } from "./Memo";
 import { Coupon, Receipt } from "./Receipt";
@@ -148,10 +149,12 @@ function Lines({ api, kind, lines, clock }: { api: BoardApi; kind: "checks" | "n
 /** The check's ten minutes: how long since the hand-in. */
 function CheckClock({ madeAt }: { madeAt: string }) {
   const [now, setNow] = useState(() => Date.now());
+  const shown = useScreenShown();
   useEffect(() => {
+    if (!shown) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [shown]);
   const time = checkClock(madeAt, now);
   return (
     <>

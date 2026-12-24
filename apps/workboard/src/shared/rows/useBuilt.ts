@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { hashKey, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query";
 import type { WbBuilder, WbKindName, WireRow } from "@agency_hub_core/shared";
 import { numbersHere } from "../openMs.js";
@@ -97,7 +97,8 @@ const FIELDS = [
  * `useQuery`'s, so a screen moves by one hook in its `data.ts`.
  *
  * An answer of rows is right to the moment: `dataUpdatedAt` is 0 («Обновлено в …» says nothing), it is never a placeholder
- * of another period, and it is never partly here — then it `isPending`.
+ * of another period, and it is never partly here — then it `isPending`. The rows gone while the screen is open (another build,
+ * no permission any more), what it shows stays until Hub has answered the old read.
  */
 export function useAnswer<Query, Answer, OldData extends Answer, Key extends QueryKey>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- what the old read asks for before its `select` is its own matter
@@ -105,7 +106,14 @@ export function useAnswer<Query, Answer, OldData extends Answer, Key extends Que
 ): Answered<NonNullable<Answer>> {
   const { tab, built, reading } = useRowsRead(builder, query);
   const served = built.state !== "absent";
-  const read = useQuery(served || query === null ? { ...old, enabled: false } : old);
+  const key = query === null ? null : hashKey([query]);
+  const last = useRef<{ key: string; value: Answer } | null>(null);
+  useEffect(() => {
+    if (built.state === "here" && key !== null) last.current = { key, value: built.value };
+  }, [built, key]);
+  const shown = !served && old.select === undefined && last.current?.key === key ? last.current : null;
+  const read = useQuery(served || query === null ? { ...old, enabled: false }
+    : shown === null ? old : { placeholderData: shown.value as never, ...old });
   const fresh = useFresh(reading.kinds);
   const here = built.state === "here";
   useEffect(() => {

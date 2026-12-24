@@ -1,11 +1,13 @@
 import { Minimize2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
-import { focusManager } from "@tanstack/react-query";
-import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
+import { Button, ErrorState, Skeleton, useScreenRoot, useScreenShown } from "@agency_hub_core/ui";
 import { loadAhead } from "@/app/lostChunk";
-import { FrameGate, Gate, useFramePort, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
+import { FrameGate, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
+import { createTopicRefresher } from "@/shared/live";
 import { part, PartPlace } from "@/shared/part";
+import { onTopics } from "@/shared/rows/start";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
 import { readFailure, useCustomBoard, useCustomsReread } from "./data";
@@ -18,6 +20,8 @@ const loadRecord = () => import("./index");
 const CustomsFactsScreen = part(() => loadFacts().then((module) => ({ default: module.CustomsFactsScreen })));
 const RecordFromSaleModal = part(() => loadRecord().then((module) => ({ default: module.RecordFromSaleModal })));
 const ahead = (load: () => Promise<unknown>) => void loadAhead(load);
+/** For a frame that loads its screens before any of them is opened (src/host). */
+export const frameParts = [CustomsFactsScreen, RecordFromSaleModal];
 
 /**
  * `/frame/custom?page=<page>&fan=<fan ref>&name=<fan's name>`: «Записать кастом» in the extension's frame over the site
@@ -56,10 +60,13 @@ export function FrameCustomScreen() {
  * closes is still there to be seen.
  */
 function useEscapeFolds(collapse: () => void) {
+  const screen = useScreenRoot();
+  const shown = useScreenShown();
   useEffect(() => {
+    if (!shown) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null) return;
+      if ((screen ?? document).querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target?.closest("input, textarea, select, [contenteditable='true']") != null) return;
       event.preventDefault();
@@ -67,7 +74,7 @@ function useEscapeFolds(collapse: () => void) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [collapse]);
+  }, [collapse, screen, shown]);
 }
 
 /** Before the board's first answer: the header with «Свернуть», then the wait or why the board did not come. */
@@ -79,7 +86,7 @@ function FrameWaiting({ collapse }: { collapse: () => void }) {
       <div className="wb-content">
         {board.isError
           ? <ErrorState onRetry={() => void board.refetch()} retrying={board.isFetching}>{readFailure(board.error)}</ErrorState>
-          : <Skeleton height={480} />}
+          : <div data-waiting><Skeleton height={480} /></div>}
       </div>
     </>
   );
@@ -87,11 +94,22 @@ function FrameWaiting({ collapse }: { collapse: () => void }) {
 
 /**
  * Folded, the screen asks Hub nothing by itself: the browser calls such a frame visible, so its reads' timers are told
- * to stop as in a hidden tab, and go on once it is seen. Each open from the launcher (`show`) reads all of it again.
+ * to stop as in a hidden tab, and go on once it is seen. Each open from the launcher (`show`) reads all of it again. Beside
+ * other screens (src/host) the frame stops the timers itself, and the stream of the rows says what changed of what is not in
+ * them: an open order.
  */
 function useQuietWhileFolded(transport: PortTransport) {
   const place = useRef<FrameSeen | null>(null);
+  const hosted = useHosted();
+  const shown = useScreenShown();
+  const client = useQueryClient();
   useEffect(() => {
+    if (!hosted || !shown) return;
+    const refresher = createTopicRefresher(client, { hidden: () => false });
+    return onTopics((topics) => refresher.refresh(topics));
+  }, [client, hosted, shown]);
+  useEffect(() => {
+    if (hosted) return;
     const watched = watchFrameSeen((seen) => focusManager.setFocused(seen ? undefined : false));
     place.current = watched;
     return () => {
@@ -99,7 +117,7 @@ function useQuietWhileFolded(transport: PortTransport) {
       watched.stop();
       focusManager.setFocused(undefined);
     };
-  }, []);
+  }, [hosted]);
   const reread = useCustomsReread();
   useRereadOnShow(transport, useCallback(() => {
     place.current?.shown();

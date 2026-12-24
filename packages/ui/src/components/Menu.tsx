@@ -5,6 +5,7 @@ import { Button, IconButton, type ButtonSize, type IconComponent } from "./Butto
 import { cx } from "./cx.js";
 import { Leave } from "./leave.js";
 import { useAnchoredPosition, useDismiss } from "./popover.js";
+import { useScreenRoot } from "./screenRoot.js";
 
 export interface MenuAction {
   label: ReactNode;
@@ -76,6 +77,7 @@ export function Menu({ items, label = "Ещё", trigger = "icon", triggerIcon = 
   const anchor = useRef<HTMLButtonElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   const id = useId();
+  const screen = useScreenRoot();
   const close = useCallback(() => setOpen(false), [setOpen]);
   const style = useAnchoredPosition(anchor, box, open, { align });
   useDismiss(open, close, [box, anchor], anchor);
@@ -180,7 +182,7 @@ export function Menu({ items, label = "Ещё", trigger = "icon", triggerIcon = 
           })}
         </div>
         </>,
-        document.body,
+        screen ?? document.body,
       )}
     </>
   );

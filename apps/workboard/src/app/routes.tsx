@@ -269,6 +269,7 @@ export function createWorkboardRouter(page: WholePage | null) {
     ...(import.meta.env.DEV
       ? [
         { path: "__report", HydrateFallback: ScreenFallback, lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoIndex })) },
+        { path: "__report/host", HydrateFallback: ScreenFallback, lazy: () => import("../host/demo.js").then((m) => ({ Component: m.HostDemo })) },
         { path: "__report/frame", HydrateFallback: ScreenFallback, lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoFrame })) },
       ]
       : []),

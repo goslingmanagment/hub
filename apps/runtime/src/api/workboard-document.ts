@@ -25,6 +25,7 @@ import { authenticateSessionToken, SESSION_COOKIE_NAME, type HumanAuthPrincipal 
 import { contentManagerRefusal } from "../services/content-manager-operations.ts";
 import { loadEffectiveConfigField } from "../services/effective-config.ts";
 import { workboardRowsMode } from "../workboard/mode.ts";
+import { WB_SCHEMA } from "../workboard/moment.ts";
 import { wbReaderOf } from "../workboard/reader.ts";
 import { servedFromRows } from "../workboard/rows-read.ts";
 import { readSnapshotRows } from "../workboard/snapshot.ts";
@@ -117,13 +118,17 @@ function headersOf(request: FastifyRequest): Record<string, string> {
   return headers;
 }
 
-/** Public, identical for everyone. Start the matched frame's assets alongside the entry module, before the port opens. */
+/**
+ * Public, identical for everyone. Start the matched frame's assets alongside the entry module, before the port opens. The
+ * browser may keep the page through a deploy, and the rows the extension hands to it (src/host) are of Hub as it is now: it
+ * says which rows its code reads.
+ */
 export async function sendWorkboardFrame(path: string, reply: FastifyReply, dist: string): Promise<FastifyReply> {
   reply.header("cache-control", "public, max-age=600, stale-while-revalidate=3600").header("vary", "Accept-Encoding");
   const page = await pageOf(dist);
   const links = page && linksOf(page, workboardFrameChunks(path), new Set());
   if (!page || !links) return reply.sendFile("index.html", dist, { cacheControl: false });
-  return reply.type("text/html; charset=utf-8").send(page.head + links + page.body + page.tail);
+  return reply.type("text/html; charset=utf-8").send(`${page.head}<meta name="wb-schema" content="${String(WB_SCHEMA)}">${links}${page.body}${page.tail}`);
 }
 
 /** Who opened the page, when their answers are made of rows; `nobody` — of no one who is signed in. Null — as before the rows. */

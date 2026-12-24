@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import { cx } from "./cx.js";
 import { rectAnchor, useAnchoredPosition, type AnchorLike, type ScreenRect } from "./popover.js";
+import { useScreenRoot } from "./screenRoot.js";
 
 export type { ScreenRect } from "./popover.js";
 
@@ -53,6 +54,7 @@ function TooltipAroundElement({ content, children, side = "top", align = "center
   const anchor = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
+  const screen = useScreenRoot();
   const style = useAnchoredPosition(anchor, box, open, { side, align });
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -86,18 +88,19 @@ function TooltipAroundElement({ content, children, side = "top", align = "center
       >
         {children}
       </span>
-      {open && createPortal(<div ref={box} id={id} role="tooltip" className="ui-tooltip" style={style}>{content}</div>, document.body)}
+      {open && createPortal(<div ref={box} id={id} role="tooltip" className="ui-tooltip" style={style}>{content}</div>, screen ?? document.body)}
     </>
   );
 }
 
 function TooltipAtPlace({ content, at, side = "top", align = "center" }: TooltipAt) {
   const box = useRef<HTMLDivElement>(null);
+  const screen = useScreenRoot();
   const anchor = useMemo<{ current: AnchorLike | null }>(() => ({ current: at ? rectAnchor(at) : null }), [at]);
   const open = at !== null;
   const style = useAnchoredPosition(anchor, box, open, { side, align });
   if (!open) return null;
-  return createPortal(<div ref={box} role="tooltip" className="ui-tooltip" style={style}>{content}</div>, document.body);
+  return createPortal(<div ref={box} role="tooltip" className="ui-tooltip" style={style}>{content}</div>, screen ?? document.body);
 }
 
 /**

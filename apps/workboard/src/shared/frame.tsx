@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { acceptPort, portTransport, takeFrameKey, type PortTransport } from "../screens/report/transport.js";
 import { setFrameClient } from "./hub.js";
 import "../screens/report/board.css";
@@ -17,13 +17,19 @@ export type FrameLink =
   | { kind: "version"; port: MessagePort | null }
   | { kind: "port"; transport: PortTransport; caps: ReadonlySet<string> };
 
+/** The channel of a screen that is one of several in the frame (src/host): it is there before the screen. Null — the screen is the frame's only one. */
+export const HostedLink = createContext<Extract<FrameLink, { kind: "port" }> | null>(null);
+export const useHosted = (): boolean => useContext(HostedLink) !== null;
+
 /** The capabilities the extension named in the frame's address (transport.ts `takeFrameKey`); none outside a frame. */
 export const FrameCaps = createContext<ReadonlySet<string>>(new Set());
 
 export function useFramePort(options: { client: boolean }): FrameLink {
   const { client } = options;
+  const hosted = useContext(HostedLink);
   const [link, setLink] = useState<FrameLink>({ kind: "waiting" });
   useEffect(() => {
+    if (hosted !== null) return;
     let alive = true;
     let held: PortTransport | null = null;
     // The key is read once and leaves the address at once; the head's script may have done both, and hold the first offer.
@@ -43,8 +49,8 @@ export function useFramePort(options: { client: boolean }): FrameLink {
       alive = false;
       held?.close();
     };
-  }, [client]);
-  return link;
+  }, [client, hosted]);
+  return hosted ?? link;
 }
 
 /**
@@ -134,7 +140,7 @@ export function Gate({ children, waiting = false }: { children: ReactNode; waiti
   return (
     <div className={window.parent !== window ? "rb is-frame" : "rb"}>
       <div className="view">
-        <div className="gate" role={waiting ? "status" : undefined}>
+        <div className="gate" role={waiting ? "status" : undefined} data-waiting={waiting || undefined}>
           {waiting && <i className="spin" />}
           {children}
         </div>

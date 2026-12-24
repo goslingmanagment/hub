@@ -1,4 +1,4 @@
-import { MutationCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
 import { createClient, kernelOperations, type KernelClientOptions } from "@kernel/sdk";
 import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } from "@agency_hub_core/shared";
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
@@ -36,16 +36,13 @@ let written: Written = async () => undefined;
  */
 export const onWritten = (listener: Written): void => { written = listener; };
 
-const sessionFetch = bootFetch(hubFetch);
-const sessionClient = createHubClient({
-  onSessionExpired: goSignIn,
-  fetch: async (input, init) => {
-    const response = await sessionFetch(input, init);
-    const cursor = response.headers.get(WB_CURSOR_HEADER);
-    if (cursor !== null && parseWbCursor(cursor) !== null) await written(cursor as WbCursor, response.headers.has(WB_PENDING_HEADER));
-    return response;
-  },
-});
+const heard = (send: typeof fetch): typeof fetch => async (input, init) => {
+  const response = await send(input, init);
+  const cursor = response.headers.get(WB_CURSOR_HEADER);
+  if (cursor !== null && parseWbCursor(cursor) !== null) await written(cursor as WbCursor, response.headers.has(WB_PENDING_HEADER));
+  return response;
+};
+const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: heard(bootFetch(hubFetch)) });
 if (import.meta.env.DEV) warnOfUnusedBoot();
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
@@ -91,14 +88,31 @@ export const kernel: KernelClient = new Proxy({} as KernelClient, {
 let framed = false;
 let frameCopy: ((text: string) => Promise<boolean>) | null = null;
 
+/** A client over the extension's port. */
+export const frameClient = (send: typeof fetch): KernelClient => createClient({ baseUrl: "", fetch: heard(send) });
+
 /**
  * The extension's frame: the client of every screen sends its requests with this `fetch` (the port's); `copy` — the
  * port's way to the clipboard (a framed page may be refused it).
  */
-export function setFrameClient(fetchImpl: typeof fetch, copy?: (text: string) => Promise<boolean>): void {
-  current = createClient({ baseUrl: "", fetch: fetchImpl });
+export const setFrameClient = (send: typeof fetch, copy?: (text: string) => Promise<boolean>): void => showFrameClient(frameClient(send), copy);
+
+/** In a frame of several screens: the client of the one that is shown. */
+export function showFrameClient(client: KernelClient, copy?: (text: string) => Promise<boolean>): void {
+  current = client;
   framed = true;
   frameCopy = copy ?? null;
+}
+
+/** What `run` asks of Hub at once goes by this client: a read of a screen that is not the one shown is still its own. */
+export function withClient<T>(client: KernelClient, run: () => T): T {
+  const before = current;
+  current = client;
+  try {
+    return run();
+  } finally {
+    current = before;
+  }
 }
 
 /** Text to the clipboard: in the extension's frame through the extension (`copy` over the port), else the browser's. */
@@ -141,7 +155,8 @@ export function writeFailed(error: unknown, meta?: { suppressGlobalError?: boole
   toast.error(status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли." : "Не получилось. Hub вернул ошибку.");
 }
 
-export const queryClient = new QueryClient({
+/** A cache of one's own: the document's, or a screen's in the frame that keeps several. */
+export const cacheConfig = (): QueryClientConfig => ({
   mutationCache: new MutationCache({ onError: (error, _variables, _context, mutation) => writeFailed(error, mutation.meta) }),
   defaultOptions: {
     queries: {
@@ -160,3 +175,5 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+export const queryClient = new QueryClient(cacheConfig());

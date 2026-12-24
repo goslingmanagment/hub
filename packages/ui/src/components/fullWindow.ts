@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "react";
+import { useScreenShown } from "./screenRoot.js";
 
 /** An attribute of the document that stands while anyone holds it. A mark, not `html:has(…)`: that would restyle the page at every change. */
 function documentMark(attribute: string) {
@@ -30,5 +31,6 @@ export function useFullWindow(active = true) {
 
 /** The page behind does not scroll while a window over it is open (components.css). */
 export function usePageStill() {
-  useLayoutEffect(() => pageStill(true), []);
+  const shown = useScreenShown();
+  useLayoutEffect(() => pageStill(shown), [shown]);
 }

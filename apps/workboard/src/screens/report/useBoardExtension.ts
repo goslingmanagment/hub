@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useScreenShown } from "@agency_hub_core/ui";
 import { frameState, keyOfTransaction, type Board } from "./model";
 import type { PortTransport } from "./transport";
 
@@ -42,8 +43,9 @@ export function useBoardExtension({ transport, shiftId, board, show, toast }: {
     });
   }, [transport, show, toast]);
   // The quiet line «Строка на сайте не найдена…» leaves with the next action on the visible board.
+  const shown = useScreenShown();
   useEffect(() => {
-    if (miss === null) return;
+    if (miss === null || !shown) return;
     const clear = () => {
       if (!hidden.current) setMiss(null);
     };
@@ -53,7 +55,7 @@ export function useBoardExtension({ transport, shiftId, board, show, toast }: {
       document.removeEventListener("pointerdown", clear, true);
       document.removeEventListener("keydown", clear, true);
     };
-  }, [miss]);
+  }, [miss, shown]);
   // What the extension's bar shows.
   const state = useMemo(() => JSON.stringify(frameState(shiftId, board)), [shiftId, board]);
   useEffect(() => {

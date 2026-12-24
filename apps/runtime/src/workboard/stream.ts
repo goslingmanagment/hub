@@ -128,6 +128,11 @@ export class WorkboardFeed {
     return !this.drained && counted.length < WB_LISTENERS && counted.filter((one) => one.ask.session === session).length < WB_LISTENERS_PER_SESSION;
   }
 
+  /** Whether a stream of this sign-in is open. */
+  hears(session: string): boolean {
+    return [...this.listeners].some(({ ask }) => !ask.brief && ask.session === session);
+  }
+
   /** Resolves when the first word is said, to the way to leave. Refused (503) when the database does not answer. */
   async join(ask: WbListenerAsk): Promise<() => void> {
     let listener!: Listener;

@@ -5,6 +5,7 @@ import { IconButton } from "./Button.js";
 import { cx } from "./cx.js";
 import { isModalOpen, useFocusScope, type InitialFocus } from "./focus.js";
 import { Leave } from "./leave.js";
+import { isFolded, useScreenRoot } from "./screenRoot.js";
 
 /** The two widths of a side panel: `md` 560 (a record, a form), `lg` 760 (a table, long evidence). */
 export type PanelSize = "md" | "lg";
@@ -72,6 +73,7 @@ export function Drawer({
   const ref = useRef<HTMLDivElement>(null);
   const veil = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const screen = useScreenRoot();
   const closeRef = useRef(onClose);
   useEffect(() => {
     closeRef.current = onClose;
@@ -81,12 +83,12 @@ export function Drawer({
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !isModalOpen()) closeRef.current();
+      if (event.key === "Escape" && !event.defaultPrevented && !isFolded(screen) && !isModalOpen(screen)) closeRef.current();
     }
     function onPointer(event: PointerEvent) {
-      if (!closeOnOutside || event.button !== 0) return;
+      if (!closeOnOutside || event.button !== 0 || isFolded(screen)) return;
       const target = event.target as Element | null;
-      if (!target || ref.current?.contains(target) || target.closest?.(KEEPS_PANEL) || isModalOpen()) return;
+      if (!target || ref.current?.contains(target) || target.closest?.(KEEPS_PANEL) || isModalOpen(screen)) return;
       closeRef.current();
     }
     document.addEventListener("keydown", onKey);
@@ -95,7 +97,7 @@ export function Drawer({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer, true);
     };
-  }, [closeOnOutside, open]);
+  }, [closeOnOutside, open, screen]);
 
   if (!open) return null;
   return createPortal(
@@ -117,7 +119,7 @@ export function Drawer({
         {footer !== undefined && <footer className="ui-drawer__foot">{footer}</footer>}
       </div>
     </>,
-    document.body,
+    screen ?? document.body,
   );
 }
 
@@ -166,6 +168,7 @@ export interface SidePanelProps {
  */
 export function SidePanel({ title, subtitle, footer, actions, onClose, closeOnEscape = true, children, closeLabel = "Закрыть", label, className, style }: SidePanelProps) {
   const titleId = useId();
+  const screen = useScreenRoot();
   const closeRef = useRef(onClose);
   useEffect(() => {
     closeRef.current = onClose;
@@ -175,11 +178,11 @@ export function SidePanel({ title, subtitle, footer, actions, onClose, closeOnEs
   useEffect(() => {
     if (!closable || !closeOnEscape) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !isModalOpen()) closeRef.current?.();
+      if (event.key === "Escape" && !event.defaultPrevented && !isFolded(screen) && !isModalOpen(screen)) closeRef.current?.();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [closable, closeOnEscape]);
+  }, [closable, closeOnEscape, screen]);
 
   return (
     <aside className={cx("ui-side-panel", className)} style={style} {...(label ? { "aria-label": label } : { "aria-labelledby": titleId })}>

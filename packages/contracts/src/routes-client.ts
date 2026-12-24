@@ -217,6 +217,8 @@ export const CLIENT_HUB_CAPABILITY_NAMES = [
   "web-link-v1",
   // Workboard's «Кастомы» in the extension's frame (`/workboard/frame/customs`): the launcher's row is drawn only then.
   "customs-frame-v1",
+  // The one frame of all Workboard's screens over the site (`/workboard/frame/host`, protocol 3); without it, a frame each.
+  "workboard-host-frame-v1",
   // «Регистрация» on OnlyFans: `clientDeletedMessages` with `conversationRef` answers `registration`, the fan's
   // OnlyFans registration day (exact, or estimated from the account's number), on a page whose flag is on.
   "onlyfans-registration-v1",

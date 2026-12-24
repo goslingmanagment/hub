@@ -54,6 +54,9 @@ const KINDS: DemoRows = {
   ...moneyRows,
   ...homeRows,
 };
+/** What ChatGoose's frame is given (`scope=narrow`; the runtime's workboard/depths.ts). */
+const NARROW: readonly WbKindName[] = ["page", "sourceHealth", "customBoard", "custom", "finding", "report", "ledgerPay", "ledgerReport"];
+const heardBy = ({ query }: DemoRequest, kind: WbKindName) => query.scope !== "narrow" || NARROW.includes(kind);
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person", "sourceHealth"];
 
@@ -114,7 +117,7 @@ function tellAll(frames: readonly { listener: Listener; changes: WireChange[] }[
       changedAt.set(nameOf(change), revision);
       if (change.k === "report" && listener.boards.has(change.i) && "x" in change) listener.boards.set(change.i, JSON.stringify(change.x));
     }
-    listener.tell({ t: "rows", prev, cursor: cursorNow(), changes, at: now.toISOString() });
+    listener.tell({ t: "rows", prev, cursor: cursorNow(), changes: changes.filter(({ k }) => heardBy(listener.request, k)), at: now.toISOString() });
   }
 }
 
@@ -211,7 +214,7 @@ export const workboardRowsHandlers: DemoHandlers = {
     if (!served(request)) return off();
     const asked = [request.query.need ?? []].flat().map((text) => parseWbNeed(text));
     if (asked.includes(null)) return demoError(400, "Bad Request", "Not a part of the rows");
-    const needs = request.query.tier === "1" ? EVERYTHING : asked as WbNeed[];
+    const needs = request.query.scope === "narrow" ? NARROW.map((kind): WbNeed => ({ kind })) : request.query.tier === "1" ? EVERYTHING : asked as WbNeed[];
     return { ...stateOf(request, [...new Map(needs.map((need) => [wbNeedText(need), need])).values()]), more: null };
   },
   // The plugin makes a stream of it: these, the beat again and again, and what the writes change.

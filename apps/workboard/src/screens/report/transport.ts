@@ -1,3 +1,5 @@
+import { WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
+
 /**
  * The board in the extension's frame (`/workboard/frame/report`, R-protocol.md): no credential ever enters the frame.
  * The extension puts a key into the frame's address; the frame accepts ONE `MessagePort` from its parent with that key
@@ -6,6 +8,8 @@
  */
 
 export const FRAME_PROTOCOL_VERSION = 2;
+/** The one frame of every screen (`/workboard/frame/host`, src/host): the messages below, each with the screen's `openId`. */
+export const HOST_PROTOCOL_VERSION = 3;
 /** What crosses the port, frame → extension (R-protocol.md «Messages over the port»). */
 export type FrameMessage =
   | { t: "fetch"; id: number; method: string; path: string; body: string | null }
@@ -35,7 +39,11 @@ export interface FindSale {
 
 /** Extension → frame. */
 export type ExtensionMessage =
-  | { t: "fetch:result"; id: number; status?: number; body?: string; error?: "refused" | "network" | "signed_out" }
+  | {
+    t: "fetch:result"; id: number; status?: number; body?: string; error?: "refused" | "network" | "signed_out";
+    /** Of a write, where the frame is given Workboard's rows: the cursor they have it from (`x-wb-cursor`). */
+    rows?: { cursor: string; pending: boolean };
+  }
   | { t: "show"; transactionId?: number | null }
   | { t: "copy:result"; ok: boolean }
   | { t: "found"; transactionId: number | null; ok: boolean; words?: string };
@@ -101,7 +109,8 @@ export function portTransport(port: PortLike, options: { timeoutMs?: number } = 
         one.reject(new TypeError("The extension could not reach Hub"));
       } else {
         const empty = message.status === 204 || message.status === 304;
-        one.resolve(new Response(empty ? null : message.body ?? "", { status: message.status, headers: JSON_HEADERS }));
+        const rows = message.rows === undefined ? {} : { [WB_CURSOR_HEADER]: message.rows.cursor, ...(message.rows.pending ? { [WB_PENDING_HEADER]: "1" } : {}) };
+        one.resolve(new Response(empty ? null : message.body ?? "", { status: message.status, headers: { ...JSON_HEADERS, ...rows } }));
       }
       return;
     }
@@ -245,12 +254,12 @@ export type Handshake =
   | { kind: "none" };
 
 /**
- * Handshake version 2 (R-protocol.md): the frame broadcasts nothing. It takes the first `report-board/port` whose
- * source is its parent and whose `key` is the key of its own address, answers `{ t: "ready", v: 2 }` on that port,
- * and ignores everything else. A message with the right key and another version means the extension is of another
+ * The handshake (R-protocol.md): the frame broadcasts nothing. It takes the first `report-board/port` whose
+ * source is its parent and whose `key` is the key of its own address, answers `{ t: "ready", v }` on that port,
+ * and ignores everything else. `version` — the one this document speaks: 2, or 3 of the one frame of every screen. A message with the right key and another version means the extension is of another
  * version. An offer that came before the app did waits in `EarlyFrame` and is taken first, as if it came now.
  */
-export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: number } | null, waitMs = PORT_WAIT_MS): Promise<Handshake> {
+export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: number } | null, waitMs = PORT_WAIT_MS, version: number = FRAME_PROTOCOL_VERSION): Promise<Handshake> {
   const parent = win.parent;
   const early = win.__wbFrame?.offer ?? null;
   if (win.__wbFrame !== undefined) {
@@ -258,7 +267,7 @@ export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: num
     win.__wbFrame.offer = null;
   }
   if (parent === null || parent === undefined || parent === (win as unknown) || frameKey === null) return Promise.resolve({ kind: "none" });
-  if (frameKey.v !== FRAME_PROTOCOL_VERSION) return Promise.resolve({ kind: "version", port: null });
+  if (frameKey.v !== version) return Promise.resolve({ kind: "version", port: null });
   return new Promise((resolve) => {
     let done = false;
     const finish = (result: Handshake) => {
@@ -273,12 +282,12 @@ export function acceptPort(win: FrameWindowLike, frameKey: { key: string; v: num
       if (event.source !== parent || data === null || typeof data !== "object") return;
       if (data.cg !== "report-board/port" || data.key !== frameKey.key) return;
       const port = event.ports?.[0] ?? null;
-      if (data.v !== FRAME_PROTOCOL_VERSION) {
+      if (data.v !== version) {
         finish({ kind: "version", port });
         return;
       }
       if (port === null) return;
-      port.postMessage({ t: "ready", v: FRAME_PROTOCOL_VERSION });
+      port.postMessage({ t: "ready", v: version });
       finish({ kind: "port", port });
     };
     win.addEventListener("message", onMessage);

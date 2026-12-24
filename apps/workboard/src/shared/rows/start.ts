@@ -1,5 +1,6 @@
 import { streamWorkboard } from "@kernel/sdk";
 import type { WorkboardLiveTopic, WorkboardSnapshot } from "@agency_hub_core/contracts";
+import type { WireChange } from "@agency_hub_core/shared";
 import { frameDocument, previewId } from "@/app/document";
 import { goSignIn, kernel, onWritten, queryClient, streamOptions } from "../hub.js";
 import { setLiveActive, setStaleBuild } from "../live.js";
@@ -39,13 +40,21 @@ export function onTopics(listener: (topics: readonly WorkboardLiveTopic[]) => vo
   return () => { topicListeners.delete(listener); };
 }
 
+export function tellTopics(changes: readonly WireChange[] | "all"): void {
+  const topics = topicsOf(changes);
+  for (const listener of [...topicListeners]) listener(topics);
+}
+
 /** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
 const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
 
 /** Who opened a page that came with its rows, and their menu. */
 export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav">;
 
-/** The page's rows into this tab; a page without them (null), and the extension's frames, read as they always did. */
+/**
+ * The page's rows into this tab; a page without them (null) reads as it always did. The extension's frame of every screen
+ * gets its own from the port (framed.ts).
+ */
 export function startRows(): WholePage | null {
   if (frameDocument) return null;
   const snapshot = takeSnapshot();
@@ -58,8 +67,7 @@ export function startRows(): WholePage | null {
   const tab = new RowsTab({
     ask: (query) => kernel.workboardRows({ query }), port, page, onceDrawn,
     onChanges(changes) {
-      const topics = topicsOf(changes);
-      for (const listener of [...topicListeners]) listener(topics);
+      tellTopics(changes);
       if (changes !== "all") rereadObjects(queryClient, changes);
     },
     onLink: (state) => setLiveActive(state !== "down"),

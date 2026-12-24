@@ -122,3 +122,24 @@ export function startFrameLive({ ask, seen, onReady, onChanged, onActive }: {
     stop,
   };
 }
+
+/** The same where the frame is given Workboard's rows (shared/rows/framed.ts): their stream says what changed, nothing is asked. */
+export function followTopics({ hear, seen, onChanged }: {
+  hear: (listener: (topics: readonly WorkboardLiveTopic[]) => void) => () => void;
+  seen: () => boolean;
+  onChanged: (topics: readonly WorkboardLiveTopic[]) => void;
+}): FrameLive {
+  let owed: WorkboardLiveTopic[] = [];
+  const stop = hear((topics) => {
+    if (seen()) onChanged(topics);
+    else owed.push(...topics);
+  });
+  return {
+    async check() {
+      const topics = owed;
+      owed = [];
+      return topics;
+    },
+    stop,
+  };
+}

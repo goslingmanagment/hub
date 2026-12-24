@@ -31,6 +31,12 @@ export async function loadAhead<T>(load: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/** The extension offers its port to the reloaded frame with the same key: the frame needs it in its address again. */
+export function keepFrameKey(win: Pick<LostChunkWindow, "history" | "__wbFrame"> & { location: Pick<Location, "pathname" | "search"> }): void {
+  const hash = win.__wbFrame?.hash;
+  if (hash !== undefined) win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}#${hash}`);
+}
+
 /**
  * A chunk of a screen that did not load (`vite:preloadError`: the tab is of a build long replaced): the page is loaded
  * again once, with the build that is there now. With the storage blocked there is no way to know it was tried: no
@@ -44,9 +50,7 @@ export function reloadOnLostChunk(win: LostChunkWindow): void {
     } catch {
       return;
     }
-    // The extension offers its port to the reloaded frame with the same key: the frame needs it in its address again.
-    const hash = win.__wbFrame?.hash;
-    if (hash !== undefined) win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}#${hash}`);
+    keepFrameKey(win);
     win.location.reload();
   };
   win.addEventListener("vite:preloadError", (event) => {

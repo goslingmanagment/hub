@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { createClient } from "@kernel/sdk";
+import { useScreenShown } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { FrameCaps, Gate, useFramePort, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
-import { kernel as sessionKernel } from "@/shared/hub";
+import { FrameCaps, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
+import { frameClient, kernel as sessionKernel } from "@/shared/hub";
 import { setLiveActive } from "@/shared/live";
 import { RowsNote } from "@/shared/rows/RowsNote";
+import { onTopics } from "@/shared/rows/start";
+import { useRowsTab } from "@/shared/rows/useBuilt";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
-import { quietWhileFolded, startFrameLive, type FrameLive } from "./frameLive";
+import { followTopics, quietWhileFolded, startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
 import { openedAgain, rereadMissed, rereadOnChange } from "./reread";
 import { useTabLive } from "./tabLive";
@@ -123,16 +125,34 @@ export function FrameReportScreen() {
   const link = useFramePort({ client: false });
   // The board's API client in the frame: no credentials, every request over the port.
   const transport = link.kind === "port" ? link.transport : null;
-  const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
+  const kernel = useMemo(() => (transport ? frameClient(transport.fetch) : null), [transport]);
   // The extension keeps the frame loaded while folded: each open asks what changed and reads the board again (and which
   // shift is current) in one request when something did. A find answered in place posts `show` too. Folded, it asks
-  // nothing: neither the channel nor the board's timers.
+  // nothing: neither the channel nor the board's timers. Beside other screens (src/host) the frame says which is shown and
+  // stops the timers itself; with Workboard's rows there the board is made of them, and only what is not in them is read.
   const queryClient = useQueryClient();
   const live = useRef<(FrameLive & { shown: () => void }) | null>(null);
   const [opened, setOpened] = useState(0);
+  const hosted = useHosted();
+  const rows = useRowsTab() !== null;
+  const onScreen = useScreenShown();
+  const seen = useRef(onScreen);
+  useEffect(() => {
+    seen.current = onScreen;
+    // The channel of the board is no news to the screen shown instead of it.
+    if (hosted && !rows && !onScreen) setLiveActive(false);
+  }, [hosted, rows, onScreen]);
   useEffect(() => {
     if (kernel === null) return;
-    const place = quietWhileFolded(watchFrameSeen);
+    const place = hosted ? { seen: () => seen.current, shown: () => undefined, stop: () => undefined } : quietWhileFolded(watchFrameSeen);
+    if (rows) {
+      const channel = followTopics({ hear: onTopics, seen: place.seen, onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics) });
+      live.current = { ...channel, shown: place.shown };
+      return () => {
+        live.current = null;
+        channel.stop();
+      };
+    }
     const channel = startFrameLive({
       ask: (query) => kernel.shiftReportLive({ query }),
       seen: place.seen,
@@ -146,7 +166,7 @@ export function FrameReportScreen() {
       channel.stop();
       place.stop();
     };
-  }, [kernel, queryClient, shiftId]);
+  }, [hosted, kernel, queryClient, rows, shiftId]);
   useRereadOnShow(transport, useCallback(
     () => {
       live.current?.shown();

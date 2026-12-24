@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { isFolded, useScreenRoot } from "./screenRoot.js";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -21,6 +22,7 @@ export type InitialFocus = "auto" | "box" | RefObject<HTMLElement | null>;
  */
 export function useFocusScope(ref: RefObject<HTMLElement | null>, open: boolean, options: { trap?: boolean; initial?: InitialFocus } = {}) {
   const { trap = true, initial = "auto" } = options;
+  const screen = useScreenRoot();
   const initialRef = useRef(initial);
   initialRef.current = initial;
 
@@ -45,7 +47,7 @@ export function useFocusScope(ref: RefObject<HTMLElement | null>, open: boolean,
   useEffect(() => {
     if (!open || !trap) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Tab") return;
+      if (event.key !== "Tab" || isFolded(screen)) return;
       const root = ref.current;
       if (!root) return;
       const items = focusables(root);
@@ -67,10 +69,10 @@ export function useFocusScope(ref: RefObject<HTMLElement | null>, open: boolean,
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, ref, trap]);
+  }, [open, ref, screen, trap]);
 }
 
-/** Whether a window (Modal, Confirm) is open over the page: a panel's Escape waits for it. */
-export function isModalOpen(): boolean {
-  return document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+/** Whether a window (Modal, Confirm) is open over the screen: a panel's Escape waits for it. */
+export function isModalOpen(screen: HTMLElement | null): boolean {
+  return (screen ?? document).querySelector('[role="dialog"][aria-modal="true"]') !== null;
 }

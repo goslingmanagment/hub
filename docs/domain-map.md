@@ -158,6 +158,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what goes with one
     chat (`scope=narrow`), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
+    events; the page itself comes with the rows of its first screen (`api/workboard-document.ts`). `workboard/reader.ts` says
+    whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
+    its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
     `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
@@ -168,7 +171,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     tables is taken. The api's memory of old answers is dropped by the stream too.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
     changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in; so does one refused with 409,
-    for what others changed meanwhile. No handler does anything for it.
+    for what others changed meanwhile. No handler does anything for it. ChatGoose's device is answered so while it listens to the stream.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
     they are cut into scopes that put any period together. Every body is of one moment, `readWbLedgerHealth` says of which.
@@ -186,6 +189,12 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
     `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step),
     or whose form is open over it («Отдать…» of a report's sale).
+  - ChatGoose shows «Отчёт», «Кастомы» and its two forms over the site in one document, `/workboard/frame/host`
+    (`apps/workboard/src/host`, protocol 3; the extension opens it where Hub has `workboard-host-frame-v1`, else a frame per screen,
+    protocol 2). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
+    same component as in its own frame, with a channel, a cache and an address of its own; one that is not shown keeps what is
+    typed and asks nothing. The rows come over the same port from the one stream of the extension (`shared/rows/framed.ts`); a
+    kind a screen of it begins to read is added to `narrowNeeds`, or that read asks Hub. To see it: `/workboard/__report/host` of the demo.
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
     calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 

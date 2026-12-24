@@ -8,6 +8,7 @@ import { useFocusScope } from "./focus.js";
 import { usePageStill } from "./fullWindow.js";
 import { Leave } from "./leave.js";
 import { Notice } from "./Notice.js";
+import { isFolded, useScreenRoot } from "./screenRoot.js";
 
 export interface ModalProps {
   title: ReactNode;
@@ -36,6 +37,7 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
   const veil = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const screen = useScreenRoot();
   useFocusScope(ref, true);
   usePageStill();
   // The middle scrolls: a hairline then parts it from the buttons.
@@ -53,13 +55,13 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || isFolded(screen)) return;
       event.preventDefault();
       if (!explicitCloseOnly) onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [explicitCloseOnly, onClose]);
+  }, [explicitCloseOnly, onClose, screen]);
 
   return createPortal(
     <>
@@ -84,7 +86,7 @@ export function Modal({ title, onClose, size = "form", explicitCloseOnly = false
       </div>
     </div>
     </>,
-    document.body,
+    screen ?? document.body,
   );
 }
 
