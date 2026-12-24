@@ -10,7 +10,7 @@ const START = Date.parse("2026-12-24T12:00:00Z");
 /** `second` — how long after the start; the platform's id grows with it. `archived` null — the socket alone has it. */
 const line = (second: number, archived: number | null, ref = 5000 + second): PulseChatLine => ({
   id: archived === null ? String(ref) : String(archived), ref: String(ref), archived: archived === null ? null : String(archived), at: new Date(START + second * 1000),
-  kind: "fan", sender: null, text: "", media: 0, price: null, member: 1, conversation: "33",
+  kind: "fan", deleted: false, sender: null, text: "", media: 0, price: null, member: 1, conversation: "33",
 });
 /** Archived lines a minute apart, the newest first, as `chatLines` gives them: the archive's id is the minute. */
 const archive = (from: number, count: number) => Array.from({ length: count }, (_, i) => line((from - i) * 60, from - i));

@@ -114,6 +114,8 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   // A deleted last line can expose neither its caption nor an earlier line as the latest one.
   await pool.query("update message_archive set deleted_at=now() where account_id=$1 and message_ref='47004'", [id]);
   expect(await latest()).toMatchObject([{ member, kind: "deleted", sender: null, text: "", media: 0 }]);
+  expect((await pulseHistory(app, scope, member, { showDeleted: true })).messages.at(-1))
+    .toMatchObject({ kind: "deleted", originalKind: "fundraiser", text: "hey Alex, " + draft });
 
   // A thousand larger spenders must not push this chat out of the list, page totals, history or shared dates.
   await pool.query(`with ahead as (
@@ -124,7 +126,7 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   const expanded = await list();
   expect(expanded).toMatchObject({ total: 1001, loaded: 1001 });
   expect(expanded.rows.at(-1)).toMatchObject({ member, rank: 1001 });
-  expect((await pulseHistory(app, scope, member)).messages.at(-1)?.kind).toBe("deleted");
+  expect((await pulseHistory(app, scope, member)).messages.at(-1)).toMatchObject({ kind: "deleted", sender: null, text: "", media: 0, priceMills: null });
   expect(await setDay(2)).toEqual({ revision: 3 });
 }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -164,16 +166,21 @@ it("shows the socket's messages in the open chat, over an archive walked by its 
   // The cursor is the archive's id of the oldest line shown, and the line of the socket goes by its own.
   const { rows: [oldest] } = await pool.query("select id from message_archive where account_id=$1 and message_ref='4800011'", [id]);
   expect(first).toMatchObject({ before: String(oldest.id), messages: expect.arrayContaining([expect.objectContaining({ id: "4900001", kind: "fan" })]) });
-  const second = await pulseHistory(app, scope, member, first.before!);
+  const second = await pulseHistory(app, scope, member, { before: first.before! });
   expect(said(second)).toEqual(["line 1", "line 2", "deleted", "line 4", "line 5", "never archived", "line 6", "line 7", "line 8", "line 9", "line 10"]);
   expect(second.before).toBeNull();
+  const older = await pulseHistory(app, scope, member, { before: first.before!, showDeleted: true });
+  expect(older.messages.filter((m) => m.kind === "deleted")).toMatchObject([{ originalKind: "fan", text: "line 3" }]);
 
   // A chat the archive has nothing of yet.
   const fresh = await chat("27301", 0);
   await live("27301", 4_900_010, 60, "hello");
   await live("27301", 4_900_011, 60, "are you there?");
+  await live("27301", 4_900_012, 65, "sent too soon", true);
   const only = await pulseHistory(app, scope, fresh);
   expect([said(only), only.before]).toEqual([["hello", "are you there?"], null]);
+  expect((await pulseHistory(app, scope, fresh, { showDeleted: true })).messages.at(-1))
+    .toMatchObject({ kind: "deleted", originalKind: "fan", text: "sent too soon" });
 }, INTEGRATION_TEST_TIMEOUT_MS);
 
 it("marks the weeks a fan was active on the model's other page, each from its Sunday to the next one", async (ctx) => {

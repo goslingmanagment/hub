@@ -1,7 +1,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { FanPulseList } from "@agency_hub_core/contracts";
+import type { FanPulseHistory, FanPulseList } from "@agency_hub_core/contracts";
 import { FAN_PULSE_QUEUES, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -267,6 +267,12 @@ describe("the rows of «Пульс»", () => {
       expect(previews.messages.map((one) => one.member).sort((a, b) => a - b)).toEqual([fans.fans.alex, fans.fans.ben]);
       expect((await get("carl", "")).json<{ pages: { pageLabel: string }[] }>().pages.map((one) => one.pageLabel)).toEqual(["mia-1"]);
       for (const url of ["/mia-2", "/mia-2/previews?members=1", "/nowhere"]) expect((await get("carl", url)).statusCode, url).toBe(404);
+      const ref = await fans.say("mia-1", "alex", new Date(Date.now() - 1000), { text: "withdrawn" });
+      await teams.query("update message_archive set deleted_at=now() where message_ref=$1", [ref]);
+      const history = async (login: WaitingLogin) =>
+        (await get(login, `/mia-1/members/${fans.fans.alex}`)).json<FanPulseHistory>().messages.filter((line) => line.kind === "deleted");
+      expect(await history("boss")).toMatchObject([{ originalKind: "fan", text: "withdrawn" }]);
+      expect(await history("carl")).toMatchObject([{ sender: null, text: "", media: 0, priceMills: null }]);
     } finally {
       await server.close();
     }

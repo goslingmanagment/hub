@@ -316,6 +316,12 @@ export const fanPulseHandlers: DemoHandlers = {
         id: String(10 + i), at: new Date(start + i * 120_000).toISOString(),
         kind: i % 2 ? "us" : "fan", sender: i % 2 ? row.author : null, text, media: i === 1 ? 1 : 0, priceMills: null,
       })));
+      for (const index of [9, 10]) {
+        const line = lines[index]!;
+        lines[index] = request.role === "owner"
+          ? { ...line, kind: "deleted", originalKind: index === 9 ? "us" : "fan" }
+          : { ...line, kind: "deleted", sender: null, text: "" };
+      }
       const split = 5;
       const older = queryString(request, "before") === lines[split]!.id;
       return { member: row.member, asOf: iso(request.now), before: older ? null : lines[split]!.id,

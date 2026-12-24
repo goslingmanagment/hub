@@ -1055,9 +1055,9 @@ function liveIsNewer(live: DmLiveReaderMessage, rest: { messageId: string; at: D
   return compareMessageIds(live.platformMessageId, rest.messageId) > 0;
 }
 
-/** What a reader may show of the overlay: a message the socket gave whole, not deleted, not found missing by a REST read. */
-const shownLive = (m: SQL) => sql`${m}.deleted_at is null and ${m}.sender_platform_user_id is not null
-      and ${m}.created_at is not null and ${m}.content is not null and ${m}.confirm_outcome is distinct from 'not_found'`;
+/** A deletion stub alone has neither an author nor a message. */
+const capturedLive = (m: SQL) => sql`${m}.sender_platform_user_id is not null and ${m}.created_at is not null and ${m}.content is not null`;
+const shownLive = (m: SQL) => sql`${capturedLive(m)} and ${m}.deleted_at is null and ${m}.confirm_outcome is distinct from 'not_found'`;
 
 const heldByArchive = (m: SQL) => sql`exists (
         select 1 from message_archive held
@@ -1163,7 +1163,7 @@ const TIP_CONTENT_TYPE = 7;
  */
 export async function readDmLiveAhead(
   db: Pick<Database, "execute">, pageId: number,
-  of: { conversations: readonly string[] } | { sentWithin: readonly { from: Date; to: Date }[] },
+  of: { conversations: readonly string[]; showDeleted?: boolean } | { sentWithin: readonly { from: Date; to: Date }[] },
 ): Promise<DmLiveAhead> {
   const chats = "conversations" in of;
   if ((chats ? of.conversations : of.sentWithin).length === 0) return { lines: [], gone: [] };
@@ -1172,6 +1172,10 @@ export async function readDmLiveAhead(
     : sql`${m}.is_sent_by_page and exists (
         select from unnest(${sql.param(of.sentWithin.map(({ from }) => from.toISOString()))}::timestamptz[], ${sql.param(of.sentWithin.map(({ to }) => to.toISOString()))}::timestamptz[]) s(from_at, to_at)
         where ${m}.created_at >= s.from_at and ${m}.created_at < s.to_at)`);
+  // A fast deletion can leave the socket as the only copy. Only the owner's chat asks for it, still marked by `gone`.
+  const visible = sql`(m.confirmed_at is null or m.confirm_outcome = 'excluded') and ${shownLive(sql`m`)}`;
+  const include = chats && of.showDeleted
+    ? sql`((${visible}) or (m.deleted_at is not null and ${capturedLive(sql`m`)}))` : visible;
   const lines = await db.execute<{
     conversation: string; ref: string; at: Date | string; sent: boolean; role: DmLiveLine["role"]; type: number | null; content: string; attachments: unknown;
   }>(sql`
@@ -1180,8 +1184,7 @@ export async function readDmLiveAhead(
       m.message_type as type, m.content, m.attachments
     from dm_live_messages m
     ${chats ? sql`join page_dm_threads t on t.platform_account_id = m.page_id and t.platform_conversation_id = m.platform_conversation_id` : sql``}
-    where m.page_id = ${pageId} and (m.confirmed_at is null or m.confirm_outcome = 'excluded')
-      and ${theirs(sql`m`)} and ${shownLive(sql`m`)} and not ${heldByArchive(sql`m`)}`);
+    where m.page_id = ${pageId} and ${theirs(sql`m`)} and ${include} and not ${heldByArchive(sql`m`)}`);
   const gone = await db.execute<{ ref: string }>(sql`
     select m.platform_message_id as ref from dm_live_messages m
     where m.page_id = ${pageId} and m.deleted_at is not null and ${theirs(sql`m`)}`);
