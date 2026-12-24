@@ -44,12 +44,8 @@ const healthSchema = z.object({
   ledger: z.object({ ok: z.boolean(), asOf: z.string().nullable() }),
 });
 
-/** Whose chat ChatGoose has open: the page's label (one the person does not work on is a 404) and the fan. Read with `scope=narrow` alone. */
-const scopeQuery = {
-  scope: z.enum(WB_SCOPES).default("all"),
-  page: z.string().min(1).max(200).optional(),
-  fan: z.string().min(1).max(200).optional(),
-};
+/** `narrow`: what ChatGoose's frame beside a chat is made of, the same whatever chat is open. */
+const scopeQuery = { scope: z.enum(WB_SCOPES).default("all") };
 
 const needText = z.string().min(1).max(4_000);
 

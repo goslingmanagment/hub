@@ -157,11 +157,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of one moment, cut to the reader; `/workboard/stream` — what changed after their cursor, SSE or one JSON answer of the same
     events; the page itself comes with the rows of its first screen and, for a «Сегодня» of one's own, how its owner arranged it
     (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). `workboard/reader.ts` says
-    whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what goes with one
-    chat (`scope=narrow`), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
-    events; the page itself comes with the rows of its first screen (`api/workboard-document.ts`). `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
-    its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
+    its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
+    by `wireOf` alone. A new kind joins with one line in
     `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
