@@ -290,6 +290,46 @@ describe("readLedgerPayoutPrepare", () => {
       readChargebackBlockers: emptyChargebacks,
       readChargebackRev: zeroRev,
     })).rejects.toMatchObject({ statusCode: 404 });
-    await expect(readLedgerPayoutPrepare(app(), { person: "alex" }, { fetchImpl: fetchReturning(200, { slug: "alex" }), readSaleBlockers: emptyBlockers })).rejects.toMatchObject({ statusCode: 503 });
+    await expect(readLedgerPayoutPrepare(app(), { person: "alex" }, {
+      fetchImpl: fetchReturning(200, { slug: "alex" }),
+      readSaleBlockers: emptyBlockers,
+      readChargebackBlockers: emptyChargebacks,
+      readChargebackRev: zeroRev,
+    })).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it("reads Hub's checks while the ledger counts, and the deductions' revision only when all of them are here", async () => {
+    const brief = {
+      slug: "alex", name: "Алекс", generatedAt: "2026-11-09T10:00:00+03:00", amountMicros: 45_670_000, toPayMicros: null, period: null,
+      lines: [], flags: [], blockers: 0, suggestion: null, chargebacks: { rev: 4 },
+    };
+    const order: string[] = [];
+    let answer!: () => void;
+    const counted = new Promise<void>((done) => { answer = done; });
+    const reading = readLedgerPayoutPrepare(app(), { person: "alex" }, {
+      fetchImpl: (async () => {
+        order.push("ledger asked");
+        await counted;
+        order.push("ledger answered");
+        return new Response(JSON.stringify(brief));
+      }) as typeof fetch,
+      readSaleBlockers: async () => {
+        order.push("sales");
+        return emptyBlockers();
+      },
+      readChargebackBlockers: async () => {
+        order.push("chargebacks");
+        return [];
+      },
+      readChargebackRev: async () => {
+        order.push("revision");
+        return 5;
+      },
+    });
+    await new Promise((done) => setTimeout(done));
+    expect(order.toSorted()).toEqual(["chargebacks", "ledger asked", "sales"]);
+    answer();
+    expect((await reading).chargebacks).toEqual({ ledgerRev: 4, hubRev: 5 });
+    expect(order.slice(3)).toEqual(["ledger answered", "revision"]);
   });
 });

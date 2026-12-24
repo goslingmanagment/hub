@@ -319,10 +319,36 @@ export async function nudgeLedger(
   }
 }
 
+/** The pending chargebacks of a person as the brief shows them, each with the ledger's quote of its deduction. */
+async function quotedChargebacks(app: LedgerReadApp, pending: readonly EvaluatedReversalEvent[], options: { fetchImpl?: typeof fetch }) {
+  const requests: ClawbackQuoteQueryItem[] = [];
+  for (const evaluated of pending) {
+    for (const target of evaluated.targets) {
+      if (target.target !== "person") continue;
+      requests.push({
+        transactionId: evaluated.event.transactionId,
+        person: target.personCode,
+        reportDate: target.reportDate,
+        modelSlug: evaluated.event.modelSlug,
+        baseMills: target.maxBaseMills,
+      });
+    }
+  }
+  const quoted = await readLedgerClawbackQuote(app, requests, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl });
+  const quoteByKey = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
+  return pending.map((evaluated) => toReversalDeductionEventWire(
+    evaluated,
+    (key) => quoteByKey.get(`${key.transactionId}|${key.personCode}|${key.reportDate}`) ?? null,
+  ));
+}
+
 /**
  * One person's payout brief from the ledger (L5 `payout prepare`), joined with Hub's canonical selector of open sale
  * questions and disputes (`payoutSaleBlockers`): what to transfer, the lines, what blocks it (even at zero balance),
  * and the chatter's message with the transfer left as a placeholder. Read-only: nothing is recorded or sent.
+ *
+ * Hub's own checks are read while the ledger counts. The revision of the deductions is read when everything else is here,
+ * never beside it: a decision taken meanwhile is then ahead of the ledger's `rev`, and the brief is not to be paid by.
  */
 export async function readLedgerPayoutPrepare(
   app: LedgerApp,
@@ -335,46 +361,25 @@ export async function readLedgerPayoutPrepare(
     readChargebackRev?: () => Promise<number>;
   } = {},
 ): Promise<TeamLedgerPayoutPrepareResponse> {
-  const body = await ledgerGet(app, "/v1/payouts/prepare", { person: query.person }, { ...options, notFound: NO_PAYOUT_TAB });
-  const brief = ledgerChecked(app.logger, ledgerPrepareSchema, body, "/v1/payouts/prepare", "ledger payout prepare: unexpected answer");
   const now = options.now ?? new Date();
   const readSaleBlockers = options.readSaleBlockers ?? payoutSaleBlockers;
   const readChargebackBlockers = options.readChargebackBlockers ?? ((personRef: string) =>
     listPendingChargebacksForPerson(app.db, { personRef, pageScope: "owner" }));
   const readChargebackRev = options.readChargebackRev ?? (() => readLiveReversalDeductionsRev(app.db));
-  const [saleBlockers, pendingChargebacks, hubRev] = await Promise.all([
+  const prepared = ledgerGet(app, "/v1/payouts/prepare", { person: query.person }, { ...options, notFound: NO_PAYOUT_TAB })
+    .then((body) => ledgerChecked(app.logger, ledgerPrepareSchema, body, "/v1/payouts/prepare", "ledger payout prepare: unexpected answer"));
+  const [brief, saleBlockers, chargebackBlockers] = await Promise.all([
+    prepared,
     readSaleBlockers(app, {
       person: query.person,
-      fallbackName: brief.name,
+      fallbackName: async () => (await prepared).name,
       from: null,
       to: null,
       pageScope: "owner",
     }, now),
-    readChargebackBlockers(query.person),
-    readChargebackRev(),
+    readChargebackBlockers(query.person).then((pending) => quotedChargebacks(app, pending, options)),
   ]);
-
-  const quoteRequests: ClawbackQuoteQueryItem[] = [];
-  for (const evaluated of pendingChargebacks) {
-    for (const target of evaluated.targets) {
-      if (target.target !== "person") continue;
-      quoteRequests.push({
-        transactionId: evaluated.event.transactionId,
-        person: target.personCode,
-        reportDate: target.reportDate,
-        modelSlug: evaluated.event.modelSlug,
-        baseMills: target.maxBaseMills,
-      });
-    }
-  }
-  const quoted = quoteRequests.length > 0
-    ? await readLedgerClawbackQuote(app, quoteRequests, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl })
-    : { available: true, items: [] };
-  const quoteByKey = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
-  const chargebackBlockers = pendingChargebacks.map((evaluated) => toReversalDeductionEventWire(
-    evaluated,
-    (key) => quoteByKey.get(`${key.transactionId}|${key.personCode}|${key.reportDate}`) ?? null,
-  ));
+  const hubRev = await readChargebackRev();
 
   return {
     slug: brief.slug,
