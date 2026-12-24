@@ -296,7 +296,8 @@ function Board({ params, desk, board, figures, mask, user }: {
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
   const hasFilters = applied(filters).length > 0;
   const narrowed = !!key || segment > 0 || hasFilters;
-  const cut = segment ? segmentsFor(view)[segment]?.[1] : undefined;
+  const segments = segmentsFor(view, board.page.platform);
+  const cut = segment ? segments[segment]?.[1] : undefined;
   const found = useMemo(
     () => key ? groups[view].rows.filter((r) => matches(r, key, mask)) : groups[view].rows,
     [groups, view, key, mask],
@@ -483,9 +484,11 @@ function Board({ params, desk, board, figures, mask, user }: {
               </div>
             )}
           </div>
-          {view === "access" && <p className="fp-access-note">Hub перепроверяет эти профили. Новые сообщения и оплаты идут первыми. Пока не пишите.</p>}
+          {view === "access" && <p className="fp-access-note">Часть списка «Вне доступа». Hub перепроверяет профили. Новые сообщения и оплаты идут первыми. Пока не пишите.</p>}
           {view === "channel" && <p className="fp-access-note">Профиль виден, но отправка через эту страницу не подтверждена.</p>}
-          {view === "other" && <p className="fp-access-note">Профиль не виден этой странице. На Fansly причина может быть только предположительной.</p>}
+          {view === "other" && <p className="fp-access-note">{board.page.platform === "fansly"
+            ? "Страница не видит профиль. Публичный поиск не подтверждает ни блокировку, ни удаление."
+            : "OnlyFans не вернул профиль или сообщил о блокировке либо удалении."}</p>}
           <div className="fp-tools">
             <label>
               <Search size={16} />
@@ -566,7 +569,7 @@ function Board({ params, desk, board, figures, mask, user }: {
           <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
-        <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
+        <Segments view={view} segments={segments} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
         {held && <p className="ui-sr-only" role="status">Загружаем список…</p>}
         <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held}>
           {shown.rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching || !!held}

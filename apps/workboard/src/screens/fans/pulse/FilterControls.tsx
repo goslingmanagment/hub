@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { CircleHelp, ListFilter, RotateCcw, UserRoundCheck, X } from "lucide-react";
 import { Button, Modal } from "@agency_hub_core/ui";
-import { applied, fields, filtered, initial, keys, segmentsFor, type Filters } from "./filters.js";
+import { applied, fields, filtered, initial, keys, type segmentsFor, type Filters } from "./filters.js";
 import type { Collection, Marks, Row } from "./model.js";
 import "./filters.css";
 
@@ -77,13 +77,14 @@ export function AppliedFilters({ filters, replace }: Pick<Props, "filters" | "re
   );
 }
 
-export function Segments({ view, rows, complete, active, onChange }: {
+export function Segments({ view, segments, rows, complete, active, onChange }: {
+  segments: ReturnType<typeof segmentsFor>;
   view: Collection; rows: Row[]; complete: boolean; active: number; onChange: (i: number) => void;
 }) {
   const [explain, show] = useState(false);
-  const items = useMemo(() => segmentsFor(view).map(([name, matches]) => ({
+  const items = useMemo(() => segments.map(([name, matches]) => ({
     name, count: complete ? rows.reduce((n, row) => matches(row) ? n + 1 : n, 0) : 0,
-  })), [view, rows, complete]);
+  })), [segments, rows, complete]);
   if (!items.length) return null;
   return (
     <div className="fp-cuts fp-segments" role="group" aria-label={view === "risk" ? "Сигналы" : "Аудитория"}>

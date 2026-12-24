@@ -1,3 +1,4 @@
+import type { FanPulsePage } from "@agency_hub_core/contracts";
 import { millsToDollarsNumber, pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
@@ -125,21 +126,22 @@ const access = [
   ["Подписаны", (r: Row) => r.subscribed],
   ["С чатом", (r: Row) => r.hasChat],
 ] as const;
-const unavailable = [
+const unavailable = (fansly: boolean) => [
   ["Все", () => true],
   ["Сверить доступ", pulseAccessPending],
-  ["Блокировка", (r: Row) => r.account === "blocked"],
-  ["Удаление", (r: Row) => r.account === "deleted"],
+  [fansly ? "Виден публично" : "Блокировка", (r: Row) => r.account === "blocked"],
+  [fansly ? "Не найден" : "Удаление", (r: Row) => r.account === "deleted"],
 ] as const;
+const outside = { fansly: unavailable(true), onlyfans: unavailable(false) };
 const channel = [
   ["Все", () => true],
   ["Нет чата", (r: Row) => !r.hasChat],
   ["Приём закрыт", (r: Row) => r.access?.issue === "closed"],
   ["С чатом", (r: Row) => r.hasChat],
 ] as const;
-export function segmentsFor(view: Collection) {
+export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"]) {
   if (view === "access") return access;
-  if (view === "other") return unavailable;
+  if (view === "other") return outside[platform ?? "fansly"];
   if (view === "channel") return channel;
   if (view === "afterGoal") return afterGoal;
   if (view === "risk") return radar;
