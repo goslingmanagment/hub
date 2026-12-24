@@ -317,6 +317,8 @@ export * from "./repositories/shift-reports.ts";
 export * from "./repositories/shift-review.ts";
 // The reviews of closed shifts kept ready (0517).
 export * from "./repositories/shift-reviews.ts";
+// Which of a chatter's messages write to a fan.
+export { wroteToFanSql } from "./repositories/shift-sql.ts";
 // Shifts as rows with a stable id (0379).
 export * from "./repositories/shift-rows.ts";
 export * from "./repositories/spender-stats.ts";

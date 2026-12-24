@@ -1,4 +1,5 @@
-import { STANDING_SALE, type WbMark, type WbRowChange } from "@agency_hub_core/db";
+import { SHIFT_REVIEW_DELETED_UNSEEN_SECONDS } from "@agency_hub_core/contracts";
+import { STANDING_SALE, wroteToFanSql, type WbMark, type WbRowChange } from "@agency_hub_core/db";
 import { composedGroupOf, parseWorkKey, WORK_LONGEST_MS, type WbShiftDoc, type WbShiftPage, type WrittenBy } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
@@ -41,11 +42,12 @@ export const shiftKind: WbKind<WbShiftDoc, null> = {
     { rows: "work", keysOf: ofWork },
     { table: "client_send_attributions", coalesceMs: 5_000, keysOf: ofSends },
     { table: "transactions", keysOf: ofSales },
-    // A price the extension did not see comes with the archive, later than the message.
+    // A price the extension did not see, and a message taken back, come with the archive, later than the message.
     { timed: "message_archive" },
-    // Who a fan is on the site and which site a page is of: neither ever changes.
+    // Who a fan is on the site, which site a page is of and which chat is with another page of ours: none of it changes once it is here.
     { timed: "fans" },
     { timed: "pages" },
+    { timed: "page_dm_threads" },
   ],
   async compute(db, keys, now) {
     const pieces = await piecesOf(db, keys);
@@ -66,6 +68,8 @@ export const shiftKind: WbKind<WbShiftDoc, null> = {
                       where f.platform = p.platform and f.platform_user_id = w.fan_ref and t.occurred_at >= w.first and t.occurred_at < w.ends and ${STANDING_SALE}) as paid
         from (select k.key, k.ends, a.page_id, a.fan_ref, min(a.observed_at) as first from ${spans}
                 join client_send_attributions a on a.user_id = k.user_id and a.observed_at >= k.starts and a.observed_at < k.ends
+                left join message_archive m on m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
+               where ${wroteToFanSql("a", "m", SHIFT_REVIEW_DELETED_UNSEEN_SECONDS)}
                group by 1, 2, 3, 4) w
         join pages p on p.id = w.page_id`);
     const platforms = new Map((await db.execute<{ id: string; platform: string }>(sql`select id, platform from pages`)).rows.map((row) => [Number(row.id), row.platform]));

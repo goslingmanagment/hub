@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  accountShiftNumbersBuilder, goingNumbers, goingNumbersAt, shiftPaceBuckets, shiftPulseMinutes, teamChatterNumbersBuilder, wbBuild, WbRowSet, workKeyOf,
-  type ShiftNumbersRow, type WbBuilder, type WbViewer, type WbWorkDoc, type WireRow,
+  accountShiftNumbersBuilder, goingNumbers, goingNumbersAt, shiftPaceBuckets, shiftPulseMinutes, teamChatterNumbersBuilder, teamPersonSalesBuilder, wbBuild, WbRowSet, workKeyOf,
+  WB_MONEY_RULE_KEY, type ShiftNumbersRow, type WbBuilder, type WbKindName, type WbViewer, type WbWorkDoc, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { nextCount } from "../apps/runtime/src/workboard/kinds/shiftQuality.ts";
@@ -115,5 +115,24 @@ describe("the team's numbers", () => {
     expect(chatters[0]!.shifts.map((one) => one.numbers.messages)).toEqual([10, 10, 10]);
     expect(answer(teamChatterNumbersBuilder, { userId: 1 }, 460).chatters.map((one) => one.userIds)).toEqual([[2, 1]]);
     expect(answer(teamChatterNumbersBuilder, { userId: 4 }, 460).chatters).toEqual([]);
+  });
+});
+
+describe("whom a person wrote to in a period", () => {
+  it("is a fan once over their shifts, and not known while one of them has no numbers", () => {
+    const login = (userId: number) => ({ userId, username: `login-${userId}`, personId: 20, displayName: null, firstAt: iso(-90_000), card: {} });
+    const rule = { k: "dayPage", i: WB_MONEY_RULE_KEY, r: 1, x: { is: "rule", ruleFrom: "2026-11-01", knownSince: iso(-90_000), logins: [login(1), login(2)] } } as unknown as WireRow;
+    const [first, second] = [
+      shift(1, 20, 0, 200, { 1: part({ writtenFans: ["1:7", "1:8"], paidFans: ["1:7"] }) }), shift(2, 20, 400, null, { 1: goingNumbers(part({ writtenFans: ["1:7", "1:9"] })) }),
+    ];
+    const fansOf = (given: WireRow[]) => {
+      const rows = new WbRowSet();
+      rows.load((["work", "shiftQuality", "sale", "page", "dayPage"] satisfies WbKindName[]).map((kind) => ({ kind })), [rule, ...given]);
+      const owner = { owner: true, pages: null } as unknown as WbViewer;
+      const built = wbBuild(teamPersonSalesBuilder, rows, { userId: 2, from: "2026-12-01", to: "2026-12-02", alone: true }, owner, new Date(at(460)));
+      return built.ok ? built.value : built;
+    };
+    expect(fansOf([...first, ...second])).toEqual({ shifts: 2, sales: [], fans: { written: 3, paid: 1 } });
+    expect(fansOf([...first, second[0]!])).toEqual({ shifts: 2, sales: [], fans: null });
   });
 });

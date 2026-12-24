@@ -106,7 +106,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     see a review does. Never given: a review with a page not the reader's, one of an agent key, of a shift going on, of a look-in. A new input of `computeShiftReview`
     joins `standOf` there. Held against the computation by hand: `cli shift-reviews:check`, which only reads.
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
-    price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
+    price, the fans written to and who of them bought, what the words were written with. A fan is written to by a message they
+    could see and not by one to a page of ours: `wroteToFanSql` (`packages/db/src/repositories/shift-sql.ts`), the one rule of the
+    rows, of the shifts' numbers and of the statistics. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
     money is counted by: since when by the rule, whose each login is, since when it works; for whoever leads a team or was given
     «видит команду» of one, what its card says of it too (role, state, the pages it was given).
