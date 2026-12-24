@@ -43,7 +43,8 @@ import type {
 // Nothing here writes, logs or returns the URL (design J7).
 //
 // The same transport and pacing serve another reader of the page's media, the
-// agents' media looks (`media-look.fetch`, ./media-look.ts): only the sink
+// agents' media looks (`media-look.fetch`, ./media-look.ts), and the avatars
+// (`avatar.fetch`, ./avatar.ts): only the sink
 // differs — where a 2xx's bytes go and what the work's result says of them.
 // The describer's sink below is the default; its subject, table and results
 // are as they always were.
@@ -108,6 +109,8 @@ export interface MediaDownloadSink {
   readonly closesUnconfirmedApart?: boolean;
   store(tx: Database, input: {
     pageId: number;
+    /** The work's subject whole, for a sink whose subject names more than the id. */
+    subject: string;
     subjectId: number;
     workId: number;
     contentType: string | null;
@@ -243,6 +246,7 @@ export function createMediaDownloadModule(
       if (subjectId === null) return fail("http_status");
       const stored = await sink.store(tx, {
         pageId: input.pageId,
+        subject: input.work.subject,
         subjectId,
         workId: input.work.id,
         contentType: answer.contentType,

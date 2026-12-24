@@ -117,11 +117,16 @@ describe("the Fansly registry table", () => {
     expect(scoped).toEqual([
       ["media-download.fetch", [401, 403]],
       ["media-look.fetch", [401, 403]],
+      ["avatar.fetch", [401, 403]],
       ["probe.excluded-chat", [403]],
     ]);
     expect(byKey("media-download.fetch").operations).toEqual(["cdn.media"]);
     // An agent's media look rides the same CDN route with its own key and breaker.
     expect(byKey("media-look.fetch")).toMatchObject({ file: "media-look", class: "planned", triggers: ["api", "apply:media-look.resolve"], operations: ["cdn.media"] });
+    // So does a face: only the applies that read a profile ask for one, never a person or an agent.
+    expect(byKey("avatar.fetch")).toMatchObject({
+      file: "avatar", class: "planned", yieldsToUrgent: true, triggers: ["apply:account.*", "apply:fan-profiles.*"], operations: ["cdn.media"],
+    });
     // Its read of a published post or a vault page is an API read: a 401/403 there is the session's.
     expect(byKey("media-look.resolve")).toMatchObject({ file: "media-look", class: "planned", triggers: ["api"], operations: ["posts.by_ids", "vault.media"] });
     expect(byKey("media-look.resolve").subjectScopedAuthStatuses).toBeUndefined();
@@ -131,6 +136,7 @@ describe("the Fansly registry table", () => {
     expect(typeof (await registry.module("media-download.fetch")).applyAnswer).toBe("function");
     expect(typeof (await registry.module("media-download.fetch")).outcome).toBe("function");
     expect(typeof (await registry.module("media-look.fetch")).applyAnswer).toBe("function");
+    expect(typeof (await registry.module("avatar.fetch")).applyAnswer).toBe("function");
     expect(typeof (await registry.module("repair.ws-gap")).applyLocal).toBe("function");
   });
 

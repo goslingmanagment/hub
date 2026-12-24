@@ -95,7 +95,7 @@ describe("the rows of «Пульс»", () => {
       "account", "acknowledged", "acknowledgedAt", "answered", "attempts", "author", "caution", "checkedAt", "conversation", "cue", "daily[]", "dispatch", "dispatchedAt", "dispatchedBy",
       "gaps[]", "grossMills", "handle", "hasChat", "important", "lane", "lastByMe", "lastIn", "lastOut", "lastPaid", "lastQuestion", "lastTaskAt", "lastTip", "median", "member", "name", "needsAttention",
       "nextCheck", "partial", "payMedian", "personalMessages", "personalQuestions", "reason", "recentReturn", "reconnect", "ref", "reminder", "restarts", "reviewAt", "score", "shift", "signal", "subscribed",
-      "supportAt", "tail", "tipReplyAt", "topic", "topicAt", "verifiedTopic", "version", "window",
+      "supportAt", "tail", "tipReplyAt", "topic", "topicAt", "verifiedTopic", "version", "window", "avatar",
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
       ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
@@ -129,7 +129,9 @@ describe("the rows of «Пульс»", () => {
     } finally {
       await hide(false);
     }
-    const restored = (await fansOf("carl")).eve;
+    // The page does not see the second account any more, so its face is not shown either.
+    const { alex, gone, ben, eve: restored } = await fansOf("carl");
+    expect([alex.avatar, gone?.avatar, ben.avatar]).toEqual(["a".repeat(32), undefined, undefined]);
     expect(restored.historyPaused).toBeUndefined();
     expect(restored.access).toBeUndefined();
     // Carl has one page of the three, and nothing says there are others; Boris none of them.

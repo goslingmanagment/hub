@@ -30,6 +30,8 @@ export const SDK_EXCLUDED_OPERATIONS = [
   "aiGatewayStream",
   "adminOfapiCreditsLedgerCsv",
   "voiceNoteAudio",
+  // The avatar of a fan or a page is image/webp: an `<img>` asks for it.
+  "avatar",
   // A page browser's screenshot is image/jpeg; its screen a passthrough of
   // KasmVNC (Project Browser PR 15).
   "pageBrowserLoginScreenshot",

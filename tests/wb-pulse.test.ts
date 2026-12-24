@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
@@ -6,6 +6,8 @@ import {
 import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import type { WbInput } from "../apps/runtime/src/workboard/kind.ts";
+import { pageKind } from "../apps/runtime/src/workboard/kinds/page.ts";
 import { fanAnswersAt, fanRowOf, pulseKind, type FanReading } from "../apps/runtime/src/workboard/kinds/pulse.ts";
 import { pulseRow } from "./helpers/pulse-rule.ts";
 
@@ -153,5 +155,38 @@ describe("a fan's row", () => {
         for (const page of [2, 3]) if (!open.has(page)) expect(told).not.toContain(`mia-${page}`);
       }
     }
+  });
+});
+
+describe("a face", () => {
+  const KEY = "a".repeat(32);
+  const stored = (one: FanReading) => (fanRowOf(1, one, { hands: [], live: new Set() }, new Date(NOW)).doc.fan as { account: string; avatar?: string });
+
+  it("is in the row while the page sees the account, and no longer", () => {
+    const events = talked(at("05T12:30:00"));
+    const faced = (facts: Partial<PulseFacts> = {}, more: Partial<PulseMember> = {}) => stored(reading(events, facts, { member: { ...member, avatar: KEY, ...more } }));
+    expect(faced()).toMatchObject({ account: "seen", avatar: KEY });
+    expect("avatar" in stored(reading(events))).toBe(false);
+    expect("avatar" in faced({}, { avatar: null })).toBe(false);
+    for (const facts of [{ accountProbeResolved: false, accountMissSince: new Date(NOW - 5 * DAY) }, { accountProbeAt: null, accountProbeResolved: null }]) {
+      const hidden = faced(facts);
+      expect(hidden.account).not.toBe("seen");
+      expect(hidden).not.toHaveProperty("avatar");
+    }
+    expect(faced({}, { legacy: true })).not.toHaveProperty("avatar");
+  });
+
+  it("moves its own row alone: a page's own avatar none of its fans, a fan's no page", async () => {
+    const mark = { id: 1n, src: "avatars", op: "U" as const, rowId: 1, userId: null, ref2: null, at: null, markedAt: new Date(NOW) };
+    const page = { ...mark, pageId: 5, ref: null };
+    const fanOf = { ...mark, pageId: null, ref: "501" };
+    const keysOf = ({ inputs }: { inputs: readonly WbInput[] }) =>
+      inputs.flatMap((input) => (input.table === "avatars" ? [input.keysOf as (marks: unknown[], db: unknown, now: Date) => Promise<string[]>] : []))[0]!;
+    const execute = vi.fn(async () => ({ rows: [{ key: "1:501" }] }));
+    expect(await keysOf(pulseKind)([page], { execute }, new Date(NOW))).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+    await keysOf(pulseKind)([page, fanOf], { execute }, new Date(NOW));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(await keysOf(pageKind)([page, fanOf], { execute }, new Date(NOW))).toEqual(["5"]);
   });
 });

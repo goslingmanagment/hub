@@ -102,6 +102,7 @@ export function PulseScreen() {
         last={lastPages.get(user.id)}
         queue={requestedQueue(params)}
         overview={overview}
+        mask={privacy.mask}
         controls={<>
           {hasSources && <Modes sources={false} />}
           <MaskControl {...privacy} />
@@ -194,7 +195,7 @@ function Page({
     <div className="wb-content fp-content">
       <header className="fp-heading">
         <div className="fp-identity">
-          <PageIdentity page={page} pages={pages} queue={queue} />
+          <PageIdentity page={page} pages={pages} queue={queue} mask={mask} />
           {figures && <Coverage key={pageLabel} board={figures} page={pageLabel} />}
         </div>
         <div className="fp-page">

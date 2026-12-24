@@ -38,6 +38,8 @@ describe("the rows of pages", () => {
     await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-2" });
     const first = await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-1" });
     await createFanslyPage(app.db, { modelId: ada!.id, label: "ada-1" });
+    await testDb.pool.query(`insert into avatars (page_id, source_ref, observed_at, image, image_ref, image_sha256, key)
+      values ($1, '1', now(), 'a face', '1', repeat('a', 64), repeat('a', 32))`, [first!.id]);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, { source: "cli" });
     await createUserAccount(app, { username: "anna", role: "chatter" }, { source: "cli" });
     for (const name of ["boss", "anna"] as const) readers[name] = { ...(await principalOfLogin(app, await fixtureUserId(app, name)))!, authSessionId: 1 };
@@ -69,7 +71,7 @@ describe("the rows of pages", () => {
 
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
-    const fields = ["displayName", "label", "model.id", "model.name", "model.order", "model.slug", "platform", "username"];
+    const fields = ["avatar", "displayName", "label", "model.id", "model.name", "model.order", "model.slug", "platform", "username"];
     expect(wirePaths(await bench.rows(await wbViewerOf(app, readers.boss), "page"))).toEqual(fields);
     expect(await bench.rows(await wbViewerOf(app, readers.anna), "page")).toHaveLength(1);
   });

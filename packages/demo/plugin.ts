@@ -18,6 +18,7 @@ import { WORKBOARD_SNAPSHOT_ID } from "../contracts/src/routes-workboard-rows.ts
 import { PASSWORD_ONLY_OPERATIONS } from "../contracts/src/web-session-scopes.ts";
 import { WB_CURSOR_HEADER } from "../shared/src/wb/answers.ts";
 import type { WbEvent } from "../shared/src/wb/types.ts";
+import { demoAvatarSvg } from "./avatars.ts";
 import { demoError, isDemoReply, type DemoRequest, type DemoRole } from "./core.ts";
 import type * as fixtureModule from "./fixtures/index.ts";
 
@@ -329,6 +330,17 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
           route.names.forEach((name, index) => {
             params[name] = decodeURIComponent(match?.[index + 1] ?? "");
           });
+          // The one answer that is no JSON: Hub sends WebP, the demo draws.
+          if (route.key === "avatar") {
+            const known = /^[0-9a-f]{32}$/.test(params.key ?? "");
+            if (!known) {
+              send(response, 404, { error: "not_found", message: "Демо: нет такого аватара", statusCode: 404 });
+              return;
+            }
+            response.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "private, max-age=3600" });
+            response.end(demoAvatarSvg(params.key!));
+            return;
+          }
           const query: Record<string, string | string[]> = {};
           for (const [key, value] of url.searchParams.entries()) {
             const existing = query[key];

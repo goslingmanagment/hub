@@ -108,7 +108,13 @@ describe("the Fansly send boundary (plan §2.4)", () => {
     // resolveEgress({ kind: "page" }) is the only way to a page's proxy.
     expect(matching(/resolveEgress\([^)]*kind: "page"/)).toEqual([
       "apps/runtime/src/services/ai-media-describe/worker.ts",
+      "apps/runtime/src/services/avatars/worker.ts",
     ]);
+    // The avatars' download goes to OnlyFans' two picture hosts and nowhere else; a Fansly avatar is a request of its page's sync.
+    const avatars = read("apps/runtime/src/services/egress/avatar-download.ts");
+    expect(avatars).toContain("if (url === null || !isOnlyFansAvatarUrl(url)) return refuse(\"url_not_allowed\");");
+    expect(avatars).toContain('redirect: "manual",');
+    expect(avatars).not.toMatch(/fansly\.com/);
   });
 
   it("builds a session-less request in the wire layer alone, for the public reader alone, over the public egress alone", () => {

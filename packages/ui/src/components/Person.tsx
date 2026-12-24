@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "./cx.js";
+import { initialOf } from "./initial.js";
 
 /**
  * - `working`: on a shift now — a green dot;
@@ -15,12 +16,6 @@ const STATUS_WORD: Record<PersonStatus, string> = {
   disabled: "Отключён",
   invited: "Ждёт регистрации",
 };
-
-/** The first letter of a login, for the circle: «alex.k» → «A». */
-function initialOf(name: string): string {
-  const letter = name.trim().match(/\p{L}|\p{N}/u)?.[0];
-  return letter ?? "?";
-}
 
 /**
  * One way to show a person everywhere: a circle with the initial, the name and

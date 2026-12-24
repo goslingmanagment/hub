@@ -108,6 +108,12 @@ export class PulseFans {
     await this.fan("olga", 500, ["mia-of"]);
     await this.fan("oz", 100, ["mia-of"]);
     await teams.query("update fans set deleted_detected_at=$2 where id=$1", [fans.gone, ago(900)]);
+    // Two faces, one of an account that is no more, and the page's own.
+    for (const [owner, id, digit] of [["fan_id", fans.alex, "a"], ["fan_id", fans.gone, "b"], ["page_id", pages["mia-1"], "c"]] as const) {
+      await this.insert("avatars", {
+        [owner]: id, source_ref: "1", observed_at: ago(30), image: Buffer.from("a face"), image_ref: "1", image_sha256: digit.repeat(64), key: digit.repeat(32),
+      });
+    }
 
     // One text to five chats within an hour: a mailing, though the archive has not got the fifth yet.
     const hour = Math.floor(ago(48).getTime() / HOUR) * HOUR;

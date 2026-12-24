@@ -24,6 +24,7 @@ import type {
   ResourceModule,
   StepPlan,
 } from "../../engine/resource.ts";
+import { takeFanslyAvatars } from "../lib/fan-avatars.ts";
 import { recordOf } from "../lib/values.ts";
 
 // `fan-profiles.lookup`, `.probe`, `.alias-backfill` (plan §5, design §5.13):
@@ -114,19 +115,24 @@ function requestedIds(request: RequestPlan): string[] {
  *  nothing on the shared fan row (arena "vanished chat" D2). `answeredAt` is
  *  when the answer arrived (`ApplyInput.observation.receivedAt`), not when it
  *  is applied: a late apply never dates it fresher, and a link holding a
- *  newer answer keeps it. */
-async function storeLookupAnswer(
-  tx: Database,
-  input: { pageId: number; requested: readonly string[]; accounts: readonly FanslyAccount[]; answeredAt: Date },
-) {
+ *  newer answer keeps it. The returned accounts' avatars go with it (0551). */
+async function storeLookupAnswer(tx: Database, input: ApplyInput, resource: string) {
+  const requested = requestedIds(input.request);
+  const accounts = input.parsed as FanslyAccount[];
   const stored = await upsertHydratedFansForPageDetailed(tx, {
     platformAccountId: input.pageId,
-    accounts: [...input.accounts],
-    lookup: { lookedUpAt: input.answeredAt, platformUserIds: [...input.requested] },
+    accounts: [...accounts],
+    lookup: { lookedUpAt: input.observation.receivedAt, platformUserIds: requested },
   });
+  // The served accounts, not the contract's reading of them: the avatars' signed addresses are in no contract.
+  await takeFanslyAvatars(tx, { ...input, resource }, (Array.isArray(input.response) ? input.response : []).flatMap((account: unknown) => {
+    const id = recordOf(account).id;
+    const fanId = typeof id === "string" ? stored.fanMap.get(id) : undefined;
+    return fanId === undefined ? [] : [{ owner: { fanId }, account }];
+  }));
   return {
-    requested: input.requested.length,
-    returned: input.accounts.length,
+    requested: requested.length,
+    returned: accounts.length,
     fallback: stored.missedCount,
     notesUpserted: stored.upsertedNoteCount,
     aliasesSet: stored.aliasesSet,
@@ -152,13 +158,7 @@ export const fanProfilesLookupModule: ResourceModule = {
   },
 
   async apply(tx, input: ApplyInput): Promise<ApplyResult> {
-    const requested = requestedIds(input.request);
-    const stored = await storeLookupAnswer(tx, {
-      pageId: input.pageId,
-      requested,
-      accounts: input.parsed as FanslyAccount[],
-      answeredAt: input.observation.receivedAt,
-    });
+    const stored = await storeLookupAnswer(tx, input, FAN_PROFILES_LOOKUP_KEY);
     // What is left after this answer's stamps (same transaction): the walk
     // goes on, or closes when nothing it was asked for is due.
     const left = await nextLookupBatch(input.work, { db: tx, pageId: input.pageId, now: input.now });
@@ -264,12 +264,7 @@ export const fanProfilesAliasBackfillModule: ResourceModule = {
 
   async apply(tx, input: ApplyInput): Promise<ApplyResult> {
     const requested = requestedIds(input.request);
-    const stored = await storeLookupAnswer(tx, {
-      pageId: input.pageId,
-      requested,
-      accounts: input.parsed as FanslyAccount[],
-      answeredAt: input.observation.receivedAt,
-    });
+    const stored = await storeLookupAnswer(tx, input, "fan-profiles.alias-backfill");
     const previous = aliasCursor(input.work.cursor);
     const cursor: AliasBackfillCursor = {
       after: requested.at(-1) ?? previous.after,
@@ -342,13 +337,7 @@ export const fanProfilesRecheckModule: ResourceModule = {
   },
 
   async apply(tx, input: ApplyInput): Promise<ApplyResult> {
-    const requested = requestedIds(input.request);
-    const stored = await storeLookupAnswer(tx, {
-      pageId: input.pageId,
-      requested,
-      accounts: input.parsed as FanslyAccount[],
-      answeredAt: input.observation.receivedAt,
-    });
+    const stored = await storeLookupAnswer(tx, input, FAN_PROFILES_RECHECK_KEY);
     const result = { ...stored, asked: recheckStepOf(input.request.step) };
     // The walk row stays: its next pass, a request's pace later, reads what is
     // due then (a reason that arrived during this one included).

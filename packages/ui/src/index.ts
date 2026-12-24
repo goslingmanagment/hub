@@ -23,6 +23,7 @@
  * The frame of the owner's place and its search window, both apps': components/Place.tsx,
  * components/Palette.tsx, styles/place.css (the console imports that file and the tokens and components).
  */
+export { Avatar, type AvatarProps } from "./components/Avatar.js";
 export { Badge, CountBadge, StatusDot, type Tone } from "./components/Badge.js";
 export { Bar } from "./components/Bar.js";
 export { Button, IconButton, LinkButton, type ButtonProps, type ButtonSize, type ButtonVariant, type IconButtonProps, type IconComponent, type LinkButtonProps } from "./components/Button.js";

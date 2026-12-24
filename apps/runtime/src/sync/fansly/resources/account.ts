@@ -11,7 +11,9 @@ import type {
   ResourceModule,
   StepPlan,
 } from "../../engine/resource.ts";
+import { takeFanslyAvatars } from "../lib/fan-avatars.ts";
 import { readFanslyPageFacts } from "../lib/page-facts.ts";
+import { recordOf } from "../lib/values.ts";
 import { parsePageProfileAnswer } from "../lib/page-profile.ts";
 
 // `account.poll`, `account.verify` (plan §5, design §5.1):
@@ -27,6 +29,8 @@ import { parsePageProfileAnswer } from "../lib/page-profile.ts";
 //
 // Either also writes the page's profile (0337, `lib/page-profile.ts`): the
 // version of its content and the day's counters, from the journaled answer.
+// And takes the page's avatar (0551, `lib/fan-avatars.ts`), asking for a new
+// picture once.
 //
 // An answer for another account (`PlatformAccountIdentity*Error` out of
 // `updatePageMetadata`) is deterministic: the engine holds the page
@@ -120,6 +124,11 @@ export function accountModule(variant: AccountVariant): ResourceModule {
     async apply(tx, input: ApplyInput): Promise<ApplyResult> {
       const account = accountOf(input.parsed);
       const facts = await applyAccountMeToPage(tx, { pageId: input.pageId, account, syncType: "light", observation: input.observation });
+      // The served account, not the contract's reading of it: the avatar's signed address is in no contract.
+      const served = recordOf(input.response).account;
+      if (recordOf(served).id === account.id) {
+        await takeFanslyAvatars(tx, { ...input, resource: `account.${variant}` }, [{ owner: { pageId: input.pageId }, account: served }]);
+      }
       return {
         work: {
           satisfiesRevision: true,

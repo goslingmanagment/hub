@@ -6,4 +6,6 @@ export interface WbPageDoc {
   displayName: string | null;
   /** Its model; pages stand in the order of `order`, `slug`, `label`. */
   model: { id: number; slug: string; name: string; order: number };
+  /** The key of its avatar (`/api/v1/avatars/<key>`), when Hub has one. */
+  avatar?: string;
 }

@@ -9,7 +9,7 @@ export const pageKind: WbKind<WbPageDoc, null> = {
   kind: "page",
   lane: "work",
   stage: 2,
-  schema: 1,
+  schema: 2,
   inputs: [
     { table: "pages", keysOf: async (marks) => marks.map((mark) => String(mark.rowId)) },
     {
@@ -20,6 +20,8 @@ export const pageKind: WbKind<WbPageDoc, null> = {
         return result.rows.map((row) => row.key);
       },
     },
+    // A fan's avatar names no page.
+    { table: "avatars", keysOf: async (marks) => marks.flatMap((mark) => (mark.pageId === null ? [] : [String(mark.pageId)])) },
   ],
   async compute(db, keys) {
     const rows = await pagesOf(db, keys);
@@ -31,6 +33,7 @@ export const pageKind: WbKind<WbPageDoc, null> = {
       doc: {
         label: row.label, platform: row.platform, username: row.username, displayName: row.display_name,
         model: { id: Number(row.model_id), slug: row.slug, name: row.name, order: row.sort_order },
+        ...(row.avatar !== null && { avatar: row.avatar }),
       },
       ownerDoc: null,
       audience: { pages: [Number(row.id)] },
@@ -47,10 +50,10 @@ export const pageKind: WbKind<WbPageDoc, null> = {
 async function pagesOf(db: WbRead, keys: readonly string[]) {
   const result = await db.execute<{
     id: string | number; label: string; platform: string; username: string | null; display_name: string | null;
-    model_id: string | number; slug: string; name: string; sort_order: number;
+    model_id: string | number; slug: string; name: string; sort_order: number; avatar: string | null;
   }>(sql`
-    select p.id, p.label, p.platform, p.username, p.display_name, m.id as model_id, m.slug, m.name, m.sort_order
-      from pages p join models m on m.id = p.model_id
+    select p.id, p.label, p.platform, p.username, p.display_name, m.id as model_id, m.slug, m.name, m.sort_order, a.key as avatar
+      from pages p join models m on m.id = p.model_id left join avatars a on a.page_id = p.id
      where p.status = 'active' and p.id = any(${sql.param([...keys])}::bigint[])`);
   return result.rows;
 }

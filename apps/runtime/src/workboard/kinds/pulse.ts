@@ -68,7 +68,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 5,
+  schema: 6,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),
@@ -76,6 +76,14 @@ export const pulseKind: WbKind<PulseStored, null> = {
     byRef("client_send_attributions"), byRef("client_send_custody"), byRef("client_fan_leases"), byRef("client_outreach_fans"),
     byThread("fansly_dm_head_debt"), byThread("page_dm_thread_unavailability"), byThread("page_dm_message_sync_health"),
     { table: "fans", keysOf: (marks, db) => pulseStandingKeys(db, { fans: idsOf(marks) }) },
+    {
+      // A page's own avatar is none of theirs, and no fan named here must never read as every fan there is.
+      table: "avatars",
+      keysOf: async (marks, db) => {
+        const fans = marks.flatMap((mark) => (mark.ref === null ? [] : [Number(mark.ref)]));
+        return fans.length === 0 ? [] : pulseStandingKeys(db, { fans });
+      },
+    },
     // The one table whose own row makes the key: it may be gone.
     { table: "fan_spend_lifetime", keysOf: async (marks) => marks.map((mark) => `${mark.pageId}:${mark.ref}`) },
     // Another page's number says who is a page of the agency, its being in work who is talked to elsewhere.
@@ -238,7 +246,11 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
-      fan: { ...fan, alias: meaningfulAlias(facts.alias) ?? undefined, last, tail }, patch,
+      // A page that does not see the account does not show its face either (`page_fans.account_probe_*`).
+      fan: {
+        ...fan, alias: meaningfulAlias(facts.alias) ?? undefined,
+        ...(member.avatar != null && fan.account === "seen" && { avatar: member.avatar }), last, tail,
+      }, patch,
       tally: {
         ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
         share: pulseShare(account, chat, midnight), contacts: contactTries(account, chat, fan, midnight), peerWeeks: facts.peerWeeks,

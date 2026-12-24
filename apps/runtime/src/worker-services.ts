@@ -59,6 +59,7 @@ import { SHIFT_ROWS_QUEUE, runShiftRowsTick } from "./services/shift-rows.ts";
 import { refreshWeeklyGuides } from "./services/weekly-guide-worker.ts";
 import { SHIFT_NUMBERS_CHECK_QUEUE, SHIFT_NUMBERS_QUEUE, runShiftNumbersCheck, runShiftNumbersTick } from "./services/shift-numbers.ts";
 import { SHIFT_REVIEWS_QUEUE, runShiftReviewsTick } from "./services/shift-review-ready.ts";
+import { AVATARS_QUEUE, runAvatarsTick } from "./services/avatars/worker.ts";
 import { SYSTEM_STATE_QUEUE, runSystemStateTick } from "./services/system-state-tick.ts";
 import { TEAM_STAT_DAYS_QUEUE, runTeamStatDaysTick } from "./services/team-stat-days.ts";
 import { PEOPLE_START_QUEUE, runPeopleStartTick } from "./services/people/start-tick.ts";
@@ -505,6 +506,8 @@ export async function startWorkerServices(
   await boss.work(SHIFT_REVIEWS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftReviewsTick(app));
   // The days «Продажи» and «Смены» add their periods up of (0519), counted anew while they still move.
   await boss.work(TEAM_STAT_DAYS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runTeamStatDaysTick(app));
+  // The faces of fans and pages: what waits is downloaded (OnlyFans) and encoded, outside any sync transaction (0551).
+  await boss.work(AVATARS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runAvatarsTick(app));
   // Shifts as rows with a stable id, and whose each sale is by the one rule: in shadow, no screen reads them yet.
   await boss.work(SHIFT_ROWS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     await runShiftRowsTick(app);

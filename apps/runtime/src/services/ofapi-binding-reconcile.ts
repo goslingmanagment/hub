@@ -23,6 +23,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { takeOnlyFansPageAvatar } from "./avatars/onlyfans.ts";
 import { resolveOfapiAuthIncident } from "./notification-incidents.ts";
 import { OFAPI_AUTH_ACTION_REQUIRED_STATUSES } from "./ofapi-account-health.ts";
 import { recordOfapiBindingReplaced } from "./ofapi-binding-refresh.ts";
@@ -170,6 +171,8 @@ export async function runOfapiBindingReconcile(
         }
         creatorId = rosterCreatorId;
       }
+      // The roster is the one place that names the page's own avatar while the page works.
+      if (!dryRun) await takeOnlyFansPageAvatar(app.db, { pageId: page.id, avatarUrl: current.avatarUrl, seenAt: snapshot.evidence.receivedAt });
     }
     if (creatorId === null) {
       result.waiting.push({ pageId: page.id, label: page.label, accountId: page.account_id, reason: "creator_identity_unknown" });

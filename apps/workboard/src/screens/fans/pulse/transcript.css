@@ -16,7 +16,7 @@
 .fp-chat button:disabled { opacity: .4; cursor: default; }
 .fp-chat button:focus-visible, .fp-chat a:focus-visible, .fp-scroll:focus-visible { outline: var(--ui-focus); outline-offset: -2px; }
 .fp-chat .fp-name { min-width: 0; gap: 12px; }
-.fp-chat .fp-face { width: 42px; height: 42px; font-size: 17px; }
+.fp-chat .fp-name .fp-face { width: 42px; height: 42px; font-size: 17px; }
 .fp-chat .fp-name :is(strong,small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fp-chat .fp-name strong { font-size: 18px; font-weight: 630; line-height: 1.4; }
 .fp-chat .fp-name small { font-size: 13px; font-weight: 450; line-height: 1.5; color: var(--ui-text-3); }

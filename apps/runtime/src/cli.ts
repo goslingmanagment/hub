@@ -1484,6 +1484,22 @@ export function buildProgram() {
       }
     });
 
+  // The avatars OnlyFans already named, from the pages' metadata and the last week's journaled account checks
+  // (services/avatars/backfill.ts). OnlyFans is not asked and no credit is spent; the worker downloads the pictures.
+  program
+    .command("avatars:backfill-onlyfans")
+    .description("Take the avatars of OnlyFans pages and fans from what is stored already; no provider requests")
+    .action(async () => {
+      const app = await createAppContext();
+      try {
+        const { backfillOnlyFansAvatars } = await import("./services/avatars/backfill.ts");
+        const done = await backfillOnlyFansAvatars(app);
+        console.log(`pages ${done.pages}; answers read ${done.answers}, unreadable ${done.unreadable}; fans with an avatar ${done.fans}, without one ${done.cleared}`);
+      } finally {
+        await app.close();
+      }
+    });
+
   program.command("onlyfans:profile-misses")
     .description("Preview or apply explicit page misses from selected journal entries without provider requests")
     .requiredOption("--raw-ids <ids>", "comma-separated sync_raw_payloads IDs")
