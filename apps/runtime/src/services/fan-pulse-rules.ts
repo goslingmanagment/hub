@@ -99,9 +99,6 @@ function decision(a: PulseAccount, w: Window): Decision {
   if (dispatch !== "none" && !w.goalTask) {
     const reason = dispatch === "post" ? "post" : dispatch === "sent" ? "confirmed" : "dispatch";
     if (locked || (next && incoming > ms(a.lastTask))) return conflict(reason, 60);
-    if (dispatch === "sent" && outgoing > incoming && contact?.stage === "waiting") {
-      return decide("hold", reason, 13, clock.due, windowKind(w));
-    }
     return decide("hold", reason, 13);
   }
   if (c.sensitive) return decide("hold", "boundary", 10);
@@ -189,6 +186,20 @@ function decision(a: PulseAccount, w: Window): Decision {
   }
   if (w.saved && !w.saved.review.changed && w.saved.review.expired && w.saved.facts.disposition === "hold") return review("stale");
   return decide(whale ? "personal" : "return", c.acknowledged ? "confirmedTip" : c.topic ? "topic" : "rhythm", 56, due, kind);
+}
+
+/** A chatter may replace the draft. The archive still dates the contact, independently of whether that
+ * message fulfilled the task. Borrow only a future pause from the chat, never a receipt or a call to act. */
+function decisionWithContactDate(a: PulseAccount, w: Window): Decision {
+  const action = decision(a, w);
+  if (action.lane !== "hold" || !(action.reason === "confirmed" || action.reason === "dispatch" && w.dispatch === "record")
+    || w.contact?.stage !== "waiting" || w.fundraiser?.afterDialogue || w.teamPause) return action;
+  const last = w.context.sent.at(-1);
+  if (!last || last[0] !== w.outgoing || last[0] < ms(a.lastTask) - 60_000) return action;
+  if (typeof last[9] !== "number" && !(w.dispatch === "sent" && a.confirmation?.at === last[0])) return action;
+  const pause = decision(a, { ...w, dispatch: "none" });
+  if ((pause.lane !== "wait" && pause.lane !== "hold") || !pause.window || ms(pause.nextCheck) <= w.now) return action;
+  return { ...action, nextCheck: pause.nextCheck, window: pause.window };
 }
 
 /** A campaign is a contact, not a reply. Give an unanswered invitation a week.
@@ -412,7 +423,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
     const timing = contactStatus(clock, now, Math.max(incoming, paid));
     const w: Window = { ...reading, clock, contact: timing, otherContact, teamPause };
     const teamDue = a.teamDate?.schedule ? Date.parse(a.teamDate.schedule.day + "T00:00:00+03:00") : 0;
-    const base = afterFundraiser(w, decision(a, w));
+    const base = afterFundraiser(w, decisionWithContactDate(a, w));
     // A contact already made on a planned day satisfies an ordinary topic reminder.
     // Requests and promises still need their own manual check.
     const skipTopic = a.teamDate?.schedule?.purpose === "topic" && (teamPause

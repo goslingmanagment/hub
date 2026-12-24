@@ -130,6 +130,36 @@ describe("Pulse conversation decisions", () => {
     expect(row(events, { queue: { by: "Agent", leased: true, mine: true, name: "Work" } })).toMatchObject({ lane: "hold", dispatch: "none" });
   });
 
+  it("keeps an attributed chat's pause when a receipt cannot prove the draft was sent", () => {
+    const lastTask = new Date(at(1));
+    const personal = [...regular, team(1, "How are you?", true)];
+    const before = row(personal);
+    const dated = row(personal, { lastTask });
+    expect(dated).toMatchObject({ dispatch: "record", dispatchedAt: null, dispatchedBy: null, reason: "dispatch",
+      lane: "hold", contact: { stage: "waiting", attempts: 1 }, shift: false, reconnect: false,
+      nextCheck: iso(at(1) + 7 * DAY), author: "Agent" });
+    expect(dated.nextCheck).toBe(before.nextCheck);
+    expect(confirmed(dated)).toBe(false);
+    const pending = row(personal, { lastTask, dispatched: true });
+    expect(pending).toMatchObject({ dispatch: "pending", nextCheck: null, reconnect: false });
+    const rows = [dated, pending, row(personal, { lastTask, confirmation: { at: at(1), by: "Agent", post: false } })];
+    expect(rows.filter((r) => filtered(r, { ...initial, state: "unresolved" }, new Map()))).toEqual([pending]);
+    expect(rows.filter((r) => filtered(r, { ...initial, state: "unmatched" }, new Map()))).toEqual([dated]);
+    const offer = [...regular, team(1, "You should watch it first", true)];
+    expect(row(offer, { lastTask }).nextCheck).toBe(iso(at(1) + 14 * DAY));
+    const confirmedTask = { lastTask, confirmation: { at: at(1), by: "Agent", post: false } };
+    expect(row(offer, confirmedTask).nextCheck).toBe(iso(at(1) + 14 * DAY));
+    expect(row(personal, { ...confirmedTask, teamSentAt: at(0.25) }).nextCheck).toBeNull();
+    expect(row([...regular, team(1)], confirmedTask).nextCheck).toBe(dated.nextCheck);
+    expect(row([...personal, fan(0.5, "What time?")], { lastTask })).toMatchObject({ shift: true, lane: "check", nextCheck: null });
+    expect(row([...personal, team(0.25, "One more", true)], { lastTask }).nextCheck).toBe(iso(at(0.25) + 14 * DAY));
+    expect(row([...regular, team(1)], { lastTask }).nextCheck).toBeNull();
+    expect(row([...regular, team(1.01, "Older", true)], { lastTask }).nextCheck).toBeNull();
+    expect(row([...regular, campaign(1)], { lastTask }).nextCheck).toBeNull();
+    expect(row(personal, { lastTask, teamSentAt: at(0.25) }).nextCheck).toBeNull();
+    expect(row(personal, { lastTask, held: true }).nextCheck).toBeNull();
+  });
+
   it("does not treat a receipt, unrelated reply or subscription as a tip acknowledgement", () => {
     const tip: PulsePayment = [at(5), "tip", gross(15), false];
     const payment = { lastPaid: new Date(at(5)), lastTip: new Date(at(5)), payments: [tip] };
