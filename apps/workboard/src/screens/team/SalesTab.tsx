@@ -65,9 +65,11 @@ export function SalesTab({ userId, userIds, name }: {
       </Card>
       <Card
         title="Лучшие фаны"
-        description={sales.fans && sales.fans.written > 0
-          ? <Hint content="На каждой странице фан считается один раз за период.">Писали {formatCount(sales.fans.written)} {ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, {ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")} {formatCount(sales.fans.paid)}</Hint>
-          : undefined}
+        description={sales.fansPending
+          ? <Hint content="Числа смен ещё считаются: появятся через несколько минут.">Писали —, заплатили —</Hint>
+          : sales.fans && sales.fans.written > 0
+            ? <Hint content="На каждой странице фан считается один раз за период.">Писали {formatCount(sales.fans.written)} {ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, {ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")} {formatCount(sales.fans.paid)}</Hint>
+            : undefined}
       >
         <TopFans sales={sales} />
       </Card>

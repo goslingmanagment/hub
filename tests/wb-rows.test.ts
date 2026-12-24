@@ -80,7 +80,7 @@ it("tells what a login's card says to whoever opens the cards of its team, and o
     card: { role: "chatter", state: "active" as const, disabledAt: null, pages: [{ id: 10, label: "mia-1" }, { id: 12, label: "ada-1" }] },
   });
   const doc = { is: "rule" as const, ruleFrom: null, knownSince: null, logins: [login(2, [10]), login(5, []), login(6, [10]), login(7, [12])] };
-  const row = { key: "rule", pageId: null, userId: null, day: null, doc, ownerDoc: null, audience: { all: true as const }, dueAt: null };
+  const row = { key: "rule", pageId: null, userId: null, day: null, rev: 1, doc, ownerDoc: null };
   const cardsTo = (one: WbViewer) => {
     const told = dayPageKind.forViewer(row, one) as { logins: { userId: number; card?: { pages: string[] } }[] };
     return Object.fromEntries(told.logins.map(({ userId, card }) => [userId, card?.pages ?? null]));
