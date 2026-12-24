@@ -3,14 +3,15 @@ import { moscowDayOfMs, type WbKindName, type WbNeed, type WbViewer } from "@age
 
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
- * the kind, `days` — the last month of it (two for whoever leads), `asked` — nothing: a screen names the part it needs.
+ * the kind, `days` — the last month of it (two for whoever leads), `own` — the same of the reader's own rows and less of
+ * everybody else's, `asked` — nothing: a screen names the part it needs.
  * A new kind says here how deep it goes.
  */
-const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
+const DEPTHS: Record<WbKindName, "whole" | "days" | "own" | "asked"> = {
   page: "whole", person: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
-  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "days", reportNote: "days", sale: "days",
+  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "own", reportNote: "days", sale: "days",
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
@@ -19,6 +20,8 @@ const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
 
 const DAYS = 31;
 const LEADERS_DAYS = 62;
+/** A report is thirty kilobytes, and a colleague's of last month is hardly ever opened: that one is asked for then. */
+const OTHERS_DAYS = 10;
 /** The days come in these pieces, the newest first: what the screens open with is there after the first answer. */
 const PIECES = [3, 10, DAYS, LEADERS_DAYS];
 
@@ -29,17 +32,18 @@ export const dayBefore = (now: Date, days: number) => moscowDayOfMs(now.getTime(
 
 export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
   const named = [...kinds.keys()];
-  const byDays = named.filter((kind) => DEPTHS[kind] === "days");
-  const depth = viewer.owner || viewer.ledPages.size > 0 ? LEADERS_DAYS : DAYS;
+  const byDays = named.filter((kind) => DEPTHS[kind] === "days" || DEPTHS[kind] === "own");
+  const [depth, others] = viewer.owner || viewer.ledPages.size > 0 ? [LEADERS_DAYS, DAYS] : [DAYS, OTHERS_DAYS];
   const pieces = PIECES.filter((days) => days <= depth).map((days, index) => ({
+    whose: days <= others ? {} : { users: [...viewer.ownLogins] },
     from: dayBefore(now, days - 1),
     to: index === 0 ? WB_LAST_DAY : dayBefore(now, PIECES[index - 1]!),
   }));
   return [
     ...named.filter((kind) => DEPTHS[kind] === "whole").map((kind) => ({ kind })),
-    ...pieces.flatMap(({ from, to }) => byDays.flatMap((kind) => {
+    ...pieces.flatMap(({ from, to, whose }) => byDays.flatMap((kind) => {
       const first = kinds.get(kind)!.filledFrom!;
-      return first > to ? [] : [{ kind, days: { from: first > from ? first : from, to } }];
+      return first > to ? [] : [{ kind, days: { from: first > from ? first : from, to }, ...(DEPTHS[kind] === "own" ? whose : {}) }];
     })),
   ];
 }

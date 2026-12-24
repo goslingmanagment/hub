@@ -103,6 +103,14 @@ describe("the parts", () => {
     expect(tierNeeds(viewer(), new Map([["sale", serving("2026-12-24")]]), NOW)).toEqual([{ kind: "sale", days: { from: "2026-12-24", to: "9999-12-31" } }]);
   });
 
+  it("of the reports are a month of one's own, and ten days of everybody's", () => {
+    const set = new WbRowSet();
+    set.load(tierNeeds(viewer(), new Map([["report", serving("2000-01-01")]]), NOW), []);
+    const held = (from: string, users?: number[]) => set.read("report", { days: { from, to: "2026-12-31" }, ...(users && { users }) }) !== null;
+    expect([held("2026-12-16"), held("2026-12-15")]).toEqual([true, false]);
+    expect([held("2026-11-25", [2, 3]), held("2026-11-24", [2, 3]), held("2026-12-15", [4])]).toEqual([true, false, false]);
+  });
+
   it("beside a chat are the person's own days and the open page's", () => {
     const needs = narrowNeeds(viewer(), { pageId: 12, fanId: 77 }, NOW);
     expect(needs).toContainEqual({ kind: "shift", users: [2, 3], days: { from: "2026-12-23", to: "9999-12-31" } });
