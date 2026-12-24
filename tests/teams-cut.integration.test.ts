@@ -65,6 +65,7 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "400 spenderSeries": "the sampled search names no scope",
     "400 saleChain": "the sampled sale names nothing",
     "400 workboardRows": "the sampled question names no rows",
+    "404 avatar": "the sampled avatar does not exist",
     "404 customOrderTakers": "the sampled page is team B's: a page the viewer does not see is not found",
     "404 crossPageFanDetail": "the sampled fan does not exist",
     "404 crossPageFanTransactions": "the sampled fan does not exist",
@@ -123,6 +124,7 @@ function valueFor(name: string, schema: Zod): unknown {
   }
   if (def.type !== "string") return undefined;
   if (def.format === "uuid" || pattern.includes("[0-9a-fA-F]{8}")) return "00000000-0000-0000-0000-000000000000";
+  if (pattern.includes("[0-9a-f]{32}")) return "0".repeat(32);
   if (def.format === "date" || pattern.startsWith("^\\d{4}-\\d{2}-\\d{2}$")) return name === "to" ? dayOf(today.getTime()) : dayOf(today.getTime() - 2 * DAY_MS);
   if (def.format === "datetime" || pattern.includes("T\\d{2}")) {
     if (name === "at") return new Date(shiftStart + 60 * 60_000).toISOString();

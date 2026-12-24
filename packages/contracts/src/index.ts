@@ -68,6 +68,8 @@ export * from "./routes-agent.ts";
 export * from "./routes-ai-accounts.ts";
 export * from "./routes-ai-openers.ts";
 export * from "./routes-ai-spend.ts";
+// The avatars of fans and pages (0551), spread by routes.ts.
+export * from "./routes-avatars.ts";
 // A chatter's statistics (the cabinet's «Статистика»), spread by routes.ts.
 export * from "./routes-chatter-stats.ts";
 // The chat extension's routes (client bootstrap…), spread by routes.ts.
@@ -89,7 +91,6 @@ export * from "./routes-learn.ts";
 export * from "./routes-matters.ts";
 // Media looks: frames of a page's own media for an agent key (look:media), spread by routes.ts.
 export * from "./routes-media-looks.ts";
-export * from "./routes-avatars.ts";
 export * from "./routes-model-applications.ts";
 export * from "./routes-of-link-fans.ts";
 export * from "./routes-of-links.ts";
