@@ -816,7 +816,7 @@ describe("the rows of a visit before", () => {
     expect(await storage.copy()).toEqual({ cursor: "c:1.w:2", readAt: NOW + 200, sets: [days(TODAY), MONTH], rows: [sale("a", 5), sale("b", 7, "2026-12-01"), gone("c", 2)] });
 
     const hub = visit({ cursor: "c:1.w:5", rows: [sale("a", 6, TODAY, 5)] });
-    await settle();
+    await settle(200);
     const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
     const older = screen(hub, total, { from: "2026-11-01", to: "2026-11-01" });
     await settle();
@@ -843,7 +843,7 @@ describe("the rows of a visit before", () => {
   ])("are not shown when %s: everything is asked for as without them", async (_why, answer) => {
     const { visit } = await visited();
     const hub = visit();
-    await settle();
+    await settle(200);
     const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
     await settle(500);
     expect(asked(hub)).toHaveLength(1);
@@ -887,7 +887,7 @@ describe("the rows of a visit before", () => {
     later(60 * SECOND);
     hub.hide();
     const neighbour = visit();
-    await settle();
+    await settle(200);
     expect(await storage.copy()).not.toBeNull();
     happen(hub, storage);
     await settle();
@@ -928,6 +928,31 @@ describe("the rows of a visit before", () => {
     await settle();
     await write();
     expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:9", rows: [sale("b", 9, TODAY, 9)] });
+
+    hub.show();
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    hub.rows.at(-1)!.answer(answerOf({ rights: "r2", cursor: "c:1.w:9", sets: [{ kind: "sale" }], rows: [sale("a", 5)] }));
+    await settle();
+    await write();
+    const next = visit({ rights: "r2" });
+    await settle(200);
+    expect(asked(next)).toEqual([{ since: "c:1.w:9", epoch: "e", rights: "r2" }]);
+  });
+
+  it("do not come back when something is taken from the reader while Hub is asked", async () => {
+    const { visit } = await visited();
+    const hub = visit();
+    await settle(200);
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    expect(asked(hub)).toEqual([{ since: "c:1.w:1", epoch: "e", rights: "r" }, { tier: "1" }]);
+    hub.rows[1]!.answer(answerOf({ sets: [MONTH], rows: [] }));
+    await settle();
+    hub.rows[0]!.answer(answerOf({ changes: [] }));
+    await settle(SECOND);
+    expect(month.sum).toEqual(["waiting", 0]);
+    expect(hub.rows).toHaveLength(2);
   });
 
   it("are read whole again after a week, when they cannot be read, and where there is no place for them", async () => {

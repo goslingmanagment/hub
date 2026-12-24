@@ -109,8 +109,9 @@ export class RowsTab {
     }), page.onHidden(() => this.keep(KEEP_GAP_MS)));
     this.nextMinute();
     if (first === null) return void this.fill();
-    const wentOn = this.goOn();
-    this.host.onceDrawn(() => void Promise.all([brought, wentOn]).then(() => (this.wholeSince === null ? this.fill() : undefined)));
+    const { era } = this.store;
+    // Thousands of rows at once: the first drawing goes before them. Another era: whoever began it reads everything.
+    this.host.onceDrawn(() => void Promise.all([brought, this.goOn()]).then(() => (this.wholeSince === null && this.store.era === era ? this.fill() : undefined)));
   }
 
   stop(): void {
@@ -213,10 +214,12 @@ export class RowsTab {
    */
   private async goOn(): Promise<void> {
     const { base, era } = this.store;
-    const kept = await this.host.kept?.take(base!) ?? null;
+    // Something was taken from the reader before that.
+    if (base === null) return;
+    const kept = await this.host.kept?.take(base) ?? null;
     if (kept === null || this.store.era !== era) return;
     const { sets, rows, cursor: since, readAt } = kept;
-    const { epoch, rights, build } = base!;
+    const { epoch, rights, build } = base;
     const brought = this.ask({ since, epoch, rights }).then(
       // Hub of another build may count other kinds among the ones no tab holds, and says nothing of them.
       (answer) => (answer.changes == null || answer.build !== build ? null : { sets, rows: [...rows, ...answer.changes] }),
