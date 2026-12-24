@@ -40,9 +40,9 @@ export const customDetailKind: WbKind<WbCustomDetailDoc, null> = {
       table: "transaction_tip_contexts",
       keysOf: async (marks, db, now) => ordersOf(db, await fansOf(db, sql`
         select t.fan_id as key from (
-            select t.* from custom_order_payments cp join transactions t on t.id = cp.transaction_id
+            select t.fan_id, t.platform_account_id, t.correlation_id from custom_order_payments cp join transactions t on t.id = cp.transaction_id
             union all
-            select t.* from transactions t where t.fan_id in (select fan_id from custom_orders) and t.is_active
+            select t.fan_id, t.platform_account_id, t.correlation_id from transactions t where t.fan_id in (select fan_id from custom_orders) and t.is_active
               and t.occurred_at > ${new Date(now.getTime() - (CUSTOM_PAYMENT_DAYS + 1) * 86_400_000).toISOString()}::timestamptz) t
           join unnest(${bigints(marks.map((mark) => mark.pageId))}, ${texts(marks.map((mark) => mark.ref))}) as m(page_id, tip)
             on t.platform_account_id = m.page_id and t.correlation_id = m.tip
