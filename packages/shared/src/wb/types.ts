@@ -15,7 +15,7 @@ export const WB_KIND_LANES = {
   reportNote: "work", custom: "work", customBoard: "work", customDetail: "work", finding: "work", pot: "work", matter: "work", matterCheck: "work",
   waitingOrders: "work", question: "work", heldSend: "work",
   moneyTask: "work", ledgerPay: "work", ledgerReport: "work", ledgerQuestion: "work", guide: "work",
-  sourceHealth: "chat", presence: "chat", pulse: "chat", pulsePage: "chat", sourceFan: "chat", source: "chat",
+  sourceHealth: "chat", presence: "chat", burst: "chat", pulse: "chat", pulsePage: "chat", sourceFan: "chat", source: "chat",
   sourceSync: "chat", sourceView: "chat", sourceTexts: "chat",
 } as const satisfies Record<string, WbLane>;
 

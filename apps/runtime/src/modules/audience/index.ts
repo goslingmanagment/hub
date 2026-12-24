@@ -1,10 +1,13 @@
-import { routeSchemas, type FanPulsePages } from "@agency_hub_core/contracts";
+import { routeSchemas, type FanPulseList, type FanPulsePages, type FanPulsePreview } from "@agency_hub_core/contracts";
 import {
   createFanNote,
   findPlatformFan,
   listFanPageContexts,
 } from "@agency_hub_core/db";
-import { fanSourceListBuilder, fanSourcesBuilder } from "@agency_hub_core/shared";
+import {
+  fanPulseListBuilder, fanPulsePagesBuilder, fanPulsePreviewsBuilder, fanSourceListBuilder, fanSourcesBuilder,
+  type WbBuilder, type WbPulseListQuery, type WbPulsePosition,
+} from "@agency_hub_core/shared";
 import type { FastifyRequest } from "fastify";
 
 import { pageScopeFor, platformRollupScopeFor } from "../../api/request-auth.ts";
@@ -28,13 +31,26 @@ import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
 import { storedSourceTexts } from "../../services/fan-source-rows.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView, type SourceKeep } from "../../services/fan-sources.ts";
-import { pulseHistory, pulseList, pulsePageFor, pulsePreviews, readFanPulsePaged, setPulseDate } from "../../services/fan-pulse.ts";
+import { pulseHistory, pulseList, pulsePageFor, pulsePreviews, pulseWalk, readFanPulsePaged, setPulseDate } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
 import { pulseKeep, sourceKeep } from "../kept.ts";
 import { readPulseDirectory } from "../pulse-directory.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import { fromRows, servedFromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+
+/** The list out of the rows, its next part under the reader's own signature. */
+function signedPulseList(sign: ((position: WbPulsePosition) => string) | undefined): WbBuilder<WbPulseListQuery, FanPulseList | null> {
+  return {
+    operation: fanPulseListBuilder.operation,
+    build(...asked) {
+      const answer = fanPulseListBuilder.build(...asked);
+      if (answer === null) return null;
+      const { next, ...list } = answer;
+      return next === undefined ? list : { ...list, next: next && sign!(next) };
+    },
+  };
+}
 
 // Audience module (target §6.1): fans, subscriptions, follows, fan notes.
 // Handlers relocated verbatim from server.ts.
@@ -45,33 +61,48 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
 
   server.get("/api/v1/fan-pulse", { schema: routeSchemas.fanPulsePages }, async (request, reply): Promise<FanPulsePages> => {
     reply.header("Cache-Control", "private, no-store");
-    return readPulseDirectory(appContext, reply, await requirePrincipal(request), request.query);
+    const principal = await requirePrincipal(request);
+    requireSessionUser(principal);
+    return fromRows<{ counts?: "0" | "1" | undefined }, FanPulsePages>(appContext, principal, fanPulsePagesBuilder, request.query,
+      () => readPulseDirectory(appContext, reply, principal, request.query));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel", { schema: routeSchemas.fanPulseList }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await requirePrincipal(request);
-    const { page, user, related } = await pulsePageFor(appContext, principal, request.params.pageLabel);
-    const keep = await pulseKeep(appContext);
+    requireSessionUser(principal);
+    const { pageLabel } = request.params;
+    const { page, user, related } = await pulsePageFor(appContext, principal, pageLabel);
     const report = principal.kind === undefined && principal.user.role === "owner";
     const { queue, limit, cursor } = request.query;
     // A queue in parts; asked for nothing in particular — everyone at once, as the page was always read.
-    if (queue !== undefined || limit !== undefined || cursor !== undefined) {
-      return analyticsRead(appContext, reply, {
+    const walk = queue !== undefined || limit !== undefined || cursor !== undefined ? pulseWalk(appContext, page, { user, related }, request.query) : null;
+    const old = async () => {
+      const keep = await pulseKeep(appContext);
+      return walk ? analyticsRead(appContext, reply, {
         op: "fanPulsePart", lane: "heavy", principal, pageScope: related, query: { page: page.id, queue, limit, cursor, report },
-      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep, report }));
-    }
-    return analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id, report } },
-      (app) => pulseList(app, page, user, related, { keep, report }));
+      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep, report }))
+        : analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id, report } },
+          (app) => pulseList(app, page, user, related, { keep, report }));
+    };
+    // The team's thirty days (`calibration.reach`) are in no row and come with the owner's list: all its parts are of one read.
+    if (report) return old();
+    const query = { pageLabel, ...(walk && { queue: walk.queue, limit: walk.limit, from: walk.from }) };
+    // A page whose rows are not there yet.
+    return await fromRows<WbPulseListQuery, FanPulseList | null>(appContext, principal, signedPulseList(walk?.sign), query, old) ?? await old();
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel/previews", { schema: routeSchemas.fanPulsePreviews }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await requirePrincipal(request);
-    const { page } = await pulsePageFor(appContext, principal, request.params.pageLabel);
+    requireSessionUser(principal);
+    const { pageLabel } = request.params;
+    const { page } = await pulsePageFor(appContext, principal, pageLabel);
     const members = [...new Set(request.query.members.split(",").map(Number))].sort((a, b) => a - b);
-    return analyticsRead(appContext, reply, { op: "fanPulsePreviews", lane: "fast", principal, pageScope: [page.id], query: { members } },
+    const old = () => analyticsRead(appContext, reply, { op: "fanPulsePreviews", lane: "fast", principal, pageScope: [page.id], query: { members } },
       (app) => pulsePreviews(app, page, members));
+    return await fromRows<{ pageLabel: string; members: readonly number[] }, { messages: FanPulsePreview[] } | null>(
+      appContext, principal, fanPulsePreviewsBuilder, { pageLabel, members }, old) ?? await old();
   });
 
   server.put("/api/v1/fan-pulse/:pageLabel/members/:member/date", { schema: routeSchemas.fanPulseDate }, async (request, reply) => {

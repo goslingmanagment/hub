@@ -10,6 +10,9 @@ import type { WbFindingDoc } from "./kinds/finding.ts";
 import type { WbPageDoc } from "./kinds/page.ts";
 import type { WbPersonDoc } from "./kinds/person.ts";
 import type { WbPotDoc } from "./kinds/pot.ts";
+import type { WbPresenceDoc } from "./kinds/presence.ts";
+import type { WbPulseDoc } from "./kinds/pulse.ts";
+import type { WbPulsePageDoc } from "./kinds/pulsePage.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
 import type { WbSaleDoc } from "./kinds/sale.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
@@ -44,6 +47,9 @@ export interface WbWireDocs {
   sourceHealth: WbSourceHealthDoc;
   sourceSync: WbSourceSyncDoc;
   sourceView: WbSourceViewDoc;
+  presence: WbPresenceDoc;
+  pulse: WbPulseDoc;
+  pulsePage: WbPulsePageDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

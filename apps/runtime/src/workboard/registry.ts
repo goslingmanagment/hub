@@ -1,6 +1,7 @@
 import { WB_KIND_LANES } from "@agency_hub_core/shared";
 
 import type { WbComputed, WbKind } from "./kind.ts";
+import { burstKind } from "./kinds/burst.ts";
 import { heldSendKind } from "./kinds/heldSend.ts";
 import { ledgerPayKind } from "./kinds/ledgerPay.ts";
 import { ledgerQuestionKind } from "./kinds/ledgerQuestion.ts";
@@ -15,6 +16,9 @@ import { findingKind } from "./kinds/finding.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
 import { potKind } from "./kinds/pot.ts";
+import { presenceKind } from "./kinds/presence.ts";
+import { pulseKind } from "./kinds/pulse.ts";
+import { pulsePageKind } from "./kinds/pulsePage.ts";
 import { questionKind } from "./kinds/question.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
@@ -84,4 +88,8 @@ export const WB_KINDS = wbRegistry([
   ledgerPayKind,
   ledgerReportKind,
   ledgerQuestionKind,
+  burstKind,
+  presenceKind,
+  pulseKind,
+  pulsePageKind,
 ]);

@@ -1,9 +1,9 @@
 import type { FanPulseReview } from "@agency_hub_core/contracts";
-import { savePulseReviews, type Database, type PulseEvent } from "@agency_hub_core/db";
+import type { PulseEvent } from "@agency_hub_core/db";
 import { z } from "zod";
 
 const second = z.number().int().positive();
-const assessment = z.object({
+export const pulseAssessment = z.object({
   at: second, incoming: second.or(z.literal(0)), outgoing: second.or(z.literal(0)),
   caution: z.enum(["budget", "space", "consent", "approval", "complaint", "promise", "attachment", "occasion", "thanks"]).nullable(),
   guarded: z.boolean(), scope: z.enum(["normal", "money", "occasion", "space"]),
@@ -17,20 +17,6 @@ const assessment = z.object({
     outcome: z.enum(["care", "answer", "check", "pause", "later", "reader"]).nullable(),
   }).strict().nullable(),
 }).strict().refine((x) => Math.max(x.incoming, x.outgoing, x.ack ?? 0) <= x.at);
-const batch = z.array(z.object({
-  page: second, label: z.string().min(1).max(128), platform: z.enum(["fansly", "onlyfans"]),
-  member: second, conversation: z.string().regex(/^\d{1,40}$/u), assessment,
-}).strict()).min(1).max(5000);
-
-export function importPulseReviews(db: Database, input: unknown, apply: boolean) {
-  const values = batch.parse(input);
-  const keys = new Set(values.map((x) => `${x.page}/${x.member}`));
-  if (keys.size !== values.length || values.some((v) => (v.assessment.checkpoint?.at ?? 0) > Date.now() / 1000)) {
-    throw new Error("Duplicate member or future checkpoint");
-  }
-  return savePulseReviews(db, values, apply);
-}
-
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const sec = (ms: number) => Math.floor(ms / 1000);
 type Evidence = {
@@ -40,7 +26,7 @@ type Evidence = {
 /** The frozen set survives a change of risk group. Sequence is descriptive, not credit for a return. */
 export function readPulseReview(data: unknown, events: PulseEvent[], now: number, w: Evidence) {
   if (!data) return null;
-  const facts = assessment.parse(data);
+  const facts = pulseAssessment.parse(data);
   const { at, guarded, scope, disposition, checkpoint: cut } = facts;
   const changed = w.blocked || w.behind || sec(w.incoming) !== facts.incoming || sec(w.outgoing) !== facts.outgoing
     || sec(Math.max(w.paid, w.tip, w.task)) > at;

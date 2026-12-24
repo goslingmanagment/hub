@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
-import { fanAccountState, type PulseAccount, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, millsToDollarsNumber, millsToNumber, SPENDER_TIERS } from "@agency_hub_core/shared";
+import { fanAccountState, type PulseAccount, type PulseEvent, type PulseMember, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
+import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulsePriority, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
 import { findPulseCue } from "./fan-pulse-cues.ts";
 import { contactClock, contactStatus, type ContactClock } from "./fan-pulse-contact.ts";
@@ -16,14 +16,20 @@ const WHALE = SPENDER_TIERS[0].fromMills;
 type Signal = FanPulseRow["signal"];
 type Reason = FanPulseRow["reason"];
 type WindowKind = FanPulseRow["window"];
-type Window = {
-  blocked: boolean; behind: boolean; tailOnly: boolean; incoming: number; outgoing: number; age: number; median: number | null;
-  tip: number; paid: number; support: number; clock: ContactClock; contact: FanPulseRow["contact"]; now: number; gross: number;
+/** The chat as it was read, the same for everybody. */
+type Reading = {
+  blocked: boolean; behind: boolean; partial: boolean; tailOnly: boolean; incoming: number; outgoing: number; age: number; median: number | null;
+  tip: number; paid: number; support: number; now: number; gross: number;
   context: PulseContext; metrics: FanPulseMetrics; restarts: number; answered: number;
-  payments: PulsePayment[]; saved: PulseAssessment; dispatch: FanPulseRow["dispatch"];
-  fundraiser: FanPulseRow["fundraiser"]; goalTask: boolean; otherContact: FanPulseRow["otherContact"];
+  payments: PulsePayment[]; gaps: number[]; saved: PulseAssessment; dispatch: FanPulseRow["dispatch"];
+  fundraiser: FanPulseRow["fundraiser"]; goalTask: boolean;
   reminder: FanPulseRow["reminder"]; atLast: ReturnType<typeof measurePulse>["atLast"];
 };
+/** The same to one reader: the pause counts from the team's last message, on the pages open to them too. */
+type Window = Reading & { clock: ContactClock; contact: FanPulseRow["contact"]; otherContact: FanPulseRow["otherContact"] };
+
+/** Who of the standings is a fan at all: not a page of the agency, not a winner of prizes alone, and somebody who paid. */
+export const isPulseFan = (m: Pick<PulseMember, "service" | "award" | "gross">) => !m.service && !m.award && millsToNumber(m.gross) > 0;
 
 function signal(w: Window, contact: FanPulseRow["contact"]): Signal {
   if (w.blocked) return "missing";
@@ -210,28 +216,38 @@ function teamCheck(due: number, w: Window, action: Decision): Decision {
   return decide("wait", caution ? action.reason : "teamDate", 22, due);
 }
 
-/** Ordering within a shift, not a probability. Unanswered obligations precede optional check-ins. */
-function priority(a: PulseAccount, w: Window, weight: number, returned: boolean) {
-  const { metrics: m, age, context: c, gross, incoming, outgoing, now } = w;
+/** What the row decided of its place in a shift; the minutes are added by `pulsePriority`. Unanswered obligations precede
+ * optional check-ins. */
+function scoreOf(a: PulseAccount, w: Window, weight: number, returned: boolean) {
+  const { metrics: m, context: c, gross, incoming, outgoing } = w;
   const activity = 4 * Math.log2(1 + m.days) + Math.log2(1 + m.active28)
-    + 0.5 * Math.log2(1 + millsToDollarsNumber(m.spend30Mills) / 25) - 1.5 * Math.log2(Math.max(1, (incoming ? age : 90) / 2))
+    + 0.5 * Math.log2(1 + millsToDollarsNumber(m.spend30Mills) / 25)
     - (c.questions.length ? 6 : 0) - (outgoing - incoming > 12 * HOUR ? 6 : 0) - (c.ping ? 3 : 0);
-  const recent = ms(a.seen) <= now && ms(a.seen) > now - 10 * 60_000;
-  const pending = m.pendingSince && m.usualReplyMinutes && now - ms(m.pendingSince) > m.usualReplyMinutes * 60_000;
-  const boost = (gross >= WHALE ? 40 : gross >= REVIEW ? 20 : 0) + (recent ? 18 : 0)
-    + (pending ? 20 : 0) + (returned ? 16 : 0) + (m.declining ? 8 : 0) + (a.queue?.mine ? 6 : 0);
-  return Math.max(0, Math.round(weight * 10 + boost + activity));
+  const boost = (gross >= WHALE ? 40 : gross >= REVIEW ? 20 : 0) + (returned ? 16 : 0) + (m.declining ? 8 : 0) + (a.queue?.mine ? 6 : 0);
+  return weight * 10 + boost + activity;
 }
 
+/** Whoever reads the row: `elsewhere` — the fan is being talked to on another of their pages, `otherContact` — the team's last
+ * message on those, `mine` — the queued task is in their hand, `own` — the logins whose messages are theirs. Nothing else of
+ * a row depends on them. */
+export interface PulseReader { elsewhere: boolean; otherContact: PulseAccount["otherContact"]; mine: boolean; own: ReadonlySet<number> }
+
+/** A row but for what the clock says of it from minute to minute (`pulsePriority`). */
+export type PulseScored = Omit<FanPulseRow, "priority"> & { score: number };
+
 export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: number): FanPulseRow {
-  const { member, ref, name, handle, queue, subscribed } = a;
+  const { score, ...row } = pulseReading(a, talk, now)({ elsewhere: a.elsewhere, otherContact: a.otherContact, mine: !!a.queue?.mine, own: new Set() });
+  return { ...row, priority: pulsePriority({ score, ...row }, row.seenAt, now) };
+}
+
+/** The chat read at `now`, once for everybody; what it gives makes the row of each reader. */
+export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: number): (reader: PulseReader) => PulseScored {
   const events = (talk?.events ?? []).filter(([at]) => at <= now);
   const inputs = events.filter((e) => e[1] === "in").map((e) => e[0]);
   const incoming = inputs.at(-1) ?? (talk?.partial ? 0 : ms(a.olderIn));
   const last = events.findLast((e) => e[1] === "out");
   const earlier = !last && !talk?.partial ? a.olderOut : null;
   const outgoing = last?.[0] ?? ms(earlier?.at);
-  const byMe = events.findLast((e) => e[1] === "out" && e[9] && e[0] > now - 30 * DAY);
   const age = incoming ? (now - incoming) / DAY : Infinity;
   const tip = Math.max(ms(a.lastTip), events.findLast((e) => e[1] === "tip")?.[0] ?? 0);
   const paid = Math.max(ms(a.lastPaid), tip), task = ms(a.lastTask);
@@ -279,13 +295,6 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   const { gaps, median, metrics, support, payMedian, restarts, answered } = measured;
   // A chat tip can precede its financial record. Don't borrow the amount of an older payment.
   if (tip > ms(a.lastTip) + 60_000) metrics.lastTipMills = null;
-  // Keep the last known attempt on a sibling page in the sequence even if
-  // someone here wrote again later. Display only the most recent sender.
-  const peer = !blocked && a.otherContact && ms(a.otherContact.at) > incoming && ms(a.otherContact.at) <= now
-    ? a.otherContact : undefined;
-  const otherContact = peer && ms(peer.at) > outgoing ? { ...peer, at: new Date(peer.at).toISOString() } : undefined;
-  const clock = contactClock(inputs, incoming, context.sent, ms(a.firstPaid), peer, ms(earlier?.at));
-  const timing = contactStatus(clock, now, Math.max(incoming, paid));
   const daily = new Array<number>(14).fill(0);
   for (const t of inputs) {
     const index = 13 - (dayIndex(now) - dayIndex(t));
@@ -293,68 +302,110 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   }
   const recent = inputs.findIndex((t) => t >= now - 2 * DAY);
   const recentReturn = recent > 0 && inputs[recent]! - inputs[recent - 1]! >= 7 * DAY;
-  const w: Window = {
-    ...measured, context, blocked, behind, tailOnly, incoming, outgoing, now, age, gross, clock, contact: timing, otherContact, paid, tip, saved, dispatch,
+  const reading: Reading = {
+    ...measured, context, blocked, behind, partial, tailOnly, incoming, outgoing, now, age, gross, paid, tip, saved, dispatch,
     fundraiser, goalTask, reminder: !blocked && !behind && age <= 45 ? pulseReminder(events, now, ms(metrics.lastPurchase)) : null,
   };
-  const teamDue = a.teamDate?.schedule ? Date.parse(a.teamDate.schedule.day + "T00:00:00+03:00") : 0;
-  const base = afterFundraiser(w, decision(a, w));
-  // A contact already made on a planned day satisfies an ordinary topic reminder.
-  // Requests and promises still need their own manual check.
-  const fulfilled = a.teamDate?.schedule?.purpose === "topic" && (Math.max(outgoing, ms(otherContact?.at)) >= teamDue
-    || clock.attempts > 0 && clock.due > teamDue && !!base.window);
-  const result = teamCheck(fulfilled ? 0 : teamDue, w, base);
-  const contact = result.window && result.reason !== "promise" && result.reason !== "fundraiser"
-    && ms(result.nextCheck) === clock.due ? timing : undefined;
-  const group = signal(w, contact);
-  if (contact?.stage === "priority") {
-    result.weight = 76;
-    result.needsAttention = true;
-  } else if (contact?.stage === "watch") {
-    result.weight = 54;
-  } else if (timing?.stage === "backlog" && result.window && result.reason !== "promise") {
-    // The full old base remains filterable, without filling a shift with months of silent chats.
-    result.shift = false;
-    result.weight = 32;
-  }
-  const { weight, ...action } = result;
-  const optional = action.lane === "personal" || action.lane === "return";
-  const cue = optional && !context.caution && !context.held
-    ? findPulseCue(events, now) : null;
-  if (action.reason === "followUp" && !cue && !context.topic) {
-    action.lane = "check";
-    action.reason = "question";
-  }
-  const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
-    && !!outgoing && !partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
-      && clock.due <= now && tip <= now - 7 * DAY
-      || action.lane === "return" && saved.facts.kind === "return" && saved.facts.disposition === "back"
-        && clock.due <= now);
-  const reminder = action.reason === "reminder" ? w.reminder : null;
-  const reconnect = (action.lane === "personal" || action.lane === "return") && !context.held && !context.caution
-    && contact?.stage !== "watch"
-    && !fundraiser?.afterDialogue && (!!cue || verifiedTopic || !!contact && !context.questions.length);
-  // A mass send or the clock ticking cannot unmark a reviewed chat. A new personal message,
-  // edited tail, payment, task, restriction or expired deadline can.
-  const version = createHash("sha256").update(JSON.stringify([
-    member, gross, account, incoming, outgoing, paid, tip, task, queue, group, action, contact, otherContact, saved?.review, support,
-    events.filter((e) => e[1] !== "bulk").slice(-20), gaps, context.caution, context.sessions, context.acknowledged,
-    a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop, cue, reconnect, reminder, a.teamDate,
-    // Even when the same urgent answer still leads, a new due date must outlive a local reading mark.
-    teamDue > 0 && teamDue <= now,
-  ])).digest("hex").slice(0, 20);
-  return {
-    member, ref, name, handle, conversation: a.conversation, verifiedTopic, version, queue, subscribed, account, seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
+  const row: PulseUndecided = {
+    member: a.member, ref: a.ref, name: a.name, handle: a.handle, conversation: a.conversation, subscribed: a.subscribed, account,
+    seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
     rank: a.legacy ? null : a.rank, grossMills: gross, hasChat, partial: partial || holes.length > 0 || tailOnly,
     lastIn: iso(incoming), lastOut: iso(outgoing), author: last?.[2] ?? earlier?.author ?? null, lastPaid: iso(ms(a.lastPaid)),
     lastTaskAt: iso(task), lastTip: iso(tip), lastQuestion: iso(context.questions.at(-1)?.[0] ?? 0),
     daily, gaps, median, payMedian, recentReturn, attempts: context.sessions, restarts, answered, metrics,
     personalMessages: context.sent.length, personalQuestions: context.questions.length,
-    review: saved?.review ?? null, lastByMe: iso(byMe?.[0] ?? 0), dispatch, dispatchedAt: iso(receipt?.at ?? 0),
+    review: saved?.review ?? null, dispatch, dispatchedAt: iso(receipt?.at ?? 0),
     dispatchedBy: receipt?.by ?? null, supportAt: iso(support), acknowledged: context.acknowledged,
-    acknowledgedAt: iso(context.acknowledgedAt), tipReplyAt: iso(context.tipReplyAt),
-    topic: cue?.topic ?? context.topic, topicAt: iso(cue?.topicAt ?? context.topicAt), cue: cue?.cue ?? null, fundraiser,
-    caution: context.caution, priority: priority(a, w, weight + (reconnect ? 5 : 0), recentReturn), reconnect, reminder, teamDate: a.teamDate ?? null,
-    signal: group, important, reviewAt: contact ? action.nextCheck : null, contact, otherContact, ...action,
+    acknowledgedAt: iso(context.acknowledgedAt), tipReplyAt: iso(context.tipReplyAt), fundraiser,
+    caution: context.caution, teamDate: a.teamDate ?? null, important,
+  };
+  return rowsOf({
+    a, reading, row, now, cue: once(() => findPulseCue(events, now)),
+    clockOf: (peer) => contactClock(inputs, incoming, context.sent, ms(a.firstPaid), peer, ms(earlier?.at)),
+    sent: events.filter((e) => e[1] === "out" && e[0] > now - 30 * DAY),
+    tail: events.filter((e) => e[1] !== "bulk").slice(-20),
+  });
+}
+
+type Decided = "queue" | "lastByMe" | "version" | "verifiedTopic" | "topic" | "topicAt" | "cue" | "reconnect" | "reminder"
+  | "signal" | "reviewAt" | "contact" | "otherContact" | Exclude<keyof Decision, "weight">;
+type PulseUndecided = Omit<FanPulseRow, "priority" | Decided>;
+
+function once<T>(read: () => T): () => T {
+  let known: { value: T } | null = null;
+  return () => (known ??= { value: read() }).value;
+}
+
+/** The row of a reader out of a chat already read: the decision, and what follows from it. */
+function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, tail }: {
+  a: PulseAccount; reading: Reading; row: PulseUndecided; now: number; cue: () => ReturnType<typeof findPulseCue>;
+  clockOf: (peer: FanPulseRow["otherContact"]) => ContactClock;
+  /** The team's messages of thirty days, and the end of the conversation the version tells apart. */
+  sent: PulseEvent[]; tail: PulseEvent[];
+}) {
+  const { context, saved, incoming, outgoing, paid, tip, gross, dispatch, fundraiser, behind, blocked } = reading;
+  return ({ elsewhere, otherContact: sibling, mine, own }: PulseReader): PulseScored => {
+    const queue = account.queue && { ...account.queue, mine };
+    const a = { ...account, queue, elsewhere };
+    const theirs = (e: PulseEvent) => (typeof e[9] === "number" ? own.has(e[9]) : e[9] === true);
+    const byMe = sent.findLast(theirs);
+    // Keep the last known attempt on a sibling page in the sequence even if
+    // someone here wrote again later. Display only the most recent sender.
+    const peer = !blocked && sibling && ms(sibling.at) > incoming && ms(sibling.at) <= now ? sibling : undefined;
+    const otherContact = peer && ms(peer.at) > outgoing ? { ...peer, at: new Date(peer.at).toISOString() } : undefined;
+    const clock = clockOf(peer);
+    const timing = contactStatus(clock, now, Math.max(incoming, paid));
+    const w: Window = { ...reading, clock, contact: timing, otherContact };
+    const teamDue = a.teamDate?.schedule ? Date.parse(a.teamDate.schedule.day + "T00:00:00+03:00") : 0;
+    const base = afterFundraiser(w, decision(a, w));
+    // A contact already made on a planned day satisfies an ordinary topic reminder.
+    // Requests and promises still need their own manual check.
+    const fulfilled = a.teamDate?.schedule?.purpose === "topic" && (Math.max(outgoing, ms(otherContact?.at)) >= teamDue
+      || clock.attempts > 0 && clock.due > teamDue && !!base.window);
+    const result = teamCheck(fulfilled ? 0 : teamDue, w, base);
+    const contact = result.window && result.reason !== "promise" && result.reason !== "fundraiser"
+      && ms(result.nextCheck) === clock.due ? timing : undefined;
+    const group = signal(w, contact);
+    if (contact?.stage === "priority") {
+      result.weight = 76;
+      result.needsAttention = true;
+    } else if (contact?.stage === "watch") {
+      result.weight = 54;
+    } else if (timing?.stage === "backlog" && result.window && result.reason !== "promise") {
+      // The full old base remains filterable, without filling a shift with months of silent chats.
+      result.shift = false;
+      result.weight = 32;
+    }
+    const { weight, ...action } = result;
+    const optional = action.lane === "personal" || action.lane === "return";
+    const cue = optional && !context.caution && !context.held ? findCue() : null;
+    if (action.reason === "followUp" && !cue && !context.topic) {
+      action.lane = "check";
+      action.reason = "question";
+    }
+    const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
+      && !!outgoing && !w.partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
+        && clock.due <= now && tip <= now - 7 * DAY
+        || action.lane === "return" && saved.facts.kind === "return" && saved.facts.disposition === "back"
+          && clock.due <= now);
+    const reminder = action.reason === "reminder" ? w.reminder : null;
+    const reconnect = (action.lane === "personal" || action.lane === "return") && !context.held && !context.caution
+      && contact?.stage !== "watch"
+      && !fundraiser?.afterDialogue && (!!cue || verifiedTopic || !!contact && !context.questions.length);
+    // A mass send or the clock ticking cannot unmark a reviewed chat. A new personal message,
+    // edited tail, payment, task, restriction or expired deadline can.
+    const version = createHash("sha256").update(JSON.stringify([
+      a.member, gross, row.account, incoming, outgoing, paid, tip, ms(a.lastTask), queue, group, action, contact, otherContact, saved?.review, w.support,
+      tail.map((e) => e.slice(0, 11).map((value, i) => (i === 9 ? theirs(e) : value))), w.gaps, context.caution, context.sessions, context.acknowledged,
+      a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop, cue, reconnect, reminder, a.teamDate,
+      // Even when the same urgent answer still leads, a new due date must outlive a local reading mark.
+      teamDue > 0 && teamDue <= now,
+    ])).digest("hex").slice(0, 20);
+    return {
+      ...row, verifiedTopic, version, queue, lastByMe: iso(byMe?.[0] ?? 0),
+      topic: cue?.topic ?? context.topic, topicAt: iso(cue?.topicAt ?? context.topicAt), cue: cue?.cue ?? null,
+      reconnect, reminder, signal: group, reviewAt: contact ? action.nextCheck : null, contact, otherContact, ...action,
+      score: scoreOf(a, w, weight + (reconnect ? 5 : 0), row.recentReturn),
+    };
   };
 }

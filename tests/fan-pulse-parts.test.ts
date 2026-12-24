@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fanPulseListSchema, type FanPulseRow } from "@agency_hub_core/contracts";
 import type { PulseBurst, PulseChat, PulseMember, PulseOperation, PulsePage } from "@agency_hub_core/db";
-import { millsFromDollars } from "@agency_hub_core/shared";
+import { millsFromDollars, PULSE_QUEUES, pulseSlice, type WbPulseQueue } from "@agency_hub_core/shared";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import {
-  decidingTasksSince, movedChats, PULSE_QUEUES, pulseList, pulseSlice, readFanPulseCounts, readFanPulsePaged, talkFor, type Keep, type PulseQueue,
+  decidingTasksSince, movedChats, pulseList, readFanPulseCounts, readFanPulsePaged, talkFor, type Keep,
 } from "../apps/runtime/src/services/fan-pulse.ts";
 import { sourceTemplates } from "../apps/runtime/src/services/fan-sources.ts";
 import { collections } from "../apps/workboard/src/screens/fans/pulse/model.ts";
@@ -158,8 +158,10 @@ describe("a memory and the viewer's snapshot", () => {
   };
   /** The archive's bursts, one an hour around the hours kept: given by the hours asked for, as the query does. */
   const hours = [-9, -8, -7, -6, -5, -4, -1, 0].map((n) => now + n * HOUR);
-  const archive = async (_db: unknown, _page: number, from: Date, to?: Date): Promise<PulseBurst[]> => hours
-    .filter((at) => at >= from.getTime() && (!to || at < to.getTime())).map((at) => ({ hour: at / 1000, fingerprint: "f", price: "0" }));
+  const archive = async (_db: unknown, _page: number, spans: { from: Date; to: Date }[], read: { asOf: Date }): Promise<PulseBurst[]> => hours
+    .filter((at) => at <= read.asOf.getTime() && spans.some(({ from, to }) => at >= from.getTime() && at < to.getTime())).map((at) => ({ hour: at / 1000, fingerprint: "f", price: "0" }));
+  /** Whether each was asked in the snapshot, and the hours. */
+  const asked = (snapshot?: object) => read.bursts.mock.calls.map((call) => [call[0] === snapshot, ...(call[2] as { from: Date; to: Date }[]).flatMap(({ from, to }) => [from.getTime(), to.getTime()])]);
   const taken = () => read.talks.mock.calls.map((call) => (call[3] as PulseBurst[]).map((burst) => burst.hour * 1000));
 
   it.each(Object.entries(ways))("asks for what is kept before the snapshot opens, never in it, and counts a burst once: %s", async (_name, way) => {
@@ -168,15 +170,13 @@ describe("a memory and the viewer's snapshot", () => {
     await way(one, { keep });
     expect([...kept.keys()].sort()).toEqual(["pulse:core:10", "pulse:recurring:10"]);
     // The closed hours once for the core and the memory both, then the last six for the core.
-    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]?.getTime()])).toEqual([
-      [false, now - 175 * DAY - HOUR, now - 6 * HOUR], [false, now - 6 * HOUR, undefined],
-    ]);
+    expect(asked(snapshot)).toEqual([[false, now - 175 * DAY - HOUR, now - 6 * HOUR], [false, now - 6 * HOUR, now + HOUR]]);
     // Almost an hour later a chat has moved: inside the snapshot the hours since the kept ones, and nothing before them.
     vi.setSystemTime(now + 59 * 60_000);
     heads.set(5, new Date(now + 50 * 60_000));
     read.bursts.mockClear();
     await way(one, { keep });
-    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]])).toEqual([[true, now - 6 * HOUR, undefined]]);
+    expect(asked(snapshot)).toEqual([[true, now - 6 * HOUR, now + 119 * 60_000]]);
     expect(taken()).toEqual([hours, hours]);
   });
 
@@ -184,9 +184,7 @@ describe("a memory and the viewer's snapshot", () => {
     read.bursts.mockImplementation(archive);
     const { app: one, snapshot } = guarded();
     await way(one, {});
-    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]?.getTime()])).toEqual([
-      [true, now - 175 * DAY - HOUR, now - 6 * HOUR], [true, now - 6 * HOUR, undefined],
-    ]);
+    expect(asked(snapshot)).toEqual([[true, now - 175 * DAY - HOUR, now - 6 * HOUR], [true, now - 6 * HOUR, now + HOUR]]);
     expect(taken()).toEqual([hours]);
   });
 
@@ -196,12 +194,12 @@ describe("a memory and the viewer's snapshot", () => {
     // The walk began at 13:00; at 14:00 less nine minutes it is still that hour's, past 14:00 the cursor would be too old.
     vi.setSystemTime(now + 9 * 60_000);
     await readFanPulsePaged(app, page, FIRST, { queue: "all", cursor: next! }, { keep: guarded().keep });
-    expect(read.bursts.mock.calls[0]!.slice(2)).toEqual([new Date(now - 175 * DAY - HOUR), new Date(now - 6 * HOUR)]);
+    expect(asked()[0]!.slice(1)).toEqual([now - 175 * DAY - HOUR, now - 6 * HOUR]);
   });
 });
 
 describe("a queue in parts", () => {
-  const walk = async (viewer: typeof FIRST | typeof SECOND, query: { queue?: PulseQueue; limit?: number }) => {
+  const walk = async (viewer: typeof FIRST | typeof SECOND, query: { queue?: WbPulseQueue; limit?: number }) => {
     const parts = [await readFanPulsePaged(app, page, viewer, query)];
     while (parts.at(-1)!.next !== null) parts.push(await readFanPulsePaged(app, page, viewer, { ...query, cursor: parts.at(-1)!.next! }));
     return parts;
@@ -252,7 +250,7 @@ describe("a queue in parts", () => {
       lastTip: i % 9 === 0 ? new Date(now - (i % 2 ? 1 : 8) * DAY).toISOString() : null, account: i % 11 === 0 ? "legacy" : i % 13 === 0 ? "unknown" : "seen",
     } as FanPulseRow));
     const screen = collections(marked, new Map(), asOf);
-    for (const queue of Object.keys(PULSE_QUEUES) as PulseQueue[]) {
+    for (const queue of Object.keys(PULSE_QUEUES) as WbPulseQueue[]) {
       expect([queue, pulseSlice(marked, { queue, now: Date.parse(asOf), limit: 200 }).matched]).toEqual([queue, screen[queue].rows.length]);
     }
     expect(Object.keys(screen).filter((queue) => !(queue in PULSE_QUEUES))).toEqual(["later", "seen"]);

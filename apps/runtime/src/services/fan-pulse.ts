@@ -4,18 +4,22 @@ import { gunzip, gzip } from "node:zlib";
 import { z } from "zod";
 import type { FanPulseDateBody, FanPulseHistory, FanPulseList, FanPulsePage, FanPulsePreview, FanPulseRow } from "@agency_hub_core/contracts";
 import {
-  listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOlderIncoming, pulseOlderOutgoing, pulseOperations, pulseOwnLogins,
-  pulseTalks, pulseTasks, pulseThreads, PULSE_TALK_DAYS, savePulseDate,
-  type Database, type PulseAccount, type PulseBurst, type PulseChat, type PulseMember, type PulseOperation, type PulsePage, type PulseTalk,
+  listPulsePages, pulseBursts, pulseConversation, pulseLatestMessages, pulseMembers, pulseOperations, pulseOwnLogins,
+  pulseTasks, pulseThreads, PULSE_TALK_DAYS, readDmLiveAhead, savePulseDate,
+  type Database, type PulseAccount, type PulseBurst, type PulseChat, type PulseMember, type PulseOperation, type PulsePage, type PulsePageBurst, type PulseRead, type PulseTalk,
 } from "@agency_hub_core/db";
-import { millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import {
+  FAN_PULSE_QUEUES, millsToNumber, pulseQueueCounts, pulseSlice, pulsePreviewText, PULSE_PAGE_SIZE, SPENDER_TIERS, spenderTierOf,
+  type WbPulsePosition, type WbPulseQueue,
+} from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
-import { contactReport } from "./fan-pulse-report.ts";
 import { calibratePulse, peerWeekBounds } from "./fan-pulse-calibration.ts";
 import { DAY, HOUR, ms } from "./fan-pulse-metrics.ts";
-import { pulseRow } from "./fan-pulse-rules.ts";
+import { readTalks } from "./fan-pulse-read.ts";
+import { isPulseFan, pulseRow } from "./fan-pulse-rules.ts";
+import { contactReport } from "./fan-pulse-report.ts";
 import { reactivationAccess } from "./fan-sources.ts";
 import { decodeSignedCursor, encodeSignedCursor, SignedCursorInvalidError, signedCursorKeyRing, type SignedCursorSpec } from "./signed-cursor.ts";
 
@@ -102,8 +106,6 @@ export interface PulseCore {
   olderOut: { conversation: string; at: Date | string; author: string | null }[];
 }
 
-const spent = (m: PulseMember) => !m.service && !m.award && millsToNumber(m.gross) > 0;
-
 // Messages reach the archive with a delay: a burst of the last hours may still grow, so those hours are never kept.
 const BURST_SETTLE_HOURS = 6;
 
@@ -113,7 +115,7 @@ export interface ClosedBursts { until: number; bursts: readonly PulseBurst[] }
 export async function pulseClosedBursts(db: Read, page: number, now: number): Promise<ClosedBursts> {
   const hour = Math.floor(now / HOUR) * HOUR;
   const until = hour - BURST_SETTLE_HOURS * HOUR;
-  return { until, bursts: await pulseBursts(db, page, new Date(hour - PULSE_TALK_DAYS * DAY - HOUR), new Date(until)) };
+  return { until, bursts: await pulseBursts(db, page, [{ from: new Date(hour - PULSE_TALK_DAYS * DAY - HOUR), to: new Date(until) }], { asOf: new Date(now) }) };
 }
 
 /**
@@ -122,28 +124,17 @@ export async function pulseClosedBursts(db: Read, page: number, now: number): Pr
  */
 async function readBursts(db: Read, page: number, now: number, closed: ClosedBursts | null) {
   const { until, bursts } = closed ?? await pulseClosedBursts(db, page, now);
-  return [...bursts, ...await pulseBursts(db, page, new Date(until))];
-}
-
-async function readTalks(db: Read, page: number, conversations: readonly string[], bursts: readonly PulseBurst[]) {
-  const talks = await pulseTalks(db, page, conversations, bursts);
-  const missing = (kind: "in" | "out") => {
-    const found = new Set(talks.filter((talk) => talk.partial || talk.events.some((e) => e[1] === kind)).map((talk) => talk.conversation));
-    return conversations.filter((one) => !found.has(one));
-  };
-  return {
-    talks, older: await pulseOlderIncoming(db, page, missing("in")),
-    olderOut: await pulseOlderOutgoing(db, page, missing("out")),
-  };
+  return [...bursts, ...await pulseBursts(db, page, [{ from: new Date(until), to: new Date(now + HOUR) }], { asOf: new Date(now) })];
 }
 
 /** A page as any of its viewers finds it: standings, money and personal tails, with nobody's `mine` and no other page. */
 export async function readPulseCore(db: Read, page: number, closed: ClosedBursts | null): Promise<PulseCore> {
   const asOf = Date.now();
-  const members = await pulseMembers(db, page);
-  const threads = await pulseThreads(db, page, members.filter((m) => spent(m) && !m.legacy).map((m) => m.member));
+  const read = { asOf: new Date(asOf) };
+  const members = await pulseMembers(db, page, read);
+  const threads = await pulseThreads(db, page, members.filter((m) => isPulseFan(m) && !m.legacy).map((m) => m.member));
   const bursts = await readBursts(db, page, asOf, closed);
-  return { asOf, members, threads, ...await readTalks(db, page, threads.map((t) => t.conversation), bursts) };
+  return { asOf, members, threads, ...await readTalks(db, page, threads.map((t) => t.conversation), bursts, read) };
 }
 
 /**
@@ -178,8 +169,8 @@ interface Board { now: number; members: PulseMember[]; accounts: PulseAccount[];
 const SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 const noTask = { lastTask: null, confirmation: null, similarPostAt: null };
 
-async function withTasks(db: Read, page: number, accounts: readonly PulseAccount[], since?: Date): Promise<PulseAccount[]> {
-  const tasks = new Map((await pulseTasks(db, page, accounts, since)).map(({ member, ...task }) => [member, task]));
+async function withTasks(db: Read, page: number, accounts: readonly PulseAccount[], read: PulseRead, since?: Date): Promise<PulseAccount[]> {
+  const tasks = new Map((await pulseTasks(db, page, accounts, since, read)).map(({ member, ...task }) => [member, task]));
   return accounts.map((a) => ({ ...a, ...tasks.get(a.member) ?? noTask }));
 }
 
@@ -199,21 +190,38 @@ export function decidingTasksSince(accounts: readonly Pick<PulseAccount, "assess
 /** What a memory gave of the page before the snapshot (`keptFor`); with none — nulls, and the snapshot reads it all. */
 interface Kept { core: PulseCore | null; closedBursts: ClosedBursts | null }
 
+/**
+ * What the rows of Workboard have and these reads do not, for the check of one against the other (workboard-compare/rows):
+ * a message as the socket gave it, the mailings counted with those (of the page and of the reader's others), the moment the
+ * page was calibrated at, and when each fan was last seen. Without it a difference of the ground would hide one of the rule.
+ */
+export interface PulseGround { calibrateAt: number; seen: Readonly<Record<string, string>>; bursts: readonly PulsePageBurst[] }
+
+/** The page's mailings of the tails, with the messages the archive has not got yet. */
+export async function pulseBurstsWithLive(db: Read, page: number, now: number): Promise<PulsePageBurst[]> {
+  const spans = [{ from: new Date(Math.floor(now / HOUR) * HOUR - PULSE_TALK_DAYS * DAY - HOUR), to: new Date(now + HOUR) }];
+  const bursts = await pulseBursts(db, page, spans, { asOf: new Date(now), live: await readDmLiveAhead(db, page, { sentWithin: spans }) });
+  return bursts.map((burst) => ({ ...burst, page }));
+}
+
 /** The page at `now` for one viewer, in the caller's snapshot: what is kept as it was given, the rest from the database. */
 async function readBoard(db: Read, input: Kept & {
   page: number; user: number; related: readonly number[]; now: number;
   /** `shown` — every fan's last task; `deciding` — only the tasks a queue depends on. */
   tasks: "shown" | "deciding";
+  ground?: PulseGround | undefined;
 }): Promise<Board> {
-  const { page, user, now, core } = input;
-  const members = core?.members ?? await pulseMembers(db, page);
-  const eligible = members.filter(spent);
+  const { page, user, now, core, ground } = input;
+  const read: PulseRead = { asOf: new Date(now) };
+  const members = core?.members ?? await pulseMembers(db, page, read);
+  const eligible = members.filter(isPulseFan);
+  if (ground) read.live = await readDmLiveAhead(db, page, { conversations: (await pulseThreads(db, page, eligible.map((m) => m.member))).map((t) => t.conversation) });
   const live = new Map((await pulseOperations(db, page, {
-    user, related: input.related, weeks: peerWeekBounds(now), members: eligible.map((m) => m.member),
-  })).map((one) => [one.member, one]));
+    user, related: input.related, weeks: peerWeekBounds(ground?.calibrateAt ?? now), members: eligible.map((m) => m.member), bursts: ground?.bursts,
+  }, read)).map((one) => [one.member, ground ? { ...one, seen: new Date(ground.seen[one.member] ?? 0) } : one]));
   const current = eligible.flatMap((m) => m.legacy ? [] : live.get(m.member) ?? []);
   const asked = core ? movedChats(core, current) : current.flatMap((one) => one.conversation ?? []);
-  const fresh = asked.length ? await readTalks(db, page, asked, await readBursts(db, page, now, input.closedBursts)) : { talks: [], older: [], olderOut: [] };
+  const fresh = asked.length ? await readTalks(db, page, asked, ground?.bursts.filter((one) => one.page === page) ?? await readBursts(db, page, now, input.closedBursts), read) : { talks: [], older: [], olderOut: [] };
   const own = new Set(await pulseOwnLogins(db, user));
   const again = new Set(asked);
   const chats = [...(core?.talks ?? []).filter((one) => !again.has(one.conversation)), ...fresh.talks];
@@ -222,6 +230,7 @@ async function readBoard(db: Read, input: Kept & {
   const olderOut = new Map([...(core?.olderOut ?? []).filter((one) => !again.has(one.conversation)), ...fresh.olderOut]
     .map((one) => [one.conversation, one]));
   const accounts = eligible.flatMap((m): PulseAccount[] => {
+    // The fan's row is gone since the core was read: nobody's.
     const one = live.get(m.member);
     if (!one) return [];
     const key = !m.legacy && one.conversation;
@@ -229,7 +238,7 @@ async function readBoard(db: Read, input: Kept & {
   });
   return {
     now, members, talks: new Map(chats.map((one) => [one.conversation, talkFor(one, own)])),
-    accounts: await withTasks(db, page, accounts, input.tasks === "deciding" ? decidingTasksSince(accounts, now) : undefined),
+    accounts: await withTasks(db, page, accounts, read, input.tasks === "deciding" ? decidingTasksSince(accounts, now) : undefined),
   };
 }
 
@@ -259,93 +268,55 @@ function standings(page: PulsePage, { now, members, accounts }: Board, rows: rea
   };
 }
 
-function studyOf(board: Board, rows: FanPulseRow[], report: boolean | undefined) {
-  const study = calibratePulse(board.accounts, board.talks, board.now);
+/** How the rules would have done on the page's own past, and with `report` what the team's reminders brought in 30 days. */
+function studyOf(board: Board, rows: FanPulseRow[], report: boolean | undefined, at: number) {
+  const study = calibratePulse(board.accounts, board.talks, at);
   if (report) study.reach = contactReport(board.accounts, board.talks, rows, board.now);
   return study;
 }
 
 /** The whole page at once (`fanPulseList`). */
 export async function pulseList(app: AppContext, page: PulsePage, user: number, related: number[],
-  options: { keep?: PulseKeep | undefined; report?: boolean } = {}): Promise<FanPulseList> {
+  options: { keep?: PulseKeep | undefined; report?: boolean; ground?: PulseGround | undefined } = {}): Promise<FanPulseList> {
   const kept = await keptFor(app, page.id, Date.now(), options.keep);
   // A reply, payment or task completion arriving mid-read must not appear on just one side of the decision.
   const board = await app.db.transaction((tx) => readBoard(tx, {
-    page: page.id, user, related, now: Date.now(), ...kept, tasks: "shown",
+    page: page.id, user, related, now: Date.now(), ...kept, tasks: "shown", ground: options.ground,
   }), SNAPSHOT);
   const rows = board.accounts.map((a) => rowOf(board, a));
-  return { ...standings(page, board, rows), rows, calibration: studyOf(board, rows, options.report) };
+  return { ...standings(page, board, rows), rows, calibration: studyOf(board, rows, options.report, options.ground?.calibrateAt ?? board.now) };
 }
 
 // ── Queues ──
-
-const visible = (r: FanPulseRow) => r.account === "seen";
-const whale = (r: FanPulseRow) => spenderTierOf(r.grossMills) === "Whale";
-const inRadar = (r: FanPulseRow) => r.hasChat && ["fade", "lost", "pay", "quiet", "start", "soon"].includes(r.signal);
-type InQueue = (row: FanPulseRow, now: number) => boolean;
-const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row, now);
-
-/** The queues of Workboard's «Пульс» (screens/fans/pulse/model.ts `collections`) as filters of a finished row: they group
- * what `pulseRow` decided and decide nothing. «Отложены» and «Просмотрено» are marks of a browser and are not here. */
-export const PULSE_QUEUES = {
-  shift: seen((r) => r.shift),
-  reconnect: seen((r) => r.reconnect),
-  risk: seen(inRadar),
-  answer: seen((r) => r.lane === "answer"),
-  return: seen((r) => r.lane === "return"),
-  personal: seen((r) => r.lane === "personal"),
-  check: seen((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
-  all: visible,
-  soon: seen((r) => r.signal === "soon"),
-  whales: seen(whale),
-  whaleRisk: seen((r) => whale(r) && inRadar(r)),
-  afterGoal: seen((r) => whale(r) && r.hasChat && r.signal !== "missing" && !!r.fundraiser?.afterDialogue),
-  cohort: (r) => !!r.review?.checkpoint,
-  reviewed: (r) => !!r.review?.checkpoint?.outcome,
-  important: seen((r) => r.important),
-  written: seen((r) => !!r.lastByMe),
-  planned: seen((r) => !!r.teamDate?.schedule),
-  upcoming: seen((r, now) => ms(r.nextCheck) > now && ms(r.nextCheck) <= now + 2 * DAY),
-  returns: seen((r) => r.recentReturn),
-  guard: seen((r) => !!r.caution || r.reason === "boundary" || r.reason === "chargeback"),
-  sent: seen((r) => r.dispatch !== "none"),
-  tips: seen((r, now) => !!r.lastTip && ms(r.lastTip) >= now - 7 * DAY),
-  tasks: seen((r) => !!r.queue),
-  mine: seen((r) => !!r.queue?.mine),
-  pause: seen((r) => r.lane === "hold" || r.lane === "wait"),
-  other: (r) => !visible(r) && r.account !== "legacy",
-  archive: (r) => r.account === "legacy",
-} satisfies Record<string, InQueue>;
-export type PulseQueue = keyof typeof PULSE_QUEUES;
-const queueNames = Object.keys(PULSE_QUEUES) as PulseQueue[];
-
-export function pulseQueueCounts(rows: readonly FanPulseRow[], now: number): Record<PulseQueue, number> {
-  return Object.fromEntries(queueNames.map((name) => [name, rows.filter((r) => PULSE_QUEUES[name](r, now)).length])) as Record<PulseQueue, number>;
-}
 
 /** A page's counters without a single fan. */
 export type FanPulseCounts = Omit<FanPulseList, "rows" | "calibration"> & {
   /** Fans in «Пульс» and, of them, with a chat; `visible…` — of those the page sees. */
   fans: number; chats: number; visibleChats: number;
-  counts: Record<PulseQueue, number>;
+  counts: Record<WbPulseQueue, number>;
 };
 
 function countsOf(page: PulsePage, board: Board, rows: readonly FanPulseRow[]): FanPulseCounts {
   return {
     ...standings(page, board, rows), fans: rows.length, chats: rows.filter((r) => r.hasChat).length,
-    visibleChats: rows.filter((r) => visible(r) && r.hasChat).length, counts: pulseQueueCounts(rows, board.now),
+    visibleChats: rows.filter((r) => r.account === "seen" && r.hasChat).length, counts: pulseQueueCounts(rows, board.now),
   };
+}
+
+/** A page of the directory with its figures. */
+export function pulsePageWithFigures(page: FanPulsePage, { page: _, counts, ...standing }: FanPulseCounts) {
+  return { ...page, counts, standing };
 }
 
 /** The counters of these of the viewer's pages (`pulseScopeFor`), one page after another: the same rows as the list's,
  * counted here instead of in the browser. */
 export async function readFanPulseCounts(app: AppContext, input: { user: number; pages: readonly PulsePage[]; related: readonly number[] },
-  options: { keep?: PulseKeep | undefined } = {}): Promise<{ pages: FanPulseCounts[] }> {
+  options: { keep?: PulseKeep | undefined; ground?: PulseGround | undefined } = {}): Promise<{ pages: FanPulseCounts[] }> {
   const pages: FanPulseCounts[] = [];
   for (const page of input.pages) {
     const kept = await keptFor(app, page.id, Date.now(), options.keep);
     const board = await app.db.transaction((tx) => readBoard(tx, {
-      page: page.id, user: input.user, related: input.related, now: Date.now(), ...kept, tasks: "deciding",
+      page: page.id, user: input.user, related: input.related, now: Date.now(), ...kept, tasks: "deciding", ground: options.ground,
     }), SNAPSHOT);
     pages.push(countsOf(page, board, board.accounts.map((a) => rowOf(board, a))));
   }
@@ -354,7 +325,6 @@ export async function readFanPulseCounts(app: AppContext, input: { user: number;
 
 // ── A queue in parts ──
 
-export const PULSE_PAGE_SIZE = 50;
 const PULSE_PAGE_MAX = 200;
 
 const position = z.object({
@@ -362,92 +332,94 @@ const position = z.object({
   asOf: z.number().int().positive(),
   /** The last row served. */
   after: z.object({ priority: z.number().int(), gross: z.number().int(), member: z.number().int().positive() }).strict(),
-}).strict();
-type Position = z.infer<typeof position>;
-const CURSOR: SignedCursorSpec<Position> = { domain: "agency-hub:fan-pulse-cursor:v1", state: position, ttlMs: 10 * 60_000 };
-
-type Place = Pick<FanPulseRow, "priority" | "grossMills" | "member">;
-/** Workboard's order «По приоритету». */
-const byPriority = (a: Place, b: Place) => b.priority - a.priority || b.grossMills - a.grossMills || a.member - b.member;
-
-/** The part of a queue after `after`: its rows, how many the queue holds and whether more follow. Pure. */
-export function pulseSlice(rows: readonly FanPulseRow[], input: { queue: PulseQueue; now: number; limit: number; after?: Position["after"] | undefined }) {
-  const { queue, now, limit, after } = input;
-  const all = rows.filter((r) => PULSE_QUEUES[queue](r, now)).sort(byPriority);
-  const rest = after ? all.filter((r) => byPriority(r, { priority: after.priority, grossMills: after.gross, member: after.member }) > 0) : all;
-  return { rows: rest.slice(0, limit), matched: all.length, more: rest.length > limit };
-}
+}).strict() satisfies z.ZodType<WbPulsePosition>;
+const CURSOR: SignedCursorSpec<WbPulsePosition> = { domain: "agency-hub:fan-pulse-cursor:v1", state: position, ttlMs: 10 * 60_000 };
 
 export type FanPulsePart = FanPulseCounts & Pick<FanPulseList, "rows" | "calibration"> & {
-  queue: PulseQueue;
+  queue: WbPulseQueue;
   /** The rows of the whole queue. */
   matched: number;
   /** The next part's cursor; null — this is the last one. */
   next: string | null;
 };
 
+export interface PulsePartQuery { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }
+
 /**
- * One queue of the page, `limit` rows at a time, in the order of priority. The cursor is the viewer's own: it is good for
- * this login, page, set of accessible pages, queue and size, and for ten minutes. A later part is worked out for the first
- * one's moment with what the database holds now, so a fan whose priority changed in between may repeat or be missed:
- * a client keeps rows by `member`. The calibration comes with the first part alone.
+ * What part of a queue is asked for: `from` — the opened cursor. The cursor is the viewer's own: it is good for this login,
+ * page, set of accessible pages, queue and size, and for ten minutes.
  */
-export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer: { user: number; related: readonly number[] },
-  query: { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }, options: { keep?: PulseKeep | undefined; report?: boolean } = {}): Promise<FanPulsePart> {
-  const { user, related } = viewer;
+export function pulseWalk(app: Pick<AppContext, "config">, page: Pick<PulsePage, "id">, viewer: { user: number; related: readonly number[] }, query: PulsePartQuery) {
   const { limit = PULSE_PAGE_SIZE } = query;
-  const queue = queueNames.find((name) => name === (query.queue ?? "all"));
+  const queue = FAN_PULSE_QUEUES.find((name) => name === (query.queue ?? "all"));
   if (!queue) throw new BadRequestError("No such queue");
   if (!Number.isInteger(limit) || limit < 1 || limit > PULSE_PAGE_MAX) throw new BadRequestError(`limit is 1 to ${PULSE_PAGE_MAX}`);
-  const scope = { user, page: page.id, related: [...related].sort((a, b) => a - b).join(","), queue, limit };
+  const scope = { user: viewer.user, page: page.id, related: [...viewer.related].sort((a, b) => a - b).join(","), queue, limit };
   const ring = signedCursorKeyRing(app.config);
-  let from: Position | null = null;
-  if (query.cursor !== undefined) {
+  const open = (cursor: string): WbPulsePosition => {
     try {
-      from = decodeSignedCursor(CURSOR, query.cursor, { scope, now: new Date() }, ring);
+      return decodeSignedCursor(CURSOR, cursor, { scope, now: new Date() }, ring);
     } catch (error) {
       if (error instanceof SignedCursorInvalidError) throw new BadRequestError("Start the list again", { reason: "cursor_invalid" });
       throw error;
     }
-  }
+  };
+  return {
+    queue, limit, from: query.cursor === undefined ? undefined : open(query.cursor), open,
+    sign: (position: WbPulsePosition) => encodeSignedCursor(CURSOR, { scope, now: new Date(), state: position }, ring),
+  };
+}
+
+/**
+ * One queue of the page, `limit` rows at a time, in the order of priority (`pulseWalk`). A later part is worked out for the first
+ * one's moment with what the database holds now, so a fan whose priority changed in between may repeat or be missed:
+ * a client keeps rows by `member`. The calibration comes with the first part alone.
+ */
+export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer: { user: number; related: readonly number[] },
+  query: PulsePartQuery, options: { keep?: PulseKeep | undefined; report?: boolean; ground?: PulseGround | undefined } = {}): Promise<FanPulsePart> {
+  const { user, related } = viewer;
+  const { queue, limit, from, sign } = pulseWalk(app, page, viewer, query);
   const kept = await keptFor(app, page.id, from?.asOf ?? Date.now(), options.keep);
   return app.db.transaction(async (tx) => {
     const now = from?.asOf ?? Date.now();
-    const board = await readBoard(tx, { page: page.id, user, related, now, ...kept, tasks: "deciding" });
+    const board = await readBoard(tx, { page: page.id, user, related, now, ...kept, tasks: "deciding", ground: options.ground });
     const ranked = board.accounts.map((a) => rowOf(board, a));
     const part = pulseSlice(ranked, { queue, now, limit, after: from?.after });
     const shown = new Set(part.rows.map((r) => r.member));
     // The rows shown carry the fan's last task whenever it was.
-    const whole = new Map((await withTasks(tx, page.id, board.accounts.filter((a) => shown.has(a.member)))).map((a) => [a.member, rowOf(board, a)]));
+    const whole = new Map((await withTasks(tx, page.id, board.accounts.filter((a) => shown.has(a.member)), { asOf: new Date(now) })).map((a) => [a.member, rowOf(board, a)]));
     const last = part.rows.at(-1);
     return {
       ...countsOf(page, board, ranked), queue, matched: part.matched, rows: part.rows.map((r) => whole.get(r.member)!),
-      calibration: from ? null : studyOf(board, ranked, options.report),
-      next: part.more && last ? encodeSignedCursor(CURSOR, {
-        scope, now: new Date(), state: { asOf: now, after: { priority: last.priority, gross: last.grossMills, member: last.member } },
-      }, ring) : null,
+      calibration: from ? null : studyOf(board, ranked, options.report, options.ground?.calibrateAt ?? now),
+      next: part.more && last ? sign({ asOf: now, after: { priority: last.priority, gross: last.grossMills, member: last.member } }) : null,
     };
   }, SNAPSHOT);
 }
 
 /** Only this read gets excerpts. The directory, searches of the whole roster and the shared counts stay text-free. */
-export async function pulsePreviews(app: AppContext, page: PulsePage, members: readonly number[]): Promise<{ messages: FanPulsePreview[] }> {
-  const rows = await pulseLatestMessages(app.db, page.id, members);
+export async function pulsePreviews(app: AppContext, page: PulsePage, members: readonly number[],
+  options: { ground?: PulseGround | undefined } = {}): Promise<{ messages: FanPulsePreview[] }> {
+  const now = Date.now();
+  const read: PulseRead = { asOf: new Date(now) };
+  let bursts: PulseBurst[] | undefined;
+  if (options.ground) {
+    bursts = options.ground.bursts.filter((one) => one.page === page.id);
+    read.live = await readDmLiveAhead(app.db, page.id, { conversations: (await pulseThreads(app.db, page.id, members)).map((t) => t.conversation) });
+  }
+  const rows = await pulseLatestMessages(app.db, page.id, members, read, bursts);
   return {
-    messages: rows.map(({ member, conversation, kind, sender, at, media, text }) => {
-      const line = text.trim().replace(/\s+/gu, " ");
-      const chars = Array.from(line);
-      return { member, conversation, kind, sender, at: new Date(at).toISOString(), media,
-        text: chars.length > 180 ? chars.slice(0, 179).join("") + "…" : line };
-    }),
+    messages: rows.map(({ member, conversation, kind, sender, at, media, text }) =>
+      ({ member, conversation, kind, sender, at: new Date(at).toISOString(), media, text: pulsePreviewText(text) })),
   };
 }
 
 export async function pulseHistory(app: AppContext, page: PulsePage, member: number, before?: string): Promise<FanPulseHistory> {
-  const result = await pulseConversation(app.db, page.id, member, before);
+  const now = new Date();
+  const result = await pulseConversation(app.db, page.id, member, { asOf: now }, before);
   if (!result) throw new NotFoundError("No such conversation");
   return {
-    member, before: result.before, asOf: new Date().toISOString(),
+    member, before: result.before, asOf: now.toISOString(),
     messages: result.rows.map(({ id, at, kind, sender, text, media, price }) => ({
       id, kind, sender, text, media, at: new Date(at).toISOString(), priceMills: price === null ? null : millsToNumber(price),
     })),

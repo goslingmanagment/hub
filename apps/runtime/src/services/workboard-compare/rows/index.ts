@@ -4,6 +4,9 @@ import { accountReportsCheck } from "./accountReports.ts";
 import { accountStartCheck } from "./accountStart.ts";
 import type { AnyRowsCheck } from "./check.ts";
 import { clientSendCustodyListCheck } from "./clientSendCustodyList.ts";
+import { fanPulseListCheck } from "./fanPulseList.ts";
+import { fanPulsePagesCheck } from "./fanPulsePages.ts";
+import { fanPulsePreviewsCheck } from "./fanPulsePreviews.ts";
 import { mattersListCheck } from "./mattersList.ts";
 import { mattersWaitingCheck } from "./mattersWaiting.ts";
 import { offPlatformPendingCheck } from "./offPlatformPending.ts";
@@ -34,6 +37,9 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   accountReportsCheck,
   accountStartCheck,
   clientSendCustodyListCheck,
+  fanPulseListCheck,
+  fanPulsePagesCheck,
+  fanPulsePreviewsCheck,
   mattersListCheck,
   mattersWaitingCheck,
   offPlatformPendingCheck,

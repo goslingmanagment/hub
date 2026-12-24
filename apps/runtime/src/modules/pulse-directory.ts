@@ -7,7 +7,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, replyAbortSignal, runAnalytics } from "../services/analytics-budget.ts";
 import type { AuthPrincipal } from "../services/auth.ts";
 import { AppError } from "../services/errors.ts";
-import { pulseDirectory, pulseScopeFor, readFanPulseCounts, type FanPulseCounts, type PulseKeep } from "../services/fan-pulse.ts";
+import { pulseDirectory, pulsePageWithFigures, pulseScopeFor, readFanPulseCounts, type FanPulseCounts, type PulseKeep } from "../services/fan-pulse.ts";
 import { pulseCountsKeep, pulseKeep, type PulseCountsKeep } from "./kept.ts";
 
 type Scope = Awaited<ReturnType<typeof pulseScopeFor>>;
@@ -39,9 +39,7 @@ export async function readPulseDirectory(
   return {
     pages: pages.map((page, i) => {
       const known = figures.get(scope.pages[i]!.id);
-      if (known === undefined) return page;
-      const { page: _, counts, ...standing } = known;
-      return { ...page, counts, standing };
+      return known === undefined ? page : pulsePageWithFigures(page, known);
     }),
   };
 }

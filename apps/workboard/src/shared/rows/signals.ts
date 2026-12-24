@@ -21,7 +21,7 @@ const TOPICS_OF: Readonly<Record<WbKindName, readonly WorkboardLiveTopic[]>> = {
   // it change no read.
   ledgerPay: [], ledgerReport: [], sourceHealth: [], presence: [], sourceSync: [], sourceView: [],
   // On no wire.
-  sourceTexts: [],
+  sourceTexts: [], burst: [],
 };
 
 export function topicsOf(changes: readonly WireChange[] | "all"): readonly WorkboardLiveTopic[] {

@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
+} from "@agency_hub_core/db";
+import { millsFromDollars, pulsePriority, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
+
+import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
+import { talkFor } from "../apps/runtime/src/services/fan-pulse.ts";
+import { fanAnswersAt, fanRowOf, pulseKind, type FanReading } from "../apps/runtime/src/workboard/kinds/pulse.ts";
+
+// A fan of «Пульс» is one row for everybody: it has to turn by itself at every threshold of the rule, and to give each
+// reader what the rule says to THEM — of the pages open to them, of their own messages, of the task in their hand.
+
+const MINUTE = 60_000;
+const at = (text: string) => Date.parse(`2026-12-${text}+03:00`);
+const NOW = at("10T07:03:30");
+const [ANNA, ANNA_TOO, BOB, LENA] = [7, 17, 8, 9];
+const HANDS = [[ANNA, ANNA_TOO], [BOB]];
+
+const member: PulseMember = {
+  member: 1, ref: "501", name: "Fan", handle: "fan", platform: "fansly", rank: 0, total: 0, legacy: false, service: false, award: false,
+  gross: String(millsFromDollars(700)), firstPaid: new Date(NOW - 300 * DAY), lastPaid: new Date(NOW - 40 * DAY), lastTip: null, payments: [], priorGross: "0",
+};
+const quiet: PulseFacts = {
+  member: 1, platform: "fansly", accountProbeAt: new Date(NOW - DAY), accountMissSince: null, accountProbeResolved: true, accountContactability: null,
+  publicCheckedAt: null, publicFound: null, subscribed: true, seen: null, conversation: "33", visible: true, history: "complete", head: null,
+  unavailable: false, missingTimes: [], reversal: false, custom: false, assessment: null, teamDate: null, lastSend: null, quarantinedUntil: null,
+  unheld: [], leasedUntil: null, heldUntil: null, sending: false, outreachAt: null, queue: null, peers: [], peerWeeks: [], contacts: [],
+};
+const said = (moment: number, kind: PulseSentEvent[1], text: string, sender: number | null = null, until?: number): PulseSentEvent =>
+  [moment, kind, sender === null ? null : `person ${sender}`, text.includes("?"), false, false, false, false, false, sender, text, until];
+const fan = (moment: number, text = "A thought") => said(moment, "in", text);
+const team = (moment: number, sender: number | null = ANNA, text = "I remember") => said(moment, "out", text, sender);
+/** Two weeks of a conversation, the fan's last word six days before `last`'s own hour. */
+const talked = (last: number) => [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => fan(last - n * DAY));
+
+const reading = (events: PulseSentEvent[], facts: Partial<PulseFacts> = {}, more: Partial<FanReading> = {}): FanReading => {
+  const chat: PulseChat | undefined = events.length === 0 ? undefined
+    : { conversation: "33", events, last: new Date(events.at(-1)![0]), first: new Date(events[0]![0]), partial: false };
+  return {
+    member, facts: { ...quiet, head: chat?.last ?? null, ...facts }, task: { lastTask: null, confirmation: null, similarPostAt: null },
+    chat, olderIn: null, olderOut: null, last: null, ...more,
+  };
+};
+
+/** Each has a threshold of its own today: when, as the row has to name it. */
+const cases: Record<string, { one: FanReading; turns: string[] }> = {
+  "the pause here, day after day": { one: reading(talked(at("05T12:30:00"))), turns: ["10T12:30:00", "11T00:00:00"] },
+  "a colleague's lease, then the task is Bob's": {
+    one: reading([...talked(at("08T12:00:00")), team(at("08T13:00:00"))], {
+      queue: { name: "Goal", leaseUntil: at("10T13:07:20"), lease: { login: ANNA, by: "Anna" }, assignee: { login: BOB, by: "Bob" } },
+    }),
+    turns: ["10T13:07:20", "11T00:00:00"],
+  },
+  "a chat not to be trusted, a hold after it, a send nobody has seen": {
+    one: reading([...talked(at("09T20:00:00"))], { quarantinedUntil: at("10T09:11:12"), heldUntil: at("10T20:40:05"), unheld: [["m1", at("08T11:22:33")]] }),
+    turns: ["10T11:22:33", "10T20:40:05", "11T00:00:00"],
+  },
+  "a talk on one page that ends today, the team's older words on two": {
+    one: reading([...talked(at("01T10:00:00")), team(at("01T11:00:00"))], {
+      peers: [[2, at("03T15:20:00")]], contacts: [[3, at("03T18:00:00"), null, "mia-3"], [2, at("03T15:20:00"), "Bob", "mia-2"]],
+    }),
+    turns: ["10T15:20:00", "10T18:00:00", "11T00:00:00"],
+  },
+  "the last word before the tail, and the team's leaving the two months": {
+    one: reading([fan(NOW - 175 * DAY + 3 * HOUR + 10_000), team(NOW - 175 * DAY + 5 * HOUR + 10_000)], { contacts: [[2, NOW - 60 * DAY + 8 * HOUR + 10_000, "Bob", "mia-2"]] }),
+    turns: [],
+  },
+  "a topic a day old, a text no longer kept": {
+    one: reading([...talked(at("04T12:00:00")), team(at("04T13:00:00")), said(at("05T09:00:00"), "in", "I walk the dog, I have an exam tomorrow", null, at("10T16:00:00"))], {
+      assessment: {
+        at: at("09T18:30:00") / 1000, incoming: at("05T09:00:00") / 1000, outgoing: at("04T13:00:00") / 1000, disposition: "back", caution: null, guarded: false,
+        scope: "normal", kind: "topic", intent: "conversation", ack: null, checkpoint: { at: at("09T18:30:00") / 1000, prior: "skip", outcome: "care" },
+      },
+    }),
+    turns: [],
+  },
+};
+
+describe("a fan's row", () => {
+  it.each(Object.entries(cases))("is right at every minute of a day: %s", (_name, { one, turns }) => {
+    const around = { hands: HANDS, live: new Set<string>() };
+    const answer = (ms: number) => wbCanonicalJson(fanAnswersAt(one, around, ms));
+    const due = (ms: number) => fanRowOf(1, one, around, new Date(ms)).dueAt!.getTime();
+    let row = { answer: answer(NOW), due: due(NOW) };
+    const found: string[] = [];
+    for (let ms = NOW; ms <= NOW + DAY; ms += MINUTE) {
+      const now = answer(ms);
+      if (row.due <= ms) {
+        if (now !== row.answer) found.push(new Date(row.due + 3 * HOUR).toISOString().slice(8, 16));
+        row = { answer: now, due: due(ms) };
+      }
+      expect(now, new Date(ms).toISOString()).toBe(row.answer);
+    }
+    // What the page's calibration takes of the fan moves at midnight alone, though the chat's tail loses its end all day.
+    const taken = new Map<string, string>();
+    for (let ms = NOW; ms <= NOW + DAY; ms += HOUR) {
+      const read = { ...one, chat: (one.chat && pulseChatAt(one.chat, ms)) ?? undefined };
+      const share = JSON.stringify(fanRowOf(1, read, around, new Date(ms)).doc.tally.share);
+      const day = `${ms < at("11T00:00:00")} ${fanAnswersAt(read, around, ms).whole}`;
+      expect(share, new Date(ms).toISOString()).toBe(taken.get(day) ?? share);
+      taken.set(day, share);
+    }
+    // To the minute: a threshold nobody names is found to half of one.
+    for (const turn of turns) expect(found).toContain(turn.slice(0, 8));
+  });
+
+  const viewers: Record<string, { own: number[]; pages: number[] }> = {
+    "every page": { own: [LENA], pages: [1, 2, 3] },
+    "this page alone": { own: [LENA], pages: [1] },
+    "this one and the third": { own: [LENA], pages: [1, 3] },
+    "Anna's other login": { own: [ANNA_TOO, ANNA], pages: [1] },
+    "Bob, on every page": { own: [BOB], pages: [1, 2, 3] },
+  };
+
+  it.each(Object.entries(viewers))("says to %s what today's rule says to them", (_name, { own, pages }) => {
+    const viewer = { userId: own[0]!, relatedPages: new Map([[1, new Set(pages)]]) } as unknown as WbViewer;
+    const open = new Set(pages.filter((page) => page !== 1));
+    for (const [name, { one }] of Object.entries(cases)) {
+      for (const now of [NOW, NOW + 9 * HOUR]) {
+        const { facts } = one;
+        const logins = new Set(own);
+        const chat = one.chat && pulseChatAt(one.chat, now);
+        const before = (kind: string) => (chat?.events.some((event) => event[1] === kind) ? undefined : one.chat?.events.findLast((event) => event[1] === kind));
+        const [olderIn, olderOut] = [before("in"), before("out")];
+        const old = pulseRow({
+          ...one.member, rank: 1, ...one.task, olderIn: olderIn ? new Date(olderIn[0]) : null, olderOut: olderOut ? { at: new Date(olderOut[0]), author: olderOut[2] } : null,
+          ...pulseOperationAt(facts, now, {
+            logins, elsewhere: pulseBusyPagesAt(facts, now).some((page) => open.has(page)),
+            otherContact: pulseContactsAt(facts, now).find(({ page }) => open.has(page))?.contact ?? null,
+          }),
+        }, chat ? talkFor(chat, logins) : undefined, now);
+        const stored = fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(now));
+        const { score, last, contact, otherContact, ...fan } = pulseKind.forViewer(stored as never, viewer) as WbPulseDoc;
+        const read = { ...fan, contact: contact ?? undefined, otherContact: otherContact ?? undefined, rank: 1, seenAt: null, priority: pulsePriority({ score, ...fan }, null, now) };
+        expect(last).toBeNull();
+        expect(read, `${name} at ${new Date(now).toISOString()}`).toEqual(old);
+        // The other pages are named to whoever has them open.
+        const told = JSON.stringify(read);
+        for (const page of [2, 3]) if (!open.has(page)) expect(told).not.toContain(`mia-${page}`);
+      }
+    }
+  });
+});

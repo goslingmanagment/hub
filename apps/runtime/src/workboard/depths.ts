@@ -14,7 +14,7 @@ const DEPTHS: Record<WbKindName, "whole" | "days" | "asked"> = {
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
-  work: "asked", sourceTexts: "asked",
+  work: "asked", sourceTexts: "asked", burst: "asked",
 };
 
 const DAYS = 31;
