@@ -168,7 +168,7 @@ const message = z.object({
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
   messages: z.array(message.extend({
-    /** Only the owner's transcript includes the captured body of a deleted line. Its kind stays "deleted". */
+    /** Present when the reader can see the captured body of a deleted line. Its kind stays "deleted". */
     originalKind: message.shape.kind.exclude(["deleted", "pending"]).optional(),
   })),
 });

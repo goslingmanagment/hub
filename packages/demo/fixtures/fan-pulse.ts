@@ -322,7 +322,7 @@ export const fanPulseHandlers: DemoHandlers = {
       })));
       for (const index of [9, 10]) {
         const line = lines[index]!;
-        lines[index] = request.role === "owner"
+        lines[index] = request.role === "owner" || request.role === "chatter"
           ? { ...line, kind: "deleted", originalKind: index === 9 ? "us" : "fan" }
           : { ...line, kind: "deleted", sender: null, text: "" };
       }
