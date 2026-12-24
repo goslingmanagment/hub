@@ -50,6 +50,20 @@ export async function listStoredShiftNumbers(
   }));
 }
 
+/** The parts of the pages of these shifts, as stored: whether a row is still of its shift is the caller's to say. */
+export async function listStoredShiftParts(
+  db: Database, shifts: readonly { userId: number; startedAt: Date }[],
+): Promise<Array<Pick<StoredShiftNumbers, "userId" | "startedAt" | "endedAt" | "revision"> & { byPage: Record<string, unknown> | null }>> {
+  if (shifts.length === 0) return [];
+  const result = await db.execute<{ user_id: Num; started_at: Stamp; ended_at: Stamp; revision: Num; by_page: Record<string, unknown> | null }>(sql`
+    select n.user_id, n.started_at, n.ended_at, n.revision, n.numbers->'byPage' as by_page
+      from unnest(${sql.param(shifts.map((one) => String(one.userId)))}::bigint[], ${sql.param(shifts.map((one) => one.startedAt.toISOString()))}::timestamptz[]) as s(user_id, started_at)
+      join shift_numbers n on n.user_id = s.user_id and n.started_at = s.started_at`);
+  return result.rows.map((row) => ({
+    userId: Number(row.user_id), startedAt: new Date(row.started_at), endedAt: new Date(row.ended_at), revision: Number(row.revision), byPage: row.by_page,
+  }));
+}
+
 /** Writes a closed shift's numbers over whatever its start held. One short statement: no transaction is held. */
 export async function upsertShiftNumbers(db: Database, row: Omit<StoredShiftNumbers, "computedAt">, now: Date): Promise<void> {
   await db.execute(sql`

@@ -588,6 +588,12 @@ export async function listPersonWorkingPageRows(db: Database, personIds?: readon
   }));
 }
 
+/** The working pages of everyone, as ids. */
+export async function listPersonWorkingPageIds(db: Database): Promise<Array<Pick<PersonWorkingPageRow, "personId" | "pageId">>> {
+  const result = await db.execute<Row>(sql`select person_id, page_id from person_working_pages order by person_id, position`);
+  return result.rows.map((row) => ({ personId: Number(row.person_id), pageId: Number(row.page_id) }));
+}
+
 /** Use one Moscow day for roster and state changes in the registry writer's transaction. */
 export async function setStaffingDay(db: Database, day: string): Promise<void> {
   await db.execute(sql`select set_config('agency_hub.staffing_day', ${day}, true)`);

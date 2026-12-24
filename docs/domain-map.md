@@ -74,6 +74,17 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
     OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. Read the old way: a chat's
     history, and the owner's own list, for his thirty days (`calibration.reach`) are in no row.
+  - `work` — a piece of a person's work, a shift or a look-in, by its login and its start: all the shift book keeps of it, since
+    the first day the book covers. `teamShifts` is made of it. The rule is `chatter-work.ts` on both roads. One going on keeps moments (the
+    last action, since when it is silent) and its reader counts the minutes (`workAt`), so the clock writes nothing; it ends at its `due_at`.
+    A late minute, a hand-in, a line of the schedule leads to every piece of that person it can reach, and a key no piece has goes.
+  - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`, since 09.11.2026: a closed one as the job
+    stored it (`shift_numbers`, 0512), one going on counted from its messages once a minute, at its login's own second. The count is
+    `shift-count.ts` (the facts of a review in `shift-review-facts.ts`) on both roads, what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
+    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`. `accountShiftLive` stays on the old read: it is
+    about chats — who waits this second, what the page's socket saw — and of no shift's row.
+  - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
+    follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
     often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
@@ -133,7 +144,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 |---|---|---|
 | Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
-| What a shift is | `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
+| What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
 | What is due on a report: the check, «Подтвердите» after 10 minutes, the signature, a take still asked | `workboard/deadlines.ts`: the scheduler's leader every 3 s, each write on the board for its own report; the worker's 10-minute pass is the backstop | A GET writes nothing (`tests/read-only-gets.integration.test.ts`): never move a report from a read. The three may meet on one report, so every step decides again under the lock. The ledger gets 5 s, outside every lock |
 | Report lines against sales | `report-line-pairs.ts`, shown by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |

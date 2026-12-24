@@ -891,7 +891,7 @@ async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until
     username: one.username,
     shift: wholeShiftOf(scoped.get(one.userId)?.work ?? [], one.work.startedAt) ?? one.work,
   }));
-  const jobs = await shiftJobsOf({ db }, { found, everyone: views.everyone, around: { from: readFrom, to: readTo }, now });
+  const jobs = await shiftJobsOf(db, { found, everyone: views.everyone, around: { from: readFrom, to: readTo }, now });
   const stored = await timedPhase("stored", () => storedRowsFor({ db }, jobs));
   // By the money's shift (`numbersKey`): with a page asked it may begin later than the whole one its numbers are of.
   const numbers = new Map(jobs.jobs.map((job, at) => [

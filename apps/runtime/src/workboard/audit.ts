@@ -17,7 +17,7 @@ import { wbContentHash } from "./content-hash.ts";
 import { WB_DAY_KIND } from "./days.ts";
 import { inSavepoint, isRowsFault } from "./faults.ts";
 import { isFilled, workboardQueues } from "./health.ts";
-import type { WbComputed, WbKind } from "./kind.ts";
+import { readsByTimer, type WbComputed, type WbKind } from "./kind.ts";
 import { SLICE } from "./lane.ts";
 import { withProjectorRead, type WbRead } from "./read.ts";
 import { assertComputed } from "./registry.ts";
@@ -59,9 +59,9 @@ const STATE: Pace = { whole: HOUR_MS };
 
 /** How often every kind is gone through. */
 export const WB_PACES: Record<WbKindName, Pace> = {
-  sale: CALENDAR, shift: CALENDAR, shiftQuality: CALENDAR, dayPage: CALENDAR, report: CALENDAR, reportNote: CALENDAR, pot: CALENDAR,
+  work: CALENDAR, sale: CALENDAR, shift: CALENDAR, shiftQuality: CALENDAR, dayPage: CALENDAR, report: CALENDAR, reportNote: CALENDAR, pot: CALENDAR,
   moneyTask: CALENDAR, ledgerPay: CALENDAR, ledgerReport: CALENDAR, ledgerQuestion: CALENDAR, guide: CALENDAR,
-  page: STATE, person: STATE, work: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
+  page: STATE, person: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
   matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,
   sourceHealth: STATE, presence: STATE, burst: STATE, pulse: STATE, pulsePage: STATE, sourceFan: STATE, source: STATE,
   sourceView: STATE, sourceSync: STATE, sourceTexts: STATE,
@@ -335,7 +335,7 @@ export class WbAuditor {
 
 /** Whether a row that differs in these fields may differ by its timer alone. */
 function timedPaths(kind: WbKind): (paths: readonly string[]) => boolean {
-  const timers = kind.inputs.flatMap((input) => (input.view === undefined ? [] : [input.feeds]));
+  const timers = kind.inputs.flatMap((input) => (!readsByTimer(input) ? [] : [input.view === undefined ? undefined : input.feeds]));
   if (timers.includes(undefined)) return () => true;
   const fields = timers.flatMap((feeds) => feeds ?? []);
   return (paths) => paths.length > 0 && paths.every((path) => fields.some((field) => path.startsWith(field) && ["", ".", "["].includes(path.charAt(field.length))));

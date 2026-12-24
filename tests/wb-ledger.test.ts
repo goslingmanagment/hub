@@ -14,7 +14,7 @@ import { ledgerMonthOf, ownPayMonthsOf } from "../apps/runtime/src/services/ledg
 const NOW = new Date("2026-12-10T12:00:00Z");
 const VIEWER: WbViewer = {
   userId: 2, role: "chatter", ownLogins: new Set([2]), personId: 7, owner: false, pages: new Set(), assignedPages: new Set(), chatPages: new Set(), customsPages: null,
-  reportUsers: new Set([2]), ledPages: new Set(), sourceBindings: new Set(), relatedPages: new Map(),
+  reportUsers: new Set([2]), ledPages: new Set(), teamPages: new Set(), teamLogins: new Set(), sourceBindings: new Set(), relatedPages: new Map(),
 };
 const OWNER: WbViewer = { ...VIEWER, role: "owner", owner: true, personId: 1 };
 const row = <K extends WbKindName>(k: K, i: string, x: WbWireDoc<K>, d?: string) => ({ k, i, r: 1, x, ...(d === undefined ? {} : { d }) }) as WireRow;

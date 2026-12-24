@@ -49,7 +49,7 @@ async function authored(ref: string, input: { minutesBeforeEnd: number; priced: 
 
 /** Ваня's numbers on one page from `fromMinutesBeforeEnd` to the end, every fan of it in. */
 function shiftNumbers(page: number, fromMinutesBeforeEnd: number) {
-  return readShiftNumbers(app, {
+  return readShiftNumbers(app.db, {
     userId: vanya, username: "vanya", pages: [{ id: page, label: `page-${page}` }], allFansPageIds: [page],
     start: at(fromMinutesBeforeEnd).getTime(), end: end.getTime(), openings: [],
   });

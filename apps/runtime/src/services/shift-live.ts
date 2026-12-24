@@ -92,7 +92,7 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
 
   const around = { from: new Date(now.getTime() - RECENT_WORK_HOURS * HOUR_MS), to: now };
   const [{ jobs, openings }, reach] = await Promise.all([
-    shiftJobsOf(app, { found, everyone: people, around, now }),
+    shiftJobsOf(app.db, { found, everyone: people, around, now }),
     livePagesOf(app, principal, me.userIds),
   ]);
   const pageFacts = new Map((await listShiftLivePages(app.db, [...new Set(jobs.flatMap((job) => job.pages.map((page) => page.id)))]))

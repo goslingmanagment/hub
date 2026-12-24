@@ -1,3 +1,8 @@
+export {
+  averagePriceMills, averageShiftQuality, shiftPaceBuckets, shiftPulseMinutes, shiftQualityOf, shiftReviewMedian,
+  type ChatterNumbersLike, type PeriodQuality, type ShiftQuality,
+} from "@agency_hub_core/shared";
+
 import { SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, type ShiftReviewMessage, type ShiftReviewMine, type TeamShiftReviewResponse } from "./routes-shift-review.ts";
 
 /**
@@ -131,26 +136,9 @@ export function shiftReviewMinePpv(
   return shiftReviewMine(message) && !message.mass && shiftReviewPpv(message);
 }
 
-/**
- * The average of prices, mills, rounded down to a whole mill in integers (never a float: money); null — none. The one
- * average of PPV prices, the server's and a screen's alike.
- */
-export function averagePriceMills(prices: readonly number[]): number | null {
-  if (prices.length === 0) return null;
-  const total = prices.reduce((sum, price) => sum + BigInt(price), 0n);
-  return Number(total / BigInt(prices.length));
-}
-
 /** A fan's message the chatter could see. */
 export function shiftReviewFansMessage(message: Pick<ShiftReviewRuleMessage, "at" | "side" | "deletedAt">): boolean {
   return message.side === "fan" && shiftReviewSeen(message);
-}
-
-export function shiftReviewMedian(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
 export interface ShiftReviewWait {
@@ -328,23 +316,6 @@ export interface ShiftReviewCounts {
   replies: Array<{ at: number; seconds: number }>;
 }
 
-/** Number of buckets on the review timeline, including breaks and both partial minutes. */
-export function shiftPulseMinutes(start: number, end: number): number {
-  return Math.max(1, Math.ceil(end / 60_000) - Math.floor(start / 60_000));
-}
-
-/** Journal sparkline: the review's ten-minute bins from its first wall-clock
- * minute. Store raw counts, including zeros and the last partial bucket. */
-export function shiftPaceBuckets(start: number, end: number, messageTimes: readonly number[]): number[] {
-  const values = new Array<number>(Math.ceil(shiftPulseMinutes(start, end) / 10)).fill(0);
-  const first = Math.floor(start / 60_000);
-  for (const at of messageTimes) {
-    const index = Math.floor((Math.floor(at / 60_000) - first) / 10);
-    values[Math.min(values.length - 1, Math.max(0, index))]! += 1;
-  }
-  return values;
-}
-
 /** The shift's numbers, as «Разбор смены» shows them and «Смены» counts them. */
 export function shiftReviewCounts(data: Pick<ShiftReviewRuleData, "chats">, waits: readonly ShiftReviewWait[]): ShiftReviewCounts {
   const silentTailAnswers = silentTailAnswerKeys(waits);
@@ -394,64 +365,5 @@ export function shiftReviewCounts(data: Pick<ShiftReviewRuleData, "chats">, wait
     sentPrices,
     boughtPrices,
     replies,
-  };
-}
-
-// ── A shift's quality and a period's (moved from packages/ui shiftReview.ts: Hub's reads use them too) ──
-
-/**
- * A shift's quality as every screen shows it: the journal, the person's card
- * and the review itself, so one shift never shows two sets of numbers. The
- * words are Workboard's (apps/workboard/src/shared/metrics.ts).
- */
-export interface ShiftQuality {
-  /** «Ответ, медиана»: the median of the chatter's replies in the shift, whole seconds; null — no reply. */
-  replyMedianSeconds: number | null;
-  /** «Без ответа к концу»: the chatter's fans who wrote in the shift (or began waiting in it) and got no answer before its end — now, for a shift going on. */
-  unansweredAtEnd: number;
-  /** «ИИ без правки»: the share (0…1) of the chatter's texts that are the AI's sent as it was; null — no texts. */
-  aiUneditedShare: number | null;
-}
-
-/** The fields of a shift's numbers in `teamChatterNumbers` its quality reads. */
-export interface ChatterNumbersLike {
-  replies: number;
-  replyMedianSeconds: number | null;
-  waitingAtEnd: number;
-  textMessages: number;
-  aiUnedited: number;
-}
-
-/**
- * A shift's quality from `teamChatterNumbers`. Hub counts all three by the
- * review's rules (this file): the reply median, «без ответа к
- * концу» and «ИИ без правки» agree with the shift's «Разбор смены» to the one.
- */
-export function shiftQualityOf(numbers: ChatterNumbersLike): ShiftQuality {
-  return {
-    replyMedianSeconds: numbers.replies === 0 ? null : numbers.replyMedianSeconds,
-    unansweredAtEnd: numbers.waitingAtEnd,
-    aiUneditedShare: numbers.textMessages === 0 ? null : numbers.aiUnedited / numbers.textMessages,
-  };
-}
-
-/** A period's quality: each number the plain average over its shifts that have one («…, в среднем за смену»). */
-export interface PeriodQuality {
-  /** The shifts averaged. */
-  shifts: number;
-  replyMedianSeconds: number | null;
-  /** Not rounded: «1,4 в среднем за смену». */
-  unansweredAtEnd: number | null;
-  aiUneditedShare: number | null;
-}
-
-export function averageShiftQuality(shifts: readonly ShiftQuality[]): PeriodQuality {
-  const mean = (values: readonly number[]) => (values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length);
-  const replies = mean(shifts.flatMap((shift) => (shift.replyMedianSeconds === null ? [] : [shift.replyMedianSeconds])));
-  return {
-    shifts: shifts.length,
-    replyMedianSeconds: replies === null ? null : Math.round(replies),
-    unansweredAtEnd: mean(shifts.map((shift) => shift.unansweredAtEnd)),
-    aiUneditedShare: mean(shifts.flatMap((shift) => (shift.aiUneditedShare === null ? [] : [shift.aiUneditedShare]))),
   };
 }

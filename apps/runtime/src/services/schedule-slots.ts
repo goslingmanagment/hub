@@ -2,7 +2,7 @@ import {
   listPersonDayLineRows,
   listPersonLoginLinks,
   listPersonScheduleSlotRows,
-  listPersonWorkingPageRows,
+  listPersonWorkingPageIds,
   type Database,
   type PersonLoginLink,
   type PersonScheduleSlotRow,
@@ -96,13 +96,13 @@ export function ruleSlotsOf(input: {
 /** What a schedule is read with whatever its window: the standing lines, the people's logins and their working pages. */
 export interface ScheduleRegistry {
   standing: readonly PersonScheduleSlotRow[];
-  logins: readonly PersonLoginLink[];
-  working: readonly PersonWorkingPageRow[];
+  logins: ReadonlyArray<Pick<PersonLoginLink, "personId" | "userId">>;
+  working: ReadonlyArray<Pick<PersonWorkingPageRow, "personId" | "pageId">>;
 }
 
 /** The registry's part of a schedule: one read of it serves every window (`registryScheduleSpans`). Read through `db` in turn. */
 export async function readScheduleRegistry(db: Database): Promise<ScheduleRegistry> {
-  return { standing: await listPersonScheduleSlotRows(db), logins: await listPersonLoginLinks(db), working: await listPersonWorkingPageRows(db) };
+  return { standing: await listPersonScheduleSlotRows(db), logins: await listPersonLoginLinks(db), working: await listPersonWorkingPageIds(db) };
 }
 
 /** The standing lines and the swaps' one-day lines of [from − 1 day, to] (Moscow days), read in turn. */
@@ -276,7 +276,7 @@ export async function registrySlotOccurrences(db: Database, input: { from: Date;
   const lines = await registryLines(db, input, known);
   if (lines.length === 0) return new Map();
   const logins = known?.logins ?? await listPersonLoginLinks(db);
-  const working = known?.working ?? await listPersonWorkingPageRows(db);
+  const working = known?.working ?? await listPersonWorkingPageIds(db);
   const slots = ruleSlotsOf({ slots: lines, logins, from: input.from, to: input.to });
   const pagesOf = new Map<number, number[]>();
   for (const row of working) pagesOf.set(row.personId, [...(pagesOf.get(row.personId) ?? []), row.pageId]);

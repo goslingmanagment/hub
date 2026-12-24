@@ -24,7 +24,7 @@ const SECOND = 1_000;
 const NOW = Date.parse("2026-12-24T09:00:20Z");
 const VIEWER: WbViewer = {
   userId: 1, role: "owner", ownLogins: new Set([1]), personId: null, owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null,
-  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: null, relatedPages: new Map(),
+  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: null, teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
 };
 const HEALTHY: WbRowsState["health"] = { unverified: [], rebuilding: [], ledger: { ok: true, asOf: null } };
 

@@ -51,7 +51,7 @@ function viewerOf(request: DemoRequest) {
   return packViewer({
     userId: user.id, role: user.role, ownLogins: new Set([user.id]), personId: null, owner, pages, assignedPages: assigned, chatPages: pages,
     customsPages: pages, reportUsers: new Set([user.id]), ledPages: user.role === "team_lead" ? assigned : new Set(), sourceBindings: owner ? null : new Set(),
-    relatedPages: new Map(),
+    teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
   });
 }
 

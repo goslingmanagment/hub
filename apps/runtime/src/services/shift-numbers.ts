@@ -4,25 +4,18 @@ import {
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
 } from "@agency_hub_core/contracts";
 import { listStoredShiftNumbers, shiftInputsMark, upsertShiftNumbers, type Database, type StoredShiftNumbers } from "@agency_hub_core/db";
+import { mergeShiftNumbersParts, numbersOf, type ShiftNumbersRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { openingsHashOf } from "./automated-texts.ts";
-import {
-  mergeShiftNumbersParts,
-  numbersOf,
-  readJobNumbers,
-  teamShiftJobs,
-  type ShiftJob,
-  type ShiftNumbersCounted,
-  type ShiftNumbersRow,
-  type TeamShiftJobs,
-} from "./chatter-numbers.ts";
+import { teamShiftJobs } from "./chatter-numbers.ts";
+import { SHIFT_NUMBERS_REVISION, readJobNumbers, type ShiftJob, type ShiftNumbersCounted, type TeamShiftJobs } from "./shift-count.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 /**
  * The stored numbers of closed shifts (0417 `shift_numbers`, products plan 2026-11-13 §5, package N).
  *
- * - The SAME function fills a row: `readShiftNumbers` (chatter-numbers.ts) of the shift as the team read finds it
+ * - The SAME function fills a row: `readShiftNumbers` (shift-count.ts) of the shift as the team read finds it
  *   (`teamShiftJobs`). There is no second definition; the table is a copy the reads may take instead of recounting.
  * - A row holds the whole shift's numbers and each page's part (`byPage`), and each page's key (`pageKeys`,
  *   `shiftPageKeyOf`: the shift's bounds, whether the shift answers for every fan of the page, its watch window, the
@@ -41,15 +34,12 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *   «Система → Состояние».
  */
 
-/**
- * Raise when what a shift's numbers are changes: every row of another revision is counted again. 3: each page's part
- * (`byPage`, `pageKeys`), the personal PPVs without mass ones, the sent PPVs' prices, «Брошенные PPV».
- */
-export const SHIFT_NUMBERS_REVISION = 3;
 /** How far back each pass looks for closed shifts to write or rewrite (covers the full 31-day team read window). */
 export const SHIFT_NUMBERS_REFRESH_DAYS = 32;
 /** The shadow check's window. */
 export const SHIFT_NUMBERS_CHECK_DAYS = 14;
+
+export { SHIFT_NUMBERS_REVISION };
 
 const DAY_MS = 86_400_000;
 /** Shifts the pass reads at once: it runs beside the API on the same database. */
@@ -234,7 +224,7 @@ export async function refreshShiftNumbers(
       tally.kept += 1;
       return;
     }
-    const numbers: ShiftNumbersStored = { ...await readJobNumbers(app, job, found.openings), pageKeys: shiftPageKeysOf(job, found.openings) };
+    const numbers: ShiftNumbersStored = { ...await readJobNumbers(app.db, job, found.openings), pageKeys: shiftPageKeysOf(job, found.openings) };
     await store.put({
       userId: job.userId, startedAt: new Date(job.shift.startedAt), endedAt: new Date(job.end), workedMinutes: job.shift.workedMinutes,
       revision: SHIFT_NUMBERS_REVISION, key, inputsMark: mark, numbers: numbers as unknown as Record<string, unknown>,
@@ -317,13 +307,13 @@ export async function compareShiftNumbers(
   await eachAtMost(fresh, PASS_READS_AT_ONCE, async ({ job, row, numbers }) => {
     const shift = `login ${job.userId}, смена ${new Date(job.shift.startedAt).toISOString()}`;
     const differences: string[] = [];
-    const whole = firstDifference(shownOf(await readJobNumbers(app, job, closed.openings)), shownOf(numbers));
+    const whole = firstDifference(shownOf(await readJobNumbers(app.db, job, closed.openings)), shownOf(numbers));
     if (whole !== null) differences.push(`${shift}: ${whole}`);
     if (job.pages.length > 1) {
       for (const page of job.pages) {
         const alone = jobOnPage(job, page);
         const part = storedRowOf(row, alone, closed.openings);
-        const live = await readJobNumbers(app, alone, closed.openings);
+        const live = await readJobNumbers(app.db, alone, closed.openings);
         check.pagesCompared += 1;
         const difference = part === null ? "нет части страницы" : firstDifference(shownOf(live), shownOf(part));
         if (difference !== null) differences.push(`${shift}, страница ${page.id}: ${difference}`);

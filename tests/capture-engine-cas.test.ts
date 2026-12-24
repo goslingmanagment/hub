@@ -177,7 +177,6 @@ describe("no kind of the list is read by SQL from a journal body", () => {
   it("finds the known direct readers", () => {
     for (const file of [
       "packages/db/src/repositories/fansly-public-lookup.ts",
-      "packages/db/src/repositories/shift-review.ts",
       "packages/db/src/repositories/onlyfans-feed.ts",
       "packages/db/src/repositories/sync/live-messages.ts",
       "packages/db/src/repositories/sync/observability.ts",

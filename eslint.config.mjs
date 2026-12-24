@@ -42,6 +42,7 @@ const kindServicesMessage = "A kind of Workboard's rows imports nothing of servi
 // The modules of services/ a kind may call, as paths under it: they read through the database they are given and nothing
 // else (no `app`, no memory between reads), and take the moment from their caller. The clock is forbidden in them below.
 const kindServices = [
+  "chatter-work.ts",
   "client-held-send-item.ts",
   "client-online-rules.ts",
   "custom-orders/docs.ts",
@@ -73,7 +74,10 @@ const kindServices = [
   "pots-books.ts",
   "reversal-deductions-read.ts",
   "sale-rule.ts",
+  "schedule-slots.ts",
   "share-days.ts",
+  "shift-count.ts",
+  "shift-review-facts.ts",
   "team-question-docs.ts",
   "team-rules.ts",
 ];
