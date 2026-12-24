@@ -37,7 +37,8 @@ export const teamPeopleSummaryBuilder: WbBuilder<WbTeamPeopleSummaryQuery, Peopl
       now, window, recent,
       input: { pages: pages === null ? "all" : [...pages], scope: viewer.pages === null ? "all" : [...viewer.pages] },
       read: { response: result, money, withoutShift, rule: rule.rule, logins: rule.logins },
-      numbers: new Map(shiftsWithNumbers(rows, { ...read, now: at, pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one])),
+      // Of the period alone: the window before is compared by its money, and its numbers may be of days before the first kept.
+      numbers: new Map(shiftsWithNumbers(rows, { from: window.from, to: read.to, now: at, pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one])),
     }, viewer.owner ? ai : undefined);
   },
 };
