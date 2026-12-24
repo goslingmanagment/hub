@@ -334,10 +334,7 @@ export const fanPulseHandlers: DemoHandlers = {
         kind: i % 2 ? "us" : "fan", sender: i % 2 ? row.author : null, text, media: i === 1 ? 1 : 0, priceMills: null,
       })));
       for (const index of [9, 10]) {
-        const line = lines[index]!;
-        lines[index] = request.role === "owner" || request.role === "chatter"
-          ? { ...line, kind: "deleted", originalKind: index === 9 ? "us" : "fan" }
-          : { ...line, kind: "deleted", sender: null, text: "" };
+        lines[index] = { ...lines[index]!, kind: "deleted", originalKind: index === 9 ? "us" : "fan" };
       }
       const split = 5;
       const older = queryString(request, "before") === lines[split]!.id;

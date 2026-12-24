@@ -275,10 +275,9 @@ describe("the rows of «Пульс»", () => {
       await teams.query("update message_archive set deleted_at=now() where message_ref=$1", [ref]);
       const history = async (login: WaitingLogin) =>
         (await get(login, `/mia-1/members/${fans.fans.alex}`)).json<FanPulseHistory>().messages.filter((line) => line.kind === "deleted");
-      for (const login of ["boss", "carl"] as const) {
+      for (const login of ["boss", "carl", "lena"] as const) {
         expect(await history(login)).toMatchObject([{ originalKind: "fan", text: "withdrawn" }]);
       }
-      expect(await history("lena")).toMatchObject([{ sender: null, text: "", media: 0, priceMills: null }]);
     } finally {
       await server.close();
     }
