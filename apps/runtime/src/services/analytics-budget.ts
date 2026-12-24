@@ -308,11 +308,13 @@ function stableJson(value: unknown): string {
  * The request's signal: aborts when the connection closes before the answer was written (the person left the screen).
  * `dispose` takes the listener off. `reply` — Fastify's (`reply.raw`, the Node response).
  */
-export function replyAbortSignal(reply: { raw: { writableEnded: boolean; on(event: "close", listener: () => void): unknown; off(event: "close", listener: () => void): unknown } }): { signal: AbortSignal; dispose(): void } {
+export function replyAbortSignal(reply: { raw: { destroyed?: boolean; writableEnded: boolean; on(event: "close", listener: () => void): unknown; off(event: "close", listener: () => void): unknown } }): { signal: AbortSignal; dispose(): void } {
   const controller = new AbortController();
   const onClose = () => {
     if (!reply.raw.writableEnded) controller.abort();
   };
   reply.raw.on("close", onClose);
+  // Closed while something else was read: no event will say so.
+  if (reply.raw.destroyed === true) onClose();
   return { signal: controller.signal, dispose: () => { reply.raw.off("close", onClose); } };
 }

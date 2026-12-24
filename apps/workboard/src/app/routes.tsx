@@ -171,7 +171,7 @@ const everyoneScreens: RouteObject[] = [
   {
     path: "shifts/:userId/:shiftStart",
     handle: { detailTitle: "Разбор смены", screenKey: (params) => `${params.userId ?? ""}/${params.shiftStart ?? ""}` } satisfies ScreenHandle,
-    lazy: () => import("../screens/review/index.js").then((m) => ({ Component: m.ReviewScreen })),
+    lazy: () => import("../screens/review/index.js").then((m) => withParts(m.ReviewScreen, m.reviewParts)),
   },
   // «Продажи» (products plan §2.3): every role's; Hub cuts each read to the viewer's teams (a tab of the owner's alone
   // says so itself: «Рассылки»).

@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+
+import type { ShiftToReview } from "@agency_hub_core/db";
+import type { ComputedWork, WbWorkDoc } from "@agency_hub_core/shared";
+
+import { reviewToCheck, reviewToMake, workAround, type RowWork } from "../apps/runtime/src/services/shift-review-ready.ts";
+
+// When a ready review of a closed shift stands (services/shift-review-ready.ts), as far as the work around it says so:
+// whatever moves its numbers moves the mark, and a colleague at work this minute does not, or nothing would ever stand.
+// The rest is held against the database (shift-review-ready.integration.test.ts).
+
+const [ME, OTHER] = [7, 8];
+const start = Date.parse("2026-12-01T10:00:00Z");
+const at = (minutes: number) => start + minutes * 60_000;
+const now = new Date(at(600));
+
+const work = (from: number, to: number, over: Partial<ComputedWork> = {}): ComputedWork => ({
+  kind: "shift", startedAt: at(from), endedAt: at(to), ongoing: false, workedMinutes: to - from, pauses: [], lastInputAt: at(to), lastBeatAt: at(to),
+  pages: new Map([["one", to - from]]), messages: new Map([["one", 5]]), salesSince: new Map([["one", at(from)]]), ...over,
+});
+const row = (userId: number, one: ComputedWork, doc: Partial<WbWorkDoc> = {}): RowWork => ({
+  userId, username: `login${userId}`, personId: userId, work: one, reportable: true,
+  doc: { kind: one.kind, name: `person${userId}`, pages: [{ id: 1, label: "one", activeMinutes: 180, messages: 5, salesSince: null }], startedAt: new Date(one.startedAt).toISOString(), workedMinutes: one.workedMinutes, ...doc } as WbWorkDoc,
+}) as RowWork;
+
+const mine = work(0, 180);
+const around = (rows: RowWork[], over: Partial<Parameters<typeof workAround>[1]> = {}) =>
+  workAround(rows, { userId: ME, startedAt: start, endedAt: at(180), at: start, slots: [], logins: [ME], now, ...over });
+const markOf = (...rows: RowWork[]) => around(rows)?.mark;
+
+describe("the work a ready review was made of", () => {
+  const plain = markOf(row(ME, mine), row(OTHER, work(-300, -60)));
+
+  it("is another when the shift, or another's hold of its pages, is", () => {
+    expect(plain).toBeDefined();
+    expect(markOf(row(ME, mine), row(OTHER, work(-300, -60)))).toBe(plain);
+    const changed = [
+      [row(ME, mine, { workedMinutes: 179 }), row(OTHER, work(-300, -60))],
+      [row(ME, mine)],
+      [row(ME, mine), row(OTHER, work(-300, -30))],
+      [row(ME, mine), row(OTHER, work(-300, 30))],
+      [row(ME, mine), row(OTHER, work(-300, -60, { kind: "visit" }))],
+      [row(ME, mine), { ...row(OTHER, work(-300, -60)), username: "renamed" }],
+      [row(ME, mine), row(OTHER, work(-300, -60, { salesSince: new Map([["one", at(-200)]]) }))],
+      // The person's own next piece: a sale after the shift may be of either.
+      [row(ME, mine), row(OTHER, work(-300, -60)), row(ME, work(300, 420))],
+    ].map((rows) => markOf(...rows));
+    expect(new Set([plain, ...changed]).size).toBe(changed.length + 1);
+  });
+
+  it("is the same whatever a colleague does after the shift, this minute too", () => {
+    const beside = (to: number, over: Partial<ComputedWork> = {}) => markOf(row(ME, mine), row(OTHER, work(60, to, over)));
+    expect(beside(600, { ongoing: true, workedMinutes: 540 })).toBe(beside(601, { ongoing: true, workedMinutes: 541, messages: new Map([["one", 90]]) }));
+    expect(beside(600, { ongoing: true })).toBe(beside(400));
+    expect(beside(400)).not.toBe(beside(170));
+  });
+
+  it("is of no shift that is not there: joined, moved on, going again", () => {
+    expect(around([row(ME, work(0, 181))])).toBeNull();
+    expect(around([row(ME, work(-30, 180))])).toBeNull();
+    expect(around([row(ME, work(0, 180, { ongoing: true }))])).toBeNull();
+    expect(around([row(ME, work(0, 180, { kind: "visit" }))])).toBeNull();
+    expect(around([row(OTHER, mine)])).toBeNull();
+    // Another moment of the same shift is the same review, with its own neighbours.
+    const later = around([row(ME, mine), row(ME, work(300, 420))], { at: at(90) });
+    expect(later).toMatchObject({ mark: around([row(ME, mine), row(ME, work(300, 420))])!.mark, neighbours: { previousAt: null, nextAt: new Date(at(300)).toISOString() } });
+  });
+});
+
+describe("which reviews the job makes", () => {
+  const review = { endedAt: new Date(at(180)), ruleHash: "a", beganAt: new Date(at(500)), computedAt: new Date(at(501)), recheckAt: new Date(at(1000)), staleAt: null };
+  const shift = (over: Partial<NonNullable<ShiftToReview["review"]>> | null): ShiftToReview => ({
+    userId: ME, startedAt: new Date(start), endedAt: new Date(at(180)), pages: [], review: over === null ? null : { ...review, ...over },
+  });
+
+  it("makes one that is not there, is old, is of other code or of another end; tries a failed one again later", () => {
+    expect(reviewToMake(shift({}), "a", now)).toBe(false);
+    for (const [one, code] of [[shift(null), "a"], [shift({}), "b"], [shift({ staleAt: now }), "a"], [shift({ endedAt: new Date(at(170)) }), "a"], [shift({ recheckAt: now }), "a"]] as const) {
+      expect(reviewToMake(one, code, now)).toBe(true);
+    }
+    const failed = (began: number) => reviewToMake(shift({ beganAt: new Date(at(began)), staleAt: now }), "a", now);
+    expect([failed(595), failed(589)]).toEqual([false, true]);
+    expect(reviewToMake(shift({ beganAt: new Date(at(589)), computedAt: null, ruleHash: null, recheckAt: null }), "a", now)).toBe(true);
+  });
+
+  it("looks at a fresh shift every minute, at an old one every half an hour", () => {
+    const looked = (from: number) => Array.from({ length: 60 }, (_, minute) => reviewToCheck(shift({}), new Date(at(from + minute)))).filter(Boolean).length;
+    expect([looked(300), looked(5 * 24 * 60)]).toEqual([60, 2]);
+  });
+});

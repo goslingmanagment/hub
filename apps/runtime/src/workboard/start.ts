@@ -9,6 +9,7 @@ import { WbLaneSteps, startWbLane } from "./lane.ts";
 import { startLedgerMirror } from "./ledger-mirror.ts";
 import { startLedgerNudge } from "./ledger-nudge.ts";
 import { WB_KINDS } from "./registry.ts";
+import { oldReviews } from "./reviews.ts";
 import { wbRuleHash } from "./rule-hashes.ts";
 
 const LANES: readonly WbLane[] = ["chat", "work"];
@@ -27,7 +28,7 @@ export async function startWorkboard(app: AppContext, options: { onFatal(error: 
   const laneOf = (lane: WbLane) =>
     startWbLane({
       lane, pool: app.pool, logger: app.logger, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, onFatal: options.onFatal,
-      ...(lane === "work" ? { heard: nudge.heard, days: saleDays, onDays: days.wake } : {}),
+      ...(lane === "work" ? { heard: nudge.heard, days: saleDays, onDays: days.wake, beside: oldReviews(app.logger) } : {}),
     });
   const lanes: Record<WbLane, ReturnType<typeof startWbLane>> = { chat: laneOf("chat"), work: laneOf("work") };
   const wakeAll = () => {

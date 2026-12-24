@@ -6,7 +6,7 @@ import type { WbKindName, WbViewer, WireRow } from "@agency_hub_core/shared";
 import type { WbKind } from "../../apps/runtime/src/workboard/kind.ts";
 import { wbContentHash } from "../../apps/runtime/src/workboard/content-hash.ts";
 import { detailOf, whatOf } from "../../apps/runtime/src/workboard/faults.ts";
-import { WbLaneSteps } from "../../apps/runtime/src/workboard/lane.ts";
+import { WbLaneSteps, type WbLaneOptions } from "../../apps/runtime/src/workboard/lane.ts";
 import { withProjectorRead, type WbRead } from "../../apps/runtime/src/workboard/read.ts";
 import { WB_KINDS } from "../../apps/runtime/src/workboard/registry.ts";
 import { loadWireRows } from "../../apps/runtime/src/workboard/rows-read.ts";
@@ -52,6 +52,7 @@ export class RowsBench {
   now = new Date();
   private readonly kinds: readonly WbKind[];
   private atRest: AtRest | null = null;
+  private readonly work: Pick<WbLaneOptions, "days" | "beside">;
   /** What the projector asked for and may not read. It computes the whole kind then, so the rows are right and nothing else tells. */
   private readonly denied = new Set<string>();
   private readonly logger = {
@@ -61,8 +62,10 @@ export class RowsBench {
     },
   };
 
-  constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS, { byHand = true } = {}) {
+  /** `work` — who else hears of that lane's marks. */
+  constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS, { byHand = true, work = {} }: { byHand?: boolean; work?: Pick<WbLaneOptions, "days" | "beside"> } = {}) {
     if (byHand) settledByHand.add(pool);
+    this.work = work;
     // Marks that gather for a while in life, and rows put off, are taken at once here, and all of them by one step.
     this.kinds = kinds.map(({ atOnce: _few, ...kind }) => ({
       ...kind, inputs: kind.inputs.map((input) => (input.table === undefined ? input : {
@@ -80,7 +83,7 @@ export class RowsBench {
   /** Every mark is taken, by both lanes; a kind seen first is computed whole. */
   async settle(pool: Pool = this.pool): Promise<void> {
     for (const lane of LANES) {
-      const steps = new WbLaneSteps({ lane, pool, logger: this.logger, kinds: this.kinds, ruleHashOf: () => "bench", now: () => this.now });
+      const steps = new WbLaneSteps({ lane, pool, logger: this.logger, kinds: this.kinds, ruleHashOf: () => "bench", now: () => this.now, ...(lane === "work" ? this.work : {}) });
       await steps.prepare();
       for (let step = 0; (await steps.step()).more; step += 1) if (step > 200) throw new Error(`The lane ${lane} does not come to rest`);
     }

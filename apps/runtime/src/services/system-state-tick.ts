@@ -101,6 +101,7 @@ const HUB_SCHEDULE_TITLES: Readonly<Record<string, string>> = {
   "team.shift-rows": "Смены строками",
   "team.shift-numbers": "Числа смен: таблица",
   "team.shift-numbers.check": "Числа смен: сверка с живым счётом",
+  "team.shift-reviews": "Разборы закрытых смен: готовые",
   "telegram.daily-report": "Отчёт о доходе в Telegram",
   "voice.notes.sweep": "Голосовые",
   "voice.provider.health": "Голос: проверка ElevenLabs",

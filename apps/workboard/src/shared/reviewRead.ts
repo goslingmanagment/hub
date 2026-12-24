@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
+import { reviewCode } from "@/app/codeAhead";
 import { kernel, queryClient } from "./hub";
 import { parseShiftKey, shiftKey } from "./links";
 
@@ -13,24 +14,31 @@ export function reviewSummaryQuery(userId: number, at: string) {
   });
 }
 
-/** Even the small summary computes the whole review in Hub: a sweep over the list asks for nothing. */
-const REST_MS = 250;
-let resting: ReturnType<typeof setTimeout> | undefined;
+/** The first screen of a review nobody has opened yet, under the start its address will name. */
+export function prepareReview(userId: number, startedAt: string): void {
+  const at = parseShiftKey(shiftKey(startedAt));
+  if (at !== null && queryClient.getQueryData(reviewKey(userId, at)) === undefined) void queryClient.prefetchQuery(reviewSummaryQuery(userId, at));
+}
+
+/** The link under the pointer is pressed: its read is somebody's. */
+let followed = false;
 
 /**
- * The handlers of a link to a shift's review: its numbers are asked for while the pointer or the focus rests on it, under the
- * start its address will name. The one read made ahead: a review is counted on the spot and opened all day long, every other
- * screen has its rows here. The conversations wait for the click.
+ * The handlers of a link to a shift's review: its numbers and the screen's code are asked for as soon as the pointer or the
+ * focus is on it. Hub has a closed shift's ready; one it has to count is called off when the pointer goes on, so a sweep
+ * over the list leaves no queue behind it. The conversations wait for the click.
  */
 export function reviewAhead(userId: number, startedAt: string): LinkIntent | undefined {
   const at = parseShiftKey(shiftKey(startedAt));
   if (at === null) return undefined;
-  const leave = () => clearTimeout(resting);
-  const rest = () => {
-    leave();
-    resting = setTimeout(() => {
-      if (queryClient.getQueryData(reviewKey(userId, at)) === undefined) void queryClient.prefetchQuery(reviewSummaryQuery(userId, at));
-    }, REST_MS);
+  const { queryKey } = reviewSummaryQuery(userId, at);
+  const come = () => {
+    followed = false;
+    void reviewCode();
+    prepareReview(userId, startedAt);
   };
-  return { onMouseEnter: rest, onMouseLeave: leave, onFocus: rest, onBlur: leave, onClickCapture: leave };
+  const leave = () => {
+    if (!followed) void queryClient.cancelQueries({ queryKey, exact: true, type: "inactive" });
+  };
+  return { onMouseEnter: come, onMouseLeave: leave, onFocus: come, onBlur: leave, onClickCapture: () => void (followed = true) };
 }
