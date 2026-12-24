@@ -8,7 +8,12 @@
 
 import { DEFAULT_MODEL_FALLBACKS } from "./ai-feature-settings.ts";
 import { OFAPI_MIRROR_BUDGET_DEFAULTS, type AppConfig } from "./config.ts";
-import { FANSLY_PAUSE_MAX_MS, FANSLY_PAUSE_MIN_MS } from "./fansly-pause.ts";
+import {
+  FANSLY_PAUSE_MAX_MS,
+  FANSLY_PAUSE_MIN_MS,
+  FANSLY_PUBLIC_LOOKUP_DAY_BUDGET,
+  FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES,
+} from "./fansly-pause.ts";
 import { agentExportPolicyValues } from "./types.ts";
 
 /** Bumped when the shape of a serialized running-values snapshot changes, so an
@@ -146,7 +151,7 @@ export const CONFIG_DESCRIPTORS: readonly ConfigDescriptor[] = [
   { key: "fanslyVaultHeadWalkPages", envName: "FANSLY_VAULT_HEAD_WALK_PAGES", configField: "fanslyVaultHeadWalkPages", kind: "string", subsystem: "Fansly", label: "Fansly vault walk: head-only pages", default: "", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "Comma-separated exact page labels (lora-1). On these pages the daily vault walk reads an album that grew only from its head down to a media id it already knows, then checks Fansly's album count; a count that does not add up, an old head not found or a page it cannot read sends that album to the full walk at once. Every album still gets a full walk a week after its last one, the only walk that marks removed media. Empty: every page walks a moved album in full, as before. Read live at every walk step; the request pace does not change." },
   // Arena "vanished chat" R5 (owner decisions Р1, Р2): the session-less public account reader in the `sync`
   // process. Off at rest; with no proxy of its own (`sync public-lookup proxy set`) it sends nothing either way.
-  { key: "fanslyPublicLookupEnabled", envName: "FANSLY_PUBLIC_LOOKUP_ENABLED", configField: "fanslyPublicLookupEnabled", kind: "boolean", subsystem: "Fansly", label: "Fansly public account reader", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, costWarning: "On, Hub asks Fansly WITHOUT any session whether fans' accounts exist, through the reader's own proxy (never a page's): at most 1 request a minute and 50 a day. The first 429, 401/403, network failure or unexpected answer stops it until the owner resumes it.", note: "Checks the partners of chats Fansly stopped serving, fans a page's lookup missed, and the owner's one-off re-check of the deleted marks; writes fans.public_checked_at/public_found (and takes a deleted mark off a found account). Read live on every pass." },
+  { key: "fanslyPublicLookupEnabled", envName: "FANSLY_PUBLIC_LOOKUP_ENABLED", configField: "fanslyPublicLookupEnabled", kind: "boolean", subsystem: "Fansly", label: "Fansly public account reader", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, costWarning: `Hub uses its own proxy without a session. At most one request every ${FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES} minutes for routine checks, one per minute for owner requests and new absences of paying fans, and ${FANSLY_PUBLIC_LOOKUP_DAY_BUDGET} total per rolling 24 hours. The first refusal, network failure or unexpected answer stops the reader until the owner resumes it.`, note: "Checks the partners of chats Fansly stopped serving, fans a page's lookup missed, and the owner's one-off re-check of the deleted marks; writes fans.public_checked_at/public_found (and takes a deleted mark off a found account). Read live on every pass." },
   { key: "fanslyPublicLookupBatchSize", envName: "FANSLY_PUBLIC_LOOKUP_BATCH_SIZE", configField: "fanslyPublicLookupBatchSize", kind: "number", subsystem: "Fansly", label: "Fansly public account reader: ids per request", default: "1", editability: EDITABLE, runtimeApply: "live", comparable: true, min: 1, max: 100, outOfRange: "reject", belowMinError: "Публичная проверка спрашивает хотя бы один аккаунт за запрос (от 1 до 100).", aboveMaxError: "Больше 100 аккаунтов в одном запросе Fansly не принимает от приложения: допустимо от 1 до 100.", note: "Use one id per public request. A multi-id request can require authentication and stop the reader." },
 
   // ── Sync / OnlyFans ───────────────────────────────────────────────────────

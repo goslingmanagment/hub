@@ -9,3 +9,8 @@
 
 export const FANSLY_PAUSE_MIN_MS = 2_000;
 export const FANSLY_PAUSE_MAX_MS = 60_000;
+
+// Hub's session-less reader has a separate clock across all pages. At one id
+// per request, routine refreshes alone can use at most 360 of the 400 slots.
+export const FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES = 4;
+export const FANSLY_PUBLIC_LOOKUP_DAY_BUDGET = 400;

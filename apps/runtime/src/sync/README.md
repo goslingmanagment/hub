@@ -546,7 +546,9 @@ who blocked a page is still returned; a deleted account is not.
 - **When**: the owner's live switch `fanslyPublicLookupEnabled` (off by default) and its proxy (`sync public-lookup
   proxy set`); one pass at a time across processes (session advisory lock `(58216, 1)` on a connection of its own),
   one request a pass; at least S × (1 + u) after its own previous completion (S the owner's Fansly pause, u ∈ [0, 0.2)
-  drawn after each send), at most 1 request a minute and 50 in 24 hours, counted from its own `fansly_send_log` rows
+  drawn after each send). Owner requests and paying fans without a public answer for their current absence can go
+  one minute after the last send. Routine checks wait four minutes after any send. The reader checks the queue
+  at least once a minute during this wait. All requests share a rolling cap of 400 in 24 hours from its own `fansly_send_log` rows
   (`page_id` null, source `public_lookup`) at each request's SEND instant (`sent_at`; an attempt never marked sent at
   its completion, one with neither at capture + its budget — never at the earlier journal instant). No page's
   budget, clock or hold is touched.

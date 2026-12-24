@@ -384,6 +384,8 @@ export async function readFanslyPublicLookupAttempt(
 /** One fan the reader asks about, and why. */
 export interface FanslyPublicLookupCandidate {
   fanId: number;
+  /** The owner's queue or a paying fan without an answer for this absence. */
+  expedited: boolean;
   /** The Fansly account id the request names. */
   platformUserId: string;
   username: string | null;
@@ -394,6 +396,7 @@ export interface FanslyPublicLookupCandidate {
 
 type CandidateSqlRow = {
   fanId: string;
+  expedited: boolean;
   platformUserId: string;
   username: string | null;
   demands: FanslyPublicLookupDemand[];
@@ -484,7 +487,8 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
        group by d.fan_id
     )
     select f.id::text as "fanId", f.platform_user_id as "platformUserId", f.username,
-           due.demands, f.public_checked_at as "publicCheckedAt", due.priority, due.since
+           due.demands, f.public_checked_at as "publicCheckedAt", due.priority, due.since,
+           due.priority <= 1 as expedited
       from due
       join fans f on f.id = due.fan_id
      -- The digits check is here, on the grouped candidates, not in due: there
@@ -513,13 +517,14 @@ export async function pickFanslyPublicLookupBatch(
 ): Promise<FanslyPublicLookupCandidate[]> {
   if (!Number.isSafeInteger(input.limit) || input.limit < 1) throw new Error(`limit must be a positive integer (${input.limit})`);
   const result = await db.execute<CandidateSqlRow>(sql`
-    select c."fanId", c."platformUserId", c.username, c.demands, c."publicCheckedAt"
+    select c."fanId", c."platformUserId", c.username, c.demands, c."publicCheckedAt", c.expedited
       from (${demandSql(input)}) c
      order by c.priority, c.since nulls last, c."fanId"::bigint
      limit ${input.limit}
   `);
   return result.rows.map((row) => ({
     fanId: Number(row.fanId),
+    expedited: row.expedited,
     platformUserId: row.platformUserId,
     username: row.username,
     demands: row.demands,
@@ -531,9 +536,10 @@ export async function pickFanslyPublicLookupBatch(
 export async function countFanslyPublicLookupDemand(
   db: Database,
   input: { recheckBefore: Date; renewedMissBefore: Date },
-): Promise<{ total: number; byDemand: Record<FanslyPublicLookupDemand, number> }> {
+): Promise<{ total: number; expedited: number; byDemand: Record<FanslyPublicLookupDemand, number> }> {
   const result = await db.execute<{
     total: number;
+    expedited: number;
     deletedMark: number;
     ownerList: number;
     episodePartner: number;
@@ -542,6 +548,7 @@ export async function countFanslyPublicLookupDemand(
     markedSeen: number;
   }>(sql`
     select count(*)::int as total,
+           count(*) filter (where c.expedited)::int as expedited,
            count(*) filter (where 'deleted_mark' = any(c.demands))::int as "deletedMark",
            count(*) filter (where 'owner_list' = any(c.demands))::int as "ownerList",
            count(*) filter (where 'episode_partner' = any(c.demands))::int as "episodePartner",
@@ -553,6 +560,7 @@ export async function countFanslyPublicLookupDemand(
   const row = result.rows[0];
   return {
     total: Number(row?.total ?? 0),
+    expedited: Number(row?.expedited ?? 0),
     byDemand: {
       deleted_mark: Number(row?.deletedMark ?? 0),
       owner_list: Number(row?.ownerList ?? 0),

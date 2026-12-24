@@ -1,7 +1,12 @@
 // Human-facing explanations for the configuration registry. Operational state,
 // editability, defaults and restart requirements come from the API, not this copy.
 
-import { FANSLY_PAUSE_MAX_MS, FANSLY_PAUSE_MIN_MS } from "@agency_hub_core/shared";
+import {
+  FANSLY_PAUSE_MAX_MS,
+  FANSLY_PAUSE_MIN_MS,
+  FANSLY_PUBLIC_LOOKUP_DAY_BUDGET,
+  FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES,
+} from "@agency_hub_core/shared";
 
 export interface ConfigCopy {
   /** Short Russian name, used as the primary heading. */
@@ -108,7 +113,7 @@ export const CONFIG_COPY_RU: Record<string, ConfigCopy> = {
     "Через запятую — id страниц (12,17), не метки. Пусто — ни одной страницы: режим выше тогда ничего не пишет. Применяется не позже чем через 30 секунд."),
   fanslyPublicLookupEnabled: copy("Публичная проверка аккаунтов Fansly", "Проверяет без входа, существует ли аккаунт фана на Fansly.",
     "Hub спрашивает Fansly без сессии какой-либо страницы, через свой отдельный прокси: найден аккаунт — чат, который Fansly перестал отдавать, вероятно закрыт фаном (ЧС); не найден — аккаунт вероятно удалён. Найденному аккаунту снимается пометка «удалён». Первый отказ Fansly останавливает проверку до решения владельца.",
-    { warning: "Отправляет запросы к Fansly без входа: не чаще 1 в минуту и 50 в сутки, только через прокси проверки, никогда через прокси страниц." }),
+    { warning: `Hub проверяет аккаунты через отдельный прокси. Фоновые проверки идут не чаще раза в ${FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES} мин. Запросы владельца и новые случаи у плативших фанов идут первыми, не чаще раза в минуту. Общий предел — ${FANSLY_PUBLIC_LOOKUP_DAY_BUDGET} запросов за последние 24 часа.` }),
   fanslyPublicLookupBatchSize: copy("Публичная проверка: аккаунтов в запросе", "Задаёт, сколько аккаунтов проверяется одним запросом.",
     "Оставьте один аккаунт. Для нескольких Fansly может потребовать вход, и проверка остановится.",
     { unit: "аккаунтов" }),
