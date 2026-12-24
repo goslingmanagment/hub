@@ -44,7 +44,7 @@ export interface WbPulseFan {
   historyPaused?: boolean | undefined;
   stopAt?: string | null | undefined;
   access?: {
-    issue: "never" | "omitted" | "missing" | "publicOnly" | "notFound" | "blocked" | "deleted"
+    issue: "never" | "omitted" | "pageUnavailable" | "missing" | "publicOnly" | "notFound" | "blocked" | "deleted"
       | "closed" | "restricted" | "permission" | "noChat" | "hidden" | "unavailable";
     attemptedAt: string | null; missingSince: string | null; publicCheckedAt: string | null;
     signal: "message" | "payment" | "online" | "permission" | null; signalAt: string | null;

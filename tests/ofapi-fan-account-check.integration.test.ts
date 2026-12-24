@@ -12,12 +12,14 @@ import {
   createModel,
   createOnlyFansPage,
   OfapiCollectionPolicyError,
+  replayOnlyfansProfileMisses,
   setPageOfapiAccountId,
   upsertFanPages,
   upsertFans,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
+import { persistRawPayload, retentionDate } from "../apps/runtime/src/services/sync/shared.ts";
 import {
   OFAPI_FAN_ACCOUNT_CHECK_REQUESTS_PER_PASS,
   runOfapiFanAccountCheck,
@@ -79,7 +81,7 @@ async function seedFans(pageId: number, specs: Array<{ id: string; netMills: num
 // fan whose chat is closed to the page, a blocked one.
 const PROFILES: Record<string, Record<string, unknown>> = {
   101: { id: 101, username: "u101", name: "Fan", isBlocked: false, isRestricted: false, canReceiveChatMessage: true },
-  102: { id: 102, username: "", name: "Ian", isBlocked: false, isRestricted: false, canReceiveChatMessage: false },
+  102: { id: 102, username: "", isDeleted: true, isBlocked: false, isRestricted: false, canReceiveChatMessage: false },
   104: { id: 104, username: "u104", name: "Fan", isBlocked: false, isRestricted: false, canReceiveChatMessage: false },
   105: { id: 105, username: "u105", name: "Fan", isBlocked: true, isRestricted: false, canReceiveChatMessage: false },
 };
@@ -131,12 +133,47 @@ async function dayCredits() {
 }
 
 describe("OFAPI fan account check", () => {
-  it("does not grant access from another requested id's key", async (context) => {
+  it("uses only an explicit upstream miss bound to this page and user, once, without delaying the list walk", async (context) => {
+    if (!testDb) return context.skip();
+    const page = await seedPage("fac-miss", "acct_miss");
+    const other = await seedPage("fac-sibling", "acct_sibling");
+    await seedFans(page.id, ["101", "102", "103", "104", "105"].map(id => ({ id, netMills: 1 })));
+    await seedFans(other.id, [{ id: "101", netMills: 1 }]);
+    await testDb.pool.query("update page_fans set account_lookup_at=now()-interval '2 days' where platform_account_id=any($1)",
+      [[page.id, other.id]]);
+    await testDb.pool.query(`update page_fans set account_probe_at=now(),account_probe_resolved=true,
+      account_contactability='contactable' where platform_account_id=$1 and fan_id in
+      (select id from fans where platform='onlyfans' and platform_user_id='105')`, [page.id]);
+    const miss = { error: "ONLYFANS_COM_ERROR", onlyfans_response: { status: 404, body: { error: { message: "User not found" } } } };
+    const capture = async (id: string, ofapiAccountId = "acct_miss", body: unknown = miss, userId = id) =>
+      (await persistRawPayload(appContext.db, {
+        platformAccountId: page.id, endpoint: "ofapi_user_detail",
+        requestParams: { path: "/:accountId/users/:userId", userId: id },
+        responsePayload: { ofapiAccountId, userId, status: 404, body, receivedAt: new Date().toISOString() },
+        mapperVersion: "ofapi-user-detail-v1", payloadKind: "mapping_critical", retainUntil: retentionDate(),
+      }, { platform: "onlyfans" })).id;
+    const rawIds = [await capture("101"), await capture("102", "acct_sibling"),
+      await capture("103", "acct_miss", { error: "account_not_found" }), await capture("104", "acct_miss", miss, "101"),
+      await capture("105")];
+    const replay = (apply: boolean) => replayOnlyfansProfileMisses(appContext.db, { rawIds, apply });
+    expect(await replay(false)).toMatchObject({ eligible: 1, applied: 0 });
+    expect(await replay(true)).toMatchObject({ applied: 1 });
+    expect(await replay(true)).toMatchObject({ applied: 0 });
+    expect((await answers(page.id)).map(r => r.resolved)).toEqual([false, null, null, null, true]);
+    expect((await answers(page.id))[0]).toMatchObject({ contactability: null, deleted_mark: false });
+    expect((await answers(other.id))[0]?.resolved).toBeNull();
+    const { rows } = await testDb.pool.query(`select account_miss_since=account_probe_at as dated,
+      account_lookup_at<account_probe_at as kept from page_fans where platform_account_id=$1 and account_probe_resolved=false`, [page.id]);
+    expect(rows).toEqual([{ dated: true, kept: true }]);
+  });
+
+  it("does not infer deletion or contact rights from a partial profile or another requested id's key", async (context) => {
     if (!testDb) return context.skip();
     const page = await seedPage("fac-ids", "acct_ids");
     await seedFans(page.id, [{ id: "101", netMills: 1 }, { id: "102", netMills: 1 }]);
     appContext = { ...appContext, ofapi: usersClient((_account, ids) => usersPage(ids, {
       101: { id: 102, username: "u102", canReceiveChatMessage: true },
+      102: { id: 102, username: "", canReceiveChatMessage: true },
     }), []) };
     await runOfapiFanAccountCheck(appContext);
     expect(await answers(page.id)).toMatchObject([

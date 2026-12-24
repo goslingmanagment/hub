@@ -34,7 +34,7 @@ export const accountLabel = {
   seen: "Виден на странице", unknown: "Нет ответа",
 };
 export const accessTitle = {
-  never: "Ещё не проверяли", omitted: "Нет ответа по ID", missing: "Профиль не виден",
+  never: "Ещё не проверяли", omitted: "Нет ответа по ID", pageUnavailable: "Профиль недоступен", missing: "Профиль не виден",
   publicOnly: "Виден публично", notFound: "Профиль не найден", blocked: "Блокировка", deleted: "Удаление",
   closed: "Приём закрыт", restricted: "Ограничение", permission: "Доступ неясен",
   noChat: "Нет чата", hidden: "Чат скрыт", unavailable: "Чат недоступен",

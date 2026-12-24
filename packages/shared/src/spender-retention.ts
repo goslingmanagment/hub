@@ -6,9 +6,10 @@ export const FAN_PULSE_QUEUES = [
 ] as const;
 
 /** A subset of the missing profiles. Online presence alone cannot overturn a known result. */
-export function pulseAccessPending(row: { account: string; access?: { signal: string | null } | undefined }) {
-  if (row.account === "unknown" || row.account === "unchecked") return true;
-  return (row.account === "blocked" || row.account === "deleted")
+export function pulseAccessPending(row: { account: string; access?: { issue?: string; signal: string | null } | undefined }) {
+  const unavailable = row.account === "unchecked" && row.access?.issue === "pageUnavailable";
+  if (row.account === "unknown" || row.account === "unchecked" && !unavailable) return true;
+  return (unavailable || row.account === "blocked" || row.account === "deleted")
     && (row.access?.signal === "message" || row.access?.signal === "payment" || row.access?.signal === "permission");
 }
 

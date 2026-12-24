@@ -258,14 +258,16 @@ type Access = NonNullable<FanPulseRow["access"]>;
 function accessIssue(a: PulseAccount, account: FanPulseRow["account"], incoming: number, attempted: number, now: number): Access | undefined {
   if (account === "legacy") return undefined;
   const of = a.platform === "onlyfans";
-  const after = attempted || now - 3 * DAY;
+  // An omitted ID in a later batch does not settle activity since the page's explicit miss.
+  const pageUnavailable = of && account === "unchecked";
+  const after = (pageUnavailable ? ms(a.accountProbeAt) : attempted) || now - 3 * DAY;
   const fresh = (at: number) => at > after && at <= now ? at : 0;
-  const permission = of && a.chatAllowed != null && (account === "unknown" || !a.accountContactability
+  const permission = of && a.chatAllowed != null && (!pageUnavailable || a.chatAllowed) && (account === "unknown" || !a.accountContactability
     || a.accountContactability === "unknown" || a.chatAllowed !== (a.accountContactability === "contactable"))
     ? fresh(ms(a.chatPermissionAt)) : 0;
   const issue = (): Access["issue"] | undefined => {
     if (account === "unknown") return attempted ? "omitted" : "never";
-    if (account === "unchecked") return of ? "omitted" : "missing";
+    if (account === "unchecked") return of ? "pageUnavailable" : "missing";
     if (account === "blocked") return of ? "blocked" : "publicOnly";
     if (account === "deleted") return of ? "deleted" : "notFound";
     if (of) {
@@ -315,8 +317,10 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
   const important = gross >= REVIEW;
   const state = fanAccountState(a);
   const attempted = Math.max(ms(a.accountProbeAt), a.platform === "onlyfans" ? ms(a.accountLookupAt) : 0);
-  // An omission keeps the old observation in storage, but cannot renew permission.
-  const account = a.legacy ? "legacy" : attempted > ms(a.accountProbeAt) ? "unknown" : state?.state ?? "unknown";
+  // A later list omission invalidates permission. A page-scoped negative answer
+  // remains useful, dated by the actual response rather than the newer attempt.
+  const omitted = attempted > ms(a.accountProbeAt) && state?.state !== "unchecked";
+  const account = a.legacy ? "legacy" : omitted ? "unknown" : state?.state ?? "unknown";
   const hasChat = !!a.conversation;
   const access = accessIssue(a, account, incoming, attempted, now);
   const blocked = a.legacy || !!access;

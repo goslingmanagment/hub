@@ -36,13 +36,13 @@ function example(page: string, now: Date) {
       reconnect: !!cue && !goal, reminder,
       member, ref: fan.platformUserId, conversation: i < 92 && i !== 86 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
-      checkedAt: of && (i === 88 || i === 89) ? null : at(18),
-      account: i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of ? "unknown" : "unchecked" : "seen",
+      checkedAt: of && i === 88 ? null : of && i === 89 ? at(96) : at(18),
+      account: i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of && i === 88 ? "unknown" : "unchecked" : "seen",
       hasChat: i < 92 && i !== 86, partial: false,
       access: i >= 86 && i < 92 ? {
         issue: i === 86 ? "noChat" : i === 87 ? of ? "closed" : "unavailable" : i === 91 ? of ? "deleted" : "notFound"
-          : i === 90 ? of ? "blocked" : "publicOnly" : of ? "omitted" : "missing",
-        attemptedAt: at(18), missingSince: !of && i >= 88 ? at(96) : null, publicCheckedAt: !of && i >= 90 ? at(5) : null,
+          : i === 90 ? of ? "blocked" : "publicOnly" : of ? i === 89 ? "pageUnavailable" : "omitted" : "missing",
+        attemptedAt: at(18), missingSince: (!of && i >= 88 || of && i === 89) ? at(96) : null, publicCheckedAt: !of && i >= 90 ? at(5) : null,
         signal: i === 88 ? "message" : i === 89 ? "online" : null, signalAt: i === 88 ? lastIn : i === 89 ? at(1) : null,
       } : undefined,
       queue: lane === "check" && !old && !goal && !reminder ? {
