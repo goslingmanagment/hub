@@ -18,7 +18,6 @@ import {
   workboardAddressOf, workboardChunksFor, workboardChunksOf, workboardFrameChunks, workboardOpenerOf, workboardOwnDay, type WorkboardAddress,
 } from "../workboard/screens.ts";
 import { readSnapshotRows, type SnapshotRest } from "../workboard/snapshot.ts";
-import { brotliStream, takesBrotli } from "./brotli.ts";
 import { internalRequestHeaders } from "./internal-request.ts";
 
 /**
@@ -147,21 +146,18 @@ function sendWithSnapshot(input: {
   address: WorkboardAddress; principal: HumanAuthPrincipal | "nobody"; build: string; startedAt: number;
 }): FastifyReply {
   const { server, app, request, reply, page, address, principal, build, startedAt } = input;
-  const packed = takesBrotli(request) ? brotliStream() : null;
-  const out = packed ?? new PassThrough();
+  const out = new PassThrough();
   // The tab closed: Fastify destroys the stream, and nothing more is written to it.
   out.on("error", () => undefined);
+  // Each piece is something the browser can begin with: nginx compresses it and sends it on at once (`x-accel-buffering`).
   const write = (text: string) => {
-    if (!out.writable) return;
-    out.write(text);
-    // Each piece is something the browser can begin with.
-    packed?.flush();
+    if (out.writable) out.write(text);
   };
   const preloaded = new Set<string>();
   const entry = ENTRY.exec(page.body);
   const [before, after] = entry === null ? [page.body, ""] : [page.body.slice(0, entry.index), page.body.slice(entry.index)];
   const code = entry === null ? "" : `<link rel="modulepreload" crossorigin href="${entry[1]!}">`;
-  reply.headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no", ...(packed && { "content-encoding": "br" }) });
+  reply.headers({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no" });
   write(`${page.head}${code}${linksOf(page, workboardChunksOf(address), preloaded)}${before}`);
   fill().catch((err: unknown) => { request.log.error({ err }, "Workboard's page broke off"); });
   return reply.send(out);

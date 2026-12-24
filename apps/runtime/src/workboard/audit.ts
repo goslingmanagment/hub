@@ -31,7 +31,7 @@ import { assertComputed } from "./registry.ts";
  * remembers the last one in `wb_kinds`: a restart goes on from there. Only a pass that found nothing makes the kind
  * «сверено», as of the moment it began; any mistake meanwhile, the lane's too, takes its beginning away (`doubtWbKind`),
  * and it proves nothing, though it goes on to the end and finds the rest. A kind of the calendar is gone through once a
- * day, its last two weeks every half an hour besides.
+ * day, its last two weeks every half an hour besides. The chats' bursts and the pulse, a row for every fan, once a day too.
  *
  * WHAT IS NOT A MISTAKE. The row, the marks that lead to it and the data are read of one snapshot. A row that differs while
  * a mark leads to it or its moment came is the lane's to compute, and so is one that differs only in what it reads by a
@@ -59,6 +59,8 @@ interface Pace {
 }
 const CALENDAR: Pace = { whole: DAY_MS, recent: { days: 14, every: 30 * MINUTE_MS } };
 const STATE: Pace = { whole: HOUR_MS };
+/** A row for every fan of every page: too many to go through every hour. */
+const PER_FAN: Pace = { whole: DAY_MS };
 
 /** How often every kind is gone through. */
 export const WB_PACES: Record<WbKindName, Pace> = {
@@ -66,7 +68,7 @@ export const WB_PACES: Record<WbKindName, Pace> = {
   moneyTask: CALENDAR, ledgerPay: CALENDAR, ledgerReport: CALENDAR, ledgerQuestion: CALENDAR, guide: CALENDAR,
   page: STATE, person: STATE, team: STATE, shiftLive: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
   matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,
-  sourceHealth: STATE, presence: STATE, burst: STATE, pulse: STATE, pulsePage: STATE, sourceFan: STATE, source: STATE,
+  sourceHealth: STATE, presence: STATE, burst: PER_FAN, pulse: PER_FAN, pulsePage: STATE, sourceFan: STATE, source: STATE,
   sourceView: STATE, sourceSync: STATE, sourceTexts: STATE,
 };
 

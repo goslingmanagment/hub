@@ -171,8 +171,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     events; the page itself comes with the rows of its first screen and, for a «Сегодня» of one's own, how its owner arranged it
     (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). The page is in
     two parts of one moment: what the window shows, then what stands below it (`rest`), behind the script of the entry; a screen
-    that begins to read more says so in `SCREENS`, else it opens with a request. The page and the rows go in brotli
-    (`api/brotli.ts`): nginx knows gzip alone. `workboard/reader.ts` says
+    that begins to read more says so in `SCREENS`, else it opens with a request. Hub sends the page
+    and the rows plain, nginx compresses them (brotli, `agency-site/deploy/server-nginx.sh`). `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
     by `wireOf` alone. A new kind joins with one line in
