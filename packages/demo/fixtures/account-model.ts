@@ -414,7 +414,7 @@ function sharedWithMeOf(me: DemoUser, anchor: number): DemoSale[] {
 }
 
 /** The person's working life up to `now`. Deterministic within an hour (today's shift), past shifts always. */
-export function chatterWorld(user: DemoUser, nowDate: Date): DemoChatterWorld {
+function makeWorld(user: DemoUser, nowDate: Date): DemoChatterWorld {
   const now = nowDate.getTime();
   const today = mskDay(now);
   const teammates = DEMO_USERS.filter((other) => other.active && other.id !== user.id
@@ -454,4 +454,13 @@ export function chatterWorld(user: DemoUser, nowDate: Date): DemoChatterWorld {
     if (old) visit.confirmedAt = visit.end + 3 * HOUR_MS;
   }
   return { user, now, today, activitySince, shifts, sharedWithMe: sharedWithMeOf(user, anchor), teammates };
+}
+
+const worlds = new Map<number, DemoChatterWorld>();
+
+/** One answer asks for a world many times over: a person's last one is kept for as long as the moment is the same. */
+export function chatterWorld(user: DemoUser, now: Date): DemoChatterWorld {
+  let world = worlds.get(user.id);
+  if (world?.now !== now.getTime()) worlds.set(user.id, world = makeWorld(user, now));
+  return world;
 }

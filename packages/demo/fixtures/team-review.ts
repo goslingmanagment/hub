@@ -198,7 +198,7 @@ function inventedReviewOf(shift: DemoShift, now: number): Response {
   const slowFrom = start + Math.round(minutes * 0.55) * MIN;
   const slowTo = slowFrom + 50 * MIN;
   // Nothing is written after the last action: a shift on a break now has its fans waiting.
-  const lastWrite = shift.ongoing ? shift.lastInputAt + MIN : end;
+  const lastWrite = shift.ongoing ? Math.min(shift.lastInputAt + MIN, end) : end;
   const pinned = pinnedFans(shift, now);
 
   const chats: ShiftReviewChat[] = [];

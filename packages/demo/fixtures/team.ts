@@ -1,5 +1,5 @@
 import { shiftPulseMinutes, averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { isValidBusinessDateString } from "@agency_hub_core/shared";
+import { isValidBusinessDateString, teamShiftsBuilder } from "@agency_hub_core/shared";
 import { addDays, mondayOf, moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
@@ -35,6 +35,7 @@ import {
   type DemoPeriod,
   type DemoShift,
 } from "./team-world.ts";
+import { builtOf } from "./workboard-rows.ts";
 
 /** Demo answers of the «Команда» screens (see demo/core.ts); the team's life is simulated in team-world.ts. */
 
@@ -504,30 +505,7 @@ export const teamHandlers: DemoHandlers = {
     const to = toParsed ?? request.now.getTime();
     const from = fromParsed ?? to - DAY;
     if (from >= to || to - from > 7 * DAY + MIN) return demoError(400, "Bad Request", "Окно — не больше 7 дней.");
-    const labels = pageLabel === undefined ? scope : [pageLabel];
-    const shifts = scopedShifts(teamWorld(request.now).shifts, labels)
-      .filter((shift) => shift.startedAt < to && shift.endedAt > from)
-      .map((shift) => {
-        // A shift that touched the window comes whole, as the server sends it.
-        const pages = shift.pages
-          .filter((page) => labels.includes(page.pageLabel))
-          .map((page) => ({ pageLabel: page.pageLabel, activeMinutes: page.activeMinutes, messages: page.messages }))
-          .sort((left, right) => right.messages - left.messages);
-        return {
-          userId: shift.user.id,
-          username: shift.user.username,
-          startedAt: isoAt(shift.startedAt),
-          endedAt: isoAt(shift.endedAt),
-          ongoing: shift.ongoing,
-          workedMinutes: shift.workedMinutes,
-          pauses: shift.pauses.map((pause) => ({ from: isoAt(pause.from), to: isoAt(pause.to) })),
-          lastInputAt: isoAt(shift.lastInputAt),
-          lastBeatAt: isoAt(shift.lastBeatAt),
-          pages,
-          authoredMessages: pages.reduce((sum, page) => sum + page.messages, 0),
-        };
-      });
-    return { from: isoAt(from), to: isoAt(to), shifts, serverNow: request.now.toISOString() };
+    return builtOf(teamShiftsBuilder, request, { from: isoAt(from), to: isoAt(to), pageLabel })!;
   },
 
   teamShiftSales: (request) => {

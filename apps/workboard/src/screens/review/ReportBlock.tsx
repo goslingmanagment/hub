@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { OwnShiftRow, ShiftReportResponse } from "@agency_hub_core/contracts";
 import { Badge, Button, LinkButton, Money, PageLabel, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatCount, formatMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kindWord } from "@agency_hub_core/ui/shiftReports";
 import { kernel } from "@/shared/hub";
@@ -12,7 +12,7 @@ import { ReportBody } from "@/shared/ReportBody";
 import { checkWords } from "@/shared/reportChecks";
 import { useMe } from "@/shared/useMe";
 import { reportStepOf } from "@/screens/my-shifts/model";
-import { reportKey } from "@/screens/report/reread";
+import { useShiftReport, useShiftReports } from "./data.js";
 
 /**
  * The shift's report on its page (`/shifts/:userId/:shiftStart`), above the numbers and the pulse: a chatter who opens
@@ -33,12 +33,7 @@ import { reportKey } from "@/screens/report/reread";
  * below said all of it, with the same way to the board.)
  */
 function useShiftReportRow(userId: number, start: number, end: number, startedAt: string) {
-  const day = moscowDayOf(start);
-  const read = useQuery({
-    queryKey: ["review", "report", userId, day],
-    queryFn: ({ signal }) => kernel.shiftReportsList({ query: { userId, from: addDays(day, -1), to: day } }, { signal }),
-    staleTime: 60_000,
-  });
+  const read = useShiftReports(userId, moscowDayOf(start));
   const list = read.data;
   if (!list?.enabled || list.enabledSince === null) return { read, row: null };
   const since = Date.parse(list.enabledSince);
@@ -288,13 +283,7 @@ function OldWayReport({ userId, self, start, end, startedAt }: { userId: number;
 export function ReportBlock({ userId, start, end, startedAt, label }: { userId: number; start: number; end: number; startedAt: string; label: string }) {
   const me = useMe();
   const { read: list, row } = useShiftReportRow(userId, start, end, startedAt);
-  const report = useQuery({
-    // The board's own key (screens/report/data.ts): the board opens from here at once, and its writes show here.
-    queryKey: reportKey(row?.shiftId ?? 0),
-    queryFn: ({ signal }) => kernel.shiftReport({ params: { shiftId: row!.shiftId } }, { signal }),
-    enabled: row !== null,
-    staleTime: 10_000,
-  });
+  const report = useShiftReport(row?.shiftId ?? null);
   if (list.isPending || (row !== null && report.isPending)) {
     return <section className="review-report" aria-busy><Skeleton width="30%" height={20} /><Skeleton width="60%" height={28} /></section>;
   }
