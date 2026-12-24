@@ -99,11 +99,12 @@ export {
 } from "@agency_hub_core/contracts";
 
 /** Same denominator as the review's ten-minute ruler. A historical cache miss is not a quiet shift. */
-export function shiftPace(numbers?: { paceMinutes?: number; paceMessages?: number }): number | null {
+export function shiftPace(numbers?: { paceMinutes?: number; paceMessages?: number } | null): number | null {
   if (!numbers?.paceMinutes || numbers.paceMessages === undefined) return null;
   return numbers.paceMessages * 10 / numbers.paceMinutes;
 }
 
 const PACE = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-export const formatPace = (pace: number): string => PACE.format(pace);
+export const formatPace = (pace: number | null): string => pace === null ? "—" : PACE.format(pace);
+export const PACE_LABEL = "Темп за 10 мин";
 export const PACE_HINT = "Личные сообщения без массовых рассылок и приветствий Hi, в среднем за 10 минут смены с учётом пауз.";

@@ -694,6 +694,7 @@ export interface ReviewNumbers {
   /** Personal messages, and of them the texts with words (Hi greetings left out), the AI's sent unedited, the drafts Fix made. */
   messages: number;
   paceMessages: number;
+  paceMinutes: number;
   paceSeries: number[];
   textMessages: number;
   aiUnedited: number;
@@ -744,11 +745,14 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
   const paidFans = [...new Set(shift.sales.filter((sale) => pages.includes(sale.pageLabel)).map((sale) => `${sale.pageLabel}:${sale.fan.platformUserId}`))]
     .filter((key) => written.has(key));
   const paced = mine.filter(({ message }) => !message.mass && !shiftReviewHi(message.mine));
+  // The demo clock rounds a live shift down to a minute. The review includes the minute in progress.
+  const end = Date.parse(review.shift.endedAt);
   const numbers: ReviewNumbers = {
     quality: shiftQuality(totals),
     messages: totals.messages,
     paceMessages: paced.length,
-    paceSeries: shiftPaceBuckets(shift.startedAt, shift.endedAt, paced.map(({ at }) => at)),
+    paceMinutes: shiftPulseMinutes(shift.startedAt, end),
+    paceSeries: shiftPaceBuckets(shift.startedAt, end, paced.map(({ at }) => at)),
     textMessages: totals.textMessages,
     aiUnedited: totals.aiUnedited,
     fix: totals.origin.fix,
@@ -777,7 +781,7 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
 export function shiftNumbersRow(shift: DemoShift, now: number): ShiftNumbersRow {
   const review = shiftReviewNumbers(shift, now);
   return {
-    paceMessages: review.paceMessages, paceMinutes: shiftPulseMinutes(shift.startedAt, shift.endedAt), paceSeries: review.paceSeries,
+    paceMessages: review.paceMessages, paceMinutes: review.paceMinutes, paceSeries: review.paceSeries,
     messages: review.messages, massMessages: 0, ppvSent: review.ppvSent, ppvBought: review.ppvBought, sentPrices: review.ppvSentPrices, boughtPrices: review.ppvBoughtPrices,
     abandonedPpv: review.abandonedPpv, writtenFans: review.writtenFans, paidFans: review.paidFans, replyDelays: review.replyDelays,
     // In the demo the Reply button's texts are exactly the unedited ones; the parts add up to the shift's messages, as Hub's do.

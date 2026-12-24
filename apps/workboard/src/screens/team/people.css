@@ -165,6 +165,17 @@
     color: var(--ui-text-2);
   }
 
+  /* Keep the last header clear of the horizontal scroll button when the pages column is present on a laptop. */
+  @media (max-width: 1399px) {
+    .people-shifts :is(th, td):not(:first-child) {
+      padding-left: 12px;
+    }
+
+    .people-shifts :is(th, td):not(:last-child) {
+      padding-right: 12px;
+    }
+  }
+
   /* The card's shift table breaks its long headers in two (D18) — except on 1440 without the pages column, where one line fits. */
   .people-shifts .people-head__break {
     display: inline;

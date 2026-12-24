@@ -72,8 +72,10 @@ export interface ShiftNumbersRow {
   aiUnedited: number;
 }
 
-function hasPace(row: ShiftNumbersRow): boolean {
-  return row.paceMessages !== undefined && row.paceMinutes !== undefined;
+type PaceCounts = Pick<ShownShiftNumbers, "paceMessages" | "paceMinutes">;
+
+function hasPace(row: PaceCounts | null | undefined): row is { paceMessages: number; paceMinutes: number } {
+  return row?.paceMessages !== undefined && row.paceMinutes !== undefined;
 }
 
 interface ShiftInput {
@@ -173,6 +175,18 @@ export interface ShownShiftNumbers {
   aiUnedited: number;
 }
 
+/** Across shifts, add elapsed minutes and sends before dividing. A partial period has no pace. */
+export function shiftPaceTotals(rows: readonly (PaceCounts | null | undefined)[]): PaceCounts {
+  let paceMessages = 0;
+  let paceMinutes = 0;
+  for (const row of rows) {
+    if (!hasPace(row)) return {};
+    paceMessages += row.paceMessages;
+    paceMinutes += row.paceMinutes;
+  }
+  return { paceMessages, paceMinutes };
+}
+
 /**
  * The numbers of one or more shifts together: a fan written to in several counts once; `waitingAtEnd` of several is
  * their average; the median reply is the review's, to the second. Pure.
@@ -191,7 +205,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ShownShiftNumbers {
     fansWritten: new Set(rows.flatMap((row) => row.writtenFans)).size,
     fansPaid: new Set(rows.flatMap((row) => row.paidFans)).size,
     messages,
-    ...(rows.every(hasPace) ? { paceMessages: sum((row) => row.paceMessages!), paceMinutes: sum((row) => row.paceMinutes!) } : {}),
+    ...shiftPaceTotals(rows),
     ...(rows.length === 1 && rows[0]?.paceSeries ? { paceSeries: rows[0].paceSeries } : {}),
     ppvSent,
     ppvBought: sum((row) => row.ppvBought),
@@ -252,16 +266,13 @@ export function shiftQualityOf(numbers: ChatterNumbersLike): ShiftQuality {
 }
 
 /** A shift's numbers beside its money («Смены»). */
-export interface ShiftNumbersShown extends ShiftQuality {
-  messages: number;
-  replies: number;
-  repliesWithinHour: number;
-}
+export type ShiftNumbersShown = ShiftQuality & PaceCounts & Pick<ShownShiftNumbers, "messages" | "replies" | "repliesWithinHour">;
 
-/** A shift's numbers by the review's rules and its replies, from its counted row. Pure. */
+/** A shift's quality, pace and replies, without the full timeline. Pure. */
 export function shownNumbersOf(row: ShiftNumbersRow, workedMinutes: number): ShiftNumbersShown {
   const numbers = numbersOf([{ workedMinutes, row }]);
-  return { ...shiftQualityOf(numbers), messages: numbers.messages, replies: numbers.replies, repliesWithinHour: numbers.repliesWithinHour };
+  const { messages, paceMessages, paceMinutes, replies, repliesWithinHour } = numbers;
+  return { ...shiftQualityOf(numbers), messages, paceMessages, paceMinutes, replies, repliesWithinHour };
 }
 
 /** A period's quality: each number the plain average over its shifts that have one («…, в среднем за смену»). */

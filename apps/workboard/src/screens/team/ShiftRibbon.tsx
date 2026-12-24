@@ -5,7 +5,7 @@ import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/u
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { ShiftLink, shiftPath } from "@/shared/links";
-import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, UNANSWERED_NOW_LABEL } from "@/shared/metrics";
+import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_LABEL, shiftPace } from "@/shared/metrics";
 import type { PersonShift, PersonVisit, ReadState } from "./data.js";
 import { beadSize, ribbonClock, ribbonDays, ribbonRowLabel, ribbonRowOf, ribbonRowStart, ribbonView, RIBBON_STEP_HOURS, type RibbonSale } from "./ribbon.js";
 import { pagesInOrder } from "./ShiftTable.js";
@@ -314,8 +314,8 @@ function RibbonTip({ hover, shifts, visits, canOpen }: { hover: Hover; shifts: r
       {when.withPauses && <div className="people-tip__note people-tip__note--right">{when.withPauses}</div>}
       {numbers && (
         <>
+          <TipRow name={PACE_LABEL}>{formatPace(shiftPace(numbers))}</TipRow>
           <TipRow name={METRICS.reply.label}>{formatReplyMedian(numbers.replyMedianSeconds)}</TipRow>
-          <TipRow name={shift.ongoing ? UNANSWERED_NOW_LABEL : METRICS.unanswered.label}>{formatUnanswered(numbers.unansweredAtEnd)}</TipRow>
           <TipRow name={METRICS.aiUnedited.label}>{formatAiUnedited(numbers.aiUneditedShare)}</TipRow>
         </>
       )}

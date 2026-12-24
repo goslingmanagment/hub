@@ -1,15 +1,15 @@
 import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Duration, Money, PageLabels, Skeleton, StatusDot, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatMills } from "@agency_hub_core/ui/format";
+import { formatCount, formatDuration, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath, useRowBackState } from "@/shared/links";
 import { reviewAhead } from "@/shared/reviewRead";
-import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, UNANSWERED_NOW_LABEL } from "@/shared/metrics";
+import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_HINT, PACE_LABEL, shiftPace } from "@/shared/metrics";
 import { usePageFilter } from "@/shared/usePageFilter";
-import type { PersonCard, PersonShift } from "./data.js";
+import type { PersonCard, PersonShift, ShiftNumbers } from "./data.js";
 import { Head } from "./Head.js";
 
 /** The pages of a shift in one order everywhere (the header, the table, the ribbon's hint): by name. */
@@ -17,16 +17,17 @@ export function pagesInOrder(pages: readonly string[]): string[] {
   return [...pages].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
 }
 
+function paceCell(numbers: ShiftNumbers) {
+  const { paceMessages, paceMinutes } = numbers;
+  const hint = paceMessages === undefined || !paceMinutes
+    ? "Для этой смены нет данных о темпе"
+    : `${formatCount(paceMessages)} ${ruPlural(paceMessages, "личное сообщение", "личных сообщения", "личных сообщений")} за ${formatDuration(paceMinutes)} с учётом пауз. Без рассылок и Hi.`;
+  return <Tooltip content={hint} align="end"><span>{formatPace(shiftPace(numbers))}</span></Tooltip>;
+}
+
 /**
- * The person's shifts of the period, one line each, the newest first (D2):
- * when — said as everywhere (`shiftWhen`, D12: a night is «вс, 1–2 нояб.
- * 21:00–05:49») — how long it worked, money, per hour and the review's three
- * numbers of that very shift (D1: the same as in its review and in «Журнал
- * смен»). The pages only when the shifts differ in them: the header says the
- * person's pages already. Under a page filter the headers say which numbers it
- * narrows (money: that page) and which it cannot (the review's three: the whole
- * shift, E1). The whole row opens the review for the owner; its «←» comes back
- * here.
+ * Newest shift first. A page filter narrows the sales, while pace, replies and AI
+ * describe the whole shift. The row opens that shift's review for the owner.
  */
 export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId: number; canOpen: boolean }) {
   const location = useLocation();
@@ -43,7 +44,7 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
   }, [whens]);
   const pagesVary = new Set(card.shifts.map((row) => pagesInOrder(row.pages).join(","))).size > 1;
 
-  const slow = (row: PersonShift, show: (numbers: NonNullable<PersonShift["numbers"]>) => ReactNode) => {
+  const slow = (row: PersonShift, show: (numbers: ShiftNumbers) => ReactNode) => {
     if (row.numbersPending) return <Tooltip content="Числа смены ещё считаются: появятся через несколько минут" align="end"><span className="people-dash">—</span></Tooltip>;
     if (row.numbers === undefined) {
       return numbersFailed
@@ -126,6 +127,16 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
       cell: (row) => <Money mills={row.perHourMills} />,
     },
     {
+      key: "pace",
+      header: header(PACE_LABEL, "shift", ["Темп", "за 10 мин"]),
+      headerWrap: false,
+      numeric: true,
+      hint: PACE_HINT,
+      sortValue: (row) => shiftPace(row.numbers),
+      sortFirst: "desc",
+      cell: (row) => slow(row, paceCell),
+    },
+    {
       key: "reply",
       header: header(METRICS.reply.label, "shift", ["Ответ,", "медиана"]),
       headerWrap: false,
@@ -134,18 +145,6 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
       sortValue: (row) => row.numbers?.replyMedianSeconds ?? null,
       sortFirst: "desc",
       cell: (row) => slow(row, (numbers) => formatReplyMedian(numbers.replyMedianSeconds)),
-    },
-    {
-      key: "unanswered",
-      header: header(METRICS.unanswered.label, "shift", ["Без ответа", "к концу"]),
-      headerWrap: false,
-      numeric: true,
-      hint: METRICS.unanswered.hint,
-      sortValue: (row) => row.numbers?.unansweredAtEnd ?? null,
-      sortFirst: "desc",
-      cell: (row) => slow(row, (numbers) => (row.ongoing
-        ? <Tooltip content={`${UNANSWERED_NOW_LABEL}: смена идёт`} align="end"><span>{formatUnanswered(numbers.unansweredAtEnd)}</span></Tooltip>
-        : formatUnanswered(numbers.unansweredAtEnd))),
     },
     {
       key: "ai",
