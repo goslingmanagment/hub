@@ -21,7 +21,7 @@ import { RowsNotReadyError } from "../../services/errors.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "../analytics-read.ts";
+import { analyticsReadShared } from "../analytics-read.ts";
 import { sharedShiftReview } from "./shift-review-read.ts";
 
 /**
@@ -29,8 +29,7 @@ import { sharedShiftReview } from "./shift-review-read.ts";
  * the team's actual shifts computed from it (`teamShifts`, the owner's and a
  * team lead's cabinet). The rules are services/chatter-shifts.ts. Beside them,
  * the share of each page's messages with an author (`teamAuthorship`,
- * services/team-authorship.ts), through the api's statistics budget once the caller is checked
- * (modules/analytics-read.ts).
+ * services/team-authorship.ts), added up of the days services/team-stat-days.ts keeps.
  */
 export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -89,8 +88,7 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamAuthorship", principal, pageScope: pageScope ?? "all", query: request.query },
-      (app) => readTeamAuthorship(app, principal, { query: request.query, pageScope }));
+    return analyticsReadShared(reply, (signal) => readTeamAuthorship(appContext, principal, { query: request.query, pageScope, signal }));
   });
 
   server.get("/api/v1/team/chatter-numbers", {

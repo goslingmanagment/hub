@@ -25,6 +25,7 @@ import { ensureSaleHomesQueue, ensureSaleHomesSchedule } from "./sale-homes.ts";
 import { ensureShiftRowsQueue, ensureShiftRowsSchedule } from "./shift-rows.ts";
 import { ensureShiftNumbersQueue, ensureShiftNumbersSchedule } from "./shift-numbers.ts";
 import { ensureShiftReviewsQueue, ensureShiftReviewsSchedule } from "./shift-review-ready.ts";
+import { ensureTeamStatDaysQueue, ensureTeamStatDaysSchedule } from "./team-stat-days.ts";
 import { ensureSystemStateQueue, ensureSystemStateSchedule } from "./system-state-tick.ts";
 import { ensurePeopleStartQueue, ensurePeopleStartSchedule } from "./people/start-tick.ts";
 import { ensureTeamQuestionsQueue, ensureTeamQuestionsSchedule } from "./team-questions-tick.ts";
@@ -138,6 +139,7 @@ export async function ensureAllQueues(
   await ensureShiftRowsQueue(boss, createdQueues);
   await ensureShiftNumbersQueue(boss, createdQueues);
   await ensureShiftReviewsQueue(boss, createdQueues);
+  await ensureTeamStatDaysQueue(boss, createdQueues);
   await ensureSaleHomesQueue(boss, createdQueues);
   await ensureSystemStateQueue(boss, createdQueues);
   await ensurePeopleStartQueue(boss, createdQueues);
@@ -211,6 +213,7 @@ export async function registerAllSchedules(
     ensureShiftRowsSchedule(boss),
     ensureShiftNumbersSchedule(boss),
     ensureShiftReviewsSchedule(boss),
+    ensureTeamStatDaysSchedule(boss),
     ensureSaleHomesSchedule(boss),
     ensureSystemStateSchedule(boss),
     ensurePeopleStartSchedule(boss),

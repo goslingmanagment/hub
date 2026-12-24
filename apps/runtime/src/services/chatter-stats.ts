@@ -50,7 +50,8 @@ import {
   type PeopleLogins,
   type ScreensRule,
 } from "./sale-rule-screens.ts";
-import { DELAY_BOUNDS, byDelayOf, byPriceOf } from "./team-sales.ts";
+import { byDelayOf, byPriceOf } from "./team-sales.ts";
+import { DELAY_BOUNDS } from "./team-stat-days.ts";
 
 /**
  * A chatter's statistics: Workboard's «Мои смены» (`accountChatterStats`,

@@ -300,34 +300,22 @@ export async function listPageAuthorshipDays(
   }));
 }
 
-/** Messages with an author per page and person in [from, to). */
+/** Messages with an author per page, person and Moscow day in [from, to). */
 export async function listPageAuthors(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[] },
-): Promise<Array<{ pageId: number; pageLabel: string; platform: string; userId: number; username: string; messages: number }>> {
+): Promise<Array<{ pageId: number; day: string; userId: number; messages: number }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   const pageFilter = input.pages === "all"
     ? sql`true`
     : sql`a.page_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
-  const result = await db.execute<{
-    page_id: string | number; page_label: string; platform: string; user_id: string | number; username: string; messages: string | number;
-  }>(sql`
-    select a.page_id, p.label as page_label, p.platform, a.user_id, u.username, count(*) as messages
+  const result = await db.execute<{ page_id: string | number; day: string; user_id: string | number; messages: string | number }>(sql`
+    select a.page_id, to_char(a.observed_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day, a.user_id, count(*) as messages
     from client_send_attributions a
-    join users u on u.id = a.user_id
-    join pages p on p.id = a.page_id
     where a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
       and ${pageFilter}
-    group by 1, 2, 3, 4, 5
-    order by 1, 6 desc`);
-  return result.rows.map((row) => ({
-    pageId: Number(row.page_id),
-    pageLabel: row.page_label,
-    platform: row.platform,
-    userId: Number(row.user_id),
-    username: row.username,
-    messages: Number(row.messages),
-  }));
+    group by 1, 2, 3`);
+  return result.rows.map((row) => ({ pageId: Number(row.page_id), day: row.day, userId: Number(row.user_id), messages: Number(row.messages) }));
 }
 
 /** One login's authored messages to one fan on one page, in one shift of theirs (`shiftId` null: outside any). */

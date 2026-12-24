@@ -143,8 +143,11 @@ export async function listPpvFacts(
 
 /** How far before the window `listReplyDelayCounts` reads the chats, for a wait begun before it. */
 export const REPLY_DELAY_LOOKBACK_DAYS = 3;
+const HOUR_MS = 3_600_000;
 
 export interface ReplyDelayCountRow {
+  /** The Moscow day of the replies, YYYY-MM-DD. */
+  day: string;
   pageId: number;
   pageLabel: string;
   platform: string;
@@ -157,10 +160,14 @@ export interface ReplyDelayCountRow {
 }
 
 /**
- * Replies sent in [from, to) per page, author and delay bucket; `delayBounds` ascending, seconds. `automatedTexts`: the
+ * Replies sent in [from, to) per day, page, author and delay bucket; `delayBounds` ascending, seconds. `automatedTexts`: the
  * automated messages' texts (message-authorship.ts `listAutomatedTextCandidates` decided by apps/runtime
  * `isAutomatedText`): such a message without an author answers nobody, as in «Разбор смены» — a welcome is no reply a
  * second after the fan's follow, and the fan's wait goes on to the real answer.
+ *
+ * What a reply counts for does not depend on the window it is read in, so a period is the sum of its days: the bursts are
+ * told by whole clock hours, and of a chat's first reply the archive before the read is asked whether the fan was waiting
+ * already (then it was for more than the three days).
  */
 export async function listReplyDelayCounts(
   db: Database,
@@ -175,20 +182,24 @@ export async function listReplyDelayCounts(
     : sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
+  // Whole clock hours at both ends.
+  const readFrom = sql`${new Date(Math.floor(input.from.getTime() / HOUR_MS) * HOUR_MS - REPLY_DELAY_LOOKBACK_DAYS * 24 * HOUR_MS).toISOString()}::timestamptz`;
+  const readTo = sql`${new Date(Math.ceil(input.to.getTime() / HOUR_MS) * HOUR_MS).toISOString()}::timestamptz`;
+  const shapeOf = (alias: string) => sql.raw(`md5(coalesce(${alias}.text_plain, '') || '|' || coalesce(${alias}.price_mills, 0)::text || '|'
+          || jsonb_array_length(${alias}.media_metadata)::text)`);
   const result = await db.execute<{
-    page_id: string | number; page_label: string; platform: string; user_id: string | number | null; username: string | null;
+    day: string; page_id: string | number; page_label: string; platform: string; user_id: string | number | null; username: string | null;
     bucket: string | number; replies: string | number; bought: string | number;
   }>(sql`
     with raw as (
       select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref, m.occurred_at as at, m.is_sent_by_me as mine,
         m.fan_native_id, m.message_type,
         -- A burst is the page's own messages alone: a fan's message needs no shape.
-        case when m.is_sent_by_me then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
-          || jsonb_array_length(m.media_metadata)::text) end as shape,
+        case when m.is_sent_by_me then ${shapeOf("m")} end as shape,
         m.is_sent_by_me and ${automatedMessageSql("m", input.automatedTexts)} as automated
       from message_archive m
       where m.conversation_ref is not null
-        and m.occurred_at >= ${from} - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS}) and m.occurred_at < ${to}
+        and m.occurred_at >= ${readFrom} and m.occurred_at < ${readTo}
         and ${pageFilter}
     ),
     bursts as (
@@ -210,7 +221,9 @@ export async function listReplyDelayCounts(
       from msgs
     ),
     turns as (
-      select page_id,
+      select page_id, conv,
+        -- The oldest of the chat's turns in the read: whom it answers may have been waiting before.
+        reply_no = max(reply_no) over (partition by page_id, conv) as oldest,
         max(platform) filter (where mine) as platform, max(message_ref) filter (where mine) as message_ref, max(at) filter (where mine) as at,
         min(at) filter (where not mine) as waited_from, max(fan_native_id) filter (where not mine) as fan_ref
       from answered
@@ -221,13 +234,24 @@ export async function listReplyDelayCounts(
       select t.page_id, t.platform, t.message_ref, t.at, t.waited_from, t.fan_ref
       from turns t
       where t.waited_from is not null
-        and t.at >= ${from} and t.waited_from > t.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
+        and t.at >= ${from} and t.at < ${to} and t.waited_from > t.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
+        -- The chat's last message before the read that counts (a fan's, or a personal one by the rules above) is the fan's.
+        and not (t.oldest and coalesce((
+          select not b.is_sent_by_me from message_archive b
+          where b.account_id = t.page_id and b.conversation_ref = t.conv and b.occurred_at < ${readFrom}
+            and (not b.is_sent_by_me or (coalesce(b.message_type, 1) <> 2 and not ${automatedMessageSql("b", input.automatedTexts)} and (
+              select count(distinct h.conversation_ref) from message_archive h
+              where h.account_id = b.account_id and h.is_sent_by_me
+                and h.occurred_at >= date_trunc('hour', b.occurred_at) and h.occurred_at < date_trunc('hour', b.occurred_at) + interval '1 hour'
+                and ${shapeOf("h")} = ${shapeOf("b")}) < ${input.burstMinFans}))
+          order by b.occurred_at desc, b.message_ref desc
+          limit 1), false))
     ),
     -- The fan by the page's platform and id (fans_platform_user_uniq: one row at most), then their purchases on the page
     -- within a day after the reply (transactions (fan_id, platform_account_id, occurred_at)): never a scan of every fan of
     -- the id per reply. A reply with no fan, or a fan Hub does not know, bought nothing.
     facts as (
-      select x.page_id, x.platform, a.user_id,
+      select x.page_id, x.platform, a.user_id, to_char(x.at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,
         width_bucket(extract(epoch from x.at - x.waited_from)::bigint, ${sql.param(input.delayBounds.map(String))}::bigint[]) as bucket,
         fp.id is not null and exists (
           select 1 from transactions t
@@ -241,13 +265,14 @@ export async function listReplyDelayCounts(
       left join fans fp on fp.platform = xp.platform and fp.platform_user_id = x.fan_ref
       left join client_send_attributions a on a.platform = x.platform and a.page_id = x.page_id and a.platform_message_id = x.message_ref
     )
-    select f.page_id, p.label as page_label, p.platform, f.user_id, u.username, f.bucket,
+    select f.day, f.page_id, p.label as page_label, p.platform, f.user_id, u.username, f.bucket,
       count(*) as replies, count(*) filter (where f.bought) as bought
     from facts f
     join pages p on p.id = f.page_id
     left join users u on u.id = f.user_id
-    group by 1, 2, 3, 4, 5, 6`);
+    group by 1, 2, 3, 4, 5, 6, 7`);
   return result.rows.map((row) => ({
+    day: row.day,
     pageId: Number(row.page_id),
     pageLabel: row.page_label,
     platform: row.platform,

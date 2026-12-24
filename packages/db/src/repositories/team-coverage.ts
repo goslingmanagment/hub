@@ -1,3 +1,4 @@
+import { millsFromInteger, type Mills } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
@@ -11,6 +12,10 @@ import { ppvBoughtSql } from "./shift-sql.ts";
 const SALE_TYPES = sql`('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')`;
 /** A purchase after a greeting or a broadcast: anything but a subscription. */
 const PURCHASE_TYPES = sql`('tip', 'message_purchase', 'post_purchase', 'stream_tip')`;
+
+const HOUR_MS = 3_600_000;
+/** The clock hour's end at or after a moment. */
+const wholeHour = (at: number): string => new Date(Math.ceil(at / HOUR_MS) * HOUR_MS).toISOString();
 
 function pageFilterOf(pages: "all" | readonly number[]): SQL {
   return pages === "all" ? sql`true` : sql`p.id = any(${sql.param(pages.map(String))}::bigint[])`;
@@ -46,85 +51,70 @@ function outgoingCtes(input: { from: SQL; to: SQL; burstMinFans: number }): SQL 
     )`;
 }
 
-interface PageEmptyHoursRow {
+/** A clock hour of a page in which fans wrote. */
+export interface FanHourRow {
   pageId: number;
-  pageLabel: string;
-  platform: string;
-  /** The page's first minute in the chat extension; null — nobody has worked on it in the extension yet. */
-  shiftsSince: Date | null;
-  /** Clock hours (from `shiftsSince`) in which fans wrote. */
-  hoursWithFans: number;
-  /** Of them: no chatter in a shift on the page in any of its minutes. */
-  emptyHours: number;
-  /** `emptyHours` by Moscow hour of day, 0–23. */
-  emptyByHour: number[];
-  /** Fans (conversations) who wrote in an empty hour. */
-  fans: number;
-  /** Of them: paid on the page in the 30 days before `to`. */
-  payers: number;
-  /** Of them: waited more than an hour for a personal reply after a message in an empty hour (or still wait). */
-  waitedOverHour: number;
-  /** The 30-day net of those who waited. */
-  waitedNetMills: number;
+  hour: Date;
+  /** No chatter was in a shift on the page in any minute of it; null — nobody has worked on the page in the extension yet. */
+  empty: boolean | null;
+  /** Of an empty hour: the chats that wrote in it. */
+  chats: Array<{
+    conv: string;
+    /** The chat's fan; null — Hub does not know them. */
+    fanId: number | null;
+    /** An hour after the chat's first message in the hour, epoch ms, when no personal reply came before that; null — one did. */
+    overAt: number | null;
+  }>;
 }
 
 /**
- * Empty hours of each page in [from, to) (§В). An hour is empty when fans wrote
- * in it and no chatter was in a shift on the page in any of its minutes
- * (`chatter_activity_minutes`, week 1): the extension open on the page and the
+ * The hours of [from, to) in which fans wrote, page by page (§В). An hour is empty when no chatter was in a shift on the
+ * page in any of its minutes (`chatter_activity_minutes`, week 1): the extension open on the page and the
  * chatter's last input there at most `idleEndMinutes` before — a shift's end
  * rule (chatter-shifts.ts); an extension left open overnight works nothing.
- * Counting starts at the page's first minute in the extension: before it Hub
+ * Counting starts at the page's first minute in the extension (`listFirstShiftMinutes`): before it Hub
  * cannot tell an empty hour from one worked outside the extension. A reply is
- * the page's next personal message: not a Fansly mass message, not a burst.
+ * the page's next personal message: not a Fansly mass message, not a burst. An hour says the same in whatever window it
+ * is read, so a period is its days put together.
  */
-export async function listEmptyHours(
+export async function listFanHours(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; idleEndMinutes: number },
-): Promise<PageEmptyHoursRow[]> {
+): Promise<FanHourRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  const pageFilter = pageFilterOf(input.pages);
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
-  const result = await db.execute<{
-    page_id: string | number; label: string; platform: string; since: Date | string | null; hours_with_fans: string | number;
-    empty_hours: string | number; by_hour: Array<string | number>; fans: string | number; payers: string | number;
-    waited: string | number; waited_net: string | number;
-  }>(sql`
+  const result = await db.execute<{ page_id: string | number; hour: Date | string; empty: boolean | null; chats: Array<[string, number | null, number | null]> | null }>(sql`
     with scope as (
-      select p.id, p.label, p.platform from pages p where ${pageFilter}
+      select p.id from pages p where ${pageFilterOf(input.pages)}
     ),
-    ${outgoingCtes({ from, to, burstMinFans: input.burstMinFans })},
+    ${outgoingCtes({ from, to: sql`${wholeHour(input.to.getTime() + HOUR_MS)}::timestamptz`, burstMinFans: input.burstMinFans })},
     since as (
-      select s.id as page_id, f.minute as since
-      from scope s
-      cross join lateral (
+      select s.id as page_id, (
         select c.minute from chatter_activity_minutes c where c.page_id = s.id order by c.minute limit 1
-      ) f
+      ) as since
+      from scope s
     ),
     fan_msgs as (
-      select m.account_id as page_id, m.conversation_ref as conv, m.occurred_at as at, date_trunc('hour', m.occurred_at) as hour
+      select m.account_id as page_id, m.conversation_ref as conv, m.occurred_at as at, date_trunc('hour', m.occurred_at) as hour, x.since is not null as worked
       from message_archive m
       join since x on x.page_id = m.account_id
-      where not m.is_sent_by_me and m.conversation_ref is not null
-        -- The window's start said by itself: the planner reads no bound out of the greatest() below.
-        and m.occurred_at >= ${from}
-        and m.occurred_at >= greatest(${from}, date_trunc('hour', x.since)) and m.occurred_at < ${to}
+      where not m.is_sent_by_me and m.occurred_at >= ${from} and m.occurred_at < ${to}
+        and (x.since is null or (m.conversation_ref is not null and m.occurred_at >= date_trunc('hour', x.since)))
     ),
     hours as (
-      select h.page_id, h.hour,
-        not exists (
+      select h.page_id, h.hour, case when h.worked then not exists (
           select 1 from chatter_activity_minutes c
           where c.page_id = h.page_id and c.minute >= h.hour and c.minute < h.hour + interval '1 hour'
             and exists (
               select 1 from chatter_activity_minutes ci
               where ci.user_id = c.user_id and ci.page_id = c.page_id and ci.input
                 and ci.minute <= c.minute and ci.minute > c.minute - make_interval(mins => ${input.idleEndMinutes}))
-        ) as empty
-      from (select distinct page_id, hour from fan_msgs) h
+        ) end as empty
+      from (select distinct page_id, hour, worked from fan_msgs) h
     ),
     waits as (
-      select distinct on (f.page_id, f.conv, f.hour) f.page_id, f.conv, f.at
+      select distinct on (f.page_id, f.conv, f.hour) f.page_id, f.conv, f.hour, f.at
       from fan_msgs f
       join hours h on h.page_id = f.page_id and h.hour = f.hour
       where h.empty
@@ -133,118 +123,97 @@ export async function listEmptyHours(
     -- Each wait's answer is the chat's next personal message strictly after it: read from the chat's end, the earliest
     -- personal message so far. At one moment the wait goes first (wait desc), so a message of that moment answers nothing.
     marks as (
-      select page_id, conv, at, true as wait from waits
+      select page_id, conv, hour, at, true as wait from waits
       union all
-      select o.page_id, o.conv, o.at, false from outgoing o
+      select o.page_id, o.conv, null, o.at, false from outgoing o
       where coalesce(o.message_type, 1) <> 2 and o.id not in (select id from burst_rows)
         and (o.page_id, o.conv) in (select page_id, conv from waits)
     ),
     answered as (
-      select page_id, conv, at, wait,
+      select page_id, conv, hour, at, wait,
         min(at) filter (where not wait) over (partition by page_id, conv order by at desc, wait desc
           rows between unbounded preceding and current row) as answered_at
       from marks
     ),
-    fans as (
-      select page_id, conv, bool_or(coalesce(answered_at, ${to}) - at > interval '1 hour') as waited
-      from answered
-      where wait
+    chats as (
+      select a.page_id, a.hour, json_agg(json_build_array(a.conv, th.fan_id,
+        case when a.answered_at <= a.at + interval '1 hour' then null else floor(extract(epoch from a.at + interval '1 hour') * 1000) end)) as chats
+      from answered a
+      left join page_dm_threads th on th.platform_account_id = a.page_id and th.platform_conversation_id = a.conv
+      where a.wait
       group by 1, 2
-    ),
-    spent as (
-      select fa.page_id, fa.waited,
-        coalesce((
-          select sum(t.creator_net_amount_mills)
-          from page_dm_threads th
-          join transactions t on t.fan_id = th.fan_id and t.platform_account_id = th.platform_account_id
-          where th.platform_account_id = fa.page_id and th.platform_conversation_id = fa.conv
-            and t.is_active and t.gross_amount_mills > 0 and t.canonical_type in ${SALE_TYPES}
-            and t.occurred_at >= ${to} - interval '30 days' and t.occurred_at < ${to}
-        ), 0) as net
-      from fans fa
     )
-    select s.id as page_id, s.label, s.platform, x.since,
-      (select count(*) from hours h where h.page_id = s.id) as hours_with_fans,
-      (select count(*) from hours h where h.page_id = s.id and h.empty) as empty_hours,
-      (select array_agg(z.n order by z.hod) from (
-        select hod, (
-          select count(*) from hours h
-          where h.page_id = s.id and h.empty and extract(hour from h.hour at time zone 'Europe/Moscow') = hod
-        ) as n
-        from generate_series(0, 23) hod
-      ) z) as by_hour,
-      (select count(*) from spent sp where sp.page_id = s.id) as fans,
-      (select count(*) from spent sp where sp.page_id = s.id and sp.net > 0) as payers,
-      (select count(*) from spent sp where sp.page_id = s.id and sp.waited) as waited,
-      (select coalesce(sum(sp.net), 0) from spent sp where sp.page_id = s.id and sp.waited) as waited_net
-    from scope s
-    left join since x on x.page_id = s.id
-    where x.since is not null or exists (
-      select 1 from message_archive m
-      where m.account_id = s.id and not m.is_sent_by_me and m.occurred_at >= ${from} and m.occurred_at < ${to}
-    )
-    order by s.label`);
+    select h.page_id, h.hour, h.empty, c.chats
+    from hours h
+    left join chats c on c.page_id = h.page_id and c.hour = h.hour
+    order by h.page_id, h.hour`);
   return result.rows.map((row) => ({
     pageId: Number(row.page_id),
-    pageLabel: row.label,
-    platform: row.platform,
-    shiftsSince: row.since === null ? null : new Date(row.since),
-    hoursWithFans: Number(row.hours_with_fans),
-    emptyHours: Number(row.empty_hours),
-    emptyByHour: row.by_hour.map(Number),
-    fans: Number(row.fans),
-    payers: Number(row.payers),
-    waitedOverHour: Number(row.waited),
-    waitedNetMills: Number(row.waited_net),
+    hour: new Date(row.hour),
+    empty: row.empty,
+    chats: (row.chats ?? []).map(([conv, fanId, overAt]) => ({ conv, fanId, overAt })),
   }));
 }
 
-export interface PageGreetingsRow {
+/** Each page's first minute in the chat extension; a page nobody has worked on in it is not in the map. */
+export async function listFirstShiftMinutes(db: Database): Promise<Map<number, Date>> {
+  const result = await db.execute<{ page_id: string | number; since: Date | string | null }>(sql`
+    select p.id as page_id, (select c.minute from chatter_activity_minutes c where c.page_id = p.id order by c.minute limit 1) as since from pages p`);
+  return new Map(result.rows.flatMap((row) => (row.since === null ? [] : [[Number(row.page_id), new Date(row.since)] as const])));
+}
+
+/** What each fan paid each of these pages in [from, to), net, by page and fan (`<page id>:<fan id>`): what the fan paid themselves, a renewal too. */
+export async function sumFanPayments(db: Database, input: { from: Date; to: Date; pages: readonly number[] }): Promise<Map<string, Mills>> {
+  if (input.pages.length === 0) return new Map();
+  const result = await db.execute<{ page_id: string | number; fan_id: string | number; net: string }>(sql`
+    select t.platform_account_id as page_id, t.fan_id, sum(t.creator_net_amount_mills)::text as net
+    from transactions t
+    where t.platform_account_id = any(${sql.param(input.pages.map(String))}::bigint[]) and t.fan_id is not null
+      and t.is_active and t.gross_amount_mills > 0 and t.canonical_type in ${SALE_TYPES}
+      and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at < ${input.to.toISOString()}::timestamptz
+    group by 1, 2`);
+  return new Map(result.rows.map((row) => [`${Number(row.page_id)}:${Number(row.fan_id)}`, millsFromInteger(row.net)]));
+}
+
+/** A fan new to the page: no earlier purchase on the page, no earlier chat. */
+export interface NewSubscriberRow {
   pageId: number;
-  pageLabel: string;
-  platform: string;
-  /** Fans new to the page whose subscription started in [from, to): no earlier purchase on the page, no earlier chat. */
-  newSubscribers: number;
-  /** Of them: the page wrote within 2 minutes of the subscription without a chatter as its author — an automatic welcome. */
-  autoWelcomed: number;
-  /** Of them: a personal message (not a mass message, not a burst) within 24 hours, by a chatter or after the first 2 minutes. */
-  greeted: number;
-  /** Median seconds from the subscription to that greeting. */
-  greetingMedianSeconds: number | null;
-  /** Of `greeted`: the fan wrote within an hour after the greeting. */
-  repliedWithinHour: number;
-  /** Bought anything but a subscription on the page within 7 days of subscribing: greeted, not greeted. */
-  boughtGreeted: number;
-  boughtNotGreeted: number;
-  /** Subscribed less than 7 days before `to`: their 7 days are not over yet. */
-  recent: number;
+  subscribedAt: Date;
+  /** The page wrote within 2 minutes of the subscription without a chatter as its author — an automatic welcome. */
+  autoWelcomed: boolean;
+  /** Seconds from the subscription to the first personal message (not a mass message, not a burst) within 24 hours, by a chatter or after the first 2 minutes; null — none. */
+  greetedAfterSeconds: number | null;
+  /** The fan wrote within an hour after that greeting. */
+  replied: boolean;
+  /** Bought anything but a subscription on the page within 7 days of subscribing. */
+  bought: boolean;
 }
 
 /**
- * Greetings of new subscribers (§Г). A subscriber is new when the fan bought
+ * The new subscribers of [from, to) and how each was greeted (§Г). A subscriber is new when the fan bought
  * nothing on the page before it and their chat holds nothing older than a day
  * before it: `page_subscriptions` keeps one row per fan and page, and a renewal
  * or a return moves its start. The fan's conversation is the page's DM thread
  * with them; a message within 2 minutes of the subscription without a chatter
  * as its author is the page's automatic welcome, so the greeting is the first
  * personal message within 24 hours that a chatter wrote or that came after
- * those 2 minutes.
+ * those 2 minutes. The bursts are told over those 24 hours too, so a fan counts the same in whatever window they are read.
  */
-export async function listGreetings(
+export async function listNewSubscribers(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number },
-): Promise<PageGreetingsRow[]> {
+): Promise<NewSubscriberRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
-  const result = await db.execute<{
-    page_id: string | number; label: string; platform: string; subs: string | number; auto: string | number; greeted: string | number;
-    median_s: string | number | null; replied: string | number; bought_greeted: string | number; bought_not: string | number; recent: string | number;
-  }>(sql`
+  const result = await db.execute<{ page_id: string | number; sub_at: Date | string; auto: boolean; greeted_s: string | number | null; replied: boolean; bought: boolean }>(sql`
     with scope as (
-      select p.id, p.label, p.platform from pages p where ${pageFilterOf(input.pages)}
+      select p.id from pages p where ${pageFilterOf(input.pages)}
     ),
-    ${outgoingCtes({ from, to, burstMinFans: input.burstMinFans })},
+    ${outgoingCtes({
+      from: sql`${wholeHour(input.from.getTime() - HOUR_MS)}::timestamptz`, to: sql`${wholeHour(input.to.getTime() + 24 * HOUR_MS)}::timestamptz`,
+      burstMinFans: input.burstMinFans,
+    })},
     subs as (
       select s.platform_account_id as page_id, s.fan_id, s.source_created_at as sub_at, (
         select th.platform_conversation_id from page_dm_threads th
@@ -300,31 +269,16 @@ export async function listGreetings(
         ) as bought
       from greetings g
     )
-    select s.id as page_id, s.label, s.platform,
-      count(*) as subs,
-      count(*) filter (where f.auto) as auto,
-      count(f.greet_at) as greeted,
-      percentile_disc(0.5) within group (order by greatest(extract(epoch from f.greet_at - f.sub_at)::bigint, 0)) as median_s,
-      count(*) filter (where f.replied) as replied,
-      count(*) filter (where f.bought and f.greet_at is not null) as bought_greeted,
-      count(*) filter (where f.bought and f.greet_at is null) as bought_not,
-      count(*) filter (where f.sub_at > ${to} - interval '7 days') as recent
-    from facts f
-    join scope s on s.id = f.page_id
-    group by s.id, s.label, s.platform
-    order by s.label`);
+    select page_id, sub_at, auto, case when greet_at is not null then greatest(extract(epoch from greet_at - sub_at)::bigint, 0) end as greeted_s, replied, bought
+    from facts
+    order by page_id, sub_at, fan_id`);
   return result.rows.map((row) => ({
     pageId: Number(row.page_id),
-    pageLabel: row.label,
-    platform: row.platform,
-    newSubscribers: Number(row.subs),
-    autoWelcomed: Number(row.auto),
-    greeted: Number(row.greeted),
-    greetingMedianSeconds: row.median_s === null ? null : Number(row.median_s),
-    repliedWithinHour: Number(row.replied),
-    boughtGreeted: Number(row.bought_greeted),
-    boughtNotGreeted: Number(row.bought_not),
-    recent: Number(row.recent),
+    subscribedAt: new Date(row.sub_at),
+    autoWelcomed: row.auto,
+    greetedAfterSeconds: row.greeted_s === null ? null : Number(row.greeted_s),
+    replied: row.replied,
+    bought: row.bought,
   }));
 }
 

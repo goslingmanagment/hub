@@ -1,10 +1,10 @@
-import { MASS_SEND_MIN_CHATS, type TeamAuthorshipQuery, type TeamAuthorshipResponse } from "@agency_hub_core/contracts";
-import { listPageAuthors, listPageAuthorshipDays } from "@agency_hub_core/db";
+import type { TeamAuthorshipQuery, TeamAuthorshipResponse } from "@agency_hub_core/contracts";
+import { readTeamStatNames } from "@agency_hub_core/db";
 import { addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
-import { readAutomatedSentTexts } from "./automated-texts.ts";
+import { AUTHORSHIP_STAT, readTeamStat, type AuthorshipDay } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -13,48 +13,52 @@ import { requireTeamReader } from "./teams.ts";
  * (`teamAuthorship`), per Moscow day — the number the roadmap's «at least 95 %
  * of outgoing messages from team browsers have an author» is read from.
  * What counts as personal and as «in a shift» is the repository's
- * (packages/db repositories/message-authorship.ts).
+ * (packages/db repositories/message-authorship.ts); a day of it is counted once
+ * and kept (team-stat-days.ts).
  *
  * Database only and read-only.
  */
 export async function readTeamAuthorship(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: TeamAuthorshipQuery; pageScope: readonly number[] | undefined },
+  input: { query: TeamAuthorshipQuery; pageScope: readonly number[] | undefined; signal?: AbortSignal | undefined },
 ): Promise<TeamAuthorshipResponse> {
-  // A cookie session of the owner or a team lead; a chatter and every device token are refused.
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
   const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
-  const pages: "all" | readonly number[] = input.pageScope ?? "all";
+  const { rows, asOf } = await readTeamStat(app, AUTHORSHIP_STAT, { from, to: now, now, scope: input.pageScope, signal: input.signal });
+  const names = await readTeamStatNames(app.db);
 
-  // An automated message without an author (a welcome) is nobody's personal message (automated-texts.ts).
-  const automatedTexts = await readAutomatedSentTexts(app.db, { from, to: now, pages });
-  const days = await listPageAuthorshipDays(app.db, { from, to: now, pages, burstMinFans: MASS_SEND_MIN_CHATS, automatedTexts });
-  const authors = await listPageAuthors(app.db, { from, to: now, pages });
-  // The pages that had either: personal messages, or messages with an author.
-  const catalog = new Map<number, { id: number; label: string; platform: string }>();
-  for (const row of [...days, ...authors]) catalog.set(row.pageId, { id: row.pageId, label: row.pageLabel, platform: row.platform });
+  // The pages that had either: personal messages, or messages with an author. A deleted page is nobody's to look at any more.
+  const pages = new Map<number, Array<AuthorshipDay & { day: string }>>();
+  for (const { day, pageId, doc } of rows) {
+    if (names.pages.get(pageId)?.deleted === true) continue;
+    pages.set(pageId, [...(pages.get(pageId) ?? []), { ...doc, day }]);
+  }
 
   return {
     from: from.toISOString(),
-    to: now.toISOString(),
-    pages: [...catalog.values()]
-      .map((page) => {
-        const own = days.filter((day) => day.pageId === page.id);
-        const sum = (key: "personal" | "authored" | "inShift" | "inShiftAuthored") => own.reduce((total, day) => total + day[key], 0);
+    to: asOf.toISOString(),
+    pages: [...pages.entries()]
+      .map(([pageId, own]) => {
+        const days = own.flatMap(({ day, counts }) => (counts === null ? [] : [{ day, ...counts }]));
+        const sum = (key: "personal" | "authored" | "inShift" | "inShiftAuthored") => days.reduce((total, day) => total + day[key], 0);
+        const authors = new Map<number, number>();
+        for (const day of own) {
+          for (const [userId, messages] of Object.entries(day.authors)) authors.set(Number(userId), (authors.get(Number(userId)) ?? 0) + messages);
+        }
         return {
-          pageLabel: page.label,
-          platform: page.platform,
+          pageLabel: names.pages.get(pageId)?.label ?? "",
+          platform: names.pages.get(pageId)?.platform ?? "",
           total: { personal: sum("personal"), authored: sum("authored"), inShift: sum("inShift"), inShiftAuthored: sum("inShiftAuthored") },
-          days: own.map(({ day, personal, authored, inShift, inShiftAuthored }) => ({ day, personal, authored, inShift, inShiftAuthored })),
-          authors: authors
-            .filter((author) => author.pageId === page.id)
-            .map(({ userId, username, messages }) => ({ userId, username, messages })),
+          days,
+          authors: [...authors.entries()]
+            .map(([userId, messages]) => ({ userId, username: names.usernames.get(userId) ?? "", messages }))
+            .sort((a, b) => b.messages - a.messages || a.username.localeCompare(b.username)),
         };
       })
-      .sort((a, b) => b.total.personal - a.total.personal),
+      .sort((a, b) => b.total.personal - a.total.personal || a.pageLabel.localeCompare(b.pageLabel)),
     serverNow: now.toISOString(),
   };
 }
