@@ -12,6 +12,7 @@ import { moneyTaskKind } from "./kinds/moneyTask.ts";
 import { customKind } from "./kinds/custom.ts";
 import { customBoardKind } from "./kinds/customBoard.ts";
 import { customDetailKind } from "./kinds/customDetail.ts";
+import { dayPageKind } from "./kinds/dayPage.ts";
 import { findingKind } from "./kinds/finding.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
@@ -22,6 +23,7 @@ import { pulsePageKind } from "./kinds/pulsePage.ts";
 import { questionKind } from "./kinds/question.ts";
 import { reportKind } from "./kinds/report.ts";
 import { saleKind } from "./kinds/sale.ts";
+import { shiftKind } from "./kinds/shift.ts";
 import { shiftQualityKind } from "./kinds/shiftQuality.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
 import { sourceKind } from "./kinds/source.ts";
@@ -97,5 +99,7 @@ export const WB_KINDS = wbRegistry([
   pulseKind,
   pulsePageKind,
   workKind,
+  shiftKind,
   shiftQualityKind,
+  dayPageKind,
 ]);

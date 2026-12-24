@@ -6,8 +6,8 @@ import {
   type ShiftReportNotesResponse,
   type TeamLedgerReportDay,
 } from "@agency_hub_core/contracts";
-import { listMatterPageLabels, listSalePlatformRefs, type Database, type ShiftSale } from "@agency_hub_core/db";
-import { formatUsdFromMills, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
+import { listMatterPageLabels, listSalePlatformRefs, type Database } from "@agency_hub_core/db";
+import { formatUsdFromMills, millsRoundedTo, millsToNumber, type CountedSale } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
@@ -304,7 +304,7 @@ export async function readNoteFacts(
   const platformRefs = await listSalePlatformRefs(app.db, [...new Set([
     ...money.flatMap((one) => one.own.map((sale) => sale.transactionId)), ...withoutShift.map((one) => one.sale.transactionId),
   ])]);
-  const noteSale = (sale: ShiftSale): NoteSale => ({
+  const noteSale = (sale: CountedSale): NoteSale => ({
     transactionId: sale.transactionId,
     hubRef: String(sale.transactionId),
     platformRef: platformRefs.get(sale.transactionId) ?? null,

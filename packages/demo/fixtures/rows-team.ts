@@ -30,8 +30,10 @@ function reportsOf(request: DemoRequest, user: typeof DEMO_CHATTERS[number]) {
     const reportDate = mskDay(shift.start);
     return {
       i: String(shiftId), u: user.id, d: reportDate,
-      x: isDemoReply(report) ? { is: "closed" as const, ...person } : {
+      x: isDemoReply(report) ? { is: "closed" as const, ...person, card: null } : {
         is: "report" as const, ...person, item: items.find((item) => item.shiftId === shiftId) ?? null,
+        // The team's list of reports stays on its old address here: the demo has no sales among the rows to count it by.
+        card: null,
         // The demo's answer is of this very moment: the clock and the person's other shifts have nothing to add to it.
         report, silentAt: null, postDay: mskDay(request.now.getTime()), takeable: [], ownBefore: [], own: null,
       },

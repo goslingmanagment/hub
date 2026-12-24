@@ -1,9 +1,10 @@
 import { hasLaterHandinShift, type Database } from "@agency_hub_core/db";
-import { moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
+import { moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportCard, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { SALE_RULE } from "./sale-rule.ts";
 import { HANDOVER_MS } from "./shift-handin-rules.ts";
 import { arrivingOf, homesOfShifts, ownShiftOf, phaseOf } from "./shift-report-board-view.ts";
+import { reportCardOf } from "./shift-report-card.ts";
 import { pageCatalog, personAccess, readSubjectOf, reportDateOf, shiftPageLabels, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { isTake, TAKE_NOTICE_MS } from "./shift-report-phases.ts";
 import { isGone, listItemFor, pressHashesOf, provisionalOf, readReportFacts, reportFor, type ReportFacts, type ReportReader } from "./shift-report-read.ts";
@@ -84,22 +85,40 @@ export function reportRowOf({ facts, ...row }: ReportRow): ReportRow {
 }
 
 /** The row as this reader has it. Pure. */
-export function reportRowFor({ facts, shift, arriving }: ReportRow, viewer: Pick<WbViewer, "userId" | "role" | "ownLogins" | "assignedPages" | "owner">): Exclude<WbReportDoc, { is: "joined" }> {
+export function reportRowFor({ facts, shift, arriving }: ReportRow, viewer: Pick<WbViewer, "userId" | "role" | "ownLogins" | "pages" | "assignedPages" | "owner">): Exclude<WbReportDoc, { is: "joined" }> {
   const { subject, catalog } = facts;
   const person = { userIds: subject.userIds, enabledSince: subject.person?.submitsShiftSince?.toISOString() ?? null };
   const access = personAccess({ userId: viewer.userId, role: viewer.role, pageIds: viewer.assignedPages ?? [] }, subject, catalog);
-  if (access === null) return { is: "closed", ...person };
+  if (access === null) return { is: "closed", ...person, card: cardFor(facts, viewer, null) };
   const own = access.access === "own";
   const reader: ReportReader = {
     ...access, kind: "person", userIds: own ? subject.userIds : [...viewer.ownLogins], decides: viewer.role === "owner" || viewer.role === "team_lead", decidesGone: viewer.owner,
   };
   const { lines, ...still } = reportFor(facts, reader);
   const { view } = still.report;
+  const draftTotalMills = view?.source === "draft" ? view.totalMills : null;
   return {
     is: "report", ...person, ...still,
-    item: listItemFor(facts, reader, view?.source === "draft" ? view.totalMills : null),
+    item: listItemFor(facts, reader, draftTotalMills),
+    card: cardFor(facts, viewer, draftTotalMills),
     own: !own ? null : { shift, arriving, ...pressHashesOf(facts, lines) },
   };
+}
+
+/** The shift in the lists of the team's reports: on a page of the reader's teams, whether they were given it or not. Pure. */
+function cardFor(facts: ReportFacts, viewer: Pick<WbViewer, "userId" | "pages">, draftTotalMills: number | null): WbReportCard | null {
+  const { subject: { shift, person, userIds }, catalog, names, board } = facts;
+  const pages = viewer.pages === null ? null : new Set([...viewer.pages].flatMap((id) => catalog.labelOf.get(id) ?? []));
+  if (isGone(facts.subject) || (pages !== null && !shiftPageLabels(shift).some((label) => pages.has(label)))) return null;
+  const own = userIds.includes(viewer.userId);
+  const candidate = board?.candidates.at(-1) ?? null;
+  return reportCardOf({
+    shift, person, userIds, catalog, candidate, handin: facts.handin, version: facts.versions.at(-1) ?? null,
+    personName: person?.displayName ?? names.get(shift.userId) ?? `#${shift.userId}`,
+    ownerChanges: (board?.proposals ?? []).filter((one) => one.candidateId === candidate?.id && one.kind === "owner_change").length,
+    // A hand-in's sales are the board's while it is on the check.
+    fans: new Map([...board?.fans ?? [], ...facts.fans]),
+  }, { own, cutTo: own ? null : pages }, draftTotalMills);
 }
 
 /**

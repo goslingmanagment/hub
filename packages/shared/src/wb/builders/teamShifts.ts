@@ -1,5 +1,5 @@
+import { askedPages } from "../asked-pages.ts";
 import type { WbBuilder } from "../builder.ts";
-import type { WbViewer } from "../types.ts";
 import { workFromRows, type ComputedWork } from "../work.ts";
 
 const DAY_MS = 86_400_000;
@@ -64,17 +64,11 @@ export const teamShiftsBuilder: WbBuilder<WbTeamShiftsQuery, WbTeamShifts | null
   operation: "teamShifts",
   build(rows, query, viewer, now) {
     const { from, to } = teamShiftsWindowOf(query, now);
-    let pages = viewer.pages;
-    if (query.pageLabel !== undefined) {
-      const page = rows.of("page").find((row) => row.x.label === query.pageLabel);
-      if (page === undefined || !seesPage(viewer, Number(page.i))) return null;
-      pages = new Set([Number(page.i)]);
-    }
+    const pages = askedPages(rows, viewer, query.pageLabel);
+    if (pages === undefined) return null;
     const shifts = workFromRows(rows, { from: from.getTime(), to: to.getTime(), now: now.getTime(), pages })
       .flatMap(({ userId, username, work }) => (work.kind === "shift" ? [teamShiftOf(userId, username, work)] : []))
       .sort((left, right) => right.startedAt.localeCompare(left.startedAt));
     return { from: from.toISOString(), to: to.toISOString(), shifts, serverNow: now.toISOString() };
   },
 };
-
-const seesPage = (viewer: WbViewer, pageId: number) => viewer.pages === null || viewer.pages.has(pageId);

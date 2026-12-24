@@ -79,7 +79,7 @@ const HANDIN = {
 const subjectOf = (state: Subject["shift"]["state"]): Subject => ({
   shift: {
     id: 7, userId: 1, state, startedAt: new Date("2026-12-23T04:00:00Z"), endedAt: new Date("2026-12-23T11:00:00Z"), workedMinutes: 400, reportDate: "2026-12-23",
-    pages: ["a", "b"].map((pageLabel) => ({ pageLabel, activeMinutes: 1, messages: 1, salesFrom: "2026-12-23T04:00:00Z" })), mergedInto: null,
+    pages: ["a", "b"].map((pageLabel) => ({ pageLabel, activeMinutes: 1, messages: 1, salesFrom: "2026-12-23T04:00:00Z" })), pauses: [], mergedInto: null,
   },
   person: { personId: 1, code: "mira", displayName: "Мира", userIds: [1], reportTag: "#mira", submitsShiftSince: new Date("2026-11-01T00:00:00Z") } as unknown as Subject["person"],
   userIds: [1], enabled: true,

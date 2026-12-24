@@ -51,6 +51,7 @@ export interface HandinShift {
   workedMinutes: number;
   reportDate: string;
   pages: Array<{ pageLabel: string; activeMinutes: number; messages: number; salesFrom: string | null }>;
+  pauses: Array<{ from: string; to: string }>;
   mergedInto: number | null;
   /**
    * Read by `findHandinShift(…, { keepOwnReport: true })` only: the row holds a report of its own with a version (a gone
@@ -59,7 +60,7 @@ export interface HandinShift {
   ownReport?: boolean;
 }
 
-const SHIFT_COLUMNS = sql`id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date, pages, merged_into`;
+const SHIFT_COLUMNS = sql`id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date, pages, pauses, merged_into`;
 const SHIFT_SELECT = sql`select ${SHIFT_COLUMNS} from shifts`;
 
 function shiftOf(row: Row): HandinShift {
@@ -72,6 +73,7 @@ function shiftOf(row: Row): HandinShift {
     workedMinutes: num(row.worked_minutes),
     reportDate: String(row.report_date),
     pages: jsonArray<HandinShift["pages"][number]>(row.pages),
+    pauses: jsonArray<HandinShift["pauses"][number]>(row.pauses),
     mergedInto: nullableNum(row.merged_into),
     ...(row.own_report === undefined ? {} : { ownReport: Boolean(row.own_report) }),
   };
@@ -114,17 +116,12 @@ export async function hasLaterHandinShift(db: Database, input: { userIds: readon
   return result.rows[0]!.later;
 }
 
-/** A shift row with its pauses, as the team's reports list it. */
-export interface TeamHandinShift extends HandinShift {
-  pauses: Array<{ from: string; to: string }>;
-}
-
 /**
  * The living shift rows (going, closed) whose report date — the row's own, or its handed-in report's — is in [from, to]
- * (Moscow days), with their pauses, oldest first: what «Смены → Отчёты» (`teamShiftReports`) cuts to the reader's pages.
+ * (Moscow days), oldest first: what «Смены → Отчёты» (`teamShiftReports`) cuts to the reader's pages.
  * One query for the window.
  */
-export async function listTeamHandinShifts(db: Database, input: { from: string; to: string }): Promise<TeamHandinShift[]> {
+export async function listTeamHandinShifts(db: Database, input: { from: string; to: string }): Promise<HandinShift[]> {
   const result = await db.execute<Row>(sql`
     select s.id, s.user_id, s.state, s.started_at, s.ended_at, s.worked_minutes, to_char(s.report_date, 'YYYY-MM-DD') as report_date,
       s.pages, s.pauses, s.merged_into
@@ -134,7 +131,7 @@ export async function listTeamHandinShifts(db: Database, input: { from: string; 
         or exists (select 1 from shift_handins h where h.shift_id = s.id and h.state = 'submitted'
           and h.report_date between ${input.from}::date and ${input.to}::date))
     order by s.started_at, s.id`);
-  return result.rows.map((row) => ({ ...shiftOf(row), pauses: jsonArray<{ from: string; to: string }>(row.pauses) }));
+  return result.rows.map(shiftOf);
 }
 
 /** The person's latest living shift that began before `before`: the one an agent's /smena means. Null — none. */

@@ -78,6 +78,18 @@ export async function listWbRowContents(db: Database, kind: string, keys: readon
   }));
 }
 
+/** The days since `day`, of a page each, whose rows of `sale` do not add up to what its row of `dayPage` counted in the data. */
+export async function listUnevenWbDays(db: Database, day: string): Promise<string[]> {
+  const result = await db.execute<{ key: string }>(sql`
+    select r.day::text || ':' || r.page_id as key
+      from (select day, page_id, (doc->>'sales')::bigint as sales, (doc->>'netMills')::bigint as net from wb_rows
+             where kind = 'dayPage' and day >= ${day}::date and not deleted
+            union all
+            select day, page_id, -1, -(doc->>'netMills')::bigint from wb_rows where kind = 'sale' and day >= ${day}::date and not deleted) r
+     group by r.day, r.page_id having sum(r.sales) <> 0 or sum(r.net) <> 0 order by 1`);
+  return result.rows.map((row) => row.key);
+}
+
 /** Which of these rows the projector has already asked itself for. */
 export async function listAskedWbKeys(db: Database, lane: WbLane, kind: string, keys: readonly string[]): Promise<string[]> {
   const result = await db.execute<{ key: string }>(sql`
@@ -134,15 +146,16 @@ export async function readWbQueues(db: Database, now: Date, gather: readonly { l
 export const WB_MISTAKES = ["mismatch", "denied", "failed", "quarantine", "untracked_column"] as const satisfies readonly WbAuditWhat[];
 export type WbMistakeWhat = (typeof WB_MISTAKES)[number];
 
-/** Rows found wrong; one that is already in the journal and not settled is not said twice. */
-export async function recordWbMismatches(db: Database, entries: readonly Pick<WbAuditEntry, "kind" | "key" | "paths" | "detail" | "rev">[]): Promise<void> {
-  if (entries.length === 0) return;
-  await db.execute(sql`
+/** Rows found wrong; one that is already in the journal and not settled is not said twice. How many are new. */
+export async function recordWbMismatches(db: Database, entries: readonly Pick<WbAuditEntry, "kind" | "key" | "paths" | "detail" | "rev">[]): Promise<number> {
+  if (entries.length === 0) return 0;
+  const written = await db.execute(sql`
     insert into wb_audit (kind, key, what, paths, detail, rev)
     select r.kind, r.key, 'mismatch', r.paths, r.detail, r.rev
       from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as r(kind text, key text, paths text[], detail text, rev bigint)
      where not exists (
        select 1 from wb_audit a where a.kind = r.kind and a.key = r.key and a.what = 'mismatch' and a.resolved_at is null)`);
+  return written.rowCount ?? 0;
 }
 
 /** What the tables and the migrations say differently now (`listWbTrackDrift`): the new is written down, what is gone is settled. */

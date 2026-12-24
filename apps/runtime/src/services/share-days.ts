@@ -1,17 +1,14 @@
 import { SALE_FACTS_FIX_FROM, listLoginPeople, listSaleDeliveries, type CurrentReport, type Database, type SaleDeliveryState, type SaleHomeShareDaySource } from "@agency_hub_core/db";
-import { moscowDayOf, shiftReportDay } from "@agency_hub_core/look";
+import { moscowDayOf } from "@agency_hub_core/look";
+import { peopleLoginsOf, type PeopleLogins } from "@agency_hub_core/shared";
+
+export { LOGINS_ALONE, peopleLoginsOf, reportDateOfSale, type PeopleLogins } from "@agency_hub_core/shared";
 
 /**
  * Whose a share of a sale is and of which day: a decision's delivery, the report whose line counts it, the logins of one
  * person. One answer for `sale_homes` (sale-homes.ts), the screens (sale-rule-screens.ts) and Workboard's row of a sale
  * (workboard/kinds/sale.ts).
  */
-
-/**
- * The Moscow day a sale is reported on when no work of a person holds it (the owner gave it to someone with no shift
- * then): the report date of its instant, its Moscow day. Pure.
- */
-export const reportDateOfSale = (at: number): string => shiftReportDay(at, at);
 
 /** Whether the report that counts a share dates it: since the day the facts of a home are fixed ones (`SALE_FACTS_FIX_FROM`). */
 export const datedByReport = (saleAt: number): boolean => moscowDayOf(saleAt) >= SALE_FACTS_FIX_FROM;
@@ -128,51 +125,6 @@ export function shareDayOf<S extends { userId: number }>(share: S, input: {
   const line = countedReportOf(input.lines, input.logins.loginsOf(share.userId));
   return line === null ? share : countedShareOf(share, line, input.hold.shiftId);
 }
-
-/**
- * Whose each login is (the people registry, `person_logins`): a share of a sale is the PERSON's, whichever of their
- * logins worked. A login no person holds is a person of its own.
- */
-export interface PeopleLogins {
-  /** The login's person: `person:<id>`, or `login:<userId>` for a login no person holds. */
-  personOf(userId: number): string;
-  /** The person's code in the people registry; null — a login no person holds (or code absent). */
-  codeOf(userId: number): string | null;
-  /** Every login of the login's person, itself first. */
-  loginsOf(userId: number): readonly number[];
-  /** The person's name: the registry's, else the login's username, else `hub:<id>`. */
-  nameOf(userId: number): string;
-  /** The login's own username, else `hub:<id>`. */
-  usernameOf(userId: number): string;
-}
-
-/** `PeopleLogins` of the registry's rows (`listLoginPeople`). Pure. */
-export function peopleLoginsOf(
-  rows: ReadonlyArray<{ userId: number; username: string; personId: number | null; personCode?: string | null; displayName: string | null }>,
-): PeopleLogins {
-  const byLogin = new Map(rows.map((row) => [row.userId, row]));
-  const byPerson = new Map<number, number[]>();
-  for (const row of rows) if (row.personId !== null) byPerson.set(row.personId, [...(byPerson.get(row.personId) ?? []), row.userId]);
-  return {
-    personOf: (userId) => {
-      const personId = byLogin.get(userId)?.personId ?? null;
-      return personId === null ? `login:${userId}` : `person:${personId}`;
-    },
-    codeOf: (userId) => byLogin.get(userId)?.personCode ?? null,
-    loginsOf: (userId) => {
-      const personId = byLogin.get(userId)?.personId ?? null;
-      return personId === null ? [userId] : [userId, ...(byPerson.get(personId) ?? []).filter((other) => other !== userId)];
-    },
-    nameOf: (userId) => {
-      const row = byLogin.get(userId);
-      return row?.displayName ?? row?.username ?? `hub:${userId}`;
-    },
-    usernameOf: (userId) => byLogin.get(userId)?.username ?? `hub:${userId}`,
-  };
-}
-
-/** Each login a person of its own, names unknown: for a read with no registry at hand. */
-export const LOGINS_ALONE: PeopleLogins = peopleLoginsOf([]);
 
 /** Whose each login is: one read per request. */
 export async function readPeopleLogins(db: Database): Promise<PeopleLogins> {

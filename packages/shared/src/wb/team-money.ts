@@ -1,0 +1,64 @@
+import { moscowDayOfMs } from "../time.ts";
+import { askedPages } from "./asked-pages.ts";
+import { countedByRule, creditedSales, moneyRuleOf, type MoneyRule } from "./money-rows.ts";
+import type { WbRowSource } from "./rows.ts";
+import {
+  outsideByRule, outsideMoneyByRule, shiftSalesWindow, teamShiftMoneyOf,
+  type OutsideMoney, type OutsideSale, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney,
+} from "./shift-money.ts";
+import type { WbViewer } from "./types.ts";
+import { workFromRows, type WorkOfRows } from "./work.ts";
+
+const DAY_MS = 86_400_000;
+
+/** The team's money of a window made of the rows: the answer's part and what is behind it. */
+export interface TeamMoney {
+  rule: MoneyRule;
+  window: ReturnType<typeof shiftSalesWindow>;
+  /** What was read around the window: a shift its edge cuts is whole. */
+  read: { from: number; to: number };
+  result: TeamShiftsMoney;
+  money: ShiftMoney[];
+  outside: OutsideSale[];
+  outsideMoney: OutsideMoney;
+  /** Everyone's work of the read, on the pages asked. */
+  works: WorkOfRows[];
+}
+
+/**
+ * The team's money of the window and of the one before it, on the pages asked, by the rule the old read counts by
+ * (apps/runtime team-shift-sales.ts). Null — the rows do not know: the page is not this reader's, the days begin before the
+ * rule, or a share is of somebody this reader has never met. Pure.
+ */
+export function teamMoneyFromRows(
+  rows: WbRowSource, input: { days: number; until?: string | undefined; pageLabel?: string | undefined }, viewer: WbViewer, now: Date,
+): TeamMoney | null {
+  const { days, until } = input;
+  const window = shiftSalesWindow({ days, until, now });
+  const read = { from: window.previousFrom - DAY_MS, to: Math.min(now.getTime(), window.to + DAY_MS) };
+  const pages = askedPages(rows, viewer, input.pageLabel);
+  const known = moneyRuleOf(rows);
+  if (pages === undefined || known === null || moscowDayOfMs(window.previousFrom) < known.rule.from) return null;
+  const works = workFromRows(rows, { ...read, now: now.getTime(), pages });
+  const sales = creditedSales(rows, known.rule, read.from, read.to).filter(({ sale }) => pages === null || pages.has(sale.pageId));
+  if (!countedByRule(known, works, sales)) return null;
+
+  const pieces = (kind: "shift" | "visit") => works.filter((one) => one.work.kind === kind).map(({ userId, username, work }) => ({ userId, username, work }));
+  const all = sales.map((one) => one.sale);
+  const rule: RuledShiftsInput = {
+    rule: known.rule,
+    homes: new Map(sales.map(({ sale, home }) => [sale.transactionId, home])),
+    sales: new Map(all.map((sale) => [sale.transactionId, sale])),
+    visits: pieces("visit"),
+    logins: known.logins,
+  };
+  // What a shift merely holds settles the old count alone.
+  const { result, money, credits } = teamShiftMoneyOf({
+    days, until, now, shifts: pieces("shift").map((shift) => ({ ...shift, held: [] })), lastWriters: new Map(),
+    firstActivity: known.firstActivity, knownSince: known.knownSince, rule,
+  });
+  const outside = outsideByRule({ from: window.from, to: window.to, sales: all, rule, oldWay: [], credits, heldByRuled: new Set() })
+    // Nobody's is the owner's alone to see, the rest of a sale claimed below its net too.
+    .filter((one) => viewer.owner || one.home !== "nobody");
+  return { rule: known, window, read, result, money, outside, outsideMoney: outsideMoneyByRule(outside, window.dates), works };
+}

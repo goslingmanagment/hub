@@ -17,7 +17,7 @@ export const reportKind: WbKind<StoredReport, null> = {
   kind: "report",
   lane: "work",
   stage: 4,
-  schema: 1,
+  schema: 2,
   since: REPORTS_SINCE,
   inputs: reportInputs,
   // A quarter of a second each: a hundred reads, half of them the sales' of its hours.

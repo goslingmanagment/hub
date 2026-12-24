@@ -401,6 +401,57 @@ export interface WbOwnShift {
 }
 
 /**
+ * A shift in the lists of the team's reports, cut to the pages of the reader's teams — more of them, maybe, than the ones
+ * they were given, by which a report is opened. `teamReportsOf` (../team-reports.ts) makes the answer of it.
+ */
+export interface WbReportCard {
+  shiftId: number;
+  userId: number;
+  /** Every login of the shift's person. */
+  userIds: readonly number[];
+  personName: string;
+  startedAt: string;
+  endedAt: string;
+  ongoing: boolean;
+  workedMinutes: number;
+  pauses: { from: string; to: string }[];
+  /** In the shift's order. */
+  pages: string[];
+  reportDate: string;
+  own: boolean;
+  /** Handed in on the board; else the old way, a post. */
+  board: boolean;
+  /** Null — the old way, and nothing is in Hub. */
+  phase: WbReportPhase | null;
+  /** The newest version or, before there is one, the hand-in on the check. */
+  handed: {
+    source: "version" | "candidate";
+    number: number;
+    at: string;
+    door: Door;
+    totalMills: number;
+    pages: { pageLabel: string; amountMills: number }[];
+    /** It has pages the reader does not see. */
+    cut: boolean;
+    /** What counts something in it. */
+    sales: { at: string; netMills: number; kind: "ppv" | "tip" | "subscription" | "post"; pageLabel: string; fanName: string | null }[];
+  } | null;
+  counted: { version: number; at: string } | null;
+  /** The newest hand-in's. `silentAt` — from this moment Gengar, who has not answered, is silent. */
+  check: {
+    hub: { pageLabel: string; state: HubCheck; foundCount: number; foundMills: number }[];
+    gengar: "idle" | "reading" | "found" | "clean";
+    silentAt: string | null;
+    proposals: number;
+  } | null;
+  /** To the next shift of each page's model. */
+  comments: { pageLabel: string; modelSlug: string; modelName: string; comment: string }[];
+  /** The person's own draft's sum. */
+  draftTotalMills: number | null;
+  postCopied: boolean | null;
+}
+
+/**
  * A shift and its report as this reader has them. The key is the shift's id, the place its person and the report's day.
  *
  * Whose shift it is reads their own (`access: "own"`); the owner, whoever leads a team on its pages and a colleague of
@@ -410,7 +461,7 @@ export type WbReportDoc =
   /** The shift was merged into `to`, whose report is its report. */
   | { is: "joined"; to: number }
   /** On none of the pages this reader was given: a report they may not open. A list of the person's shifts tells of their right all the same. */
-  | (WbReportPerson & { is: "closed" })
+  | (WbReportPerson & { is: "closed"; card: WbReportCard | null })
   | WbReportOpenDoc;
 
 export interface WbReportPerson {
@@ -424,6 +475,8 @@ export interface WbReportOpenDoc extends WbReportStill, WbReportPerson {
   is: "report";
   /** The line of a list of shifts; null — the shift is gone, no list has it. `draftTotalMills` is the draft's, whatever the list shows. */
   item: WbShiftReportItem | null;
+  /** Null — the shift is gone, or on none of the pages of the reader's teams. */
+  card: WbReportCard | null;
   /** The person's own reading alone. */
   own: {
     /** Null — the shift is gone. */

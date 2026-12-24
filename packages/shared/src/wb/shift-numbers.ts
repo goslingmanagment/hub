@@ -251,6 +251,19 @@ export function shiftQualityOf(numbers: ChatterNumbersLike): ShiftQuality {
   };
 }
 
+/** A shift's numbers beside its money («Смены»). */
+export interface ShiftNumbersShown extends ShiftQuality {
+  messages: number;
+  replies: number;
+  repliesWithinHour: number;
+}
+
+/** A shift's numbers by the review's rules and its replies, from its counted row. Pure. */
+export function shownNumbersOf(row: ShiftNumbersRow, workedMinutes: number): ShiftNumbersShown {
+  const numbers = numbersOf([{ workedMinutes, row }]);
+  return { ...shiftQualityOf(numbers), messages: numbers.messages, replies: numbers.replies, repliesWithinHour: numbers.repliesWithinHour };
+}
+
 /** A period's quality: each number the plain average over its shifts that have one («…, в среднем за смену»). */
 export interface PeriodQuality {
   /** The shifts averaged. */

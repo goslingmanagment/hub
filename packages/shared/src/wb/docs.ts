@@ -5,6 +5,7 @@ import type { WbLedgerReportDoc } from "./kinds/ledgerReport.ts";
 import type { WbMatterDoc } from "./kinds/matter.ts";
 import type { WbMatterCheckDoc } from "./kinds/matterCheck.ts";
 import type { WbMoneyTaskDoc } from "./kinds/moneyTask.ts";
+import type { WbDayPageDoc } from "./kinds/dayPage.ts";
 import type { WbCustomBoardDoc, WbCustomDetailDoc, WbCustomDoc } from "./kinds/custom.ts";
 import type { WbFindingDoc } from "./kinds/finding.ts";
 import type { WbPageDoc } from "./kinds/page.ts";
@@ -15,6 +16,7 @@ import type { WbPulseDoc } from "./kinds/pulse.ts";
 import type { WbPulsePageDoc } from "./kinds/pulsePage.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
 import type { WbSaleDoc } from "./kinds/sale.ts";
+import type { WbShiftDoc } from "./kinds/shift.ts";
 import type { WbShiftQualityDoc } from "./kinds/shiftQuality.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
 import type { WbSourceDoc } from "./kinds/source.ts";
@@ -53,7 +55,9 @@ export interface WbWireDocs {
   presence: WbPresenceDoc;
   pulse: WbPulseDoc;
   pulsePage: WbPulsePageDoc;
+  shift: WbShiftDoc;
   shiftQuality: WbShiftQualityDoc;
+  dayPage: WbDayPageDoc;
   work: WbWorkDoc;
   report: WbReportDoc;
 }

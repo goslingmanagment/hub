@@ -28,7 +28,7 @@ export interface RowsReport {
   /** Path → in how many places. */
   differs: Map<string, number>;
   known: Map<string, number>;
-  /** Questions the rows do not answer: a day before the first, a kind not computed yet, marks still to be taken. */
+  /** Questions the rows do not answer: a day before the first, a kind not computed yet, marks still to be taken, what is left to the old address. */
   unanswered: number;
   errors: string[];
 }
@@ -62,6 +62,7 @@ export async function compareQuestion(ask: RowsAsk, check: AnyRowsCheck, asked: 
       const straight = await buildFromRows(tx, check.builder, query, ask.viewer, now);
       if (straight === null) return null;
       if (await behind(tx, straight.kinds, now)) return "behind" as const;
+      if (straight.value === null && check.nullLeavesIt === true) return null;
       const app: AppContext = { ...ask.app, db: tx, analyticsDb: tx, memo: undefined };
       const old = onTheWire(await atOneMoment(now.getTime(), () => check.old(app, ask.principal, query, now)));
       const found = differingPaths(old, onTheWire(straight.value));
