@@ -32,9 +32,9 @@ import { Roster, type Column } from "./Roster.js";
 import { accessLost, when } from "../sources/model.js";
 import {
   compare,
+  fanIdentity,
   marked,
   markKey,
-  shortName,
   sortLabels,
   visible,
   type Collection,
@@ -524,7 +524,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {asked && !row && <div className="fp-moved" role="status">
           {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
           {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
-            Открыть {shortName(missing, mask)}</button>}
+            Открыть {fanIdentity(missing, mask).label}</button>}
           <button onClick={() => update(view, undefined, true)}>К списку</button>
         </div>}
         {elsewhere.length > 0 && <div className="fp-moved" role="status">

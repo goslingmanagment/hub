@@ -4,7 +4,7 @@ import {
   PULSE_TALK_DAYS, readDmLiveAhead,
   type PulseAccount, type PulseChat, type PulseFacts, type PulseMember, type PulseRead, type PulseTask, type PulseTouched, type WbMark,
 } from "@agency_hub_core/db";
-import { FAN_PULSE_QUEUES, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, meaningfulAlias, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
 
 import { peerWeekBounds, pulseShare, type PulseShare } from "../../services/fan-pulse-calibration.ts";
 import { DAY, HOUR, midnightOf } from "../../services/fan-pulse-metrics.ts";
@@ -68,7 +68,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 4,
+  schema: 5,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),
@@ -238,7 +238,7 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
-      fan: { ...fan, last, tail }, patch,
+      fan: { ...fan, alias: meaningfulAlias(facts.alias) ?? undefined, last, tail }, patch,
       tally: {
         ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
         share: pulseShare(account, chat, midnight), contacts: contactTries(account, chat, fan, midnight), peerWeeks: facts.peerWeeks,

@@ -10,7 +10,7 @@ import {
   type ShiftReportPhase,
   type ShiftReportRow,
 } from "@agency_hub_core/contracts";
-import { millsPercentOf, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
+import { meaningfulAlias, millsPercentOf, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/ui/format";
 import { moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -56,11 +56,7 @@ export const upper = (words: string) => (words === "" ? words : words[0]!.toUppe
 /** The person's line after a colon, in quotes; the quotes inside it as „…“ (never «…«…»»); nothing for no line. */
 export const said = (note: string | null | undefined) => (note && note.trim() !== "" ? `: «${note.trim().replace(/«/g, "„").replace(/»/g, "“")}»` : "");
 
-/** A page alias worth showing as the fan's label (skips bare markers like «+» with no letter or digit). */
-export const meaningfulAlias = (alias: string | null | undefined): string | null => {
-  const trimmed = alias?.trim() ?? "";
-  return trimmed !== "" && /[\p{L}\p{N}]/u.test(trimmed) ? trimmed : null;
-};
+export { meaningfulAlias };
 
 /** A sale's fan as the board names them: meaningful page alias, else site display name, else username. */
 export const fanOf = (row: { fan: { name: string | null; username: string | null; alias?: string | null | undefined } }) =>

@@ -107,6 +107,7 @@ type PulseAccessFacts = FanAccountStateFacts & {
 };
 
 export type PulseFacts = PulseAccessFacts & {
+  alias?: string | null;
   member: number; subscribed: boolean; seen: Date | null; conversation: string | null; visible: boolean | null;
   /** `awaited` — an OnlyFans chat is proven whole, and the archive has yet to take in what the proof was made of. */
   history: string | null; head: Date | null; unavailable: boolean; missingTimes: (number | null)[];
@@ -325,7 +326,7 @@ export async function pulseFacts(
       left join lateral ${threadOf(page, sql`f.id`)} t on true
       where f.id=any(${ids(members)})
     ), ${pulseOtherPagesSql(page)}, recurring as materialized (${recurringSql(bursts)})
-    select c.fan_id::int as member,c.platform,pf.account_lookup_at as "accountLookupAt",
+    select c.fan_id::int as member,c.platform,pf.page_alias as alias,pf.account_lookup_at as "accountLookupAt",
       pf.account_probe_at as "accountProbeAt",pf.account_miss_since as "accountMissSince",
       pf.account_probe_resolved as "accountProbeResolved",pf.account_contactability as "accountContactability",
       c.public_checked_at as "publicCheckedAt",c.public_found as "publicFound",

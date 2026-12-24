@@ -39,6 +39,7 @@ export interface WbPulseOtherContact { at: string; author: string | null; pageLa
 /** A fan in the list of «Пульс»: the row of the contract (`fanPulseList`), which the server checks this type against. */
 export interface WbPulseFan {
   member: number; ref: string; conversation: string | null; name: string; handle: string | null; rank: number | null;
+  alias?: string | undefined;
   grossMills: number; version: string; tail?: string | undefined; subscribed: boolean; seenAt: string | null; hasChat: boolean; partial: boolean;
   account: "seen" | "blocked" | "deleted" | "unchecked" | "unknown" | "legacy"; checkedAt: string | null;
   historyPaused?: boolean | undefined;

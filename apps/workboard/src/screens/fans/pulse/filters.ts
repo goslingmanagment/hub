@@ -56,7 +56,7 @@ export function matches(r: Row, key: string, masked: boolean) {
   const link = key.match(/\/(?:messages|my\/chats\/chat)\/(\d+)(?:[/?#]|$)/u);
   if (link) return r.conversation === link[1];
   const query = key.replace(/^@/, "");
-  return [r.name, r.handle, r.ref, r.conversation, r.author, r.otherContact?.author, r.otherContact?.pageLabel, r.queue?.name, r.queue?.by,
+  return [r.alias, r.name, r.handle, r.ref, r.conversation, r.author, r.otherContact?.author, r.otherContact?.pageLabel, r.queue?.name, r.queue?.by,
     r.topic && subject[r.topic], r.cue && cues[r.cue].title, action(r), titles[r.reason], lanes[r.lane]].some((s) => s?.toLowerCase().includes(query));
 }
 
