@@ -23,7 +23,8 @@ export const teamShiftReportsBuilder: WbBuilder<WbTeamShiftReportsQuery, WbTeamS
     const { days, until, pageLabel, userId } = query;
     const window = ownShiftsWindow({ days, until, now: now.getTime() });
     if (window.from < SALE_RULE_SINCE_DAY || askedPages(rows, viewer, pageLabel) === undefined) return null;
-    const money = query.only === "totals" ? null : teamMoneyFromRows(rows, { days, until, pageLabel }, viewer, now)?.money;
+    // The period before is compared with nothing here: thirty days are told as soon as the rows have these.
+    const money = query.only === "totals" ? null : teamMoneyFromRows(rows, { days, until, pageLabel, alone: true }, viewer, now)?.money;
     if (money === undefined) return null;
     const cards = rows.of("reportCard", { days: { from: window.from, to: window.to } }).flatMap(({ x }) => x.card ?? []);
     return teamReportsOf(cards, { window, page: pageLabel ?? null, userId, money, now });
