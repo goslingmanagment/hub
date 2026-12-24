@@ -64,7 +64,7 @@ import { heldAnswer, holdAnswer } from "./analytics-budget.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
   RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, piecesByUser, readPeopleLogins, readScreenHomes, readScreensRule, ruledWork,
-  type HomeCredit, type ScreenHome, type ScreensRule,
+  type HomeCredit, type PeopleLogins, type ScreenHome, type ScreensRule,
 } from "./sale-rule-screens.ts";
 import {
   CYRILLIC_RE, SENDABLE_FEATURES, chatGenerationsOf, chatKey, chatOriginsOf, marksOf, piecesOf, ruleMessageOf, seenMessage, shiftChatsOf, shiftPlaceOf, waitRowsOf,
@@ -311,7 +311,27 @@ export function creditableSpan(shift: Pick<ComputedWork, "kind" | "startedAt" | 
   return { from: shift.startedAt - RULED_SALES_LEAD_MS, to: Math.max(end + 1, dayEnd) };
 }
 
-/** A ruled shift's sales by their homes (sale-rule-screens.ts). */
+/** The sales a ruled shift's money is told from (`creditableSpan`, and the ones the review shows), with their homes (sale-rule-screens.ts). */
+interface WeighedSales {
+  /** Less the ones the reader may not see. */
+  byId: ReadonlyMap<number, ShiftSale>;
+  hidden: Set<number>;
+  homes: ReadonlyMap<number, ScreenHome>;
+}
+
+async function weighedSalesOf(app: Pick<AppContext, "db">, input: {
+  rule: ScreensRule; person: PersonWork; now: Date; sales: readonly ShiftSale[]; hideNobody?: boolean | undefined;
+}): Promise<WeighedSales> {
+  const { rule, now } = input;
+  const byId = new Map(input.sales.map((sale) => [sale.transactionId, sale]));
+  const hidden = input.hideNobody ? await hiddenTeamSales(app.db, [...byId.values()], now) : new Set<number>();
+  for (const id of hidden) byId.delete(id);
+  const homes = await readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live });
+  if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
+  return { byId, hidden, homes };
+}
+
+/** What the rule says of a ruled shift's sales. */
 export interface RuledReview {
   hidden: ReadonlySet<number>;
   homes: ReadonlyMap<number, ScreenHome>;
@@ -339,25 +359,12 @@ async function ruledReviewOf(app: Pick<AppContext, "db">, input: {
   shift: ComputedWork;
   person: PersonWork;
   everyone: ReadonlyMap<number, PersonWork>;
-  now: Date;
+  logins: PeopleLogins;
   listed: readonly SettledSale[];
-  before: readonly ShiftSale[];
-  bought: readonly ShiftSale[];
-  /** The sales the rule may credit to the shift, whatever their page (`creditableSales`). */
-  around: readonly ShiftSale[];
-  hideNobody?: boolean | undefined;
+  weighed: WeighedSales;
 }): Promise<RuledReview> {
-  const { rule, userId, shift, now } = input;
+  const { rule, userId, shift, logins, weighed: { byId, hidden, homes } } = input;
   const day = shift.kind === "shift" ? reportDateOfShift(shift) : null;
-  const byId = new Map<number, ShiftSale>();
-  for (const sale of [...input.around, ...input.listed.map((one) => one.sale), ...input.before, ...input.bought]) byId.set(sale.transactionId, sale);
-  const hidden = input.hideNobody ? await hiddenTeamSales(app.db, [...byId.values()], now) : new Set<number>();
-  for (const id of hidden) byId.delete(id);
-  const [homes, logins] = await Promise.all([
-    readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live }),
-    readPeopleLogins(app.db),
-  ]);
-  if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
   // A share lands on the person's work by any of their logins: their other logins' work around the shift too.
   const others = logins.loginsOf(userId).filter((other) => other !== userId);
   const pieces = piecesByUser<PersonPiece>([
@@ -766,7 +773,11 @@ export async function computeShiftReview(
     ? readTalk() : heldTalk(app, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk));
   const ruled = ruledWork(rule, shift);
   const creditable = creditableSpan(shift, end);
-  const [{ talk, fanRows, ppvFans, purchases }, sales, before, around] = await Promise.all([
+  const weighedOf = (sales: readonly ShiftSale[]) => weighedSalesOf(app, { rule: rule!, person, now, sales, hideNobody: options.hideNobody });
+  const factsOf = async (asked: readonly ShiftSale[]) =>
+    (await listSaleFacts(app.db, { transactionIds: [...new Set(asked.map((sale) => sale.transactionId))] })).map((fact) => [fact.transactionId, fact] as const);
+  // The money is read beside the talk as far as it needs no word of it.
+  const [{ talk, fanRows, ppvFans, purchases }, { sales, before, soldFacts }, { around, going }, logins] = await Promise.all([
     (async () => {
       const talk = await (options.talk?.(talkOf) ?? talkOf());
       const ppvFans = talk.fans.flatMap(({ pageId, fanId, sentPpv }) => (fanId === null || !sentPpv ? [] : [{ pageId, fanId }]));
@@ -777,14 +788,26 @@ export async function computeShiftReview(
       ]);
       return { talk, fanRows, ppvFans, purchases };
     })(),
-    shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
-    shift.kind === "shift"
-      ? nobodysBeforeShift(app, { start, previousEnd: found.previous?.endedAt ?? null, pageIds, everyone })
-      : { sales: [], lastWriters: new Map<number, number>() },
-    // An agent key's or a team's reader's pages alone (as the old count reads only them), else every page.
-    ruled ? listShiftSales(app.db, {
-      pageIds: options.grantedPageIds ?? "all", from: new Date(creditable.from), to: new Date(Math.min(creditable.to, Math.max(end + 1, now.getTime()))),
-    }) : [],
+    (async () => {
+      const [sales, before] = await Promise.all([
+        shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
+        shift.kind === "shift"
+          ? nobodysBeforeShift(app, { start, previousEnd: found.previous?.endedAt ?? null, pageIds, everyone })
+          : { sales: [], lastWriters: new Map<number, number>() },
+      ]);
+      return { sales, before, soldFacts: await factsOf([...sales.map((one) => one.sale), ...before.sales]) };
+    })(),
+    (async () => {
+      if (!ruled) return { around: [], going: null };
+      // An agent key's or a team's reader's pages alone (as the old count reads only them), else every page.
+      const around = await listShiftSales(app.db, {
+        pageIds: options.grantedPageIds ?? "all", from: new Date(creditable.from), to: new Date(Math.min(creditable.to, Math.max(end + 1, now.getTime()))),
+      });
+      // Of a shift going on they are all there is to weigh: its sales and the ones before it are among them, and nothing
+      // is bought after it yet. Of one over, the PPVs bought after it are known from the talk alone.
+      return { around, going: shift.ongoing ? await weighedOf(around) : null };
+    })(),
+    ruled ? readPeopleLogins(app.db) : null,
   ]);
   const fanMoney = new Map(fanRows.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
   const fanOf = new Map(talk.fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
@@ -800,17 +823,13 @@ export async function computeShiftReview(
   // the person's money around the shift: before it, no shift's; after it, their PPVs of the shift bought later.
   const chatOfSale = (one: SettledSale) => (one.sale.fanId === null ? null : chatOfFan.get(`${one.sale.pageId}:${one.sale.fanId}`) ?? null);
   const listedRaw = sales.filter((one) => one.held || chatOfSale(one) !== null);
-  // The facts of the sales the review weighs, read beside their homes: the ones shown, the ones before it and the PPVs
-  // bought after it. A sale only the rule brings in is asked for when it is known.
-  const factsOf = async (asked: readonly ShiftSale[]) =>
-    (await listSaleFacts(app.db, { transactionIds: [...new Set(asked.map((sale) => sale.transactionId))] })).map((fact) => [fact.transactionId, fact] as const);
-  const weighed = [...listedRaw.map((one) => one.sale), ...before.sales, ...purchases];
-  const [byRule, weighedFacts] = await Promise.all([
-    ruled ? ruledReviewOf(app, {
-      rule: rule!, userId: query.userId, shift, person, everyone, now, listed: listedRaw, before: before.sales,
-      bought: purchases, around, hideNobody: options.hideNobody,
-    }) : null,
-    factsOf(weighed),
+  // The facts of the PPVs bought after it, read beside the homes. A sale only the rule brings in is asked for when it is known.
+  const [byRule, boughtFacts] = await Promise.all([
+    ruled ? (async () => ruledReviewOf(app, {
+      rule: rule!, userId: query.userId, shift, person, everyone, logins: logins!, listed: listedRaw,
+      weighed: going ?? await weighedOf([...around, ...listedRaw.map((one) => one.sale), ...before.sales, ...purchases]),
+    }))() : null,
+    factsOf(purchases),
   ]);
   const hidden = byRule?.hidden ?? (options.hideNobody
     ? await hiddenTeamSales(app.db, [...sales.map((one) => one.sale), ...before.sales, ...purchases], now) : new Set<number>());
@@ -820,7 +839,7 @@ export async function computeShiftReview(
   const bought = purchases.filter(visible);
   const beforeVisible = { ...before, sales: before.sales.filter(visible) };
   const withoutShift = byRule?.withoutShift ?? [];
-  const facts = new Map(weighedFacts);
+  const facts = new Map([...soldFacts, ...boughtFacts]);
   const unread = [...listed, ...withoutShift].map((one) => one.sale).filter((sale) => !facts.has(sale.transactionId));
   if (unread.length > 0) for (const [id, fact] of await factsOf(unread)) facts.set(id, fact);
   const beforeSales = salesBeforeShiftOf(query.userId, beforeVisible, facts);
