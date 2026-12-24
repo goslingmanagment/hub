@@ -5,7 +5,9 @@ import { SPENDER_TIERS } from "@agency_hub_core/shared";
 import type { FanPulsePage, FanPulsePages } from "@agency_hub_core/contracts";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { carryParams } from "@/shared/links";
+import { useTeamPeople } from "@/shared/people";
 import type { PulseDirectoryRead } from "@/shared/reactivation";
+import { useMe } from "@/shared/useMe";
 import { when } from "../sources/model.js";
 import type { Collection } from "./model.js";
 import { askWhileCounting, directoryFigures, type Figures } from "./figures.js";
@@ -201,6 +203,7 @@ function useCounting({ data, isError, isFetching, refetch }: PulseDirectoryRead,
 export function PageSelector({ controls, reload, read, ...directory }: DirectoryProps & {
   controls: ReactNode; reload: () => void; read: PulseDirectoryRead;
 }) {
+  const { isOwner } = useMe();
   const { failed, busy, again } = useCounting(read, reload);
   useEffect(() => {
     document.title = "Страницы — Реактивация — Workboard";
@@ -216,8 +219,31 @@ export function PageSelector({ controls, reload, read, ...directory }: Directory
           </button>
         </div>
       </header>
+      {isOwner && <Unassigned pages={directory.pages} />}
       <Directory {...directory} failed={failed} again={again} />
     </div>
+  );
+}
+
+/** A missing working assignment can leave a whole page unattended. A login's grants alone are not a working list. */
+function Unassigned({ pages }: Pick<DirectoryProps, "pages">) {
+  const [params] = useSearchParams();
+  const registry = useTeamPeople();
+  if (!registry.data || registry.isError || registry.isPaused) return null;
+  const assigned = new Set(registry.data.people.flatMap((person) =>
+    person.role === "chatter" && person.state !== "left" && person.logins.some((l) => l.role === "chatter" && l.state === "active")
+      ? person.workingPages.map((p) => p.pageLabel) : []));
+  const missing = pages.filter((p) => !assigned.has(p.pageLabel) && (p.counts?.shift ?? 0) > 0);
+  if (!missing.length) return null;
+  return (
+    <aside className="fp-unassigned" aria-label="Страницы без чаттера">
+      <strong>На смену без закреплённого чаттера</strong>
+      {missing.map(({ pageLabel, counts }) =>
+        <Link key={pageLabel} to={{ search: pulseParams(params, pageLabel, "shift").toString() }}>
+          {pageLabel} · {counts?.shift}
+        </Link>)}
+      <Link to="/team">Рабочие страницы команды →</Link>
+    </aside>
   );
 }
 
