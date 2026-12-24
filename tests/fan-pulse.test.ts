@@ -115,6 +115,28 @@ describe("Pulse conversation decisions", () => {
     expect(row([...regular, team(6, "Ready?"), team(5.99, "Was it fun?")])).toMatchObject({ reason: "repeat", attempts: 1 });
   });
 
+  it("keeps a short answer to a personal question for review until the team follows up", () => {
+    const paid = { firstPaid: new Date(at(4)), lastPaid: new Date(at(4)) };
+    const ask = (days: number) => team(days, "Should I show you the other design?");
+    for (const [days, answer] of [[0.1, "Yeah!"], [3, "Absolutely"], [0.2, "Да 😊"], [1, "Yes please"]] as const) {
+      const exchange = [ask(days + 0.001), fan(days, answer)];
+      expect(row(exchange, paid)).toMatchObject({ lane: "check", reason: "reaction", shift: true, reconnect: false });
+      expect(row([...exchange, team(days / 2)], paid)).toMatchObject({ shift: false, reconnect: false });
+    }
+    const yes = fan(0.1, "Yes");
+    const priced = ask(0.11);
+    priced[4] = true;
+    for (const msgs of [[team(0.11), yes], [priced, yes], [ask(1), yes], [ask(0.12), campaign(0.11), yes],
+      [ask(0.11), fan(0.1, "No thanks")], [ask(0.11), fan(0.1, "👍")], [ask(0.11), yes, fan(0.09, "Good night")]]) {
+      expect(row(msgs, paid)).toMatchObject({ shift: false, reconnect: false });
+    }
+    expect(row([ask(7.1), fan(7.05, "Yes")], { firstPaid: new Date(at(60)) })).toMatchObject({ shift: false });
+    expect(row([ask(0.11), yes], { ...paid, teamSentAt: at(0.05) })).toMatchObject({ shift: false, reconnect: false });
+    expect(row([ask(0.11), yes], { ...paid, custom: true }).reason).toBe("order");
+    expect(row([fan(3, "Do not contact me"), ask(0.11), yes], paid)).toMatchObject({ reason: "boundary", shift: false });
+    expect(row([ask(0.11), fan(0.1, "Yes, when?")], paid)).toMatchObject({ lane: "answer", reason: "waiting" });
+  });
+
   it("keeps punctuation, consent and commercial context ahead of ordinary reactivation", () => {
     expect(row([fan(3, "Не пиши, пожалуйста"), team(2), fan(1, "hey?")]).reason).toBe("boundary");
     expect(row([team(1), fan(0.5, "May I use your videos for AI training?")]).reason).toBe("approval");

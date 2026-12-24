@@ -83,7 +83,9 @@ function decision(a: PulseAccount, w: Window): Decision {
   const missed = incoming > outgoing && age <= 60 && age > 7 && (c.open || c.substantive && !c.closed);
   const open = next && c.open;
   const pendingTip = tip > now - 7 * DAY && !c.acknowledged;
-  const turn = next && !c.closed && (age < 2 || open || c.caution === "attachment");
+  const shortReply = next && age <= 7 && c.answeredQuestion && !c.caution && !c.held && !c.reader && !c.refusal
+    && !w.teamPause && !w.otherContact && !w.fundraiser?.afterDialogue;
+  const turn = shortReply || next && !c.closed && (age < 2 || open || c.caution === "attachment");
   const obligation = open || pendingTip || a.custom || ["approval", "complaint", "consent", "promise"].includes(c.caution ?? "");
   const locked = obligation || turn || missed;
   const conflict = (reason: Reason, fallback: number) =>
@@ -132,6 +134,7 @@ function decision(a: PulseAccount, w: Window): Decision {
   }
   if (turn && c.caution === "budget") return decide("check", "budget", 83);
   if (open) return age <= 7 ? decide("answer", "waiting", 99) : decide("check", "oldTurn", 79);
+  if (shortReply) return decide("check", "reaction", 78);
   if (turn) return decide("answer", c.social ? "social" : "newTurn", c.social ? 68 : 82);
   if (c.held) return decide("hold", "paused", 12);
   // A personal send outside this reader's scope can only suppress an optional check. Never expose a hidden
