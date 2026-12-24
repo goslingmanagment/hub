@@ -11,12 +11,16 @@ export interface RowsAsk {
   /** Moscow days, today first. */
   days: readonly string[];
   now: Date;
+  /** The clock goes on while the questions are asked, and each has its own moment; else every one is asked at `now`. */
+  live?: boolean;
 }
 
 export interface RowsCheck<Query, Answer> {
   builder: WbBuilder<Query, Answer>;
   /** The questions this reader's screens ask; none — the reader has no such screen. */
   questions(ask: RowsAsk): Promise<readonly Query[]> | readonly Query[];
+  /** The question at the moment it is asked, when it names one itself. */
+  at?(query: Query, now: Date): Query;
   /** The old read, cut to the fields the builder gives. `app` has the snapshot for its database and no memory. */
   old(app: AppContext, principal: HumanAuthPrincipal, query: Query, now: Date): Promise<Answer>;
   /** The paths where the two are meant to differ, and why: a fault of the old read that the rows do not repeat. */

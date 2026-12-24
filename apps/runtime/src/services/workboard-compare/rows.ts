@@ -18,8 +18,8 @@ import { ROWS_CHECKS } from "./rows/index.ts";
 
 /**
  * `workboard:compare-rows`: every old read of Workboard against the same answer made of its rows, for one reader. Both sides
- * see one snapshot of the database and one moment, so what differs is the rule and not the time. A question asked while the
- * projector still has marks to take is asked again in a moment. Paths and counts are printed, never a name or a sum.
+ * see one snapshot of the database and one moment, the snapshot's own, so what differs is the rule and not the time. A question
+ * asked while the projector still has marks to take is asked again in a moment. Paths and counts are printed, never a name or a sum.
  */
 
 export interface RowsReport {
@@ -47,24 +47,30 @@ async function behind(tx: Database, kinds: Iterable<WbKindName>, now: Date): Pro
 
 const onTheWire = (answer: unknown): unknown => (answer === undefined ? null : JSON.parse(JSON.stringify(answer)));
 
+/** A moment that knows of all the snapshot has: the snapshot is the first statement's, and this is it. */
+async function momentOf(tx: Database): Promise<Date> {
+  await tx.execute(sql`select 1`);
+  return new Date();
+}
+
 /** One question to both sides. Null — the rows do not answer it. */
-export async function compareQuestion(ask: RowsAsk, check: AnyRowsCheck, query: unknown): Promise<Map<string, number> | null> {
+export async function compareQuestion(ask: RowsAsk, check: AnyRowsCheck, asked: unknown): Promise<Map<string, number> | null> {
   for (let attempt = 0; attempt < BUSY_TRIES; attempt += 1) {
     const paths = await inWbSnapshot(ask.app.db, async (tx) => {
-      const straight = await buildFromRows(tx, check.builder, query, ask.viewer, ask.now);
+      const now = ask.live === true ? await momentOf(tx) : ask.now;
+      const query = check.at?.(asked, now) ?? asked;
+      const straight = await buildFromRows(tx, check.builder, query, ask.viewer, now);
       if (straight === null) return null;
-      if (await behind(tx, straight.kinds, ask.now)) return "behind" as const;
+      if (await behind(tx, straight.kinds, now)) return "behind" as const;
       const app: AppContext = { ...ask.app, db: tx, analyticsDb: tx, memo: undefined };
-      const old = onTheWire(await atOneMoment(ask.now.getTime(), () => check.old(app, ask.principal, query, ask.now)));
+      const old = onTheWire(await atOneMoment(now.getTime(), () => check.old(app, ask.principal, query, now)));
       const found = differingPaths(old, onTheWire(straight.value));
-      const turned = await buildFromRows(tx, check.builder, query, ask.viewer, ask.now, (rows) => rows.reverse());
+      const turned = await buildFromRows(tx, check.builder, query, ask.viewer, now, (rows) => rows.reverse());
       for (const [path, count] of differingPaths(onTheWire(straight.value), onTheWire(turned?.value))) found.set(`(order) ${path}`, count);
       return found;
     });
     if (paths !== "behind") return paths;
     await sleep(BUSY_WAIT_MS);
-    // The projector has moved on, and so does the moment.
-    ask = { ...ask, now: new Date() };
   }
   return null;
 }
@@ -150,7 +156,7 @@ export function registerRowsCompareCommand(program: Command): void {
         const principal = await readerOfRole(app, options.viewer);
         if (principal === null) throw new Error(`No living login of the role ${options.viewer}`);
         const checks = ROWS_CHECKS.filter((check) => options.operation?.includes(check.builder.operation) ?? true);
-        const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: options.days, now: new Date() }), checks);
+        const reports = await runRowsChecks({ ...await rowsAskOf(app, principal, { days: options.days, now: new Date() }), live: true }, checks);
         console.log(formatRowsReports(reports, checks));
         if (!reports.every(rowsPassed)) process.exitCode = 1;
       } finally {
