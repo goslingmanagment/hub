@@ -8,6 +8,7 @@ import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "
 import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
 import { moneyRows } from "./rows-money.ts";
+import { boardRows, reportRows } from "./rows-report.ts";
 import { teamRows } from "./rows-team.ts";
 import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
@@ -45,10 +46,11 @@ const KINDS: DemoRows = {
   ...waitingRows,
   ...fansRows,
   ...teamRows,
+  ...reportRows,
   ...moneyRows,
 };
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
-const FRAME: readonly WbKindName[] = ["page", "person"];
+const FRAME: readonly WbKindName[] = ["page", "person", "sourceHealth"];
 
 // ── the rows, changing in memory ─────────────────────────────────────────────
 
@@ -80,14 +82,43 @@ export function builtOf<Query, Answer>(builder: WbBuilder<Query, Answer>, reques
   return built.value;
 }
 
+interface Listener {
+  request: DemoRequest;
+  tell: (event: WbEvent) => void;
+  /** The boards of «Отчёт» as this tab was last told of them, by shift: their checks are answered by the clock, not by a write. */
+  boards: Map<string, string>;
+}
+
 /** The open streams: whose, and how they are told. */
-const listeners = new Set<{ request: DemoRequest; tell: (event: WbEvent) => void }>();
+const listeners = new Set<Listener>();
 
 /** The stream of one tab, after its first events; the answer ends it. */
 export function workboardListen(request: DemoRequest, tell: (event: WbEvent) => void): () => void {
-  const listener = { request, tell };
+  const listener = { request, tell, boards: new Map(boardRows(request).map(({ i, x }) => [i, JSON.stringify(x)])) };
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** Every tab hears of a change, of its own rows or not: the cursor is one for all. */
+function tellAll(frames: readonly { listener: Listener; changes: WireChange[] }[], now: Date): void {
+  if (frames.every(({ changes }) => changes.length === 0)) return;
+  const prev = cursorNow();
+  revision += 1;
+  for (const { listener, changes } of frames) {
+    for (const change of changes) {
+      changedAt.set(nameOf(change), revision);
+      if (change.k === "report" && listener.boards.has(change.i) && "x" in change) listener.boards.set(change.i, JSON.stringify(change.x));
+    }
+    listener.tell({ t: "rows", prev, cursor: cursorNow(), changes, at: now.toISOString() });
+  }
+}
+
+/** What the clock has changed on the boards since: Hub's and Gengar's answers to a hand-in (the plugin's timer). */
+export function workboardPlay(now: Date): void {
+  tellAll([...listeners].map((listener) => ({
+    listener,
+    changes: boardRows({ ...listener.request, now }).filter(({ i, x }) => listener.boards.get(i) !== JSON.stringify(x)).map((row) => ({ ...row, k: "report", r: revision + 1 }) as WireChange),
+  })), now);
 }
 
 /**
@@ -100,7 +131,6 @@ export function workboardWrite<Answer>(request: DemoRequest, write: () => Answer
     [listener, new Map(rowsOf({ ...listener.request, now: request.now }).map((row) => [nameOf(row), { row, said: JSON.stringify(row.x) }]))]));
   const before = look();
   const answer = write();
-  const prev = cursorNow();
   const frames = [...look()].map(([listener, rows]) => {
     const old = before.get(listener)!;
     const changes: WireChange[] = [
@@ -109,13 +139,7 @@ export function workboardWrite<Answer>(request: DemoRequest, write: () => Answer
     ];
     return { listener, changes };
   });
-  if (frames.some(({ changes }) => changes.length > 0)) {
-    revision += 1;
-    for (const { listener, changes } of frames) {
-      for (const change of changes) changedAt.set(nameOf(change), revision);
-      listener.tell({ t: "rows", prev, cursor: cursorNow(), changes, at: request.now.toISOString() });
-    }
-  }
+  tellAll(frames, request.now);
   return { answer, cursor: served(request) ? cursorNow() : undefined };
 }
 

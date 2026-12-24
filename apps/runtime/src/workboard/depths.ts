@@ -1,5 +1,5 @@
 import type { WbKindState } from "@agency_hub_core/db";
-import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
@@ -50,6 +50,12 @@ export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<
   ];
 }
 
+/** «Отчёт» of a person: their board that needs them most, and the other shifts it names, are looked for among these. */
+export function ownReportNeed(viewer: WbViewer, now: Date): WbNeed {
+  // As the builder asks (`livingOf`): the day a shift begins may be the one after its report's.
+  return { kind: "report", users: [...viewer.ownLogins], days: { from: dayBefore(now, OWN_SHIFTS_DAYS + 1), to: WB_LAST_DAY } };
+}
+
 const NARROW_DAYS = 3;
 
 /** What ChatGoose shows beside a chat: the person's own shifts and reports, what waits for them, customs, the one fan. */
@@ -57,7 +63,7 @@ export function narrowNeeds(viewer: WbViewer, chat: { pageId: number; fanId: num
   const own = { users: [...viewer.ownLogins], days: { from: dayBefore(now, NARROW_DAYS - 1), to: WB_LAST_DAY } };
   return [
     { kind: "shift", ...own },
-    { kind: "report", ...own },
+    ownReportNeed(viewer, now),
     { kind: "matter" },
     { kind: "matterCheck" },
     { kind: "waitingOrders" },

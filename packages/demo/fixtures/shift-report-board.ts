@@ -1105,7 +1105,10 @@ export function demoBoardClaimAnswer(request: DemoRequest): unknown {
 }
 
 export const shiftReportBoardHandlers: DemoHandlers = {
-  shiftReportCurrent: (request) => ({ report: reportOf(request, "draft"), phase: stateOf(request, "draft").phase, serverNow: request.now.toISOString() }),
+  // Only the demo chatter works shifts.
+  shiftReportCurrent: (request) => ({
+    ...(request.role === "chatter" ? { report: reportOf(request, "draft"), phase: stateOf(request, "draft").phase } : { report: null, phase: null }), serverNow: request.now.toISOString(),
+  }),
   shiftReportConfirm: (request) => {
     const shiftId = shiftOf(request);
     const scenario = SCENARIO_OF.get(shiftId);

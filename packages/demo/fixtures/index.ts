@@ -112,4 +112,4 @@ function merge(): DemoHandlers {
 }
 
 export const demoHandlers: DemoHandlers = merge();
-export { workboardBeat, workboardListen, workboardSnapshot, workboardWrite } from "./workboard-rows.ts";
+export { workboardBeat, workboardListen, workboardPlay, workboardSnapshot, workboardWrite } from "./workboard-rows.ts";

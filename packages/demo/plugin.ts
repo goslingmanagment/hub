@@ -122,7 +122,11 @@ function stream(request: IncomingMessage, response: ServerResponse, events: read
   const write = (event: WbEvent) => response.write(`id: ${"cursor" in event ? event.cursor : ""}\nevent: ${event.t}\ndata: ${JSON.stringify(event)}\n\n`);
   events.forEach(write);
   const stop = fixtures.workboardListen(asked, write);
-  const timer = setInterval(() => write(fixtures.workboardBeat({ ...asked, now: new Date() })), BEAT_MS);
+  const timer = setInterval(() => {
+    const now = new Date();
+    fixtures.workboardPlay(now);
+    write(fixtures.workboardBeat({ ...asked, now }));
+  }, BEAT_MS);
   request.on("close", () => {
     clearInterval(timer);
     stop();

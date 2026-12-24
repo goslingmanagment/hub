@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  customOrdersBoardBuilder, parseWbNeed, wbBuild, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  customOrdersBoardBuilder, parseWbNeed, shiftReportCurrentBuilder, wbBuild, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
   type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -116,6 +116,15 @@ describe("the parts", () => {
     const needs = narrowNeeds(viewer(), { pageId: 12, fanId: 77 }, NOW);
     expect(needs).toContainEqual({ kind: "shift", users: [2, 3], days: { from: "2026-12-23", to: "9999-12-31" } });
     expect(needs).toContainEqual({ kind: "pulse", keys: ["12:77"] });
+    // «Отчёт» of the frame opens the shift that waits for them, whenever in the week it was.
+    const startedAt = "2026-12-18T15:00:00Z";
+    const report = {
+      is: "report", userIds: [2, 3], enabledSince: "2026-11-01T00:00:00Z", postDay: "2026-12-18", silentAt: null, takeable: [], ownBefore: [],
+      report: { shift: { id: 9, startedAt }, view: null, board: null }, own: { shift: { shiftId: 9, startedAt, ongoing: false, phase: "confirm" }, arriving: null },
+    };
+    const reports = new WbRowSet();
+    reports.load(needs, [{ k: "report", i: "9", r: 1, u: 3, d: "2026-12-18", x: report } as unknown as WireRow]);
+    expect(wbBuild(shiftReportCurrentBuilder, reports, {}, viewer(), NOW)).toMatchObject({ ok: true, value: { report: { shift: { id: 9 } } } });
     const board = { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } } as WireRow;
     const set = new WbRowSet();
     set.load(needs, [board]);

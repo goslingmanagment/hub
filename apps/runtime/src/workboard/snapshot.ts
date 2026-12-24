@@ -4,7 +4,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { dayBefore, WB_LAST_DAY } from "./depths.ts";
+import { dayBefore, ownReportNeed, WB_LAST_DAY } from "./depths.ts";
 import { readWbMoment } from "./moment.ts";
 import { readPortion, wbRowsState } from "./portions.ts";
 import type { WbReader } from "./reader.ts";
@@ -18,6 +18,8 @@ import { inWbSnapshot } from "./rows-read.ts";
 
 /** Before compression. */
 const LIMITS = { rows: 1_000, bytes: 180_000 };
+/** A report is sixty kilobytes of the same words, five once compressed: a person's week of them fits. */
+const REPORTS_BYTES = 600_000;
 
 interface Shown {
   viewer: WbViewer;
@@ -58,7 +60,7 @@ const WAITING = all("matter", "matterCheck", "waitingOrders", "question");
 const FRAME = all("page", "person", "sourceHealth");
 
 /** An address → its parts beside the frame's; the first that matches. One that is not here comes with the frame alone. */
-const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
+const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; bytes?: number }[] = [
   {
     at: /^\/(?:today)?$/,
     needs: ({ viewer, now }) => (leads(viewer)
@@ -73,10 +75,12 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
   },
   { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => [...byDays(shown(at), ["work", "dayPage", "report", "reportNote"]), MONEY_RULE] },
   {
-    at: /^\/report(?:\/(\d{1,15}))?$/,
+    at: /^\/report(?:\/(\d{1,15}))?$/, bytes: REPORTS_BYTES,
+    // One's own board names their other shifts, so the week of them is a part of either; its post is looked for in the ledger's reports.
     needs: ({ viewer, now, match }) => [
-      ...(match[1] === undefined ? byDays([lately(now)], ["report"], own(viewer)) : [{ kind: "report" as const, keys: [String(Number(match[1]))] }]),
-      ...byDays([lately(now)], ["work"], own(viewer)), ...byDays([lately(now)], ["sale"]),
+      ...(match[1] === undefined ? [] : [{ kind: "report" as const, keys: [String(Number(match[1]))] }]),
+      ownReportNeed(viewer, now),
+      ...(leads(viewer) ? [] : [{ kind: "ledgerPay" as const, keys: ["mirrored"] }, ...byDays([lately(now)], ["ledgerReport"])]),
     ],
   },
   { at: /^\/waiting$/, needs: () => [...WAITING, ...all("heldSend", "moneyTask")] },
@@ -95,21 +99,18 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
   { at: /^\/money\/pots$/, needs: () => all("pot") },
 ];
 
+const screenOf = (path: string) => SCREENS.find(({ at }) => at.test(path));
+
 export function snapshotNeeds({ path, search }: WorkboardBootAddress, viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
-  const needs = [...FRAME];
-  for (const screen of SCREENS) {
-    const match = screen.at.exec(path);
-    if (match === null) continue;
-    needs.push(...screen.needs({ viewer, search, now, match }));
-    break;
-  }
-  return needs.filter((need) => kinds.has(need.kind));
+  const screen = screenOf(path);
+  return [...FRAME, ...(screen?.needs({ viewer, search, now, match: screen.at.exec(path)! }) ?? [])].filter((need) => kinds.has(need.kind));
 }
 
 export function readSnapshotRows(app: Pick<AppContext, "db">, reader: WbReader, address: WorkboardBootAddress, build: string, now: Date): Promise<WbRowsState> {
   return inWbSnapshot(app.db, async (tx) => {
     const moment = await readWbMoment(tx);
-    const { rows, whole, sets, absent } = await readPortion(tx, reader, moment, { needs: snapshotNeeds(address, reader.viewer, moment.kinds, now), after: null }, LIMITS);
+    const needs = snapshotNeeds(address, reader.viewer, moment.kinds, now);
+    const { rows, whole, sets, absent } = await readPortion(tx, reader, moment, { needs, after: null }, { ...LIMITS, bytes: screenOf(address.path)?.bytes ?? LIMITS.bytes });
     return wbRowsState(moment, reader, build, now, { rows: rows.slice(0, whole), sets, absent });
   });
 }

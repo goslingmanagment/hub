@@ -41,3 +41,9 @@ export function ownWriteDrops(input: AnsweredRequest): "none" | "all" | readonly
   if (!path.startsWith("/api/") || READS.has(path) || MACHINES.some((prefix) => path.startsWith(prefix))) return "none";
   return NARROW.get(`${input.method} ${input.routeUrl ?? path}`) ?? "all";
 }
+
+/**
+ * Refused because the thing has changed meanwhile: nothing is written, and the person is told «обновилось» — so their rows are
+ * waited for as after a write of their own (workboard/own-write.ts). Pure.
+ */
+export const refusedAsChanged = ({ method, statusCode }: Pick<AnsweredRequest, "method" | "statusCode">): boolean => statusCode === 409 && method !== "GET";
