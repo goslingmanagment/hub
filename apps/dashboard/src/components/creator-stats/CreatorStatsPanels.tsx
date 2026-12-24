@@ -211,7 +211,7 @@ export function ReachPanel({ stats, pageLabel, periodText, money }: {
   const split = (h.imageViews.value ?? 0) > 0 ? countParts([["видео", h.videoViews.value], ["фото", h.imageViews.value]]) : [];
   const feed = countParts([["видео", feedVideo?.value], ["фото", feedPhoto?.value]]);
   return (
-    <section className="stats-reach" aria-label="Охват">
+    <section className="stats-reach" id="stats-reach" aria-label="Охват">
       <div className="stats-pick" role="group" aria-label="Показатель графика">
         <button type="button" className="stat" aria-pressed={metric === "views"} aria-controls="reach-chart" onClick={() => setMetric("views")}>
           <ChartNoAxesColumn size={17} aria-hidden />
@@ -275,7 +275,7 @@ export function BetaMoneyStrip({ stats, pageLabel, periodKey, check }: {
     backTo: `${location.pathname}${location.search}`,
   });
   return (
-    <section aria-label="Деньги и подписчики">
+    <section id="stats-money" aria-label="Деньги и подписчики">
       <div className="stats-strip-heading">
         <h2 className="section-title">Доход и подписчики</h2>
         <Link to={home} className="hub-drill">Обзор страницы <ArrowRight size={15} aria-hidden /></Link>

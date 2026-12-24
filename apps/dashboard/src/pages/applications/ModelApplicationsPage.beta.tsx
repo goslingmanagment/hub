@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { Initials } from "@/components/ui/Initials";
 import { Segmented } from "@/components/ui/Segmented";
 import { FindField } from "@/components/ui/FindField";
@@ -41,8 +42,8 @@ export function FillingProgress({ item }: { item: Pick<Item, "filled" | "total" 
 }
 
 export function ModelApplicationsPage() {
-  const [cut, setCut] = useState<"all" | Item["status"]>("all");
-  const [query, setQuery] = useState("");
+  const [cut, setCut] = useListState<"all" | Item["status"]>("cut", "all");
+  const [query, setQuery] = useListState<string>("query", "");
   const navigate = useNavigate();
   const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useModelApplications();
   const header = <PageHeader fresh={data ? { at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching } : undefined} />;
@@ -84,8 +85,8 @@ export function ModelApplicationsPage() {
             <FindField label="Имя, номер или раздел" value={query} onChange={setQuery} />
           </div>
           {rows.length === 0 ? (
-            <StatusPanel title="Нет подходящих анкет"
-              action={<button type="button" className="btn btn-sm" onClick={() => { setCut("all"); setQuery(""); }}>Все анкеты</button>} />
+            <SearchFallback title="Нет подходящих анкет" count={term ? matches.length : 0}
+              widen={() => setCut("all")} reset={() => { setCut("all"); setQuery(""); }} />
           ) : (
             <div className="table-wrap">
               <table className="data-table team-sticky-first">

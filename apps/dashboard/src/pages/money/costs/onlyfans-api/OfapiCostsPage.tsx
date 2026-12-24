@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { useBetaLayout } from "@/lib/useBetaLayout";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { X } from "lucide-react";
@@ -13,6 +14,7 @@ import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkelet
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { Segmented } from "@/components/ui/Segmented";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { failureKindLabel } from "@/lib/failures";
@@ -67,7 +69,11 @@ export function OfapiCostsPage() {
   const operationListId = useId();
 
   // The journal's filters live in the screen's state, as before: it promises no address.
-  const [ledgerOffset, setLedgerOffset] = useState(0);
+  const [ledgerStart, setLedgerOffset] = useState(0);
+  const compact = useBetaLayout("(max-width: 767px)");
+  const ledgerLimit = compact ? 12 : LEDGER_PAGE_SIZE;
+  // Keep the first viewed entry in the new page when rotating the device.
+  const ledgerOffset = Math.floor(ledgerStart / ledgerLimit) * ledgerLimit;
   const [sourceFilter, setSourceFilter] = useState("");
   const [operationFilter, setOperationFilter] = useState("");
   const [pageFilter, setPageFilter] = useState("");
@@ -88,7 +94,7 @@ export function OfapiCostsPage() {
     ...(ledgerFrom === undefined ? {} : { from: ledgerFrom }),
     ...(ledgerTo === undefined ? {} : { to: ledgerTo }),
   };
-  const ledgerQuery = useAdminOfapiCreditsLedger({ offset: ledgerOffset, limit: LEDGER_PAGE_SIZE, ...ledgerFilters });
+  const ledgerQuery = useAdminOfapiCreditsLedger({ offset: ledgerOffset, limit: ledgerLimit, ...ledgerFilters });
 
   const summary = summaryQuery.data;
   const breakdown = breakdownQuery.data;
@@ -287,7 +293,13 @@ export function OfapiCostsPage() {
       {unknownNote}
       <QueryNotice error={summaryQuery.isError} stale retry={summaryQuery.refetch} at={summaryQuery.dataUpdatedAt} />
       {showAlarm && (
-        <Notice tone="danger" role="alert" detail={summary.incidents.length > 0 ? <Link className="link" to="/system/failures">Все сбои</Link> : undefined}>
+        <Notice tone="danger" role="alert"
+          action={isHubBeta && summary.incidents.length > 0 && (
+            <Link className="btn btn-sm" to={`/system/failures?page=all${summary.incidents.length === 1 ? "&kind=" + encodeURIComponent(summary.incidents[0]!.kind) : ""}`}>
+              {summary.incidents.length === 1 ? "К сбою" : "Все сбои"}
+            </Link>
+          )}
+          detail={!isHubBeta && summary.incidents.length > 0 ? <Link className="link" to="/system/failures">Все сбои</Link> : undefined}>
           {summary.floor.blocked && <p>Траты остановлены: баланс ниже порога автостопа ({credits(summary.floor.value)}). Пополните баланс, чтобы сбор продолжился.</p>}
           {burn?.alerting && (
             <p>
@@ -296,7 +308,19 @@ export function OfapiCostsPage() {
                 ` Больше всего тратят: ${[...burn.topOperations.map((op) => `${op.operation ? operationLabel(op.operation) : "без привязки"} (${fmtCredits(op.credits)})`), ...burn.topPages.map((page) => `${page.pageLabel} (${fmtCredits(page.credits)})`)].join(", ")}.`}
             </p>
           )}
-          {summary.incidents.map((incident) => (
+          {summary.incidents.map((incident) => isHubBeta ? (
+            <div className="ofc-incident" key={`${incident.kind}-${incident.openedAt}`}>
+              <strong>{failureKindLabel(incident.kind)}</strong>
+              <span> · с {formatDateTime(incident.openedAt, { yearUnlessCurrent: true })} МСК</span>
+              {incident.kind === "ofapi_platform_notice" && <p>Проверьте сообщение площадки и срок ответа.</p>}
+              {incident.errorSummary && (
+                <details className="hub-evidence">
+                  <summary>{incident.kind === "ofapi_platform_notice" ? "Сообщение OnlyFans" : "Подробности сбоя"}</summary>
+                  <p>{incident.errorSummary}</p>
+                </details>
+              )}
+            </div>
+          ) : (
             <p key={`${incident.kind}-${incident.openedAt}`}>
               {failureKindLabel(incident.kind)}, открыт с {formatDateTime(incident.openedAt)}.{incident.errorSummary ? ` ${incident.errorSummary}.` : ""}
             </p>
@@ -304,7 +328,12 @@ export function OfapiCostsPage() {
         </Notice>
       )}
 
-      <section className="space-y-3">
+      {isHubBeta && <SectionIndex label="К разделу расходов" items={[
+        { id: "ofc-balance", label: "Баланс" },
+        { id: "ofc-where-title", label: "Расход кредитов" },
+        { id: "ofc-ledger-title", label: "Журнал операций" },
+      ]} />}
+      <section id={isHubBeta ? "ofc-balance" : undefined} className="space-y-3">
         {isHubBeta && off ? (
           <div className="card ofc-archive">
             <div>
@@ -473,7 +502,7 @@ export function OfapiCostsPage() {
             ) : (
               <>
                 <div className="table-wrap">
-                  <table className="data-table" aria-label="Траты по видам запросов">
+                  <table className="data-table hub-records ofc-operations" aria-label="Траты по видам запросов">
                     <thead>
                       <tr>
                         <th scope="col">Активность</th>
@@ -493,10 +522,10 @@ export function OfapiCostsPage() {
                                 ? <button type="button" className="money-link text-left" title={`Показать в журнале: ${row.operation}`} onClick={() => drillByOperation(row.operation!)}>{operationLabel(row.operation)}</button>
                                 : "Без привязки"}
                             </td>
-                            <td className="num muted">{fmtCredits(row.requests)}</td>
-                            <td className="num">{fmtCredits(row.credits)}</td>
-                            {priceKnown && <td className="num muted">{usd(row.credits)}</td>}
-                            <td className="num muted">
+                            <td data-field="Запросы" className="num muted">{fmtCredits(row.requests)}</td>
+                            <td data-field="Кредиты" className="num">{fmtCredits(row.credits)}</td>
+                            {priceKnown && <td data-field="Стоимость" className="num muted">{usd(row.credits)}</td>}
+                            <td data-field="Доля" className="num muted">
                               {share === null ? "—" : (
                                 <span className="inline-flex items-center justify-end gap-2">
                                   <span aria-hidden="true" className="ofc-share"><span style={{ width: `${share}%` }} /></span>
@@ -512,7 +541,7 @@ export function OfapiCostsPage() {
                   </table>
                 </div>
                 <div className="table-wrap ofc-second">
-                  <table className="data-table" aria-label="Траты по страницам">
+                  <table className="data-table hub-records" aria-label="Траты по страницам">
                     <thead>
                       <tr>
                         <th scope="col">Страница</th>
@@ -528,10 +557,10 @@ export function OfapiCostsPage() {
                         return (
                           <tr key={row.pageId}>
                             <td><button type="button" className="money-link text-left" title={`Показать в журнале: ${row.pageLabel}`} onClick={() => drillByPage(row.pageId)}>{row.pageLabel}</button></td>
-                            <td className="num">{fmtCredits(row.credits)}</td>
-                            {priceKnown && <td className="num muted">{usd(row.credits)}</td>}
-                            <td className="num muted">{row.revenueMills == null ? "Нет данных" : formatMills(row.revenueMills)}</td>
-                            {priceKnown && <td className="num">{roi === null ? "—" : `${roi.toFixed(1).replace(".", ",")}×`}</td>}
+                            <td data-field="Кредиты" className="num">{fmtCredits(row.credits)}</td>
+                            {priceKnown && <td data-field="Стоимость" className="num muted">{usd(row.credits)}</td>}
+                            <td data-field="Доход" className="num muted">{row.revenueMills == null ? "Нет данных" : formatMills(row.revenueMills)}</td>
+                            {priceKnown && <td data-field="Доход / стоимость" className="num">{roi === null ? "—" : `${roi.toFixed(1).replace(".", ",")}×`}</td>}
                           </tr>
                         );
                       })}
@@ -567,12 +596,12 @@ export function OfapiCostsPage() {
           <div className="tx-filters">
             {filterField("Источник", (
               <select className="select" value={sourceFilter} onChange={(event) => { setSourceFilter(event.target.value); setLedgerOffset(0); }}>
-                {SOURCE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                {SOURCE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{compact && !option.value ? "Все" : option.label}</option>)}
               </select>
             ))}
             {filterField("Страница", (
               <select className="select" value={pageFilter} onChange={(event) => { setPageFilter(event.target.value); setLedgerOffset(0); }}>
-                <option value="">Все страницы</option>
+                <option value="">{compact ? "Все" : "Все страницы"}</option>
                 {pageOptions.map((row) => <option key={row.pageId} value={String(row.pageId)}>{row.pageLabel}</option>)}
               </select>
             ))}
@@ -621,7 +650,7 @@ export function OfapiCostsPage() {
         ) : (
           <>
             <div className="table-wrap">
-              <table className="data-table data-table-dense" aria-label="Журнал операций">
+              <table className="data-table hub-records data-table-dense ofc-ledger" aria-label="Журнал операций">
                 <thead>
                   <tr>
                     <th scope="col" className="ofc-chevron"><span className="sr-only">Раскрыть</span></th>
@@ -639,9 +668,12 @@ export function OfapiCostsPage() {
             </div>
             <Pagination
               offset={ledgerOffset}
-              limit={LEDGER_PAGE_SIZE}
+              limit={ledgerLimit}
               total={ledger.total}
-              onPageChange={setLedgerOffset}
+              onPageChange={(offset) => {
+                setLedgerOffset(offset);
+                if (isHubBeta) ledgerRef.current?.scrollIntoView({ block: "start" });
+              }}
               emptyLabel="0 записей"
               formatRange={(start, end, total) => `${start}–${end} из ${fmtCredits(total)}`}
             />

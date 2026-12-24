@@ -365,7 +365,7 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
         )
       ) : (
         <div className="table-wrap">
-          <table className="data-table sys-hydration">
+          <table className="data-table hub-records sys-hydration">
             <thead>
               <tr>
                 <th>Состояние</th>
@@ -388,17 +388,17 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
                         <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={toggle} />
                         {word ? <StatusBadge status={word} /> : request.state}
                       </td>
-                      <td>
+                      <td data-cell="wide">
                         <Link to={buildPageRoute(request.pageLabel)} className="sys-row-link">{request.pageLabel}</Link>
                         <span className="text-text-secondary"> {platformName(request.platform)}</span>
                         <span className="cell-second">чат {request.conversationRef}</span>
                       </td>
-                      <td>
+                      <td data-field="Что просит" data-cell="wide">
                         {targetText(request)}
                         <span className="cell-second sys-clamp">{historyLine(request)}</span>
                       </td>
-                      <td className="sys-col-opened"><WhenCell at={request.createdAt} /></td>
-                      <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
+                      <td data-field="Подана" data-cell="wide" className="sys-col-opened"><WhenCell at={request.createdAt} /></td>
+                      <td data-cell="action" className="sys-actions" onClick={(event) => event.stopPropagation()}>
                         {decidable && !isOpen && (
                           <button type="button" className="btn btn-sm" onClick={() => setOpened(request.requestRef)}>Решить</button>
                         )}

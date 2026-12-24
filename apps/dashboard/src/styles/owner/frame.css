@@ -165,6 +165,8 @@
 .page-controls { gap: 12px; }
 .page-controls:empty { display: none; }
 .page-controls > .page-scope { font-size: 13px; }
+.hub-auto-page { color: var(--ui-text-3); font-size: 12.5px; }
+.hub-screen .page-controls:has(> .page-actions:empty):not(:has(> :not(.page-actions))) { display: none; }
 .section-tabs { gap: 25px; margin-bottom: var(--hub-gap); border-color: var(--ui-line); }
 .hub-screen > .page-meta:has(+ .section-tabs) { margin-bottom: 9px; }
 .section-tab {
@@ -214,6 +216,7 @@
   .page-bar { gap: 14px; margin-bottom: 4px; }
   .hub-screen > .page-meta { margin-bottom: 14px; }
   .page-window .hub-window + .page-fresh { margin-left: 0; }
+  .page-window .hub-window { display: inline; }
   .section-tabs { gap: 21px; }
   .section-tab { font-size: 13.5px; padding-block: 9px 11px; }
 }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useBetaLayout } from "@/lib/useBetaLayout";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { CrossPageTransactionItem, CrossPageTransactionListQuery } from "@agency_hub_core/contracts";
@@ -132,6 +133,8 @@ function SortHeader({ label, column, query, onSort, num = false }: {
 export function TransactionsPage() {
   const [search, setSearch] = useSearchParams();
   const [rangeOpen, setRangeOpen] = useState(false);
+  const table = useRef<HTMLElement>(null);
+  const compact = useBetaLayout("(max-width: 767px)");
   const location = useLocation();
   const filter = usePageFilter();
   const { pages } = useDashboardShell();
@@ -147,7 +150,7 @@ export function TransactionsPage() {
     ? "onlyfans" as const
     : "fansly" as const;
   const parsed = parseTransactionUrl(search, { pageLabel: filter.page, platform, period });
-  const params = parsed.success ? parsed.data : undefined;
+  const params = parsed.success ? { ...parsed.data, limit: compact ? 15 : parsed.data.limit } : undefined;
   const query = useRevenueTransactions(params);
   const data = query.data;
   const compatible = Boolean(data && params && (query.isPlaceholderData || matchesTransactionScope(data, params)));
@@ -155,7 +158,6 @@ export function TransactionsPage() {
   const here = `${location.pathname}${location.search}`;
   const showPage = !params?.pageLabel;
   const columns = showPage ? 6 : 5;
-  const scopeWord = params?.pageLabel ?? "Все страницы";
 
   function update(changes: Record<string, string | null>) {
     const next = new URLSearchParams(search);
@@ -273,7 +275,8 @@ export function TransactionsPage() {
             />
           )
         ) : (
-          <section className={`card${query.isPlaceholderData ? " is-refreshing" : ""}`}>
+          <section ref={table} className={`card scroll-mt-4${query.isPlaceholderData ? " is-refreshing" : ""}`}
+            aria-busy={query.isPlaceholderData} tabIndex={-1}>
             <div className="table-wrap">
               <table className="data-table data-table-sticky data-table-page tx-table" aria-label="Операции">
                 <thead>
@@ -306,7 +309,11 @@ export function TransactionsPage() {
                 </tbody>
               </table>
             </div>
-            <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => update({ offset: String(offset) })} />
+            <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
+              update({ offset: String(offset) });
+              table.current?.scrollIntoView({ block: "start" });
+              table.current?.focus({ preventScroll: true });
+            }} />
           </section>
         )}
       </>
@@ -317,7 +324,7 @@ export function TransactionsPage() {
     <div className="stack">
       <PageHeader
         actions={<>{periodControl}{backLink}</>}
-        window={params ? `${scopeWord} · ${windowWords(params)} · МСК` : undefined}
+        window={params ? `${windowWords(params)} · МСК` : undefined}
         fresh={data?.summary ? { at: data.summary.readAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() } : undefined}
       />
       {rangeOpen && (

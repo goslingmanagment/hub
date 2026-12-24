@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { FindField } from "@/components/ui/FindField";
 import { Segmented } from "@/components/ui/Segmented";
 import { Fragment, useState } from "react";
@@ -315,7 +316,8 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
       ) : items.length === 0 ? (
         <StatusPanel title="Ключей пока нет" description="Выпустите ключ, когда агенту понадобится доступ к данным." />
       ) : !visible.length ? (
-        <StatusPanel title="Нет подходящих ключей" action={<button type="button" className="btn btn-sm" onClick={() => { setText(""); setCut("all"); }}>Все ключи</button>} />
+        <SearchFallback title="Нет подходящих ключей" count={term ? matches.length : 0}
+          widen={() => setCut("all")} reset={() => { setText(""); setCut("all"); }} />
       ) : (
         <div className="table-wrap">
           <table className="data-table sys-keys">

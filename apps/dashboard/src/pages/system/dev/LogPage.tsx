@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { useLogPage } from "./useLogPage";
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { FindField } from "@/components/ui/FindField";
@@ -77,9 +78,10 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
     [row.pageLabel, row.stream, row.stream && syncStreamLabel(row.stream), row.type, row.code, row.message, row.syncRunId]
       .join(" ").toLowerCase().includes(filter)) : rows;
   const [expanded, setExpanded] = useState<string | null>(null);
+  const page = useLogPage(useLocation().search + "|" + filter, items.length);
   return (
-    <div className="table-wrap">
-      <table className="data-table data-table-dense sys-log">
+    <div className="table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
+      <table className="data-table hub-records data-table-dense sys-log">
         <thead>
           <tr>
             <th>Время</th>
@@ -94,7 +96,7 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
           {items.length === 0 && (
             <tr><td colSpan={6} className="text-center text-text-secondary">{filter ? "Среди последних записей совпадений нет." : "Записей нет."}</td></tr>
           )}
-          {items.map((row) => {
+          {items.slice(page.start, page.end).map((row) => {
             const isOpen = expanded === row.key;
             const toggle = () => setExpanded(isOpen ? null : row.key);
             return (
@@ -115,8 +117,8 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
                   <td className="whitespace-nowrap">{row.pageLabel ?? "—"}</td>
                   <td className="muted">{row.stream ? syncStreamLabel(row.stream) : "—"}</td>
                   <td className="status-col"><SeverityBadge severity={row.displaySeverity} off={off} /></td>
-                  <td><span className="sys-code">{(problems ? row.code : row.type) ?? "—"}</span></td>
-                  <td className="muted"><span className="sys-truncate">{row.message ?? "—"}</span></td>
+                  <td data-cell="wide"><span className="sys-code">{(problems ? row.code : row.type) ?? "—"}</span></td>
+                  <td data-cell="wide" className="muted"><span className="sys-truncate">{row.message ?? "—"}</span></td>
                 </tr>
                 {isOpen && (
                   <tr className="sys-detail-row">
@@ -137,6 +139,7 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
           })}
         </tbody>
       </table>
+      {page.footer}
     </div>
   );
 }
@@ -190,7 +193,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
               <StatusPanel title="За 7 дней кодов нет" description={isHubBeta ? "Ниже — последние записи журнала." : "Журнал застыл 1 ноября: ниже последние записи."} />
             ) : (
               <div className="table-wrap">
-                <table className="data-table data-table-dense">
+                <table className="data-table hub-records data-table-dense">
                   <thead>
                     <tr>
                       <th>Код</th>
@@ -211,7 +214,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
                         >
                           <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : !isHubBeta ? <span className="sys-code">{entry.code}</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
                           <td className="status-col">{off ? <span className="badge badge-off">{severityLabel(entry.severity)}</span> : <SeverityBadge severity={entry.severity} />}</td>
-                          <td className="num">{entry.count}</td>
+                          <td data-field="Сколько" className="num">{entry.count}</td>
                         </tr>
                       );
                     })}

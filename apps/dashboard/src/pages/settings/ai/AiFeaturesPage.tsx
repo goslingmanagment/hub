@@ -1,6 +1,8 @@
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { isHubBeta } from "@/lib/hubEdition";
 import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { FindField } from "@/components/ui/FindField";
 import { Segmented } from "@/components/ui/Segmented";
@@ -60,8 +62,8 @@ export function AiFeaturesPage() {
   const rows = useMemo(() => (query.data ? HUB_FEATURES.map((feature) => ({ feature, state: featureState(feature, query.data!) })) : []), [query.data]);
   const tuning = hash === "#tuning";
   useScrollToAnchor("tuning", !isHubBeta && tuning && query.data !== undefined);
-  const [cut, setCut] = useState<"all" | "off">("all");
-  const [term, setTerm] = useState("");
+  const [cut, setCut] = useListState<"all" | "off">("cut", "all");
+  const [term, setTerm] = useListState<string>("term", "");
 
   function toggle(id: string) {
     const next = new URLSearchParams(params);
@@ -130,8 +132,8 @@ export function AiFeaturesPage() {
                 <span className="card-description tabular-nums">Выключено: {off.length} из {rows.length}</span>
               </div>
             )}
-            {visible.length === 0 && <StatusPanel title="Нет подходящих функций"
-              action={<button type="button" className="btn btn-sm" onClick={() => { setTerm(""); setCut("all"); }}>Все функции</button>} />}
+            {visible.length === 0 && <SearchFallback title="Нет подходящих функций" count={term.trim() ? matching.length : 0}
+              widen={() => setCut("all")} reset={() => { setTerm(""); setCut("all"); }} />}
             <div className="settings-feature-list">
               {visible.map(({ feature, state }) => {
                 const Symbol = SYMBOL[feature.id] ?? Bot;

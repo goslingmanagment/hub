@@ -74,9 +74,9 @@ a.tc-account:is(:hover,[aria-current]), a.tc-account:is(:hover,[aria-current]) >
 .tc-fresh .page-fresh { font-size: inherit; }
 
 @container tc (max-width: 720px) {
-  .tc-switch-page span { display: none; }
-  .tc-switch-page { padding: 11px; }
-  .tc-account[aria-current] { grid-template-columns: auto auto minmax(0,1fr) 44px 18px; gap: 9px; }
+  .tc-switch-page span span { display: none; }
+  .tc-switch-page { padding: 11px 6px; gap: 4px; font-size: 12.5px; }
+  .tc-account[aria-current] { grid-template-columns: auto auto minmax(0,1fr) 90px 18px; gap: 9px; }
   .tc-filters .segment { padding-inline: 11px; }
 }
 @container tc (max-width: 570px) {
@@ -93,7 +93,7 @@ a.tc-account:is(:hover,[aria-current]), a.tc-account:is(:hover,[aria-current]) >
   }
   .tc-account::before { left: 15px; }
   .tc-account[aria-current] {
-    grid-template: "label label . arrow" auto "network user . arrow" auto / auto minmax(0,1fr) 39px 18px;
+    grid-template: "label label . arrow" auto "network user . arrow" auto / auto minmax(0,1fr) 88px 18px;
     padding-inline: 13px; gap: 2px 10px;
   }
   .tc-account[aria-current] b { font-size: 15px; }
@@ -102,6 +102,9 @@ a.tc-account:is(:hover,[aria-current]), a.tc-account:is(:hover,[aria-current]) >
   .tc-more { gap: 9px 16px; }
 }
 @container tc (max-width: 330px) {
+  .tc-switch-page span { display: none; }
+  .tc-switch-page { padding-inline: 11px; }
+  .tc-account[aria-current] { grid-template-columns: auto minmax(0,1fr) 39px 18px; }
   .tc-account { padding-left: 12px; }
   .tc-account::before { content: none; }
   .tc-report { padding-inline: 8px; }

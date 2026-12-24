@@ -71,6 +71,51 @@ details[open] > .ai-wallet-summary > svg { transform: rotate(180deg); }
 }
 .ofc-archive { display: grid; grid-template-columns: minmax(245px, .75fr) 1.4fr; align-items: center; gap: 20px; padding: var(--hub-pad); }
 .ofc-archive > div + div { border-left: 1px solid var(--ui-line); padding-left: 24px; }
+.ofc-incident { min-width: 0; }
+.ofc-incident + .ofc-incident { margin-top: 10px; }
+.ofc-incident strong { font-weight: 605; }
+.ofc-incident > span { font-size: 13px; }
+@media (max-width: 767px) {
+  .table-wrap.rc-keys { margin-inline: calc(-1 * var(--hub-pad)); width: auto; max-width: none; }
+  .hub-records :is(.row-detail-note, .row-detail-body) { margin: 0; padding: 0; overflow-wrap: anywhere; }
+  .hub-records td:has(.ai-balance-form) { grid-column: 1/-1; }
+  .hub-records .ai-balance-form { justify-items: start; }
+  .hub-records .ai-balance-form > * { flex-wrap: wrap; min-width: 0; }
+  .hub-records .ofc-chevron .home-expander { width: 36px; height: 36px; }
+  .ai-wallet td .ai-balance { text-align: left; }
+  .ai-wallet td.num > :not(.ai-balance-form) { text-align: left; align-items: flex-start; }
+  [aria-labelledby="ofc-ledger-title"] .tx-filters {
+    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(136px,100%),1fr)); gap: 10px;
+  }
+  [aria-labelledby="ofc-ledger-title"] .tx-filters :is(.select,.input,.tx-field) { width: 100%; min-width: 0; text-overflow: ellipsis; }
+  [aria-labelledby="ofc-ledger-title"] .tx-filters > .btn { grid-column: 1/-1; justify-self: start; }
+  .hub-screen .ofc-operations.data-table > tbody > tr { gap: 6px 12px; }
+  .hub-screen .ofc-operations td[data-field]::before { display: inline; margin-right: 5px; }
+  .ofc-operations .ofc-share { display: none; }
+  .hub-screen .ofc-ledger.data-table > tbody > tr:not(.row-detail) {
+    grid-template-columns: minmax(0,1.25fr) minmax(0,1fr) auto; gap: 4px 8px; align-items: center;
+  }
+  .hub-screen .ofc-ledger.data-table > tbody > tr > td.ofc-chevron { grid-area: 1/3/3/4; margin-right: -6px; }
+  .ofc-ledger td:nth-child(2) { grid-area: 1/1; }
+  .ofc-ledger td:nth-child(3) { grid-area: 3/1; }
+  .ofc-ledger td:nth-child(4) { grid-area: 2/1; font-weight: 565; }
+  .ofc-ledger td:nth-child(5) { grid-area: 1/2; }
+  .ofc-ledger td:nth-child(6) { grid-area: 2/2; }
+  .ofc-ledger td:nth-child(7) { grid-area: 3/2/4/4; }
+  .hub-screen .ofc-ledger td:nth-child(2), .hub-screen .ofc-ledger td.muted { font-size: 12.5px; color: var(--ui-text-3); }
+  .hub-screen .ofc-ledger td[data-field]::before { display: inline; margin-right: 4px; }
+  .hub-records .row-detail { background: var(--ui-hover-soft); }
+  .hub-records .rc-models { margin-inline: calc(-1 * var(--hub-pad)); }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .ai-wallet .ai-sub, .ai-employee-cost :is(.ai-sub,.ai-limit-link > *), .hub-records .ai-sub {
+    white-space: normal; line-height: 1.4; max-width: 23ch;
+  }
+  .ai-wallet .data-table td .ai-balance { min-width: 0; }
+}
+.notice .hub-evidence { margin-top: 5px; }
+.hub-evidence summary { cursor: pointer; font-size: 13px; font-weight: 540; text-decoration: underline; text-underline-offset: 3px; }
+.hub-evidence > p { padding: 10px 0 0; font-size: 13px; font-weight: 430; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ui-text-2); max-width: 92ch; }
 @media (max-width: 860px) {
   .ofc-archive { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .ofc-archive > div + div { border: 0; border-top: 1px solid var(--ui-line); padding: 14px 0 0; }
@@ -92,6 +137,12 @@ details[open] > .ai-wallet-summary > svg { transform: rotate(180deg); }
   .tx-table td:nth-child(3):nth-last-child(4) { grid-row: 3; grid-column: 2; text-align: right; }
 }
 
+@media (max-width: 365px) {
+  .hub-screen .page-actions:has(> .tx-period) { width: 100%; }
+  .hub-screen .page-controls .tx-period { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; }
+  .hub-screen .tx-period .segment { grid-column: span 2; min-height: 34px; justify-content: center; }
+  .hub-screen .tx-period .segment:nth-last-child(-n+2) { grid-column: span 3; }
+}
 .month-field { display: none; }
 @media (max-width: 767px) {
   .month-models.data-table, .month-models tbody { display: block; min-width: 0; width: 100%; }

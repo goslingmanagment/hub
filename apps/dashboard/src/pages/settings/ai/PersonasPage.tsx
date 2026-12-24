@@ -1,3 +1,5 @@
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { isHubBeta } from "@/lib/hubEdition";
 import { FindField } from "@/components/ui/FindField";
 import { Initials } from "@/components/ui/Initials";
@@ -48,8 +50,8 @@ export function PersonasPage() {
   const navigate = useNavigate();
   const [archiving, setArchiving] = useState<AdminAiPersona | null>(null);
   const personas = query.data?.personas ?? [];
-  const [cut, setCut] = useState<"active" | "archive" | null>(null);
-  const [search, setSearch] = useState("");
+  const [cut, setCut] = useListState<"active" | "archive" | null>("cut", null);
+  const [search, setSearch] = useListState<string>("search", "");
   const term = search.trim().toLowerCase();
   const matches = personas.filter((persona) => [persona.displayName, persona.key].join(" ").toLowerCase().includes(term));
   const active = matches.filter((persona) => persona.status === "active");
@@ -144,8 +146,9 @@ export function PersonasPage() {
             </div>
           )}
           {isHubBeta && shown.length === 0 ? (
-            <StatusPanel title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
-              action={<button type="button" className="btn btn-sm" onClick={() => { setSearch(""); setCut(null); }}>Вернуться к списку</button>} />
+            <SearchFallback title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
+              count={matches.length} label={group === "active" ? "Открыть архив" : "Показать активных"}
+              widen={() => setCut(group === "active" ? "archive" : "active")} reset={() => { setSearch(""); setCut(null); }} />
           ) : (
             <div className="table-wrap">
               <table className="data-table">

@@ -50,7 +50,7 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
         )}
       </div>
       <div className="table-wrap">
-        <table className="data-table">
+        <table className="data-table hub-records">
           <thead>
             <tr>
               <th>Что</th>
@@ -62,8 +62,8 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
             {PLACES.map((place) => (
               <tr key={place.what}>
                 <td>{place.what}</td>
-                {showNow && <td className="muted">{place.now}</td>}
-                <td>
+                {showNow && <td data-field="Откуда сейчас" className="muted">{place.now}</td>}
+                <td data-field="Где смотреть">
                   {place.where === "promo" ? (
                     promoPages.length === 0
                       ? <span className="text-text-secondary">Продвижение страницы</span>

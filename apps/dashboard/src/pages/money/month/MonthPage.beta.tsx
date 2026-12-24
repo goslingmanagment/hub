@@ -183,8 +183,9 @@ function Card({ month, card, hub, cut, hubAtCut }: {
   return (
     <>
       {card.status === "unknown" && (
-        <Notice tone="warning" role="status" detail={card.reason ?? undefined}>
-          Ledger пока не подтвердил расчёт. Суммы могут измениться.
+        <Notice tone="warning" role="status">
+          Ledger пока не подтвердил расчёт. Суммы предварительные.
+          {card.reason && <details className="hub-evidence"><summary>Причина в Ledger</summary><p>{card.reason}</p></details>}
         </Notice>
       )}
       <div className="month-summary">

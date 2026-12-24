@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { Paperclip } from "lucide-react";
@@ -58,10 +59,11 @@ export function PageManagePage() {
     <div className="pc-account">
       <SwitchCard label={label} state={data} />
       {isHubBeta && (
-        <nav className="hub-filters hub-change-nav" aria-label="Управление страницей">
-          <a className="hub-drill" href="#pm-face-title">Данные страницы</a>
-          <a className="hub-drill" href="#pm-form">Подготовить изменение</a>
-        </nav>
+        <SectionIndex label="Управление страницей" items={[
+          { id: "pm-sets-title", label: "Изменения" },
+          { id: "pm-face-title", label: "Данные страницы" },
+          { id: "pm-form", label: "Подготовить изменение" },
+        ]} />
       )}
       <PageChangeSets
         pageLabel={label}
@@ -183,7 +185,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
       <Part title="Автосообщения" at={readAt.automatedMessages} actions={<EditButton onClick={() => onEdit("automated_message", "")}>+ Новое</EditButton>}>
         {facts.automatedMessages.length === 0 ? <p className="fan-muted-line">Нет.</p> : (
           <div className="table-wrap">
-            <table className="data-table fan-table">
+            <table className="data-table hub-records fan-table">
               <thead><tr><th scope="col">Когда</th><th scope="col">Задержка</th><th scope="col">Не чаще</th><th scope="col">Текст</th><th scope="col"><span className="sr-only">Действия</span></th></tr></thead>
               <tbody>
                 {facts.automatedMessages.map((rule) => (
@@ -192,13 +194,13 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
                       <div>{triggerLabel(rule.triggerType)}</div>
                       {rule.triggerType === 15 && <div className="fan-cell-sub">{rule.tierId ? names.tier(rule.tierId) : "любой тир"}</div>}
                     </td>
-                    <td className="whitespace-nowrap">{secondsLabel(rule.delaySeconds)}</td>
-                    <td className="whitespace-nowrap">{rule.cooldownSeconds ? secondsLabel(rule.cooldownSeconds) : "—"}</td>
-                    <td className="pm-message">
+                    <td data-field="Задержка" className="whitespace-nowrap">{secondsLabel(rule.delaySeconds)}</td>
+                    <td data-field="Не чаще" className="whitespace-nowrap">{rule.cooldownSeconds ? secondsLabel(rule.cooldownSeconds) : "—"}</td>
+                    <td data-cell="wide" className="pm-message">
                       {rule.content ?? <span className="text-text-muted">—</span>}
                       {rule.attachments > 0 && <span className="fan-cell-sub pm-attach"><Paperclip size={14} aria-hidden="true" /> {rule.attachments}</span>}
                     </td>
-                    <td className="pm-row-action">
+                    <td data-cell="action" className="pm-row-action">
                       <EditButton onClick={() => onEdit("automated_message", rule.id)} disabled={rule.attachments > 0} title={rule.attachments > 0 ? "С вложениями Hub пока не меняет" : undefined} />
                     </td>
                   </tr>
@@ -212,7 +214,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
       <Part title="Тиры" at={readAt.tiers} actions={facts.tiers.length > 1 ? <EditButton onClick={() => onEdit("tier_order")}>Порядок</EditButton> : undefined}>
         {facts.tiers.length === 0 ? <p className="fan-muted-line">Нет.</p> : (
           <div className="table-wrap">
-            <table className="data-table fan-table">
+            <table className="data-table hub-records fan-table">
               <thead><tr><th scope="col">Тир</th><th scope="col">Преимущества</th><th scope="col"><span className="sr-only">Действия</span></th></tr></thead>
               <tbody>
                 {[...facts.tiers].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map((tier) => (
@@ -224,8 +226,8 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
                       </span>
                       {!tier.active && <div className="fan-cell-sub">не продаётся</div>}
                     </td>
-                    <td>{tier.benefits.length === 0 ? <span className="text-text-muted">—</span> : <ul className="pm-benefits">{tier.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>}</td>
-                    <td className="pm-row-action"><EditButton onClick={() => onEdit("tier", tier.id)} disabled={!tier.active} title={tier.active ? undefined : "Тир без активного плана Hub не меняет"} /></td>
+                    <td data-field="Преимущества" data-cell="wide">{tier.benefits.length === 0 ? <span className="text-text-muted">—</span> : <ul className="pm-benefits">{tier.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>}</td>
+                    <td data-cell="action" className="pm-row-action"><EditButton onClick={() => onEdit("tier", tier.id)} disabled={!tier.active} title={tier.active ? undefined : "Тир без активного плана Hub не меняет"} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -241,7 +243,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
       >
         {facts.walls.length === 0 ? <p className="fan-muted-line">Нет.</p> : (
           <div className="table-wrap">
-            <table className="data-table fan-table">
+            <table className="data-table hub-records fan-table">
               <thead><tr><th scope="col">Стена</th><th scope="col">Закреплено</th><th scope="col"><span className="sr-only">Действия</span></th></tr></thead>
               <tbody>
                 {[...facts.walls].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map((wall) => {
@@ -250,14 +252,14 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
                   return (
                     <tr key={wall.id} className={wall.hidden ? "pm-row-off" : undefined}>
                       <td><div>{wall.name ?? "без названия"}{marks && <span className="fan-cell-sub"> · {marks}</span>}</div></td>
-                      <td>
+                      <td data-field="Закреплено" data-cell="wide">
                         {pins.length === 0 ? <span className="text-text-muted">—</span> : (
                           <span className="account-pins">
                             {pins.map((pin) => <a key={pin.postId} className="link" href={`https://fansly.com/post/${pin.postId}`} target="_blank" rel="noreferrer" title={pin.postId}>{shortPost(pin.postId)}</a>)}
                           </span>
                         )}
                       </td>
-                      <td className="pm-row-action">
+                      <td data-cell="action" className="pm-row-action">
                         <EditButton onClick={() => onEdit("pins", wall.id)}>Закрепы</EditButton>
                         <EditButton onClick={() => onEdit("wall", wall.id)} disabled={wall.main} title={wall.main ? "Главную стену Hub не меняет" : undefined} />
                       </td>

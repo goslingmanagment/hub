@@ -14,6 +14,7 @@ import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkelet
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { formatAgo, formatBusinessDateShort, formatCount, formatDate, formatMills } from "@/lib/format";
 import { decodeRouteSegment } from "@/lib/navigation";
 import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
@@ -53,7 +54,7 @@ export function AccountPage() {
   const { pageLabel = "" } = useParams<{ pageLabel: string }>();
   const label = decodeRouteSegment(pageLabel);
   const { hash } = useLocation();
-  useScrollToAnchor("fansly-settings", hash === "#fansly-settings");
+  useScrollToAnchor("fansly-settings", !isHubBeta && hash === "#fansly-settings");
   const { findPageByLabel } = useDashboardShell();
   const page = findPageByLabel(label);
   const { data: auth } = useAuthMe();
@@ -65,6 +66,12 @@ export function AccountPage() {
 
   return (
     <div className="pc-account">
+      {isHubBeta && <SectionIndex label="К разделу аккаунта" items={[
+        { id: "summary-collection", label: "Вход и сбор" },
+        { id: "account-looks-title", label: "Профиль" },
+        { id: "fansly-settings", label: "Настройки Fansly" },
+        { id: "account-changes-title", label: "История изменений" },
+      ]} />}
       <AccountCollection page={page} role={role} />
       <CountersBlock profile={profile} settings={settings} />
       <LooksBlock query={profile} pageLabel={label} />
@@ -90,10 +97,6 @@ function LooksBlock({ query, pageLabel }: { query: ReturnType<typeof usePageProf
             <p className="card-description">
               {current ? `Проверено ${formatAgo(current.lastSeenAt)}. Читается раз в час.` : "Проверяем раз в час."}
             </p>
-          </div>
-          <div className="hub-filters">
-            <a className="hub-drill" href="#fansly-settings">Настройки</a>
-            <a className="hub-drill" href="#account-changes-title">История</a>
           </div>
         </div>
       ) : (
@@ -160,7 +163,7 @@ function Walls({ profile }: { profile: Version }) {
       <h3 className="fan-subtitle account-walls-title">Стены и закреплённые посты</h3>
       {profile.walls.length === 0 ? <p className="fan-muted-line account-walls-title">Стен Fansly не прислал.</p> : (
         <div className="table-wrap">
-          <table className="data-table fan-table">
+          <table className="data-table hub-records fan-table">
             <thead><tr><th scope="col">Стена</th><th scope="col">Видна</th><th scope="col">Закреплено</th></tr></thead>
             <tbody>
               {profile.walls.map((wall) => {
@@ -172,8 +175,8 @@ function Walls({ profile }: { profile: Version }) {
                       <div>{wall.name ?? "без названия"}{marks && <span className="fan-cell-sub"> · {marks}</span>}</div>
                       {wall.description && <div className="fan-cell-sub">{wall.description}</div>}
                     </td>
-                    <td>{wall.private ? "скрыта" : "всем"}</td>
-                    <td>
+                    <td data-field="Видна">{wall.private ? "скрыта" : "всем"}</td>
+                    <td data-field="Закреплено">
                       {pins.length === 0 ? <span className="text-text-muted">—</span> : (
                         <span className="account-pins">
                           {pins.map((pin) => (
@@ -264,7 +267,7 @@ function SettingsBlock({ query }: { query: ReturnType<typeof usePageSettings> })
         <div className="card-body"><p className="fan-muted-line">Настройки ещё не прочитаны: Hub читает их раз в сутки.</p></div>
       ) : (
         <div className="table-wrap">
-          <table className="data-table fan-table">
+          <table className="data-table hub-records fan-table">
             <thead><tr><th scope="col">Что</th><th scope="col">Сейчас</th><th scope="col">С какого дня</th></tr></thead>
             <tbody>
               {SETTING_ROUTES.map(({ route, label }) => {
@@ -272,8 +275,8 @@ function SettingsBlock({ query }: { query: ReturnType<typeof usePageSettings> })
                 return (
                   <tr key={route}>
                     <td className="account-setting-name">{label}</td>
-                    <td className="account-setting-value">{row ? fanslySettingWords(row.current.summary) : <span className="text-text-muted">ещё не прочитано</span>}</td>
-                    <td className="account-setting-day">{row ? day(row.current.firstSeenAt) : ""}</td>
+                    <td data-field="Сейчас" className="account-setting-value">{row ? fanslySettingWords(row.current.summary) : <span className="text-text-muted">ещё не прочитано</span>}</td>
+                    <td data-field="С какого дня" className="account-setting-day">{row ? day(row.current.firstSeenAt) : ""}</td>
                   </tr>
                 );
               })}

@@ -1,5 +1,42 @@
 .stats-screen, .stats-stack, .stats-reach { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--hub-gap); min-width: 0; }
+.stats-stack:has(> .hub-index) section[id] { scroll-margin-block-start: 74px; }
+.hub-screen[data-section="stats"] .section-outside { flex-wrap: wrap; gap: 0 17px; }
+@media (max-width: 520px) {
+  .hub-screen[data-section="stats"] .section-outside { width: 100%; justify-content: space-between; gap: 4px; }
+  .hub-screen[data-section="stats"] .section-outside .section-tab { font-size: 13px; }
+  .hub-screen[data-section="stats"] .section-tabs { row-gap: 0; margin-bottom: 6px; }
+  .hub-screen[data-section="stats"] .page-controls .segmented { order: 1; }
+}
 .stats-grid { gap: var(--hub-gap); }
+@media (min-width: 640px) and (max-width: 767px) {
+  .stats-card .stats-tiers-table :is(td,th) { padding-inline: 5px; }
+  .stats-card .stats-tiers-table th { font-size: 12px; }
+  .stats-tiers-table .stats-tier-name { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 370px) {
+  .hub-screen[data-section="stats"] .page-controls .segment { padding-inline: 5px; min-height: 34px; }
+  .stats-card .stats-tiers-table :is(td,th) { padding-inline: 5px; }
+}
+@media (max-width: 470px) {
+  .stats-income-types .data-table, .stats-income-types tbody { display: block; min-width: 0; }
+  .stats-income-types thead { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; }
+  .stats-income-types tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center;
+    padding: 12px var(--hub-pad); gap: 8px; border-top: 1px solid var(--ui-line-soft);
+  }
+  .stats-income-types .data-table tbody tr td {
+    padding: 0; border: 0; width: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: left;
+  }
+  .stats-income-types .data-table td:is(:nth-child(2),:nth-child(4),:nth-child(5)) { text-align: right; }
+  .stats-income-types .data-table td:nth-child(2) { color: var(--ui-text-3); font-size: 12px; }
+  .stats-income-types .data-table td:nth-child(2)::before { content: "Покупок " / ""; }
+  .stats-income-types .data-table td:nth-child(3)::before,
+  .stats-income-types .data-table td:nth-child(4)::before { display: block; font-size: 12px; font-weight: 430; color: var(--ui-text-3); }
+  .stats-income-types .data-table td:nth-child(3)::before { content: "До комиссии" / ""; }
+  .stats-income-types .data-table td:nth-child(4)::before { content: "После комиссии" / ""; }
+  .stats-income-types tr:not(.row-total):has(> .stats-col-wide:not(.muted)) td:nth-child(2) { display: none; }
+  .stats-income-types tr:not(.row-total) td.stats-col-wide:not(.muted) { grid-area: 1/2; display: block; font-size: 12px; }
+}
 .stats-card-header { align-items: center; }
 .stats-pick { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
 .stats-pick > button.stat {

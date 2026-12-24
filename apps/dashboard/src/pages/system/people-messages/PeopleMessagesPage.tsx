@@ -43,6 +43,36 @@ function Text({ children, label }: { children: string; label: string }) {
 }
 
 function HeldList({ rows }: { rows: readonly PeopleMessageRow[] }) {
+  const [all, setAll] = useState(false);
+  if (isHubBeta) return (
+    <div className="hub-held">
+      <ol>
+        {(all ? rows : rows.slice(0, 5)).map((row) => (
+          <li key={row.id}>
+            <details>
+              <summary>
+                <ChevronRight size={16} aria-hidden />
+                <span>
+                  <strong>{row.to}</strong> · {row.about}
+                  <time className="hub-meta" dateTime={row.at}>{moscow(row.at)}</time>
+                </span>
+                <StatusBadge tone="off" bare>{row.words}</StatusBadge>
+              </summary>
+              <Text label={`Задержанное сообщение: ${row.to}`}>{row.text}</Text>
+            </details>
+          </li>
+        ))}
+      </ol>
+      {rows.length > 5 && (
+        <button type="button" className="btn btn-ghost btn-sm" aria-expanded={all} onClick={(event) => {
+          if (all) event.currentTarget.parentElement?.scrollIntoView({ block: "start" });
+          setAll(!all);
+        }}>
+          {all ? "Свернуть список" : `Показать ещё ${rows.length - 5}`}
+        </button>
+      )}
+    </div>
+  );
   return (
     <ol className="space-y-3">
       {rows.map((row) => (
@@ -125,7 +155,7 @@ function KindCard({ kind, tokenSet, onTurn, done }: {
         </div>
         {kind.held.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-sm font-medium text-text-secondary">Задержанные за 7 дней, новые сверху: дословно то, что ушло бы</h3>
+            <h3 className="text-sm font-medium text-text-secondary">{isHubBeta ? "Задержанные за 7 дней" : "Задержанные за 7 дней, новые сверху: дословно то, что ушло бы"}</h3>
             <HeldList rows={kind.held} />
           </div>
         )}

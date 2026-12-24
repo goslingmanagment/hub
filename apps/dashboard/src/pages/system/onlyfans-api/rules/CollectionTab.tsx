@@ -496,7 +496,7 @@ function RulesScreen() {
           )
           : (
             <div className="table-wrap">
-              <table className="data-table sys-rules">
+              <table className="data-table hub-records sys-rules">
                 <thead>
                   <tr>
                     <th>Категория</th>
@@ -923,7 +923,7 @@ function CategoryRow(props: {
             </div>
           </div>
         </td>
-        <td className="sys-rules-mode whitespace-normal align-top">
+        <td data-field="Режим" className="sys-rules-mode whitespace-normal align-top">
           {view.group === "one_off"
             ? <ModeBadge mode="off" job />
             : view.group === "unavailable"
@@ -934,18 +934,18 @@ function CategoryRow(props: {
           {subline && <div className="mt-1 text-xs leading-snug text-text-muted">{subline}</div>}
           {off && oneOffAction && <div className="mt-2">{oneOffAction}</div>}
         </td>
-        <td className="whitespace-nowrap align-top">
+        <td data-field="Последние данные" className="whitespace-nowrap align-top">
           <div title={view.lastCapturedAt ? localDateTime(view.lastCapturedAt) : undefined}>{relativeAge(view.lastCapturedAt)}</div>
         </td>
-        <td
+        <td data-field="Кредитов сегодня"
           className="num align-top"
           title={view.usage.actualCreditsToday === null ? "Заблокировано под задачи; факт не подтверждён" : `Заблокировано под задачи; фактически списано ${fmtCredits(view.usage.actualCreditsToday)} ${creditsWord(view.usage.actualCreditsToday)}`}
         >
           {fmtCredits(view.usage.reservedCreditsToday)}
         </td>
-        <td className="num align-top">{fmtCredits(view.usage.credits30d)}</td>
+        <td data-field="Кредитов за 30 дней" className="num align-top">{fmtCredits(view.usage.credits30d)}</td>
         {!off && (
-          <td className="sys-rules-state whitespace-normal align-top">
+          <td data-cell="wide" className="sys-rules-state whitespace-normal align-top">
             {oneOffAction || (
               // A legacy row already says "Прежние настройки" in its mode cell;
               // the explanation of the state moves to a tooltip.
@@ -1228,6 +1228,7 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
   const finish = useOfapiCollectionJobFinishIncomplete();
   const [finishPreview, setFinishPreview] = useState<{ job: OfapiCollectionJob; revision: number } | null>(null);
   const [stateFilter, setStateFilter] = useState<NonNullable<OfapiCollectionJobStateFilter> | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   // The snapshot lists every page's jobs, paused first, then the newest, at
   // most 100. A selected page or state is asked of the server, never cut out
   // of that list here: an unfinished-state filter returns every match, so any
@@ -1240,6 +1241,12 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
   const total = source?.jobsTotal ?? jobs.length;
   if (stateFilter === null && jobs.length === 0) return null;
   const active = jobs.filter((job) => ACTIVE_JOB_STATES.has(job.state)).length;
+  // Paused, blocked and otherwise actionable jobs must stay in view. Only
+  // collapse older finished runs in the unfiltered history.
+  const compact = isHubBeta && !stateFilter && jobs.length > active + 6;
+  const visibleJobs = compact && !showHistory
+    ? [...jobs.filter((job) => ACTIVE_JOB_STATES.has(job.state)), ...jobs.filter((job) => !ACTIVE_JOB_STATES.has(job.state)).slice(0, 6)]
+    : jobs;
   const countText = own && filtered.isPending
     ? "загружаем…"
     : total > jobs.length
@@ -1268,13 +1275,13 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
             {JOB_STATE_FILTER_OPTIONS_RU.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         </label>
-        <span className="text-text-secondary">{countText}</span>
+        <span className="text-text-secondary">{compact ? `На экране ${visibleJobs.length} из ${total}` : countText}</span>
       </div>
       {resume.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось продолжить задачу.</p>}
       {own && filtered.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось загрузить задачи.</p>}
       {own && !filtered.isPending && jobs.length === 0 && <p className="px-6 pb-6 text-text-secondary">Задач в этом состоянии нет.</p>}
       {jobs.length > 0 && <div className="table-wrap sys-table-top">
-        <table className="data-table">
+        <table className="data-table hub-records">
           <thead>
             <tr>
               <th>Категория</th>
@@ -1285,11 +1292,11 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
             </tr>
           </thead>
           <tbody>
-            {jobs.map((job) => (
+            {visibleJobs.map((job) => (
               <tr key={job.id}>
                 <td className="align-top">{categoryLabel(job.category)}</td>
-                <td className="muted align-top">{scopeLabel(job.pageId, props.snapshot.pages)}</td>
-                <td className="min-w-[160px] whitespace-normal align-top">
+                <td data-cell="wide" className="muted align-top">{scopeLabel(job.pageId, props.snapshot.pages)}</td>
+                <td data-cell="wide" className="min-w-[160px] whitespace-normal align-top">
                   <span className="font-medium">{jobStateLabel(job.state)}</span>
                   {jobReasonText(job) && <div className="cell-second">{jobReasonText(job)}</div>}
                   <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
@@ -1322,13 +1329,23 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
                     )}
                   </div>
                 </td>
-                <td className="muted min-w-[130px] whitespace-normal align-top tabular-nums">{jobProgress(job)}</td>
-                <td className="muted align-top tabular-nums">{localDateTime(job.createdAt)}</td>
+                <td data-field="Использовано" className="muted min-w-[130px] whitespace-normal align-top tabular-nums">{jobProgress(job)}</td>
+                <td data-field="Создана" className="muted align-top tabular-nums">{localDateTime(job.createdAt)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>}
+      {compact && (
+        <div className="card-footer">
+          <button type="button" className="btn btn-sm" aria-expanded={showHistory} onClick={() => {
+            setShowHistory(!showHistory);
+            if (showHistory) document.getElementById("collection-jobs-heading")?.scrollIntoView({ block: "start" });
+          }}>
+            {showHistory ? "Свернуть историю" : `Показать ещё ${jobs.length - visibleJobs.length}`}
+          </button>
+        </div>
+      )}
       {finishPreview && <FinishIncompleteRunModal job={finishPreview.job} pageLabel={scopeLabel(finishPreview.job.pageId, props.snapshot.pages)}
         pending={finish.isPending} error={finish.isError ? "Не удалось завершить запуск" : null}
         onClose={() => { if (!finish.isPending) setFinishPreview(null); }}

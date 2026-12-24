@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { useLogPage } from "./useLogPage";
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { FindField } from "@/components/ui/FindField";
@@ -67,6 +68,10 @@ export function QueuePage() {
 
   const query = useAdminQueueJobs(params);
   const { data, isLoading, isError } = query;
+  const filter = needle.trim().toLowerCase();
+  const jobs = (data ?? []).map((job, index) => ({ job, rowId: job.id != null ? String(job.id) : `index-${index}` }))
+    .filter(({ job }) => `${job.name ?? ""} ${job.id ?? ""}`.toLowerCase().includes(filter));
+  const page = useLogPage(stateFilter + "|" + filter, jobs.length);
 
   const header = (
     <>
@@ -97,9 +102,6 @@ export function QueuePage() {
     );
   }
 
-  const filter = needle.trim().toLowerCase();
-  const jobs = data.map((job, index) => ({ job, rowId: job.id != null ? String(job.id) : `index-${index}` }))
-    .filter(({ job }) => `${job.name ?? ""} ${job.id ?? ""}`.toLowerCase().includes(filter));
 
   return (
     <div className="space-y-6 sys-screen">
@@ -110,8 +112,8 @@ export function QueuePage() {
         </Notice>
       )}
       <section className="card" aria-label="Задачи">
-        <div className="table-wrap">
-        <table className="data-table data-table-dense sys-queue">
+        <div className="table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
+        <table className="data-table hub-records data-table-dense sys-queue">
           <thead>
             <tr>
               {COLUMNS.map((col) => <th key={col} className={col === "Повторов" ? "num" : undefined}>{col}</th>)}
@@ -125,7 +127,7 @@ export function QueuePage() {
                 </td>
               </tr>
             )}
-            {jobs.map(({ job, rowId }) => {
+            {jobs.slice(page.start, page.end).map(({ job, rowId }) => {
               const isExpanded = expandedId === rowId;
               const toggle = () => setExpandedId(isExpanded ? null : rowId);
 
@@ -145,10 +147,10 @@ export function QueuePage() {
                   >
                     <td><span className="sys-code sys-code-strong">{job.name ?? "—"}</span></td>
                     <td className="status-col"><JobState state={job.state} /></td>
-                    <td className="muted"><MomentCell at={job.createdOn} /></td>
-                    <td className="muted"><MomentCell at={job.startedOn} /></td>
-                    <td className="muted"><MomentCell at={job.completedOn} /></td>
-                    <td className="num">{job.retryCount ?? 0}</td>
+                    <td data-field="Создана" className="muted"><MomentCell at={job.createdOn} /></td>
+                    <td data-field="Запущена" className="muted"><MomentCell at={job.startedOn} /></td>
+                    <td data-field="Завершена" className="muted"><MomentCell at={job.completedOn} /></td>
+                    <td data-field="Повторов" className="num">{job.retryCount ?? 0}</td>
                   </tr>
                   {isExpanded && (
                     <tr data-job-detail={rowId} className="sys-detail-row">
@@ -170,6 +172,7 @@ export function QueuePage() {
           </tbody>
         </table>
         </div>
+        {page.footer}
       </section>
     </div>
   );

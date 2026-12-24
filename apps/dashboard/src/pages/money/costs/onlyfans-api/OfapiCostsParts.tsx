@@ -233,9 +233,9 @@ export function LedgerRow({ row, showHttp, ofapi }: { row: OfapiCreditsLedgerRes
           {failed && !showHttp && <span className={`badge ${ofapi === "on" ? "badge-danger" : ""} ml-2`}>ошибка {row.httpStatus}</span>}
         </td>
         <td className="muted">{row.pageLabel ?? "—"}</td>
-        <td className={`num${row.credits < 0 && ofapi === "on" ? " delta-up" : ""}`} title={explanation ?? undefined}>{ledgerAmount(row)}</td>
-        <td className="num muted">{row.balanceAfter !== null ? fmtCredits(row.balanceAfter) : "—"}</td>
-        {showHttp && <td className="num muted">{row.httpStatus ?? "—"}</td>}
+        <td data-field="Кредиты" className={`num${row.credits < 0 && ofapi === "on" ? " delta-up" : ""}`} title={explanation ?? undefined}>{ledgerAmount(row)}</td>
+        <td data-field="Баланс после" className="num muted">{row.balanceAfter !== null ? fmtCredits(row.balanceAfter) : "—"}</td>
+        {showHttp && <td data-field="HTTP" className="num muted">{row.httpStatus ?? "—"}</td>}
       </tr>
       {expanded && (
         <tr id={detailId} className="row-detail">

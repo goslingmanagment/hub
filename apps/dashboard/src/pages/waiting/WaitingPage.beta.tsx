@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useListState } from "@/components/layout/ListHistory";
+import { useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { CircleCheck, CircleHelp, Search, X } from "lucide-react";
 import { WAITING_GROUPS, WAITING_PRODUCTS } from "@agency_hub_core/contracts";
@@ -41,10 +42,10 @@ export function WaitingPage() {
   const params = new URLSearchParams(location.search);
   const selected = params.get("view");
   const focus = selected === "risk" || selected === "decision" ? selected : null;
-  const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useListState<string>("query", "");
+  const [searchOpen, setSearchOpen] = useListState<boolean>("searchOpen", false);
   const filters = useRef<HTMLDivElement>(null);
-  const [searchView, setSearchView] = useState<InboxView>("all");
+  const [searchView, setSearchView] = useListState<InboxView>("searchView", "all");
   const { list, totals, now, items: open, unchecked, incomplete, unknown, pending } = useOwnerInbox();
   const signals = useNotificationIncidents({ status: "open", limit: 200 }, open.some(({ matter }) => matter?.kind === "incident.open"));
   const items = withIncidentActivity(open, signals.data?.items ?? [], now);
