@@ -73,12 +73,14 @@ const decided = (transactionId: number, kind: "split" | "nobody", shares: { user
 
 const settled = ({ serverNow: _, ...review }: TeamShiftReviewResponse) => review;
 
-/** Null — it is not given; else the review given, held against the one computed right after it. */
+/** Null — it is not given, or not yet; else the review given, held against the one computed right after it. */
 async function given(who: AuthPrincipal, time?: string): Promise<Omit<TeamShiftReviewResponse, "serverNow"> | null> {
   const ready = await readReadyReview(app, who, query(time));
   const summary = await readReadySummary(app, who, query(time));
-  expect(summary === null).toBe(ready === null);
-  if (ready === null || summary === null) return null;
+  if (ready === null || ready === "settling" || summary === null || summary === "settling") {
+    expect(summary).toBe(ready);
+    return null;
+  }
   expect(settled(ready)).toEqual(settled(await readTeamShiftReview(app, who, query(time))));
   const { serverNow: _given, ...first } = summary;
   const { serverNow: _computed, ...computed } = await readShiftReviewSummary(app, who, query(time));

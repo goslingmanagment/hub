@@ -319,8 +319,8 @@ export async function giveReview(
 }
 
 /**
- * The ready review for this reader; null — there is none, or it does not stand: it is to be computed. It is a copy, so
- * whatever fails here fails nobody's screen.
+ * The ready review for this reader; `settling` — asked again in a moment it may be there; null — there is none, or it does
+ * not stand: it is to be computed. It is a copy, so whatever fails here fails nobody's screen.
  */
 async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery, chats: boolean) {
   requireTeamReader(principal);
@@ -330,7 +330,7 @@ async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at
       findShiftReview(app.db, { userId, at: new Date(at), ruleHash: wbRuleHash("review"), chats, now }),
       principal.user.role === "owner" ? undefined : teamPagesFor(app, principal),
     ]);
-    if (kept === null) return null;
+    if (kept === null || kept === "settling") return kept;
     const given = await giveReview(app.db, kept, { reader: pages === undefined ? "owner" : new Set(pages), at: Date.parse(at), now });
     if (!("moved" in given)) return given;
     if (given.moved !== "pages") app.logger.info({ moved: given.moved }, "A ready shift review does not stand");
@@ -340,11 +340,15 @@ async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at
   return null;
 }
 
-export const readReadySummary = async (app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<Summary | null> =>
-  (await readReady(app, principal, query, false))?.summary ?? null;
+export async function readReadySummary(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<Summary | "settling" | null> {
+  const given = await readReady(app, principal, query, false);
+  return given === "settling" ? given : given?.summary ?? null;
+}
 
-export const readReadyReview = async (app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<TeamShiftReviewResponse | null> =>
-  (await readReady(app, principal, query, true))?.whole ?? null;
+export async function readReadyReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<TeamShiftReviewResponse | "settling" | null> {
+  const given = await readReady(app, principal, query, true);
+  return given === "settling" ? given : given?.whole ?? null;
+}
 
 // ─── The job ─────────────────────────────────────────────────────────────────
 
@@ -426,7 +430,7 @@ export async function refreshShiftReviews(app: AppContext, input: { now: Date; p
       else await make(shift, review === null || review.ruleHash !== ruleHash || review.staleAt !== null || review.endedAt.getTime() !== shift.endedAt.getTime());
     } else if (review?.computedAt != null && !rests && Date.now() < until && reviewToCheck(shift, now)) {
       const kept = await findShiftReview(app.db, { userId: shift.userId, at: shift.startedAt, ruleHash, chats: false, now: new Date() });
-      if (kept !== null && "moved" in await giveReview(app.db, kept, { reader: "owner", at: shift.startedAt.getTime(), now: new Date() })) await make(shift, true);
+      if (kept !== null && kept !== "settling" && "moved" in await giveReview(app.db, kept, { reader: "owner", at: shift.startedAt.getTime(), now: new Date() })) await make(shift, true);
     }
   }
   return pass;

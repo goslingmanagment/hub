@@ -34,6 +34,8 @@ import { ppvBoughtSql } from "./shift-sql.ts";
 // subscription renews by itself and does not count.
 
 export interface PpvFactRow {
+  /** The Moscow day it was sent, YYYY-MM-DD. */
+  day: string;
   pageId: number;
   pageLabel: string;
   platform: string;
@@ -54,7 +56,7 @@ export async function listPpvFacts(
     ? sql`true`
     : sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const result = await db.execute<{
-    page_id: string | number; page_label: string; platform: string; price_mills: string | number; bought: boolean;
+    day: string; page_id: string | number; page_label: string; platform: string; price_mills: string | number; bought: boolean;
     net_mills: string | number | null; first_ppv: boolean; user_id: string | number | null; username: string | null;
     message_ref: string; conversation_ref: string | null; unlocked_at: Date | string | null;
   }>(sql`
@@ -113,7 +115,7 @@ export async function listPpvFacts(
         ) as first_ppv
       from ppv x
     )
-    select f.page_id, p.label as page_label, f.platform, f.price_mills, f.bought, f.net_mills, f.first_ppv, a.user_id, u.username,
+    select to_char(f.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day, f.page_id, p.label as page_label, f.platform, f.price_mills, f.bought, f.net_mills, f.first_ppv, a.user_id, u.username,
       f.message_ref, f.conversation_ref, f.unlocked_at
     from facts f
     join pages p on p.id = f.page_id
@@ -127,6 +129,7 @@ export async function listPpvFacts(
     to: new Date(Math.max(...unlockTimes)),
   })).map((match) => [`${match.pageId}:${match.messageRef}`, match.netMills]));
   return result.rows.map((row) => ({
+    day: row.day,
     pageId: Number(row.page_id),
     pageLabel: row.page_label,
     platform: row.platform,

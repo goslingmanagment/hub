@@ -65,17 +65,19 @@ export interface KeptShiftReview {
 }
 
 /**
- * The ready review of the person's shift at `at`, made by this code, unless something of it is changing at this very
- * moment: a mark nobody has taken yet, a day whose sales are being computed, a projector gone silent, marks switched off.
+ * The ready review of the person's shift at `at`, made by this code. `settling` — something of it is changing at this very
+ * moment, and will be in the rows in the next: a mark nobody has taken yet, a day whose sales are being computed. Null —
+ * there is none, or nobody would tell of a change: a projector gone silent, marks switched off.
  */
 export async function findShiftReview(
   db: Database, input: { userId: number; at: Date; ruleHash: string; chats: boolean; now: Date },
-): Promise<KeptShiftReview | null> {
+): Promise<KeptShiftReview | "settling" | null> {
   const result = await db.execute<{
-    user_id: Num; started_at: Stamp; ended_at: Stamp; made: Buffer; summary: Buffer; team: Buffer | null; chats: Buffer | null; unsettled: boolean;
+    user_id: Num; started_at: Stamp; ended_at: Stamp; made: Buffer; summary: Buffer; team: Buffer | null; chats: Buffer | null; unheard: boolean; settling: boolean;
   }>(sql`
     select r.user_id, r.started_at, r.ended_at, r.made, r.summary, r.team, ${input.chats ? sql`r.chats` : sql`null::bytea as chats`},
-      s.beat_at < ${iso(new Date(input.now.getTime() - SILENT_MS))} or ${UNHEARD} or exists (
+      s.beat_at < ${iso(new Date(input.now.getTime() - SILENT_MS))} or ${UNHEARD} as unheard,
+      exists (
         select 1 from wb_dirty d where d.lane = 'work' and (
           d.src = any(${texts(WORD_TABLES)})
           or (d.src = 'shifts' and d.user_id = r.user_id)
@@ -83,13 +85,14 @@ export async function findShiftReview(
           or (d.src = ${WB_DAY_MARK} and d.ref2 is null and d.marked_at <= ${iso(input.now)}
             and d.ref between to_char(r.started_at - interval '9 days', 'YYYY-MM-DD') and to_char(r.ended_at + interval '2 days', 'YYYY-MM-DD'))
           or (d.src = any(${texts(TALK_TABLES)}) and ${TOUCHES}))
-      ) as unsettled
+      ) as settling
     from shift_reviews r join wb_state s on s.lane = 'work'
     where r.user_id = ${input.userId} and r.started_at <= ${iso(input.at)} and r.ended_at >= ${iso(input.at)}
       and r.rule_hash = ${input.ruleHash} and r.stale_at is null
     order by r.started_at desc limit 1`);
   const row = result.rows[0];
-  if (row === undefined || row.unsettled) return null;
+  if (row === undefined || row.unheard) return null;
+  if (row.settling) return "settling";
   return {
     userId: Number(row.user_id), startedAt: new Date(row.started_at), endedAt: new Date(row.ended_at),
     made: row.made, summary: row.summary, team: row.team, chats: row.chats,

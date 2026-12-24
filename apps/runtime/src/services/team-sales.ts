@@ -1,18 +1,17 @@
 import {
-  MASS_SEND_MIN_CHATS,
   PPV_PRICE_BUCKETS,
   REPLY_DELAY_BUCKETS,
   TEAM_SALES_MAX_DAYS,
   type TeamSalesPpvResponse,
   type TeamSalesRepliesResponse,
 } from "@agency_hub_core/contracts";
-import { listPpvFacts, readTeamStatNames, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
+import { readTeamStatNames, type ReplyDelayCountRow } from "@agency_hub_core/db";
 import { addUtcDays, businessDateToUtcStart, isValidBusinessDateString, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { BadRequestError } from "./errors.ts";
-import { REPLIES_STAT, readTeamStat, repliesUntil } from "./team-stat-days.ts";
+import { PPV_STAT, REPLIES_STAT, readTeamStat, repliesUntil, type PpvCount } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -20,7 +19,8 @@ import { requireTeamReader } from "./teams.ts";
  * A — PPV conversion by page, chatter and price (`teamSalesPpv`); B — reply
  * time against purchases (`teamSalesReplies`). What counts as a personal PPV,
  * a reply, bought and the net is the repository's (packages/db
- * repositories/team-sales.ts). A guide, not a basis for pay.
+ * repositories/team-sales.ts); a day of them is counted once and kept
+ * (team-stat-days.ts), here the days are added up. A guide, not a basis for pay.
  * Database only and read-only.
  */
 
@@ -61,58 +61,53 @@ function addRow<T>(lists: Map<number, T[]>, key: number, row: T): void {
 type PpvCounts = TeamSalesPpvResponse["pages"][number]["total"];
 type PpvByPrice = TeamSalesPpvResponse["pages"][number]["byPrice"];
 
-/** The PPV_PRICE_BUCKETS key of a price: up to and including each bound. Pure. */
-export function priceBucketOf(priceMills: number): string {
-  return PPV_PRICE_BUCKETS.find((bucket) => bucket.upToMills === null || priceMills <= bucket.upToMills)!.key;
-}
-
-function countsOf(rows: readonly PpvFactRow[]): PpvCounts {
-  const bought = rows.filter((row) => row.bought);
-  return { sent: rows.length, bought: bought.length, netMills: bought.reduce((sum, row) => sum + row.netMills, 0) };
+/** Counts together. Pure. */
+export function ppvCountsOf(rows: readonly PpvCount[]): PpvCounts {
+  const sum = (key: "sent" | "bought" | "netMills") => rows.reduce((total, row) => total + row[key], 0);
+  return { sent: sum("sent"), bought: sum("bought"), netMills: sum("netMills") };
 }
 
 /** Every bucket in its order, empty ones included. Pure. */
-export function byPriceOf(rows: readonly PpvFactRow[]): PpvByPrice {
-  return PPV_PRICE_BUCKETS.map((bucket) => ({
-    bucket: bucket.key,
-    ...countsOf(rows.filter((row) => priceBucketOf(row.priceMills) === bucket.key)),
-  }));
+export function byPriceOf(rows: readonly PpvCount[]): PpvByPrice {
+  return PPV_PRICE_BUCKETS.map((bucket, index) => ({ bucket: bucket.key, ...ppvCountsOf(rows.filter((row) => row.bucket === index)) }));
 }
 
 export async function readTeamSalesPpv(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: SalesPeriod; pageScope: readonly number[] | undefined },
+  input: { query: SalesPeriod; pageScope: readonly number[] | undefined; signal?: AbortSignal | undefined },
 ): Promise<TeamSalesPpvResponse> {
-  // A cookie session of the owner or a team lead; a chatter and every device token are refused.
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
-  const { from, to } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
-  const rows = await listPpvFacts(app.db, { from, to, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS });
+  const { from, to: end } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
+  const { rows, asOf } = await readTeamStat(app, PPV_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
+  const names = await readTeamStatNames(app.db);
 
-  const pages = new Map<number, PpvFactRow[]>();
-  const chatters = new Map<number, PpvFactRow[]>();
-  for (const row of rows) {
-    addRow(pages, row.pageId, row);
-    if (row.userId !== null) addRow(chatters, row.userId, row);
+  const pages = new Map<number, PpvCount[]>();
+  const chatters = new Map<number, PpvCount[]>();
+  for (const { pageId, doc } of rows) {
+    for (const row of doc) {
+      addRow(pages, pageId, row);
+      if (row.userId !== null) addRow(chatters, row.userId, row);
+    }
   }
 
   return {
     from: from.toISOString(),
-    to: to.toISOString(),
-    pages: [...pages.values()]
-      .map((own) => ({
-        pageLabel: own[0]!.pageLabel,
-        platform: own[0]!.platform,
-        total: countsOf(own),
+    to: (asOf < end ? asOf : end).toISOString(),
+    pages: [...pages.entries()]
+      .map(([pageId, own]) => ({
+        pageLabel: names.pages.get(pageId)?.label ?? "",
+        platform: names.pages.get(pageId)?.platform ?? "",
+        total: ppvCountsOf(own),
         byPrice: byPriceOf(own),
         firstPpv: byPriceOf(own.filter((row) => row.firstPpv)),
-        withoutAuthor: own.filter((row) => row.userId === null).length,
+        withoutAuthor: ppvCountsOf(own.filter((row) => row.userId === null)).sent,
       }))
       .sort((a, b) => b.total.netMills - a.total.netMills || a.pageLabel.localeCompare(b.pageLabel)),
     chatters: [...chatters.entries()]
-      .map(([userId, own]) => ({ userId, username: own[0]!.username ?? "", total: countsOf(own), byPrice: byPriceOf(own) }))
+      .map(([userId, own]) => ({ userId, username: names.usernames.get(userId) ?? "", total: ppvCountsOf(own), byPrice: byPriceOf(own) }))
       .sort((a, b) => a.username.localeCompare(b.username)),
     serverNow: now.toISOString(),
   };

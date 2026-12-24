@@ -15,7 +15,7 @@ vi.mock("@agency_hub_core/db", async (original) => ({
   ...await original<object>(), listPpvFacts: read.ppv, listFanHours: read.empty, listNewSubscribers: read.greetings, listBroadcasts: read.broadcasts, listWinBackResults: read.win,
   listTeamStatDays: read.kept, listAllPageIds: async () => [1, 2], listFirstShiftMinutes: async () => new Map(), sumFanPayments: async () => new Map(),
   readTeamStatNames: async () => ({
-    pages: new Map([1, 2].map((id) => [id, { label: `page-${id}`, platform: "fansly", deleted: false }])), usernames: new Map([[7, "chatter-7"]]),
+    pages: new Map([1, 2].map((id) => [id, { label: `page-${id}`, platform: "fansly", deleted: false }])), usernames: new Map([[7, "chatter-7"], [8, "chatter-8"]]),
   }),
 }));
 vi.mock("../apps/runtime/src/services/automated-texts.ts", async (original) => ({ ...await original<object>(), readReplyDelayCounts: read.replies }));
@@ -91,7 +91,7 @@ describe("the five reads of «Продажи»", () => {
 
   it("counts each PPV once under its page and once under its author, whatever order the rows came in", async () => {
     const ppv = (pageId: number, userId: number | null, priceMills: number, netMills: number, firstPpv = false) => Object.freeze({
-      pageId, pageLabel: `page-${pageId}`, platform: "fansly", priceMills, bought: netMills > 0, netMills, firstPpv, userId, username: userId === null ? null : `chatter-${userId}`,
+      day: "2026-12-20", pageId, pageLabel: `page-${pageId}`, platform: "fansly", priceMills, bought: netMills > 0, netMills, firstPpv, userId, username: userId === null ? null : `chatter-${userId}`,
     });
     // Two pages and two authors in turns, one PPV of nobody's; the rows and their list stay as they were read.
     const rows = Object.freeze([ppv(2, 8, 5_000, 4_000, true), ppv(1, 7, 20_000, 16_000), ppv(2, null, 5_000, 0), ppv(1, 8, 30_000, 0, true), ppv(2, 7, 30_000, 24_000)]);
