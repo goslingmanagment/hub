@@ -5,6 +5,7 @@ import type { WbKindName, WbViewer, WireRow } from "@agency_hub_core/shared";
 
 import type { WbKind } from "../../apps/runtime/src/workboard/kind.ts";
 import { wbContentHash } from "../../apps/runtime/src/workboard/content-hash.ts";
+import { detailOf, whatOf } from "../../apps/runtime/src/workboard/faults.ts";
 import { WbLaneSteps } from "../../apps/runtime/src/workboard/lane.ts";
 import { withProjectorRead, type WbRead } from "../../apps/runtime/src/workboard/read.ts";
 import { WB_KINDS } from "../../apps/runtime/src/workboard/registry.ts";
@@ -23,7 +24,6 @@ import { loadWireRows } from "../../apps/runtime/src/workboard/rows-read.ts";
  */
 
 const LANES = ["chat", "work"] as const;
-const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
 /** Rows of one table tried. */
 const ROWS_TRIED = 3;
 const SLICE = 40;
@@ -50,6 +50,14 @@ export class RowsBench {
   now = new Date();
   private readonly kinds: readonly WbKind[];
   private atRest: AtRest | null = null;
+  /** What the projector asked for and may not read. It computes the whole kind then, so the rows are right and nothing else tells. */
+  private readonly denied = new Set<string>();
+  private readonly logger = {
+    info: () => undefined, warn: () => undefined,
+    error: ({ err, kind }: { err: unknown; kind: WbKindName }) => {
+      if (whatOf(err, "quarantine") === "denied") this.denied.add(`${kind}: ${detailOf(err)}`);
+    },
+  };
 
   constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS) {
     // Marks that gather for a while in life, and rows put off, are taken at once here, and all of them by one step.
@@ -69,7 +77,7 @@ export class RowsBench {
   /** Every mark is taken, by both lanes; a kind seen first is computed whole. */
   async settle(pool: Pool = this.pool): Promise<void> {
     for (const lane of LANES) {
-      const steps = new WbLaneSteps({ lane, pool, logger: quiet, kinds: this.kinds, ruleHashOf: () => "bench", now: () => this.now });
+      const steps = new WbLaneSteps({ lane, pool, logger: this.logger, kinds: this.kinds, ruleHashOf: () => "bench", now: () => this.now });
       await steps.prepare();
       for (let step = 0; (await steps.step()).more; step += 1) if (step > 200) throw new Error(`The lane ${lane} does not come to rest`);
     }
@@ -138,6 +146,7 @@ export class RowsBench {
       }
       if (!moved && table.rows.length > 0 && inputs.has(table.name)) report.idle.push(table.name);
     }
+    if (this.denied.size > 0) throw new Error(`Not tracked, and read: ${[...this.denied].join("; ")}`);
     for (const list of [report.missed, report.refused, report.broken]) list.splice(0, list.length, ...new Set(list));
     return report;
   }
