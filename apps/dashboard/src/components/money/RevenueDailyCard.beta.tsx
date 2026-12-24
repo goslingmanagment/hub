@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { Eye, EyeOff, TrendingDown, TrendingUp } from "lucide-react";
 import { addDays, moscowDayStart } from "@agency_hub_core/ui/moscow";
 import { dailyPace, dailyPoints, monthlyPoints } from "@/lib/revenueSeries";
 import { useRevenueChart, useRevenueChartComparison } from "@/api/overview";
@@ -11,7 +12,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { Segmented } from "@/components/ui/Segmented";
 import {
-  changeDirection, formatBusinessDateMonth, formatBusinessDateShort, formatChange, formatMills,
+  changeDirection, formatBusinessDateMonth, formatBusinessDateShort, formatMills,
   formatSignedMills, formatSignedPercent, formatWindowRange, monthEnd,
 } from "@/lib/format";
 import { businessDayOf, mainRevenueWindow, revenueComparisonRange, type RevenueWindow } from "@/lib/revenueWindow";
@@ -109,7 +110,8 @@ export function RevenueDailyCard({
   };
   const currentLabel = main?.from && main.to && (compared || contextWeek)
     ? (contextWeek ? "7 дней · " : "") + formatWindowRange(main.from, main.to) : "Доход";
-  const previousLabel = compared && previousSeries ? revenueComparisonRange(main) ?? undefined : undefined;
+  const previousRange = compared ? revenueComparisonRange(main) : null;
+  const previousLabel = previousSeries && previousRange ? previousRange : undefined;
 
   const value = (mills: number, to?: string | null) => to
     ? <Link id={primary ? (to === currentTo ? "revenue-current" : "revenue-previous") : undefined}
@@ -128,53 +130,75 @@ export function RevenueDailyCard({
     );
   }
 
-  const delta = compared ? comparison?.deltaNetMills : null;
+  const delta = comparison?.deltaNetMills;
   const deltaPct = comparison?.deltaPct;
+  const direction = changeDirection(delta);
+  const Trend = direction === "up" ? TrendingUp : direction === "down" ? TrendingDown : null;
+  const Visibility = showComparison ? Eye : EyeOff;
+  const heading = (
+    <div className="revenue-title">
+      <h2 className="card-title" title={primary ? "Доход всех страниц после комиссии площадок" : undefined}>{title}</h2>
+      {scopeNote && <span>{scopeNote}</span>}
+    </div>
+  );
+  const total = totalMills != null ? <strong>{value(totalMills, currentTo)}</strong> : null;
   const averageTitle = `За ${pace.days} ${ruPlural(pace.days, "полный день", "полных дня", "полных дней")}, без сегодняшнего дня`;
-  const summary = compared && comparison ? (
+  const average = !single && pace.current != null && (
+    <span className="revenue-pace" title={averageTitle}>В среднем <b>{formatMills(pace.current)}</b> в день</span>
+  );
+  const summary = compared && comparison && pace.delta != null ? (
     <div className="trend-summary">
-      <span>Прошлый период {value(comparison.netEarningsMills, previousTo)}</span>
-      {delta != null && <span>Изменение <MoneyDelta mills={delta} pct={deltaPct} /></span>}
-      {pace.delta !== null && <span>Изменение среднего <MoneyDelta mills={pace.delta} pct={pace.pct} /></span>}
+      Изменение среднего <MoneyDelta mills={pace.delta} pct={pace.pct} />
     </div>
   ) : null;
 
   return (
     <section ref={card} className="card revenue-card" data-primary={primary} aria-label={title}>
-      <div className="revenue-heading">
-        <div className="revenue-title">
-          <h2 className="card-title" title={primary ? "Доход всех страниц после комиссии площадок" : undefined}>{title}</h2>
-          {scopeNote && <span>{scopeNote}</span>}
-        </div>
-        <div className="revenue-lead">
-          {contextWeek && <span className="revenue-today-label">Сегодня</span>}
-          {totalMills != null && <strong>{value(totalMills, currentTo)}</strong>}
-          {delta != null && (
-            <span className={`revenue-change delta-${changeDirection(delta)}`}
-              title={`К прошлому периоду ${formatChange(delta, deltaPct)}`}>
-              {deltaPct != null ? formatSignedPercent(deltaPct) : formatSignedMills(delta)}
-            </span>
-          )}
-          {single && comparison && <span className="revenue-before">Вчера {value(comparison.netEarningsMills, previousTo)}</span>}
-          {!single && pace.current != null && (
-            <span className="revenue-pace" title={averageTitle}>В среднем <b>{formatMills(pace.current)}</b> в день</span>
-          )}
-        </div>
-        {allowMonthly && history ? (
-          <Segmented label="Шаг графика" value={step} onChange={setStep}
-            options={[{ value: "day", label: "По дням" }, { value: "month", label: "По месяцам" }]} />
-        ) : previousLabel || contextWeek ? (
-          <div className="trend-key">
-            <span><i />{currentLabel}</span>
-            {previousLabel && (
-              <button type="button" aria-pressed={showComparison} aria-label={`Сравнение с ${previousLabel}`} onClick={() => setShowComparison(!showComparison)}
-                title={showComparison ? "Скрыть прошлый период" : "Показать прошлый период"}>
-                <i />{previousLabel}
+      {compared ? (
+        <div className="revenue-comparison">
+          <div className="revenue-metric revenue-current">
+            {heading}
+            {total ?? <strong>—</strong>}
+            <span className="trend-key">{currentLabel}</span>
+          </div>
+          <div className="revenue-metric revenue-previous">
+            <span>Прошлый период</span>
+            <strong>{comparison ? value(comparison.netEarningsMills, previousTo) : "—"}</strong>
+            {previousLabel ? (
+              <button type="button" className="trend-key" aria-pressed={showComparison} aria-label={`Сравнение с ${previousLabel}`}
+                onClick={() => setShowComparison(!showComparison)}
+                title={showComparison ? "Скрыть линию за прошлый период" : "Показать линию за прошлый период"}>
+                <span>{previousLabel}</span><Visibility size={14} aria-hidden />
               </button>
+            ) : <span className="trend-range">{previousRange}</span>}
+          </div>
+          <div className="revenue-metric revenue-change">
+            <span>Изменение</span>
+            <strong className={`delta-${direction}`}>{delta == null ? "—" : formatSignedMills(delta)}</strong>
+            {deltaPct != null ? (
+              <span className={`revenue-percent delta-${direction}`}>
+                {Trend && <Trend size={14} aria-hidden />}{formatSignedPercent(deltaPct)}
+              </span>
+            ) : comparison?.netEarningsMills === 0 && direction === "up" && (
+              <span className="trend-range">Рост с нуля</span>
             )}
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="revenue-heading">
+          {heading}
+          <div className="revenue-lead">
+            {contextWeek && <span className="revenue-today-label">Сегодня</span>}
+            {total}
+            {single && comparison && <span className="revenue-before">Вчера {value(comparison.netEarningsMills, previousTo)}</span>}
+            {average}
+          </div>
+          {allowMonthly && history ? (
+            <Segmented label="Шаг графика" value={step} onChange={setStep}
+              options={[{ value: "day", label: "По дням" }, { value: "month", label: "По месяцам" }]} />
+          ) : contextWeek && <span className="trend-key">{currentLabel}</span>}
+        </div>
+      )}
       {single && !contextWeek ? (
         <div className="today-revenue">
           {todayBody}
@@ -215,7 +239,7 @@ export function RevenueDailyCard({
                 <ChartTable
                   caption={title}
                   summary={summary}
-                  initiallyOpen={returnFocus.startsWith(rowPrefix) || (primary && compared && returnFocus === "revenue-previous")}
+                  initiallyOpen={returnFocus.startsWith(rowPrefix)}
                   rows={points}
                   rowKey={(point) => point.date}
                   columns={[
@@ -238,6 +262,7 @@ export function RevenueDailyCard({
                   ]}
                 />
                 {shortcut}
+                {compared && average}
               </div>
             </div>
           ) : null}
