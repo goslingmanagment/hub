@@ -459,6 +459,7 @@ export function OverviewPage() {
             Страницы «{state.row}» нет среди ваших страниц.
           </Notice>
         )}
+        <ModelCharts returnFocus={returnFocus} report={report} period={period} backTo={backTo} scope={state.chart} onScope={(chart) => update({ chart })} />
         <div className="space-y-3">
           <section className="card home-breakdown" id="income-details">
             <div className="card-header">
@@ -618,7 +619,6 @@ export function OverviewPage() {
           <Footnote report={report} ofapi={ofapi} />
           <AboutData frozen={frozen} />
         </div>
-        <ModelCharts returnFocus={returnFocus} report={report} period={period} backTo={backTo} scope={state.chart} onScope={(chart) => update({ chart })} />
       </>
     );
   }
