@@ -1,29 +1,38 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
+const MONTH = 31;
+/** Thirty days beside the thirty before them, and the shift that began on the eve. */
+const TWO_MONTHS = 70;
+/** This week and the one before, and the shift that began on the eve: the screens open on a week, and «←» is a step back. */
+const TWO_WEEKS = 16;
+/** The days come in these pieces, the newest first: what the screens open with is there after the first answer. */
+const PIECES = [3, TWO_WEEKS, MONTH, TWO_MONTHS];
+
+/** How many of the last days a tab holds: of the reader's own rows and of everybody else's. Each is one of PIECES. */
+interface Days { own: number; others: number }
+const both = (days: number): Days => ({ own: days, others: days });
+const LATELY = { reader: both(MONTH), leader: both(TWO_MONTHS) };
+
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
- * the kind, `days` — the last month of it (two for whoever leads), `own` — the same of the reader's own rows and less of
- * everybody else's, `asked` — nothing: a screen names the part it needs.
+ * the kind, days — the rows of the last of them, more of them for whoever leads, `asked` — nothing: a screen names the part
+ * it needs, and a day further back than these is asked for in the same way.
  * A new kind says here how deep it goes.
  */
-const DEPTHS: Record<WbKindName, "whole" | "days" | "own" | "asked"> = {
+const DEPTHS: Record<WbKindName, "whole" | "asked" | { reader: Days; leader: Days }> = {
   page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
-  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "own", sale: "days",
-  ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
+  work: LATELY, shift: LATELY, dayPage: LATELY, sale: LATELY, ledgerReport: LATELY,
+  // The two that weigh: a report is up to a hundred kilobytes, and a shift's numbers name every fan and every wait.
+  report: { reader: { own: TWO_WEEKS, others: 3 }, leader: both(TWO_WEEKS) },
+  shiftQuality: { reader: { own: MONTH, others: TWO_WEEKS }, leader: both(TWO_MONTHS) },
+  ledgerPay: "whole", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
   sourceTexts: "asked", burst: "asked",
 };
-
-const DAYS = 31;
-const LEADERS_DAYS = 62;
-/** A report is thirty kilobytes, and a colleague's of last month is hardly ever opened: that one is asked for then. */
-const OTHERS_DAYS = 10;
-/** The days come in these pieces, the newest first: what the screens open with is there after the first answer. */
-const PIECES = [3, 10, DAYS, LEADERS_DAYS];
 
 /** An open end: the rows of the days to come are the reader's too, and the stream brings them. */
 export const WB_LAST_DAY = "9999-12-31";
@@ -32,18 +41,17 @@ export const dayBefore = (now: Date, days: number) => moscowDayOfMs(now.getTime(
 
 export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
   const named = [...kinds.keys()];
-  const byDays = named.filter((kind) => DEPTHS[kind] === "days" || DEPTHS[kind] === "own");
-  const [depth, others] = viewer.owner || viewer.ledPages.size > 0 ? [LEADERS_DAYS, DAYS] : [DAYS, OTHERS_DAYS];
-  const pieces = PIECES.filter((days) => days <= depth).map((days, index) => ({
-    whose: days <= others ? {} : { users: [...viewer.ownLogins] },
-    from: dayBefore(now, days - 1),
-    to: index === 0 ? WB_LAST_DAY : dayBefore(now, PIECES[index - 1]!),
-  }));
+  const leads = viewer.owner || viewer.ledPages.size > 0;
   return [
     ...named.filter((kind) => DEPTHS[kind] === "whole").map((kind) => ({ kind })),
-    ...pieces.flatMap(({ from, to, whose }) => byDays.flatMap((kind) => {
+    ...PIECES.flatMap((days, index) => named.flatMap((kind) => {
+      const depth = DEPTHS[kind];
+      if (typeof depth === "string") return [];
+      const held = leads ? depth.leader : depth.reader;
+      const [from, to] = [dayBefore(now, days - 1), index === 0 ? WB_LAST_DAY : dayBefore(now, PIECES[index - 1]!)];
       const first = kinds.get(kind)!.filledFrom!;
-      return first > to ? [] : [{ kind, days: { from: first > from ? first : from, to }, ...(DEPTHS[kind] === "own" ? whose : {}) }];
+      if (days > held.own || first > to) return [];
+      return [{ kind, days: { from: first > from ? first : from, to }, ...(days > held.others && { users: [...viewer.ownLogins] }) }];
     })),
     // Of no day: every sum of the shifts is counted by it.
     ...(kinds.has("dayPage") ? [{ kind: "dayPage" as const, keys: [WB_MONEY_RULE_KEY] }] : []),
