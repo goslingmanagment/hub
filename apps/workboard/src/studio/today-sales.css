@@ -572,6 +572,40 @@
   justify-content: flex-end;
   gap: 9px;
 }
+/*
+ * What stands between the shift's money and its report: a line of its own under the numbers, beside the person's pages and the
+ * hours. It ends where the money does, and one longer than two columns goes on to the right, where nobody has a second line.
+ */
+.wb-studio .dailyShift > .dsNote {
+  padding-top: 0;
+}
+.wb-studio .dailyShift > .dsNote:hover {
+  background: none;
+}
+.wb-studio .dsNote .wb-report-note {
+  width: auto;
+  font-size: 12px;
+  line-height: 1.35;
+}
+@container daily (width > 825px) {
+  .wb-studio .dailyShift--noted > .dsPerson {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .wb-studio .dailyShift--noted > .dsDate {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .wb-studio .dailyShift--noted > .dsOpen {
+    grid-area: 1 / -2 / 3 / -1;
+  }
+  .wb-studio .dailyShift > .dsNote {
+    grid-area: 2 / 3 / 3 / 5;
+    overflow: visible;
+  }
+  .wb-studio .dsNote .wb-report-note {
+    flex-wrap: nowrap;
+    width: max-content;
+  }
+}
 .wb-studio .dsPace .rSpark {
   width: clamp(38px, 5cqw, 85px);
   height: 22px;
@@ -1053,6 +1087,12 @@
     grid-row: 1;
     justify-self: end;
   }
+  .wb-studio .dailyShift > .dsNote {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .wb-studio .dsNote .wb-report-note {
+    justify-content: flex-start;
+  }
   .wb-studio .dailyShift .dsWorked {
     grid-column: 3/4;
     grid-row: 1;
@@ -1173,6 +1213,13 @@
   .wb-studio .dailyShift .dsHourly,
   .wb-studio .dailyShift .dsWait {
     text-align: right;
+  }
+  /* From under the money to the edge; a longer one begins further left, and its parts stand one under another. */
+  .wb-studio .dailyShift > .dsNote {
+    justify-self: end;
+    min-width: calc((200% - 5px) / 3);
+    max-width: 100%;
+    margin-top: -7px;
   }
   .wb-studio .dailyShift .dsAI {
     grid-column: 1/4;

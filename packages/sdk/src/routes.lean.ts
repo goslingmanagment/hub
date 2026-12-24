@@ -30,6 +30,7 @@ export const leanRoutes = {
   adminAiReconciliationImport: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409, 503] },
   adminAiReconciliationKeyUpdate: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   adminAiSpend: { hasInput: true, statuses: [200, 400, 401, 403] },
+  adminAiSpendLogins: { hasInput: true, statuses: [200, 400, 401, 403] },
   adminAssignPage: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   adminChatterUsage: { hasInput: true, statuses: [200, 400, 401, 403] },
   adminClientHealth: { hasInput: true, statuses: [200, 400, 401, 403] },

@@ -260,18 +260,17 @@ describe("the week's pace and the people of a period out of the rows", () => {
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("tell a person's line once for all their logins, with what the AI cost for the owner alone", async (context) => {
+  it("tell a person's line once for all their logins", async (context) => {
     if (!testDb) return context.skip();
     const { users, people } = made;
-    const week = { from: MONDAY, to: "2026-12-20", ai: new Map([[users.anna, 1_500], [users.annaSecond, 500], [users.vera, 70]]) };
+    const week = { from: MONDAY, to: "2026-12-20" };
     const boss = (await built(teamPeopleSummaryBuilder, "boss", week))!;
     const anna = boss.people.find((one) => one.personId === people.anna)!;
-    expect(anna).toMatchObject({ personCode: "anna", userIds: [users.anna, users.annaSecond], ai: { status: "ready", microUsd: 2_000 }, now: { onShiftUserId: users.anna } });
-    // She did not work, and spent.
-    expect(boss.people.find((one) => one.userIds.includes(users.vera))).toMatchObject({ personId: null, work: null, ai: { status: "ready", microUsd: 70 } });
-    expect((await built(teamPeopleSummaryBuilder, "boss", { ...week, ai: null }))!.people.every((one) => one.ai?.status === "unavailable")).toBe(true);
+    expect(anna).toMatchObject({ personCode: "anna", userIds: [users.anna, users.annaSecond], now: { onShiftUserId: users.anna } });
+    // She did not work.
+    expect(boss.people.some((one) => one.userIds.includes(users.vera))).toBe(false);
     const lena = (await built(teamPeopleSummaryBuilder, "lena", week))!;
-    expect(lena.people.some((one) => "ai" in one || one.userIds.includes(users.cora))).toBe(false);
+    expect(lena.people.some((one) => one.userIds.includes(users.cora))).toBe(false);
     // A period of another page's, or one that has not begun, is not the rows' to answer.
     expect(await built(teamPeopleSummaryBuilder, "lena", { ...week, pageLabel: "ada-1" })).toBeNull();
     expect(await built(teamPeopleSummaryBuilder, "boss", { from: "2026-12-21", to: "2026-12-22" })).toBeNull();
@@ -360,7 +359,7 @@ describe("the old addresses", () => {
       expect(await get("boss", notes)).toMatchObject({ status: 200, asked: true, body: { ruleFrom: "2026-10-15" } });
 
       const people = "team/people-summary?from=2026-12-14&to=2026-12-20";
-      expect(await get("boss", people)).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-11-10" }, people: expect.arrayContaining([expect.objectContaining({ personCode: "anna", ai: expect.anything() })]) } });
+      expect(await get("boss", people)).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-11-10" }, people: expect.arrayContaining([expect.objectContaining({ personCode: "anna" })]) } });
       // The days before that one are not counted by the rule: the old read's.
       expect(await get("boss", "team/people-summary?from=2026-11-10&to=2026-11-12")).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-10-15" } } });
       expect((await get("boss", "team/people-summary?from=2026-12-14&to=2026-12-20&pageLabel=none-1")).status).toBe(404);

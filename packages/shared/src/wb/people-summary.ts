@@ -63,15 +63,12 @@ export interface SummaryPerson {
   work: WorkTotals & { shiftSalesNetMills: number; withoutShiftNetMills: number; overlapNetMills: number } | null;
   previous: WorkTotals | null;
   quality: PeriodShiftQuality;
-  ai?: PersonAiSpend | undefined;
 }
 
 export interface PeriodShiftQuality {
   status: TeamShiftQuality["status"];
   value: PeriodQuality & { replies: number; repliesWithinHour: number } | null;
 }
-
-export type PersonAiSpend = { status: "ready"; microUsd: number | null } | { status: "unavailable" };
 
 export interface PeopleSummary {
   meta: PeriodMeta;
@@ -84,13 +81,6 @@ const iso = (at: number) => new Date(at).toISOString();
 
 /** Pages as a key: "all", or the ids in order. Pure. */
 export const pagesKey = (pages: "all" | readonly number[]) => (pages === "all" ? "all" : `[${[...pages].sort((a, b) => a - b).join(",")}]`);
-
-/** The AI spend of a person's logins from the period's spend (null — not read). Pure. */
-export function aiOf(spend: ReadonlyMap<number, number> | null, userIds: readonly number[]): PersonAiSpend {
-  if (spend === null) return { status: "unavailable" };
-  const spent = userIds.flatMap((id) => (spend.has(id) ? [spend.get(id)!] : []));
-  return { status: "ready", microUsd: spent.length === 0 ? null : spent.reduce((sum, value) => sum + value, 0) };
-}
 
 /** The answers' `meta`, of the window (`knownSince` — the answer's own). Pure. */
 export function metaOf(window: PeopleWindow, knownSince: string | null): PeriodMeta {
@@ -167,21 +157,18 @@ export function storedQualityOf(window: PeopleWindow, shift: ShiftMoney, live?: 
 }
 
 /**
- * The team's people (`teamPeopleSummary`) from the window: everyone with a row of `teamShiftSales`, on shift now or with AI
- * spend of the period (the owner's), one
+ * The team's people (`teamPeopleSummary`) from the window: everyone with a row of `teamShiftSales` or on shift now, one
  * line a person over every login of theirs (a deleted one too; a login of nobody — a line of its own). The numbers from
- * the stored table only. `spend` — the period's AI spend by login (absent — not the viewer's to see; null — not read).
- * Pure.
+ * the stored table only. Pure.
  */
-export function peopleSummaryOf(window: PeopleWindow, spend?: ReadonlyMap<number, number> | null): PeopleSummary {
+export function peopleSummaryOf(window: PeopleWindow): PeopleSummary {
   const { read } = window;
   const rows = new Map(read.response.chatters.map((one) => [one.userId, one]));
   const now = window.now.getTime();
   const onShift = [...window.recent].filter(([, person]) => person.work.some((work) => work.kind === "shift" && work.ongoing && work.startedAt < now))
     .map(([userId]) => userId);
   const groups = new Map<string, number[]>();
-  // Everyone with a row of the window, on shift now, or (the owner's) with AI spend of the period: their column is theirs too.
-  for (const userId of [...rows.keys(), ...onShift, ...(spend ? spend.keys() : [])]) {
+  for (const userId of [...rows.keys(), ...onShift]) {
     const person = read.logins.personOf(userId);
     if (!groups.has(person)) groups.set(person, [...read.logins.loginsOf(userId)].sort((a, b) => a - b));
   }
@@ -222,7 +209,6 @@ export function peopleSummaryOf(window: PeopleWindow, spend?: ReadonlyMap<number
       work,
       previous,
       quality: periodQualityOf(shifts.map((one) => ({ ongoing: one.work.ongoing, quality: storedQualityOf(window, one) }))),
-      ...(spend === undefined ? {} : { ai: aiOf(spend, userIds) }),
     };
   }).sort((a, b) => (b.work?.salesNetMills ?? 0) - (a.work?.salesNetMills ?? 0) || a.userIds[0]! - b.userIds[0]!);
   // The team's middle, for the outliers: the median of the people's averages.

@@ -1,11 +1,12 @@
 import { shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { accountShiftNumbersBuilder, isValidBusinessDateString, numbersOf, teamChatterNumbersBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
+import { accountShiftNumbersBuilder, isValidBusinessDateString, numbersOf, teamChatterNumbersBuilder, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage } from "../world.ts";
 import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team-extra.ts";
+import { ownerOnly } from "./settings-common.ts";
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
-import { teamChatterStats, teamPeopleSummary, teamPersonShifts, teamShiftSales, type DemoShiftNumbers, type TeamPeriod } from "./team-stats.ts";
+import { aiSpendLogins, teamChatterStats, teamPersonShifts, teamShiftSales, type DemoShiftNumbers, type TeamPeriod } from "./team-stats.ts";
 import { shiftNumbersRow, teamShiftReview, teamShiftReviewChat, teamShiftReviewSearch, teamShiftReviewSummary } from "./team-review.ts";
 import {
   DAY,
@@ -407,7 +408,13 @@ export const teamHandlers: DemoHandlers = {
     if (!scope) return FORBIDDEN();
     const period = teamPeriodOf(request, scope);
     if (isDemoReply(period)) return period;
-    return teamPeopleSummary(request, period, shiftNumbersFor(request)) ?? BEFORE_THE_DEMO();
+    const { from, to } = request.query as { from: string; to: string };
+    return builtOf(teamPeopleSummaryBuilder, request, { from, to, pageLabel: period.pageLabel }) ?? BEFORE_THE_DEMO();
+  },
+
+  adminAiSpendLogins: (request) => {
+    const period = ownerOnly(request) ?? teamPeriodOf(request, []);
+    return isDemoReply(period) ? period : aiSpendLogins(request, period);
   },
 
   teamAuthorship: (request) => {
