@@ -148,4 +148,3 @@ export * from "./wb/topics.ts";
 export * from "./wb/types.ts";
 export * from "./wb/viewer.ts";
 export * from "./wb/work.ts";
-export * from "./workboard-boot.ts";

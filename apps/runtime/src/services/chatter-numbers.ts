@@ -7,12 +7,12 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
-import { cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readWholeWork, type PersonWork, type WholeWork } from "./chatter-shifts.ts";
-import { openingsHashOf } from "./automated-texts.ts";
+import {
+  cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, readPeopleWorkOfLogins, readPeopleWorkViews, readWholeWork,
+  type PersonWork, type WholeWork,
+} from "./chatter-shifts.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
-import { remembered, type MemoApp, type MemoKeep } from "./read-memo.ts";
-import { readPeopleWorkBookOfLogins, readPeopleWorkBookViews, readWholeWorkBook } from "./shift-book.ts";
-import { readJobNumbers, shiftJobsOf, type ShiftJob, type ShiftNumbersCounted, type TeamShiftJobs } from "./shift-count.ts";
+import { readJobNumbers, shiftJobsOf, type ShiftJob, type TeamShiftJobs } from "./shift-count.ts";
 import { storedRowsFor, type ShiftNumbersStore } from "./shift-numbers.ts";
 import { BadRequestError } from "./errors.ts";
 
@@ -75,17 +75,11 @@ export async function teamShiftJobs(
      * two hours before its midnight) and ends no later than a day after `to`: the read's margins.
      */
     holds?: ((shift: ComputedWork) => boolean) | undefined;
-    /**
-     * The old closed work from the shift book. The screens' reads pass it; the job that stores the numbers and its check
-     * compute from the minutes.
-     */
-    fromBook?: boolean | undefined;
     /** Everyone's whole work around this very window (`readWorkAroundShifts`), read already: several reads of one answer share it. */
     whole?: WholeWork | undefined;
   },
 ): Promise<TeamShiftJobs> {
   const { from, to, now, scope, userIds } = input;
-  const book = input.fromBook === true;
   const around = aroundShifts({ from, to, now });
   const holds = input.holds ?? ((shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime());
   const foundOf = (people: ReadonlyMap<number, PersonWork>) => [...people].flatMap(([userId, person]) => person.work
@@ -95,19 +89,18 @@ export async function teamShiftJobs(
   if (userIds === undefined) {
     // Everyone's: the shifts on the pages asked and their colleagues on every page, from ONE read of the window. Each
     // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
-    const views = await readPeopleWorkBookViews(app.db, { ...around, scope }, { book });
+    const views = await readPeopleWorkViews(app.db, { ...around, scope });
     const found = foundOf(views.scoped);
     return shiftJobsOf(app.db, { found, everyone: views.everyone, around, now });
   }
 
-  // The screens: the person's shifts and their colleagues from one read of everyone's work.
-  const whole = input.whole ?? (book ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined);
-  if (whole !== undefined) {
-    const found = foundOf(await loginsWorkOfWhole(whole, { userIds, pages: scope }));
-    return shiftJobsOf(app.db, { found, everyone: cutWholeWork(whole, null), around, now });
+  // The person's shifts and their colleagues from one read of everyone's work, when there is one.
+  if (input.whole !== undefined) {
+    const found = foundOf(loginsWorkOfWhole(input.whole, { userIds, pages: scope }));
+    return shiftJobsOf(app.db, { found, everyone: cutWholeWork(input.whole, null), around, now });
   }
 
-  const people = await readPeopleWorkBookOfLogins(app.db, { ...around, pages: scope, userIds }, { book: false });
+  const people = await readPeopleWorkOfLogins(app.db, { ...around, pages: scope, userIds });
   const found = foundOf(people);
   if (found.length === 0) return { jobs: [], openings: [] };
   return shiftJobsOf(app.db, { found, everyone: readPeopleWork(app.db, { ...around, pages: "all" }), around, now });
@@ -118,43 +111,9 @@ function aroundShifts({ from, to, now }: { from: Date; to: Date; now: Date }): {
   return { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
 }
 
-/**
- * Everyone's whole work a read of the shifts of [from, to) is cut from (`teamShiftJobs`): the old closed pieces from the
- * shift book, or, of a window the book holds too little of, all of it from the minutes.
- */
-export async function readWorkAroundShifts(db: Database, window: { from: Date; to: Date; now: Date }): Promise<WholeWork> {
-  const around = aroundShifts(window);
-  return (await readWholeWorkBook(db, around))?.whole ?? await readWholeWork(db, around);
-}
-
-/** How long the live numbers of a shift serve: what was bought and what was sent change them. */
-export const LIVE_NUMBERS_KEEP: MemoKeep = { drops: ["sales", "sent"], freshMs: 10_000, serveMs: 15_000 };
-
-/**
- * What a shift's live numbers are counted from besides the facts and the minute: the login, the shift, its pages and
- * which of them it answers for whole, its watch windows, its colleagues, the openings. A bound that is only «now» (a
- * going shift's end, a watch or a colleague's span up to it) is left out: it moves every minute, and the answer is
- * seconds old at most. Pure.
- */
-export function liveShiftKeyOf(job: ShiftJob, openings: readonly string[]): string {
-  const { ongoing, startedAt } = job.shift;
-  return JSON.stringify([
-    job.userId, job.username, startedAt, ongoing ? "going" : job.end,
-    job.pages.map((page) => page.id).sort((a, b) => a - b),
-    [...job.allFansPageIds].sort((a, b) => a - b),
-    job.pageWatches.map((watch) => [watch.pageId, watch.from, watch.to >= job.end ? "end" : watch.to, watch.handedOver]).sort(),
-    job.colleagueSpans.map((span) => [span.pageLabel, span.userId, span.from, ...(ongoing ? [] : [span.to])]).sort(),
-    openingsHashOf(openings),
-  ]);
-}
-
-/**
- * `readJobNumbers` through the api's memory (read-memo.ts): the same shift is counted once for everybody who looks at it,
- * whoever they are — the key names the shift as this read cut it to its pages. The job that stores the numbers and its
- * check count with `readJobNumbers` itself.
- */
-export function readLiveJobNumbers(app: MemoApp, job: ShiftJob, openings: readonly string[]): Promise<ShiftNumbersCounted> {
-  return remembered(app, `jobNumbers|${liveShiftKeyOf(job, openings)}`, LIVE_NUMBERS_KEEP, () => readJobNumbers(app.db, job, openings));
+/** Everyone's whole work a read of the shifts of [from, to) is cut from (`teamShiftJobs`). */
+export function readWorkAroundShifts(db: Database, window: { from: Date; to: Date; now: Date }): Promise<WholeWork> {
+  return readWholeWork(db, aroundShifts(window));
 }
 
 /**
@@ -169,7 +128,7 @@ export async function shiftRowsOf(
 ): Promise<Array<ShiftNumbersRow | null>> {
   const stored = options.fromTable ? await storedRowsFor(app, found, options.store) : new Map<ShiftJob, ShiftNumbersRow>();
   const live = options.liveFallback ?? true;
-  return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readLiveJobNumbers(app, job, found.openings) : null));
+  return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readJobNumbers(app.db, job, found.openings) : null));
 }
 
 /** The answer's lines, one a person (`chattersOfShifts`): whose each login is, is the registry's (person-logins.ts). */
@@ -206,7 +165,7 @@ export async function readTeamChatterNumbers(
   const { from, to } = numbersWindowOf(input, now);
   // One person: every login of theirs (person-logins.ts), on the viewer's pages.
   const userIds = input.userId === undefined ? undefined : (await loginsOfPersonOf(app.db, input.userId)).userIds;
-  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds, fromBook: true });
+  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds });
   if (found.jobs.length === 0) return { from: from.toISOString(), to: to.toISOString(), chatters: [], serverNow: now.toISOString() };
   const rows = await shiftRowsOf(app, found, { fromTable: true });
   const chatters = await chattersByPerson(app, found.jobs, rows.map((row) => row!));

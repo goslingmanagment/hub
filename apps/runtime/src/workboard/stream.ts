@@ -4,6 +4,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import type { HumanAuthPrincipal } from "../services/auth.ts";
 import { ServiceUnavailableError } from "../services/errors.ts";
 import { startPgListener, type PgListener } from "../services/pg-listen.ts";
 import { workboardQueues } from "./health.ts";
@@ -26,7 +27,7 @@ import { wireOf } from "./wire.ts";
  */
 
 export const WB_BEAT_MS = 5_000;
-/** So often a listener's sign-in, rights and the switch are asked for again, whatever happened. */
+/** So often a listener's sign-in and rights are asked for again, whatever happened. */
 export const WB_CHECK_MS = 60_000;
 export const WB_LISTENERS_PER_SESSION = 4;
 export const WB_LISTENERS = 200;
@@ -93,8 +94,6 @@ export interface WorkboardFeedOptions {
   connectionString: string;
   build: string;
   logger: Pick<AppContext["logger"], "warn" | "info" | "error">;
-  /** Rows of these kinds changed; `all` — more than were read. Said before any listener hears of it. */
-  onChanges?: (kinds: ReadonlySet<WbKindName> | "all") => void;
 }
 
 export class WorkboardFeed {
@@ -110,8 +109,6 @@ export class WorkboardFeed {
   private lag: { at: number; ms: Record<WbLane, number> } = { at: 0, ms: { chat: 0, work: 0 } };
   private failing = false;
   private drained = false;
-  /** How far `onChanges` was told. */
-  private told: WbRevs = { chat: 0, work: 0 };
   private readonly waiting = new Set<() => void>();
 
   constructor(private readonly options: WorkboardFeedOptions) {
@@ -251,7 +248,6 @@ export class WorkboardFeed {
       if (this.failing) this.options.logger.info("Workboard's stream: the database answers again");
       this.failing = false;
       if (seen.queues !== null) this.lag = { at: Date.now(), ms: lagOf(seen.moment, seen.queues) };
-      this.announce(seen.changes, seen.moment.revs);
       const known: Known = { moment: seen.moment, kinds: [...seen.moment.kinds.keys()].sort().join(","), health: JSON.stringify(seen.moment.health) };
       for (const [listener, start] of seen.starts) this.serve(listener, known, start, seen.changes);
       // Whose rights those are is made of them.
@@ -266,15 +262,6 @@ export class WorkboardFeed {
       }
       if (this.listeners.size > 0 && !this.drained) this.retry ??= setTimeout(() => { this.retry = null; void this.look(); }, FAILED_AGAIN_MS).unref();
     }
-  }
-
-  /** What the api remembers of the old reads (api/server.ts) goes before a tab hears it has to read again. */
-  private announce(changes: ReadonlyMap<WbCursor, readonly WbChangedRow[] | null>, revs: WbRevs): void {
-    const lists = [...changes.values()];
-    const kinds = new Set(lists.flatMap((rows) => rows ?? []).filter((row) => row.rev > this.told[row.lane]).map((row) => (row.gone ?? row).kind));
-    this.told = revs;
-    if (lists.includes(null)) this.options.onChanges?.("all");
-    else if (kinds.size > 0) this.options.onChanges?.(kinds);
   }
 
   /** One reader's part of what was read. */
@@ -370,6 +357,10 @@ export class WorkboardFeed {
     this.last(listener, resync("rights"));
   }
 }
+
+/** Whose waits are counted together: the device token's or the session's. */
+export const sessionKeyOf = (principal: HumanAuthPrincipal): string =>
+  (principal.deviceTokenId !== undefined ? `token:${principal.deviceTokenId}` : `session:${principal.authSessionId ?? `user:${principal.user.id}`}`);
 
 /**
  * The stream's frames as one answer: at once when there is something to say, else after the wait (0 — no wait). `cursor` —

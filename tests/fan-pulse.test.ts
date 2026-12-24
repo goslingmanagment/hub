@@ -3,7 +3,7 @@ import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_
 import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
 import { calibratePulse, peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
-import { contactReport } from "../apps/runtime/src/services/fan-pulse-report.ts";
+import { contactReport, contactTries } from "../apps/runtime/src/services/fan-pulse-report.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { collections, compare, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
@@ -603,13 +603,15 @@ describe("Contact dates on a shared shift", () => {
       team(14), fan(11), campaign(9), team(7), team(1)];
     lines.at(-1)![2] = null;
     const person = { ...account, firstPaid: new Date(at(30)) };
-    const report = contactReport([person], new Map([["33", talk(lines)]]), [row(lines)], now);
+    const triesOf = (one: PulseAccount) => contactTries(one, talk(lines), row(lines), now);
+    const report = contactReport([triesOf(person)!], now);
+    expect(report.eligible).toBe(1);
     expect(report.total).toEqual({ fans: 1, attempts: 4, replies: 2, returned: 1, pending: 1 });
     expect(report.team.find((s) => !s.name)).toMatchObject({ attempts: 1, replies: 0, pending: 1 });
     expect(report.team.find((s) => s.name === "Agent")).toMatchObject({ attempts: 3, replies: 2, returned: 1 });
     const recent = { ...person, firstPaid: new Date(at(6)) };
-    expect(contactReport([recent], new Map([["33", talk(lines)]]), [row(lines)], now).total.attempts).toBe(1);
-    expect(contactReport([{ ...person, history: "unverified" }], new Map([["33", talk(lines)]]), [row(lines)], now).eligible).toBe(0);
+    expect(triesOf(recent)).toHaveLength(1);
+    expect(triesOf({ ...person, history: "unverified" })).toBeNull();
   });
 
   it("honours a newer personal send visible on another page without changing this chat's turn", () => {

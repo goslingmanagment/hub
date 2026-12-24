@@ -40,7 +40,6 @@ import type { AppContext } from "../../bootstrap.ts";
 import type { AgentAuthPrincipal } from "../../services/auth.ts";
 import { POSTS_CANONICALIZER_VERSION } from "../../services/canonicalize/posts.ts";
 import { loadEffectiveConfigField } from "../../services/effective-config.ts";
-import { markReadOnlyRequest } from "../../services/server-timing.ts";
 import { toSafeNumber, toSafeNumberOr } from "./errors.ts";
 import { buildAgentEvidence } from "./epistemics.ts";
 import { IDENTITY_PLANES, MESSAGE_PLANES, MONEY_CLAIM_FIELDS, MONEY_PLANES, CRM_PLANES, planesNotRead } from "./planes.ts";
@@ -443,8 +442,6 @@ export async function handleAgentResolve(
   principal: AgentAuthPrincipal,
   body: AgentResolveBody,
 ): Promise<AgentResolveResponse> {
-  // A read by POST that needs no capability: nothing else says so (api/own-writes.ts).
-  markReadOnlyRequest();
   const scope = await beginAgentRequest(appContext, principal, { operation: "agentResolve" });
   try {
     const claimFields = body.claim?.fields ?? null;

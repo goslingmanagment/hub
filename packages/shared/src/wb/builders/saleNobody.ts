@@ -13,7 +13,7 @@ export interface WbSaleNobody {
   serverNow: string;
 }
 
-/** The answer of its parts, on both roads. `open` — every sale nobody holds; one whose transaction no longer stands has a day alone. */
+/** The answer of its parts. `open` — every sale nobody holds; one whose transaction no longer stands has a day alone. */
 export function saleNobodyOf(
   open: readonly { day: string; sale: WbNobodySale | null }[], candidates: WbSaleRecipient[], waitingDecisions: WbWaitingDecision[], now: Date,
 ): WbSaleNobody {

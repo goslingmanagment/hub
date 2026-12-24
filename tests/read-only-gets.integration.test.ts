@@ -32,6 +32,7 @@ import { listenOnLoopback } from "./helpers/network.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
+import { RowsBench, settledByHand } from "./helpers/workboard-rows.ts";
 
 // A read of Workboard writes nothing: every GET the screens are drawn from answers on connections that refuse a write
 // (`default_transaction_read_only`), a report in «Проверка» with Gengar's 10 minutes long up and the person's signature
@@ -71,7 +72,7 @@ const OWNER = ["boss"] as const;
 const WITH_EXTENSION = ["anna", "boss", "extension"] as const;
 const made = { shift: 0, handin: 0, take: 0, order: "", pot: 0, binding: 0 };
 
-/** What Workboard's screens are drawn from, by screen (the reads that move to rows kept in memory). */
+/** What Workboard's screens are drawn from, by screen. */
 const READS: readonly Read[] = [
   // The frame.
   { op: "me", as: WITH_EXTENSION },
@@ -326,6 +327,8 @@ describe("Workboard's reads on connections that refuse a write", () => {
         if (error.code === "25006") refused.push(`${asking}: ${error.message ?? ""}`);
       });
     });
+    settledByHand.add(readOnlyPool);
+    await new RowsBench(testDb.pool).settle();
     const readOnlyDb = createDb(readOnlyPool);
     const readOnlyApp = { ...createTestAppContext(testDb), pool: readOnlyPool, db: readOnlyDb, analyticsDb: readOnlyDb };
     Object.assign(readOnlyApp.config, { ledgerUrl: `http://${address.host}:${address.port}`, ledgerPayoutsKey: "test-payouts-key" });

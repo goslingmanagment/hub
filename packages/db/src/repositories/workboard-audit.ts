@@ -191,11 +191,6 @@ export async function settleRecoveredWbDays(db: Database, kind: string, now: Dat
        and not exists (select 1 from wb_dirty d where d.src = ${WB_DAY_MARK} and d.ref = a.key and d.marked_at <= ${now.toISOString()}::timestamptz)`);
 }
 
-/** The rows are switched off: there is nothing to be wrong. */
-export async function settleAllWbMistakes(db: Database): Promise<void> {
-  await db.execute(sql`update wb_audit set resolved_at = clock_timestamp() where resolved_at is null`);
-}
-
 export interface WbMistake {
   kind: string;
   key: string | null;

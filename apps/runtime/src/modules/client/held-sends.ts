@@ -25,10 +25,11 @@ export function registerClientHeldSendsRoutes(server: ApiServer, ctx: ApiModuleC
     // requirePrincipal: no principal → 401, an agent key → 403.
     const principal = await requirePrincipal(request);
     const { query } = request;
-    const old = () => listClientHeldSendsForStaff(appContext, principal, { query, pageScope: pageScopeFor(principal) });
-    // The rows hold what waits for a person now, of every page of the reader; the trail and one page's list are the old read's.
-    if (query.state !== "held" || query.pageLabel !== undefined) return old();
+    // The rows hold what waits for a person now, of every page of the reader; the trail and one page's list are in none.
+    if (query.state !== "held" || query.pageLabel !== undefined) {
+      return listClientHeldSendsForStaff(appContext, principal, { query, pageScope: pageScopeFor(principal) });
+    }
     requireDashboardUser(principal);
-    return fromRows(appContext, principal, heldSendsBuilder, { limit: query.limit, offset: query.offset }, old);
+    return fromRows(appContext, principal, heldSendsBuilder, { limit: query.limit, offset: query.offset });
   });
 }

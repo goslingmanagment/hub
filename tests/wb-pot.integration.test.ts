@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   cancelReversalDeductions, closePotRow, createFanslyPage, createModel, grantTeamRole, holdPotAutoPost, insertPaymentReversal, insertPersonLogin,
   insertPersonRow, insertPersonScheduleSlot, insertPot, insertPotChargeAbsorption, insertPotDistribution, insertReversalDeduction, replacePersonWorkingPages,
-  reversePotDistributionRow, setConfigOverride, setPotsSwitch, setStaffingDay, writeScheduleLeave, type Database, type PotInsert,
+  reversePotDistributionRow, setPotsSwitch, setStaffingDay, writeScheduleLeave, type Database, type PotInsert,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
@@ -275,9 +274,8 @@ describe("the rows of the pots", () => {
     await same(await reader("boss"), await reader("anna"));
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("are served, and what they do not hold is read the old way", async (context) => {
+  it("are what the addresses answer with", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     try {
       const cookieOf = async (username: string) => {
@@ -296,7 +294,6 @@ describe("the rows of the pots", () => {
       expect((await get(anna, `account/pots?from=${day(-90)}&to=${day(0)}`)).statusCode).toBe(400);
     } finally {
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

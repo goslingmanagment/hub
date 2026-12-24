@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { teamQuestionsBuilder, teamSwapsBuilder, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -163,7 +161,6 @@ describe("the rows of questions", () => {
 
   it("answers the old addresses from the rows, and says «no such question» of another person's", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

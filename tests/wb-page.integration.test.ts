@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, setConfigOverride } from "@agency_hub_core/db";
+import { createFanslyPage, createModel } from "@agency_hub_core/db";
 import { pagesBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -72,26 +71,11 @@ describe("the rows of pages", () => {
     expect(await bench.rows(await wbViewerOf(app, readers.anna), "page")).toHaveLength(1);
   });
 
-  it("answer the old read only where the switch says, and only when all of them are there", async (context) => {
+  it("are the answer, and there is none while the kind is not computed whole", async (context) => {
     if (!testDb) return context.skip();
-    const ask = async (reader: HumanAuthPrincipal) => (await fromRows(app, reader, pagesBuilder, {}, async () => [])).map((page) => page.label);
-    const serving = async (mode: string) => {
-      await setConfigOverride(app.db, { key: "workboardRows", value: mode, userId: null, groupId: randomUUID() });
-      vi.setSystemTime(Date.now() + 10_000);
-    };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      await serving("shadow");
-      expect(await ask(readers.boss)).toEqual([]);
-      await serving("serve:owner");
-      expect([await ask(readers.boss), await ask(readers.anna)]).toEqual([["mia-1", "mia-2", "ada-1"], []]);
-      await serving("serve");
-      expect(await ask(readers.anna)).toEqual(["mia-1"]);
-      // The kind is not computed whole: the old read answers.
-      await testDb.pool.query("update wb_kinds set filled_from = null where kind = 'page'");
-      expect(await ask(readers.boss)).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+    const ask = async (reader: HumanAuthPrincipal) => (await fromRows(app, reader, pagesBuilder, {})).map((page) => page.label);
+    expect([await ask(readers.boss), await ask(readers.anna)]).toEqual([["mia-1", "mia-2", "ada-1"], ["mia-1"]]);
+    await testDb.pool.query("update wb_kinds set filled_from = null where kind = 'page'");
+    await expect(ask(readers.boss)).rejects.toMatchObject({ statusCode: 503, message: "Считаем, минуту" });
   });
 });

@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { cancelSaleDecision, setConfigOverride } from "@agency_hub_core/db";
+import { cancelSaleDecision } from "@agency_hub_core/db";
 import { potDetailBuilder, reversalDeductionsQueueBuilder, shiftReportBuilder, type WbBuilder } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -292,7 +291,6 @@ describe("the hash of what a press on money signs", () => {
     if (!testDb) return context.skip();
     await bench.settle();
     expect(await readShiftReport(app, actor("anna"), made.shifts.annaGoing)).not.toHaveProperty("contentHash");
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

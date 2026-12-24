@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import {
   customOrderBuilder, customOrderCode, customOrdersBoardBuilder, type WbBuilder, type WbCustomOrdersBoard, type WbKindName, type WireRow,
 } from "@agency_hub_core/shared";
@@ -192,13 +190,12 @@ describe("the rows of customs", () => {
     expect(await shown()).toMatchObject({ state: "given", burning: true });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("answer the old addresses where the switch says, letter for letter", async (context) => {
+  it("answer the old addresses letter for letter", async (context) => {
     if (!testDb) return context.skip();
     const { anna } = fixture.readers;
     const password = "anna-password-for-tests";
     await setUserPassword(app, { userId: anna.user.id, password }, { source: "cli" });
     await bench.settle();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     try {
       const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "anna", password } });

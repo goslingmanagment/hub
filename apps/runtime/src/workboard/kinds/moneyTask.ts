@@ -15,7 +15,7 @@ const named = (task: Task, ids: readonly string[]) => ids.map((id) => `${task}:$
 
 /**
  * What waits for the owner's word about money, one row a question: «мимо площадки», the sales nobody holds, the decisions
- * with no sale, chargebacks. The rules are the old screens' own (services/owner-money-tasks.ts). All of a row is the
+ * with no sale, chargebacks. The rules are services/owner-money-tasks.ts. All of a row is the
  * owner's: it lies in `ownerDoc`, and nobody else is even told there is one. Time changes none of them.
  */
 export const moneyTaskKind: WbKind<Record<never, never>, WbMoneyTaskDoc> = {

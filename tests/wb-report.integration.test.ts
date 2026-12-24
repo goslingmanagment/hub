@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { shiftReportBuilder, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -201,7 +199,6 @@ describe("the rows of reports", () => {
 
   it("answer the old addresses, and leave to them what is not this reader's", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

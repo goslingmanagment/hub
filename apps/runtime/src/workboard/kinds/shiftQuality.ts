@@ -9,8 +9,6 @@ import { workKind } from "./work.ts";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** From here on a shift is listed by its report day (`sale_rule_switch`): the days before are the old read's. */
-const SINCE = "2026-11-09";
 
 /**
  * What a shift came to, by its pages: its messages, replies, PPVs, who was left without an answer, how much of it is the
@@ -27,7 +25,7 @@ export const shiftQualityKind: WbKind<WbShiftQualityDoc, null> = {
   lane: "work",
   stage: 4,
   schema: 1,
-  since: SINCE,
+  since: workKind.since!,
   // A count from the messages takes tenths of a second.
   atOnce: 4,
   inputs: [
@@ -58,17 +56,14 @@ export const shiftQualityKind: WbKind<WbShiftQualityDoc, null> = {
     { timed: "users" },
   ],
   async compute(db, keys, now) {
-    const shifts = (await shiftsOfKeys(db, keys, now)).filter((shift) => shift.day !== null && shift.day >= SINCE);
+    const shifts = (await shiftsOfKeys(db, keys, now)).filter((shift) => shift.day !== null);
     const stored = await storedPartsOf(db, shifts.filter((shift) => !shift.work.ongoing));
     const counted = await countedNow(db, shifts.filter((shift) => !stored.has(shift.key)), now);
     return shifts.map((shift) => rowOf(shift, stored.get(shift.key) ?? counted.get(shift.key)!, stored.has(shift.key)
       ? new Date(now.getTime() + DAY_MS)
       : nextCount(shift, now)));
   },
-  async allKeys(db, now) {
-    const from = Date.parse(`${SINCE}T00:00:00+03:00`);
-    return (await workKind.allKeys(db, now)).filter((key) => Number(key.split(":")[1]) >= from);
-  },
+  allKeys: (db, now) => workKind.allKeys(db, now),
   forViewer({ userId, doc }, viewer) {
     if (viewer.pages === null || viewer.ownLogins.has(userId!)) return doc;
     return { byPage: Object.fromEntries(Object.entries(doc.byPage).filter(([page]) => viewer.pages!.has(Number(page)))) };

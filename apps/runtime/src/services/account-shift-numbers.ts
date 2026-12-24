@@ -6,12 +6,11 @@ import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import type { WholeWork } from "./chatter-shifts.ts";
 import {
-  numbersWindowOf, readLiveJobNumbers, readWorkAroundShifts, shiftRowsOf, teamShiftJobs, type TeamShiftJobs,
+  numbersWindowOf, readJobNumbers, readWorkAroundShifts, shiftRowsOf, teamShiftJobs, type TeamShiftJobs,
 } from "./chatter-numbers.ts";
 import { ownShiftDay, ownWindowHolds, statsWindow } from "./chatter-stats.ts";
 import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
-import { remembered, screenKeep } from "./read-memo.ts";
 import { readScreensRule, ruledWork, type ScreensRule } from "./sale-rule-screens.ts";
 import { chatTeamOf, teamFactsFor } from "./teams.ts";
 
@@ -125,19 +124,13 @@ export async function teamAverage(
   if (pages.length === 0) return null;
   const logins = await loginsOfPeople(app.db, people);
   if (logins.length === 0) return null;
-  // Resolve the reader's scope first. Only the aggregate is shared, and only for the same pages, logins and
-  // grouping into people. An open end moves with the clock, but never share it across a minute or a report day.
   const loginPerson = new Map(facts.logins.map((login) => [login.userId, login.personId]));
   const { from, to, now, rule = null, whole } = input;
-  const end = to.getTime() === now.getTime() ? ["now", Math.floor((to.getTime() - 1) / 60_000)] : to.getTime();
-  const key = JSON.stringify([pages, logins.map((id) => [id, loginPerson.get(id)]), from.getTime(), end, rule]);
-  return remembered(app, `teamAverage|${key}`, screenKeep("sent", "shifts", "people", "sales", "report"), async () => {
-    const closed = await teamShiftJobs(app, {
-      from, to, now, scope: pages, userIds: logins, whole, fromBook: whole === undefined,
-      holds: (shift) => !shift.ongoing && ownWindowHolds(rule, shift, input),
-    });
-    return averageOfClosed(app, closed, loginPerson);
+  const closed = await teamShiftJobs(app, {
+    from, to, now, scope: pages, userIds: logins, whole,
+    holds: (shift) => !shift.ongoing && ownWindowHolds(rule, shift, input),
   });
+  return averageOfClosed(app, closed, loginPerson);
 }
 
 async function averageOfClosed(
@@ -147,8 +140,8 @@ async function averageOfClosed(
   // A shift without a fresh row is counted live, a few at most: never an average of some of the shifts.
   const missing = closed.jobs.filter((_, index) => stored[index] === null);
   if (missing.length > TEAM_AVERAGE_LIVE_AT_MOST) return null;
-  const live = new Map<(typeof missing)[number], Awaited<ReturnType<typeof readLiveJobNumbers>>>();
-  for (const job of missing) live.set(job, await readLiveJobNumbers(app, job, closed.openings));
+  const live = new Map<(typeof missing)[number], Awaited<ReturnType<typeof readJobNumbers>>>();
+  for (const job of missing) live.set(job, await readJobNumbers(app.db, job, closed.openings));
   return teamAverageOf(
     closed.jobs.map((job, index) => ({ userId: job.userId, row: stored[index] ?? live.get(job)! })), (one) => loginPerson.get(one.userId) ?? null,
   );

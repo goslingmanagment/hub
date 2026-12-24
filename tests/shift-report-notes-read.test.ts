@@ -70,7 +70,7 @@ describe("the read behind the notes", () => {
 
   it("reads a chatter's own days over every page: a sale on a page taken from them is still in their note", async () => {
     const { notes } = await read("chatter", [1, 2]);
-    expect(asked).toMatchObject([{ pages: "all", book: true }]);
+    expect(asked).toMatchObject([{ pages: "all" }]);
     expect(notes.map((note) => [note.userIds, note.unreported.sales.map((sale) => sale.pageLabel)])).toEqual([[[ME], ["page-removed"]]]);
   });
 

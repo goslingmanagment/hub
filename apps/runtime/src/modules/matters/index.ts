@@ -8,7 +8,6 @@ import {
   matterTextDigest,
   readClientMatters,
   readMattersList,
-  readMattersWaiting,
   type AgentMatterScope,
 } from "../../services/matters.ts";
 import { requireOwner } from "../../services/auth.ts";
@@ -18,7 +17,6 @@ import {
   quoteReversalDeductions,
   readAgentReversalDeductionsSnapshot,
   readReversalDeductionsQueue,
-  readReversalEvents,
 } from "../../services/reversal-deductions.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
@@ -42,7 +40,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   // The two reads write nothing: a dispute whose time on Gengar's line is over is surfaced by the worker's minutely
   // matters' pass (`surfaceDueSaleDisputes`).
   // The console's list too, with what its rows do not keep (closed matters, when each was last confirmed): Workboard makes
-  // its own of the rows (`mattersListBuilder`), and this address stays the old read.
+  // its own of the rows (`mattersListBuilder`).
   server.get("/api/v1/matters", { schema: routeSchemas.mattersList }, async (request) => {
     const principal = await requirePrincipal(request);
     return readMattersList(appContext, principal, request.query);
@@ -50,7 +48,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/matters/waiting", { schema: routeSchemas.mattersWaiting }, async (request) => {
     const principal = await requirePrincipal(request);
-    return fromRows(appContext, principal, mattersWaitingBuilder, request.query, () => readMattersWaiting(appContext, principal, request.query));
+    return fromRows(appContext, principal, mattersWaitingBuilder, request.query);
   });
 
   server.get("/api/v1/client/matters", { schema: routeSchemas.clientMatters }, async (request) => {
@@ -74,7 +72,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
     return readReversalDeductionsQueue(appContext, request.query, {
-      read: () => fromRows(appContext, principal, reversalDeductionsQueueBuilder, request.query, () => readReversalEvents(db, request.query, new Date())),
+      read: () => fromRows(appContext, principal, reversalDeductionsQueueBuilder, request.query),
     });
   });
 

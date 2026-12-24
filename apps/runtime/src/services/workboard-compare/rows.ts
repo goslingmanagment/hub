@@ -12,7 +12,6 @@ import { wbViewerOf } from "../../workboard/viewer.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../auth.ts";
 import { errorCode } from "./error-code.ts";
 import { differingPaths } from "./paths.ts";
-import { atOneMoment } from "./pulse.ts";
 import type { AnyRowsCheck, RowsAsk } from "./rows/check.ts";
 import { ROWS_CHECKS } from "./rows/index.ts";
 
@@ -45,6 +44,17 @@ async function behind(tx: Database, kinds: Iterable<WbKindName>, now: Date): Pro
   return result.rows[0]?.behind === true;
 }
 
+/** `read` with the process's clock standing at `now`: the command does nothing else beside it. */
+async function atOneMoment<T>(now: number, read: () => Promise<T>): Promise<T> {
+  const clock = Date.now;
+  Date.now = () => now;
+  try {
+    return await read();
+  } finally {
+    Date.now = clock;
+  }
+}
+
 const onTheWire = (answer: unknown): unknown => (answer === undefined ? null : JSON.parse(JSON.stringify(answer)));
 
 /** A moment that knows of all the snapshot has: the snapshot is the first statement's, and this is it. */
@@ -63,7 +73,7 @@ export async function compareQuestion(ask: RowsAsk, check: AnyRowsCheck, asked: 
       if (straight === null) return null;
       if (await behind(tx, straight.kinds, now)) return "behind" as const;
       if (straight.value === null && check.nullLeavesIt === true) return null;
-      const app: AppContext = { ...ask.app, db: tx, analyticsDb: tx, memo: undefined };
+      const app: AppContext = { ...ask.app, db: tx, analyticsDb: tx };
       const old = onTheWire(await atOneMoment(now.getTime(), () => check.old(app, ask.principal, query, now)));
       const found = differingPaths(old, onTheWire(straight.value));
       const turned = await buildFromRows(tx, check.builder, query, ask.viewer, now, (rows) => rows.reverse());

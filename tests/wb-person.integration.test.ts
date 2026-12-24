@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   createFanslyPage, createModel, grantTeamRole, insertPersonLogin, insertPersonRow, insertPersonScheduleSlot, replacePersonRights,
-  replacePersonWorkingPages, setConfigOverride, upsertPersonPayoutDetails, writeScheduleLeave,
+  replacePersonWorkingPages, upsertPersonPayoutDetails, writeScheduleLeave,
 } from "@agency_hub_core/db";
 import { accountStartBuilder, moscowDayOfMs, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
@@ -191,8 +190,7 @@ describe("the rows of people", () => {
     if (!testDb) return context.skip();
     const { rows } = await query("select count(*)::int as n from wb_rows where kind = 'person' and concat(doc, owner_doc) ~ '55501|7000001'");
     expect(rows).toEqual([{ n: 0 }]);
-    // The person's own session still reads the words, whatever the rows are at.
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
+    // The person's own session reads the words.
     const server = await buildApiServer(app);
     try {
       const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "anna", password: password("anna") } });
@@ -203,7 +201,6 @@ describe("the rows of people", () => {
       expect(team.json().people.map((person: { code: string }) => person.code)).toEqual(["lena", "anna", "nina"]);
     } finally {
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

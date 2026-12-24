@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import {
   guideKeyOf, shiftReportNotesBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_MONEY_RULE_KEY, type WbBuilder, type WireRow,
 } from "@agency_hub_core/shared";
@@ -329,7 +327,6 @@ describe("what stands between a day's shifts and its report, out of the rows", (
 describe("the old addresses", () => {
   it("answer from the rows, and by the old reads what the rows do not know", async (context) => {
     if (!testDb || !door) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     // The addresses take the clock's time, and the mirror has to follow the ledger by it.
     bench.now = new Date();
     await mirrored();

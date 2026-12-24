@@ -13,13 +13,14 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   the role and the pages) and whether the session is narrow. A copy in the browser goes when they sign out
   or their rights change.
 - **A decision about money, and whatever is written, reads the database** (the ledger, for what is the ledger's), never a
-  cache. ESLint keeps `read-memo.ts` and `homes-now.ts` out of the six services that write money.
-- What is there to use: `remembered` (`read-memo.ts`) keeps an answer in the api's memory until one of its topics changes;
-  `workboard-live.ts` tells an open tab which topics changed for this reader (a new source gets its topic and its rule in
-  `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
-  screen asks; `api/own-writes.ts` drops the memory after a write. The memory does not hear the ledger change: give its answers
-  a lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
-- **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are the next way to read, served to nobody until the switch says so. A write to a
+  cache. ESLint keeps the rows (`workboard/rows-read.ts`, `workboard/ledger-read.ts`) out of the six services that write money.
+- What is there to use: a screen's GET is `fromRows(app, principal, builder, query)` (`apps/runtime/src/workboard/rows-read.ts`),
+  one answer of one moment. While this release has not computed a kind it takes, the answer is a 503 «Считаем, минуту» with
+  `Retry-After`, never an empty one; a day before a kind's first simply has nothing. `fromRowsOr` has a plain count of the tables
+  behind it, for the days before the screens count by the sale rule, and `fromLedgerRows` (`ledger-read.ts`) the ledger itself.
+  An answer of whole weeks that costs seconds may be held for minutes (`holdMs` of `runAnalytics`, `analytics-budget.ts`):
+  «Продажи», the coverage, a closed shift's talk. Nothing else is remembered between two requests.
+- **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are how its screens are read. A write to a
   table under `wb_track` leaves a mark in `wb_dirty`, committed with it; two lanes in the scheduler process
   (`apps/runtime/src/workboard/lane.ts`: `chat` — messages, `work` — shifts and money) turn marks and moments (`due_at`) into
   rows of `wb_rows`, each lane under its own growing revision. What a row is made of is a kind (`kind.ts`, one file each in
@@ -29,40 +30,40 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
   - The first stage of `work` is the days of sales: `day-inputs.ts` says which days a mark of each table leads to, the lane
     asks for them, and `day-loop.ts` computes them beside it, a day at a time, by `refreshSaleHomesForDay` into `sale_homes`.
-    Nobody else asks for a day: the worker's hourly and nightly passes are the net, all there is while the switch is off, and
+    Nobody else asks for a day: the worker's hourly and nightly passes are the net, and
     `wb_audit` says `missed_mark` of a day they had to change that no mark had asked for. `sale_home_refresh_due` is for a day
     asked for by name (a migration, a hand in the database). A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
     fails without it) and its columns under `wb_track` (the loop reads as `wb_projector` up to the first write).
-  - A rule has one home: a kind calls what the old read calls, from a pure module named in `kindServices` (`eslint.config.mjs`).
+  - A rule has one home: a kind calls what every other reader of the tables calls, from a pure module named in `kindServices` (`eslint.config.mjs`).
   - `person` — everyone of the registry, for their team; in their own row, `own`: «Начало» and the records of their teams.
     `teamPeople`, `teamRoles`, `accountStart` are made of it. A chatter in their first week has `newcomer`, for the owner and
-    whoever leads them: «Начало» on the pages the reader sees, when they first worked (`teamNewcomers`, with the numbers of `shiftQuality`). Not in it, so read the old way: what only Hub «Люди» shows (contacts,
+    whoever leads them: «Начало» on the pages the reader sees, when they first worked (`teamNewcomers`, with the numbers of `shiftQuality`). Not in it, so read from the tables: what only Hub «Люди» shows (contacts,
     keys, notes, the owner's list) and where a person is paid: the row knows only since when it is written.
     The role reads `users.has_password`, `person_payout_details.written_at` and, every quarter of an hour, `wb_v_login_seen`.
   - «Ждут вас» is five kinds: `matter` (the open ones; what a matter with money saw is the owner's alone, in `owner_doc`),
     `matterCheck` (whether a kind's source answered, by timer), `waitingOrders` (paid and not given, while nobody leads
-    customs), `question` (every one ever asked, and its swap for the pages' team) and `heldSend`. `GET /api/v1/matters` stays on
-    the old read: the console and the agents' door show the closed ones and when each was last confirmed. Whoever has not
+    customs), `question` (every one ever asked, and its swap for the pages' team) and `heldSend`. `GET /api/v1/matters` is read
+    from the tables: the console and the agents' door show the closed ones and when each was last confirmed. Whoever has not
     signed in yet leads nobody: that is `users.has_password`, for the projector may not read the hash.
   - `sale` — one sale since the rule (`SALE_RULE_SINCE_DAY`) with all that is said of it: the home from `sale_homes`, each share's
-    day (`share-days.ts`, the same as on the old screens), the decision, claims, the reports that name it, a chargeback, the pot.
+    day (`share-days.ts`), the decision, claims, the reports that name it, a chargeback, the pot.
     Its page and whoever has a share see it; nobody's sale, and one not placed yet, the owner alone. How it was settled goes
     only to the page's lead and to those with a part in it. People are ids here: names are in `person`.
   - `moneyTask` — a question to the owner about money a row, theirs alone (all of it in `owner_doc`): «мимо площадки», sales
     nobody holds, decisions with no sale, chargebacks. `offPlatformPending`, `saleNobody`, `saleDecisionsUnlinked`,
-    `reversalDeductionsQueue` are made of it, and `services/owner-money-tasks.ts` is their rule on both roads. What a chargeback
+    `reversalDeductionsQueue` are made of it, and `services/owner-money-tasks.ts` is their rule. What a chargeback
     comes to in pay is the ledger's live word: Hub adds it to the answer, no row has it.
   - `pot` — a row for the list of the pots (`all`), one a pot, one a pot's day: a tip writes its day and its pot, not all the
     pot ever gave. `potsList`, `potDetail`, `accountPots` are made of it. The owner sees the whole (`owner_doc`); anybody else
     their own lines, their part of what is to come, and the balance of a pot they are in today. A builder's null — a pot
-    or a day the rows do not have (people are named only for the days still to be given out) — is asked of the old read. The
+    or a day the rows do not have (people are named only for the days still to be given out) — is read from the tables (`pots.ts`). The
     ledger's old pots come from the mirror, so an answer made of rows has them as of its last visit.
   - `ledgerPay`, `ledgerReport`, `ledgerQuestion` — the ledger's answers out of its mirror: everybody's month of pay (the
     owner's), a person's own (theirs, with the right `sees_own_pay`), a day of shift reports (the owner's; a person's own), the
     open questions (the owner's). A lead reads none. Hub accrues nothing here: `services/ledger-{pay,report,question}-rules.ts`
-    read the answers for both roads, a period is added up in micro-dollars and rounded once (`packages/shared/src/wb/rules/ledger-pay.ts`).
+    read the answers for the rows and for a live one alike, a period is added up in micro-dollars and rounded once (`packages/shared/src/wb/rules/ledger-pay.ts`).
     What Hub cannot read, or cannot add up to the ledger's own sum, leaves the row without its field. Then, for a day before
-    the mirror's and while the mirror lags, the old GET asks the ledger as before (`workboard/ledger-read.ts`). Never of the
+    the mirror's and while the mirror lags, the GET asks the ledger itself (`workboard/ledger-read.ts`). Never of the
     rows: a payout's brief, a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
   - «Реактивация» is four kinds of the lane `chat` (0511): `fanPulsePages`, `fanPulseList`, `fanPulsePreviews` are made of them.
     `pulse` — a fan of a page, one row for everybody: who they are, what `services/fan-pulse-rules.ts` decided, the chat's last
@@ -72,12 +73,12 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
   - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before
     it. `pulsePage` — a page's figures, added up of what each fan's row left for it, the calibration as of the last Moscow
-    midnight. `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
+    midnight, the owner's «Контакт с базой» of thirty days with it (`contacts`: absent until every fan's row left its tries). `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
-    OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. Read the old way: a chat's
-    history, and the owner's own list, for his thirty days (`calibration.reach`) are in no row.
-  - `work` — a piece of a person's work, a shift or a look-in, by its login and its start: all the shift book keeps of it, since
-    the first day the book covers. `teamShifts` is made of it. The rule is `chatter-work.ts` on both roads. One going on keeps moments (the
+    OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. A chat's
+    history is in no row.
+  - `work` — a piece of a person's work, a shift or a look-in, by its login and its start: all there is to tell of it, since
+    15.10.2026. `teamShifts` is made of it. The rule is `chatter-work.ts` for everybody. One going on keeps moments (the
     last action, since when it is silent) and its reader counts the minutes (`workAt`), so the clock writes nothing; it ends at its `due_at`.
     A late minute, a hand-in, a line of the schedule leads to every piece of that person it can reach, and a key no piece has goes.
     Whether its review has a note is told to the owner and to whoever leads a team.
@@ -89,41 +90,41 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     alone. Counted anew once a minute, as `shiftQuality` is; what is late at a moment, `packages/shared/src/wb/shift-live.ts`. It names fans: a page
     taken from the login changes it at once. `accountShiftLive` is made of it. Whether a page's events come is `wb_v_page_stops` (0515).
   - `workboardNav` is made of what its parts are; what no row has (`WbNavAside`: «Обучение», the rule's day, OnlyFans' switch)
-    the server gives the builder as its question. The menu of a login of nobody is the old read's.
-  - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`, since 09.11.2026: a closed one as the job
+    the server gives the builder as its question.
+  - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`: a closed one as the job
     stored it (`shift_numbers`, 0512), one going on counted from its messages once a minute, at its login's own second. The count is
-    `shift-count.ts` (the facts of a review in `shift-review-facts.ts`) on both roads, what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
+    `shift-count.ts` (the facts of a review in `shift-review-facts.ts`), what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
     `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
     money is counted by: since when by the rule, whose each login is, since when it works.
-  - The shifts' money is counted in one place, pure, for the old reads and for the rows: `packages/shared/src/wb/sale-credit.ts`
+  - The shifts' money is counted in one place, pure, for the plain count and for the rows: `packages/shared/src/wb/sale-credit.ts`
     (whom a home credits), `shift-money.ts` (a team's shifts, what is outside them), `own-stats.ts` (a person's), `team-reports.ts`
     (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
     made so, and `teamPeopleSummary` (`people-summary.ts`: a line a person). Null — a day before the screens count by the rule
-    (`sale_rule_switch`), a page not this reader's — is asked of the old read. What the AI cost is in no row: the owner's
+    (`sale_rule_switch`), a page not this reader's — is counted from the tables. What the AI cost is in no row: the owner's
     column of «Команда» is a read of its own (`adminAiSpendLogins`).
   - `guide` — a person's estimate of a week as the job left it, theirs and the owner's. How the week goes against it (`weeklyPace`)
     moves with every minute, so it is in no row: `packages/shared/src/wb/rules/weekly-pace.ts` counts it at the moment asked.
   - A person's own journal (`accountShiftJournal`) and the shift going on (`accountCurrentShift`) have no kind: `own-stats-rows.ts`
     counts the statistics of every login of theirs of `work`, `sale` and `shift`, and `own-shift-rows.ts` pairs each shift with its
-    reports (`ledgerReport`, `report`), the one pairing on both roads. Asked of the old read: a login of nobody, days before the
+    reports (`ledgerReport`, `report`), the one pairing there is. Counted from the tables: a login of nobody, days before the
     rule or before what the rows hold, and the journal also while the ledger's mirror stands still. Messages sent outside every
     piece of work are in no row, so they are missing from the rows' count of how one's messages were written.
   - `shiftReportNotes` has no kind either: a day's note is made at the moment asked of the shifts' money and of the report's sum
     in `ledgerReport` (`rules/report-note.ts`). A day with a breakdown saved in the ledger is paired line by line by the platform's
-    references, which no row has: Hub's own read answers it. Whose a report is the rows know by the registry's code, the old
-    read only by a login of the same name, so a person who signs in otherwise has notes in the rows alone.
+    references, which no row has: `services/shift-report-notes.ts` answers it from the tables. Whose a report is the rows know by the
+    registry's code, that one only by a login of the same name.
   - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of
-    (`reportFor`, both in `services/shift-report-read.ts`: the old read calls the same two); `forViewer` cuts them for one. A
+    (`reportFor`, both in `services/shift-report-read.ts`: a write's answer is made by the same two); `forViewer` cuts them for one. A
     shift merged into another is the other's key, one the reader has no page of is `closed`. `shiftReport`, `shiftReportCurrent`,
     `shiftReportsList` are made of it, and `teamShiftReports` of its `card` (`services/shift-report-card.ts`), cut to the pages of
     the reader's teams, wider than the pages a report is opened by; the moment and the person's other shifts are put in by
     `reportAt`, so no minute changes a row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
-    browser brings nothing now — `services/shift-report-live.ts` puts them into the answer on both roads. A tab asks Hub for
+    browser brings nothing now — `services/shift-report-live.ts` puts them into the answer. A tab asks Hub for
     them only when the `ledger…` and `sourceHealth` rows do not tell (`apps/workboard/src/screens/report/beside.ts`). `contentHash`
     (`packages/shared/src/wb/content-hash.ts`) is what a signature would be put under: no command about money asks for it yet.
   - The rows that only look around at a mark, and mostly stay as they were, are an input's `later`: computed once in some
@@ -142,16 +143,16 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     old; a list takes them by day, one that has not ended by the day `WB_CUSTOM_LIVE_DAY`. The days left, the burning and the steps a
     reader may take are the builders' (`packages/shared/src/custom-order-rules.ts`), so midnight changes no row. «Сверено» is read
     once a minute from `wb_v_system_routines` (0507). Who may be named the taker (`customOrderTakers`) and the list of changes
-    (`customOrderChanges`) are read the old way.
+    (`customOrderChanges`) are read from the tables.
   - `source`, `sourceFan`, `sourceView` — «Источники»: the reviewed traffic sources, their members, a reader's stars and notes;
     `fanSources` and `fanSourceList` are made of them, the hold and the history are still read from the tables. A member's row
     is nobody's: who wrote today, who talks to them now and who took them are logins, and `forViewer` gives the reader their
     side of it. Looked at by timer, through the views of 0508: `sourceSync` (the walks, the ChatSpace tab, who was seen online),
-    `sourceTexts` (the page's mass texts, hourly: which messages are evidence, and with them a row's `version`, so in `serve` the
+    `sourceTexts` (the page's mass texts, hourly: which messages are evidence, and with them a row's `version`, so the
     hold and the history take these and not their own count), `sourceHealth` (whether a page's messages reach Hub: live, delayed
     or stopped, and since when; no screen shows it yet).
-  - The switch is `workboardRows`: `off` throws the marks away, computes nothing and asks the ledger nothing.
-    In `off` and `shadow` the doors below answer 404 and the screens read as before; back and forth takes no deploy.
+  - There is no switch: the projector always runs and the doors below always answer. The brake is `cli workboard:track off`: the
+    marks stop, the rows stand still and the auditor says so.
   - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
     of one moment, cut to the reader; `/workboard/stream` — what changed after their cursor, SSE or one JSON answer of the same
     events; the page itself comes with the rows of its first screen and, for a «Сегодня» of one's own, how its owner arranged it
@@ -166,9 +167,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
     row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told to
     forget it (`revoke`) and asks for the rows anew.
-  - The old «what changed» (`workboardLive`, ChatGoose's `shiftReportLive`) looks at the same rows once every kind that has a
-    topic (`packages/shared/src/wb/topics.ts`) is filled: its cursor is the lanes' (`workboard/live.ts`), and no print of the
-    tables is taken. The api's memory of old answers is dropped by the stream too.
+  - «What changed» for whoever does not listen to the stream (`workboardLive`, the released ChatGoose's `shiftReportLive`) is
+    `workboard/live.ts`: the topics (`packages/shared/src/wb/topics.ts`) of the rows that changed for this reader since their cursor.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
     changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in; so does one refused with 409,
     for what others changed meanwhile. No handler does anything for it. ChatGoose's device is answered so while it listens to the stream.
@@ -204,7 +204,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 |---|---|---|
 | Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) asks for nothing: the mark of the row they wrote has its days computed within seconds (`workboard/day-inputs.ts`, Workboard's rows above). Where a share lands is `landShare` (`packages/shared/src/wb/sale-credit.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
-| What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
+| What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | Every read computes it from the minutes; Workboard's rows `work` hold the answer. A change of an old shift's facts (a late send, a hand-in, the schedule, logins, pages) reaches them by its mark, no writer does anything for it |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts`, read by `shift-report-read.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
 | What is due on a report: the check, «Подтвердите» after 10 minutes, the signature, a take still asked | `workboard/deadlines.ts`: the scheduler's leader every 3 s, each write on the board for its own report; the worker's 10-minute pass is the backstop | A GET writes nothing (`tests/read-only-gets.integration.test.ts`): never move a report from a read. The three may meet on one report, so every step decides again under the lock. The ledger gets 5 s, outside every lock |
 | Report lines against sales | `packages/shared/src/wb/rules/report-line-pairs.ts`, a day's note of them `report-note.ts` beside it, read by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |

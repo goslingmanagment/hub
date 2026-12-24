@@ -7,7 +7,6 @@ import {
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { clearRecentPeopleWorkCache } from "../apps/runtime/src/services/recent-work.ts";
 import { readAccountShiftLive } from "../apps/runtime/src/services/shift-live.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -115,11 +114,8 @@ async function personOf(userId: number, code: string, pageIds: readonly number[]
   }
 }
 
-/** The live read as of T0, the shared recent read forgotten first (the rows changed under it). */
-async function live(principal: AuthPrincipal) {
-  clearRecentPeopleWorkCache();
-  return readAccountShiftLive(app, principal, NOW);
-}
+/** The live read as of T0. */
+const live = (principal: AuthPrincipal) => readAccountShiftLive(app, principal, NOW);
 
 const chatter = () => principalOf(users.chatter, "lv-chatter", [pages.f, pages.o]);
 

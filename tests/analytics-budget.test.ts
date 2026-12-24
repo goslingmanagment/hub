@@ -17,7 +17,6 @@ import {
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { ServiceUnavailableError } from "../apps/runtime/src/services/errors.ts";
 import { ReadAbortedError, flightsInProgress } from "../apps/runtime/src/services/read-flight.ts";
-import { ReadMemo } from "../apps/runtime/src/services/read-memo.ts";
 
 // The api's budget for the heavy statistics reads: two at once, the rest in order, a full or slow queue a 503, a caller
 // that leaves out of the queue, identical reads at once one read, never a read inside a read.
@@ -188,19 +187,20 @@ describe("runAnalytics", () => {
     await expect(waiting).resolves.toBe("year");
   });
 
-  it("gives a kept answer without a turn", async () => {
-    const memo = new ReadMemo({ readEnabled: async () => true });
-    const app = { ...appOf(), memo };
-    const keep = { drops: ["sales" as const], freshMs: 60_000, serveMs: 60_000 };
+  it("gives a held answer without a turn until its time is over, and nothing to who asks for no hold", async () => {
+    const app = appOf();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
     const load = vi.fn(async () => "answer");
-    await runAnalytics(app, "k", { op: "x", keep }, load);
+    await runAnalytics(app, "k", { op: "x", holdMs: 60_000 }, load);
     const acquire = vi.spyOn(analyticsBudgetOf(app.db), "acquire");
-    await expect(runAnalytics(app, "k", { op: "x", keep }, load)).resolves.toBe("answer");
+    now.mockReturnValue(60_999);
+    await expect(runAnalytics(app, "k", { op: "x", holdMs: 60_000 }, load)).resolves.toBe("answer");
     expect(acquire).not.toHaveBeenCalled();
-    memo.bump(["sales"]);
-    await runAnalytics(app, "k", { op: "x", keep }, load);
-    expect(acquire).toHaveBeenCalledTimes(1);
-    expect(load).toHaveBeenCalledTimes(2);
+    await runAnalytics(app, "k", { op: "x" }, load);
+    now.mockReturnValue(61_000);
+    await runAnalytics(app, "k", { op: "x", holdMs: 60_000 }, load);
+    expect(acquire).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it("logs a slow read with whether it joined one", async () => {

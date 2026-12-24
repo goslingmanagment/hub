@@ -38,8 +38,8 @@ import { dayWords } from "./shift-handin-rules.ts";
 
 /**
  * What waits for the owner's word about money: «мимо площадки», the sales nobody holds, the decisions that name no sale,
- * chargebacks. One read for the old screens (sale-claims.ts, reversal-deductions.ts) and for Workboard's rows
- * (workboard/kinds/moneyTask.ts), the whole of it or the ones named, always by the same number of queries. What is
+ * chargebacks. One read for Workboard's rows (workboard/kinds/moneyTask.ts) and for what the services say of the tables
+ * (sale-claims.ts, reversal-deductions.ts), the whole of it or the ones named, always by the same number of queries. What is
  * decided is decided by the services, from the tables and under their locks, never by this.
  */
 

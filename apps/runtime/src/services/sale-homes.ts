@@ -69,9 +69,8 @@ import { reconcilePotsOfDay } from "./pots.ts";
  * and where each share lands is `landShare` (`sale-rule-screens.ts`) — the same pure landing function screens use.
  *
  * One per-day advisory-locked refresh handler (`refreshSaleHomesForDay`) drives every refresh path:
- *  - Workboard's days (workboard/days.ts, the switch `workboardRows`): the day an input changed, within seconds. Off, the
- *    passes below are all there is. On, they are the net, and tell `wb_audit` of a day whose change left no mark
- *    (`missed_mark`);
+ *  - Workboard's days (workboard/days.ts): the day an input changed, within seconds. The passes below are the net, and tell
+ *    `wb_audit` of a day whose change left no mark (`missed_mark`);
  *  - `SALE_HOMES_DUE_QUEUE` (every 5 minutes): drains `sale_home_refresh_due`, the days asked for by name;
  *  - `SALE_HOMES_QUEUE` (hourly): refreshes this Moscow week and the previous week plus any queued days;
  *  - `SALE_HOMES_SWEEP_QUEUE` (nightly): refreshes every Moscow day from `SALE_RULE.since` through today;

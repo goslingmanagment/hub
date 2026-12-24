@@ -12,7 +12,7 @@ import { customOrderCode, HANDOVER_MS, HANDOVERS, isFirstDay, moscowDayOfMs, tod
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { awaitingGivingOf, waitsSince } from "./custom-orders/readers.ts";
-import { goingShiftsOf, readRecentPeopleWork } from "./recent-work.ts";
+import { readPeopleWork, type PersonWork } from "./chatter-shifts.ts";
 import { handoverText, pageCatalog } from "./shift-report-draft.ts";
 import { pagesOfModels, personOfLogin, teamDocOf, teamFactsFor, teamLineDays, teamsOfPerson } from "./teams.ts";
 
@@ -23,7 +23,7 @@ import { pagesOfModels, personOfLogin, teamDocOf, teamFactsFor, teamLineDays, te
  * - Everyone: «От прошлой смены» — the comment a colleague left for the next shift on their report, on the person's
  *   pages; the custom orders shot and not given yet on those pages.
  * - A person who leads a team by its records, and the owner (every team): per team (`todayTeams`), who is on a shift now
- *   (computed live from the minutes, the shared read of recent-work.ts: never the shift rows, a few minutes behind),
+ *   (computed live from the minutes: never the shift rows, a few minutes behind),
  *   whom the schedule names now and who is not on a shift (a person on a shift now never is), the hours of the next
  *   three days no slot covers (the registry's slots, read as the «whose sale» rule reads them: `slotRuns`); yesterday's
  *   shifts on the teams' pages with no note of a lead (the shift rows: a note names a row).
@@ -108,7 +108,7 @@ async function teamPart(
 
   const now = new Date(input.now);
   const [recent, unnoted, standing, swaps] = await Promise.all([
-    readRecentPeopleWork(app, now),
+    readPeopleWork(app.db, { from: new Date(input.now - 3 * DAY_MS), to: now, now, pages: "all" }),
     listUnnotedShiftsOf(app.db, moscowDayOfMs(input.now - DAY_MS)),
     listPersonScheduleSlotRows(app.db),
     listPersonDayLineRows(app.db, teamLineDays(now)),
@@ -133,4 +133,32 @@ async function teamPart(
   }));
 
   return { firstDay, teams, reviews };
+}
+
+/** A shift going on now, as «Сегодня» names it: a copy of the read's. */
+interface GoingShift {
+  userId: number;
+  username: string;
+  startedAt: number;
+  /** The last minute the read saw (≈ now). */
+  endedAt: number;
+  /** A break going on now is the last one. */
+  pauses: ReadonlyArray<{ readonly from: number; readonly to: number }>;
+  /** Every page it worked or wrote on, by label (as a shift row keeps them, shift-rows.ts). */
+  pageLabels: string[];
+}
+
+/** The shifts going on in a read: a shift (not a look-in) still going, copied out of it. Oldest first. Pure. */
+function goingShiftsOf(people: ReadonlyMap<number, PersonWork>): GoingShift[] {
+  return [...people].flatMap(([userId, person]) => person.work
+    .filter((one) => one.kind === "shift" && one.ongoing)
+    .map((one) => ({
+      userId,
+      username: person.username,
+      startedAt: one.startedAt,
+      endedAt: one.endedAt,
+      pauses: one.pauses.map((pause) => ({ from: pause.from, to: pause.to })),
+      pageLabels: [...new Set([...one.pages.keys(), ...one.messages.keys()])].sort(),
+    })))
+    .sort((a, b) => a.startedAt - b.startedAt || a.userId - b.userId);
 }

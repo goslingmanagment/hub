@@ -1,8 +1,8 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
-import { shiftReportBuilder, shiftReportCurrentBuilder, shiftReportsListBuilder, type WbBuilder } from "@agency_hub_core/shared";
+import { shiftReportBuilder, shiftReportCurrentBuilder, shiftReportsListBuilder } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
-import { requireHumanPrincipal, type AgentAuthPrincipal, type HumanAuthPrincipal } from "../../services/auth.ts";
+import { requireHumanPrincipal, type AgentAuthPrincipal } from "../../services/auth.ts";
 import {
   addShiftReportOffPlatform,
   handinActorOf,
@@ -27,7 +27,6 @@ import {
   BoardConflictError,
   cancelShiftReportFix,
   confirmShiftReport,
-  readCurrentShiftReport,
   markShiftReportPostCopied,
   readShiftReportChecks,
   reopenShiftReport,
@@ -85,10 +84,6 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
 
   const person = async (request: FastifyRequest) => handinActorOf(await human(request));
 
-  /** What Workboard's rows say; null — they do not: not served to this reader, no such report or not theirs, which the old read tells apart. */
-  const rowsAnswer = <Query, Answer>(principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer | null>, query: Query) =>
-    fromRows(appContext, principal, builder, query, () => Promise.resolve(null));
-
   /**
    * A press on a board that is not the one there is (`BoardConflictError`: the phase does not take it, the report or the
    * line is another): 409 with the fresh board, so the screen redraws what is true now. Any other error passes on.
@@ -109,14 +104,16 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   server.get("/api/v1/shift-reports", { schema: routeSchemas.shiftReportsList }, async (request) => {
     const principal = await human(request);
     listedDaysOf(request.query);
-    return await rowsAnswer(principal, shiftReportsListBuilder, request.query) ?? await listShiftReports(appContext, handinActorOf(principal), request.query);
+    // With no shift of theirs in the rows, their right to hand in is not there either.
+    return await fromRows(appContext, principal, shiftReportsListBuilder, request.query) ?? await listShiftReports(appContext, handinActorOf(principal), request.query);
   });
 
   server.get("/api/v1/shift-reports/:shiftId", { schema: routeSchemas.shiftReport }, async (request) => {
     const principal = await human(request);
     const actor = handinActorOf(principal);
     const { shiftId } = request.params;
-    const report = await rowsAnswer(principal, shiftReportBuilder, { shiftId });
+    const report = await fromRows(appContext, principal, shiftReportBuilder, { shiftId });
+    // No such report, or not theirs: the read that answers every command tells them apart.
     return report === null ? readShiftReport(appContext, actor, shiftId) : withLivePartsOf(appContext, actor, report, new Date());
   });
 
@@ -190,10 +187,8 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.get("/api/v1/shift-reports/current", { schema: routeSchemas.shiftReportCurrent }, async (request) => {
     const principal = await human(request);
-    const current = await rowsAnswer(principal, shiftReportCurrentBuilder, {});
-    // None of theirs in the rows: their latest may be of before the first day of them.
-    if (current === null || current.report === null) return readCurrentShiftReport(appContext, principal);
-    return { ...current, report: await withLivePartsOf(appContext, handinActorOf(principal), current.report, new Date()) };
+    const { report, ...current } = await fromRows(appContext, principal, shiftReportCurrentBuilder, {});
+    return { ...current, report: report && await withLivePartsOf(appContext, handinActorOf(principal), report, new Date()) };
   });
 
   server.post("/api/v1/shift-reports/:shiftId/confirm", { schema: routeSchemas.shiftReportConfirm }, async (request, reply) => {

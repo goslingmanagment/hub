@@ -10,16 +10,15 @@ import {
 } from "@agency_hub_core/contracts";
 import { accountShiftNumbersBuilder, teamChatterNumbersBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
 
-import { laneOfDays } from "../../services/analytics-budget.ts";
 import { recordChatspaceTabState } from "../../services/chatspace-tab-watch.ts";
-import { listTeamShifts, recordClientActivity, teamShiftsWindow } from "../../services/chatter-shifts.ts";
+import { recordClientActivity, teamReadPages, teamShiftsWindow } from "../../services/chatter-shifts.ts";
 import { countClientMatters } from "../../services/matters.ts";
 import { pulseReport } from "../../services/shift-report-board.ts";
-import { numbersWindowOf, readTeamChatterNumbers } from "../../services/chatter-numbers.ts";
-import { checkAccountNumbersQuery, readAccountShiftNumbers } from "../../services/account-shift-numbers.ts";
-import { watchedKeep } from "../../services/read-memo.ts";
+import { numbersWindowOf } from "../../services/chatter-numbers.ts";
+import { checkAccountNumbersQuery } from "../../services/account-shift-numbers.ts";
 import { readTeamAuthorship } from "../../services/team-authorship.ts";
 import { requireSessionUser } from "../../services/auth.ts";
+import { RowsNotReadyError } from "../../services/errors.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -31,8 +30,8 @@ import { sharedShiftReview } from "./shift-review-read.ts";
  * the team's actual shifts computed from it (`teamShifts`, the owner's and a
  * team lead's cabinet). The rules are services/chatter-shifts.ts. Beside them,
  * the share of each page's messages with an author (`teamAuthorship`,
- * services/team-authorship.ts). The reads run through the api's statistics budget once the caller is checked
- * (modules/analytics-read.ts); the beat does not.
+ * services/team-authorship.ts), through the api's statistics budget once the caller is checked
+ * (modules/analytics-read.ts).
  */
 export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -68,20 +67,15 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
 
   server.get("/api/v1/team/shifts", {
     schema: routeSchemas.teamShifts,
-  }, async (request, reply): Promise<TeamShiftsResponse> => {
+  }, async (request): Promise<TeamShiftsResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     teamShiftsWindow(request.query, new Date());
-    const old = async () => {
-      const pageScope = await teamPagesFor(appContext, principal);
-      // Absent ends are a day (the contract's defaults).
-      const { from, to } = request.query;
-      const days = from === undefined ? 1 : (Date.parse(to ?? new Date().toISOString()) - Date.parse(from)) / 86_400_000;
-      return analyticsRead(appContext, reply, { op: "teamShifts", lane: laneOfDays(days), principal, pageScope: pageScope ?? "all", query: request.query },
-        (app) => listTeamShifts(app, principal, { query: request.query, pageScope }));
-    };
-    // A page that is not this reader's, or not in work: the old read says which.
-    return await fromRows(appContext, principal, teamShiftsBuilder, request.query, old) ?? await old();
+    const shifts = await fromRows(appContext, principal, teamShiftsBuilder, request.query);
+    if (shifts !== null) return shifts;
+    // The rows have no such page for this reader: there is none, or it is not theirs (404, 403).
+    await teamReadPages(appContext, principal, { pageLabel: request.query.pageLabel, pageScope: await teamPagesFor(appContext, principal) });
+    throw new RowsNotReadyError();
   });
 
   // Команда → «Разбор смены»: one shift opened up (the owner only).
@@ -102,31 +96,23 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
 
   server.get("/api/v1/team/chatter-numbers", {
     schema: routeSchemas.teamChatterNumbers,
-  }, async (request, reply): Promise<TeamChatterNumbersResponse> => {
+  }, async (request): Promise<TeamChatterNumbersResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const { from, to, userId } = request.query;
     numbersWindowOf(request.query, new Date());
-    return fromRows(appContext, principal, teamChatterNumbersBuilder, { from, to, userId }, async () => {
-      const pageScope = await teamPagesFor(appContext, principal);
-      return analyticsRead(appContext, reply, {
-        op: "teamChatterNumbers", lane: "fast", principal, pageScope: pageScope ?? "all", query: { from, to, userId },
-        keep: watchedKeep(3 * 60_000, "sent", "shifts", "people"),
-      }, (app) => readTeamChatterNumbers(app, principal, { from, to, userId, pageScope }));
-    });
+    return fromRows(appContext, principal, teamChatterNumbersBuilder, { from, to, userId });
   });
 
   // «Мои смены»: the person's own shift numbers, the team's average beside them (package N); a narrow session too.
   server.get("/api/v1/account/shift-numbers", {
     schema: routeSchemas.accountShiftNumbers,
-  }, async (request, reply): Promise<AccountShiftNumbersResponse> => {
+  }, async (request): Promise<AccountShiftNumbersResponse> => {
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
     const { from, to, days, until, groupBy } = request.query;
     const query = { from, to, days, until, groupBy };
     checkAccountNumbersQuery(query, new Date());
-    return fromRows(appContext, principal, accountShiftNumbersBuilder, query, () =>
-      analyticsRead(appContext, reply, { op: "accountShiftNumbers", lane: "fast", principal, query },
-        (app) => readAccountShiftNumbers(app, principal, query)));
+    return fromRows(appContext, principal, accountShiftNumbersBuilder, query);
   });
 }

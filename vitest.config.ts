@@ -26,6 +26,7 @@ export default defineConfig({
     // One Postgres per run; every acquisition clones its own database from the
     // template built here. See tests/helpers/global-setup.ts.
     globalSetup: ["tests/helpers/global-setup.ts"],
+    setupFiles: ["tests/helpers/settled-rows.ts"],
     hookTimeout: INTEGRATION_TEST_TIMEOUT_MS,
     testTimeout: INTEGRATION_TEST_TIMEOUT_MS,
     // --shard=k/N packs files by measured duration (tests/ci/shard-weights.json)

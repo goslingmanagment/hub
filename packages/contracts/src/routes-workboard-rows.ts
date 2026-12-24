@@ -15,9 +15,6 @@ import type { authStateSchema } from "./routes.ts";
  * its first screen inside (`WorkboardSnapshot`).
  *
  * The order that loses nothing: rows (or the snapshot) give a cursor, the stream is asked for from that cursor.
- *
- * Both answer 404 to whoever is not served from the rows (the live setting `workboardRows`): the screens then read as they
- * always did.
  */
 
 /** The longest wait of the stream's JSON form, seconds. */
@@ -124,7 +121,7 @@ const errors = {
 } as const;
 
 const WHO = "Any session; ChatGoose's device token with `scope=narrow` alone: what its frame over the site is made of, the "
-  + "person's own reports of the last days and the customs of their pages. 404 — this reader is not served from the rows. Read-only, database only.";
+  + "person's own reports of the last days and the customs of their pages. Read-only, database only.";
 
 export const workboardRowRouteSchemas = {
   workboardRows: {

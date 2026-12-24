@@ -2,6 +2,7 @@ import { routeSchemas, type PotDetailResponse, type PotsListResponse } from "@ag
 import { potDetailBuilder, potsListBuilder } from "@agency_hub_core/shared";
 
 import { requireOwner } from "../../services/auth.ts";
+import { RowsNotReadyError } from "../../services/errors.ts";
 import {
   closePot,
   createPagePots,
@@ -9,7 +10,6 @@ import {
   postPotDistribution,
   previewPotDistribution,
   readPotDetail,
-  readPotsList,
   reversePotDistribution,
   updatePotService,
 } from "../../services/pots.ts";
@@ -36,8 +36,9 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   }
 
   server.get("/api/v1/pots", { schema: routeSchemas.potsList }, async (request) => {
-    const old = () => readPotsList(appContext);
-    return await fromRows<Record<never, never>, PotsListResponse | null>(appContext, await owner(request), potsListBuilder, {}, old) ?? await old();
+    const list = await fromRows<Record<never, never>, PotsListResponse | null>(appContext, await owner(request), potsListBuilder, {});
+    if (list === null) throw new RowsNotReadyError();
+    return list;
   });
 
   server.post("/api/v1/pots", { schema: routeSchemas.potCreate }, async (request) => {
@@ -50,8 +51,9 @@ export function registerPotsRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/pots/:potId", { schema: routeSchemas.potDetail }, async (request) => {
     const query = { potId: request.params.potId, day: request.query.day };
-    const old = () => readPotDetail(appContext, query.potId, new Date(), query.day);
-    return await fromRows<typeof query, PotDetailResponse | null>(appContext, await owner(request), potDetailBuilder, query, old) ?? await old();
+    // No such pot is a 404 from the pots themselves; the participants of a day nothing can be posted for are in no row.
+    return await fromRows<typeof query, PotDetailResponse | null>(appContext, await owner(request), potDetailBuilder, query)
+      ?? await readPotDetail(appContext, query.potId, new Date(), query.day);
   });
 
   server.patch("/api/v1/pots/:potId", { schema: routeSchemas.potUpdate }, async (request) => {

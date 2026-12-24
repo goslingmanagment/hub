@@ -8,7 +8,6 @@ import { SaleDays, WB_DAY_KIND } from "./days.ts";
 import { WbLaneSteps, startWbLane } from "./lane.ts";
 import { startLedgerMirror } from "./ledger-mirror.ts";
 import { startLedgerNudge } from "./ledger-nudge.ts";
-import { workboardRowsMode } from "./mode.ts";
 import { WB_KINDS } from "./registry.ts";
 import { wbRuleHash } from "./rule-hashes.ts";
 
@@ -17,19 +16,17 @@ const LANES: readonly WbLane[] = ["chat", "work"];
 /**
  * Workboard's rows in the scheduler process: two lanes, the days of sales beside the second (day-loop.ts), the ear for
  * `wb_dirty`, the auditor (audit.ts), the mirror of the ledger and the nudge to it. Only the leader starts them, so each
- * lane and the mirror have one writer. The switch `workboardRows` is read live: `off` throws the marks away, computes
- * nothing and asks the ledger nothing.
+ * lane and the mirror have one writer.
  */
 export async function startWorkboard(app: AppContext, options: { onFatal(error: unknown): void }): Promise<{ stop(): Promise<void> }> {
   // A build without a kind's formula fails here, at the start, and not at the lane's first step.
   const ruleHashes = new Map<string, string>(WB_KINDS.map((kind) => [kind.kind, wbRuleHash(kind.kind)]));
-  const mode = () => workboardRowsMode(app);
   const nudge = startLedgerNudge(app);
   const saleDays = new SaleDays({ logger: app.logger, ruleHash: wbRuleHash(WB_DAY_KIND) });
-  const days = startWbDays({ app, mode });
+  const days = startWbDays({ app });
   const laneOf = (lane: WbLane) =>
     startWbLane({
-      lane, pool: app.pool, logger: app.logger, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, mode, onFatal: options.onFatal,
+      lane, pool: app.pool, logger: app.logger, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, onFatal: options.onFatal,
       ...(lane === "work" ? { heard: nudge.heard, days: saleDays, onDays: days.wake } : {}),
     });
   const lanes: Record<WbLane, ReturnType<typeof startWbLane>> = { chat: laneOf("chat"), work: laneOf("work") };
@@ -45,7 +42,7 @@ export async function startWorkboard(app: AppContext, options: { onFatal(error: 
     logger: app.logger,
   });
   const audit = startWbAudit({
-    app, pool: app.pool, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, mode, wake: (lane) => lanes[lane].wake(), onFatal: options.onFatal,
+    app, pool: app.pool, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, wake: (lane) => lanes[lane].wake(), onFatal: options.onFatal,
   });
   const mirror = startLedgerMirror(app);
   return {

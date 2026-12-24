@@ -1,10 +1,10 @@
 import {
-  beatWbLane, deleteWbMarks, doubtWbKind, finishWbRebuilds, idleWbLane, listDueWbKeys, listStoredWbKeys, markWbKeys,
+  beatWbLane, deleteWbMarks, doubtWbKind, finishWbRebuilds, listDueWbKeys, listStoredWbKeys, markWbKeys,
   markWbRowFailed, publishWbRev, readWbKeyMarks, readWbKinds, readWbMarks, readWbState, recordWbAudit, retireWbKinds, startWbRebuild,
   sweepWbTombstones, writeWbRows,
   type WbAuditEntry, type WbMark, type WbRowChange,
 } from "@agency_hub_core/db";
-import type { WbKindName, WbLane, WorkboardRowsMode } from "@agency_hub_core/shared";
+import type { WbKindName, WbLane } from "@agency_hub_core/shared";
 import type { Pool } from "pg";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -41,7 +41,7 @@ export const SLICE: Record<WbLane, number> = { chat: 100, work: 40 };
 const STEP_SLICES = 5;
 const POLL_MS = 1_000;
 const BEAT_MS = 5_000;
-/** How long the lane works without looking at its switch. */
+/** How long the lane works on what there is before it says it is alive. */
 const RUN_MS = 2_000;
 const RETRY_ROW_MS = 60_000;
 /** Steps that fail one after another: then the process starts anew. */
@@ -59,7 +59,6 @@ export interface WbLaneOptions {
   ruleHashOf(kind: string): string;
   /** The lane `work` alone: which days' sales its marks ask for. */
   days?: SaleDays | undefined;
-  mode(): Promise<WorkboardRowsMode>;
   /** Some day is to be computed at once. */
   onDays?: (() => void) | undefined;
   onFatal(error: unknown): void;
@@ -95,7 +94,7 @@ export class WbLaneSteps {
   /** Rows that fail now: the journal hears of each once. */
   private readonly failing = new Map<string, string>();
 
-  constructor(private readonly options: Omit<WbLaneOptions, "mode" | "onDays" | "onFatal" | "heard">) {
+  constructor(private readonly options: Omit<WbLaneOptions, "onDays" | "onFatal" | "heard">) {
     this.lane = options.lane;
     this.kinds = options.kinds.filter((kind) => kind.lane === options.lane).sort((left, right) => left.stage - right.stage);
     this.now = options.now ?? (() => new Date());
@@ -137,11 +136,6 @@ export class WbLaneSteps {
     // With no key to compute no step would come to say it is whole, and «there are none» would never be an answer.
     if (keys.length === 0) await finishWbRebuilds(db, this.lane, [kind], now);
     return keys.length;
-  }
-
-  /** The rows are switched off. */
-  async idle(): Promise<void> {
-    await this.transaction((db) => idleWbLane(db, this.lane));
   }
 
   async beat(): Promise<void> {
@@ -338,12 +332,6 @@ export function startWbLane(options: WbLaneOptions): WbLaneRunner {
       woken = false;
       if (stopped) break;
       try {
-        if (await options.mode() === "off") {
-          await steps.idle();
-          ready = false;
-          await pause(BEAT_MS);
-          continue;
-        }
         if (!ready) await steps.prepare();
         ready = true;
         await pause(SETTLE_MS[lane]);

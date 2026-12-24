@@ -7,22 +7,29 @@ import type { AddressInfo } from "node:net";
 import Fastify, { type FastifyPluginCallback, type FastifyRequest } from "../apps/runtime/node_modules/fastify/fastify.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const flag = vi.hoisted(() => ({ on: true as boolean | Error }));
-vi.mock("../apps/runtime/src/services/effective-config.ts", () => ({
-  loadEffectiveConfigField: async (_db: unknown, _config: unknown, field: string) => {
-    if (field === "workboardRows") return "off";
-    if (flag.on instanceof Error) throw flag.on;
-    return flag.on;
+import type * as AuthModule from "../apps/runtime/src/services/auth.ts";
+
+const reads = vi.hoisted(() => ({ principal: null as unknown, rows: (): Promise<object> => Promise.resolve({}) }));
+vi.mock("../apps/runtime/src/services/auth.ts", async (original) => ({
+  ...(await original<typeof AuthModule>()),
+  authenticateSessionToken: async () => {
+    if (reads.principal instanceof Error) throw reads.principal;
+    return reads.principal;
   },
 }));
+vi.mock("../apps/runtime/src/workboard/reader.ts", () => ({ wbReaderOf: async () => ({}) }));
+vi.mock("../apps/runtime/src/workboard/snapshot.ts", () => ({ readSnapshotRows: () => reads.rows() }));
 const { scriptLiteral, sendWorkboardDocument } = await import("../apps/runtime/src/api/workboard-document.ts");
 const { isInternalRequest } = await import("../apps/runtime/src/api/internal-request.ts");
 
-const fastifyStatic = createRequire(new URL("../apps/runtime/package.json", import.meta.url))("@fastify/static") as FastifyPluginCallback<{ root: string; serve: boolean }>;
+const requireRuntime = createRequire(new URL("../apps/runtime/package.json", import.meta.url));
+const fastifyStatic = requireRuntime("@fastify/static") as FastifyPluginCallback<{ root: string; serve: boolean }>;
+const fastifyCookie = requireRuntime("@fastify/cookie") as FastifyPluginCallback;
 
 // Workboard's page as a stream over a stand-in API: what comes first, in what order, and that nothing breaks the page.
 
-const HTML = "<html><head><link href=\"/workboard/assets/entry.js\"></head><body><div id=\"root\"></div><script type=\"module\" async></script><!--wb-boot--></body></html>";
+const ENTRY = "<script type=\"module\" crossorigin src=\"/workboard/assets/entry.js\"></script>";
+const HTML = `<html><head><title>W</title></head><body><div id="root"></div>${ENTRY}<!--wb-boot--></body></html>`;
 const MANIFEST = {
   "src/screens/shifts/entry.tsx": { file: "assets/shifts-entry.js", imports: ["index.html", "_shared.js"], css: ["assets/shifts.css"] },
   "src/screens/shifts/index.tsx": { file: "assets/journal.js", imports: ["_shared.js"] },
@@ -30,13 +37,12 @@ const MANIFEST = {
   "index.html": { file: "assets/entry.js" },
 };
 const TRICKY = { text: "</script><script>alert(1)</script><!-- \u2028 \u2029" };
+const ME = { user: { role: "owner", username: "kate" } };
 
 type Answer = { status?: number; body?: unknown; until?: Promise<void> };
 let answers: Record<string, Answer>;
 let calls: FastifyRequest[];
 let closed: string[];
-/** The reads answered to the end. */
-let finished: string[];
 let root: string;
 let port: number;
 const server = Fastify({ forceCloseConnections: "idle" });
@@ -46,14 +52,14 @@ beforeAll(async () => {
   mkdirSync(join(root, ".vite"));
   writeFileSync(join(root, "index.html"), HTML);
   writeFileSync(join(root, ".vite", "manifest.json"), JSON.stringify(MANIFEST));
+  await server.register(fastifyCookie);
   await server.register(fastifyStatic, { root, serve: false });
   server.get("/api/*", async (request, reply) => {
     calls.push(request);
     reply.raw.on("close", () => { if (!reply.raw.writableEnded) closed.push(request.url); });
-    reply.raw.on("finish", () => { finished.push(request.url); });
-    const answer = answers[request.url.split("?")[0]!] ?? { status: 404 };
+    const answer = answers[request.url] ?? { status: 404 };
     await answer.until;
-    return reply.code(answer.status ?? 200).send(answer.body ?? { url: request.url });
+    return reply.code(answer.status ?? 200).send(answer.body ?? {});
   });
   server.get("/workboard/*", (request, reply) => sendWorkboardDocument(server as never, { db: {} } as never, request, reply, root, "b"));
   await server.listen({ port: 0, host: "127.0.0.1" });
@@ -65,55 +71,39 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const SESSION = "agency_hub_core_session=1";
 beforeEach(() => {
-  flag.on = true;
+  reads.principal = { user: { id: 1, role: "owner" } };
+  reads.rows = async () => ({ rows: [TRICKY], cursor: "c", build: "b" });
   calls = [];
   closed = [];
-  finished = [];
-  answers = {
-    "/api/v1/workboard/live": { body: { cursor: "c", changed: [], build: "b" } },
-    "/api/v1/auth/me": { body: { user: { role: "owner", username: "kate" } } },
-    "/api/v1/workboard/nav": { body: TRICKY },
-    "/api/v1/team/shift-sales": { body: { shifts: [1] } },
-  };
+  answers = { "/api/v1/auth/me": { body: ME }, "/api/v1/workboard/nav": { body: TRICKY } };
 });
 
-const open = (url = "/workboard/shifts?week=2026-12-14", headers: Record<string, string> = { cookie: "s=1" }, method: "GET" | "HEAD" = "GET") =>
+const open = (url = "/workboard/shifts?week=2026-12-14", headers: Record<string, string> = { cookie: SESSION }, method: "GET" | "HEAD" = "GET") =>
   server.inject({ method, url, headers });
 
-/** The page's scripts run as a browser would: what the client finds in `window`. */
-function run(html: string) {
-  const got: Record<string, { status: number; body: unknown }> = {};
-  const window = { __wbBootOpen: undefined as boolean | undefined, __wbExpect: [] as string[], dispatchEvent: () => true };
-  const __wb = (url: string, status: number, body: unknown) => { got[url] = { status, body }; };
-  for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function("window", "__wb", "Event", code!)(window, __wb, Event);
-  return { got, window };
-}
+const snapshotOf = (html: string) => {
+  const [, json] = /<script type="application\/json" id="wb-snapshot">([\s\S]*?)<\/script>/.exec(html) ?? [];
+  return json === undefined ? null : JSON.parse(json) as unknown;
+};
 
-describe("the streamed page", () => {
-  it("carries the person, the cursor read before anything, and the screen's reads", async () => {
+describe("the page with its snapshot", () => {
+  it("carries the person, the menu and the rows before the code that draws them", async () => {
     const page = await open();
     expect(page.statusCode).toBe(200);
     expect(page.headers).toMatchObject({
       "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie", "x-accel-buffering": "no",
     });
-    expect(calls.map((one) => one.url).slice(0, 2)).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me"]);
-    const { got, window } = run(page.body);
-    const sales = "/api/v1/team/shift-sales?days=7&until=2026-12-20&with=numbers";
-    expect(got).toEqual({
-      "/api/v1/workboard/live?wait=0": { status: 200, body: { cursor: "c", changed: [], build: "b" } },
-      "/api/v1/auth/me": { status: 200, body: { user: { role: "owner", username: "kate" } } },
-      "/api/v1/workboard/nav": { status: 200, body: TRICKY },
-      [sales]: { status: 200, body: { shifts: [1] } },
-    });
-    expect(window.__wbExpect).toEqual(["/api/v1/workboard/live?wait=0", "/api/v1/auth/me", "/api/v1/workboard/nav", sales]);
-    expect(window.__wbBootOpen).toBe(false);
+    expect(snapshotOf(page.body)).toEqual({ v: 1, me: ME, nav: TRICKY, rows: [TRICKY], cursor: "c", build: "b" });
+    expect(page.body.indexOf("wb-snapshot")).toBeLessThan(page.body.indexOf(ENTRY));
     expect(page.body.endsWith("</body></html>")).toBe(true);
   });
 
-  it("preloads the screen's chunks once each, not the entry the page names", async () => {
+  it("preloads the screen's chunks once each, and not the entry again", async () => {
     const { body } = await open();
     expect([...body.matchAll(/<link rel="(\w+)"[^>]*href="([^"]+)">/g)].map((one) => one.slice(1))).toEqual([
+      ["modulepreload", "/workboard/assets/entry.js"],
       ["modulepreload", "/workboard/assets/shifts-entry.js"], ["preload", "/workboard/assets/shifts.css"], ["modulepreload", "/workboard/assets/shared.js"],
       ["modulepreload", "/workboard/assets/journal.js"],
     ]);
@@ -121,10 +111,10 @@ describe("the streamed page", () => {
   });
 
   it("asks as the person: their cookie and address, marked as Hub's own", async () => {
-    await open("/workboard/shifts", { cookie: "s=1", host: "workboard.test", "x-forwarded-for": "10.0.0.7", "user-agent": "UA", authorization: "Bearer x", "x-other": "1" });
-    expect(calls).toHaveLength(4);
+    await open("/workboard/shifts", { cookie: SESSION, host: "workboard.test", "x-forwarded-for": "10.0.0.7", "user-agent": "UA", authorization: "Bearer x", "x-other": "1" });
+    expect(calls.map((one) => one.url).sort()).toEqual(["/api/v1/auth/me", "/api/v1/workboard/nav"]);
     for (const { headers } of calls) {
-      expect(headers).toMatchObject({ cookie: "s=1", host: "workboard.test", "x-forwarded-for": "10.0.0.7", "user-agent": "UA" });
+      expect(headers).toMatchObject({ cookie: SESSION, host: "workboard.test", "x-forwarded-for": "10.0.0.7", "user-agent": "UA" });
       expect(headers.authorization).toBeUndefined();
       expect(headers["x-other"]).toBeUndefined();
       expect(isInternalRequest(headers)).toBe(true);
@@ -133,97 +123,62 @@ describe("the streamed page", () => {
 
   it("sends the page itself before any answer is ready", async () => {
     let release = () => {};
-    answers["/api/v1/workboard/live"]!.until = new Promise((resolve) => { release = resolve; });
-    const response = await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1" } });
+    answers["/api/v1/auth/me"]!.until = new Promise((resolve) => { release = resolve; });
+    const response = await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: SESSION } });
     const reader = response.body!.getReader();
     const first = new TextDecoder().decode((await reader.read()).value);
-    expect(first).toContain("window.__wbBootOpen=true");
     expect(first).toContain("<div id=\"root\"></div>");
-    expect(first).not.toContain("__wb(");
+    expect(first).not.toContain("wb-snapshot");
     release();
     let rest = "";
     for (let part = await reader.read(); !part.done; part = await reader.read()) rest += new TextDecoder().decode(part.value);
-    expect(run(first + rest).got["/api/v1/auth/me"]?.status).toBe(200);
+    expect(snapshotOf(first + rest)).toMatchObject({ me: ME });
   });
 
-  it("says «signed out» whole and reads nothing more", async () => {
-    answers["/api/v1/auth/me"] = { status: 401, body: { error: "unauthorized" } };
-    const { got } = run((await open()).body);
-    expect(got["/api/v1/auth/me"]).toEqual({ status: 401, body: { error: "unauthorized" } });
-    expect(calls).toHaveLength(2);
+  it("says «signed out», whether the session is dead or died on the way", async () => {
+    answers["/api/v1/auth/me"] = { status: 401 };
+    expect(snapshotOf((await open()).body)).toEqual({ v: 1, me: null, build: "b" });
+    reads.principal = null;
+    calls = [];
+    expect(snapshotOf((await open()).body)).toEqual({ v: 1, me: null, build: "b" });
+    expect(calls).toEqual([]);
   });
 
-  it("goes on without the live door and names a refusal without its words", async () => {
-    answers["/api/v1/workboard/live"] = { status: 404, body: { error: "Not Found" } };
-    answers["/api/v1/team/shift-sales"] = { status: 403, body: { message: "secret" } };
+  it.each([
+    ["the menu is refused", () => { answers["/api/v1/workboard/nav"] = { status: 503 }; }],
+    ["the rows cannot be read", () => { reads.rows = async () => { throw new Error("away"); }; }],
+    ["the rows are late", () => { reads.rows = () => new Promise(() => undefined); }],
+  ])("is whole without a snapshot when %s", async (_what, prepare) => {
+    prepare();
     const { body } = await open();
-    const { got } = run(body);
-    expect(got["/api/v1/workboard/live?wait=0"]).toEqual({ status: 404, body: null });
-    expect(Object.entries(got).find(([url]) => url.includes("shift-sales"))?.[1]).toEqual({ status: 403, body: null });
-    expect(got["/api/v1/workboard/nav"]?.status).toBe(200);
-    expect(body).not.toContain("secret");
-  });
-
-  it("comes without the live cursor on the «Отчёт» board, which has nobody to take it", async () => {
-    answers["/api/v1/shift-reports/current"] = {};
-    const { got, window } = run((await open("/workboard/report")).body);
-    expect(calls.map((one) => one.url)).toEqual(["/api/v1/auth/me", "/api/v1/shift-reports/current"]);
-    expect(Object.keys(got)).toEqual(window.__wbExpect);
-  });
-
-  it("ends whole in time when a read hangs, and leaves that read going for the tab to join", async () => {
-    let release = () => {};
-    answers["/api/v1/team/shift-sales"]!.until = new Promise((resolve) => { release = resolve; });
-    const began = Date.now();
-    // Over a connection, as a tab opens it: its page has ended well, so nothing says «the person left».
-    const body = await (await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1", connection: "close" } })).text();
-    expect(Date.now() - began).toBeLessThan(2_500);
+    expect(snapshotOf(body)).toBeNull();
+    expect(body).toContain(ENTRY);
     expect(body.endsWith("</body></html>")).toBe(true);
-    const { got, window } = run(body);
-    expect(got["/api/v1/workboard/nav"]?.status).toBe(200);
-    expect(Object.keys(got).filter((url) => url.includes("shift-sales"))).toEqual([]);
-    expect(window.__wbBootOpen).toBe(false);
-    release();
-    await vi.waitFor(() => expect(finished).toContain(calls.find((one) => one.url.includes("shift-sales"))!.url));
-    expect(closed).toEqual([]);
-  });
-
-  it("begins no further read once the page has ended", async () => {
-    let release = () => {};
-    answers["/api/v1/auth/me"]!.until = new Promise((resolve) => { release = resolve; });
-    const { body } = await open();
-    expect(body.endsWith("</body></html>")).toBe(true);
-    release();
-    await vi.waitFor(() => expect(finished).toContain("/api/v1/auth/me"));
-    await new Promise((resolve) => { setTimeout(resolve, 50); });
-    expect(calls).toHaveLength(2);
-  });
-
-  it.each([["says a document", "document"], ["does not say", ""]])("is sent to a browser that %s", async (_what, dest) => {
-    const { body } = await open("/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": dest });
-    expect(run(body).got["/api/v1/auth/me"]?.status).toBe(200);
   });
 
   it("stops reading when the tab is closed", async () => {
     answers["/api/v1/auth/me"]!.until = new Promise(() => undefined);
     const tab = new AbortController();
-    const response = await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: "s=1" }, signal: tab.signal });
+    const response = await fetch(`http://127.0.0.1:${port}/workboard/shifts`, { headers: { cookie: SESSION }, signal: tab.signal });
     await response.body!.getReader().read();
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     tab.abort();
     await vi.waitFor(() => expect(closed).toEqual(["/api/v1/auth/me"]), { timeout: 1_000 });
-    expect(calls).toHaveLength(2);
+  });
+
+  it.each([["says a document", "document"], ["does not say", ""]])("is sent to a browser that %s", async (_what, dest) => {
+    expect(snapshotOf((await open("/workboard/shifts", { cookie: SESSION, "sec-fetch-dest": dest })).body)).not.toBeNull();
   });
 });
 
 describe("the plain page", () => {
   it.each([
-    ["a frame", "/workboard/frame/report", { cookie: "s=1" }, "GET"],
-    ["a preview", "/workboard/preview/1", { cookie: "s=1" }, "GET"],
-    ["HEAD", "/workboard/shifts", { cookie: "s=1" }, "HEAD"],
-    ["the browser's prefetch", "/workboard/shifts", { cookie: "s=1", "sec-purpose": "prefetch" }, "GET"],
-    ["a script's fetch", "/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": "empty" }, "GET"],
-    ["somebody's frame around it", "/workboard/shifts", { cookie: "s=1", "sec-fetch-dest": "iframe" }, "GET"],
+    ["a frame", "/workboard/frame/report", { cookie: SESSION }, "GET"],
+    ["a preview", "/workboard/preview/1", { cookie: SESSION }, "GET"],
+    ["HEAD", "/workboard/shifts", { cookie: SESSION }, "HEAD"],
+    ["the browser's prefetch", "/workboard/shifts", { cookie: SESSION, "sec-purpose": "prefetch" }, "GET"],
+    ["a script's fetch", "/workboard/shifts", { cookie: SESSION, "sec-fetch-dest": "empty" }, "GET"],
+    ["somebody's frame around it", "/workboard/shifts", { cookie: SESSION, "sec-fetch-dest": "iframe" }, "GET"],
     ["nobody signed in", "/workboard/shifts", {}, "GET"],
   ] as const)("is sent for %s", async (_what, url, headers, method) => {
     const page = await open(url, headers, method);
@@ -233,8 +188,10 @@ describe("the plain page", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it.each([["is off", false], ["cannot be read", new Error("the database is away")]])("is sent while the switch %s", async (_what, on) => {
-    flag.on = on;
+  it.each([
+    ["to whom no screen is given", { user: { id: 1, role: "content_manager" } }], ["when the database is away", new Error("away")],
+  ])("is sent %s", async (_what, principal) => {
+    reads.principal = principal;
     expect((await open()).body).toBe(HTML);
     expect(calls).toHaveLength(0);
   });

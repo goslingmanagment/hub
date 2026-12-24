@@ -68,6 +68,20 @@ let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 let fakeLedger: Server | null = null;
 let fakeLedgerUrl = "";
 
+/** What the ledger kept before Hub's own pots. */
+const LEGACY_POT = {
+  slug: "legacy-nov",
+  name: "Legacy November Pot",
+  model: "mia",
+  pages: ["mia-1"],
+  starts_at: "2026-11-01",
+  ends_at: "2026-11-17",
+  status: "open",
+  sales: 3,
+  net_micros: 150_000_000,
+  participants: [{ person: "alex", from: "2026-11-01", to: "2026-11-17" }],
+};
+
 let ownerUserId = 0;
 let ownerCookie = "";
 let chatterCookie = "";
@@ -220,41 +234,12 @@ describe("Workboard pots (0443, H11)", () => {
       res.setHeader("content-type", "application/json");
       if (url.pathname === "/v1/pots") {
         res.writeHead(200);
-        res.end(JSON.stringify({
-          pots: [{
-            slug: "legacy-nov",
-            name: "Legacy November Pot",
-            model: "mia",
-            pages: ["mia-1"],
-            starts_at: "2026-11-01",
-            ends_at: "2026-11-17",
-            status: "open",
-            sales: 3,
-            net_micros: 150_000_000,
-            participants: [{ person: "alex", from: "2026-11-01", to: "2026-11-17" }],
-          }],
-        }));
+        res.end(JSON.stringify({ pots: [LEGACY_POT] }));
         return;
       }
       if (url.pathname === "/v1/pots/legacy-nov") {
         res.writeHead(200);
-        res.end(JSON.stringify({
-          pot: {
-            slug: "legacy-nov",
-            name: "Legacy November Pot",
-            model: "mia",
-            pages: ["mia-1"],
-            starts_at: "2026-11-01",
-            ends_at: "2026-11-17",
-            status: "open",
-            sales: 3,
-            net_micros: 150_000_000,
-            participants: [{ person: "alex", from: "2026-11-01", to: "2026-11-17" }],
-          },
-          sales: [],
-          totals: [],
-          removed: [],
-        }));
+        res.end(JSON.stringify({ pot: LEGACY_POT, sales: [], totals: [], removed: [] }));
         return;
       }
       res.writeHead(404);
@@ -302,6 +287,10 @@ describe("Workboard pots (0443, H11)", () => {
       createdBy: ownerUserId,
     });
     agentKeyId = Number((await testDb.pool.query("select id from agent_keys where name = 'pots-k2-key'")).rows[0].id);
+
+    // The archive as the mirror read it from the ledger.
+    await testDb.pool.query(`insert into wb_ledger_raw (feed, scope, body, body_hash, instance, rev, fetched_at)
+      values ('pots', '', $1, '\\x01', 'one', 1, now())`, [JSON.stringify({ pots: [LEGACY_POT] })]);
 
     server = await buildApiServer(app);
     await server.ready();

@@ -61,7 +61,7 @@ export async function readTeamShiftReports(
 
   const [rowsRead, rule, reader] = await Promise.all([
     listTeamHandinShifts(db, { from: window.from, to: window.to }),
-    totalsOnly ? null : teamShiftSalesRead(db, { days, until, now, pages, book: true }),
+    totalsOnly ? null : teamShiftSalesRead(db, { days, until, now, pages }),
     listHandinPeopleOfUsers(db, [principal.user.id]),
   ]);
   const own = new Set([principal.user.id, ...(reader.get(principal.user.id)?.userIds ?? [])]);

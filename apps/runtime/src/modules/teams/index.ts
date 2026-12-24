@@ -19,10 +19,9 @@ export function registerTeamRoutes(server: ApiServer, ctx: ApiModuleContext) {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireTeamReader(principal);
-    const old = () => readTeamRoles(appContext, principal);
     // Every model's records are Hub «Люди»'s; a row holds the ones of a person's own teams.
-    if (principal.user.role === "owner") return old();
-    return fromRows<Record<never, never>, TeamRolesResponse>(appContext, principal, teamRolesBuilder, {}, old);
+    if (principal.user.role === "owner") return readTeamRoles(appContext, principal);
+    return fromRows<Record<never, never>, TeamRolesResponse>(appContext, principal, teamRolesBuilder, {});
   });
 
   server.post("/api/v1/team/roles", { schema: routeSchemas.teamRoleSet }, async (request) => {

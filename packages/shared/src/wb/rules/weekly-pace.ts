@@ -1,6 +1,5 @@
 import { displayedDifferenceMills, millsRoundedTo, millsToNumber } from "../../money.ts";
-import { moscowDayOfMs, shiftReportDay } from "../../time.ts";
-import { mondayOf } from "../../workboard-boot.ts";
+import { mondayOf, moscowDayOfMs, shiftReportDay } from "../../time.ts";
 import type { WbGuideDoc } from "../kinds/guide.ts";
 
 /**

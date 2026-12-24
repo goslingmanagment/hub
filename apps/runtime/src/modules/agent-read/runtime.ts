@@ -34,7 +34,6 @@ import type { AgentCursorSigning } from "./cursors.ts";
 import { ServiceUnavailableError } from "../../services/errors.ts";
 import { AgentCapabilityMissingError } from "./errors.ts";
 import { AGENT_PLANE_MODE, type AgentPlaneMode } from "./epistemics.ts";
-import { markReadOnlyRequest } from "../../services/server-timing.ts";
 
 /**
  * The per-request scaffolding every agent operation shares: the capability
@@ -355,16 +354,8 @@ export function operationPlanesFor(
 
 export interface AgentRequestOptions {
   operation: string;
-  /**
-   * Capabilities the operation REQUIRES; a missing one is a 403. Reading ones alone say the operation only reads: its
-   * answer leaves the api's memory as it is, whatever the method (`readsOnly`). An operation that writes names its own.
-   */
+  /** Capabilities the operation REQUIRES; a missing one is a 403. */
   requiredCapabilities?: readonly AgentCapability[];
-}
-
-/** Whether these capabilities let an operation read and nothing else. None at all says nothing. Pure. */
-function readsOnly(capabilities: readonly AgentCapability[]): boolean {
-  return capabilities.length > 0 && capabilities.every((one) => one.startsWith("read:") || one === "introspect:agent_keys");
 }
 
 export interface AgentRequestScope {
@@ -462,7 +453,6 @@ export async function beginAgentRequest(
       throw new AgentCapabilityMissingError(capability);
     }
   }
-  if (readsOnly(options.requiredCapabilities ?? [])) markReadOnlyRequest();
 
   // The day's usage, for the capabilities report. Never a ceiling.
   const usage = await bumpAgentKeyUsage(db, { agentKeyId: principal.agentKeyId, requests: 1 });

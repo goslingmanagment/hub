@@ -21,7 +21,7 @@ export interface RowsCheck<Query, Answer> {
   questions(ask: RowsAsk): Promise<readonly Query[]> | readonly Query[];
   /** The question at the moment it is asked, when it names one itself. */
   at?(query: Query, now: Date): Query;
-  /** The old read, cut to the fields the builder gives. `app` has the snapshot for its database and no memory. */
+  /** The old read, cut to the fields the builder gives. `app` has the snapshot for its database. */
   old(app: AppContext, principal: HumanAuthPrincipal, query: Query, now: Date): Promise<Answer>;
   /** The paths where the two are meant to differ, and why: a fault of the old read that the rows do not repeat. */
   known?: Readonly<Record<string, string>>;

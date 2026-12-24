@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountCurrentShiftBuilder, accountPayBuilder, accountPotsBuilder, accountShiftJournalBuilder, accountShiftLiveBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, moscowDayOfMs, ownStatsFromRows,
-  shiftReportNotesBuilder, teamChatterNumbersBuilder, teamNewcomersBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbBuild, WbRowSet, workboardBootAddress, workboardTodayBuilder, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow,
+  shiftReportNotesBuilder, teamChatterNumbersBuilder, teamNewcomersBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbBuild, WbRowSet, workboardTodayBuilder, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
+import { workboardAddressOf } from "../apps/runtime/src/workboard/screens.ts";
 import { snapshotNeeds } from "../apps/runtime/src/workboard/snapshot.ts";
 
 // The page comes with the parts its screen reads: a part named narrower than the builder asks is a request and an empty place at every opening.
@@ -53,7 +54,7 @@ describe("the rows a page comes with", () => {
     ["/workboard/team?week=2026-12-07", owner, [read(teamPeopleSummaryBuilder, { from: "2026-12-07", to: "2026-12-13" })]],
     ["/workboard/team/newcomers", owner, [read(teamNewcomersBuilder, {})]],
   ] as const)("%s holds all its screen reads", (path, viewer, reads) => {
-    const needs = snapshotNeeds(workboardBootAddress(path)!, viewer, KINDS, NOW);
+    const needs = snapshotNeeds(workboardAddressOf(path)!, viewer, KINDS, NOW);
     const rows = new WbRowSet();
     const long = moscowDayOfMs(NOW.getTime() - 60 * DAY_MS);
     const reported = (day: string) => ({ k: "report", i: day, r: 1, u: 4, d: day, x: { is: "report", userIds: [4, 5], enabledSince: null, item: null } }) as unknown as WireRow;

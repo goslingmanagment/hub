@@ -1,5 +1,4 @@
 import {
-  listOwnerLoginIds,
   syncShiftRows,
   type Database,
   type ShiftChangeKind,
@@ -11,9 +10,8 @@ import {
 import { shiftReportDay } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
-import { preparePeopleWork, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
+import { preparePeopleWork, type ComputedWork } from "./chatter-shifts.ts";
 import { landPendingDeliveries, landingPagesOf } from "./sale-landing.ts";
-import { writeShiftBook, type ShiftBookWrite } from "./shift-book.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 /**
@@ -148,20 +146,16 @@ export function planShiftRows(input: { existing: readonly ShiftRowRecord[]; comp
 
 /**
  * Computes everyone's shifts since `from` (and a day before, so a shift that began before it is whole) and writes them
- * as rows. `now` decides which still go. Last in the same transaction, the shift book of the same computation
- * (shift-book.ts `writeShiftBook`): each closed shift's work into its row, the look-ins, the coverage.
+ * as rows. `now` decides which still go.
  */
-export async function syncShiftRowsSince(db: Database, input: { from: Date; now: Date }): Promise<ShiftRowsSyncResult & { book: ShiftBookWrite | null }> {
+export async function syncShiftRowsSince(db: Database, input: { from: Date; now: Date }): Promise<ShiftRowsSyncResult> {
   const { from, now } = input;
   const compute = await preparePeopleWork(db, { from: new Date(from.getTime() - DAY_MS), to: now, now, pages: "all" });
-  let people: Map<number, PersonWork> | null = null;
-  let book: ShiftBookWrite | null = null;
-  const result = await syncShiftRows(db, {
+  return syncShiftRows(db, {
     endedAfter: new Date(from.getTime() - DAY_MS),
     now,
     plan: async (existing, tx) => {
-      people = await compute(tx);
-      const computed = [...people].flatMap(([userId, person]) => person.work
+      const computed = [...await compute(tx)].flatMap(([userId, person]) => person.work
         .filter((work) => work.kind === "shift")
         .map((work) => shiftRowFactsOf(userId, work)));
       return planShiftRows({ existing, computed, from });
@@ -171,25 +165,17 @@ export async function syncShiftRowsSince(db: Database, input: { from: Date; now:
       const pages = await landingPagesOf(tx);
       await landPendingDeliveries(tx, { userIds: changed.userIds, ...pages, onlyShiftIds: changed.shiftIds });
     },
-    // The book of the same work, after the rows: only its own columns and tables.
-    cache: async (tx) => {
-      if (people === null) return;
-      book = await writeShiftBook(tx, { people, owners: await listOwnerLoginIds(tx), from, now });
-    },
   });
-  return { ...result, book };
 }
 
 export const SHIFT_ROWS_QUEUE = "team.shift-rows";
 
-/** One run of the job: the last SHIFT_ROWS_LOOKBACK_DAYS. Its `detail` — the shift book's warning, if any. */
-export async function runShiftRowsTick(app: Pick<AppContext, "db" | "logger">): Promise<ShiftRowsSyncResult & { detail: string | null }> {
+/** One run of the job: the last SHIFT_ROWS_LOOKBACK_DAYS. */
+export async function runShiftRowsTick(app: Pick<AppContext, "db" | "logger">): Promise<ShiftRowsSyncResult> {
   const now = new Date();
-  const result = await syncShiftRowsSince(app.db, { from: new Date(now.getTime() - SHIFT_ROWS_LOOKBACK_DAYS * DAY_MS), now });
-  const { book, ...rows } = result;
+  const rows = await syncShiftRowsSince(app.db, { from: new Date(now.getTime() - SHIFT_ROWS_LOOKBACK_DAYS * DAY_MS), now });
   if (rows.opened + rows.merged + rows.dropped + rows.traced > 0) app.logger.info(rows, "shift rows synced");
-  if (book?.warning) app.logger.warn({ book }, "shift book");
-  return { ...rows, detail: book?.warning ?? null };
+  return rows;
 }
 
 export async function ensureShiftRowsQueue(boss: QueueCreationClient, createdQueues?: Set<string>) {

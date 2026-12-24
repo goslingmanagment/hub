@@ -305,7 +305,6 @@ export * from "./repositories/sale-home-feed.ts";
 // Whose each sale is by the one rule and the screens' switch to it (0380, 0381).
 export * from "./repositories/sale-homes.ts";
 // Everyone's closed work as the shift-rows job computed it, for the team's long reads (0469).
-export * from "./repositories/shift-book.ts";
 export * from "./repositories/shift-handin-check.ts";
 // The shift report as an object (0400): one per shift row, its draft edits, its versions, «мимо площадки».
 export * from "./repositories/shift-handins.ts";
@@ -380,7 +379,6 @@ export * from "./repositories/workboard-catalog.ts";
 export * from "./repositories/workboard-home.ts";
 // The mirror of the agency ledger (0490), kept by the scheduler.
 export * from "./repositories/workboard-ledger.ts";
-export * from "./repositories/workboard-live.ts";
 // Workboard's rows computed ahead (0487): what their readers take, then the projector's marks, rows and revisions.
 export * from "./repositories/workboard-rows-read.ts";
 export * from "./repositories/workboard-rows.ts";

@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { teamShiftSalesBuilder, WB_MONEY_RULE_KEY, workKeyOf, type WbKindName, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -214,7 +212,7 @@ describe("the shifts' money out of the rows", () => {
     const minute = async () => {
       now = new Date(now.getTime() + MINUTE);
       await q("update wb_state set beat_at = $1", [now]);
-      await auditor.minute("shadow");
+      await auditor.minute();
       return q("select kind, key, paths from wb_audit where what = 'mismatch' and resolved_at is null");
     };
     const verified = async () => (await q<{ verified: boolean }>("select verified from wb_kinds where kind = 'sale'"))[0]!.verified;
@@ -237,9 +235,8 @@ describe("the shifts' money out of the rows", () => {
     expect([await minute(), await minute()]).toEqual([[], []]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("answers the old addresses, and leaves to them what the rows do not know", async (context) => {
+  it("answers the addresses, and leaves to the plain count what the rows do not know", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {
@@ -249,7 +246,7 @@ describe("the shifts' money out of the rows", () => {
       // The rows say otherwise than the tables: whoever answers, it is the rows.
       await q("update wb_rows set doc = jsonb_set(doc, '{ruleFrom}', '\"2026-11-10\"') where kind = 'dayPage' and key = $1", [WB_MONEY_RULE_KEY]);
       expect((await get("/shift-sales?days=1&until=2026-12-18")).json().ruleFrom).toBe("2026-11-10");
-      // The day before that one is not counted by the rule: the old read's.
+      // The day before that one is not counted by the rule: the plain count's.
       expect((await get("/shift-sales?days=1&until=2026-11-10")).json().ruleFrom).toBe("2026-10-15");
       expect((await get("/shift-reports?days=9&until=2026-12-20")).statusCode).toBe(200);
       expect((await get("/shift-reports?days=9&until=2026-12-20&only=totals")).json()).toMatchObject({ reports: [], totals: { shifts: expect.any(Number) } });

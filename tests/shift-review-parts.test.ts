@@ -8,14 +8,13 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import type { ComputedWork, PersonWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { BadRequestError, NotFoundError } from "../apps/runtime/src/services/errors.ts";
-import type { Keep } from "../apps/runtime/src/services/fan-pulse.ts";
 import {
   computeShiftReview, readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary, readTeamShiftReview, reviewChatPart,
 } from "../apps/runtime/src/services/shift-review.ts";
 import { requireTeamReader } from "../apps/runtime/src/services/teams.ts";
 
 // «Разбор смены» in parts, over rows given by hand: each part is the whole review cut, for the same reader, and a
-// memory of a closed shift holds no money and nothing of a page its reader may not see.
+// held closed shift holds no money and nothing of a page its reader may not see.
 
 const read = vi.hoisted(() => ({ messages: vi.fn(), fans: vi.fn(), work: vi.fn() }));
 
@@ -46,7 +45,9 @@ const ME = 7;
 const start = Date.parse("2026-12-01T10:00:00Z");
 const at = (minutes: number) => new Date(start + minutes * 60_000);
 const query = { userId: ME, at: at(30).toISOString() };
-const app = { db: {}, config: {} } as AppContext;
+/** An app of its own: what is held is held for a database. */
+const appOf = () => ({ db: {}, config: {} }) as AppContext;
+const app = appOf();
 const principal = (role: "owner" | "chatter", pages: number[]) =>
   ({ authMethod: "session", user: { id: 50 + pages.length, role }, assignedPageIds: pages }) as unknown as AuthPrincipal;
 const owner = principal("owner", []);
@@ -82,14 +83,6 @@ beforeEach(() => {
   })));
 });
 
-function memory(): { keep: Keep; kept: Map<string, unknown> } {
-  const kept = new Map<string, unknown>();
-  return { kept, keep: async <T>(key: string, load: () => Promise<T>) => {
-    if (!kept.has(key)) kept.set(key, await load());
-    return kept.get(key) as T;
-  } };
-}
-
 describe("the parts of a shift's review", () => {
   it("says in the summary what the whole review says, without a word of the transcripts", async () => {
     const { review } = await computeShiftReview(app, query);
@@ -119,43 +112,44 @@ describe("the parts of a shift's review", () => {
     }
   });
 
-  it("cuts every part to the reader's pages, a remembered shift too", async () => {
-    const { keep, kept } = memory();
+  it("cuts every part to the reader's pages, a held shift too", async () => {
+    const app = appOf();
     const reader = principal("chatter", [1]);
-    await readShiftReviewSummary(app, owner, query, { keep });
-    expect((await readShiftReviewSummary(app, reader, query, { keep })).chats.map((chat) => chat.key)).toEqual(["one:100", "one:101"]);
-    await expect(readShiftReviewChat(app, reader, { ...query, chat: "two:200" }, { keep })).rejects.toBeInstanceOf(NotFoundError);
-    expect(await readShiftReviewSearch(app, reader, { ...query, q: "secret" }, { keep })).toMatchObject({ found: [], total: 0 });
-    expect(await readShiftReviewSearch(app, owner, { ...query, q: "secret" }, { keep })).toMatchObject({ found: [{ chat: "two:200", ref: "r6" }], total: 1 });
-    expect(kept.size).toBe(2);
+    const holdTalk = true;
+    await readShiftReviewSummary(app, owner, query, { holdTalk });
+    expect((await readShiftReviewSummary(app, reader, query, { holdTalk })).chats.map((chat) => chat.key)).toEqual(["one:100", "one:101"]);
+    await expect(readShiftReviewChat(app, reader, { ...query, chat: "two:200" }, { holdTalk })).rejects.toBeInstanceOf(NotFoundError);
+    expect(await readShiftReviewSearch(app, reader, { ...query, q: "secret" }, { holdTalk })).toMatchObject({ found: [], total: 0 });
+    expect(await readShiftReviewSearch(app, owner, { ...query, q: "secret" }, { holdTalk })).toMatchObject({ found: [{ chat: "two:200", ref: "r6" }], total: 1 });
+    // One read for the owner's pages, one for the reader's.
+    expect(read.messages).toHaveBeenCalledTimes(2);
     // Nobody of its pages, no cookie session: no part of it opens.
     for (const part of [readShiftReviewSummary, readTeamShiftReview]) {
-      await expect(part(app, principal("chatter", []), query, { keep })).rejects.toBeInstanceOf(NotFoundError);
-      await expect(part(app, { ...reader, authMethod: "device_token" } as AuthPrincipal, query, { keep })).rejects.toThrow("cookie session");
+      await expect(part(app, principal("chatter", []), query, { holdTalk })).rejects.toBeInstanceOf(NotFoundError);
+      await expect(part(app, { ...reader, authMethod: "device_token" } as AuthPrincipal, query, { holdTalk })).rejects.toThrow("cookie session");
     }
     expect(() => requireTeamReader(reader)).not.toThrow();
   });
 
-  it("remembers a closed shift's talk alone: its money is read every time, and nobody's change reaches the next reader", async () => {
-    const { keep, kept } = memory();
+  it("holds a closed shift's talk alone: its money is read every time, and nobody's change reaches the next reader", async () => {
+    const app = appOf();
+    const holdTalk = true;
     const plain = (await computeShiftReview(app, query)).review;
-    const cold = (await computeShiftReview(app, query, { keep })).review;
+    const cold = (await computeShiftReview(app, query, { holdTalk })).review;
     const { serverNow: _, ...told } = plain;
     expect(cold).toMatchObject(told);
     cold.chats[0]!.messages[0]!.text = "";
     lifetime = 900_000;
     const calls = read.messages.mock.calls.length;
-    const warm = (await computeShiftReview(app, query, { keep })).review;
+    const warm = (await computeShiftReview(app, query, { holdTalk })).review;
     expect(read.messages.mock.calls.length).toBe(calls);
     expect(warm.chats.map((chat) => chat.messages)).toEqual(plain.chats.map((chat) => chat.messages));
     expect(warm.chats.every((chat) => chat.fanLifetimeNetMills === 900_000)).toBe(true);
-    expect([...kept.keys()]).toEqual([expect.stringMatching(/^review:closed:7:/)]);
 
-    // A shift going on is never remembered.
+    // A shift going on is never held.
     read.work.mockImplementation(async () => person(true));
-    await computeShiftReview(app, query, { keep });
-    await computeShiftReview(app, query, { keep });
-    expect(kept.size).toBe(1);
+    await computeShiftReview(app, query, { holdTalk });
+    await computeShiftReview(app, query, { holdTalk });
     expect(read.messages.mock.calls.length).toBe(calls + 2);
   });
 });

@@ -55,7 +55,7 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
     if (first !== null && userIds.length > 0) {
       const from = first;
       const to = new Date(firstShiftsUntil(first.getTime(), now.getTime()));
-      const found = await teamShiftJobs(app, { from, to, now, scope: pageScope ?? "all", userIds, fromBook: true });
+      const found = await teamShiftJobs(app, { from, to, now, scope: pageScope ?? "all", userIds });
       const jobs = [...found.jobs].sort((a, b) => a.shift.startedAt - b.shift.startedAt).slice(0, FIRST_SHIFTS);
       const rows = await shiftRowsOf(app, { ...found, jobs }, { fromTable: true, liveFallback: false });
       const noted = new Set((await listNotedShiftStarts(app.db, userIds)).map((one) => `${one.userId}:${one.startedAt.getTime()}`));

@@ -3,11 +3,10 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { AppError, UnauthorizedError } from "../../services/errors.ts";
-import { sessionKeyOf } from "../../services/workboard-live.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../../services/workboard-preview.ts";
 import { readRowsAnswer } from "../../workboard/portions.ts";
 import { wbReaderOf, type WbReader, type WbReaderAsk } from "../../workboard/reader.ts";
-import { listenOnce, type WbListenerAsk } from "../../workboard/stream.ts";
+import { listenOnce, sessionKeyOf, type WbListenerAsk } from "../../workboard/stream.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /** A reader who takes nothing off the wire: they come back and go on from their cursor. */

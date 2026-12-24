@@ -3,25 +3,24 @@ import { Buffer } from "node:buffer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fanPulseListSchema, type FanPulseRow } from "@agency_hub_core/contracts";
-import type { PulseBurst, PulseChat, PulseMember, PulseOperation, PulsePage } from "@agency_hub_core/db";
+import type { PulseChat, PulseMember, PulseOperation, PulsePage } from "@agency_hub_core/db";
 import { millsFromDollars, PULSE_QUEUES, pulseSlice, type WbPulseQueue } from "@agency_hub_core/shared";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { DAY } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import {
-  decidingTasksSince, movedChats, pulseList, readFanPulseCounts, readFanPulsePaged, talkFor, type Keep,
+  decidingTasksSince, pulseList, readFanPulseCounts, readFanPulsePaged, talkFor,
 } from "../apps/runtime/src/services/fan-pulse.ts";
-import { sourceTemplates } from "../apps/runtime/src/services/fan-sources.ts";
 import { collections } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 
-// «Пульс» counted, in parts and out of a memory, over a page given by hand: 130 fans, two viewers. What one viewer's
+// «Пульс» counted, in parts, over a page given by hand: 130 fans, two viewers. What one viewer's
 // other pages say must reach nobody else, whoever read the page first.
 
-const read = vi.hoisted(() => ({ members: vi.fn(), operations: vi.fn(), talks: vi.fn(), tasks: vi.fn(), logins: vi.fn(), templates: vi.fn(), bursts: vi.fn() }));
+const read = vi.hoisted(() => ({ members: vi.fn(), operations: vi.fn(), talks: vi.fn(), tasks: vi.fn(), logins: vi.fn(), bursts: vi.fn() }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...await original<object>(),
   pulseMembers: read.members, pulseOperations: read.operations, pulseTalks: read.talks, pulseTasks: read.tasks, pulseOwnLogins: read.logins,
   pulseThreads: async (_db: unknown, _page: number, members: number[]) => members.map((member) => ({ conversation: `c${member}`, head: heads.get(member)! })),
-  pulseBursts: read.bursts, pulseOlderIncoming: async () => [], pulseOlderOutgoing: async () => [], sourceTemplateFingerprints: read.templates,
+  pulseBursts: read.bursts, pulseOlderIncoming: async () => [], pulseOlderOutgoing: async () => [],
 }));
 
 const now = Date.parse("2026-12-22T13:00:00Z");
@@ -76,19 +75,10 @@ beforeEach(() => {
   return () => { vi.useRealTimers(); };
 });
 
-function memory() {
-  const kept = new Map<string, unknown>();
-  const one: Keep = async <T>(key: string, load: () => Promise<T>) => {
-    if (!kept.has(key)) kept.set(key, await load());
-    return kept.get(key) as T;
-  };
-  return { kept, keep: { core: one, recurring: one } };
-}
-const listed = async (viewer: typeof FIRST | typeof SECOND, keep?: ReturnType<typeof memory>["keep"]) =>
-  pulseList(app, page, viewer.user, [...viewer.related], keep ? { keep } : {});
+const listed = (viewer: typeof FIRST | typeof SECOND) => pulseList(app, page, viewer.user, [...viewer.related]);
 
 describe("one page, two viewers", () => {
-  it("shows each viewer the same page with a memory as without, whoever came first", async () => {
+  it("shows each viewer the page from where they stand", async () => {
     const [first, second] = [await listed(FIRST), await listed(SECOND)];
     fanPulseListSchema.parse(first);
     expect(first.rows).toHaveLength(FANS);
@@ -98,103 +88,6 @@ describe("one page, two viewers", () => {
     expect(elsewhere).toEqual(first.rows.map((row) => row.member).filter((member) => member % 3 === 0));
     expect(only(first, (row) => !!row.lastByMe)).toHaveLength(FANS);
     expect(only(second, (row) => !!row.lastByMe)).toEqual([]);
-
-    for (const order of [[FIRST, SECOND], [SECOND, FIRST]] as const) {
-      const { kept, keep } = memory();
-      for (const viewer of [...order, ...order]) expect(await listed(viewer, keep)).toEqual(viewer === FIRST ? first : second);
-      expect([...kept.keys()].sort()).toEqual(["pulse:core:10", "pulse:recurring:10"]);
-      expect(read.members.mock.calls.length).toBeGreaterThan(0);
-    }
-  });
-
-  it("asks for the viewer's own facts every time and keeps the page's alone", async () => {
-    const { keep } = memory();
-    await listed(FIRST, keep);
-    read.members.mockClear(); read.talks.mockClear(); read.operations.mockClear();
-    await readFanPulsePaged(app, page, SECOND, {}, { keep });
-    await readFanPulseCounts(app, { user: SECOND.user, pages: [page], related: SECOND.related }, { keep });
-    expect(read.members).not.toHaveBeenCalled();
-    expect(read.talks).not.toHaveBeenCalled();
-    expect(read.operations.mock.calls.map((call) => [call[2].user, call[2].related])).toEqual([[2, [10]], [2, [10]]]);
-  });
-
-  it("reads a chat again once it moved, so a kept page tells of the new message", async () => {
-    const { keep } = memory();
-    await listed(FIRST, keep);
-    heads.set(5, new Date(now - HOUR));
-    read.talks.mockClear();
-    const { rows } = await listed(FIRST, keep);
-    expect(read.talks.mock.calls.map((call) => call[2])).toEqual([["c5"]]);
-    expect(rows.find((row) => row.member === 5)!.lastOut).toBe(new Date(now - HOUR).toISOString());
-  });
-});
-
-describe("a memory and the viewer's snapshot", () => {
-  /** An app whose handles say which they are; the memory refuses to be asked while a snapshot is open. */
-  function guarded() {
-    const snapshot = { snapshot: true };
-    let open = false;
-    const { kept, keep } = memory();
-    const outside = (one: Keep): Keep => (key, load) => {
-      if (open) throw new Error(`the memory was asked for ${key} inside the snapshot`);
-      return one(key, load);
-    };
-    const db = {
-      transaction: async (run: (tx: unknown) => Promise<unknown>) => {
-        open = true;
-        try {
-          return await run(snapshot);
-        } finally {
-          open = false;
-        }
-      },
-    };
-    return { kept, snapshot, app: { ...app, db } as unknown as AppContext, keep: { core: outside(keep.core), recurring: outside(keep.recurring) } };
-  }
-  const ways = {
-    list: (one: AppContext, options: object) => pulseList(one, page, FIRST.user, [...FIRST.related], options),
-    counts: (one: AppContext, options: object) => readFanPulseCounts(one, { ...FIRST, pages: [page] }, options),
-    parts: (one: AppContext, options: object) => readFanPulsePaged(one, page, FIRST, { queue: "all" }, options),
-  };
-  /** The archive's bursts, one an hour around the hours kept: given by the hours asked for, as the query does. */
-  const hours = [-9, -8, -7, -6, -5, -4, -1, 0].map((n) => now + n * HOUR);
-  const archive = async (_db: unknown, _page: number, spans: { from: Date; to: Date }[], read: { asOf: Date }): Promise<PulseBurst[]> => hours
-    .filter((at) => at <= read.asOf.getTime() && spans.some(({ from, to }) => at >= from.getTime() && at < to.getTime())).map((at) => ({ hour: at / 1000, fingerprint: "f", price: "0" }));
-  /** Whether each was asked in the snapshot, and the hours. */
-  const asked = (snapshot?: object) => read.bursts.mock.calls.map((call) => [call[0] === snapshot, ...(call[2] as { from: Date; to: Date }[]).flatMap(({ from, to }) => [from.getTime(), to.getTime()])]);
-  const taken = () => read.talks.mock.calls.map((call) => (call[3] as PulseBurst[]).map((burst) => burst.hour * 1000));
-
-  it.each(Object.entries(ways))("asks for what is kept before the snapshot opens, never in it, and counts a burst once: %s", async (_name, way) => {
-    read.bursts.mockImplementation(archive);
-    const { app: one, keep, kept, snapshot } = guarded();
-    await way(one, { keep });
-    expect([...kept.keys()].sort()).toEqual(["pulse:core:10", "pulse:recurring:10"]);
-    // The closed hours once for the core and the memory both, then the last six for the core.
-    expect(asked(snapshot)).toEqual([[false, now - 175 * DAY - HOUR, now - 6 * HOUR], [false, now - 6 * HOUR, now + HOUR]]);
-    // Almost an hour later a chat has moved: inside the snapshot the hours since the kept ones, and nothing before them.
-    vi.setSystemTime(now + 59 * 60_000);
-    heads.set(5, new Date(now + 50 * 60_000));
-    read.bursts.mockClear();
-    await way(one, { keep });
-    expect(asked(snapshot)).toEqual([[true, now - 6 * HOUR, now + 119 * 60_000]]);
-    expect(taken()).toEqual([hours, hours]);
-  });
-
-  it.each(Object.entries(ways))("reads every burst inside the snapshot when nothing is kept: %s", async (_name, way) => {
-    read.bursts.mockImplementation(archive);
-    const { app: one, snapshot } = guarded();
-    await way(one, {});
-    expect(asked(snapshot)).toEqual([[true, now - 175 * DAY - HOUR, now - 6 * HOUR], [true, now - 6 * HOUR, now + HOUR]]);
-    expect(taken()).toEqual([hours]);
-  });
-
-  it("works a later part out for the first one's hour", async () => {
-    const { next } = await readFanPulsePaged(app, page, FIRST, { queue: "all" });
-    read.bursts.mockReset().mockImplementation(archive);
-    // The walk began at 13:00; at 14:00 less nine minutes it is still that hour's, past 14:00 the cursor would be too old.
-    vi.setSystemTime(now + 9 * 60_000);
-    await readFanPulsePaged(app, page, FIRST, { queue: "all", cursor: next! }, { keep: guarded().keep });
-    expect(asked()[0]!.slice(1)).toEqual([now - 175 * DAY - HOUR, now - 6 * HOUR]);
   });
 });
 
@@ -262,14 +155,6 @@ describe("a queue in parts", () => {
 });
 
 describe("what decides", () => {
-  it("reads again a chat that moved, a new one, and one just written to by the team", () => {
-    const at = now - 10 * DAY;
-    const core = { asOf: now, threads: [1, 2, 3].map((n) => ({ conversation: `c${n}`, head: new Date(at) })),
-      talks: [1, 2, 3].map((n) => ({ ...chat("c1"), conversation: `c${n}`, last: new Date(at) })) };
-    const live = (conversation: string | null, head = at, lastSend: number | null = null) => ({ conversation, head: new Date(head), lastSend: lastSend === null ? null : new Date(lastSend) });
-    expect(movedChats(core, [live("c1"), live("c2", at + 1), live("c3", at, now + 1000), live("c4"), live(null)])).toEqual(["c2", "c3", "c4"]);
-  });
-
   it("tells a viewer their own messages, never whose the others were", () => {
     const [mine, theirs] = [talkFor(chat("c1"), new Set([1, 9])), talkFor(chat("c1"), new Set([2]))];
     expect(mine.events.at(-1)![9]).toBe(true);
@@ -279,21 +164,5 @@ describe("what decides", () => {
   it("looks for deciding tasks as far back as the oldest manual review", () => {
     expect(decidingTasksSince([{}], now).getTime()).toBe(now - 176 * DAY);
     expect(decidingTasksSince([{}, { assessment: { at: (now - 400 * DAY) / 1000 } }], now).getTime()).toBe(now - 400 * DAY);
-  });
-});
-
-describe("the mass templates of a page", () => {
-  it("come from the memory plugged in, a page each, and from the short one without it", async () => {
-    read.templates.mockImplementation(async (_db: unknown, id: number) => [`digest-${id}`]);
-    const { keep, kept } = memory();
-    const templates = keep.core;
-    for (const id of [1, 2, 1]) expect(await sourceTemplates(app.db, id, { templates })).toEqual([`digest-${id}`]);
-    expect([...kept.keys()]).toEqual(["sources:templates:1", "sources:templates:2"]);
-    expect(read.templates).toHaveBeenCalledTimes(2);
-    await Promise.all([sourceTemplates(app.db, 1), sourceTemplates(app.db, 1)]);
-    expect(read.templates).toHaveBeenCalledTimes(3);
-    vi.setSystemTime(now + 61_000);
-    await sourceTemplates(app.db, 1);
-    expect(read.templates).toHaveBeenCalledTimes(4);
   });
 });

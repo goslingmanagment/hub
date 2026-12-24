@@ -35,7 +35,7 @@ import { teamShiftSalesRead } from "./team-shift-sales.ts";
  * a late sale is paid in a later report, a night's report may be dated a day off the shift); and, the mirror of it,
  * the person's sales by the rule from 8 days before the shown days to 2 after — else a «долёт» of last week in
  * Monday's report would read as money «по словам». The shifts and their sales are `teamShiftSalesRead`'s, the very
- * computation «Смены» shows, for everyone at once (the old closed work from the shift book): a person's own
+ * computation «Смены» shows, for everyone at once: a person's own
  * answer is cut from it, so the owner and the chatter read one note of one day. A person's own days are read over every
  * page, not the ones they work now: a page taken from them keeps its shifts and its reports. The ledger and Hub are read
  * side by side.
@@ -72,12 +72,11 @@ export interface NoteFacts {
 /**
  * The facts behind the notes of the Moscow days [from, to], on `pages`: the ledger's reports of the days around them and
  * everyone's ruled shifts with their sales, read side by side (the ledger away is its 503, whatever Hub's read says).
- * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's. `book` — the old
- * closed work from the shift book. `db` is never a transaction's: a ledger call waits.
+ * `only` — the logins whose shifts are kept (a chatter's own); absent — everyone's. `db` is never a transaction's: a ledger call waits.
  */
 export async function readNoteFacts(
   app: NotesApp,
-  input: { from: string; to: string; pages: "all" | readonly number[]; rule: ScreensRule; now: Date; only?: (logins: PeopleLogins) => ReadonlySet<number>; book?: boolean },
+  input: { from: string; to: string; pages: "all" | readonly number[]; rule: ScreensRule; now: Date; only?: (logins: PeopleLogins) => ReadonlySet<number> },
   options: { fetchImpl?: typeof fetch } = {},
 ): Promise<NoteFacts> {
   const { from, to, pages, rule, now } = input;
@@ -87,7 +86,7 @@ export async function readNoteFacts(
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
   const hub = Promise.all([
     teamShiftSalesRead(app.db, {
-      days: days + REPORTS_AFTER_DAYS + REPORTS_BEFORE_DAYS, until: addDays(to, REPORTS_BEFORE_DAYS), now, pages, rule, book: input.book === true,
+      days: days + REPORTS_AFTER_DAYS + REPORTS_BEFORE_DAYS, until: addDays(to, REPORTS_BEFORE_DAYS), now, pages, rule,
     }),
     readPeopleLogins(app.db),
   ]);
@@ -174,7 +173,7 @@ export async function readShiftReportNotes(
 
   const userId = principal.user.id;
   const facts = await readNoteFacts(app, {
-    from, to, pages, rule, now, book: true, ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
+    from, to, pages, rule, now, ...(everyone ? {} : { only: (logins: PeopleLogins) => new Set(logins.loginsOf(userId)) }),
   }, options.fetchImpl ? { fetchImpl: options.fetchImpl } : {});
   const notes = personDayNotes({ ...facts, from, to, ...(everyone ? {} : { only: userId }) }).map(shiftReportNoteOf);
   return { from, to, ruleFrom: rule.from, notes, serverNow: now.toISOString() };

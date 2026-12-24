@@ -13,7 +13,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics } from "./analytics-budget.ts";
 import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
-import { readLiveJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
+import { readJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { dayOfWork, middleOfWork, netOf, teamReadPages, teamShiftOf, type ComputedWork } from "./chatter-shifts.ts";
 import { perHour, saleKindOf } from "./chatter-stats.ts";
 import { resolveAiSpendRange } from "./ai-spend-report.ts";
@@ -276,7 +276,7 @@ export async function readTeamPersonShifts(
     app,
     `${teamWindowKey(windowInput)}|user=${user.id}`,
     { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
-    async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readLiveJobNumbers(reader, job, window.openings)] as const))),
+    async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readJobNumbers(reader.db, job, window.openings)] as const))),
   );
   const ai = readsAiSpend(principal) ? await aiSpendOf(reader.db, query, user.id, window.now) : undefined;
   return personShiftsOf(window, { userId: user.id, person, live, ...(ai === undefined ? {} : { ai }) });

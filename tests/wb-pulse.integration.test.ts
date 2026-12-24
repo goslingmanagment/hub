@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { FanPulseList } from "@agency_hub_core/contracts";
-import { setConfigOverride } from "@agency_hub_core/db";
 import { FAN_PULSE_QUEUES, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -246,7 +244,6 @@ describe("the rows of «Пульс»", () => {
     bench.now = new Date();
     await bench.settle();
     const old = await fanPulseListCheck.old(app, await teams.reader("anna"), { pageLabel: "mia-1" }, bench.now) as Pick<FanPulseList, "rows">;
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     try {
       const get = async (login: WaitingLogin, url: string) => server.inject({ method: "GET", url: `/api/v1/fan-pulse${url}`, headers: { cookie: await teams.cookie(server, login) } });
@@ -271,7 +268,6 @@ describe("the rows of «Пульс»", () => {
       for (const url of ["/mia-2", "/mia-2/previews?members=1", "/nowhere"]) expect((await get("carl", url)).statusCode, url).toBe(404);
     } finally {
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

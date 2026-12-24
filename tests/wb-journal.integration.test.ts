@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
-
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride, setSaleRuleSwitch } from "@agency_hub_core/db";
+import { setSaleRuleSwitch } from "@agency_hub_core/db";
 import { accountCurrentShiftBuilder, accountShiftJournalBuilder, workKeyOf, type WbBuilder } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -180,8 +178,8 @@ describe("the journal of the rows", () => {
     await setSaleRuleSwitch(app.db, RULE);
     await bench.settle();
     expect(await built(accountShiftJournalBuilder, cora, { days: 7 })).not.toBeNull();
-    // Longer ago than anything was kept of.
-    expect(await built(accountShiftJournalBuilder, cora, { days: 7, until: "2026-10-20" })).toBeNull();
+    // Before the first day of anybody's activity nobody worked, and that is the answer.
+    expect((await built(accountShiftJournalBuilder, cora, { days: 7, until: "2026-10-20" }))!.rows).toEqual([]);
   });
 
   it("names no fan of a page taken away", async (context) => {
@@ -217,7 +215,6 @@ describe("the journal of the rows", () => {
     const going = workKeyOf(users.anna, Date.parse("2026-12-20T07:00:00Z"));
     const { rows: [kept] } = await query("select doc from wb_rows where kind = 'shift' and key = $1", [going]) as { rows: { doc: unknown }[] };
     await query("update wb_rows set doc = jsonb_set(doc, $2, '7777') where kind = 'shift' and key = $1", [going, ["pages", String(pages.main), "messages"]]);
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     // The shift goes on at the moment of the fixture, and the addresses take the time of the clock.

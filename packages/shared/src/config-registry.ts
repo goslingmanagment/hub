@@ -10,7 +10,6 @@ import { DEFAULT_MODEL_FALLBACKS } from "./ai-feature-settings.ts";
 import { OFAPI_MIRROR_BUDGET_DEFAULTS, type AppConfig } from "./config.ts";
 import { FANSLY_PAUSE_MAX_MS, FANSLY_PAUSE_MIN_MS } from "./fansly-pause.ts";
 import { agentExportPolicyValues } from "./types.ts";
-import { WORKBOARD_ROWS_MODES } from "./wb/types.ts";
 
 /** Bumped when the shape of a serialized running-values snapshot changes, so an
  *  old heartbeat row written by a not-yet-redeployed process can be detected and
@@ -178,13 +177,6 @@ export const CONFIG_DESCRIPTORS: readonly ConfigDescriptor[] = [
   // avoids two conflicting sources of truth (same rule as the Telegram secrets).
   { key: "telegramReportHourUtc", envName: "TELEGRAM_REPORT_HOUR", configField: "telegramReportHourUtc", kind: "number", subsystem: "Telegram", label: "Telegram report hour (UTC, default)", default: "9", editability: NEVER, runtimeApply: "none", comparable: true, min: 0, max: 23, note: "Default only; the operational value is managed in Notifications." },
   { key: "telegramRussian", envName: "TELEGRAM_RUSSIAN", configField: "telegramRussian", kind: "boolean", subsystem: "Telegram", label: "Telegram messages in Russian", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "Hub's alerts, the daily report and the alert digest in Russian: the same facts, recipients and schedule, only the language. Off: English. Read at every send; `cli telegram compare` shows both side by side." },
-  // Workboard's speed (lean plan 2026-12-23): four independent switches, each turned off alone.
-  { key: "workboardMemo", envName: "WORKBOARD_MEMO", configField: "workboardMemo", kind: "boolean", subsystem: "Core", label: "Workboard: answers kept in the api's memory", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "On, the api keeps the heavy Workboard answers in memory for seconds (services/read-memo.ts) and drops them when what they are made of changes, on any write of its own, and whole when an erasure is recorded; an open erasure means nothing is kept. Off: every read computes, as before. Read live on every request." },
-  { key: "workboardLive", envName: "WORKBOARD_LIVE", configField: "workboardLive", kind: "boolean", subsystem: "Core", label: "Workboard: live updates", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "On, open Workboard tabs and the extension wait on one request for what changed (`workboardLive`, `shiftReportLive`), and a small query every two seconds, only while somebody waits, looks for changes. Off: both answer 404 and the screens poll, as before. Read live." },
-  { key: "workboardBoot", envName: "WORKBOARD_BOOT", configField: "workboardBoot", kind: "boolean", subsystem: "Core", label: "Workboard: first answers inside the page", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "On, a signed-in person's Workboard page is streamed with the first answers of its screen inside (api/workboard-document.ts), so it draws without asking again. Off: the plain page, which asks for them itself, as before. Read on every opening of a page." },
-  { key: "workboardWarmReport", envName: "WORKBOARD_WARM_REPORT", configField: "workboardWarmReport", kind: "boolean", subsystem: "Core", label: "Extension: the report opens warm", default: "false", editability: EDITABLE, runtimeApply: "live", comparable: true, note: "On, the extension's bootstrap flag `workboardWarmReport` is on and the extension may load the report's frame ahead of the click. Only while the extension's master switch is on. Off: the frame loads on the click, as before." },
-  // Workboard's rows (0487): one switch of four steps, back and forth without a deploy.
-  { key: "workboardRows", envName: "WORKBOARD_ROWS", configField: "workboardRows", kind: "string", subsystem: "Core", label: "Workboard: rows computed ahead", default: "off", editability: EDITABLE, runtimeApply: "live", comparable: true, enumValues: [...WORKBOARD_ROWS_MODES], note: "off = Workboard computes its answers on request, as before; shadow = the scheduler keeps the rows of the screens computed and compares them, people see the old answers; serve:owner = the owner's Workboard reads the rows; serve = everybody's does. In any but off the sales of a changed day are computed within seconds. In off only a decision on a sale has its day computed at once; a changed report, schedule, page or pot waits for the hourly pass (this week and the last) or the nightly one (every day). Read live: the doors of the rows and the page itself hear it within three seconds, an open tab within a minute." },
   // Сообщения людям (package S): the server's own sender, off twice — no token here, no kind on.
   { key: "peopleTelegramBotToken", envName: "PEOPLE_TELEGRAM_BOT_TOKEN", configField: "peopleTelegramBotToken", kind: "secret", subsystem: "Telegram", label: "Telegram bot token for messages to people", default: "(unset)", editability: NEVER, runtimeApply: "none", comparable: false, note: "The bot that sends the kinds of «Система → Сообщения людям» to people and work chats. Not the owner's alerts bot. Unset: nothing can leave, every message is held. Env only, never stored or shown." },
   { key: "peopleMessageKinds", envName: "PEOPLE_MESSAGE_KINDS", configField: "peopleMessageKinds", kind: "string", subsystem: "Telegram", label: "Messages to people: kinds turned on", default: "{}", editability: EDITABLE, runtimeApply: "live", comparable: true, format: "people-message-kinds", note: "JSON kind -> the ISO moment it was turned on; only an event after it sends. Turned on and off one kind at a time on «Система → Сообщения людям». {}: none. Read at every pass." },
@@ -399,6 +391,12 @@ export const RETIRED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "customsFacts",
   // «Ждут вас» is read from matters and from nothing else: the screens' own reads of it are gone.
   "mattersReadEnabled",
+  // Workboard is made of its rows, for everybody and always.
+  "workboardMemo",
+  "workboardLive",
+  "workboardBoot",
+  "workboardWarmReport",
+  "workboardRows",
 ]);
 
 /** A single value as a process actually holds it, sanitized for transport/storage.

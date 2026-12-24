@@ -563,7 +563,7 @@ describe("the days of sales by their marks", () => {
     expect(await audit()).toEqual([{ kind: "day", key: "2026-12-21", what: "missed_mark", detail: "the hourly pass: 1 written, 0 retracted" }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("asks for every day when it starts or computes otherwise, and for nothing while switched off", async () => {
+  it("asks for every day when it starts or computes otherwise", async () => {
     const lane = laneOf(saleDaysOf());
     await q("delete from wb_kinds");
     await lane.prepare();
@@ -573,13 +573,5 @@ describe("the days of sales by their marks", () => {
     expect((await asked()).now).toEqual([]);
     await laneOf(saleDaysOf("another")).prepare();
     expect((await asked()).now).toEqual(EVERY());
-
-    await sale("2026-12-20 13:40");
-    await lane.idle();
-    expect(await q("select 1 as id from wb_dirty where lane = 'work'")).toEqual([]);
-    expect(await computeAll()).toEqual([]);
-    // Nobody can say what the marks would have asked for: the pass is not a witness against them.
-    expect((await runSaleHomesTick(app, NOW)).written).toBe(1);
-    expect(await audit()).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

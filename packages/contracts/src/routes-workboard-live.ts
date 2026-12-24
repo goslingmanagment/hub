@@ -76,8 +76,8 @@ const liveErrors = {
 } as const;
 
 const LIVE = "Answered as soon as something the reader sees changed after `since`, or when `wait` seconds have passed. More than "
-  + "four waits of one session (or 200 in all) are answered at once. 404 while the switch `workboardLive` is off, 503 while the "
-  + "database does not say what changed: the caller goes back to asking on a timer. Read-only, database only.";
+  + "four waits of one session (or 200 in all) are answered at once. 503 while the database does not say what changed: the caller "
+  + "goes back to asking on a timer. Read-only, database only.";
 
 export const workboardLiveRouteSchemas = {
   workboardLive: {

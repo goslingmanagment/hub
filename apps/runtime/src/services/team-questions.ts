@@ -14,7 +14,6 @@ import {
 import {
   answerTeamQuestion,
   closeMatter,
-  markShiftBookDirtyDays,
   findPersonRowByCode,
   insertPersonDayLine,
   listApprovedSwaps,
@@ -384,14 +383,6 @@ async function writeSwapLines(db: Parameters<typeof insertPersonDayLine>[0], que
     await insertPersonDayLine(db, { ...line, personId: swap.coverPersonId, kind: "cover" });
     await insertPersonDayLine(db, { ...line, personId: swap.absentPersonId, kind: "off" });
   }
-  // A swap of a past day is the people's schedule of that day: the shift book computes it live (a coming day is no mark).
-  await markShiftBookDirtyDays(db, swapBookDays(swap), "schedule swap");
-}
-
-/** The days a swap's lines can change a shift of: its own, the night into the next, and the evening before. Pure. */
-function swapBookDays(swap: TeamQuestionSwapRow): string[] {
-  const overnight = swap.endMinute <= swap.startMinute;
-  return daysAround(swap.date).slice(0, overnight ? 3 : 2);
 }
 
 /**
@@ -426,13 +417,7 @@ export async function revokeSwap(
   if (row === null || !reads(facts, principal, row) || row.swap === null) throw questionNotFound();
   if (!decidesIt(facts, principal, row)) throw new ForbiddenError("Only whoever decided it takes it back");
   if (row.swap.date <= moscowDayOf(now.getTime())) throw new ConflictError("The swap's day has come: it stays");
-  const taken = await app.db.transaction(async (tx) => {
-    const count = await revokePersonDayLines(tx, { questionId: id, byUserId: principal.user.id, at: now });
-    if (count > 0) {
-      await markShiftBookDirtyDays(tx, swapBookDays(row.swap!), "schedule swap revoked");
-    }
-    return count;
-  });
+  const taken = await revokePersonDayLines(app.db, { questionId: id, byUserId: principal.user.id, at: now });
   if (taken === 0) throw new ConflictError("Nothing to take back: the swap is not standing");
   await auditSwap(app, auditOfSwap(principal, options), id, row.swap, "person.schedule_swap_revoked");
   await tellCover(app, facts, row, row.swap, "revoked", now);

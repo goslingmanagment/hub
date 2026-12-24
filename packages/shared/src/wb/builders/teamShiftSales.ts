@@ -1,5 +1,4 @@
-import { moscowDayOfMs } from "../../time.ts";
-import { mondayOf } from "../../workboard-boot.ts";
+import { mondayOf, moscowDayOfMs } from "../../time.ts";
 import type { WbBuilder } from "../builder.ts";
 import { guideKeyOf } from "../kinds/guide.ts";
 import type { WbRowSource } from "../rows.ts";

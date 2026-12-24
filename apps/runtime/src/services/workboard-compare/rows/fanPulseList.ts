@@ -8,7 +8,6 @@ import { pulseAskedPage, pulseLabelsOf } from "./pulse-ground.ts";
 /** A cursor is signed for its reader and by the minute: the place it stands for is compared. */
 type Answer = Omit<FanPulseList, "next"> & { next?: WbPulsePosition | null };
 
-/** The owner's thirty days (`calibration.reach`) are in no row: the old read is not asked for them. */
 export const fanPulseListCheck = rowsCheck<WbPulseListQuery, Answer | null>({
   builder: fanPulseListBuilder,
   questions: async (ask) => (await pulseLabelsOf(ask)).flatMap((pageLabel) => [
@@ -17,6 +16,7 @@ export const fanPulseListCheck = rowsCheck<WbPulseListQuery, Answer | null>({
     // The second part of a walk, wherever in the page this place is.
     { pageLabel, queue: "all", limit: 20, from: { asOf: ask.now.getTime(), after: { priority: 500, gross: 0, member: 1 } } },
   ]),
+  known: { "calibration.reach": "the owner's thirty days are the rows' own, as of the last midnight" },
   at: (query, now) => (query.from === undefined ? query : { ...query, from: { ...query.from, asOf: now.getTime() } }),
   old: async (app, principal, { pageLabel, queue, limit, from }, now) => {
     const { page, user, related, ground } = await pulseAskedPage(app, principal, pageLabel, now);

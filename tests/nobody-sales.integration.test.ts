@@ -11,6 +11,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
 import { cancelSaleDecisionApplied, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
@@ -588,11 +589,13 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(list.sales.length).toBeGreaterThan(0);
   });
 
-  it("shows ALL open nobody sales to the owner regardless of week close with live single-chatter suggestion", async (context) => {
+  it("shows ALL open nobody sales to the owner regardless of week close with the page's only chatter suggested", async (context) => {
     if (!testDb) return context.skip();
     const oldAt = new Date(Date.now() - 10 * 86_400_000).toISOString();
     const soloOld = await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "h8-solo-old", netMills: 28_000, occurredAt: oldAt, home: "nobody", reason: "no_holder" });
     const sharedOld = await insertSale({ pageId: sharedPage, fanId: fanBeta, ref: "h8-shared-old", netMills: 31_000, occurredAt: oldAt, home: "nobody", reason: "no_holder" });
+    // Whom Hub names is written beside a home by its day's refresh.
+    await refreshSaleHomesForDay(app.db, moscowDayOfMs(Date.parse(oldAt)), new Date());
 
     expect((await rawSession("anna", "GET", "/api/v1/sale-nobody")).statusCode).toBe(403);
     expect((await rawSession("lena", "GET", "/api/v1/sale-nobody")).statusCode).toBe(403);

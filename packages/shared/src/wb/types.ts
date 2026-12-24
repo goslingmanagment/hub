@@ -21,10 +21,6 @@ export const WB_KIND_LANES = {
 
 export type WbKindName = keyof typeof WB_KIND_LANES;
 
-/** The live setting `workboardRows`: how far the rows have come. */
-export const WORKBOARD_ROWS_MODES = ["off", "shadow", "serve:owner", "serve"] as const;
-export type WorkboardRowsMode = (typeof WORKBOARD_ROWS_MODES)[number];
-
 /** Who sees a row, written in the row itself: any one match is enough (`visible`, audience.ts). */
 export interface WbAudience {
   all?: true;

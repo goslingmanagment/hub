@@ -41,10 +41,10 @@ export function registerPeopleRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/account/start", { schema: routeSchemas.accountStart }, async (request) => {
     const principal = await requirePrincipal(request);
-    const old = () => readAccountStart(appContext, principal);
-    // Where they are paid is in no row: a session that is told the words reads them the old way. So does a login of nobody.
-    if (!payoutTextMasked(principal)) return old();
-    return await fromRows<Record<never, never>, AccountStartResponse | null>(appContext, principal, accountStartBuilder, {}, old) ?? await old();
+    // Where they are paid is in no row: a session that is told the words is not answered from them. Nor is a login of nobody.
+    const start = payoutTextMasked(principal)
+      ? await fromRows<Record<never, never>, AccountStartResponse | null>(appContext, principal, accountStartBuilder, {}) : null;
+    return start ?? readAccountStart(appContext, principal);
   });
 
   server.put("/api/v1/account/payout-details", { schema: routeSchemas.accountPayoutDetailsSet }, async (request) => {
@@ -56,10 +56,9 @@ export function registerPeopleRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/team/people", { schema: routeSchemas.teamPeople }, async (request) => {
     const principal = await requirePrincipal(request);
-    const old = () => readTeamPeople(appContext, principal);
     // The owner's list is Hub «Люди»'s too: contacts, keys and notes are in no row.
-    if (principal.user.role === "owner") return old();
-    return fromRows<Record<never, never>, TeamPeopleResponse>(appContext, principal, teamPeopleBuilder, {}, old);
+    if (principal.user.role === "owner") return readTeamPeople(appContext, principal);
+    return fromRows<Record<never, never>, TeamPeopleResponse>(appContext, principal, teamPeopleBuilder, {});
   });
 
   server.get("/api/v1/admin/people/:code", { schema: routeSchemas.adminPerson }, async (request) => {

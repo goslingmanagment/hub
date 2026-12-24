@@ -26,21 +26,19 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { principalKeyOf } from "./analytics-budget.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { readReplyDelayCounts } from "./automated-texts.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
-import { remembered, watchedKeep } from "./read-memo.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
   SALE_LAST_WRITER_HOURS,
   lastWriterQuery,
-  moscowDayOf,
+  readPeopleWork,
+  readPeopleWorkOfLogins,
   workHoldsShiftSale,
   type ComputedWork,
   type PersonWork,
 } from "./chatter-shifts.ts";
-import { readPeopleWorkBook, readPeopleWorkBookOfLogins } from "./shift-book.ts";
 import {
   RULED_SALES_LEAD_MS,
   openWindowFrom,
@@ -177,8 +175,6 @@ export interface ChatterStatsInput {
   detailPageIds?: ReadonlySet<number> | null;
   /** The screens' switch as given (null — off); absent — as stored. */
   rule?: ScreensRule | null;
-  /** The old closed work from the shift book (shift-book.ts). */
-  book?: boolean;
 }
 
 /** A person's statistics without the PPV and reply comparisons (`computeChatterStatsCore`). */
@@ -245,10 +241,9 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const readFrom = new Date(previousFrom.getTime() - DAY_MS);
   const readTo = new Date(Math.min(now.getTime(), to.getTime() + DAY_MS));
 
-  const book = { book: input.book === true };
   const [activitySince, worksOfLogins] = await Promise.all([
     findFirstChatterActivity(db, logins),
-    readPeopleWorkBookOfLogins(db, { from: readFrom, to: readTo, now, pages: pageIds, userIds: logins }, book),
+    readPeopleWorkOfLogins(db, { from: readFrom, to: readTo, now, pages: pageIds, userIds: logins }),
   ]);
   // Every work of the person, each with its login, oldest first.
   const personWork = logins.flatMap((login) => (worksOfLogins.get(login)?.work ?? []).map((one) => ({ userId: login, work: one })))
@@ -274,7 +269,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
     // Whose shifts hold these sales too.
     heldSales.length === 0 && creditedSales.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
-      : readPeopleWorkBook(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }, book),
+      : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
     listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
   ]);
   const othersOf = new Map<number, number[]>();
@@ -433,35 +428,6 @@ export async function readAccountChatterStatsCore(app: AppContext, principal: Au
   return computeChatterStatsCore(app.db, await accountStatsInput(app, principal, input));
 }
 
-/** The core is made of Hub's own tables alone: no draft and nothing of the ledger's is in it. */
-const ACCOUNT_STATS_KEEP = watchedKeep(5 * 60_000, "sales", "shifts", "sent", "report", "people");
-
-/**
- * What the caller's own core depends on: who asks (`principalKeyOf`: the login, the session's kind, the pages given
- * now), every login of the person, the pages it reads and which of them name their fans, where the closed work
- * comes from, and the window — by its days and today's Moscow day, never by the moment asked. Pure.
- */
-export function accountStatsKey(principal: AuthPrincipal, input: ChatterStatsInput): string {
-  const byNumber = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
-  return `accountStats|${principalKeyOf(principal)}|${JSON.stringify([
-    input.userId, input.username,
-    byNumber(input.userIds ?? []),
-    [...input.pages].sort((a, b) => a.pageId - b.pageId).map((page) => [page.pageId, page.label, page.platform]),
-    input.detailPageIds == null ? "all" : byNumber(input.detailPageIds),
-    input.book === true, input.days, input.until ?? null, moscowDayOf(input.now.getTime()),
-  ])}`;
-}
-
-/**
- * `readAccountChatterStatsCore` through the api's memory (read-memo.ts), for the journal: the slow part of it, the same
- * whether the person's drafts and the ledger's reports beside it have changed or not. Who asks and which pages they have
- * is read anew every time; only the count behind that is kept.
- */
-export async function readKeptAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStatsCore> {
-  const asked = await accountStatsInput(app, principal, input);
-  return remembered(app, accountStatsKey(principal, asked), ACCOUNT_STATS_KEEP, () => computeChatterStatsCore(app.db, asked));
-}
-
 /** What the caller's own statistics read: every login of their person, their pages and the ones of the window. */
 async function accountStatsInput(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStatsInput> {
   requireSessionUser(principal);
@@ -473,7 +439,6 @@ async function accountStatsInput(app: AppContext, principal: AuthPrincipal, inpu
   });
   return {
     userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
-    book: true,
   };
 }
 
@@ -500,7 +465,6 @@ export async function readTeamChatterStats(
   const { pages } = await personStatsPages(app, { ...window, userIds, assigned });
   const stats = await computeChatterStats(app.db, {
     userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now,
-    book: true,
   });
   return { people, stats, serverNow: now.toISOString() };
 }

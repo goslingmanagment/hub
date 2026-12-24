@@ -20,8 +20,7 @@ import { serverUserId } from "./chatspace-tab-watch.ts";
 import { loadClientSwitches } from "./client-switches.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
-import type { Keep } from "./fan-pulse.ts";
-import { evidenceVersion, readSourceFans, readSourceMembers, sourceFanFor } from "./fan-source-rows.ts";
+import { evidenceVersion, readSourceFans, readSourceMembers, sourceFanFor, storedSourceTexts } from "./fan-source-rows.ts";
 import { sourceFreshness } from "./fan-source-sync.ts";
 import { canTake, chatAccount } from "./fan-source-work.ts";
 import { ledPagesFor, personOfLogin, teamFactsFor, teamPagesFor } from "./teams.ts";
@@ -72,36 +71,13 @@ export async function fanSources(app: AppContext, principal: AuthPrincipal) {
 const time = (at: string) => new Date(at).getTime();
 const absent = { revision: 0, preferences: { stars: [], seen: {}, notes: {}, lists: [] } };
 
-// Looking up page-wide recurring templates is the expensive part of opening a single conversation.
-// Share just these short-lived digests across readers. Access, roster, attributions, messages and
-// preferences are always read afresh, including when a second reader is already on this page.
-const digests = new WeakMap<Database, Map<number, { until: number; value: Promise<string[]> }>>();
-function minuteOf(db: Database, page: number) {
-  const cached = digests.get(db) ?? new Map<number, { until: number; value: Promise<string[]> }>();
-  const hit = cached.get(page);
-  if (hit && hit.until > Date.now()) return hit.value;
-  const value = sourceTemplateFingerprints(db, page);
-  cached.set(page, { until: Date.now() + 60_000, value });
-  digests.set(db, cached);
-  void value.catch(() => { if (cached.get(page)?.value === value) cached.delete(page); });
-  return value;
-}
-
 /**
- * Where a memory of the page's mass templates plugs in, under `sources:templates:<page id>` for about an hour; absent —
- * the minute above. A template decides which messages are evidence, and with them a row's `version`: the list, the hold and
- * the history of one page take the same memory, or a hold would refuse the version its own list has just shown.
+ * Digests of the page's mass texts sent without an author: which messages are evidence, and with them a row's `version`,
+ * hangs on them. The very ones the list on the reader's screen was computed by, or a hold would refuse the version that
+ * list has just shown; a page with no rows yet is looked through now.
  */
-export interface SourceKeep {
-  templates?: Keep | undefined;
-  /** For a reader whose list is made of Workboard's rows: the templates those were computed by. */
-  stored?: ((page: number) => Promise<string[] | undefined>) | undefined;
-}
-
-/** Digests of the page's mass texts sent without an author (`sourceTemplateFingerprints`): the same for every reader. */
-export async function sourceTemplates(db: Database, page: number, { templates, stored }: SourceKeep = {}): Promise<string[]> {
-  return await stored?.(page)
-    ?? (templates ? templates(`sources:templates:${page}`, () => sourceTemplateFingerprints(db, page)) : minuteOf(db, page));
+async function sourceTemplates(db: Database, page: number): Promise<string[]> {
+  return (await storedSourceTexts(db, [page])).get(page) ?? sourceTemplateFingerprints(db, page);
 }
 
 async function chatTarget(app: AppContext, link: ReviewedLink) {
@@ -114,18 +90,18 @@ async function chatTarget(app: AppContext, link: ReviewedLink) {
   return chatAccount(link.pageLabel, report, switches.settings.hostBindings, Date.now());
 }
 
-async function currentRows(db: Database, link: ReviewedLink, user: number, now: Date, member?: number, keep?: SourceKeep): Promise<FanSourceRow[]> {
-  const fans = await readSourceFans(db, link, await sourceTemplates(db, link.page, keep), { now, ...(member === undefined ? {} : { members: [member] }) });
+async function currentRows(db: Database, link: ReviewedLink, user: number, now: Date, member?: number): Promise<FanSourceRow[]> {
+  const fans = await readSourceFans(db, link, await sourceTemplates(db, link.page), { now, ...(member === undefined ? {} : { members: [member] }) });
   const numbers = sourceNumbers(fans.map(({ fan }) => fan));
   return fans.map(({ fan, online }) => ({ ...sourceFanFor(fan, user), number: numbers.get(fan.id)!, online: online?.toISOString() ?? null })).sort(byArrival);
 }
 
 export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number,
-  options: { keep?: SourceKeep; now?: Date } = {}): Promise<FanSourceBoard> {
+  options: { now?: Date } = {}): Promise<FanSourceBoard> {
   const { link, user } = await resolve(app, principal, binding);
   const now = options.now ?? new Date();
   const [rows, view, sync, reconcileMinutes, target] = await Promise.all([
-    currentRows(app.db, link, user, now, undefined, options.keep), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
+    currentRows(app.db, link, user, now), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
     loadEffectiveConfigField(app.db, app.config, "ofapiDmReconcileIntervalMinutes"), chatTarget(app, link),
   ]);
   return {
@@ -137,11 +113,11 @@ export async function fanSourceList(app: AppContext, principal: AuthPrincipal, b
 // A turn opens a destination for the reader, never a platform request. Only an observed message
 // changes coverage. There is no "sent" transition here and nothing that needs a reaper.
 export async function fanSourceHold(app: AppContext, principal: AuthPrincipal, binding: number, member: number,
-  input: FanSourceHoldBody, options: { keep?: SourceKeep } = {}): Promise<FanSourceHoldResult> {
+  input: FanSourceHoldBody): Promise<FanSourceHoldResult> {
   const { user, link } = await resolve(app, principal, binding);
   const now = new Date();
   const [[r], account] = await Promise.all([
-    currentRows(app.db, link, user, now, member, options.keep), input.action === "open" ? chatTarget(app, link) : null,
+    currentRows(app.db, link, user, now, member), input.action === "open" ? chatTarget(app, link) : null,
   ]);
   if (!r) throw new NotFoundError("No such member");
   if (r.version !== input.version || r.work.revision !== input.revision || !canTake(r.work, input.action)
@@ -153,10 +129,9 @@ export async function fanSourceHold(app: AppContext, principal: AuthPrincipal, b
     chat: account ? { account, fan: r.ref } : null };
 }
 
-export async function fanSourceHistory(app: AppContext, principal: AuthPrincipal, binding: number, member: number,
-  options: { keep?: SourceKeep } = {}): Promise<FanSourceHistory> {
+export async function fanSourceHistory(app: AppContext, principal: AuthPrincipal, binding: number, member: number): Promise<FanSourceHistory> {
   const { link } = await resolve(app, principal, binding);
-  const [row] = await readSourceMembers(app.db, link, await sourceTemplates(app.db, link.page, options.keep), { now: new Date(), members: [member], whole: true });
+  const [row] = await readSourceMembers(app.db, link, await sourceTemplates(app.db, link.page), { now: new Date(), members: [member], whole: true });
   if (!row) throw new NotFoundError("No such member");
   return {
     member, version: evidenceVersion(row), payments: row.payments, periods: row.periods,

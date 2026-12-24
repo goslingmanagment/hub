@@ -1,13 +1,14 @@
-import { FAN_PULSE_QUEUES, PULSE_STANDING, SPENDER_TIERS, spenderTierOf, type WbPulsePageDoc } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, PULSE_STANDING, SPENDER_TIERS, spenderTierOf, type WbPulseContacts, type WbPulsePageDoc } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import { pulsePausesBeside, pulsePaymentTests, sumPulseShares, type PulsePause } from "../../services/fan-pulse-calibration.ts";
 import { DAY, midnightOf } from "../../services/fan-pulse-metrics.ts";
+import { contactReport } from "../../services/fan-pulse-report.ts";
 import type { WbKind } from "../kind.ts";
 import { forReader, type PulseReaders } from "../pulse-readers.ts";
 import type { PulseTally } from "./pulse.ts";
 
-interface PulsePageStored extends Omit<WbPulsePageDoc, "counts" | "calibration"> {
+interface PulsePageStored extends Omit<WbPulsePageDoc, "counts" | "calibration" | "contacts"> {
   /** How many are in each queue for whoever none of `apart` is about. */
   counts: number[];
   /** The fans whose queues are the reader's own. */
@@ -22,7 +23,7 @@ interface PulsePageStored extends Omit<WbPulsePageDoc, "counts" | "calibration">
  * on the page's own past. Added up of what each fan's row left for it (`PulseTally`), so a message costs one fan's
  * computation and a sum.
  */
-export const pulsePageKind: WbKind<PulsePageStored, null> = {
+export const pulsePageKind: WbKind<PulsePageStored, { contacts: WbPulseContacts } | null> = {
   kind: "pulsePage",
   lane: "chat",
   stage: 3,
@@ -38,7 +39,7 @@ export const pulsePageKind: WbKind<PulsePageStored, null> = {
         from pages p left join wb_rows r on r.kind = 'pulse' and r.page_id = p.id and not r.deleted
        where p.status = 'active' and p.deleted_at is null and p.platform in ('fansly', 'onlyfans') and p.id = any(${sql.param([...keys])}::bigint[]) group by p.id`);
     return pages.rows.map(({ id, tallies }) => ({
-      key: String(id), pageId: Number(id), userId: null, day: null, doc: figuresOf(tallies, midnight), ownerDoc: null,
+      key: String(id), pageId: Number(id), userId: null, day: null, doc: figuresOf(tallies, midnight), ownerDoc: contactsOf(tallies, midnight),
       audience: { chatPages: [Number(id)] }, dueAt: new Date(midnight + DAY),
     }));
   },
@@ -47,7 +48,7 @@ export const pulsePageKind: WbKind<PulsePageStored, null> = {
       select id::text as key from pages where status = 'active' and deleted_at is null and platform in ('fansly', 'onlyfans')`);
     return result.rows.map((row) => row.key);
   },
-  forViewer({ doc: { counts, apart, calibration, pauses, ...figures }, pageId }, viewer): WbPulsePageDoc {
+  forViewer({ doc: { counts, apart, calibration, pauses, ...figures }, ownerDoc, pageId }, viewer): WbPulsePageDoc {
     const all = [...counts];
     for (const queues of apart) add(all, forReader(queues, pageId!, viewer));
     const open = viewer.relatedPages.get(pageId!);
@@ -56,12 +57,19 @@ export const pulsePageKind: WbKind<PulsePageStored, null> = {
       ...figures,
       counts: Object.fromEntries(FAN_PULSE_QUEUES.map((queue, i) => [queue, all[i]!])) as WbPulsePageDoc["counts"],
       calibration: { ...calibration, paymentTests: pulsePaymentTests(pauses.map((fan) => pulsePausesBeside(fan.pauses, beside(fan.peerWeeks)))) },
+      ...ownerDoc,
     };
   },
 };
 
 function add(counts: number[], queues: number): void {
   for (let i = 0; i < counts.length; i += 1) if (queues & (1 << i)) counts[i]! += 1;
+}
+
+/** Null — some fan's row was computed before their words were counted. */
+function contactsOf(tallies: readonly Partial<Pick<PulseTally, "contacts">>[], at: number) {
+  const known = tallies.map((one) => one.contacts);
+  return known.includes(undefined) ? null : { contacts: contactReport(known.flatMap((tries) => (tries == null ? [] : [tries])), at) };
 }
 
 function figuresOf(tallies: readonly PulseTally[], calibratedAt: number): PulsePageStored {

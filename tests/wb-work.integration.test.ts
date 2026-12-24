@@ -4,7 +4,6 @@ import { workKeyOf, type WbViewer, type WireRow } from "@agency_hub_core/shared"
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { fillShiftBook } from "../apps/runtime/src/services/shift-book-check.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
 import { teamShiftsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShifts.ts";
@@ -66,10 +65,9 @@ describe("the rows of work", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the shift book and the old read say, to each reader", async (context) => {
+  it("say what the old read says, to each reader", async (context) => {
     if (!testDb) return context.skip();
     await syncShiftRowsSince(app.db, { from: new Date(team.now - 2 * 86_400_000), now: bench.now });
-    await fillShiftBook(app, { from: team.day(8), now: bench.now });
     await bench.settle();
     const boss = await reader("boss");
     for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("bob"), await previewPrincipal(app, boss, team.users.anna)]) {

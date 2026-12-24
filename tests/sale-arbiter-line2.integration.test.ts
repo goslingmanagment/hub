@@ -55,6 +55,8 @@ vi.mock("../apps/runtime/src/services/shift-report-draft.ts", async (importOrigi
 const AUDIT = { source: "cli" } as const;
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
+/** A test that opens a report waits until the rows take in every day the tests before it wrote. */
+const ROWS_TIMEOUT_MS = 120_000;
 const GENGAR = `${AGENT_KEY_TOKEN_PREFIX}sale-arbiter-gengar`;
 const TG = { boss: 7_100_001, anna: 7_100_002, bella: 7_100_003, cora: 7_100_004 } as const;
 
@@ -264,7 +266,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect((await gengar("GET", "/api/v1/agent/sale-disputes")).json().disputes.some((one: { transactionId: number }) => one.transactionId === sale)).toBe(false);
     // Surfaced is the decider's for good: no deadline kept.
     expect((await openClaimOf(sale))!.arbiter_until).toBeNull();
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("the setting at 0 shows the decider every dispute at once, the ones already waiting for Gengar too", async (context) => {
     if (!testDb) return context.skip();
@@ -290,7 +292,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     await runSaleClaims(app);
     expect(await disputeMatterOpen(sale)).toBe(true);
     expect((await rowOf("anna", annaShift, sale))?.reasonWords).toBe("спор у владельца");
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("Gengar decides among the dispute's sides only, with why: a long dash 400, a dry run writes nothing, his decision counts at once", async (context) => {
     if (!testDb) return context.skip();
@@ -372,7 +374,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(await activeOf(sale)).toMatchObject({ line: 3, shares: [{ userId: users.bella, percent: 100 }] });
     expect(await openClaimOf(sale)).toBeUndefined();
     expect((await listAppealedPersons(app.db, [sale])).get(sale)).toBeUndefined();
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("a paid day: Gengar decides nothing and nobody appeals (409 day_paid); a take disputed there is the owner's at once", async (context) => {
     if (!testDb) return context.skip();
@@ -550,7 +552,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(announce.statusCode, announce.body).toBe(409);
     expect(announce.json()).toMatchObject({ reason: "appealed" });
     expect((await activeOf(sale))?.announced_at).toBeNull();
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("a question still asked of the chatters keeps «Спор» off Gengar's line: the decider's at once", async (context) => {
     if (!testDb) return context.skip();
@@ -568,7 +570,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(disputed.statusCode, disputed.body).toBe(200);
     expect((await q("select state, arbiter_until from sale_claims where transaction_id = $1 and origin = 'move'", [sale])).rows).toEqual([{ state: "owner", arbiter_until: null }]);
     expect((await rowOf("bella", bellaGoing, sale))?.dispute).toMatchObject({ at: "decider" });
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("a move over Gengar's decision taken back writes it again with its people: the side at 0 still appeals it", async (context) => {
     if (!testDb) return context.skip();
@@ -592,7 +594,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect((await rowOf("anna", annaShift, sale))?.game?.actions).toContain("appeal");
     const appealed = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/appeals`, { transactionId: sale, expectedDecisionId: again.id, note: null });
     expect(appealed.statusCode, appealed.body).toBe(200);
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("an agent's «Спор» keeps the message and the key; a paid day of the sender's own «Рядом» is the owner's", async (context) => {
     if (!testDb) return context.skip();
@@ -836,7 +838,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect((await rowOf("anna", annaShift, sale))?.amountMills).toBe(7_000);
     expect((await q(`select x.shift_id::int as shift from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
       where d.transaction_id = $1 and d.state = 'active' and x.recipient_user_id = $2`, [sale, users.anna])).rows[0]).toEqual({ shift: annaShift });
-  });
+  }, ROWS_TIMEOUT_MS);
 
   it("a take's half never lands by a word in the side's report of a paid day, though its line counted nothing: the owner decides", async (context) => {
     if (!testDb) return context.skip();
@@ -1062,7 +1064,7 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
       transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }],
     });
     expect(moved.statusCode, moved.body).toBe(200);
-  });
+  }, ROWS_TIMEOUT_MS);
 
   // Review 2026-12 (P1-9): a net, a page or a moment corrected while the ledger was asked is 409 `stale` in the turn —
   // the reports and the deliveries would count the old sale.
@@ -1167,5 +1169,5 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(decided.reasonWords).not.toMatch(/Генгар/);
     expect(decided.owner).toMatchObject({ kind: "user", userId: users.bella });
     expect(decided.game).toMatchObject({ disputed: false, line: null, decisionId: null, why: null });
-  });
+  }, ROWS_TIMEOUT_MS);
 });

@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { AccountShiftLiveResponse, TeamNewcomersResponse, WorkboardNavResponse, WorkboardTodayResponse } from "@agency_hub_core/contracts";
 import {
-  insertPersonDayLine, insertPersonLogin, insertPersonRow, insertPersonScheduleSlot, replacePersonWorkingPages, setConfigOverride, writeScheduleLeave,
+  insertPersonDayLine, insertPersonLogin, insertPersonRow, insertPersonScheduleSlot, replacePersonWorkingPages, writeScheduleLeave,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, teamNewcomersBuilder, workboardTodayBuilder, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
@@ -193,7 +192,6 @@ describe("«Сегодня» and «Новички» of the rows", () => {
     const every = new RowsBench(testDb.pool);
     every.now = bench.now;
     await every.settle();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

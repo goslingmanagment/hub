@@ -173,18 +173,9 @@ it("gives a page in parts and counts as its list has it, an old task on the rows
       values ($1,$2,$3,$4,$5,'sent','2024-02-01T10:00:00Z',$6,'An old line',4)`, [here, queue, fan, ref, i + 1, mine]);
   }
   const viewers = [{ user: mine!, related: [here, other] }, { user: theirs!, related: [here] }];
-  const kept = new Map<string, unknown>();
-  const one = async <T>(key: string, load: () => Promise<T>) => {
-    if (!kept.has(key)) kept.set(key, await load());
-    return kept.get(key) as T;
-  };
   const told = [];
   for (const viewer of viewers) {
     const whole = await pulseList(app, page, viewer.user, viewer.related);
-    // Two readings, two moments: what the row decides, not the times it counts from now.
-    const decided = (rows: typeof whole.rows) => rows.map(({ member, lane, reason, lastByMe, lastTaskAt }) => ({ member, lane, reason, lastByMe, lastTaskAt }));
-    const remembered = await pulseList(app, page, viewer.user, viewer.related, { keep: { core: one, recurring: one } });
-    expect(decided(remembered.rows)).toEqual(decided(whole.rows));
     expect(whole.rows).toHaveLength(7);
     const rows = [];
     let cursor: string | null | undefined;

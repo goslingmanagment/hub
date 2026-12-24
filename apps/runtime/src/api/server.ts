@@ -14,7 +14,7 @@ import {
   routeSecurityFromAuth,
   type RouteAuthPolicy,
 } from "../../../../packages/contracts/src/routes.ts";
-import { createLogger, serializeRequestForLog, topicsOfKinds, WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
+import { createLogger, serializeRequestForLog, WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
 import Fastify, { type FastifyRequest } from "fastify";
 import { PgBoss } from "pg-boss";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -47,6 +47,7 @@ import {
   GenerationNotEligibleError,
   NotFoundError,
   QuotaDeniedError,
+  RowsNotReadyError,
   ServiceUnavailableError,
   TooManyRequestsError,
   UnauthorizedError,
@@ -61,11 +62,9 @@ import {
 } from "./auth-policy.ts";
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
 import { isInternalRequest } from "./internal-request.ts";
-import { sendWorkboardDocument, sendWorkboardFrame } from "./workboard-document.ts";
-import { ownWriteDrops, refusedAsChanged } from "./own-writes.ts";
-import { isReadOnlyRequest, newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
-import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
-import { awaitOwnWrite } from "../workboard/own-write.ts";
+import { sendWorkboardDocument, sendWorkboardFrame, workboardBuildOf } from "./workboard-document.ts";
+import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
+import { awaitOwnWrite, waitsForRows } from "../workboard/own-write.ts";
 import { WorkboardFeed } from "../workboard/stream.ts";
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
@@ -133,7 +132,6 @@ declare module "fastify" {
   }
   interface FastifyInstance {
     /** «What changed» for Workboard and the stream of its rows: drained before the server stops (api-runtime.ts). */
-    workboardLive: WorkboardLive;
     workboardFeed: WorkboardFeed;
     /** Route → auth declaration rows, collected at registration. */
     routePolicyTable: RoutePolicyTableRow[];
@@ -280,7 +278,7 @@ export async function buildApiServer(appContext: AppContext) {
   server.decorateRequest("auth");
   server.decorateRequest("authFailure");
 
-  // How long the api worked on an answer, and whether it came from its memory (services/server-timing.ts). The first
+  // How long the api worked on an answer (services/server-timing.ts). The first
   // hook: everything after it, the handler too, runs inside the request's timing.
   const timings = new WeakMap<FastifyRequest, ReturnType<typeof newRequestTiming>>();
   server.addHook("onRequest", (request, _reply, done) => {
@@ -290,35 +288,16 @@ export async function buildApiServer(appContext: AppContext) {
     withRequestTiming(timing, done);
   });
 
-  // «What changed» for Workboard. A write of this process is not left to the next look at the database: before its
-  // answer leaves, the memory drops what it may have changed, and whoever waits for a change is looked at at once.
+  // Workboard's rows as they change, and a write's answer that waits for the ones it changed.
   const workboardDist = resolveWorkboardDistPath();
   const workboardBuild = workboardBuildOf(workboardDist);
-  const live = createWorkboardLive(appContext, workboardBuild);
   const feed = new WorkboardFeed({
     db: appContext.db, connectionString: appContext.config.databaseUrl, build: workboardBuild, logger: appContext.logger ?? server.log,
-    onChanges: (kinds) => {
-      if (kinds === "all") appContext.memo?.bumpAll();
-      else appContext.memo?.bump(topicsOfKinds(kinds));
-    },
   });
-  server.decorate("workboardLive", live);
   server.decorate("workboardFeed", feed);
-  server.addHook("preClose", async () => {
-    live.drain();
-    await feed.drain();
-  });
-  if (appContext.memo !== undefined) appContext.memo.onSummary = (summary) => server.log.info(summary, "the api's memory of reads");
+  server.addHook("preClose", () => feed.drain());
   server.addHook("onSend", async (request, reply, payload) => {
-    const drops = ownWriteDrops({
-      method: request.method, statusCode: reply.statusCode, url: request.url, routeUrl: request.routeOptions.url, readOnly: isReadOnlyRequest(),
-    });
-    if (drops !== "none") {
-      if (drops === "all") appContext.memo?.bumpAll();
-      else appContext.memo?.bump(drops);
-      live.nudge();
-    }
-    if (drops !== "none" || refusedAsChanged({ method: request.method, statusCode: reply.statusCode })) {
+    if (waitsForRows({ method: request.method, statusCode: reply.statusCode, url: request.url })) {
       try {
         const own = await awaitOwnWrite(appContext, feed, request.auth, reply.elapsedTime);
         if (own !== null) reply.header(WB_CURSOR_HEADER, own.cursor);
@@ -704,7 +683,6 @@ export async function buildApiServer(appContext: AppContext) {
     appContext,
     auth: requestAuth,
     boss,
-    live,
     feed,
   };
 
@@ -758,6 +736,8 @@ export async function buildApiServer(appContext: AppContext) {
       });
       return;
     }
+
+    if (error instanceof RowsNotReadyError) reply.header("retry-after", String(error.retryAfterSeconds));
 
     if (
       (error instanceof UnauthorizedError

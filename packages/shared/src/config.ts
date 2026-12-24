@@ -16,7 +16,6 @@ import {
   buildProxyConfig,
   getServiceEgressProxyUrlError,
 } from "./proxy-string.ts";
-import { WORKBOARD_ROWS_MODES, type WorkboardRowsMode } from "./wb/types.ts";
 
 export const OFAPI_MIRROR_BUDGET_DEFAULTS = {
   globalDailyCreditBudget: 7_000,
@@ -121,13 +120,6 @@ const envSchema = z.object({
   TELEGRAM_REPORT_HOUR: optionalTelegramHourSchema,
   // Hub's Telegram messages in Russian (alerts, the daily report, the digest): the owner's live switch, off = English.
   TELEGRAM_RUSSIAN: booleanSchema.default(false),
-  // Workboard's speed (lean plan 2026-12-23): each its own live switch, all off until turned on.
-  WORKBOARD_MEMO: booleanSchema.default(false),
-  WORKBOARD_LIVE: booleanSchema.default(false),
-  WORKBOARD_BOOT: booleanSchema.default(false),
-  WORKBOARD_WARM_REPORT: booleanSchema.default(false),
-  // Workboard's rows (0487): how far they have come, a live switch of its own.
-  WORKBOARD_ROWS: z.enum(WORKBOARD_ROWS_MODES).default("off"),
   // Сообщения людям (package S): the sender's own bot (unset: nothing leaves) and the owner's two live settings.
   PEOPLE_TELEGRAM_BOT_TOKEN: optionalTrimmedStringSchema,
   PEOPLE_MESSAGE_KINDS: z.string().default("{}"),
@@ -619,16 +611,6 @@ export interface AppConfig {
   telegramReportHourUtc: number;
   /** Hub's Telegram messages in Russian (`TELEGRAM_RUSSIAN`, live): the same facts, recipients and schedule. */
   telegramRussian?: boolean;
-  /** The api's memory of Workboard's reads (`WORKBOARD_MEMO`, live; services/read-memo.ts); off — every read computes. */
-  workboardMemo?: boolean;
-  /** Workboard's live door, a long-poll of what changed (`WORKBOARD_LIVE`, live; services/workboard-live.ts); off — 404. */
-  workboardLive?: boolean;
-  /** Workboard's page served with its first answers inside (`WORKBOARD_BOOT`, live). */
-  workboardBoot?: boolean;
-  /** The extension keeps the report's frame warm (`WORKBOARD_WARM_REPORT`, live): the bootstrap's flag, no capability. */
-  workboardWarmReport?: boolean;
-  /** Workboard's rows computed ahead (`WORKBOARD_ROWS`, live): `off`, computed and compared (`shadow`), served to the owner, served to everybody. */
-  workboardRows?: WorkboardRowsMode;
   /** PEOPLE_TELEGRAM_BOT_TOKEN: the bot of «Сообщения людям» (package S); absent — nothing can leave, every message is held. */
   peopleTelegramBotToken?: string | null;
   /** PEOPLE_MESSAGE_KINDS (live): the kinds turned on and since when, JSON (people-messages.ts). */
@@ -1102,11 +1084,6 @@ export function loadConfig(
     telegramEnabled,
     telegramReportHourUtc: parsed.TELEGRAM_REPORT_HOUR ?? 9,
     telegramRussian: parsed.TELEGRAM_RUSSIAN,
-    workboardMemo: parsed.WORKBOARD_MEMO,
-    workboardLive: parsed.WORKBOARD_LIVE,
-    workboardBoot: parsed.WORKBOARD_BOOT,
-    workboardWarmReport: parsed.WORKBOARD_WARM_REPORT,
-    workboardRows: parsed.WORKBOARD_ROWS,
     peopleTelegramBotToken: parsed.PEOPLE_TELEGRAM_BOT_TOKEN ?? null,
     peopleMessageKinds: parsed.PEOPLE_MESSAGE_KINDS,
     peopleMessageChats: parsed.PEOPLE_MESSAGE_CHATS,

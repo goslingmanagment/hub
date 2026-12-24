@@ -64,6 +64,7 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "400 spenderDetail": "the sampled search names no scope",
     "400 spenderSeries": "the sampled search names no scope",
     "400 saleChain": "the sampled sale names nothing",
+    "400 workboardRows": "the sampled question names no rows",
     "404 customOrderTakers": "the sampled page is team B's: a page the viewer does not see is not found",
     "404 crossPageFanDetail": "the sampled fan does not exist",
     "404 crossPageFanTransactions": "the sampled fan does not exist",
@@ -75,13 +76,9 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 learnPage": "the sampled slug does not exist",
     "404 publicVaultUploadFile": "the sampled upload does not exist",
     "404 teamPersonShifts": "the sampled login is team B's: a login the viewer does not see is not found",
-    "404 shiftReportLive": "the live switch is off in this test",
     "404 teamShiftReview": "the sampled moment is not inside a shift",
     "404 teamShiftReviewChat": "the sampled moment is not inside a shift",
     "404 teamShiftReviewSummary": "the sampled moment is not inside a shift",
-    "404 workboardLive": "the live switch is off in this test",
-    "404 workboardRows": "the rows are not served in this test",
-    "404 workboardStream": "the rows are not served in this test",
     "503 accountReports": "no ledger in this test",
   };
   return SAMPLE[`${status} ${key}`] ?? null;
@@ -285,6 +282,11 @@ beforeAll(async () => {
   await work(db, ids.chatterA, ids.pageA, "200000000000000001", "a");
   await work(db, ids.leadA, ids.pageA, "200000000000000002", "l");
   ids.transactionB = await work(db, ids.chatterB, ids.pageB, "200000000000000003", "b");
+  // Two of Anna's sends with their words, and the fan's answer between them.
+  for (const [ref, mine, minutes, words] of [["597000", true, 3, "Good evening, Sir"], ["1", false, 4, "hello you"], ["597001", true, 6, "How was the day?"]] as const) {
+    await db.execute(sql`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain)
+      values (${ids.pageA}, 'fansly', '200000000000000001', ${ref}, ${mine ? "model" : "fan"}, ${mine}, ${new Date(shiftStart + minutes * 60_000).toISOString()}::timestamptz, ${words})`);
+  }
   const now = new Date(today.getTime() - 60_000);
   await syncShiftRowsSince(db, { from: new Date(today.getTime() - 3 * DAY_MS), now });
   await refreshSaleHomes(db, { from: new Date(today.getTime() - 3 * DAY_MS), to: now, now });
@@ -355,9 +357,10 @@ describe("teams: who sees whom (package T)", () => {
     const ownerChanged: string[] = [];
     // `teamRoles` IS the records, «Сегодня» names each team's lead (`workboardToday`), and the customs board's header
     // names who leads each model's customs by them (`customOrdersBoard`, services/custom-orders/leaders.ts): the reads
-    // whose answers change with them by design.
+    // whose answers change with them by design. The rows' own answers carry how far the rows have come.
     const RECORDS = new Set(["teamRoles", "workboardToday", "customOrdersBoard"]);
-    for (const read of reads.filter((one) => !RECORDS.has(one.key) && !unstable.has(one.url))) {
+    const CURSORS = ["workboardRows", "workboardStream", "workboardLive", "shiftReportLive"];
+    for (const read of reads.filter((one) => !RECORDS.has(one.key) && !CURSORS.includes(one.key) && !unstable.has(one.url))) {
       const response = await get(read.url, "olga");
       const after = `${response.statusCode} ${JSON.stringify(normalize(safeJson(response.body)))}`;
       if (ownerBefore.get(read.url) !== after) {
@@ -368,7 +371,7 @@ describe("teams: who sees whom (package T)", () => {
     // Only these may move by themselves between two of the owner's reads, by name: the hours «Сегодня» finds
     // uncovered, counted from the next half hour by the clock, the live operations' minute («Сейчас»), the OnlyFans API credits and spend counted to the second, and an observation payload read by a fresh
     // id. Every team read is among the proven ones.
-    const MOVING = new Set(["workboardToday", "opsLive", "adminOfapiCreditsSummary", "adminOfapiSpendComparison", "agentObservationPayload"]);
+    const MOVING = new Set(["workboardToday", "opsLive", "adminOfapiCreditsSummary", "adminOfapiSpendComparison", "agentObservationPayload", ...CURSORS]);
     const moved = reads.filter((read) => unstable.has(read.url) && !MOVING.has(read.key))
       .map((read) => `${read.key} at ${answerDiff(ownerFirst.get(read.url) ?? "", ownerBefore.get(read.url) ?? "").join(", ")}`);
     expect(moved, moved.join("; ")).toEqual([]);
@@ -405,11 +408,6 @@ describe("teams: who sees whom (package T)", () => {
   it("the review's parts say what the review says, and to nobody the review is closed to", async (context) => {
     if (!server || !testDb) return context.skip();
     const at = new Date(shiftStart + 60 * 60_000).toISOString();
-    // Two of Anna's sends with their words, and the fan's answer between them.
-    for (const [ref, mine, minutes, words] of [["597000", true, 3, "Good evening, Sir"], ["1", false, 4, "hello you"], ["597001", true, 6, "How was the day?"]] as const) {
-      await testDb.db.execute(sql`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain)
-        values (${ids.pageA}, 'fansly', '200000000000000001', ${ref}, ${mine ? "model" : "fan"}, ${mine}, ${new Date(shiftStart + minutes * 60_000).toISOString()}::timestamptz, ${words})`);
-    }
     const shift = (userId: number, when = at) => `userId=${userId}&at=${encodeURIComponent(when)}`;
     const read = (path: string, who = "lena") => get(`/api/v1/team/shift-review${path}`, who);
     const search = (body: object, who = "lena") =>

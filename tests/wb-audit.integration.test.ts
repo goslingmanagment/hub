@@ -166,15 +166,15 @@ describe("Workboard's auditor", () => {
     await unheard("update models set name = upper(name)");
     later(61 * MINUTE);
     await audit();
-    await auditor.minute("shadow");
-    await auditor.minute("shadow");
+    await auditor.minute();
+    await auditor.minute();
     const matters = () => q("select reason_key, state, evidence->'rows' as rows, evidence->'fields' as fields from matters where kind = 'workboard.mismatch'");
     const alerts = () => q("select incident_key, status from notification_incidents where kind = 'capture_payload_parity'");
     expect(await matters()).toEqual([{ reason_key: "workboard.mismatch:finding", state: "open", rows: 3, fields: ["doc.name"] }]);
     expect(await alerts()).toEqual([{ incident_key: "capture_payload_parity:global:workboard:finding", status: "open" }]);
     later(MINUTE);
     await audit();
-    await auditor.minute("shadow");
+    await auditor.minute();
     expect((await matters()).map((one) => one.state)).toEqual(["closed"]);
     expect((await alerts()).map((one) => one.status)).toEqual(["resolved"]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -183,7 +183,7 @@ describe("Workboard's auditor", () => {
     const { lane, auditor } = hub();
     const minute = async () => {
       await lane.beat();
-      await auditor.minute("shadow");
+      await auditor.minute();
       return (await q<{ key: string }>("select reason_key as key from matters where state = 'open'")).map((row) => row.key);
     };
     await q(`insert into wb_audit (kind, key, what, detail, at) values
@@ -307,7 +307,7 @@ describe("Workboard's auditor", () => {
     await q("update models set name = 'Anna' where id = 1");
     later(MINUTE);
     await second.settle();
-    await second.auditor.minute("shadow");
+    await second.auditor.minute();
     expect((await mistakes()).filter((one) => one.what === "quarantine").map((one) => one.open)).toEqual([false]);
     later(MINUTE);
     await second.audit();
@@ -352,16 +352,13 @@ describe("Workboard's auditor", () => {
     expect((await wbHealth(testDb!.db, now, [nameKind], () => "one")).rebuilding).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("asks for a new process when a lane is silent, and for nothing while the rows are off", async () => {
+  it("asks for a new process when a lane is silent, not before it had its time to speak", async () => {
     const { auditor, events } = hub();
-    await auditor.minute("off");
-    later(10 * MINUTE);
-    await auditor.minute("off");
-    // Switched on just now: the lane has its time to speak.
-    await auditor.minute("shadow");
+    await q("update wb_state set beat_at = $1", [new Date(now.getTime() - 10 * MINUTE)]);
+    await auditor.minute();
     expect(events.fatal).toBeNull();
     later(4 * MINUTE);
-    await auditor.minute("shadow");
+    await auditor.minute();
     expect(String(events.fatal)).toContain("The lane work");
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

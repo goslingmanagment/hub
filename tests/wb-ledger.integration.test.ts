@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { insertPersonLogin, insertPersonRow, replacePersonRights, setConfigOverride, type WbLedgerFeed } from "@agency_hub_core/db";
+import { insertPersonLogin, insertPersonRow, replacePersonRights, type WbLedgerFeed } from "@agency_hub_core/db";
 import { accountPayBuilder, createLogger, teamLedgerPayoutsBuilder, type WbBuilder, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -380,7 +379,6 @@ describe("the rows of the agency ledger", () => {
     ledger.days.push({ person: "anna", date: back(1), model: "mia", amount: 7_004_999 }, { person: "anna", date: back(9), model: "ada", amount: 3_004_999, paid: 3_004_999 }, { person: "bob", date: back(3), model: "mia", amount: 1_000_000 });
     ledger.payouts.push({ person: "anna", date: back(5), document: 430, amount: 3_004_999 });
     await read(today);
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     try {
       const cookies = new Map<string, string>();
@@ -422,7 +420,7 @@ describe("the rows of the agency ledger", () => {
       expect(late.map((one) => [one.status, one.asked.length > 0])).toEqual(asks.map(() => [200, true]));
       expect(late.map((one) => said(one.body))).toEqual(rows.map((one) => said(one.body)));
 
-      // And it is silent, or answers what Hub does not know: a 503 on both roads, and the sum in it goes no further.
+      // And it is silent, or answers what Hub does not know: a 503, and the sum in it goes no further.
       ledger.down = true;
       expect((await everyone()).map((one) => [one.status, one.body.includes("43210")])).toEqual(asks.map(() => [503, false]));
       ledger.down = false;
@@ -437,7 +435,6 @@ describe("the rows of the agency ledger", () => {
     } finally {
       ledger.down = false;
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });
