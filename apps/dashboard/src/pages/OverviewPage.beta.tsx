@@ -454,7 +454,6 @@ export function OverviewPage() {
     };
     body = (
       <>
-        {isOwner && <HomeStrip />}
         {state.row && !report.pages.some((page) => page.pageLabel === state.row) && (
           <Notice role="status" action={<button type="button" className="btn btn-sm" onClick={() => update({ row: null })}>Закрыть</button>}>
             Страницы «{state.row}» нет среди ваших страниц.
@@ -633,8 +632,8 @@ export function OverviewPage() {
           onRefresh: refreshHome,
         } : undefined}
       />
+      {isOwner && pageLabel === null && <HomeStrip />}
       {report && report.pages.length > 0 && <AgencyChart returnFocus={returnFocus} report={report} period={period} backTo={backTo} pageLabel={pageLabel} />}
-      {isOwner && !pageLabel && (revenue.isError && !report || report?.pages.length === 0) && <HomeStrip />}
       {catalog.isError && report && (
         <Notice tone="warning" role="status" action={<button type="button" className="btn btn-sm" onClick={() => void catalog.refetch()}>Повторить</button>}>
           {catalog.data ? "Не удалось обновить аудиторию. Показаны последние доступные значения." : "Данные об аудитории пока недоступны."}

@@ -6,14 +6,22 @@ import { inboxCount, SECTION_NAMES, topicsOf, type InboxItem } from "@/lib/owner
 
 const INBOX = `/waiting?page=${ALL_PAGES_PARAM}`;
 
-function shortTitle(item: InboxItem, fallback: string) {
+function shortTitle(item: InboxItem, fallback: string, count: number) {
   switch (item.matter?.kind) {
     case "ledger.check":
-      if (item.matter.evidence.check === "card_anchors") return "Остатки по картам";
+      if (item.matter.evidence.check === "card_anchors") return "Сверка карт";
       if (item.matter.evidence.check === "bybit_cash") return "Касса Bybit";
       return fallback;
-    case "content.week_approve": return "План недели";
+    case "incident.open":
+      if (item.matter.evidence.incidentKind === "ofapi_platform_notice" && item.matter.pageLabels.length === 1) {
+        return `Письмо OnlyFans (${item.matter.pageLabels[0]})`;
+      }
+      return fallback;
+    case "content.week_approve":
+      if (count > 1) return "Планы на неделю";
+      return item.matter.pageLabels.length === 1 ? `План недели для ${item.matter.pageLabels[0]}` : "План недели";
     case "people.proposal_open": return "Сотрудники";
+    case "send.held": return "Отправки без отчёта";
     case "people.login_unlinked": return "Вход без сотрудника";
     case "people.page_without_access": return "Доступ к странице";
     case "ledger.sale_question": return "Чья продажа";
@@ -28,9 +36,10 @@ function Preview({ items, section }: { items: InboxItem[]; section: "risk" | "de
   if (!part.length) return null;
   const groups = topicsOf(part);
   const total = inboxCount(part);
-  const titles = groups.slice(0, 2).map(({ title, rows, count }) =>
-    shortTitle(rows[0]!, title) + (count > 1 ? ` (${count})` : ""));
-  const rest = total - groups.slice(0, 2).reduce((sum, group) => sum + group.count, 0);
+  const visible = groups.slice(0, 3);
+  const titles = visible.map(({ title, rows, count }) =>
+    shortTitle(rows[0]!, title, count) + (count > 1 ? ` (${count})` : ""));
+  const rest = total - visible.reduce((sum, group) => sum + group.count, 0);
   if (rest > 0) titles.push(`ещё ${rest}`);
   const Icon = section === "risk" ? ShieldAlert : SquareCheckBig;
   return (
