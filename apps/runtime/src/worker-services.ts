@@ -60,6 +60,7 @@ import { refreshWeeklyGuides } from "./services/weekly-guide-worker.ts";
 import { SHIFT_NUMBERS_CHECK_QUEUE, SHIFT_NUMBERS_QUEUE, runShiftNumbersCheck, runShiftNumbersTick } from "./services/shift-numbers.ts";
 import { SHIFT_REVIEWS_QUEUE, runShiftReviewsTick } from "./services/shift-review-ready.ts";
 import { SYSTEM_STATE_QUEUE, runSystemStateTick } from "./services/system-state-tick.ts";
+import { TEAM_STAT_DAYS_QUEUE, runTeamStatDaysTick } from "./services/team-stat-days.ts";
 import { PEOPLE_START_QUEUE, runPeopleStartTick } from "./services/people/start-tick.ts";
 import { TEAM_QUESTIONS_QUEUE, runTeamQuestionsTick } from "./services/team-questions-tick.ts";
 import { ONLYFANS_REGISTRATION_WATCH_QUEUE, runOnlyfansRegistrationWatch } from "./services/onlyfans-registration-watch.ts";
@@ -502,6 +503,8 @@ export async function startWorkerServices(
   await boss.work(SHIFT_NUMBERS_CHECK_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftNumbersCheck(app));
   // The reviews of closed shifts, made ready by the function that computes them on the spot.
   await boss.work(SHIFT_REVIEWS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftReviewsTick(app));
+  // The days «Продажи» and «Смены» add their periods up of (0519), counted anew while they still move.
+  await boss.work(TEAM_STAT_DAYS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runTeamStatDaysTick(app));
   // Shifts as rows with a stable id, and whose each sale is by the one rule: in shadow, no screen reads them yet.
   await boss.work(SHIFT_ROWS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     await runShiftRowsTick(app);

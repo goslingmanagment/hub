@@ -4,7 +4,7 @@ import { ANALYTICS_HOLD_MS } from "../../services/analytics-budget.ts";
 import { readTeamSalesPpv, readTeamSalesReplies } from "../../services/team-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "../analytics-read.ts";
+import { analyticsRead, analyticsReadShared } from "../analytics-read.ts";
 
 /**
  * Chat Memory week 6 «Продажи»: PPV conversion by page, chatter and price
@@ -32,7 +32,7 @@ export function registerTeamSalesRoutes(server: ApiServer, ctx: ApiModuleContext
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamSalesReplies", lane: "heavy", holdMs: ANALYTICS_HOLD_MS, principal, pageScope: pageScope ?? "all", query: request.query },
-      (app) => readTeamSalesReplies(app, principal, { query: request.query, pageScope }));
+    // Added up of the days kept; a day that is not is counted in the turns for long reads (services/team-stat-days.ts).
+    return analyticsReadShared(reply, (signal) => readTeamSalesReplies(appContext, principal, { query: request.query, pageScope, signal }));
   });
 }

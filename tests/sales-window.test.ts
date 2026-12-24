@@ -5,13 +5,18 @@ import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { BadRequestError } from "../apps/runtime/src/services/errors.ts";
 import { readTeamEmptyHours, readTeamGreetings } from "../apps/runtime/src/services/team-coverage.ts";
 import { readTeamSalesPpv, readTeamSalesReplies, salesWindow } from "../apps/runtime/src/services/team-sales.ts";
+import { REPLIES_STAT, spansOf } from "../apps/runtime/src/services/team-stat-days.ts";
 import { readTeamWinBackResults } from "../apps/runtime/src/services/win-back.ts";
 
 // The period of «Продажи»: days back from today, as ever, or the Moscow days from–to, cut at now.
 
-const read = vi.hoisted(() => ({ ppv: vi.fn(), replies: vi.fn(), empty: vi.fn(), greetings: vi.fn(), broadcasts: vi.fn(), win: vi.fn() }));
+const read = vi.hoisted(() => ({ ppv: vi.fn(), replies: vi.fn(), empty: vi.fn(), greetings: vi.fn(), broadcasts: vi.fn(), win: vi.fn(), kept: vi.fn() }));
 vi.mock("@agency_hub_core/db", async (original) => ({
-  ...await original<object>(), listPpvFacts: read.ppv, listEmptyHours: read.empty, listGreetings: read.greetings, listBroadcasts: read.broadcasts, listWinBackResults: read.win,
+  ...await original<object>(), listPpvFacts: read.ppv, listFanHours: read.empty, listNewSubscribers: read.greetings, listBroadcasts: read.broadcasts, listWinBackResults: read.win,
+  listTeamStatDays: read.kept, listAllPageIds: async () => [1, 2], listFirstShiftMinutes: async () => new Map(), sumFanPayments: async () => new Map(),
+  readTeamStatNames: async () => ({
+    pages: new Map([1, 2].map((id) => [id, { label: `page-${id}`, platform: "fansly", deleted: false }])), usernames: new Map([[7, "chatter-7"]]),
+  }),
 }));
 vi.mock("../apps/runtime/src/services/automated-texts.ts", async (original) => ({ ...await original<object>(), readReplyDelayCounts: read.replies }));
 
@@ -59,13 +64,15 @@ describe("salesWindow", () => {
 });
 
 describe("the five reads of «Продажи»", () => {
-  const app = { db: {} } as AppContext;
+  // Its own in every test: an answer is held by the database it was read from.
+  let app: AppContext;
   const principal = { authMethod: "session", user: { id: 1, role: "owner" }, assignedPageIds: [] } as unknown as AuthPrincipal;
   const reads = { ppv: readTeamSalesPpv, replies: readTeamSalesReplies, empty: readTeamEmptyHours, greetings: readTeamGreetings, win: readTeamWinBackResults } as const;
   const run = (name: keyof typeof reads, query: Parameters<typeof salesWindow>[0]) => reads[name](app, principal, { query, pageScope: undefined });
 
   beforeEach(() => {
     vi.useFakeTimers({ now });
+    app = { db: {} } as AppContext;
     for (const one of Object.values(read)) one.mockReset().mockResolvedValue([]);
     return () => { vi.useRealTimers(); };
   });
@@ -110,16 +117,35 @@ describe("the five reads of «Продажи»", () => {
     expect(answer.to).toBe(answer.from);
   });
 
-  it("tells the subscribers whose seven days are not over by now, not by the period's end", async () => {
-    const page = { pageId: 1, pageLabel: "one", platform: "fansly", newSubscribers: 9, autoWelcomed: 0, greeted: 0, greetingMedianSeconds: null, repliedWithinHour: 0, boughtGreeted: 0, boughtNotGreeted: 0, recent: 5 };
-    const recent = async (query: Parameters<typeof salesWindow>[0]) => (await run("greetings", query) as { pages: Array<{ recent: number }> }).pages[0]!.recent;
-    read.greetings.mockResolvedValue([page]);
-    expect(await recent({ days: 14 })).toBe(5);
-    expect(read.greetings).toHaveBeenCalledTimes(1);
-    expect(await recent({ from: "2026-12-01", to: "2026-12-10" })).toBe(0);
-    expect(read.greetings).toHaveBeenCalledTimes(2);
-    read.greetings.mockReset().mockResolvedValueOnce([page]).mockResolvedValueOnce([{ ...page, newSubscribers: 3 }]);
-    expect(await recent({ from: "2026-12-10", to: "2026-12-20" })).toBe(3);
-    expect(read.greetings.mock.calls[1]![1]).toMatchObject({ from: new Date(now.getTime() - 7 * 86_400_000), to: new Date("2026-12-20T21:00:00Z") });
+  it("tells the subscribers whose seven days are not over by now, not by the period's end; a median is of the greeted alone", async () => {
+    const subscriber = (day: string, greetedAfterSeconds: number | null) => ({
+      pageId: 1, subscribedAt: new Date(`${day}T12:00:00Z`), autoWelcomed: false, greetedAfterSeconds, replied: false, bought: false,
+    });
+    read.greetings.mockResolvedValue([subscriber("2026-12-14", null), subscriber("2026-12-15", 40), subscriber("2026-12-18", 900), subscriber("2026-12-19", null), subscriber("2026-12-20", 60)]);
+    const answer = await readTeamGreetings(app, principal, { query: { from: "2026-12-10", to: "2026-12-20" }, pageScope: undefined });
+    expect(answer.pages).toMatchObject([{ pageLabel: "page-1", newSubscribers: 5, greeted: 3, greetingMedianSeconds: 60, recent: 3 }]);
+  });
+
+  it("adds a period up of the days kept, and counts only those that are missing, too old or of another shape", async () => {
+    const day = (name: string, ageMs: number, replies: number, revision = REPLIES_STAT.revision) => ({
+      day: name, revision, asOf: new Date(now.getTime() - ageMs), pages: { 1: [[7, 0, replies, 1]], 2: [[null, 0, 100, 0]] },
+    });
+    const HOUR = 3_600_000;
+    read.kept.mockResolvedValue([day("2026-12-08", 2 * HOUR, 1), day("2026-12-09", 2 * HOUR, 2), day("2026-12-10", 2 * HOUR, 4)]);
+    const query = { from: "2026-12-08", to: "2026-12-10" };
+    const kept = await readTeamSalesReplies(app, principal, { query, pageScope: [1] });
+    expect(read.replies).not.toHaveBeenCalled();
+    expect(kept.pages.map((page) => [page.pageLabel, page.total])).toEqual([["page-1", { replies: 7, bought: 3 }]]);
+    expect(kept.chatters.map((chatter) => [chatter.username, chatter.total.replies])).toEqual([["chatter-7", 7]]);
+
+    read.kept.mockResolvedValue([day("2026-12-08", 2 * HOUR, 1), day("2026-12-09", 9 * HOUR, 2), day("2026-12-10", 0, 4, REPLIES_STAT.revision + 1)]);
+    read.replies.mockResolvedValue([{ day: "2026-12-10", pageId: 1, userId: 7, bucket: 1, replies: 8, bought: 0 }]);
+    const counted = await readTeamSalesReplies(app, principal, { query, pageScope: [1] });
+    expect(read.replies.mock.calls.map(([, input]) => [input.from, input.to])).toEqual([[new Date("2026-12-08T21:00:00Z"), new Date("2026-12-10T21:00:00Z")]]);
+    expect(counted.pages[0]!.total).toEqual({ replies: 9, bought: 1 });
+  });
+
+  it("counts neighbouring days together, the newest first", () => {
+    expect(spansOf(["2026-12-21", "2026-12-23", "2026-12-22", "2026-12-19"])).toEqual([{ first: "2026-12-21", last: "2026-12-23" }, { first: "2026-12-19", last: "2026-12-19" }]);
   });
 });

@@ -203,6 +203,30 @@ describe("«Продажи»", () => {
     expect(shape(await listReplyDelayCounts(app.db, input))).toEqual([{ username: null, bucket: 0, replies: 1 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("says the same of a day whatever period it is read in: a fan waiting since before the read is known", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "waited", name: "Waited" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "waited-1" }))!.id;
+    const DAY = 24 * 60;
+    // The fan wrote six days ago and a day ago, the answer came an hour after that: a wait of days is no reply time.
+    const waiting = { conv: "8800000095", fanRef: "7000000095" };
+    await fromFan(page, "9195000001", { ...waiting, minutesAgo: 6 * DAY });
+    await fromFan(page, "9195000002", { ...waiting, minutesAgo: DAY });
+    await sent(page, "fansly", "9195000003", { conv: waiting.conv, minutesAgo: DAY - 60, text: "sorry, I was away" });
+    // Here the old message was answered: the hour is the fan's wait.
+    const answered = { conv: "8800000096", fanRef: "7000000096" };
+    await fromFan(page, "9196000001", { ...answered, minutesAgo: 6 * DAY });
+    await sent(page, "fansly", "9196000002", { conv: answered.conv, minutesAgo: 6 * DAY - 10, text: "hey" });
+    await fromFan(page, "9196000003", { ...answered, minutesAgo: DAY });
+    await sent(page, "fansly", "9196000004", { conv: answered.conv, minutesAgo: DAY - 60, text: "back again?" });
+    const bounds = REPLY_DELAY_BUCKETS.flatMap((bucket) => (bucket.underSeconds === null ? [] : [bucket.underSeconds]));
+    const late = async (minutesBack: number) => (await listReplyDelayCounts(app.db, {
+      from: at(minutesBack), to: new Date(now + MIN), pages: [page], burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: bounds,
+    })).filter((row) => row.bucket > 1).map(({ bucket, replies }) => ({ bucket, replies }));
+    expect(await late(2 * DAY)).toEqual([{ bucket: 3, replies: 1 }]);
+    expect(await late(10 * DAY)).toEqual([{ bucket: 3, replies: 1 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("pairs two OnlyFans unlocks of one price with their own purchases, one to one", async (context) => {
     if (!testDb) return context.skip();
     // Two $10 PPVs unlocked at T and T+2:30; purchases at T−1:00 and T+3:00. The first purchase lies outside

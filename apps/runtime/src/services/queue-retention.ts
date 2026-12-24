@@ -123,6 +123,8 @@ export const QUEUE_RETENTION_SETTINGS: readonly QueueRetentionSetting[] = [
   { queue: "custom-orders.checks", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   // Every 10 minutes; each tick computes the last two days' shifts anew (shift-rows.ts).
   { queue: "team.shift-rows", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
+  // Every 3 minutes; each tick counts the last days of the team's statistics anew (team-stat-days.ts).
+  { queue: "team.stat-days", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   // Hourly; each tick recomputes this week's and last week's sale homes anew (sale-homes.ts).
   { queue: "team.sale-homes", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   // Every 5 minutes; drains `sale_home_refresh_due`, the days asked for by name (sale-homes.ts).

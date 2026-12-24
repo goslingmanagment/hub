@@ -362,6 +362,8 @@ export * from "./repositories/team-questions.ts";
 export * from "./repositories/team-roles.ts";
 // Chat Memory week 6: «Продажи» — PPV conversion and reply time against purchases.
 export * from "./repositories/team-sales.ts";
+// The counted days of the team's statistics (0519).
+export * from "./repositories/team-stat-days.ts";
 export * from "./repositories/telegram-settings.ts";
 export * from "./repositories/top-spenders.ts";
 export * from "./repositories/traffic-bindings.ts";

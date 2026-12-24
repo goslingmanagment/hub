@@ -6,13 +6,13 @@ import {
   type TeamSalesPpvResponse,
   type TeamSalesRepliesResponse,
 } from "@agency_hub_core/contracts";
-import { listPpvFacts, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
+import { listPpvFacts, readTeamStatNames, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
 import { addUtcDays, businessDateToUtcStart, isValidBusinessDateString, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
-import { readReplyDelayCounts } from "./automated-texts.ts";
 import { BadRequestError } from "./errors.ts";
+import { REPLIES_STAT, readTeamStat, repliesUntil } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -118,13 +118,11 @@ export async function readTeamSalesPpv(
   };
 }
 
-/** The upper bounds of REPLY_DELAY_BUCKETS, seconds, as the repository takes them. */
-export const DELAY_BOUNDS = REPLY_DELAY_BUCKETS.flatMap((bucket) => (bucket.underSeconds === null ? [] : [bucket.underSeconds]));
-
+type ReplyCount = Pick<ReplyDelayCountRow, "bucket" | "replies" | "bought">;
 type ReplyByDelay = TeamSalesRepliesResponse["pages"][number]["byDelay"];
 
 /** Every delay bucket in its order, empty ones included; a row's `bucket` indexes REPLY_DELAY_BUCKETS. Pure. */
-export function byDelayOf(rows: readonly Pick<ReplyDelayCountRow, "bucket" | "replies" | "bought">[]): ReplyByDelay {
+export function byDelayOf(rows: readonly ReplyCount[]): ReplyByDelay {
   return REPLY_DELAY_BUCKETS.map((bucket, index) => {
     const own = rows.filter((row) => row.bucket === index);
     return {
@@ -142,25 +140,26 @@ function totalOf(byDelay: ReplyByDelay) {
 export async function readTeamSalesReplies(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { query: SalesPeriod; pageScope: readonly number[] | undefined },
+  input: { query: SalesPeriod; pageScope: readonly number[] | undefined; signal?: AbortSignal | undefined },
 ): Promise<TeamSalesRepliesResponse> {
   // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
   requireTeamReader(principal);
   const now = new Date();
   const { from, to: end } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
-  // A reply's day for a purchase must be over: the newest replies are left for later.
-  const to = new Date(Math.min(end.getTime(), now.getTime() - DAY_MS));
-  const rows = to <= from ? [] : await readReplyDelayCounts(app.db, {
-    from, to, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS,
-  });
+  const { rows, asOf } = await readTeamStat(app, REPLIES_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
+  const to = repliesUntil(end, asOf);
+  const names = await readTeamStatNames(app.db);
 
-  const pages = new Map<number, ReplyDelayCountRow[]>();
-  const chatters = new Map<number, ReplyDelayCountRow[]>();
-  for (const row of rows) {
-    addRow(pages, row.pageId, row);
-    if (row.userId !== null) addRow(chatters, row.userId, row);
+  const pages = new Map<number, ReplyCount[]>();
+  const chatters = new Map<number, ReplyCount[]>();
+  for (const { pageId, doc } of rows) {
+    for (const [userId, bucket, replies, bought] of doc) {
+      const row = { bucket, replies, bought };
+      addRow(pages, pageId, row);
+      if (userId !== null) addRow(chatters, userId, row);
+    }
   }
-  const tableOf = (own: readonly ReplyDelayCountRow[]) => {
+  const tableOf = (own: readonly ReplyCount[]) => {
     const byDelay = byDelayOf(own);
     return { total: totalOf(byDelay), byDelay };
   };
@@ -168,11 +167,11 @@ export async function readTeamSalesReplies(
   return {
     from: from.toISOString(),
     to: (to <= from ? from : to).toISOString(),
-    pages: [...pages.values()]
-      .map((own) => ({ pageLabel: own[0]!.pageLabel, platform: own[0]!.platform, ...tableOf(own) }))
+    pages: [...pages.entries()]
+      .map(([pageId, own]) => ({ pageLabel: names.pages.get(pageId)?.label ?? "", platform: names.pages.get(pageId)?.platform ?? "", ...tableOf(own) }))
       .sort((a, b) => b.total.replies - a.total.replies || a.pageLabel.localeCompare(b.pageLabel)),
     chatters: [...chatters.entries()]
-      .map(([userId, own]) => ({ userId, username: own[0]!.username ?? "", ...tableOf(own) }))
+      .map(([userId, own]) => ({ userId, username: names.usernames.get(userId) ?? "", ...tableOf(own) }))
       .sort((a, b) => a.username.localeCompare(b.username)),
     serverNow: now.toISOString(),
   };

@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createFanslyPage, createModel, listBroadcasts, listEmptyHours, listGreetings, upsertTransaction } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, listBroadcasts, upsertTransaction } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { readTeamEmptyHours, readTeamGreetings } from "../apps/runtime/src/services/team-coverage.ts";
+import { refreshTeamStatDays } from "../apps/runtime/src/services/team-stat-days.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -18,8 +20,10 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // minutes of the subscription without a chatter is the automatic welcome; the
 // greeting is the first personal one within 24 hours by a chatter or after 2
 // minutes; a burst is no greeting but a broadcast; a purchase at a price goes
-// to the last message at that price before it.
+// to the last message at that price before it. The reads add up days counted on
+// the spot or kept by the worker (0519): both say the same.
 
+const owner = { authMethod: "session", user: { id: 1, role: "owner" }, assignedPageIds: [] } as unknown as AuthPrincipal;
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let ari = 0;
@@ -155,31 +159,36 @@ describe("empty hours of a page", () => {
 
   it("counts empty hours from the first shift, who wrote in them and who waited", async (context) => {
     if (!testDb) return context.skip();
-    const rows = await listEmptyHours(app.db, {
-      from: new Date(h0.getTime() - 2 * HOUR), to: now, pages: [ari, lora], burstMinFans: 5, idleEndMinutes: 60,
-    });
+    const read = async () => (await readTeamEmptyHours(app, owner, { query: { days: 2 }, pageScope: [ari, lora] })).pages;
+    const rows = await read();
     const emptyByHour = Array.from({ length: 24 }, () => 0);
     emptyByHour[(new Date(h0.getTime() + HOUR).getUTCHours() + 3) % 24] = 1;
     expect(rows).toEqual([
       {
-        pageId: ari, pageLabel: "ari-1", platform: "fansly", shiftsSince: at(10),
+        pageLabel: "ari-1", platform: "fansly", shiftsSince: at(10).toISOString(),
         hoursWithFans: 2, emptyHours: 1, emptyByHour, fans: 2, payers: 1, waitedOverHour: 2, waitedNetMills: 20_000,
       },
       {
-        pageId: lora, pageLabel: "lora-1", platform: "fansly", shiftsSince: null,
+        pageLabel: "lora-1", platform: "fansly", shiftsSince: null,
         hoursWithFans: 0, emptyHours: 0, emptyByHour: Array.from({ length: 24 }, () => 0), fans: 0, payers: 0, waitedOverHour: 0, waitedNetMills: 0,
       },
     ]);
+    expect(await refreshTeamStatDays(app.db)).toBeGreaterThan(0);
+    expect(await read()).toEqual(rows);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("tells the automatic welcome from a personal greeting and counts who replied and bought", async (context) => {
     if (!testDb) return context.skip();
     const input = { from: new Date(t0.getTime() - HOUR), to: now, pages: [lilly], burstMinFans: 5 };
-    expect(await listGreetings(app.db, input)).toEqual([{
-      pageId: lilly, pageLabel: "lilly-1", platform: "fansly",
+    const read = async () => (await readTeamGreetings(app, owner, { query: { days: 5 }, pageScope: [lilly] }));
+    const { pages, broadcasts } = await read();
+    expect(pages).toEqual([{
+      pageLabel: "lilly-1", platform: "fansly",
       newSubscribers: 3, autoWelcomed: 2, greeted: 2, greetingMedianSeconds: 30, repliedWithinHour: 1,
-      boughtGreeted: 1, boughtNotGreeted: 0, recent: 3,
+      boughtGreeted: 1, boughtNotGreeted: 0, recent: 3, broadcasts: { sent: 3, deliveries: 11, replied: 1, bought: 2 },
     }]);
+    await refreshTeamStatDays(app.db);
+    expect(await read()).toMatchObject({ pages, broadcasts });
     expect(await listBroadcasts(app.db, input)).toEqual([
       {
         pageId: lilly, pageLabel: "lilly-1", platform: "fansly", sentAt: after(480), preview: "only today", priceMills: 7_000, files: 0,
