@@ -35,7 +35,7 @@ function example(page: string, now: Date) {
     return {
       reconnect: !!cue && !goal, reminder,
       member, ref: fan.platformUserId, conversation: i < 92 && i !== 86 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
-      version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
+      version: String(member), tail: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
       checkedAt: of && i === 88 ? null : of && i === 89 ? at(96) : at(18),
       account: i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of && i === 88 ? "unknown" : "unchecked" : "seen",
       hasChat: i < 92 && i !== 86, partial: false,

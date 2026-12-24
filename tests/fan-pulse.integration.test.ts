@@ -125,6 +125,54 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   expect(await setDay(2)).toEqual({ revision: 3 });
 }, INTEGRATION_TEST_TIMEOUT_MS);
 
+it("shows the socket's messages in the open chat, over an archive walked by its own ids", async (ctx) => {
+  if (!fixture) return ctx.skip();
+  const app = createTestAppContext(fixture);
+  const { db, pool } = fixture;
+  const model = await createModel(db, { slug: "open", name: "Open" });
+  const id = (await createFanslyPage(db, { modelId: model!.id, label: "open-1" }))!.id;
+  const scope = { id, model: "Open", account: "open", pageLabel: "open-1", platform: "fansly" as const };
+  const start = Math.floor(Date.now() / 1000) - 100_000;
+  const chat = async (ref: string, lines: number) => {
+    const member = Number((await pool.query("insert into fans (platform,platform_user_id,username) values ('fansly',$1,$1) returning id", [ref])).rows[0].id);
+    await pool.query(`insert into fan_spend_lifetime (platform_account_id,fan_id,gross_amount_mills,creator_net_amount_mills,last_transaction_at)
+      values ($1,$2,1000,1000,now())`, [id, member]);
+    await pool.query(`insert into page_dm_threads (platform_account_id,fan_id,platform_conversation_id,partner_platform_user_id,is_visible)
+      values ($1,$2,$3,$3,true)`, [id, member, ref]);
+    // A line a minute: the first of them is number 1.
+    await pool.query(`insert into message_archive (account_id,platform,conversation_ref,message_ref,sender_role,is_sent_by_me,occurred_at,text_plain)
+      select $1,'fansly',$2,(4800000+n)::text,'fan',false,to_timestamp($3::bigint+n*60),'line '||n from generate_series(1,$4::int) n`, [id, ref, start, lines]);
+    return member;
+  };
+  const live = (ref: string, message: number, seconds: number, content: string, deleted = false) => pool.query(`insert into dm_live_messages
+    (page_id,platform_message_id,platform_conversation_id,sender_platform_user_id,is_sent_by_page,created_at,content,message_type,source_received_at,decoder_version,deleted_at)
+    values ($1,$2,$3,$3,false,to_timestamp($4::bigint)+interval '300 milliseconds',$5,1,now(),1,case when $6 then now() end)`, [id, String(message), ref, start + seconds, content, deleted]);
+  const said = ({ messages }: Awaited<ReturnType<typeof pulseHistory>>) => messages.map(({ kind, text }) => (kind === "deleted" ? kind : text));
+
+  const member = await chat("27300", 80);
+  await live("27300", 4_900_001, 81 * 60, "just now");
+  await live("27300", 4_800_080, 80 * 60, "line 80");
+  // Behind the seventieth archived line, and a deletion the archive has yet to hear of on either page.
+  await live("27300", 4_900_002, 5 * 60 + 30, "never archived");
+  await live("27300", 4_800_078, 78 * 60, "line 78", true);
+  await live("27300", 4_800_003, 3 * 60, "line 3", true);
+  const first = await pulseHistory(app, scope, member);
+  expect(said(first)).toEqual([...Array.from({ length: 70 }, (_, i) => (i === 67 ? "deleted" : `line ${11 + i}`)), "just now"]);
+  // The cursor is the archive's id of the oldest line shown, and the line of the socket goes by its own.
+  const { rows: [oldest] } = await pool.query("select id from message_archive where account_id=$1 and message_ref='4800011'", [id]);
+  expect(first).toMatchObject({ before: String(oldest.id), messages: expect.arrayContaining([expect.objectContaining({ id: "4900001", kind: "fan" })]) });
+  const second = await pulseHistory(app, scope, member, first.before!);
+  expect(said(second)).toEqual(["line 1", "line 2", "deleted", "line 4", "line 5", "never archived", "line 6", "line 7", "line 8", "line 9", "line 10"]);
+  expect(second.before).toBeNull();
+
+  // A chat the archive has nothing of yet.
+  const fresh = await chat("27301", 0);
+  await live("27301", 4_900_010, 60, "hello");
+  await live("27301", 4_900_011, 60, "are you there?");
+  const only = await pulseHistory(app, scope, fresh);
+  expect([said(only), only.before]).toEqual([["hello", "are you there?"], null]);
+}, INTEGRATION_TEST_TIMEOUT_MS);
+
 it("marks the weeks a fan was active on the model's other page, each from its Sunday to the next one", async (ctx) => {
   if (!fixture) return ctx.skip();
   const { db, pool } = fixture;

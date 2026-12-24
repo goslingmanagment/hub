@@ -1,9 +1,10 @@
-import { infiniteQueryOptions, replaceEqualDeep, useQuery } from "@tanstack/react-query";
+import { infiniteQueryOptions, replaceEqualDeep, useQuery, type InfiniteData } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import type { FanPulseCounts, FanPulseList, FanPulsePreview } from "@agency_hub_core/contracts";
+import type { FanPulseCounts, FanPulseHistory, FanPulseList, FanPulsePreview } from "@agency_hub_core/contracts";
 import { fanPulseListBuilder, fanPulsePreviewsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { useAnswer } from "@/shared/rows/useBuilt";
+import { conversationEnd } from "./conversationEnd.js";
 import { figuresOf } from "./figures.js";
 import type { Collection, Row } from "./model.js";
 
@@ -14,13 +15,19 @@ const everyone: WbBuilder<{ pageLabel: string }, PulseBoard | null> = fanPulseLi
 /** Every conversation of a page's fans that was read begins with this key; the desk drops them all when it is left. */
 export const historiesKey = (user: number, pageLabel: string) => ["fanPulseHistory", user, pageLabel] as const;
 
-/** One fan's conversation, from its end. Kept a minute, for the step back. */
-export function historyQuery(user: number, pageLabel: string, { member, version }: Row) {
+/**
+ * One fan's conversation, from its end. Kept a minute, for the step back. Read again, it is all read again, page by page, and
+ * each page begins where it did.
+ */
+export function historyQuery(user: number, pageLabel: string, { member, version, tail }: Row) {
   return infiniteQueryOptions({
-    queryKey: [...historiesKey(user, pageLabel), member, version] as const,
-    queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
-      params: { pageLabel, member: String(member) }, query: pageParam ? { before: pageParam } : {},
-    }, { signal }),
+    queryKey: [...historiesKey(user, pageLabel), member, version, tail] as const,
+    queryFn: ({ pageParam, signal, client, queryKey }) => {
+      const ask = (before: string | null) => kernel.fanPulseHistory({
+        params: { pageLabel, member: String(member) }, query: before ? { before } : {},
+      }, { signal });
+      return pageParam ? ask(pageParam) : conversationEnd(ask, client.getQueryData<InfiniteData<FanPulseHistory>>(queryKey)?.pages[0]);
+    },
     initialPageParam: null as string | null, getNextPageParam: (last) => last.before,
     retry: false, gcTime: 60_000, staleTime: 30_000, refetchOnWindowFocus: "always",
   });

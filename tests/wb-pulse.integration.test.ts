@@ -95,7 +95,7 @@ describe("the rows of «Пульс»", () => {
       "account", "acknowledged", "acknowledgedAt", "answered", "attempts", "author", "caution", "checkedAt", "conversation", "cue", "daily[]", "dispatch", "dispatchedAt", "dispatchedBy",
       "gaps[]", "grossMills", "handle", "hasChat", "important", "lane", "lastByMe", "lastIn", "lastOut", "lastPaid", "lastQuestion", "lastTaskAt", "lastTip", "median", "member", "name", "needsAttention",
       "nextCheck", "partial", "payMedian", "personalMessages", "personalQuestions", "reason", "recentReturn", "reconnect", "ref", "reminder", "restarts", "reviewAt", "score", "shift", "signal", "subscribed",
-      "supportAt", "tipReplyAt", "topic", "topicAt", "verifiedTopic", "version", "window",
+      "supportAt", "tail", "tipReplyAt", "topic", "topicAt", "verifiedTopic", "version", "window",
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
       ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
@@ -154,6 +154,29 @@ describe("the rows of «Пульс»", () => {
     expect((await fansOf("carl")).alex).toEqual(alex);
     await teams.query("delete from message_archive where message_ref='600100'");
     await teams.query("delete from dm_live_messages where platform_message_id='600100'");
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("say by the tail what the decision does not go by: a broadcast before the last line, an edit, a deletion", async (context) => {
+    if (!testDb) return context.skip();
+    const { alex } = await fansOf("carl");
+    const tails = new Set([alex.tail]);
+    const moved = async () => {
+      const now = (await fansOf("carl")).alex;
+      expect({ ...now, tail: alex.tail }).toEqual(alex);
+      expect(tails.has(now.tail)).toBe(false);
+      tails.add(now.tail);
+    };
+    await fans.insert("message_archive", {
+      account_id: fans.pages["mia-1"], platform: "fansly", conversation_ref: fans.chat("mia-1", "alex"), message_ref: "600150", sender_role: "model", is_sent_by_me: true,
+      occurred_at: fans.ago(60), text_plain: "To everyone", message_type: 2,
+    });
+    await moved();
+    await teams.query("update message_archive set text_plain='To all of you' where message_ref='600150'");
+    await moved();
+    await teams.query("update message_archive set deleted_at=$1 where message_ref='600150'", [NOW]);
+    await moved();
+    await teams.query("delete from message_archive where message_ref='600150'");
+    expect((await fansOf("carl")).alex).toEqual(alex);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("take one text to five chats of an hour for a mailing, and four for letters", async (context) => {

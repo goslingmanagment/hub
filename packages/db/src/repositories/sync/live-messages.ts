@@ -990,7 +990,7 @@ export type DmLiveUnionItem<Row> =
 export type DmLiveTombstoneFilter = (messageIdColumn: SQL) => SQL;
 
 /** Numeric-aware: Fansly ids are digit strings; other refs compare as text. */
-function compareMessageIds(left: string, right: string) {
+export function compareMessageIds(left: string, right: string) {
   if (/^[0-9]+$/.test(left) && /^[0-9]+$/.test(right) && left.length !== right.length) {
     return left.length - right.length;
   }

@@ -40,7 +40,7 @@ const reading = (events: PulseSentEvent[], facts: Partial<PulseFacts> = {}, more
     : { conversation: "33", events, last: new Date(events.at(-1)![0]), first: new Date(events[0]![0]), partial: false };
   return {
     member, facts: { ...quiet, head: chat?.last ?? null, ...facts }, task: { lastTask: null, confirmation: null, similarPostAt: null },
-    chat, olderIn: null, olderOut: null, last: null, ...more,
+    chat, olderIn: null, olderOut: null, last: null, tail: undefined, ...more,
   };
 };
 

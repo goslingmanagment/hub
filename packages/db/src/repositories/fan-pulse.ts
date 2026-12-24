@@ -4,7 +4,7 @@ import type { Database } from "../client.ts";
 import { chatPermissionAtSql, type FanAccountStateFacts } from "./fan-account-state.ts";
 import { OFAPI_CAPTURE_PROOF_POLICY_VERSION } from "./ofapi-capture.ts";
 import { AWAITING_MASS_MIN_CHATS } from "./spender-stats.ts";
-import type { DmLiveAhead } from "./sync/live-messages.ts";
+import { compareMessageIds, type DmLiveAhead } from "./sync/live-messages.ts";
 
 export type PulsePage = {
   id: number; pageLabel: string; model: string; account: string; platform: "fansly" | "onlyfans";
@@ -596,8 +596,9 @@ const MESSAGE_COLUMNS = sql`id,occurred_at,is_sent_by_me,is_tip,content_pending,
 /**
  * The latest messages of the chat `conversation`: the archive's, and before them, in one order, the socket's the archive
  * does not hold. A message the socket saw deleted is deleted, whatever the archive says. `within` narrows both, of `m`.
+ * `beside` — `limit` is of the archive's alone, and the socket's come over it.
  */
-function latestMessages(page: number, conversation: SQL, limit: number, within: SQL, live: DmLiveAhead | undefined): SQL {
+function latestMessages(page: number, conversation: SQL, limit: number, within: SQL, live: DmLiveAhead | undefined, beside = false): SQL {
   const archived = sql`(select ${MESSAGE_COLUMNS} from message_archive m where m.account_id=${page} and m.conversation_ref=${conversation} and ${within}
         order by m.occurred_at desc nulls last,m.id desc limit ${limit})`;
   if (!live || live.lines.length + live.gone.length === 0) return archived;
@@ -609,7 +610,7 @@ function latestMessages(page: number, conversation: SQL, limit: number, within: 
               l.role as sender_role,l.type as message_type,'fansly' as platform,l.ref as message_ref,null::bigint as price_mills,null::bigint as tip_amount_mills,
               l.text as text_plain,null::text as tip_text_plain,l.media
             from ${overlay(live.lines)} where l.conversation=${conversation}) m where ${within}) u
-        order by u.occurred_at desc nulls last,u.id desc,u.message_ref desc limit ${limit})`;
+        order by u.occurred_at desc nulls last,u.id desc,u.message_ref desc limit ${limit + (beside ? live.lines.length : 0)})`;
 }
 
 /** The fan's last message before the read tail, for the chats that have none in it. */
@@ -749,7 +750,10 @@ export type PulseHistoryItem = {
 };
 
 const PAGE_SIZE = 70;
-type ChatLine = PulseHistoryItem & { member: number; conversation: string };
+/** `ref` — its id on the platform, `archived` — in the archive; null — the socket alone has it. */
+export type PulseChatLine = PulseHistoryItem & { member: number; conversation: string; ref: string; archived: string | null };
+/** A fan of the page with the chat of theirs that is read. */
+type PulseFanChat = { member: number; ref: string; conversation: string };
 
 /** Reads and shared review dates use the same spender and current thread regardless of rank. */
 function chosenChats(page: number, members: readonly number[], asOf: Date) {
@@ -785,22 +789,29 @@ export async function savePulseDate(db: Database, page: number, member: number, 
   return result.rows[0] ?? null;
 }
 
+const fanChats = (platform: string, fans: readonly PulseFanChat[]) => sql`select member::int as member,conversation,ref,${platform}::text as platform
+      from unnest(${ids(fans.map((fan) => fan.member))},${sql.param(fans.map((fan) => fan.conversation))}::text[],${sql.param(fans.map((fan) => fan.ref))}::text[]) f(member,conversation,ref)`;
+
+/** What of a chat `c` is a line of its conversation. */
+const inConversation = (asOf: Date) => sql`m.occurred_at<=${at(asOf)} and m.platform=c.platform and (m.is_sent_by_me or m.sender_role='fan')`;
+
 /**
- * The preview and the reader take the same slice of the same authorized thread, including ties, pending lines and deletions.
- * The outer join distinguishes a chat with no lines from no access. `bursts` — the page's, where the caller has them.
+ * The preview and the reader take the same lines of the same thread, with pending ones and deletions; newest first. `bursts` —
+ * the page's, where the caller has them. `before` — the archive's id they are older than; with `beside` (`latestMessages`).
  */
-async function chatLines(db: Db, page: number, chosen: SQL, limit: number, { asOf, live }: PulseRead, input: { before?: string | undefined; bursts?: readonly PulseBurst[] } = {}) {
-  const { before, bursts } = input;
+async function chatLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], limit: number, { asOf, live }: PulseRead,
+  input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean } = {}) {
+  const { before, bursts, beside } = input;
   const inOne = bursts === undefined ? burstProbe(sql`m`) : sql`exists(select 1 from recurring r where r.hour=date_trunc('hour',m.occurred_at)
           and r.fingerprint=md5(coalesce(m.text_plain,'')) and r.price=coalesce(m.price_mills,0))`;
-  const result = await db.execute<ChatLine | { id: null }>(sql`
-    with chosen as materialized (${chosen}), ${bursts === undefined ? sql`` : sql`recurring as materialized (${recurringSql(bursts)}),`} slice as materialized (
+  const result = await db.execute<PulseChatLine>(sql`
+    with chosen as materialized (${fanChats(platform, fans)}), ${bursts === undefined ? sql`` : sql`recurring as materialized (${recurringSql(bursts)}),`} slice as materialized (
       select c.member as pulse_member,${page}::bigint as account_id,m.* from chosen c cross join lateral ${latestMessages(page, sql`c.conversation`, limit,
-        sql`m.occurred_at<=${at(asOf)} and m.platform=c.platform and (m.is_sent_by_me or m.sender_role='fan')
+        sql`${inConversation(asOf)}
           ${before ? sql`and (m.occurred_at,m.id)<(select a.occurred_at,a.id from message_archive a
-            where a.id=${before} and a.account_id=${page} and a.conversation_ref=c.conversation)` : sql``}`, live)} m
+            where a.id=${before} and a.account_id=${page} and a.conversation_ref=c.conversation)` : sql``}`, live, beside)} m
     )
-    select c.member,c.conversation,coalesce(m.id::text,m.message_ref) as id, m.occurred_at as at,
+    select c.member,c.conversation,m.message_ref as ref,m.id::text as archived,coalesce(m.id::text,m.message_ref) as id, m.occurred_at as at,
       case when m.deleted_at is not null then 'deleted' when m.content_pending then 'pending'
         when not m.is_sent_by_me then case when m.is_tip then 'tip' else 'fan' end
         when m.message_type=2 then 'mass'
@@ -813,30 +824,58 @@ async function chatLines(db: Db, page: number, chosen: SQL, limit: number, { asO
         else left(coalesce(nullif(m.text_plain,''),m.tip_text_plain,''),8000) end as text,
       case when m.deleted_at is not null or m.content_pending then 0 else m.media end as media,
       case when m.deleted_at is null and not coalesce(m.content_pending,false) then coalesce(m.tip_amount_mills,m.price_mills)::text end as price
-    from chosen c left join slice m on m.pulse_member=c.member
+    from chosen c join slice m on m.pulse_member=c.member
     left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
       and a.platform=m.platform and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
     left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
-    order by m.occurred_at desc,m.id desc`);
-  if (!result.rows.length) return null;
-  return result.rows.filter((row): row is ChatLine => row.id !== null);
+    order by m.occurred_at desc,m.id desc,m.message_ref desc`);
+  return result.rows;
 }
 
 /** The last line of each of these chats, whoever the fan is on the page. */
-export async function pulseLastLines(db: Db, page: number, platform: string, fans: readonly { member: number; ref: string; conversation: string }[],
-  bursts: readonly PulseBurst[], read: PulseRead) {
-  if (!fans.length) return [];
-  const chosen = sql`select member::int as member,conversation,ref,${platform}::text as platform
-    from unnest(${ids(fans.map((fan) => fan.member))},${sql.param(fans.map((fan) => fan.conversation))}::text[],${sql.param(fans.map((fan) => fan.ref))}::text[]) f(member,conversation,ref)`;
-  return await chatLines(db, page, chosen, 1, read, { bursts }) ?? [];
+export async function pulseLastLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], bursts: readonly PulseBurst[], read: PulseRead) {
+  return fans.length === 0 ? [] : chatLines(db, page, platform, fans, 1, read, { bursts });
 }
 
-/** The cursor is the first id already shown, so new arrivals don't move a later slice. */
-export async function pulseConversation(db: Db, page: number, member: number, read: PulseRead, before?: string) {
-  const lines = await chatLines(db, page, chosenChats(page, [member], read.asOf), PAGE_SIZE + 1, read, { before });
-  if (!lines) return null;
-  const rows = lines.slice(0, PAGE_SIZE).reverse();
-  return { rows, before: lines.length > PAGE_SIZE ? rows[0]!.id : null };
+/**
+ * What each of these chats ends with, in a word: another one when any of the lines an open conversation begins with has come,
+ * changed or gone. A message has the same part in it on the socket and in the archive, and no clock moves it.
+ */
+export async function pulseTails(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], { asOf, live }: PulseRead) {
+  if (!fans.length) return [];
+  const result = await db.execute<{ member: number; tail: string }>(sql`
+    select c.member,left(md5(string_agg(row(m.message_ref,extract(epoch from m.occurred_at),m.deleted_at is not null,coalesce(m.content_pending,false),
+        coalesce(m.message_type,1)=2,coalesce(m.price_mills,0),coalesce(m.tip_amount_mills,0),m.media,m.text_plain,coalesce(m.tip_text_plain,''))::text,
+        '' order by m.occurred_at,m.message_ref)),16) as tail
+    from (${fanChats(platform, fans)}) c cross join lateral ${latestMessages(page, sql`c.conversation`, PAGE_SIZE, inConversation(asOf), live)} m
+    group by c.member`);
+  return result.rows;
+}
+
+/** The chat of the fan that may be read here; null — no such fan of the list, or no chat with them. */
+export async function pulseFanChat(db: Db, page: number, member: number, asOf: Date): Promise<PulseFanChat | null> {
+  const result = await db.execute<PulseFanChat>(sql`select c.member,c.ref,c.conversation from (${chosenChats(page, [member], asOf)}) c`);
+  return result.rows[0] ?? null;
+}
+
+/** A page of the conversation. `read.live` — of this very snapshot: a message on its way to the archive is in one of the two. */
+export async function pulseConversation(db: Db, page: number, platform: string, fan: PulseFanChat, read: PulseRead, before?: string) {
+  return pulseHistoryPage(await chatLines(db, page, platform, [fan], PAGE_SIZE + 1, read, { before, beside: true }));
+}
+
+/**
+ * The page out of its lines, newest first. The archive is walked by itself, so many of its lines a page; the cursor is the
+ * oldest of them shown, and new arrivals don't move a later page. A socket's line has no place in the archive yet: it is on
+ * the page whose archived lines it came among, over their number. Of one second the platform's ids say which was first. Pure.
+ */
+export function pulseHistoryPage(lines: readonly PulseChatLine[]): { rows: PulseChatLine[]; before: string | null } {
+  const archived = lines.filter((line) => line.archived !== null);
+  const oldest = archived.length > PAGE_SIZE ? archived[PAGE_SIZE - 1]! : null;
+  const shown = oldest === null ? [...lines] : lines.slice(0, lines.indexOf(oldest) + 1);
+  return {
+    rows: shown.sort((left, right) => new Date(left.at).getTime() - new Date(right.at).getTime() || compareMessageIds(left.ref, right.ref)),
+    before: oldest?.archived ?? null,
+  };
 }
 
 /** What a change is about: a fan of the page by their number here or on the platform, or a chat of it. */
