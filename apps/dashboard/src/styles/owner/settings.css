@@ -78,7 +78,8 @@
     display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 9px;
     padding: var(--hub-pad); border-top: 1px solid var(--ui-line-soft);
   }
-  .hub-model .settings-pages-table tr td { padding: 0; border: 0; }
+  .hub-model .settings-pages-table tr td { padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .hub-model .settings-pages-table .settings-second { white-space: normal; }
   .hub-model .settings-pages-table td:nth-child(4) { grid-area: 1/2; }
   .hub-model .settings-pages-table td:is(:nth-child(2),:nth-child(3)) { grid-column: 1/-1; }
   .hub-model .settings-pages-table td:nth-child(3)::before { content: "Кто работает"; color: var(--ui-text-3); font-size: 12px; }

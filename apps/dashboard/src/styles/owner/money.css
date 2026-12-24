@@ -137,6 +137,12 @@ details[open] > .ai-wallet-summary > svg { transform: rotate(180deg); }
   .tx-table td:nth-child(3):nth-last-child(4) { grid-row: 3; grid-column: 2; text-align: right; }
 }
 
+@media (max-width: 365px) {
+  .hub-screen .page-actions:has(> .tx-period) { width: 100%; }
+  .hub-screen .page-controls .tx-period { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; }
+  .hub-screen .tx-period .segment { grid-column: span 2; min-height: 34px; justify-content: center; }
+  .hub-screen .tx-period .segment:nth-last-child(-n+2) { grid-column: span 3; }
+}
 .month-field { display: none; }
 @media (max-width: 767px) {
   .month-models.data-table, .month-models tbody { display: block; min-width: 0; width: 100%; }

@@ -9,6 +9,13 @@
 .application-progress[data-state=abandoned] i { background: var(--ui-series-compare); }
 .hub-applications .team-link { display: inline-flex; color: var(--ui-text); }
 .hub-applications .data-table td { padding-block: 14px; }
+.hub-applications .team-link { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 721px) and (max-width: 1320px) {
+  .hub-applications .team-text-cell { min-width: 92px; overflow-wrap: anywhere; }
+  .hub-applications .data-table :is(td,th) { padding-inline: 9px; }
+  .hub-applications .data-table .muted { white-space: normal; }
+  .hub-applications .data-table td:first-child { white-space: normal; min-width: 116px; }
+}
 .application-summary { display: grid; gap: 10px; }
 .application-summary > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
 .application-summary .application-progress { margin-left: auto; }
@@ -33,7 +40,10 @@
 .hub-people .registry-who { min-width: 150px; }
 .hub-people .registry-table .ui-table td { vertical-align: middle; padding-block: 11px; }
 .hub-people .registry-table .ui-table th { background: var(--ui-hover-soft); }
-.hub-people .registry-mark { display: inline-flex; margin-left: 3px; vertical-align: middle; }
+.hub-people .registry-mark {
+  display: inline-flex; vertical-align: middle; max-width: 100%; height: auto; min-height: 24px;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .hub-people .people-folded { grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 6px; }
 .hub-people .people-folded .ui-quiet-link {
   display: flex; padding: 8px; border-radius: 9px; align-items: center; min-width: 0;
@@ -71,10 +81,18 @@
   .hub-applications .data-table tbody td:nth-child(6) { grid-area: 1/2; text-align: right; }
   .hub-applications .data-table tbody td:nth-child(3) { grid-area: 3/1/4/-1; color: var(--ui-text-3); }
   .hub-applications .data-table tbody td:nth-child(5) { text-align: right; font-size: 12px; }
-  .hub-applications .team-link { overflow-wrap: anywhere; white-space: normal; gap: 7px; }
+  .hub-applications .team-link { gap: 7px; }
+  .hub-applications .application-progress { width: 100%; max-width: 166px; }
+  .hub-applications .application-progress > span { flex: 1 1 0; min-width: 0; }
   .profile-strip { gap: 14px 12px; }
   .profile-strip .hub-initials { display: none; }
   .hub-profile .registry-order__row { flex-wrap: wrap; }
+}
+@media (max-width: 380px) {
+  .hub-applications .data-table tbody td:nth-child(2) { grid-column: 1/-1; }
+  .hub-applications .application-progress { max-width: none; }
+  .hub-applications .data-table tbody td:nth-child(5) { grid-column: 1/-1; text-align: left; }
+  .hub-applications .data-table tbody td:nth-child(3) { grid-row: auto; }
 }
 .hub-people .registry-sort { display: none; }
 @media (max-width: 960px) {
