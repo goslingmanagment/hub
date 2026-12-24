@@ -97,6 +97,8 @@ const row = z.object({
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
   historyPaused: z.boolean().optional(),
+  /** Timestamp only, of a fan line matching a possible stop request on this page. */
+  stopAt: instant.optional(),
   /** Read-only evidence. An unanswered lookup has an attempt time, not an account verdict. */
   access: z.object({
     issue: z.enum(["never", "omitted", "missing", "publicOnly", "notFound", "blocked", "deleted",
@@ -104,7 +106,10 @@ const row = z.object({
     attemptedAt: instant, missingSince: instant, publicCheckedAt: instant,
     signal: z.enum(["message", "payment", "online", "permission"]).nullable(), signalAt: instant,
   }).optional(),
-  queue: z.object({ name: z.string(), mine: z.boolean(), by: z.string().nullable(), leased: z.boolean() }).nullable(),
+  queue: z.object({
+    name: z.string(), mine: z.boolean(), by: z.string().nullable(), leased: z.boolean(),
+    timing: z.object({ addedAt: isoTimestamp, notBefore: instant, endsAt: instant, paused: z.boolean() }).optional(),
+  }).nullable(),
   lastIn: instant, lastOut: instant, author: z.string().nullable(), lastPaid: instant,
   /** Present when the team contact schedule governs this row. All dates are instants. */
   contact: z.object({

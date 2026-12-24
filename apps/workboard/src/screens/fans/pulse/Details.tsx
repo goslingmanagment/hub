@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
+import { pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
 import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
@@ -226,6 +227,22 @@ function ContactSummary({ row, board, mask }: Context) {
   </>;
 }
 
+function Assignment({ row, board, mask }: Context) {
+  const q = row.queue;
+  if (!q) return null;
+  const t = q.timing;
+  const state = pulseTaskState(t, Date.parse(board.asOf));
+  return <>
+    <p>{mask ? "Задание" : q.name} · {q.mine ? "У вас" : mask ? "Команда" : q.by || "Общая очередь"}</p>
+    {t && <p>В задании с {when(t.addedAt)} МСК. {t.notBefore && <>{Date.parse(t.notBefore) > Date.parse(board.asOf)
+      ? "Отложено до" : "Было отложено до"} {when(t.notBefore)} МСК. </>}
+      {t.endsAt ? <>Окончание · {when(t.endsAt)} МСК.</> : "Срок окончания не указан."}</p>}
+    {state === "conflict" && <p><b>Сверьте сроки.</b> Когда задание откроется, кампания уже закончится.</p>}
+    {state === "ended" && <p><b>Срок истёк.</b> Проверьте, почему задание осталось в очереди.</p>}
+    {state === "paused" && <p>Очередь приостановлена.</p>}
+  </>;
+}
+
 function Summary(props: Context & Conversation & { open: (id: string) => void }) {
   const { row: r, board: b, mask, open, messages, newer } = props;
   const m = r.metrics;
@@ -253,6 +270,8 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
     : <section className="fp-reason" data-lane={r.lane} data-contact={r.contact?.stage}>
       <strong>{action(r)} <small>{!r.contact && lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
       <ContactSummary {...props} />
+      {r.stopAt && !mask && <p>Проверьте реплику фана от {moment("fan", r.stopAt)} МСК и сообщения рядом.
+        Если фан просил не писать, не возобновляйте контакт.</p>}
       {weekend ? <p>Мы предложили вернуться к разговору в выходные. Проверьте, осталась ли договорённость в силе.</p>
       : r.reminder ? <p>{r.reminder.kind === "request"
         ? "Фан просил связаться с ним " : "Фан упомянул день выплаты "} <b>{day(r.reminder.due)}</b>.
@@ -290,7 +309,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
       {r.reconnect && <ResponseHistory {...props} />}
       {!cue && showTopic(r) && (r.verifiedTopic || !mask && r.topic) && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
-      {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
+      <Assignment {...props} />
     </section>}
     {!mask && !newer && r.hasChat && r.account === "seen" && r.reason !== "access" && messages &&
       <TeamDate key={r.teamDate?.revision ?? 0} row={r} user={props.user} board={b} />}
@@ -340,7 +359,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
 
 type ReaderProps = Context & {
   mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: -1 | 1) => void;
-  index: number; count: number;
+  index: number; count: number; partialResult: boolean;
   /** Who comes next on the reader's way. */
   ahead: Row | undefined;
 };
@@ -400,7 +419,7 @@ export function Details(props: ReaderProps) {
     </span>
     <span className="fp-prev">
       <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
-      <span>{index + 1} из {count}</span>
+      <span>{props.partialResult ? "№ " + (index + 1) : index + 1 + " из " + count}</span>
       <button aria-label="Следующий фан" disabled={index >= count - 1} onClick={() => step(1)}><ChevronRight size={18}/></button>
     </span>
   </>}>

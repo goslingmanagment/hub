@@ -116,7 +116,13 @@ export type PulseFacts = PulseAccessFacts & {
   unheld: [ref: string, at: number][];
   leasedUntil: number | null; heldUntil: number | null;
   sending: boolean; outreachAt: number | null;
-  queue: { name: string; leaseUntil: number | null; lease: PulseHand | null; assignee: PulseHand | null } | null;
+  queue: {
+    name: string; leaseUntil: number | null; lease: PulseHand | null; assignee: PulseHand | null;
+    timing?: { added: number; deferred: number | null; end: number | null; paused: boolean };
+  } | null;
+  /** Internal only. The team's unanswered personal send across the model's pages can defer a nudge even for a
+   * reader with a narrower scope. Only contacts in that scope carry page or author. */
+  teamSentAt?: number | null;
   /** The other pages where the fan is being talked to: when they were last active there; null — a task is open. */
   peers: [page: number, at: number | null][];
   /** And in which of the five weeks they were active on each (`pulsePeerMaskSql`). */
@@ -132,7 +138,11 @@ export type PulseContact = { at: string; author: string | null; pageLabel: strin
 export type PulseOperation = PulseAccessFacts & {
   member: number; subscribed: boolean; seen: Date | null; conversation: string | null; visible: boolean | null;
   history: string | null; head: Date | null; unavailable: boolean; incomplete: boolean;
-  queue: { name: string; by: string | null; leased: boolean; mine: boolean } | null;
+  queue: {
+    name: string; by: string | null; leased: boolean; mine: boolean;
+    timing?: { addedAt: string; notBefore: string | null; endsAt: string | null; paused: boolean };
+  } | null;
+  teamSentAt?: number | null;
   missingTimes?: (number | null)[]; peerMask?: number; held: boolean; dispatched: boolean; reversal: boolean; custom: boolean;
   assessment?: unknown; elsewhere: boolean;
   teamDate?: { revision: number; schedule: { day: string; purpose: "request" | "promise" | "topic" } | null } | null;
@@ -304,8 +314,8 @@ const PEER_WAIT = 7 * DAY;
 /**
  * What is going on with these fans of the page: the facts of `pulseOperationAt`. Of another page they tell when the fan was
  * last talked to there, and who of the team wrote to them last and when; with that page's label it goes to whoever has the
- * page open, and to nobody else. No identity, amount, task or conversation of it is read. `others` — the pages asked, null —
- * every page of the model on this platform.
+ * page open, and to nobody else. `others` — the pages asked, null — every page of the model on this platform.
+ * Outside that scope only one aggregate reaches the server's rule, for a shared cooldown.
  */
 export async function pulseFacts(
   db: Db, page: number, { asOf }: PulseRead,
@@ -332,7 +342,9 @@ export async function pulseFacts(
       from fans f join pages p on p.id=${page} and p.platform=f.platform
       left join lateral ${threadOf(page, sql`f.id`)} t on true
       where f.id=any(${ids(members)})
-    ), ${pulseOtherPagesSql(page, others?.filter((id) => id !== page) ?? null)}${bursts === undefined ? sql`` : sql`, recurring as materialized (${recurringSql(bursts)})`}
+    ), ${pulseOtherPagesSql(page, null)}, open_pages as materialized (
+      select * from other_pages ${others === null ? sql`` : sql`where id=any(${sql.param([...others])}::bigint[])`}
+    )${bursts === undefined ? sql`` : sql`, recurring as materialized (${recurringSql(bursts)})`}
     select c.fan_id::int as member,c.platform,pf.account_lookup_at as "accountLookupAt",
       pf.account_probe_at as "accountProbeAt",pf.account_miss_since as "accountMissSince",
       pf.account_probe_resolved as "accountProbeResolved",pf.account_contactability as "accountContactability",
@@ -379,12 +391,14 @@ export async function pulseFacts(
       (select ${msOf(sql`max(o.clicked_at)`)}::float8 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref
         and o.send_state in ('sending','uncertain')) as "outreachAt",
       (select jsonb_build_object('name',q.name,'leaseUntil',case when i.state='leased' then ${msOf(sql`i.lease_until`)} end,
+          'timing',jsonb_build_object('added',${msOf(sql`i.created_at`)},'deferred',${msOf(sql`i.not_before`)},
+            'end',${msOf(sql`q.ends_at`)},'paused',q.status='paused'),
           'lease',${hand(sql`i.leased_to_user_id`)},'assignee',${hand(sql`i.assignee_user_id`)})
         from fan_queue_items i join fan_queues q on i.queue_id=q.id
         where i.page_id=${page} and i.fan_id=c.fan_id and i.state in ('pending','leased') and q.status not in ('done','cancelled')
         order by i.id desc limit 1) as queue,
       (select coalesce(json_agg(json_build_array(x.id,x.mask) order by x.id),'[]') from (
-        select o.id,${pulsePeerMaskSql(sql`c.fan_id`, weeks, sql`(select o.id)`)} as mask from other_pages o) x where x.mask<>0) as "peerWeeks",
+        select o.id,${pulsePeerMaskSql(sql`c.fan_id`, weeks, sql`(select o.id)`)} as mask from open_pages o) x where x.mask<>0) as "peerWeeks",
       (select coalesce(json_agg(json_build_array(x.id,case when not x.open then ${msOf(sql`x.at`)} end) order by x.id),'[]') from (
         select p.id,
           exists(select 1 from fan_queue_items i where i.page_id=p.id and i.fan_id=c.fan_id and i.state in ('pending','leased')) as open,
@@ -392,15 +406,19 @@ export async function pulseFacts(
             (select max(a.observed_at) from client_send_attributions a where a.page_id=p.id and a.fan_ref=c.ref and a.observed_at>${peerSince}),
             (select max(t.occurred_at) from transactions t where t.platform_account_id=p.id and t.fan_id=c.fan_id and t.is_active
               and t.gross_amount_mills>0 and t.occurred_at>${peerSince} and t.occurred_at<=${now})) as at
-        from other_pages p) x where x.open or x.at>${peerSince}) as peers,
-      (select coalesce(json_agg(json_build_array(p.id,${msOf(sql`m.occurred_at`)},m.author,p.label) order by m.occurred_at desc,p.id),'[]')
+        from open_pages p) x where x.open or x.at>${peerSince}) as peers,
+      team.contacts,team.sent as "teamSentAt"
+    from members c left join page_fans pf on pf.platform_account_id=${page} and pf.fan_id=c.fan_id
+    cross join lateral (
+      select ${msOf(sql`max(m.occurred_at)`)}::float8 as sent,
+        coalesce(json_agg(json_build_array(p.id,${msOf(sql`m.occurred_at`)},m.author,p.label) order by m.occurred_at desc,p.id)
+          filter(where p.id in (select id from open_pages)),'[]') as contacts
         from other_pages p join page_dm_threads d on d.platform_account_id=p.id and d.fan_id=c.fan_id and d.is_visible
           cross join lateral ${lastTeam(sql`p.id`, sql`c.platform`, sql`d.platform_conversation_id`, sql`c.ref`,
             sql`m.occurred_at>${contactSince} and m.occurred_at<=${now} and (d.last_fan_message_at is null or m.occurred_at>d.last_fan_message_at)`,
             bursts && sql`exists(select 1 from recurring r where r.page=m.account_id and r.hour=date_trunc('hour',m.occurred_at)
               and r.fingerprint=md5(coalesce(m.text_plain,'')) and r.price=coalesce(m.price_mills,0))`)} m
-        where d.last_message_at>${contactSince}) as contacts
-    from members c left join page_fans pf on pf.platform_account_id=${page} and pf.fan_id=c.fan_id`);
+        where d.last_message_at>${contactSince}) team`);
   return result.rows;
 }
 
@@ -428,13 +446,23 @@ export function pulseOperationAt(
 ): PulseOperation {
   const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __, ...rest } = facts;
   const { hand, leased } = pulseHandAt(facts, t);
+  const timing = queue?.timing;
+  const teamSentAt = facts.teamSentAt ?? facts.contacts[0]?.[1] ?? 0;
   return {
     ...rest,
+    teamSentAt: teamSentAt > t - CONTACT_WINDOW && teamSentAt <= t ? teamSentAt : null,
     incomplete: !!facts.historyPaused || (quarantinedUntil ?? 0) > t || unheld.some(([ref, sent]) => sent > t - SEND_WAIT && !live.has(ref)),
     held: (leasedUntil ?? 0) > t || (heldUntil ?? 0) > t,
     dispatched: sending || (outreachAt ?? 0) > t - SEND_WAIT,
     // The order of these fields is a part of the row's version.
-    queue: queue === null ? null : { by: hand?.by ?? null, mine: hand !== null && viewer.logins.has(hand.login), name: queue.name, leased },
+    queue: queue === null ? null : {
+      by: hand?.by ?? null, mine: hand !== null && viewer.logins.has(hand.login), name: queue.name, leased,
+      ...(timing && { timing: {
+        addedAt: new Date(timing.added).toISOString(), paused: timing.paused,
+        notBefore: timing.deferred === null ? null : new Date(timing.deferred).toISOString(),
+        endsAt: timing.end === null ? null : new Date(timing.end).toISOString(),
+      } }),
+    },
     elsewhere: viewer.elsewhere, otherContact: viewer.otherContact, peerMask: peerWeeks.reduce((all, [, mask]) => all | mask, 0),
   };
 }

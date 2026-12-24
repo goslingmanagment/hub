@@ -1,5 +1,5 @@
 import type { FanPulsePage } from "@agency_hub_core/contracts";
-import { millsToDollarsNumber, pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
+import { millsToDollarsNumber, pulseAccessPending, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
@@ -97,19 +97,41 @@ const shift = [
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
   ["Киты", whale],
 ] as const;
-const paused = [
+const taskConflict = (r: Row, now: number) => ["conflict", "ended"].includes(pulseTaskState(r.queue?.timing, now));
+const paused = (now: number) => [
   ["Все", () => true],
   ["Уже писали", (r: Row) => !!r.otherContact || !!r.lastOut && (!r.lastIn || r.lastOut > r.lastIn)],
   ["С датой", (r: Row) => !!r.nextCheck],
-  ["Ждём события", (r: Row) => !r.nextCheck],
+  ["Без даты", (r: Row) => !r.nextCheck],
+  ["С заданием", (r: Row) => !!r.queue],
+  ["Сверить сроки", (r: Row) => taskConflict(r, now)],
+  ["Сверить отправку", reconcile],
+  ["Ограничения", (r: Row) => ["boundary", "space", "withdrawn", "paused"].includes(r.reason)],
 ] as const;
-const checks = [
+const assignments = (now: number) => [
+  ["Все", () => true],
+  ["Сверить сроки", (r: Row) => taskConflict(r, now)],
+  ["Без даты окончания", (r: Row) => r.queue?.timing?.endsAt === null],
+  ["Отложены", (r: Row) => pulseTaskState(r.queue?.timing, now) === "deferred"],
+  ["Приостановлены", (r: Row) => r.queue?.timing?.paused === true],
+] as const;
+
+/** One turn in sixty Moscow days for each old chat. The group is stable across changes to the list,
+ * the reader's marks and priority. It is only a way to split manual review, never a contact suggestion. */
+export function dailyBacklog(page: string, now: number) {
+  const day = Math.floor((now + 3 * 3_600_000) / 86_400_000);
+  const offset = [...page].reduce((n, c) => (n * 31 + c.charCodeAt(0) * 17) % 60, 0);
+  return (r: Row) => r.contact?.stage === "backlog" && (r.member % 60 + offset) % 60 === day % 60;
+}
+const checks = (page: string, now: number) => [
   ["Все", () => true],
   ["Давние 90+ д", (r: Row) => r.contact?.stage === "backlog"],
+  ["Сегодня из 90+", dailyBacklog(page, now)],
+  ["Архив без даты", (r: Row) => r.reason === "history" && !r.nextCheck],
   ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],
   ["Нужна тема", (r: Row) => !r.reconnect && (r.lane === "return" || r.lane === "personal")],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
-  ["Срок наступил", (r: Row) => !!r.nextCheck],
+  ["Срок наступил", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now],
   ["Вне смены", (r: Row) => !r.shift],
 ] as const;
 const afterGoal = [
@@ -139,7 +161,7 @@ const channel = [
   ["Приём закрыт", (r: Row) => r.access?.issue === "closed"],
   ["С чатом", (r: Row) => r.hasChat],
 ] as const;
-export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"]) {
+export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"], page = "", now = Date.now()) {
   if (view === "access") return access;
   if (view === "other") return outside[platform ?? "fansly"];
   if (view === "channel") return channel;
@@ -148,7 +170,8 @@ export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"
   if (view === "cohort" || view === "reviewed") return changes;
   if (view === "whaleRisk" || view === "whales") return decisions;
   if (view === "shift") return shift;
-  if (view === "pause") return paused;
-  if (view === "check") return checks;
+  if (view === "pause") return paused(now);
+  if (view === "tasks" || view === "mine") return assignments(now);
+  if (view === "check") return checks(page, now);
   return view === "all" ? roster : [];
 }

@@ -65,7 +65,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 2,
+  schema: 3,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),
@@ -239,7 +239,8 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
     ownerDoc: null,
     audience: { chatPages: [page] },
     dueAt: probeDue((moment) => fanAnswersAt(one, around, moment.getTime()), now, midnight + DAY - now.getTime(), [
-      facts.queue?.leaseUntil, facts.leasedUntil, facts.heldUntil, facts.quarantinedUntil, facts.history === "awaited" ? now.getTime() + PROOF_WAIT : null,
+      facts.queue?.leaseUntil, facts.queue?.timing?.deferred, facts.queue?.timing?.end,
+      facts.leasedUntil, facts.heldUntil, facts.quarantinedUntil, facts.history === "awaited" ? now.getTime() + PROOF_WAIT : null,
     ].map((until) => (until == null ? null : new Date(until))), 3 * HOUR),
   };
 }

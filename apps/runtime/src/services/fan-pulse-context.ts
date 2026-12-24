@@ -55,6 +55,9 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
   // A sign-off can follow a question in the same turn. Preserve every opt-out and trust check.
   const lastLine = open ? text.replace(/\bgood ?night\b|спокойной ночи/giu, "") : text;
   const boundary = contactBoundary(fanLines, [{ kind: "fan", text: lastLine, tipText: "" }]);
+  // Only point to the exact line that tripped the stop rule. A fallback excerpt has no reliable timestamp.
+  const stop = boundary === "opt_out" ? allIn.findLast((event) =>
+    contactBoundary([{ kind: "fan", text: words(event), tipText: "" }], []) === "opt_out") : undefined;
   const ending = close.test(text) && !open;
   const tiny = !open && (!!text && (!plain(text) || reaction.test(plain(text))) || !!last?.[7] && /^https?:\/\/\S+$/iu.test(text));
   const closed = ending || tiny;
@@ -73,10 +76,10 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
   const lastFans = fans.slice(-4);
   const restricted = lastFans.some((e) => permission.test(words(e))) && (incoming > outgoing || held);
   const refusal = team.slice(-3).some((e) => refuses.test(words(e)));
-  const pressure = turn.some((e) => escalates.test(words(e))) || (refusal && turn.length > 0 && !closed);
   const dissatisfied = lastFans.some((e) => complaint.test(words(e))) && incoming >= now - 30 * DAY;
   const wantsSpace = space.test(text) || lastFans.some((e) => incoming - e[0] < 6 * HOUR && space.test(words(e)))
     || (sameFan && slot.scope === "space");
+  const pressure = turn.some((e) => escalates.test(words(e))) || (refusal && turn.length > 0 && !closed && !wantsSpace);
   const quoted = sent.some((e) => /(?:\$\s*\d|\d+\s*(?:\$|usd\b|dollars?\b))/iu.test(words(e)));
   const budgetSince = fans.findLast((e) => (budget.test(words(e)) || quoted && /\btoo much\b/iu.test(words(e))) && e[0] >= now - 30 * DAY)?.[0];
   const waiting = sent.some((e) => promise.test(words(e))) && outgoing > now - 21 * DAY;
@@ -101,7 +104,7 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
     && /^https?:\/\/(?:www\.)?(?:klipy\.com|giphy\.com|tenor\.com)\//iu.test(teamText);
   const social = !open && !closed && (still && slot.kind === "social" || /(?:\blol\b|\bhaha+\b|😂|😅|😉|😁)/iu.test(text));
   return {
-    hardStop: boundary === "opt_out", sensitive: boundary === "end" && !ending || withdrawn.test(text), ending, tiny, social, open, closed,
+    hardStop: boundary === "opt_out", stopAt: stop?.[0], sensitive: boundary === "end" && !ending || withdrawn.test(text), ending, tiny, social, open, closed,
     approaches, substantive,
     held, reader: still && slot.intent === "reader", caution, acknowledged: !!acknowledgedAt, acknowledgedAt, tipReplyAt,
     topic, topicAt: source?.[0] ?? 0,

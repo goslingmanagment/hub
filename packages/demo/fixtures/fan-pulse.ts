@@ -20,7 +20,8 @@ function example(page: string, now: Date) {
   const rows = demoFans(page).slice(0, 94).map((fan, i): FanPulseRow => {
     const member = i + 1;
     const lane = i > 85 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
-    const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
+    const old = i >= 20 && i % 10 === 3 && lane === "check";
+    const lag = old ? 24 * (90 + i) : lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
       : i === 0 ? 146 : i === 2 ? 195 : 132 + 23 * (i % 16);
     const lastIn = i === 88 ? at(2) : at(lag), lastOut = at(lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
@@ -43,8 +44,11 @@ function example(page: string, now: Date) {
         attemptedAt: at(18), missingSince: !of && i >= 88 ? at(96) : null, publicCheckedAt: !of && i >= 90 ? at(5) : null,
         signal: i === 88 ? "message" : i === 89 ? "online" : null, signalAt: i === 88 ? lastIn : i === 89 ? at(1) : null,
       } : undefined,
-      queue: lane === "check" && !goal && !reminder ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
-      lastIn, lastOut, author, lastPaid: at(235 + i), lastTip: null,
+      queue: lane === "check" && !old && !goal && !reminder ? {
+        name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false,
+        timing: { addedAt: at(240), notBefore: i % 3 ? at(-72) : null, endsAt: i % 3 ? at(-48) : null, paused: false },
+      } : null,
+      lastIn, lastOut, author, lastPaid: old ? at(lag + 1) : at(235 + i), lastTip: null, stopAt: null,
       lastTaskAt: goal, lastQuestion: asked ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
       daily: Array.from({ length: 14 }, (_, day) => (13 - day < Math.floor(lag / 24) ? 0 : (day * 7 + i) % 12)),
       gaps: [1, 2, 1, 3, 2, 2], median: 2, payMedian: 4, restarts: 5, answered: 3, attempts: lane === "answer" ? 0 : 1,
@@ -59,7 +63,7 @@ function example(page: string, now: Date) {
       fundraiser: goal ? { at: goal, by: author, afterDialogue: goal > lastIn && goal > lastOut, similarTask } : null,
       dispatch: similarTask ? "record" : goal ? "post" : "none", dispatchedAt: similarTask ? null : goal,
       dispatchedBy: goal && !similarTask ? author : null, supportAt: null, acknowledged: false, acknowledgedAt: null, tipReplyAt: null,
-      lastByMe: i % 3 === 1 && i < 88 ? lastOut : null,
+      lastByMe: !old && i % 3 === 1 && i < 88 ? lastOut : null,
       shift: ["answer", "personal", "check", "return"].includes(lane), needsAttention: lane === "answer",
       priority: (lane === "answer" ? 950 : lane === "personal" ? 800 : lane === "return" ? 700 : lane === "check" ? 550 : 50) + 94 - i,
       review: i < 15 ? {
@@ -69,11 +73,11 @@ function example(page: string, now: Date) {
           fan: lag < 66 ? lastIn : null, team: lag < 66 ? lastOut : null, author: lag < 66 ? ["Лев", "Майя", "Павел"][i % 3]! : null },
       } : null,
       metrics: {
-        active28: 7, days: 7, baseDays: 3, earlyDays: 2, careDays: 5, contactDays: 2,
+        active28: old ? 0 : 7, days: 7, baseDays: 3, earlyDays: 2, careDays: 5, contactDays: 2,
         upper: 2, regular: true, starts: [3, 2, 1], declining: false, usualReplyMinutes: 45,
         pendingSince: lane === "answer" ? lastIn : null, hour: 19, hourHits: 7, startDays: 10,
-        returnGapHours: 76, replyHours: 5, payDays: 4, payThreshold: 8, payDrop: false, lastPurchase: at(235 + i),
-        spend30Mills: millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: millsToNumber(millsFromDollars(16)),
+        returnGapHours: 76, replyHours: 5, payDays: 4, payThreshold: 8, payDrop: false, lastPurchase: old ? at(lag + 1) : at(235 + i),
+        spend30Mills: old ? 0 : millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: old ? 0 : millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
       reason: reminder ? "reminder" : similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "repeat"
@@ -97,13 +101,33 @@ function example(page: string, now: Date) {
       row.signal = stage === "priority" ? "fade" : stage === "watch" ? "soon" : "stable";
       row.needsAttention = stage === "priority";
       row.priority = (stage === "priority" ? 760 : stage === "watch" ? 540 : 100) - row.member;
-      row.reconnect = stage !== "waiting";
+      row.reconnect = stage === "priority";
+    }
+    if (row.lane === "check" && row.lastOut && row.lastOut < at(90 * 24)) {
+      row.contact = { stage: "backlog", group: "rare", days: 1, attempts: 0, since: row.lastOut, interval: 14 };
+      row.nextCheck = row.reviewAt = new Date(Date.parse(row.lastOut) + 14 * 86_400_000).toISOString();
+      row.reason = "noTopic";
+      row.shift = false;
+      row.priority = 32;
+    }
+    if (row.queue?.timing?.notBefore) {
+      row.lane = "hold";
+      row.shift = false;
+      row.nextCheck = null;
+    }
+    if (row.member === 77) {
+      row.stopAt = row.lastIn;
+      row.lane = "hold";
+      row.reason = "boundary";
+      row.contact = undefined;
+      row.shift = row.reconnect = false;
+      row.nextCheck = row.reviewAt = null;
     }
     const teamDate = teamDates.get(page + "/" + row.member);
     if (!teamDate) continue;
     row.teamDate = teamDate;
     row.version += "-" + teamDate.revision;
-    if (teamDate.schedule && !row.reminder && !row.queue && row.lane !== "answer" && row.lane !== "archive") {
+    if (teamDate.schedule && !row.stopAt && !row.reminder && !row.queue && row.lane !== "answer" && row.lane !== "archive") {
       row.nextCheck = new Date(teamDate.schedule.day + "T00:00:00+03:00").toISOString();
       row.shift = row.nextCheck <= iso(now);
       row.lane = row.shift ? "check" : "wait";
@@ -163,14 +187,16 @@ function figuresOf(rows: readonly FanPulseRow[], now: Date) {
 }
 
 function conversation(row: FanPulseRow) {
-  const story = row.reminder ? "Please remind me when the weekend comes, I'll be back from my trip."
+  const story = row.stopAt ? "Please stop messaging me."
+    : row.reminder ? "Please remind me when the weekend comes, I'll be back from my trip."
     : row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
     : row.cue === "officeParty" ? "We've got our company party tomorrow. Finally a night away from spreadsheets!"
     : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
     : row.member === 8 ? "How was your weekend? I took a few pictures on that trail you told me about, want to see them?"
     : row.member === 12 ? "" : row.member === 18 ? "Are you still around? 👋"
     : "I finally booked that trip we talked about!";
-  const reply = row.cue === "dogOutside" ? "Training takes time, she'll get there!"
+  const reply = row.stopAt ? "Understood."
+    : row.cue === "dogOutside" ? "Training takes time, she'll get there!"
     : row.cue === "officeParty" ? "Is there a dress code?" : row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊";
   const lines: FanPulseHistory["messages"] = [
     { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: story, media: row.member === 12 ? 2 : 0, priceMills: null },

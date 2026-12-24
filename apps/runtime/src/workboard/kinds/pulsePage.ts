@@ -26,7 +26,7 @@ export const pulsePageKind: WbKind<PulsePageStored, null> = {
   kind: "pulsePage",
   lane: "chat",
   stage: 3,
-  schema: 2,
+  schema: 3,
   inputs: [
     { rows: "pulse", keysOf: async (changes) => [...new Set(changes.map((change) => change.key.split(":")[0]!))] },
     { table: "pages", keysOf: async (marks) => marks.map((mark) => String(mark.rowId)) },

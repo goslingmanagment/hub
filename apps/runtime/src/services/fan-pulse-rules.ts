@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
 import { fanAccountState, type PulseAccount, type PulseEvent, type PulseMember, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseAccessAt, pulsePriority, SPENDER_TIERS } from "@agency_hub_core/shared";
+import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseAccessAt, pulsePriority, pulseTaskState, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
 import { findPulseCue } from "./fan-pulse-cues.ts";
 import { contactClock, contactStatus, type ContactClock } from "./fan-pulse-contact.ts";
@@ -26,7 +26,9 @@ type Reading = {
   reminder: FanPulseRow["reminder"]; atLast: ReturnType<typeof measurePulse>["atLast"];
 };
 /** The same to one reader: the pause counts from the team's last message, on the pages open to them too. */
-type Window = Reading & { clock: ContactClock; contact: FanPulseRow["contact"]; otherContact: FanPulseRow["otherContact"] };
+type Window = Reading & {
+  clock: ContactClock; contact: FanPulseRow["contact"]; otherContact: FanPulseRow["otherContact"]; teamPause: boolean;
+};
 
 /** Who of the standings is a fan at all: not a page of the agency, not a winner of prizes alone, and somebody who paid. */
 export const isPulseFan = (m: Pick<PulseMember, "service" | "award" | "gross">) => !m.service && !m.award && millsToNumber(m.gross) > 0;
@@ -76,7 +78,7 @@ function windowKind(w: Window): NonNullable<WindowKind> {
 function decision(a: PulseAccount, w: Window): Decision {
   const { incoming, outgoing, now, tip, age, context: c, dispatch, gross, clock, contact } = w;
   const whale = gross >= WHALE;
-  const risk = !!contact && contact.stage !== "waiting" && contact.stage !== "backlog";
+  const risk = !w.teamPause && !!contact && contact.stage !== "waiting" && contact.stage !== "backlog";
   const next = incoming > outgoing && age <= 30;
   const missed = incoming > outgoing && age <= 60 && age > 7 && (c.open || c.substantive && !c.closed);
   const open = next && c.open;
@@ -117,7 +119,11 @@ function decision(a: PulseAccount, w: Window): Decision {
   if (supported && (turn || pendingTip)) return decide("check", "contribution", 84);
   if (c.caution === "attachment") return decide("check", "attachment", next && age <= 7 ? 84 : 30);
   if (pendingTip) return decide("check", "tip", tip > outgoing ? 93 : 65);
-  if (a.queue) return locked || a.queue.mine || !a.queue.by ? conflict("queued", a.queue.mine && risk ? 42 : 22) : decide("hold", "queued", 10);
+  if (a.queue) {
+    if (locked) return conflict("queued", 87);
+    if (w.teamPause || pulseTaskState(a.queue.timing, now) !== "ready") return decide("hold", "queued", 10);
+    return a.queue.mine || !a.queue.by ? conflict("queued", a.queue.mine && risk ? 42 : 22) : decide("hold", "queued", 10);
+  }
   if (c.caution === "promise") return decide("check", "promise", 78, 0, "promise");
   if (missed) return decide("check", "missedReply", c.open ? 79 : 66);
   // An explicit day belongs to the fan. It never authorises another approach on its own.
@@ -130,8 +136,10 @@ function decision(a: PulseAccount, w: Window): Decision {
   if (turn && c.caution === "budget") return decide("check", "budget", 83);
   if (open) return age <= 7 ? decide("answer", "waiting", 99) : decide("check", "oldTurn", 79);
   if (turn) return decide("answer", c.social ? "social" : "newTurn", c.social ? 68 : 82);
-  if (c.refusal || c.leftOpen) return decide("hold", "withdrawn", 8);
   if (c.held) return decide("hold", "paused", 12);
+  // A personal send outside this reader's scope can only suppress an optional check. Never expose a hidden
+  // page, person, timestamp, derived due date or attempt count. Questions and obligations above still win.
+  if (w.teamPause) return decide("hold", "hold", 12);
   if (!contact) return decide("check", "history", 15);
 
   const { due } = clock;
@@ -143,10 +151,11 @@ function decision(a: PulseAccount, w: Window): Decision {
   // An unproven prefix is never a basis for a direct approach. Use a confirmed head
   // only to schedule a manual archive check, keeping the partial status visible.
   if (w.tailOnly) return review("history");
-  if (c.caution === "budget" || c.offer) {
-    // A spending limit or unanswered offer never becomes permission to sell.
-    const reason = c.offer && c.caution !== "budget" ? "ourOffer" : "budget";
-    const when = Math.max(due, clock.since + 14 * DAY);
+  if (c.refusal || c.leftOpen || c.caution === "budget" || c.offer) {
+    // The team declining one request closes that subject, not every future review of this chat.
+    // A fan's stop or request for space and a manual hold have all been honoured above.
+    const reason = c.refusal || c.leftOpen ? "withdrawn" : c.caution === "budget" ? "budget" : "ourOffer";
+    const when = c.offer || c.caution === "budget" ? Math.max(due, clock.since + 14 * DAY) : due;
     return when > now ? decide("hold", reason, 11, when, kind) : decide("check", reason, 43, when, kind);
   }
   if ((w.otherContact || a.elsewhere) && waiting) return review("elsewhere");
@@ -196,6 +205,10 @@ function afterFundraiser(w: Window, action: Decision): Decision {
   }
   if (!post.afterDialogue || !action.window || action.reason === "promise" || action.reason === "budgetTopic") return action;
   const due = Math.max(ms(post.at) + 7 * DAY, ms(action.nextCheck));
+  if (action.reason === "withdrawn") {
+    return due > w.now ? decide("hold", action.reason, 11, due, action.window)
+      : decide("check", action.reason, 43, due, action.window);
+  }
   if ((action.lane === "hold" || action.lane === "wait") &&
     (due === ms(action.nextCheck) || ["reader", "fanPromise", "budget", "ourOffer", "support"].includes(action.reason))) {
     return { ...action, nextCheck: iso(due) };
@@ -361,7 +374,7 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
     review: saved?.review ?? null, dispatch, dispatchedAt: iso(receipt?.at ?? 0),
     dispatchedBy: receipt?.by ?? null, supportAt: iso(support), acknowledged: context.acknowledged,
     acknowledgedAt: iso(context.acknowledgedAt), tipReplyAt: iso(context.tipReplyAt), fundraiser,
-    caution: context.caution, teamDate: a.teamDate ?? null, important,
+    caution: context.caution, stopAt: !blocked ? iso(context.stopAt ?? 0) : null, teamDate: a.teamDate ?? null, important,
   };
   return rowsOf({
     a, reading, row, now, cue: once(() => findPulseCue(events, now)),
@@ -383,7 +396,7 @@ function once<T>(read: () => T): () => T {
 /** The row of a reader out of a chat already read: the decision, and what follows from it. */
 function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, tail }: {
   a: PulseAccount; reading: Reading; row: PulseUndecided; now: number; cue: () => ReturnType<typeof findPulseCue>;
-  clockOf: (peer: FanPulseRow["otherContact"]) => ContactClock;
+  clockOf: (peerAt: number) => ContactClock;
   /** The team's messages of thirty days, and the end of the conversation the version tells apart. */
   sent: PulseEvent[]; tail: PulseEvent[];
 }) {
@@ -397,18 +410,28 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
     // someone here wrote again later. Display only the most recent sender.
     const peer = !blocked && sibling && ms(sibling.at) > incoming && ms(sibling.at) <= now ? sibling : undefined;
     const otherContact = peer && ms(peer.at) > outgoing ? { ...peer, at: new Date(peer.at).toISOString() } : undefined;
-    const clock = clockOf(peer);
+    const visibleAt = ms(peer?.at);
+    const clock = clockOf(visibleAt);
+    const shared = account.teamSentAt ?? 0;
+    const teamPause = !blocked && shared > Math.max(visibleAt, incoming) && shared <= now
+      && clockOf(shared).due > Math.max(now, clock.due);
     const timing = contactStatus(clock, now, Math.max(incoming, paid));
-    const w: Window = { ...reading, clock, contact: timing, otherContact };
+    const w: Window = { ...reading, clock, contact: timing, otherContact, teamPause };
     const teamDue = a.teamDate?.schedule ? Date.parse(a.teamDate.schedule.day + "T00:00:00+03:00") : 0;
     const base = afterFundraiser(w, decision(a, w));
     // A contact already made on a planned day satisfies an ordinary topic reminder.
     // Requests and promises still need their own manual check.
-    const fulfilled = a.teamDate?.schedule?.purpose === "topic" && (Math.max(outgoing, ms(otherContact?.at)) >= teamDue
-      || clock.attempts > 0 && clock.due > teamDue && !!base.window);
-    const result = teamCheck(fulfilled ? 0 : teamDue, w, base);
-    const contact = result.window && result.reason !== "promise" && result.reason !== "fundraiser"
-      && ms(result.nextCheck) === clock.due ? timing : undefined;
+    const skipTopic = a.teamDate?.schedule?.purpose === "topic" && (teamPause
+      || Math.max(outgoing, ms(otherContact?.at)) >= teamDue
+      || clock.attempts > 0 && clock.due > teamDue && !!base.window
+      || base.reason === "boundary" || base.reason === "space" || base.reason === "paused"
+      || !!queue && pulseTaskState(queue.timing, now) !== "ready");
+    const result = teamCheck(skipTopic ? 0 : teamDue, w, base);
+    // A later review date (e.g. after a campaign) must not leave an old chat outside both the shift and the
+    // 90-day list once that date arrives. While it is still ahead, only the actual date is shown.
+    const oldReview = timing?.stage === "backlog" && result.lane === "check" && !!result.nextCheck && ms(result.nextCheck) <= now;
+    const contact = result.window && result.reason !== "promise"
+      && (oldReview || result.reason !== "fundraiser" && ms(result.nextCheck) === clock.due) ? timing : undefined;
     const group = signal(w, contact);
     if (contact?.stage === "priority") {
       result.weight = 76;

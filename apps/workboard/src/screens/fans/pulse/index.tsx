@@ -296,7 +296,8 @@ function Board({ params, desk, board, figures, mask, user }: {
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
   const hasFilters = applied(filters).length > 0;
   const narrowed = !!key || segment > 0 || hasFilters;
-  const segments = segmentsFor(view, board.page.platform);
+  const segments = useMemo(() => segmentsFor(view, board.page.platform, board.page.pageLabel, Date.parse(board.asOf)),
+    [view, board.page.platform, board.page.pageLabel, board.asOf]);
   const cut = segment ? segments[segment]?.[1] : undefined;
   const found = useMemo(
     () => key ? groups[view].rows.filter((r) => matches(r, key, mask)) : groups[view].rows,
@@ -326,7 +327,8 @@ function Board({ params, desk, board, figures, mask, user }: {
   }, [view, found, filters, marks, cut]);
   const asked = params.get("member");
   // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
-  const looking = !switching && !whole && ((!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
+  const looking = !switching && !whole && (view === "seen" || view === "later"
+    || (!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
     || (!complete && (narrowed || sort !== "priority" || view === "whaleRisk" || view === "sent")) || hasBookmarks(user, board.page.pageLabel));
   const { needEveryone } = desk;
   // Nothing of a fan's conversation outlives the desk.
@@ -337,6 +339,7 @@ function Board({ params, desk, board, figures, mask, user }: {
     if (looking) needEveryone();
   }, [looking]);
   const searching = !whole && looking && !desk.everyoneFailed;
+  const partialResult = !complete && !switching && (narrowed || sort !== "priority" || view === "seen" || view === "later");
   // Only an explicit member opens the reader. The last row is a return point, never a request for its history.
   const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
   const row = asked ? rows[index] : undefined;
@@ -348,10 +351,14 @@ function Board({ params, desk, board, figures, mask, user }: {
   }, [nearEnd, rows.length]);
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
   const elsewhere = useMemo(() => {
-    if (!key || view === "all") return [];
+    if (!key || !whole) return [];
     const shown = new Set(rows);
-    return groups.all.rows.filter((r) => !shown.has(r) && matches(r, key, mask));
-  }, [key, view, rows, groups, mask]);
+    // These three disjoint groups cover the authorised roster, including profiles no longer visible to the page.
+    return (["all", "other", "archive"] as const).flatMap((name) => {
+      const count = groups[name].rows.filter((r) => !shown.has(r) && matches(r, key, mask)).length;
+      return count ? [{ name, count }] : [];
+    });
+  }, [key, whole, rows, groups, mask]);
   const frozen = view === "reviewed" || view === "cohort";
   // While another queue is read, the people on the desk stay, pale and out of reach: the list does not collapse.
   const settled = useRef<{ rows: Row[]; shownTo: number; frozen: boolean }>(undefined);
@@ -472,7 +479,9 @@ function Board({ params, desk, board, figures, mask, user }: {
         <div className="fp-top">
           <div className="fp-band">
             <h2>
-              {groups[view].label} <small>{total}</small>
+              {groups[view].label} <small aria-live="polite">
+                {partialResult ? searching ? "Сверяем весь список…" : "Загружена часть · " + rows.length : total}
+              </small>
             </h2>
             {view === "shift" && (
               <div className="fp-progress">
@@ -520,7 +529,7 @@ function Board({ params, desk, board, figures, mask, user }: {
                 setLimit(60);
                 setOrder({ view, sort: e.target.value as Sort });
               }}>
-                {reverse && <option value="reverse" disabled>{sort === "seen" ? "Давно не заходили" : sortLabels[sort] + " ↑"}</option>}
+                {reverse && <option value="reverse" disabled>{sort === "seen" ? "Давно не заходили" : sort === "team" ? "Недавно писала команда" : sortLabels[sort] + " ↑"}</option>}
                 {Object.entries(sortLabels).map(([v, label]) => (
                   <option key={v} value={v}>{label}</option>
                 ))}
@@ -545,7 +554,10 @@ function Board({ params, desk, board, figures, mask, user }: {
           Назначенные проверки видны всем, кто работает со страницей. После проверки снимите дату или выберите новую.
         </div>}
         {view === "pause" && <div className="fp-frozen">
-          Пока ждём, повторно писать не нужно. Дата подскажет, когда вернуться к чату. Без даты ждём указанного события. Время по Москве.
+          Пока ждём, повторно писать не нужно. В «Сверить сроки» видны просроченные задания и переносы за пределы кампании. Время по Москве.
+        </div>}
+        {view === "check" && <div className="fp-frozen">
+          «Сегодня из 90+» делит давние чаты на 60 дней для ручной проверки. Все они остаются в «Давние 90+ д». Сначала сверьте переписку.
         </div>}
         {view === "afterGoal" && <div className="fp-frozen">
           После личного разговора отправили ссылку на сбор. Новое обращение можно проверить через неделю. На входящие отвечайте сразу.
@@ -558,28 +570,29 @@ function Board({ params, desk, board, figures, mask, user }: {
           Не удалось просмотреть всю страницу. Показана только часть списка.
           <button onClick={desk.refetch}>Повторить</button>
         </div>}
-        {asked && !row && !switching && !searching && <div className="fp-moved" role="status">
+        {asked && !row && !switching && !searching && (!desk.everyoneFailed || missing) && <div className="fp-moved" role="status">
           {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
           {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
             Открыть {shortName(missing, mask)}</button>}
           <button onClick={() => update(view, undefined, true)}>К списку</button>
         </div>}
-        {elsewhere.length > 0 && <div className="fp-moved">
-          За пределами списка найдено ещё {elsewhere.length}
-          <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
+        {elsewhere.length > 0 && <div className="fp-moved" role="status">
+          Совпадения вне выборки
+          {elsewhere.map(({ name, count }) => <button key={name} onClick={() => select(name, undefined, true)}>
+            {groups[name].label} · {count}</button>)}
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
         <Segments view={view} segments={segments} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
         {held && <p className="ui-sr-only" role="status">Загружаем список…</p>}
-        <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held}>
+        <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held || searching}>
           {shown.rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching || !!held}
             rows={shown.rows.slice(0, shown.shownTo)} asOf={board.asOf} frozen={shown.frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!shown.rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
-          {!rows.length && !switching && !searching && (
+          {!rows.length && !switching && !searching && !(desk.everyoneFailed && looking) && (
             <div className="fp-blank">
-              {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
+              {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
               {narrowed ? (
                 <button onClick={() => select(view)}>Сбросить условия</button>
               ) : (
@@ -587,7 +600,7 @@ function Board({ params, desk, board, figures, mask, user }: {
               )}
             </div>
           )}
-          {(shownTo < rows.length || (desk.hasMore && rows.length > 0)) && (
+          {(shownTo < rows.length || (!partialResult && desk.hasMore && rows.length > 0)) && (
             <button className="fp-earlier" disabled={shownTo >= rows.length && desk.loadingMore} onClick={() => {
               setLimit(shownTo + 60);
               if (shownTo + 60 > rows.length) desk.more();
@@ -609,6 +622,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         index={index}
         ahead={rows[index + 1]}
         count={total}
+        partialResult={partialResult}
         close={() => update(view, undefined, true)}
         step={step}
       />}

@@ -116,13 +116,14 @@ describe("the rows of «Пульс»", () => {
     if (!testDb) return context.skip();
     const of = (group: string, ...fields: string[]) => fields.map((field) => `${group}.${field}`);
     const pulse = [
-      ...of("access", "attemptedAt", "issue", "missingSince", "publicCheckedAt", "signal", "signalAt"), "historyPaused",
+      ...of("access", "attemptedAt", "issue", "missingSince", "publicCheckedAt", "signal", "signalAt"), "historyPaused", "stopAt",
       "account", "acknowledged", "acknowledgedAt", "answered", "attempts", "author", "caution", "checkedAt", "conversation", "cue", "daily[]", "dispatch", "dispatchedAt", "dispatchedBy",
       "gaps[]", "grossMills", "handle", "hasChat", "important", "lane", "lastByMe", "lastIn", "lastOut", "lastPaid", "lastQuestion", "lastTaskAt", "lastTip", "median", "member", "name", "needsAttention",
       "nextCheck", "partial", "payMedian", "personalMessages", "personalQuestions", "reason", "recentReturn", "reconnect", "ref", "reminder", "restarts", "reviewAt", "score", "shift", "signal", "subscribed",
       "supportAt", "tipReplyAt", "topic", "topicAt", "verifiedTopic", "version", "window",
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
+      ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
       ...of("metrics", "active28", "baseDays", "careDays", "contactDays", "days", "declining", "earlyDays", "hour", "hourHits", "lastPurchase", "lastTipMills", "payDays", "payDrop", "payThreshold", "pendingSince",
         "prior30Mills", "regular", "replyHours", "returnGapHours", "spend30Mills", "startDays", "starts[]", "tip7Mills", "upper", "usualReplyMinutes"),
       "review", ...of("review", "at", "caution", "changed", "disposition", "expired", "guarded", "scope"), ...of("review.checkpoint", "at", "author", "fan", "first", "fundraiser", "outcome", "prior", "team"),
