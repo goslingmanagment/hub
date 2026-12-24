@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useReducer, type ReactNode } from "react";
 import { Badge, Disclosure, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingItem } from "@agency_hub_core/contracts";
@@ -7,7 +6,7 @@ import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
 import { useLivePollInterval } from "@/shared/live";
-import { shiftLiveQuery } from "@/shared/reads";
+import { useShiftLive } from "@/shared/reads";
 import "./shift-live.css";
 
 /**
@@ -25,16 +24,6 @@ import "./shift-live.css";
 const MINUTE = 60_000;
 /** A failed poll keeps the last answer this long. */
 const LIVE_KEEP_MS = 5 * MINUTE;
-
-/** Only an ongoing shift polls: «Сегодня» and «Мои смены» share the answer. */
-export function useShiftLive(hasOngoing: boolean) {
-  return useQuery({
-    ...shiftLiveQuery(),
-    enabled: hasOngoing,
-    refetchInterval: useLivePollInterval(MINUTE),
-    refetchIntervalInBackground: false,
-  });
-}
 
 /**
  * The person's live shift of this row: by its key (`<login>:<start>`, two logins' shifts of one start are two), none
@@ -56,7 +45,8 @@ export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false, si
   compact?: boolean;
   simple?: boolean;
 }) {
-  const live = useShiftLive(hasOngoing);
+  // Only an ongoing shift polls: «Сегодня» and «Мои смены» share the answer.
+  const live = useShiftLive(hasOngoing, { refetchInterval: useLivePollInterval(MINUTE), refetchIntervalInBackground: false });
   const [, expire] = useReducer((tick: number) => tick + 1, 0);
   // A failed poll's kept answer goes when LIVE_KEEP_MS since it came is over, whether or not anything else draws again.
   const keptUntil = live.isError && live.data !== undefined ? live.dataUpdatedAt + LIVE_KEEP_MS : null;

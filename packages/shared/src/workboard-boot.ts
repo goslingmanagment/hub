@@ -17,6 +17,8 @@ const BASE = "/workboard";
 export const WORKBOARD_BOOT_LIVE = "/api/v1/workboard/live?wait=0";
 export const WORKBOARD_BOOT_ME = "/api/v1/auth/me";
 export const WORKBOARD_BOOT_NAV = "/api/v1/workboard/nav";
+/** How the person arranged «Сегодня». */
+export const WORKBOARD_BOOT_HOME = "/api/v1/account/home-preferences";
 const NAV = WORKBOARD_BOOT_NAV;
 
 /** The longest window of the shift and sales reads (contracts: CHATTER_STATS_MAX_DAYS, TEAM_SALES_MAX_DAYS). */
@@ -212,7 +214,7 @@ const SCREENS: readonly BootScreen[] = [
         chunks: [...journal, screen("today/Team"), screen("today/Owner")],
       } : {
         reads: [
-          NAV, "/api/v1/workboard/today", read("/api/v1/account/shift-journal", { days: 7 }), "/api/v1/account/home-preferences",
+          NAV, "/api/v1/workboard/today", read("/api/v1/account/shift-journal", { days: 7 }), WORKBOARD_BOOT_HOME,
           "/api/v1/account/shift-live",
         ],
         chunks: [screen("today/Personal")],

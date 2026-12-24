@@ -1,7 +1,13 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
+import type { WorkboardTodayResponse } from "@agency_hub_core/contracts";
+import { accountPotsBuilder, ownJournalOf, ownShiftsWindow, ownStatsFromRows, workboardTodayBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { useOwnNumbers } from "@/shared/ownNumbers";
+import { answerTarget } from "@/shared/prefetch";
+import { shiftJournal } from "@/shared/reads";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";
 
 /**
@@ -24,16 +30,28 @@ export const WEEK_DAYS = 7;
 /** A read of the person's own days without its dates: which read it is, and whether by day. */
 const ownScope = (key: readonly unknown[]) => [key[1], key[4] ?? null];
 
-/** `keepPrevious`: only for a block that shows the period before under its own dates (`Personal.tsx`). */
+/** A period to compare with: its sales alone. The reports of its shifts, by far the heaviest rows, are not asked for. */
+const salesOf: typeof shiftJournal = {
+  ...shiftJournal,
+  build(rows, query, viewer, now) {
+    const stats = ownStatsFromRows(rows, query, viewer, now);
+    return stats && ownJournalOf({ stats, window: ownShiftsWindow({ ...query, until: query.until, now: now.getTime() }), now, reports: null, hub: null, before: null });
+  },
+};
+
+/**
+ * `until`: a period to compare with, never the one shown. `keepPrevious`: only for a block that shows the period before under
+ * its own dates (`Personal.tsx`).
+ */
 export function useTodayShifts(days = WEEK_DAYS, until?: string, keepPrevious = false, enabled = true) {
   const poll = useLivePollInterval(MINUTE);
   // Hub includes the weekly guide only when the rolling read omits until.
+  const query = { days, ...(until && { until }) };
   const queryKey = ["today", "shifts", days, until ?? { today: moscowToday() }];
-  return useQuery({
+  return useAnswer(until ? salesOf : shiftJournal, enabled ? query : null, {
     queryKey,
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, ownScope) } : {}),
-    enabled,
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days, ...(until && { until }) } }, { signal }),
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: MINUTE,
     refetchInterval: until ? false : poll,
   });
@@ -41,31 +59,34 @@ export function useTodayShifts(days = WEEK_DAYS, until?: string, keepPrevious = 
 
 export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true, keepPrevious = false) {
   const poll = useLivePollInterval(5 * MINUTE);
+  const query = { days, ...(until && { until }), ...(daily && { groupBy: "day" as const }) };
   const queryKey = ["today", "numbers", days, until ?? { today: moscowToday() }, daily];
-  return useQuery({
+  return useOwnNumbers(enabled ? query : null, {
     queryKey,
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, ownScope) } : {}),
-    enabled,
-    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days, ...(until && { until }), ...(daily && { groupBy: "day" }) } }, { signal }),
+    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query }, { signal }),
     staleTime: 5 * MINUTE,
     refetchInterval: until ? false : poll,
   });
 }
 
-export function todayQuery() {
-  return queryOptions({
-    queryKey: ["today", "day"],
-    queryFn: ({ signal }) => kernel.workboardToday({ signal }),
-    staleTime: MINUTE,
-  });
-}
+const ALL = {};
+const day: WbBuilder<Record<never, never>, WorkboardTodayResponse> = workboardTodayBuilder;
+const todayQuery = queryOptions({
+  queryKey: ["today", "day"],
+  queryFn: ({ signal }) => kernel.workboardToday({ signal }),
+  staleTime: MINUTE,
+});
 
 export function useToday() {
-  return useQuery({ ...todayQuery(), refetchInterval: useLivePollInterval(MINUTE) });
+  return useAnswer(day, ALL, { ...todayQuery, refetchInterval: useLivePollInterval(MINUTE) });
 }
 
+/** «Сегодня» under the pointer. */
+export const todayTarget = answerTarget(day, ALL, todayQuery);
+
 export function useTodayPots(window: { from: string; to: string }) {
-  return useQuery({
+  return useAnswer(accountPotsBuilder, window, {
     queryKey: ["today", "pots", window.from, window.to],
     queryFn: ({ signal }) => kernel.accountPots({ query: window }, { signal }),
     staleTime: 5 * MINUTE,

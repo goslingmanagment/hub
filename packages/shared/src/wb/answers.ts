@@ -45,9 +45,10 @@ export interface WbRowsAnswer extends WbRowsState {
 
 /**
  * The page's `<script type="application/json" id="wb-snapshot">`: what its first screen is made of. `Me` and `Nav` are the
- * answers of `me` and `workboardNav`, letter for letter.
+ * answers of `me` and `workboardNav`, letter for letter; `Home` — of `accountHomePreferences`, for whose first screen is
+ * arranged by it: no row holds it.
  */
-export type WbSnapshot<Me = unknown, Nav = unknown> =
-  | (WbRowsState & { v: 1; me: Me; nav: Nav })
+export type WbSnapshot<Me = unknown, Nav = unknown, Home = unknown> =
+  | (WbRowsState & { v: 1; me: Me; nav: Nav; home?: Home })
   /** Nobody is signed in: the way to the sign-in needs no request. */
   | { v: 1; me: null; build: string };

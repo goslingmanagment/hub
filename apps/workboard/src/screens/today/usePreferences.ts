@@ -6,10 +6,10 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { homeKeyOf } from "@/shared/nav";
 import { legacyHome } from "./legacyHome";
 
 const preview = previewId !== null;
-const keyOf = (id: number) => ["workboard-home", id, previewId] as const;
 const localKey = (id: number) => "workboard:home:1:" + id;
 
 function readLocal(id: number) {
@@ -25,7 +25,7 @@ export function usePreferences(id: number) {
   const client = useQueryClient();
   const [trial, setTrial] = useState<WorkboardHomePreferences | null>(null);
   const read = useQuery({
-    queryKey: keyOf(id),
+    queryKey: homeKeyOf(id, previewId),
     queryFn: async ({ signal }) => {
       const view = await kernel.accountHomePreferences({ signal });
       if (view.userId !== id) throw new Error("Workboard login changed");
@@ -43,14 +43,14 @@ export function usePreferences(id: number) {
     meta: { suppressGlobalError: true },
     retry: false,
     onSuccess: async (result) => {
-      const queryKey = keyOf(id);
+      const queryKey = homeKeyOf(id, previewId);
       await client.cancelQueries({ queryKey });
       client.setQueryData<WorkboardHomeView>(queryKey, (old) => old && old.revision > result.revision ? old : result);
       if (legacy) {
         try { localStorage.removeItem(localKey(id)); } catch { /* The saved revision prevents a second import. */ }
       }
     },
-    onError: () => { void client.invalidateQueries({ queryKey: keyOf(id) }); },
+    onError: () => { void client.invalidateQueries({ queryKey: homeKeyOf(id, previewId) }); },
   });
 
   // One initial insert. A concurrent import from another device loses cleanly to the first saved view.

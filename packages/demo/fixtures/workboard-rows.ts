@@ -5,8 +5,9 @@ import {
 } from "@agency_hub_core/shared";
 
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
-import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
+import { DEMO_CHATTERS, DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
+import { homeRows } from "./rows-home.ts";
 import { moneyRows } from "./rows-money.ts";
 import { boardRows, reportRows } from "./rows-report.ts";
 import { shiftsRows } from "./rows-shifts.ts";
@@ -15,6 +16,7 @@ import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { shellHandlers } from "./shell.ts";
 import { teamViewerPages } from "./team-world.ts";
+import { todayHandlers } from "./today.ts";
 import { workboardLiveHandlers } from "./workboard-live.ts";
 
 /**
@@ -50,6 +52,7 @@ const KINDS: DemoRows = {
   ...teamRows,
   ...reportRows,
   ...moneyRows,
+  ...homeRows,
 };
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person", "sourceHealth"];
@@ -156,11 +159,13 @@ function viewerOf(request: DemoRequest) {
   const ledModels = new Set(DEMO_MODELS.filter(({ id }) => teams?.lead.includes(id)).map(({ slug }) => slug));
   // The demo's team lead decides on every page of theirs (matters.ts); a chatter who leads, on those of the led models.
   const led = user.role === "team_lead" ? assigned : new Set(DEMO_PAGES.filter(({ modelSlug }) => ledModels.has(modelSlug)).map(({ id }) => id));
+  const models = new Set(user.assignedPages.map(({ modelSlug }) => modelSlug));
+  const teamPages = new Set(owner ? [] : DEMO_PAGES.filter(({ modelSlug }) => models.has(modelSlug)).map(({ id }) => id));
   return packViewer({
-    userId: user.id, role: user.role, ownLogins: new Set([user.id]), personId: readerOf(request)?.id ?? null, owner, pages, assignedPages: assigned,
+    userId: user.id, role: user.role, ownLogins: new Set([user.id]), personId: readerOf(request)?.id ?? null, owner, pages, assignedPages: owner ? null : assigned,
     // A chatter who leads the customs sees every page's (wb-customs.ts).
     chatPages: pages, customsPages: request.cookie?.("hub-demo-customs-as") === "lead" ? null : pages, reportUsers: new Set([user.id]), ledPages: led, sourceBindings: owner ? null : new Set(),
-    teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
+    teamPages, teamLogins: new Set(DEMO_CHATTERS.filter((chatter) => chatter.pages.some((label) => teamPages.has(pageIdOf(label)))).map(({ id }) => id)), relatedPages: new Map(),
   });
 }
 
@@ -191,7 +196,8 @@ export function workboardSnapshot(request: DemoRequest): WorkboardSnapshot | nul
   if (!served(request)) return null;
   const nav = answerOf(workboardLiveHandlers, "workboardNav", request)!;
   const kinds = request.rows === "part" ? FRAME : Object.keys(KINDS) as WbKindName[];
-  return { v: 1, me: meOf(request), nav, ...stateOf(request, kinds.map((kind) => ({ kind }))) };
+  const home = request.role !== "owner" ? { home: answerOf(todayHandlers, "accountHomePreferences", request)! } : {};
+  return { v: 1, me: meOf(request), nav, ...home, ...stateOf(request, kinds.map((kind) => ({ kind }))) };
 }
 
 /** Hub's word that it is here, every few seconds (the plugin's timer). */

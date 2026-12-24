@@ -35,7 +35,8 @@ export const accountShiftJournalBuilder: WbBuilder<WbAccountShiftJournalQuery, W
     const [reports, reportsBefore] = [posted(window), posted(window.previous)];
     if (stats === null || reports === null || reportsBefore === null) return null;
     // A person with no shift in the rows at all has no report either.
-    const handed = (days: { reportsFrom: string }, to: string) => shiftReportsListBuilder.build(rows, { from: days.reportsFrom, to }, viewer, now);
+    const beside = { from: window.previous.reportsFrom, to: window.to };
+    const handed = (days: { reportsFrom: string }, to: string) => shiftReportsListBuilder.build(rows, { from: days.reportsFrom, to, beside }, viewer, now);
     const week = query.days !== 7 || query.until !== undefined || viewer.personId === null ? undefined
       : rows.one("guide", guideKeyOf(mondayOf(moscowDayOfMs(now.getTime())), viewer.personId))?.x;
     return {

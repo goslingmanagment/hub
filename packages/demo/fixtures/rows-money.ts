@@ -1,15 +1,18 @@
-import { moscowDayOfMs, potContentHash, WB_CUSTOM_BOARD_KEY, WB_CUSTOM_LIVE_DAY } from "@agency_hub_core/shared";
+import { joinedPotShares, moscowDayOfMs, potContentHash, WB_CUSTOM_BOARD_KEY, WB_CUSTOM_LIVE_DAY } from "@agency_hub_core/shared";
 
 import type { DemoRequest } from "../core.ts";
-import { potsHandlers } from "./pots.ts";
+import { demoUserByRole } from "../world.ts";
+import { accountReports } from "./account-shift-reports.ts";
+import { DEMO_OWN_SHARES, potsHandlers } from "./pots.ts";
+import { readerOf } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { demoPersonPay, teamLedgerHandlers } from "./team-ledger.ts";
 import { teamQuestionsHandlers } from "./team-questions.ts";
 import { teamReportsHandlers } from "./team-reports.ts";
-import { addDays } from "./team-world.ts";
+import { DEMO_RULE_FROM_DAYS, addDays } from "./team-world.ts";
 import { DEMO_CUSTOMS_AGENT, demoCustomPages, demoCustomsSeen, wbCustomsHandlers } from "./wb-customs.ts";
 
-/** The rows of «Кастомы», «Общаки» and «Выплаты», of the demo's own answers to them. */
+/** The rows of «Кастомы», «Общаки» and «Выплаты», of the demo's own answers to them, and of the person's own share and pay. */
 
 const AGENT_KEY = 1;
 const agentKeyOf = (name: string | null) => (name === DEMO_CUSTOMS_AGENT ? AGENT_KEY : null);
@@ -29,6 +32,80 @@ function monthsOf(request: DemoRequest): { from: string; to: string }[] {
     from = next;
   }
   return months;
+}
+
+/** The person's own lines of the page pots of their first two pages, and what of the second is still to come. */
+function ownPots(request: DemoRequest): ReturnType<NonNullable<DemoRows["pot"]>> {
+  const today = moscowDayOfMs(request.now.getTime());
+  const pots = demoUserByRole(request.role).pages.slice(0, DEMO_OWN_SHARES.length).map((label, index) => ({ id: index + 1, label, ...DEMO_OWN_SHARES[index]! }));
+  return [
+    { i: "all", x: { part: "all", potsFrom: addDays(today, -20), ids: pots.map((pot) => pot.id) } },
+    ...pots.map(({ id, label, balanceMills, pendingMills }) => ({
+      i: String(id), x: { part: "pot" as const, code: `page-${label}`, name: `Общак ${label}`, pageLabels: [label], chargeOutstandingMills: 0, balanceMills, mine: { today: true, pendingMills } },
+    })),
+    ...pots.flatMap(({ id, lines }) => [...new Set(lines.map((line) => line.back))].map((back) => {
+      const day = addDays(today, -back);
+      const share = joinedPotShares(lines.filter((line) => line.back === back)
+        .map(({ baseMills, totalMills, split }) => ({ mineMills: baseMills, distributedMills: totalMills, distributions: 1, lastSplit: split, lastFormula: "equal" as const })));
+      return { i: `${id}:${day}`, d: day, x: { part: "day" as const, potId: id, mine: share } };
+    })),
+  ];
+}
+
+/** «Мои деньги»: the same book the owner sees in «Выплаты» (team-ledger.ts), a month a row. `pay-off` — they may not see it. */
+function ownPay(request: DemoRequest, months: readonly { from: string; to: string }[]): ReturnType<NonNullable<DemoRows["ledgerPay"]>> {
+  const user = demoUserByRole(request.role);
+  const person = readerOf(request);
+  if (request.scenario === "pay-off" || person === null) return [];
+  // The demo book already includes these earnings. Leave the latest distribution unbooked.
+  const today = moscowDayOfMs(request.now.getTime());
+  const fromPots = DEMO_OWN_SHARES.flatMap(({ lines }, index) => lines.filter((line) => line.earnedMills > 0 && user.pages[index] !== undefined)
+    .map((line) => ({ date: addDays(today, -line.back), code: `page-${user.pages[index]}`, earnedMills: line.earnedMills })));
+  return months.flatMap((month) => {
+    const pay = demoPersonPay(user.username, month.from, month.to, request.now);
+    if (pay === null) return [];
+    const left = new Map<string, number>();
+    for (const day of pay.days) left.set(day.date, (left.get(day.date) ?? 0) + day.amountMills);
+    const potPay = fromPots.flatMap(({ date, code, earnedMills }) => {
+      const rest = left.get(date) ?? 0;
+      if (rest < earnedMills) return [];
+      left.set(date, rest - earnedMills);
+      return [{ date, code, distributions: 1, amountMicros: micros(earnedMills) }];
+    });
+    const { balanceMills, oldestUnpaidDate, lastPayout, reportsFrom, checks, deductions } = pay;
+    return [{
+      i: `${person.id}/${month.from.slice(0, 7)}`,
+      x: {
+        own: {
+          days: pay.days.map((day) => ({ date: day.date, amountMicros: micros(day.amountMills), paidMicros: micros(day.paidMills), unpaidMicros: micros(day.unpaidMills) })),
+          potPay,
+          payouts: pay.payouts.map(({ date, amountMills }) => ({ date, amountMicros: micros(amountMills) })),
+          now: month !== months.at(-1) ? null : {
+            balanceMicros: micros(balanceMills), oldestUnpaidDate, reportsFrom: reportsFrom ?? "", debtsRebuiltAt: checks.lastRebuildAt,
+            lastPayout: lastPayout && { date: lastPayout.date, amountMicros: micros(lastPayout.amountMills) },
+            deductions: deductions.map(({ eventId, kind, date, reportDate, fanName, amountMills, waivedMills, state }) => ({
+              eventId, kind, date, reportDate, fanName: fanName ?? "", amountMicros: micros(amountMills), waivedMicros: micros(waivedMills), state, open: state === "open",
+            })),
+          },
+        },
+      },
+    }];
+  });
+}
+
+const REPORT_DAYS = 62;
+
+/** The person's own reports a day, as «Мои смены» shows them. */
+function ownReports(request: DemoRequest): ReturnType<NonNullable<DemoRows["ledgerReport"]>> {
+  const person = readerOf(request);
+  if (person === null || request.scenario === "today-empty") return [];
+  const today = moscowDayOfMs(request.now.getTime());
+  const { reports } = answerOf({ accountReports }, "accountReports", request, { from: addDays(today, 1 - REPORT_DAYS), to: today })!;
+  return [...new Set(reports.map((report) => report.reportDate))].map((day) => {
+    const own = reports.filter((report) => report.reportDate === day);
+    const posted = own.filter((report) => report.source !== "draft");
+    return { i: `${day}:${person.id}`, d: day, x: { own, payBaseMills: posted.length === 0 ? null : posted.reduce((sum, report) => sum + report.totalMills, 0) } };
+  });
 }
 
 export const moneyRows: DemoRows = {
@@ -67,7 +144,7 @@ export const moneyRows: DemoRows = {
   },
 
   pot: (request) => {
-    if (request.role !== "owner") return [];
+    if (request.role !== "owner") return ownPots(request);
     const { potsFrom, pots, unrouted, models, people, legacyArchive } = answerOf(potsHandlers, "potsList", request)!;
     const today = moscowDayOfMs(request.now.getTime());
     const detailOf = (id: number, day: string) => answerOf(potsHandlers, "potDetail", request, { day }, { potId: String(id) })!;
@@ -106,10 +183,12 @@ export const moneyRows: DemoRows = {
   },
 
   ledgerPay: (request) => {
-    if (request.role !== "owner") return [];
-    const months = monthsOf(request);
+    const months = monthsOf({ ...request, role: "owner" });
+    // Before the accruals began there was nothing, and the ledger says so.
+    const mirrored = { i: "mirrored", x: { mirrored: { from: addDays(moscowDayOfMs(request.now.getTime()), -DEMO_RULE_FROM_DAYS), to: months.at(-1)!.to } } };
+    if (request.role !== "owner") return [mirrored, ...ownPay(request, months)];
     return [
-      { i: "mirrored", x: { mirrored: { from: months[0]!.from, to: months.at(-1)!.to } } },
+      mirrored,
       ...months.map((month, index) => {
         const pay = answerOf(teamLedgerHandlers, "teamLedgerPayouts", request, month)!;
         return {
@@ -134,7 +213,7 @@ export const moneyRows: DemoRows = {
   },
 
   ledgerReport: (request) => {
-    if (request.role !== "owner") return [];
+    if (request.role !== "owner") return ownReports(request);
     const answers = monthsOf(request).map((month) => answerOf(teamReportsHandlers, "teamLedgerReports", request, month)!);
     const reports = answers.flatMap((answer) => answer.reports);
     const posts = answers.flatMap((answer) => answer.posts);

@@ -154,7 +154,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     In `off` and `shadow` the doors below answer 404 and the screens read as before; back and forth takes no deploy.
   - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
     of one moment, cut to the reader; `/workboard/stream` — what changed after their cursor, SSE or one JSON answer of the same
-    events; the page itself comes with the rows of its first screen (`api/workboard-document.ts`). `workboard/reader.ts` says
+    events; the page itself comes with the rows of its first screen and, for a «Сегодня» of one's own, how its owner arranged it
+    (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what goes with one
     chat (`scope=narrow`), an agent key none. A row leaves the server by `wireOf` alone. A new kind joins with one line in
     `workboard/depths.ts` (how much of it a tab holds from the start), and in `snapshot.ts` when a first screen shows it.

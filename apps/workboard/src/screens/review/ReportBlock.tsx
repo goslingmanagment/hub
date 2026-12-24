@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { OwnShiftRow, ShiftReportResponse } from "@agency_hub_core/contracts";
 import { Badge, Button, LinkButton, Money, PageLabel, Skeleton, Tooltip } from "@agency_hub_core/ui";
@@ -8,8 +7,10 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kindWord } from "@agency_hub_core/ui/shiftReports";
 import { kernel } from "@/shared/hub";
 import { useBackState } from "@/shared/links";
+import { shiftJournal } from "@/shared/reads";
 import { ReportBody } from "@/shared/ReportBody";
 import { checkWords } from "@/shared/reportChecks";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { useMe } from "@/shared/useMe";
 import { reportStepOf } from "@/screens/my-shifts/model";
 import { useShiftReport, useShiftReports } from "./data.js";
@@ -241,9 +242,10 @@ function HubReport({ report, label }: { report: Report; label: string }) {
  */
 function OldWayReport({ userId, self, start, end, startedAt }: { userId: number; self: boolean; start: number; end: number; startedAt: string }) {
   const until = moscowDayOf(end);
-  const read = useQuery({
+  const query = { days: 3, until };
+  const read = useAnswer(shiftJournal, query, {
     queryKey: ["review", "own-report", until],
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: 3, until } }, { signal }),
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,
   });
   if (read.isPending) return <section className="review-report"><Skeleton width="40%" /></section>;

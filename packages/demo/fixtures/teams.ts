@@ -1,5 +1,5 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { demoError, queryNumber, type DemoHandlers } from "../core.ts";
+import { demoError, hoursAgo, iso, queryNumber, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS } from "../world.ts";
 import { peopleHandlers } from "./people.ts";
 import { answerOf } from "./rows.ts";
@@ -16,8 +16,19 @@ type Note = KernelOperationResponse<"reviewNotes">["notes"][number];
 const records: Roles["records"] = [
   { personId: 4, personCode: "alex", personName: "Алекс", modelId: 1, kind: "customs", grantedByName: "владелец", grantedAt: "2026-11-01T09:00:00.000Z" },
 ];
+/** Who leads the first model, since when: Марта, or the chatter who does (`chatter-lead`). `today-noteam` — nobody yet, `today-first` — from yesterday. */
+function leadRecord(request: DemoRequest): Roles["records"] {
+  if (request.scenario === "today-noteam") return [];
+  const lead = chatterLeads(request) ? { personId: 4, personCode: "alex", personName: "Алекс" } : { personId: 2, personCode: "marta", personName: "Марта" };
+  const grantedAt = request.scenario === "today-first" ? iso(hoursAgo(request.now, 24)) : "2026-11-01T09:00:00.000Z";
+  return [{ ...lead, modelId: 1, kind: "lead", grantedByName: "владелец", grantedAt }];
+}
+
 const notes = new Map<string, Note[]>();
 let nextNote = 1;
+
+/** A lead or the owner wrote a note on a review of theirs. */
+export const demoNoted = (userId: number): boolean => notes.has(String(userId));
 
 export const teamsHandlers: DemoHandlers = {
   teamRoles: (request) => ({
@@ -27,7 +38,7 @@ export const teamsHandlers: DemoHandlers = {
       canGrantLead: request.role === "owner",
       leadName: model.id === 1 ? "Тимлид" : null,
     })),
-    records,
+    records: [...leadRecord(request), ...records],
     serverNow: request.now.toISOString(),
   }),
   teamRoleSet: (request) => {

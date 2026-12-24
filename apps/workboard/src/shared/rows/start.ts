@@ -1,9 +1,9 @@
 import { streamWorkboard } from "@kernel/sdk";
-import type { WorkboardLiveTopic } from "@agency_hub_core/contracts";
+import type { WorkboardLiveTopic, WorkboardSnapshot } from "@agency_hub_core/contracts";
 import { frameDocument, previewId } from "@/app/document";
 import { goSignIn, kernel, onWritten, queryClient, streamOptions } from "../hub.js";
 import { setLiveActive, setStaleBuild } from "../live.js";
-import { NAV_KEY } from "../nav.js";
+import { homeKeyOf, NAV_KEY } from "../nav.js";
 import { ME_KEY } from "../useMe.js";
 import { takeSnapshot } from "./boot.js";
 import type { FeedPage, FeedPort } from "./feed.js";
@@ -42,13 +42,19 @@ export function onTopics(listener: (topics: readonly WorkboardLiveTopic[]) => vo
 /** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
 const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
 
-/** The page's rows into this tab; a page without them, and the extension's frames, read as they always did. */
-export function startRows(): void {
-  if (frameDocument) return;
+/** Who opened a page that came with its rows, and their menu. */
+export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav">;
+
+/** The page's rows into this tab; a page without them (null), and the extension's frames, read as they always did. */
+export function startRows(): WholePage | null {
+  if (frameDocument) return null;
   const snapshot = takeSnapshot();
-  if (snapshot?.me === null) return goSignIn();
+  if (snapshot?.me === null) {
+    goSignIn();
+    return null;
+  }
   // «Глазами чаттера» has rows of its own: the page's are the owner's. Whether there are any only Hub says.
-  if (snapshot === null && previewId === null) return;
+  if (snapshot === null && previewId === null) return null;
   const tab = new RowsTab({
     ask: (query) => kernel.workboardRows({ query }), port, page, onceDrawn,
     onChanges(changes) {
@@ -68,12 +74,13 @@ export function startRows(): void {
     },
   });
   onWritten(async (cursor, pending) => { if (rowsTab() === tab) await tab.wrote(cursor, pending); });
-  if (snapshot !== null && previewId === null) {
-    queryClient.setQueryData(ME_KEY, snapshot.me);
-    queryClient.setQueryData(NAV_KEY, snapshot.nav);
-    tab.start(snapshot);
-  } else {
-    tab.start(null);
+  const whole = previewId === null ? snapshot : null;
+  if (whole !== null) {
+    queryClient.setQueryData(ME_KEY, whole.me);
+    queryClient.setQueryData(NAV_KEY, whole.nav);
+    if (whole.home) queryClient.setQueryData(homeKeyOf(whole.home.userId, null), whole.home);
   }
+  tab.start(whole);
   setRowsTab(tab);
+  return whole;
 }

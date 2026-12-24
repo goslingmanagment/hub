@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import type { AccountPay, AccountPayResponse } from "@agency_hub_core/contracts";
+import { accountPayBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { shiftReportDay, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { keepPreviousPeriod, type PeriodDays } from "@/shared/stalePeriod";
 import type { MyShiftRow } from "./model.js";
 
@@ -34,6 +35,7 @@ export interface MyMoneyRead {
 }
 
 const NO_DAYS: readonly MoneyDay[] = [];
+const pay: WbBuilder<PeriodDays, AccountPayResponse | null> = accountPayBuilder;
 
 /**
  * `shown` — the days the screen shows while another period loads: the sums are given only when the answer is of those
@@ -43,7 +45,7 @@ export function useMyMoney(window: PeriodDays, refetchInterval: number | false =
   // The period's days; Hub also sends the day before (a night begun that evening is dated by it).
   const days = { from: window.from, to: window.to };
   const queryKey = ["my-shifts", "money", days.from, days.to];
-  const query = useQuery({
+  const query = useAnswer(pay, days, {
     queryKey,
     queryFn: ({ signal }): Promise<AccountPayResponse> => kernel.accountPay({ query: days }, { signal }),
     ...(shown === undefined ? {} : { placeholderData: keepPreviousPeriod(queryKey, () => []) }),

@@ -6,7 +6,7 @@ import type { MenuItem } from "@agency_hub_core/ui/screens";
 import { queryTarget, usePrefetch, type PrefetchTarget } from "@/shared/prefetch";
 import { learnPagesQuery } from "@/shared/learn";
 import { teamPeopleTarget } from "@/shared/people";
-import { fanPagesQuery, myShiftsQuery, shiftSalesQuery } from "@/shared/reads";
+import { fanPagesQuery, myShiftsTarget, shiftSalesQuery } from "@/shared/reads";
 import { shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { periodOfAddress } from "@/shared/usePeriod";
 import { MAX_DAYS, readWindow, salesWindowKey } from "@/screens/sales/window";
@@ -21,7 +21,7 @@ import { fetchScreen } from "./screenCode.js";
 export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, viewer: { team: boolean }, today = moscowToday()): PrefetchTarget | null {
   switch (item.id) {
     case "today":
-      return { queryKey: ["today", "day"], query: () => import("@/screens/today/data").then((data) => data.todayQuery()) };
+      return { queryKey: ["today", "day"], query: () => import("@/screens/today/data").then((data) => data.todayTarget.query()) };
     case "customs":
       // CustomsEntry always chooses its board by the all-pages read.
       return { queryKey: ["customOrders", "all"], query: () => import("@/screens/customs/data").then((data) => data.customBoardTarget.query()) };
@@ -33,7 +33,7 @@ export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, 
       return viewer.team ? teamPeopleTarget : null;
     case "shifts": {
       const window = shiftsWindow(periodNow(carried, today));
-      if (!viewer.team) return queryTarget(myShiftsQuery(window));
+      if (!viewer.team) return myShiftsTarget(window);
       const page = pageOf(carried);
       return { queryKey: shiftSalesQuery(shiftParams(window, page)).queryKey, query: () => import("@/screens/shifts/data").then((data) => data.shiftSalesTarget(window, page).query()) };
     }

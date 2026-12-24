@@ -4,7 +4,8 @@ import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/ol
 import { useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
 import type { Part } from "@/shared/part";
-import { CHATTER, TEAM, knownViewer, useMe, viewerComing, type Viewer } from "@/shared/useMe";
+import type { WholePage } from "@/shared/rows/start";
+import { CHATTER, TEAM, knownViewer, useMe, viewerComing, viewerOf, type Viewer } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
 import { loadAhead } from "./lostChunk.js";
 import { NotFoundScreen } from "./NotFound.js";
@@ -30,15 +31,19 @@ export interface ScreenHandle {
 }
 
 let router: ReturnType<typeof createBrowserRouter> | null = null;
+/** The page came with its rows: who opened it is known from the first line, and nothing but code is on its way. */
+let whole = false;
 
 /**
  * A screen whose parts come by themselves (shared/part.tsx): on a move inside the app the screen before stays until they
- * are here too, so no placeholder flashes between the two. On a page just opened there is no screen before: nothing waits.
+ * are here too, so no placeholder flashes between the two. On a page just opened there is no screen before: nothing waits,
+ * unless the page is whole — its first drawing is the screen itself (main.tsx).
  */
-async function withParts<T>(Component: T, parts: (viewer: Viewer) => Pick<Part<never>, "load">[]) {
-  const viewer = router?.state.initialized ? knownViewer() : null;
+async function withParts<T>(Component: T, parts: (viewer: Viewer, opened?: URLSearchParams) => Pick<Part<never>, "load">[]) {
+  const moving = router?.state.initialized === true;
+  const viewer = moving ? knownViewer() : whole ? await viewerComing() : null;
   // One that does not come the screen asks for again when it draws it.
-  if (viewer !== null) await Promise.all(parts(viewer).map((one) => loadAhead(one.load)));
+  if (viewer !== null) await Promise.all(parts(viewer, moving ? undefined : new URLSearchParams(window.location.search)).map((one) => loadAhead(one.load)));
   return { Component };
 }
 
@@ -64,6 +69,14 @@ function HomeRedirect() {
       {pathname !== null && <Navigate to={{ pathname, search: location.search }} replace />}
     </>
   );
+}
+
+/** The bare address of a whole page: where it leads is known before anything is drawn (`HomeRedirect` asks the same). */
+function openHome({ me, nav }: WholePage) {
+  const { pathname, search, hash } = window.location;
+  if (!["", "/"].includes(pathname.slice(routerBase.length))) return;
+  const home = boardHome(viewerOf(me).role, { data: nav, isPending: false });
+  if (home !== null) window.history.replaceState(null, "", routerBase + home + search + hash);
 }
 
 /**
@@ -243,10 +256,12 @@ const frameScreens: RouteObject[] = [
     { path: "frame/customs", lazy: () => import("../screens/customs/frame.js").then((m) => ({ Component: m.FrameCustomsScreen })) },
 ];
 
-export function createWorkboardRouter() {
+export function createWorkboardRouter(page: WholePage | null) {
+  whole = page !== null;
   const options = { basename: routerBase || "/" };
   // Only ChatGoose loads these documents. Never mount the website or its session gate inside a frame.
   if (frameDocument) return createBrowserRouter(frameScreens.map((route) => ({ ...route, HydrateFallback: ScreenFallback })), options);
+  if (page !== null) openHome(page);
   router = createBrowserRouter([
     // Old addresses lead to new ones, whoever opens them (packages/ui/src/old-addresses.ts, one table).
     ...WORKBOARD_OLD_PATHS.map((path) => ({ path, element: <OldAddress /> })),

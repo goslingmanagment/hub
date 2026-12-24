@@ -16,6 +16,8 @@ import { wbKindOf, wireOf } from "./wire.ts";
 export interface WbLimits {
   rows: number;
   bytes: number;
+  /** The moment, ms, after which nothing more is read. */
+  until?: number;
 }
 
 const PORTION: WbLimits = { rows: 2_000, bytes: 1_000_000 };
@@ -44,6 +46,7 @@ export async function readPortion(tx: Database, { viewer }: WbReader, moment: Wb
   const give = async (need: WbNeed, keys: readonly string[]): Promise<{ stoppedAfter: string | null } | null> => {
     let last: string | null = null;
     for (let from = 0; from < keys.length; from += READ_AT_ONCE) {
+      if (limits.until !== undefined && Date.now() > limits.until) return { stoppedAfter: last };
       const slice = keys.slice(from, from + READ_AT_ONCE);
       const stored = new Map((await readWbRows(tx, [{ kind: need.kind, keys: slice }])).map((row) => [row.key, row]));
       for (const key of slice) {

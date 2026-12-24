@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { WorkboardNavResponse } from "@agency_hub_core/contracts";
+import { workboardNavBuilder, type WbNavAside } from "@agency_hub_core/shared";
 import type { MenuCountView } from "@agency_hub_core/ui/place";
 import { previewId } from "@/app/document";
 import { kernel } from "./hub.js";
 import { useLivePollInterval } from "./live.js";
+import { builtNow, useBuilt } from "./rows/useBuilt.js";
 import { useMe } from "./useMe.js";
 
 /**
@@ -13,19 +15,31 @@ import { useMe } from "./useMe.js";
  * reads the matters again (`["matters"]`) moves the menu's number with them.
  */
 export const NAV_KEY = ["matters", "nav"] as const;
+/** How a person arranged «Сегодня»: a page with rows comes with it, as with the menu. */
+export const homeKeyOf = (userId: number, preview: number | null) => ["workboard-home", userId, preview] as const;
 
-export function useWorkboardNav() {
+/** What of the menu no row has. */
+const asideOf = ({ learn, ruleFrom, ofapiEnabled }: WorkboardNavResponse): WbNavAside => ({ learn, ruleFrom, ofapiEnabled });
+
+export type WorkboardNav = { data: WorkboardNavResponse | undefined; isError: boolean; isPending: boolean };
+
+/**
+ * Where rows are served the menu is made of them: Hub's own answer, which the page comes with, says only what no row has,
+ * and stands for the menu until the rows it is made of are here.
+ */
+export function useWorkboardNav(): WorkboardNav {
   const { role } = useMe();
-  return useQuery({
+  const poll = useLivePollInterval(60_000);
+  const { data: said, isError, isPending } = useQuery({
     queryKey: NAV_KEY,
     queryFn: ({ signal }) => kernel.workboardNav({ signal }),
-    enabled: role !== null,
+    enabled: ({ state: { data } }) => role !== null && (data === undefined || builtNow(workboardNavBuilder, asideOf(data)).state === "absent"),
     staleTime: 30_000,
-    refetchInterval: useLivePollInterval(60_000),
+    refetchInterval: poll,
   });
+  const built = useBuilt(workboardNavBuilder, said === undefined ? null : asideOf(said));
+  return built.state === "here" ? { data: built.value, isError: false, isPending: false } : { data: said, isError, isPending };
 }
-
-export type WorkboardNav = ReturnType<typeof useWorkboardNav>;
 
 /** «Ждут вас», the menu's number: nothing while it is read, «?» when Hub could not say, never a silent zero. */
 export function navWaiting(nav: Pick<WorkboardNav, "data" | "isError">): MenuCountView | null {
