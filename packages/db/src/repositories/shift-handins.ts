@@ -96,6 +96,20 @@ export async function findHandinShift(db: Database, shiftId: number, options: { 
   return shift;
 }
 
+/** `findHandinShift` of many shifts at once, by the id asked; an id with no row is not here. */
+export async function findHandinShifts(db: Database, shiftIds: readonly number[]): Promise<Map<number, HandinShift>> {
+  if (shiftIds.length === 0) return new Map();
+  const result = await db.execute<Row>(sql`
+    with recursive way as (
+      select id as asked, id as shift_id, merged_into as next, 0 as hops from shifts where id = any(${ids(shiftIds)})
+      union all
+      select way.asked, s.id, s.merged_into, way.hops + 1 from way join shifts s on s.id = way.next where way.hops < 10
+    )
+    select way.asked, one.* from (select distinct on (asked) asked, shift_id from way order by asked, hops desc) way
+    join lateral (${SHIFT_SELECT} where id = way.shift_id) one on true`);
+  return new Map(result.rows.map((row) => [num(row.asked), shiftOf(row)]));
+}
+
 /** The living shift rows (going, closed) of the logins that began in [from, to), oldest first. */
 export async function listHandinShifts(db: Database, input: { userIds: readonly number[]; from: Date; to: Date }): Promise<HandinShift[]> {
   if (input.userIds.length === 0) return [];
@@ -1588,11 +1602,15 @@ export async function listTeamSalesWithHomes(
       and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at < ${input.to.toISOString()}::timestamptz
       ${visibleHome}`;
   const only = input.filter === "all" ? sql`` : sql`and ${teamSaleHomeSql(input.filter, input.userIds, input.from)}`;
-  const result = await db.execute<Row>(sql`${SALE_SELECT}
-    ${where} ${only}
-    order by t.occurred_at desc, t.id desc
-    limit ${input.limit} offset ${input.offset}`);
-  const counted = await db.execute<Row>(sql`
+  // Which sales, first: who bought and what of is asked of these alone, not of every sale of the window.
+  const page = () => db.execute<Row>(sql`${SALE_SELECT}
+    where t.id = any(array(
+      select t.id from transactions t left join sale_homes h on h.transaction_id = t.id
+      ${where} ${only}
+      order by t.occurred_at desc, t.id desc
+      limit ${input.limit} offset ${input.offset}))
+    order by t.occurred_at desc, t.id desc`);
+  const count = () => db.execute<Row>(sql`
     select count(*) as all_count,
       count(*) filter (where ${teamSaleHomeSql("mine", input.userIds, input.from)}) as mine,
       count(*) filter (where ${teamSaleHomeSql("people", input.userIds, input.from)}) as people,
@@ -1604,6 +1622,7 @@ export async function listTeamSalesWithHomes(
     from transactions t
     left join sale_homes h on h.transaction_id = t.id
     ${where}`);
+  const [result, counted] = await Promise.all([page(), count()]);
   const row = counted.rows[0];
   if (row !== undefined) {
     for (const filter of TEAM_SALE_HOME_FILTERS) counts[filter] = num(filter === "all" ? row.all_count : row[filter]);
