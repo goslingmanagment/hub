@@ -2,7 +2,7 @@ import type { TeamShiftSalesQuery, TeamShiftSalesResponse } from "@agency_hub_co
 import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type Database, type ShiftSale } from "@agency_hub_core/db";
 import {
   contestedSales, outsideByRule, outsideMoney, outsideMoneyByRule, placedByRule, salesNoShiftHolds, salesOfWork, settleOutsideShifts, shiftSalesWindow, shownNumbersOf,
-  teamShiftMoneyOf, visitsAround,
+  teamShiftMoneyOf, visitsAround, WORK_LONGEST_MS,
   type OutsideSale, type RuledShiftsInput, type ShiftMoney, type WithoutShiftCredit,
 } from "@agency_hub_core/shared";
 
@@ -151,11 +151,13 @@ export interface TeamShiftSalesRead {
 
 /**
  * What `teamShiftSales` reads around its window (`shiftSalesWindow`): a day on each side of it and of the one before, so
- * a shift the window's edge cuts is whole. Pure.
+ * a shift the window's edge cuts is whole. `workTo` — how far the work is read, for one begun before `readTo` to be whole
+ * too: cut there, it would be reported on another day than the report that counted its sales. Pure.
  */
 export function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
   const window = shiftSalesWindow(input);
-  return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: new Date(Math.min(input.now.getTime(), window.to + DAY_MS)) };
+  const upTo = (at: number) => new Date(Math.min(input.now.getTime(), at));
+  return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: upTo(window.to + DAY_MS), workTo: upTo(window.to + DAY_MS + WORK_LONGEST_MS) };
 }
 
 /**
@@ -174,17 +176,17 @@ export async function teamShiftSalesRead(
 ): Promise<TeamShiftSalesRead> {
   const { days, until, now, pages } = input;
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
-  const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
+  const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
 
   const [people, firstActivity, logins] = await Promise.all([
-    input.people ?? timedPhase("book", () => readPeopleWorkBook(db, { from: readFrom, to: readTo, now, pages }, { book: input.book === true })),
+    input.people ?? timedPhase("book", () => readPeopleWorkBook(db, { from: readFrom, to: workTo, now, pages }, { book: input.book === true })),
     input.firstActivity ?? listFirstChatterActivities(db),
     // Whose each login is: a person's two logins settle a sale once (`teamShiftMoneyOf`), and the rule's shares are a
     // person's.
     input.logins ?? readPeopleLogins(db),
   ]);
   const pieces = (kind: ComputedWork["kind"]) => [...people].flatMap(([userId, person]) => person.work
-    .filter((work) => work.kind === kind)
+    .filter((work) => work.kind === kind && work.startedAt < readTo.getTime())
     .map((work) => ({ userId, username: person.username, work })));
   const shifts = pieces("shift");
   const visits = pieces("visit");
@@ -345,9 +347,9 @@ export function loadTeamWindow(
  */
 async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until"> & { until: string | undefined }) {
   const { days, until, now } = input;
-  const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
+  const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
   const [views, firstActivity, logins] = await together(db, [
-    () => timedPhase("book", () => readPeopleWorkBookScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope] }, { book: true })),
+    () => timedPhase("book", () => readPeopleWorkBookScopes(db, { from: readFrom, to: workTo, now, scopes: [input.pages, input.scope] }, { book: true })),
     () => listFirstChatterActivities(db),
     () => readPeopleLogins(db),
   ]);
