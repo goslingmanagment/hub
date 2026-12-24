@@ -225,6 +225,7 @@ function fanCard(page: DemoPage, fanRef: string, now: Date): KernelOperationResp
     return {
       id,
       pageLabel: page.label, granted: true, description, priceMills, state,
+      orderState: step, onHold: state === "paid", hasIssue: state === "delivered",
       paymentMills: paid ? priceMills : null,
       paidAt: paid ? iso(created) : null,
       deliveredMessageRef: state === "delivered" ? numeric("delivered") : null,

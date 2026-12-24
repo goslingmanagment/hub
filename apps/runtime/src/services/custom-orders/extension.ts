@@ -45,6 +45,8 @@ const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 function workboardFieldsOf(order: CustomOrderRow, viewer: CustomViewer, leaders: CustomLeaderContext, now: Date) {
   return {
     orderState: order.state,
+    ...(order.holdReason != null && order.state !== "closed" && order.state !== "cancelled" && { onHold: true }),
+    ...(order.issue != null && { hasIssue: true }),
     deadlineOn: order.deadlineOn,
     overdueDays: overdueDaysOf(order, now),
     leader: leaderWire(leaders, order),

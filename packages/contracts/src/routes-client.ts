@@ -2988,6 +2988,9 @@ export const clientFanCustomSchema = z.object({
    * person's to press now (the board's own rule: `customOrderAct` `given`).
    */
   orderState: z.string().optional(),
+  /** Review flags only. The order's notes and the reason for the hold stay on its own card. */
+  onHold: z.boolean().optional(),
+  hasIssue: z.boolean().optional(),
   deadlineOn: z.string().nullable().optional(),
   overdueDays: z.number().int().nullable().optional(),
   leader: z.object({ name: z.string().nullable(), product: z.string() }).nullable().optional(),
