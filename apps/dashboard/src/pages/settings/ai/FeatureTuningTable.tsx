@@ -50,7 +50,7 @@ export function FeatureTuningTable({ data, stale }: { data: ConfigViewResponse; 
         </div>
       </div>
       <div className="table-wrap">
-        <table className="data-table settings-tuning-table">
+        <table className="data-table settings-tuning-table hub-records">
           <thead>
             <tr>
               <th>Функция</th>
@@ -78,15 +78,15 @@ export function FeatureTuningTable({ data, stale }: { data: ConfigViewResponse; 
                     <div className="font-medium">{name}</div>
                     <div className="settings-second">{FEATURE_BUTTONS[feature]}</div>
                   </td>
-                  <td><Value kind="model" feature={feature} /></td>
-                  <td><Value kind="effort" feature={feature} /></td>
-                  <td className="num">
+                  <td data-field="Модель"><Value kind="model" feature={feature} /></td>
+                  <td data-field="Усилие"><Value kind="effort" feature={feature} /></td>
+                  <td data-field="Окно, сообщений" className="num">
                     {keys.window.values === null ? <span className="muted">—</span> : windowOwn !== undefined ? windowOwn : <span className="muted settings-wrap">Как просит расширение</span>}
                   </td>
-                  <td className="num">
+                  <td data-field="Потолок в день" className="num">
                     {ceilings === null ? <span className="muted">—</span> : ceiling === undefined ? <span className="muted">нет</span> : formatAiUsd(ceiling)}
                   </td>
-                  <td>
+                  <td data-cell="action">
                     <div className="settings-actions">
                       <RowMenu
                         label={`Настройки: ${name}`}

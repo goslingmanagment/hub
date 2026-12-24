@@ -75,6 +75,23 @@ details[open] > .ai-wallet-summary > svg { transform: rotate(180deg); }
 .ofc-incident + .ofc-incident { margin-top: 10px; }
 .ofc-incident strong { font-weight: 605; }
 .ofc-incident > span { font-size: 13px; }
+.ofc-costs .ofc-note, .ofc-costs .ofc-sources { font-size: 13px; line-height: 1.48; }
+.ofc-costs .ofc-charts { gap: var(--hub-gap); min-width: 0; }
+.ofc-costs .ofc-today .ofc-note { margin-top: 6px; }
+/* The live feed has both a balance and a daily budget. Keep the two
+   limits together above the charts. Archived accounts use the full row. */
+@media (min-width: 1370px) {
+  .ofc-costs:has(.ofc-tiles):has(> .ofc-budget) {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(360px, 1fr);
+  }
+  .ofc-costs > :not(#ofc-balance, .ofc-budget) { grid-column: 1/-1; }
+  .ofc-costs .ofc-tiles .stat { padding: 16px 18px; }
+  .ofc-costs .ofc-tiles .stat-value { font-size: clamp(22px, 1.5vw, 26px); overflow-wrap: anywhere; }
+  .ofc-costs .ofc-tiles .stat-value .ofc-unit { font-size: 13px; }
+  .ofc-costs .ofc-budget { display: flex; flex-direction: column; }
+  .ofc-costs .ofc-budget .ofc-today { grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 16px; flex: 1; }
+  .ofc-costs .ofc-budget .card-footer { padding-block: 12px; font-size: 13px; }
+}
 @media (max-width: 767px) {
   .table-wrap.rc-keys { margin-inline: calc(-1 * var(--hub-pad)); width: auto; max-width: none; }
   .hub-records :is(.row-detail-note, .row-detail-body) { margin: 0; padding: 0; overflow-wrap: anywhere; }
