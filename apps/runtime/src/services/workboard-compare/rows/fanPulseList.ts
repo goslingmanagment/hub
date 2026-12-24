@@ -17,6 +17,7 @@ export const fanPulseListCheck = rowsCheck<WbPulseListQuery, Answer | null>({
     // The second part of a walk, wherever in the page this place is.
     { pageLabel, queue: "all", limit: 20, from: { asOf: ask.now.getTime(), after: { priority: 500, gross: 0, member: 1 } } },
   ]),
+  at: (query, now) => (query.from === undefined ? query : { ...query, from: { ...query.from, asOf: now.getTime() } }),
   old: async (app, principal, { pageLabel, queue, limit, from }, now) => {
     const { page, user, related, ground } = await pulseAskedPage(app, principal, pageLabel, now);
     if (queue === undefined && limit === undefined) {
