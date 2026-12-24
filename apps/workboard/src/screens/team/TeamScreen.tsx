@@ -8,7 +8,7 @@ import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
 import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
-import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
+import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PACE_LABEL, PERIOD_PACE_HINT, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { TeamTabs } from "./TeamTabs";
@@ -17,6 +17,7 @@ import { usePages } from "@/shared/usePages";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { Head } from "./Head.js";
+import { PaceCell } from "./PaceCell.js";
 import { SlowFailed } from "./SlowFailed.js";
 import { usePeopleList, type PeopleList, type PersonNumbers } from "./data.js";
 import { lastSeenOf, liveLogins, onPagesOf, slotSummary, useTeamPeople, type RegistryPerson } from "./registry.js";
@@ -36,7 +37,7 @@ function GuideDisclosure() {
 /**
  * «Команда» (products plan §2.3): the team at work, one row per person of the registry (registry.ts) whatever logins
  * they hold — name, the pages they work, the slot — and the period's numbers of today's list (spec §4.3) summed over
- * the person's logins: money and its change, per hour, how fast they answer, who was left waiting at the end of a
+ * the person's logins: money and its change, per hour, message pace, how fast they answer, who was left waiting at the end of a
  * shift, how much the AI wrote unedited, what the AI cost (the owner's). Working people first (without a shift in the
  * period, the last rows); the rest of the team and «Ушли» folded with a count. The owner sees every team, a team lead
  * (or anyone who leads a team by its records) their teams (Hub cuts the reads, products package T), and nothing about
@@ -160,8 +161,8 @@ export function TeamScreen() {
             )}
             {page && (
               <p className="people-note">
-                Фильтр {page} сужает смены и продажи. Ответ, без ответа к концу, ИИ без правки и траты на ИИ считаются по всем страницам: Hub
-                пока не делит их по страницам.
+                Фильтр {page} сужает смены и продажи. Темп, медиана ответа, число фанов без ответа и доля ИИ без правки считаются по всей смене.
+                {isOwner && " Траты на ИИ включают все страницы."}
               </p>
             )}
           </>
@@ -213,7 +214,7 @@ function CodeLink({ person, hint, status = "away" }: { person: RegistryPerson; h
   );
 }
 
-const SORT_KEYS = new Set(["who", "shifts", "sales", "hour", "reply", "unanswered", "ai", "spend"]);
+const SORT_KEYS = new Set(["who", "shifts", "sales", "hour", "pace", "reply", "unanswered", "ai", "spend"]);
 const DEFAULT_SORT: SortState = { key: "sales", direction: "desc" };
 
 /** The order in the address (`?sort=reply&dir=desc`): «←» from a person comes back to the same order. */
@@ -309,7 +310,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
     };
     // That a number is the average per shift is said in each header's hint (PER_SHIFT_HINT), not as a line under the
     // label; under a page filter the header still warns that these numbers count the whole shift on every page.
-    const perShift = page ? "все страницы" : undefined;
+    const perShift = page ? { sub: "вся смена" } : {};
     const onPage = page ? { sub: page } : {};
     const columns: Column<Row>[] = [
       {
@@ -398,8 +399,24 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
         },
       },
       {
+        key: "pace",
+        header: <Head lines={["Темп", "за 10 мин"]} {...perShift} />,
+        headerWrap: false,
+        numeric: true,
+        hint: PERIOD_PACE_HINT,
+        sortValue: (row) => shiftPace(row.numbers.pace),
+        sortFirst: "desc",
+        cell: (row) => {
+          if (loading) return <Pending />;
+          if (list.quality === "failed") return <Dash hint="Hub не ответил" />;
+          if (isQuiet(row)) return <Dash hint="Смен не было" />;
+          if (row.numbers.qualityPending) return <Dash hint="Числа смен ещё считаются" />;
+          return <PaceCell numbers={row.numbers.pace} missing="Для части смен нет данных о темпе" />;
+        },
+      },
+      {
         key: "reply",
-        header: <Head lines={[METRICS.reply.label]} {...(perShift ? { sub: perShift } : {})} />,
+        header: <Head lines={["Ответ,", "медиана"]} {...perShift} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("reply"),
@@ -414,7 +431,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       },
       {
         key: "unanswered",
-        header: <Head lines={[METRICS.unanswered.label]} {...(perShift ? { sub: perShift } : {})} />,
+        header: <Head lines={["Без ответа", "к концу"]} {...perShift} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("unanswered"),
@@ -429,7 +446,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       },
       {
         key: "ai",
-        header: <Head lines={[METRICS.aiUnedited.label]} {...(perShift ? { sub: perShift } : {})} />,
+        header: <Head lines={["ИИ без", "правки"]} {...perShift} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("aiUnedited"),
@@ -473,10 +490,11 @@ function HowItCounts({ versus }: { versus: string }) {
         Продажи: деньги после комиссии площадки за смены, на страницах, где человек писал. Если страницу вели двое, продажа у того,
         кто последним писал фану; если не писал никто, она видна у обоих. Поэтому строки «Итого» нет: сумма была бы больше настоящей.
       </p>
+      <p><b>{PACE_LABEL}.</b> {PERIOD_PACE_HINT} В строке человека учитываем все его входы в Hub.</p>
       <p><b>{METRICS.reply.label}.</b> {METRICS.reply.hint}</p>
       <p><b>{METRICS.unanswered.label}.</b> {METRICS.unanswered.hint}</p>
       <p><b>{METRICS.aiUnedited.label}.</b> {METRICS.aiUnedited.hint}</p>
-      <p>{PER_SHIFT_HINT} Изменение {versus}; это ориентир, а не основание для оплаты.</p>
+      <p>Медиану ответа, число фанов без ответа и долю ИИ без правки усредняем по завершённым сменам. Изменение {versus} показано для сравнения. Для расчёта оплаты его не используют.</p>
     </Disclosure>
   );
 }

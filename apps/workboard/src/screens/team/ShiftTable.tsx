@@ -1,28 +1,21 @@
 import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Duration, Money, PageLabels, Skeleton, StatusDot, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatCount, formatDuration, formatMills } from "@agency_hub_core/ui/format";
+import { formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath, useRowBackState } from "@/shared/links";
 import { reviewAhead } from "@/shared/reviewRead";
-import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_HINT, PACE_LABEL, shiftPace } from "@/shared/metrics";
+import { formatAiUnedited, formatReplyMedian, METRICS, PACE_HINT, PACE_LABEL, shiftPace } from "@/shared/metrics";
 import { usePageFilter } from "@/shared/usePageFilter";
 import type { PersonCard, PersonShift, ShiftNumbers } from "./data.js";
 import { Head } from "./Head.js";
+import { PaceCell } from "./PaceCell.js";
 
 /** The pages of a shift in one order everywhere (the header, the table, the ribbon's hint): by name. */
 export function pagesInOrder(pages: readonly string[]): string[] {
   return [...pages].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
-}
-
-function paceCell(numbers: ShiftNumbers) {
-  const { paceMessages, paceMinutes } = numbers;
-  const hint = paceMessages === undefined || !paceMinutes
-    ? "Для этой смены нет данных о темпе"
-    : `${formatCount(paceMessages)} ${ruPlural(paceMessages, "личное сообщение", "личных сообщения", "личных сообщений")} за ${formatDuration(paceMinutes)} с учётом пауз. Без рассылок и Hi.`;
-  return <Tooltip content={hint} align="end"><span>{formatPace(shiftPace(numbers))}</span></Tooltip>;
 }
 
 /**
@@ -134,7 +127,7 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
       hint: PACE_HINT,
       sortValue: (row) => shiftPace(row.numbers),
       sortFirst: "desc",
-      cell: (row) => slow(row, paceCell),
+      cell: (row) => slow(row, (numbers) => <PaceCell numbers={numbers} missing="Для этой смены нет данных о темпе" />),
     },
     {
       key: "reply",
