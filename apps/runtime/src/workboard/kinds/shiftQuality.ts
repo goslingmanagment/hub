@@ -70,7 +70,7 @@ export const shiftQualityKind: WbKind<WbShiftQualityDoc, null> = {
   },
 };
 
-/** The stored parts of the closed shifts that are of the shift as it is now: its bounds, every page of it, the same definition. */
+/** The stored parts of the closed shifts that are of the shift as it is now: its bounds, every page of it, the same definition, nothing missing. */
 async function storedPartsOf(db: WbRead, shifts: readonly RowShift[]): Promise<Map<string, WbShiftQualityDoc["byPage"]>> {
   const rows = await listStoredShiftParts(db, shifts.map((shift) => ({ userId: shift.userId, startedAt: new Date(shift.work.startedAt) })));
   const rowOfShift = new Map(rows.map((row) => [workKeyOf(row.userId, row.startedAt.getTime()), row]));
@@ -78,7 +78,8 @@ async function storedPartsOf(db: WbRead, shifts: readonly RowShift[]): Promise<M
     const row = rowOfShift.get(shift.key);
     if (row === undefined || row.byPage === null || row.revision !== SHIFT_NUMBERS_REVISION || row.endedAt.getTime() !== shift.work.endedAt) return [];
     const parts = row.byPage as WbShiftQualityDoc["byPage"];
-    if (shift.pages.some((page) => parts[page] === undefined)) return [];
+    // Stored before the pace was counted, and too long ago for the job to come back to it: counted from the messages.
+    if (shift.pages.some((page) => parts[page]?.paceMinutes === undefined)) return [];
     return [[shift.key, Object.fromEntries(shift.pages.map((page) => [page, parts[page]!]))] as const];
   }));
 }
