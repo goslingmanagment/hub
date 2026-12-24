@@ -1,4 +1,5 @@
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
+import { reportAhead } from "@/shared/rows/ahead";
 import { Header, LeaveLink } from "./Header";
 import { Ico } from "./icons";
 import { useBoardKeys } from "./keys";
@@ -130,7 +131,7 @@ function Banners({ api }: { api: BoardApi }) {
           <Ico name="report" size={18} />
           <span className="t">{otherShiftWords(one)}</span>
           <LeaveLink api={api} to={host === "tab" ? `/report/${one.shiftId}` : { search: `?shift=${one.shiftId}` }} replace={host === "frame"}
-            className="btn btn--sec btn--sm">{one.ongoing ? "Вернуться" : "Открыть"}</LeaveLink>
+            className="btn btn--sec btn--sm" {...reportAhead(one.shiftId)}>{one.ongoing ? "Вернуться" : "Открыть"}</LeaveLink>
         </div>
       ))}
       {previous !== null && previous.comment.trim() !== "" && (

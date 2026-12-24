@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { useDismiss, useFocusScope, useScreenShown } from "@agency_hub_core/ui";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { ShiftReportReportSaleResponse } from "@agency_hub_core/contracts";
+import { reportAhead } from "@/shared/rows/ahead";
 import { useClaimable } from "./data";
 import { useFloating } from "./floating";
 import { LeaveLink } from "./Header";
@@ -269,7 +270,7 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
           {day(sale.occurredAt)}, {clock(sale.occurredAt)} · {whereText}
           {sale.where === "report" && sale.shiftId !== null && (
             <LeaveLink api={api} to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} replace={api.host === "frame"}
-              className="lk" onLeave={close}>Открыть</LeaveLink>
+              className="lk" onLeave={close} {...reportAhead(sale.shiftId)}>Открыть</LeaveLink>
           )}
         </span>
       </div>
