@@ -112,11 +112,12 @@ export function everyoneSpan(start: number, end: number, now: Date): { from: Dat
 export const slotSpan = (start: number, end: number): { from: Date; to: Date } => ({ from: new Date(start - DAY_MS), to: new Date(end + DAY_MS) });
 
 /** The starts of the shifts beside the one found: the previous one only when it is whole in the work read (`neighbourSpan`). Pure. */
-export function neighboursOf(found: { previous: ComputedWork | null; next: ComputedWork | null }, at: number): Pick<TeamShiftReviewResponse, "previousAt" | "nextAt"> {
+export function neighboursOf(found: { previous: ComputedWork | null; next: ComputedWork | null }, at: number): Pick<TeamShiftReviewResponse, "previousAt" | "nextAt" | "nextOngoing"> {
   const { previous, next } = found;
   return {
     previousAt: previous === null || previous.startedAt < at - SHIFT_REVIEW_NEIGHBOUR_DAYS * DAY_MS ? null : new Date(previous.startedAt).toISOString(),
     nextAt: next === null ? null : new Date(next.startedAt).toISOString(),
+    nextOngoing: next?.ongoing ?? false,
   };
 }
 

@@ -63,6 +63,7 @@ export function shiftOf(data: Omit<TeamShiftReviewResponse, "chats">): ReviewShi
     salesNetMills: Number(data.shift.salesNetMills),
     previousAt: data.previousAt,
     nextAt: data.nextAt,
+    nextOngoing: data.nextOngoing ?? false,
     unarchived: data.unarchived,
     deleted: data.deleted,
     serverNow: data.serverNow,

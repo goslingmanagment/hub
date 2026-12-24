@@ -113,7 +113,7 @@ function PersonMeta({ person, periodLabel, statusKnown }: { person: PersonSummar
   const parts: ReactNode[] = [];
   if (status === "working" && person.now.onShiftSince && isOwner) {
     parts.push(
-      <ShiftLink key="status" userId={person.userId} startedAt={person.now.onShiftSince} backLabel={person.username} className="people-meta__live" title="Открыть разбор идущей смены">
+      <ShiftLink key="status" userId={person.userId} startedAt={person.now.onShiftSince} ongoing backLabel={person.username} className="people-meta__live" title="Открыть разбор идущей смены">
         <StatusDot tone="success" />
         {capitalized(words)}
       </ShiftLink>,

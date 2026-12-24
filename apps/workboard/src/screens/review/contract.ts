@@ -102,6 +102,7 @@ export interface ReviewShift {
   salesNetMills: number;
   previousAt: string | null;
   nextAt: string | null;
+  nextOngoing: boolean;
   /** The chatter's messages the archive does not hold yet, and those deleted after sending: not on the screen. */
   unarchived: number;
   deleted: number;

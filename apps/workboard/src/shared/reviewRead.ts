@@ -23,22 +23,31 @@ export function prepareReview(userId: number, startedAt: string): void {
 /** The link under the pointer is pressed: its read is somebody's. */
 let followed = false;
 
+/** The pointer or the focus stays on a link this long before its review is asked for: one on its way over a list does not. */
+const REST_MS = 150;
+let resting: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * The handlers of a link to a shift's review: its numbers and the screen's code are asked for as soon as the pointer or the
- * focus is on it. Hub has a closed shift's ready; one it has to count is called off when the pointer goes on, so a sweep
- * over the list leaves no queue behind it. The conversations wait for the click.
+ * The handlers of a link to a shift's review: the screen's code is asked for as soon as the pointer or the focus is on it,
+ * its numbers once it rests there. Hub has a closed shift's ready; one it has to count is called off when the pointer goes
+ * on. One going on (`ongoing`) is always counted: it waits for the click, as the conversations do.
  */
-export function reviewAhead(userId: number, startedAt: string): LinkIntent | undefined {
+export function reviewAhead(userId: number, startedAt: string, ongoing: boolean): LinkIntent | undefined {
   const at = parseShiftKey(shiftKey(startedAt));
   if (at === null) return undefined;
   const { queryKey } = reviewSummaryQuery(userId, at);
   const come = () => {
     followed = false;
     void reviewCode();
-    prepareReview(userId, startedAt);
+    clearTimeout(resting);
+    if (!ongoing) resting = setTimeout(() => prepareReview(userId, startedAt), REST_MS);
   };
   const leave = () => {
+    clearTimeout(resting);
     if (!followed) void queryClient.cancelQueries({ queryKey, exact: true, type: "inactive" });
   };
-  return { onMouseEnter: come, onMouseLeave: leave, onFocus: come, onBlur: leave, onClickCapture: () => void (followed = true) };
+  return { onMouseEnter: come, onMouseLeave: leave, onFocus: come, onBlur: leave, onClickCapture: () => {
+    followed = true;
+    clearTimeout(resting);
+  } };
 }

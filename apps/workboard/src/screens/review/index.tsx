@@ -140,11 +140,11 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     ReviewPreview.load().catch(() => undefined);
     FullReview.load().catch(() => undefined);
   }, []);
-  // The shifts the arrows lead to, once this one is whole.
-  const { previousAt = null, nextAt = null } = query.data ?? {};
+  // The shifts the arrows lead to, once this one is whole; one going on is counted when it is opened.
+  const { previousAt = null, nextAt = null, nextOngoing = false } = query.data ?? {};
   useEffect(() => {
-    for (const beside of [previousAt, nextAt]) if (beside !== null) prepareReview(userId, beside);
-  }, [userId, previousAt, nextAt]);
+    for (const beside of [previousAt, nextOngoing ? null : nextAt]) if (beside !== null) prepareReview(userId, beside);
+  }, [userId, previousAt, nextAt, nextOngoing]);
   const status = query.isError ? hubErrorStatus(query.error) : null;
   const denied = [400, 401, 403, 404].some((one) => one === status);
   const first = summary.data && !denied ? (

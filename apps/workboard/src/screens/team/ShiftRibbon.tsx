@@ -192,7 +192,7 @@ const Plot = memo(function Plot({ userId, backLabel, shifts, visits, days, unkno
                     {...hoverProps({ kind: "shift", shift: piece.shift })}
                   >
                     {canOpen ? (
-                      <ShiftLink userId={userId} startedAt={shift.startedAt} backLabel={backLabel} className="people-ribbon__shift">
+                      <ShiftLink userId={userId} startedAt={shift.startedAt} ongoing={shift.ongoing} backLabel={backLabel} className="people-ribbon__shift">
                         <span className="ui-sr-only">{label}</span>
                         {pauses}
                       </ShiftLink>

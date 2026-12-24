@@ -68,7 +68,7 @@ function Shifts({ person }: { person: Newcomer }) {
             <td>{shift.quality ? formatUnanswered(shift.quality.unansweredAtEnd) : "—"}</td>
             <td>{shift.quality ? formatAiUnedited(shift.quality.aiUneditedShare) : "—"}</td>
             <td>
-              <ShiftLink userId={shift.userId} startedAt={shift.startedAt} backLabel="Новички" className="wt-link">
+              <ShiftLink userId={shift.userId} startedAt={shift.startedAt} ongoing={shift.ongoing} backLabel="Новички" className="wt-link">
                 {shift.noted ? "заметка есть" : "открыть"}
               </ShiftLink>
             </td>
