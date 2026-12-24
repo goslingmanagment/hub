@@ -76,6 +76,8 @@ export interface WaitingContext {
   open: (param: "dispute" | "claim" | "offPlatform" | "nobody" | "unlinked", value: string) => void;
   /** A matter's link (a path of either product): Workboard's own inside Workboard, anything else by a page load. */
   link: (link: string, children: ReactNode) => ReactNode;
+  /** A local preview can replace external destinations for fictitious records. */
+  externalLink?: (product: "Telegram" | "ContentOps", href: string, label: string) => ReactNode;
   /** A colleague's take of the viewer's own sale, answered in the line («Понятно», «Не согласен»): Workboard's. */
   answerClaim?: (claimId: number) => ReactNode;
   /** A line's title as the link to what it is about (quiet: the title's own ink, a line under it). */
@@ -95,11 +97,11 @@ export function heldAttemptOf(matter: Pick<WaitingMatter, "object" | "evidence">
   return text(matter.evidence.attemptId) ?? matter.object?.id ?? "";
 }
 
-/** A message in Telegram (a question, a post): another site, a new tab. */
-function TelegramLink({ href, children }: { href: string; children: ReactNode }) {
+/** External records open in another tab. */
+function siteLink(_product: "Telegram" | "ContentOps", href: string, label: string) {
   return (
     <a href={href} target="_blank" rel="noreferrer" className="wt-go">
-      {children}
+      {label}
       <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
     </a>
   );
@@ -122,6 +124,7 @@ const REVERSAL_STATE_WORDS: Readonly<Record<string, string>> = {
 function lineOf(matter: WaitingMatter, context: Context): Line {
   const evidence = matter.evidence;
   const pages = matter.pageLabels;
+  const external = context.externalLink ?? siteLink;
   const base: Line = {
     key: String(matter.id),
     matter,
@@ -141,7 +144,7 @@ function lineOf(matter: WaitingMatter, context: Context): Line {
         title: question?.question ?? matter.title,
         titlePending: question === undefined && context.questionsPending === true,
         about: [fan, ...pages, net === null ? "ещё не оплачено" : formatMills(net)].filter((part): part is string => part !== null),
-        action: question?.sourceLink ? <TelegramLink href={question.sourceLink}>Сообщение</TelegramLink> : <span className="wt-quiet">ответ в чате Генгара</span>,
+        action: question?.sourceLink ? external("Telegram", question.sourceLink, "Сообщение") : <span className="wt-quiet">ответ в чате Генгара</span>,
       };
     }
     case "ledger.report_post": {
@@ -154,7 +157,7 @@ function lineOf(matter: WaitingMatter, context: Context): Line {
         title: "Пост в «Отчётности» не разобран",
         about: [day ? formatWeekdayDay(`${day}T12:00:00+03:00`) : null, flags.length > 0 ? flags.map(postFlagWord).join(", ") : null, total === null ? null : `в посте ${formatMills(total)}`, ...pages]
           .filter((part): part is string => part !== null),
-        action: telegram ? <TelegramLink href={telegram}>Пост</TelegramLink> : null,
+        action: telegram ? external("Telegram", telegram, "Пост") : null,
       };
     }
     case "traffic.link_unbound": {
@@ -351,27 +354,17 @@ function lineOf(matter: WaitingMatter, context: Context): Line {
       return {
         ...base,
         about: [net === null ? "сумма не названа" : formatMills(net), saidBy ? `со слов ${saidBy}` : null, ...pages].filter((part): part is string => part !== null),
-        action: telegram ? <TelegramLink href={telegram}>Сообщение</TelegramLink> : <span className="wt-quiet">в ledger</span>,
+        action: telegram ? external("Telegram", telegram, "Сообщение") : <span className="wt-quiet">в ledger</span>,
       };
     }
     // ContentOps' findings say it all in their title (the custom, where it lies or where the plan puts it).
     case "contentops.custom_copy":
     case "contentops.custom_in_plan":
-      return { ...base, action: <ContentopsLink href={contentopsLink(matter)} /> };
+      return { ...base, action: external("ContentOps", contentopsLink(matter), "Открыть в ContentOps") };
     default:
       // Another ContentOps kind: its model's inbox, nearer than nothing.
-      return matter.kind.startsWith("contentops.") && !matter.link ? { ...base, action: <ContentopsLink href={contentopsLink(matter)} /> } : base;
+      return matter.kind.startsWith("contentops.") && !matter.link ? { ...base, action: external("ContentOps", contentopsLink(matter), "Открыть в ContentOps") } : base;
   }
-}
-
-/** «Открыть в ContentOps»: another product, a new tab (its sign-in is Hub's). */
-function ContentopsLink({ href }: { href: string }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="wt-go">
-      Открыть в ContentOps
-      <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
-    </a>
-  );
 }
 
 function LineRow({ line, now }: { line: Line; now: number }) {
@@ -456,6 +449,12 @@ function whoseWord(matter: WaitingMatter): string {
   return matter.owner.kind === "user" ? matter.owner.displayName ?? (matter.owner.username || `вход №${matter.owner.userId}`) : ROLE_WORD[matter.owner.role] ?? matter.owner.role;
 }
 
+/** Reuse the same source-specific text, permissions and actions in the owner's inbox. */
+export function waitingLineOf(matter: WaitingMatter, context: WaitingContext): Line {
+  const line = lineOf(matter, context);
+  return matter.mine ? line : { ...line, about: [`ждёт: ${whoseWord(matter)}`, ...line.about] };
+}
+
 /** «Кастомы»'s orders paid or shot and not given (no matter stands for them): one line of the group, its count its weight. */
 function orderLines(orders: number, now: number, context: Context): Line[] {
   if (orders <= 0) return [];
@@ -519,10 +518,7 @@ function arrange(props: WaitingListProps) {
     lines: shown.filter((line) => line.group === group.id).sort((left, right) => left.since.localeCompare(right.since) || left.key.localeCompare(right.key)),
   })).filter((group) => group.lines.length > 0);
   const others = matters.filter((matter) => !matter.mine && onPage(matter) && inCut(matter.kind))
-    .map((matter) => {
-      const line = lineOf(matter, context);
-      return { ...line, about: [`ждёт: ${whoseWord(matter)}`, ...line.about] };
-    })
+    .map((matter) => waitingLineOf(matter, context))
     .filter((line) => only === null || line.group === only)
     .sort((left, right) => left.since.localeCompare(right.since) || left.key.localeCompare(right.key));
   const waiting = groups.filter((group) => group.id !== "info");

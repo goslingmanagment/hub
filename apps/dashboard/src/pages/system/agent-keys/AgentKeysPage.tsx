@@ -1,3 +1,6 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { FindField } from "@/components/ui/FindField";
+import { Segmented } from "@/components/ui/Segmented";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
@@ -248,23 +251,56 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
   }
 
   const items = keys ?? [];
+  const [cut, setCut] = useState<"all" | "active" | "inactive">("all");
+  const [text, setText] = useState("");
+  const term = text.trim().toLowerCase();
+  // Search only the labels already exposed by the register. A one-time token never participates.
+  const matches = !term ? items : items.filter((item) => [
+    item.name, agentLine(item), ...item.pageLabels, ...item.capabilities.map((scope) => CAPABILITY_SHORT[scope] ?? scope),
+  ].join(" ").toLowerCase().includes(term));
+  const active = matches.filter((item) => item.isActive);
+  const inactive = matches.filter((item) => !item.isActive);
+  const visible = cut === "all" ? matches : cut === "active" ? active : inactive;
 
   return (
     <section className="card" aria-labelledby="agent-keys-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
-          <p className="card-description sys-measure">
-            Каждый ключ принадлежит агенту из «Людей» и даёт ему только отмеченные страницы и только отмеченные права. Без
-            агента бывает только ключ сервиса: вход через хаб и проверка чужих ключей. Пока ключом пользуются, срок
-            продлевается, но не дальше 365 дней с выпуска.
-          </p>
-          <p className="card-description sys-measure">
-            У агента один действующий ключ. Его права и страницы меняются на месте, без нового ключа. Новый ключ выпускают
-            на замену старому: он получает те же права и страницы, а старый работает ещё сутки и отключается сам.
-          </p>
+      {isHubBeta ? (
+        <>
+          <div className="card-header">
+            <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
+            <Disclosure label="Права, срок и замена">
+              <p>Ключ агента из «Людей» даёт доступ только к отмеченным страницам и действиям. Без агента работают только сервисные ключи для входа через Hub и проверки ключей.</p>
+              <p>Срок продлевается при использовании, максимум до 365 дней с выпуска. У агента один ключ. Его права и страницы можно изменить на месте.</p>
+              <p>При замене новый ключ получает те же права и страницы. Старый работает ещё сутки и отключается сам.</p>
+            </Disclosure>
+          </div>
+          {items.length > 0 && (
+            <div className="hub-filters hub-key-filter">
+              <Segmented label="Отбор ключей" value={cut} onChange={setCut} options={[
+                { value: "all", label: "Все", count: matches.length },
+                { value: "active", label: "Действуют", count: active.length },
+                { value: "inactive", label: "Не действуют", count: inactive.length },
+              ]} />
+              <FindField label="Название, агент или страница" value={text} onChange={setText} />
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="card-header">
+          <div className="min-w-0">
+            <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
+            <p className="card-description sys-measure">
+              Каждый ключ принадлежит агенту из «Людей» и даёт ему только отмеченные страницы и только отмеченные права. Без
+              агента бывает только ключ сервиса: вход через хаб и проверка чужих ключей. Пока ключом пользуются, срок
+              продлевается, но не дальше 365 дней с выпуска.
+            </p>
+            <p className="card-description sys-measure">
+              У агента один действующий ключ. Его права и страницы меняются на месте, без нового ключа. Новый ключ выпускают
+              на замену старому: он получает те же права и страницы, а старый работает ещё сутки и отключается сам.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
       {isError && keys && (
         <div className="card-body sys-card-notice">
           <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
@@ -278,6 +314,8 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
         <NoAnswerPanel retry={query.refetch} />
       ) : items.length === 0 ? (
         <StatusPanel title="Ключей пока нет" description="Выпустите ключ, когда агенту понадобится доступ к данным." />
+      ) : !visible.length ? (
+        <StatusPanel title="Нет подходящих ключей" action={<button type="button" className="btn btn-sm" onClick={() => { setText(""); setCut("all"); }}>Все ключи</button>} />
       ) : (
         <div className="table-wrap">
           <table className="data-table sys-keys">
@@ -292,7 +330,7 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
               </tr>
             </thead>
             <tbody>
-              {items.map((key) => {
+              {visible.map((key) => {
                 const isOpen = open === key.id;
                 const toggleRow = () => setOpen(isOpen ? null : key.id);
                 // A replacement in its day: the agent's two keys are equal, and Hub changes neither in place.

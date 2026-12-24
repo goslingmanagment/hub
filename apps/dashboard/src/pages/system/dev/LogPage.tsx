@@ -1,5 +1,7 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { FindField } from "@/components/ui/FindField";
 import { useAdminIncidents, useAdminLogs } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
@@ -69,7 +71,11 @@ function StaleNotice({ query }: { query: { dataUpdatedAt: number; refetch: () =>
   );
 }
 
-function EventsTable({ rows, problems, off }: { rows: readonly Row[]; problems: boolean; off: boolean }) {
+function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; problems: boolean; off: boolean; needle: string }) {
+  const filter = needle.trim().toLowerCase();
+  const items = filter ? rows.filter((row) =>
+    [row.pageLabel, row.stream, row.stream && syncStreamLabel(row.stream), row.type, row.code, row.message, row.syncRunId]
+      .join(" ").toLowerCase().includes(filter)) : rows;
   const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <div className="table-wrap">
@@ -85,10 +91,10 @@ function EventsTable({ rows, problems, off }: { rows: readonly Row[]; problems: 
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && (
-            <tr><td colSpan={6} className="text-center text-text-secondary">Записей нет.</td></tr>
+          {items.length === 0 && (
+            <tr><td colSpan={6} className="text-center text-text-secondary">{filter ? "Среди последних записей совпадений нет." : "Записей нет."}</td></tr>
           )}
-          {rows.map((row) => {
+          {items.map((row) => {
             const isOpen = expanded === row.key;
             const toggle = () => setExpanded(isOpen ? null : row.key);
             return (
@@ -135,21 +141,21 @@ function EventsTable({ rows, problems, off }: { rows: readonly Row[]; problems: 
   );
 }
 
-function LogMode({ severity, off }: { severity: string | null; off: boolean }) {
+function LogMode({ severity, off, needle }: { needle: string; severity: string | null; off: boolean }) {
   const query = useAdminLogs({ ...(severity ? { severity } : {}), limit: 100 });
   const rows: Row[] = (query.data ?? []).map(toRow);
   return (
     <>
-      <PageHeader fresh={freshOf(query)} />
+      <PageHeader fresh={freshOf(query, [], isHubBeta && off)} />
       {query.isError && query.data && <StaleNotice query={query} />}
       <section className="card" aria-label="События">
-        {query.isLoading && !query.data ? <TableSkeleton rows={8} columns={6} /> : !query.data ? <NoAnswerPanel retry={query.refetch} /> : <EventsTable rows={rows} problems={false} off={off} />}
+        {query.isLoading && !query.data ? <TableSkeleton rows={8} columns={6} /> : !query.data ? <NoAnswerPanel retry={query.refetch} /> : <EventsTable needle={needle} rows={rows} problems={false} off={off} />}
       </section>
     </>
   );
 }
 
-function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (code: string | null) => void; off: boolean }) {
+function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: string | null; onCode: (code: string | null) => void; off: boolean }) {
   const query = useAdminIncidents({ ...(code ? { code } : {}), limit: 100 });
   const data = query.data;
   const summary = (data?.summary ?? []).reduce<Array<{ code: string | null; severity: string; count: number }>>((acc, item) => {
@@ -162,7 +168,7 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
   const rows: Row[] = (data?.items ?? []).map(toRow);
   return (
     <>
-      <PageHeader fresh={freshOf(query)} />
+      <PageHeader fresh={freshOf(query, [], isHubBeta && off)} />
       {query.isError && data && <StaleNotice query={query} />}
       {query.isLoading && !data ? (
         <div className="card"><TableSkeleton rows={8} columns={6} /></div>
@@ -170,7 +176,7 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
         <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
       ) : (
         <>
-          <section className="card" aria-labelledby="codes-heading">
+          {(!isHubBeta || !off || code || summary.length > 0) && <section className="card" aria-labelledby="codes-heading">
             <div className="card-header">
               <h2 id="codes-heading" className="card-title">Коды за 7 дней</h2>
               {code && (
@@ -181,7 +187,7 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
               )}
             </div>
             {summary.length === 0 ? (
-              <StatusPanel title="За 7 дней кодов нет" description="Журнал застыл 1 ноября: ниже последние записи." />
+              <StatusPanel title="За 7 дней кодов нет" description={isHubBeta ? "Ниже — последние записи журнала." : "Журнал застыл 1 ноября: ниже последние записи."} />
             ) : (
               <div className="table-wrap">
                 <table className="data-table data-table-dense">
@@ -203,7 +209,7 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
                             if (entry.code !== null) onCode(active ? null : entry.code);
                           }}
                         >
-                          <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : <span className="sys-code">{entry.code}</span>}</td>
+                          <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : !isHubBeta ? <span className="sys-code">{entry.code}</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
                           <td className="status-col">{off ? <span className="badge badge-off">{severityLabel(entry.severity)}</span> : <SeverityBadge severity={entry.severity} />}</td>
                           <td className="num">{entry.count}</td>
                         </tr>
@@ -213,9 +219,9 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
                 </table>
               </div>
             )}
-          </section>
+          </section>}
           <section className="card" aria-label="Записи">
-            <EventsTable rows={rows} problems off={off} />
+            <EventsTable needle={needle} rows={rows} problems off={off} />
           </section>
         </>
       )}
@@ -225,7 +231,10 @@ function ProblemsMode({ code, onCode, off }: { code: string | null; onCode: (cod
 
 /** «Журнал сбора OnlyFans»: the old collection's events, the last 100; `?problems=1` is only the problems (§14). */
 export function LogPage() {
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [needle, setNeedle] = useState("");
   const ofapi = useOfapi();
   const off = ofapi.status === "off";
   const problems = search.get("problems") === "1";
@@ -241,37 +250,41 @@ export function LogPage() {
     query.delete("code");
     if (next === "problems") query.set("problems", "1");
     else if (next !== "all") query.set("severity", next);
-    setSearch(query);
+    void navigate({ search: query.toString(), hash: isHubBeta ? "log" : "" }, { state: location.state });
   }
 
   return (
     <div className="space-y-6 sys-screen">
-      {off && <OfapiOffBanner link={false}>Журнал застыл 1 ноября вместе с OnlyFans API.</OfapiOffBanner>}
-      <div className="sys-seg-scroll"><Segmented
-        label="Какие записи"
-        value={mode}
-        onChange={choose}
-        options={[
-          { value: "all", label: "Все" },
-          { value: "info", label: "Инфо" },
-          { value: "warn", label: "Предупреждения" },
-          { value: "error", label: "Ошибки" },
-          { value: "problems", label: "Только проблемы" },
-        ]}
-      /></div>
+      {off && <OfapiOffBanner link={false}>{isHubBeta ? "Здесь хранится история до отключения." : "Журнал застыл 1 ноября вместе с OnlyFans API."}</OfapiOffBanner>}
+      <div className={isHubBeta ? "hub-filters" : "sys-seg-scroll"}>
+        <Segmented
+          label="Какие записи"
+          value={mode}
+          onChange={choose}
+          options={[
+            { value: "all", label: "Все" },
+            { value: "info", label: "Инфо" },
+            { value: "warn", label: "Предупреждения" },
+            { value: "error", label: "Ошибки" },
+            { value: "problems", label: "Только проблемы" },
+          ]}
+        />
+        {isHubBeta && <FindField label="Страница, тип или сообщение" value={needle} onChange={setNeedle} />}
+      </div>
       {problems ? (
         <ProblemsMode
+          needle={needle}
           code={code}
           off={off}
           onCode={(next) => {
             const query = new URLSearchParams(search);
             if (next === null) query.delete("code");
             else query.set("code", next);
-            setSearch(query);
+            void navigate({ search: query.toString(), hash: isHubBeta ? "log" : "" }, { state: location.state });
           }}
         />
       ) : (
-        <LogMode severity={severity} off={off} />
+        <LogMode needle={needle} severity={severity} off={off} />
       )}
     </div>
   );

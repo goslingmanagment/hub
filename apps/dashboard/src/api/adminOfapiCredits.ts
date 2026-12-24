@@ -18,10 +18,11 @@ export function useAdminOfapiSpendComparison(params: { days: number; sampleLimit
   });
 }
 
-export function useAdminOfapiCreditsDaily(days: number) {
+export function useAdminOfapiCreditsDaily(days: number, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["admin", "ofapi-credits", "daily", days],
-    queryFn: () => kernel.adminOfapiCreditsDaily({ query: { days } }),
+    queryFn: ({ signal }) => kernel.adminOfapiCreditsDaily({ query: { days } }, { signal }),
     meta: { suppressGlobalError: true },
   });
 }

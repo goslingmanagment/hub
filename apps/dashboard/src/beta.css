@@ -1,0 +1,22 @@
+@import "../../workboard/src/app/fonts/inter.css";
+@import "./styles/owner/theme.css";
+@import "./styles/owner/frame.css";
+@import "./styles/owner/controls.css";
+@import "./styles/owner/overview.css";
+@import "./styles/owner/waiting.css";
+@import "./styles/owner/money.css";
+@import "./styles/owner/stats.css";
+@import "./styles/owner/traffic.css";
+@import "./styles/owner/team.css";
+@import "./styles/owner/settings.css";
+@import "./styles/owner/system.css";
+
+:root {
+  --content-max: 1480px;
+  --gutter: clamp(24px, 2.85vw, 52px);
+}
+body {
+  font: 430 14px/1.48 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.012em;
+}

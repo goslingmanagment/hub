@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -463,7 +464,7 @@ export function PageBrowserOnboardingPage() {
   const steps = onboardingStepsOf(data);
   const view = profileLoginViewOf(data);
   const live = data.login.state === "login" && view.kind !== "unreachable";
-  return (
+  if (!isHubBeta) return (
     <div className="connect-page">
       <PageHeader
         title={`Подключить страницу Fansly · ${data.profile.name}`}
@@ -482,6 +483,35 @@ export function PageBrowserOnboardingPage() {
           <LoginStep data={data} state={steps.login} view={view} />
           <AccountStep data={data} state={steps.account} />
           <GiveUp data={data} profileId={profileId} />
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="connect-page">
+      <PageHeader
+        title={`Подключить страницу Fansly · ${data.profile.name}`}
+        description="Страница входит в Fansly из своего серверного браузера. Пароль и код проходят через Hub и нигде не сохраняются."
+      />
+      <ConnectSteps states={[steps.proxy, "done", steps.pin, steps.login, steps.account]} />
+      <div className={live ? "connect-grid" : "connect-pending"}>
+        {live && (
+          <div className="connect-screen">
+            <Card title="Экран браузера" aside={<span className="login-card-note">обновляется раз в секунду</span>}>
+              <LiveScreenshot urlFor={(tick) => pageBrowserProfileScreenshotUrl(profileId, tick)} live={live} />
+            </Card>
+          </div>
+        )}
+        <div className="connect-steps-column">
+          <ProxyStep data={data} state={steps.proxy} onExitIp={setExitIp} />
+          <PinStep data={data} state={steps.pin} suggested={exitIp} />
+          <LoginStep data={data} state={steps.login} view={view} />
+          <AccountStep data={data} state={steps.account} />
+          <details className="connect-cancel">
+            <summary>Отказаться от подключения</summary>
+            <GiveUp data={data} profileId={profileId} />
+          </details>
         </div>
       </div>
     </div>

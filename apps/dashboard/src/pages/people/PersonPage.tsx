@@ -1,10 +1,15 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { Card, EmptyState, ErrorState, LinkButton, Skeleton, Tabs, toast } from "@agency_hub_core/ui";
-import { PersonMeta } from "@agency_hub_core/ui/people/PersonMeta";
+import { PersonMeta, PersonStateBadge } from "@agency_hub_core/ui/people/PersonMeta";
+import { SectionTabs } from "@/components/ui/SectionTabs";
+import { Initials } from "@/components/ui/Initials";
+import { PERSON_ROLE_WORD } from "@agency_hub_core/ui/people/words";
+import { whenWords } from "@agency_hub_core/ui/people/when";
 import { HUB_PERSON_TABS, hubPersonPath, teamPersonHref, type HubPersonTab } from "@agency_hub_core/contracts";
-import { liveLogins, personOfLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
+import { lastSeenOf, slotSummary, liveLogins, personOfLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { TeamRolesCard } from "@agency_hub_core/ui/people/TeamRoles";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -18,7 +23,7 @@ import "./people.css";
 
 /** The card's tabs (products plan §2.2): who the person is and what they may. Their work is Workboard «Команда». */
 const TAB_LABEL: Readonly<Record<HubPersonTab, string>> = {
-  person: "Человек",
+  person: isHubBeta ? "Профиль" : "Человек",
   logins: "Входы и устройства",
   pages: "Доступ к страницам",
   teams: "Команды и права",
@@ -100,12 +105,25 @@ function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
         ) : undefined}
         fresh={owner.dataUpdatedAt ? { at: owner.dataUpdatedAt, onRefresh: refresh, refreshing: list.isFetching || owner.isFetching } : undefined}
       />
-      <div className="hub-person">
-        {person ? <PersonMeta person={person} /> : <Skeleton width={320} />}
-        <Tabs
-          label="Разделы карточки"
-          items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item], end: true }))}
-        />
+      <div className={isHubBeta ? "hub-profile" : "hub-person"}>
+        {isHubBeta ? (
+          <>
+            {person ? <ProfileStrip person={person} /> : <Skeleton width={320} />}
+            <SectionTabs
+              label="Разделы карточки"
+              current={hubPersonPath(code, tab)}
+              items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item] }))}
+            />
+          </>
+        ) : (
+          <>
+            {person ? <PersonMeta person={person} /> : <Skeleton width={320} />}
+            <Tabs
+              label="Разделы карточки"
+              items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item], end: true }))}
+            />
+          </>
+        )}
         {!person ? <Card><Skeleton height={240} /></Card> : (
           <>
             {tab === "person" && (
@@ -132,6 +150,34 @@ function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
   );
 }
 
+function ProfileStrip({ person }: { person: RegistryPerson }) {
+  const seen = lastSeenOf(person);
+  const slot = slotSummary(person);
+  const pages = person.workingPages.map((page) => page.pageLabel);
+  return (
+    <div className="card profile-strip">
+      <div className="hub-person">
+        <Initials name={person.displayName} />
+        <div>
+          {PERSON_ROLE_WORD[person.role] ?? person.role} · {person.code}
+          <small className="hub-meta"><PersonStateBadge person={person} /></small>
+        </div>
+      </div>
+      {pages.length > 0 && (
+        <div>
+          <small className="hub-meta">Рабочие страницы</small>
+          {pages.slice(0, 3).join(", ")}{pages.length > 3 && ` и ещё ${pages.length - 3}`}
+        </div>
+      )}
+      {slot.hours && <div><small className="hub-meta">График по Москве</small>{slot.hours}{slot.days && `, ${slot.days}`}</div>}
+      <Link to={hubPersonPath(person.code, "logins")}>
+        <small className="hub-meta">Входы · {liveLogins(person).length}</small>
+        {seen ? `В сети ${whenWords(seen)}` : "Входов не было"}
+      </Link>
+    </div>
+  );
+}
+
 /**
  * The working pages, read here: the pages a person works make their teams (products package T); they are changed with
  * the schedule in Workboard «Команда» → «График и условия», where they belong to the work.
@@ -141,7 +187,7 @@ function WorkPagesNote({ person }: { person: RegistryPerson }) {
   return (
     <Card
       title={<>Рабочие страницы <span className="access-count">{person.workingPages.length}</span></>}
-      description="Команды человека: модели его рабочих страниц. Меняют вместе с графиком в Workboard."
+      description={isHubBeta ? "Назначения меняются вместе с графиком в Workboard." : "Команды человека: модели его рабочих страниц. Меняют вместе с графиком в Workboard."}
       actions={liveLogins(person).length > 0 || person.workingPages.length > 0 ? (
         <a className="access-link" href={workboardHere(teamPersonHref(person.code, "schedule"))}>
           График и условия <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
@@ -239,7 +285,7 @@ function LoginCard({ userId, tab }: { userId: number; tab: "logins" | "pages" })
           </a>
         )}
       />
-      <div className="hub-person">
+      <div className={isHubBeta ? "hub-profile" : "hub-person"}>
         <p className="people-note">Вход Hub, которого нет ни у кого в реестре людей.</p>
         <Tabs
           label="Разделы карточки"

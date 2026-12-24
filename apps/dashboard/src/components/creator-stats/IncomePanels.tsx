@@ -1,3 +1,5 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { ArrowUpRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { sumMills } from "@agency_hub_core/shared";
@@ -75,14 +77,14 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
     <div className="stats-money-block">
       <div className="stat-grid stats-strip">
         <div className="stat">
-          <p className="stat-label">Доход по данным Fansly</p>
+          <p className="stat-label">{isHubBeta ? "Доход Fansly" : "Доход по данным Fansly"}</p>
           <p className="stat-value">{money === null ? "—" : formatMills(money.earnings)}</p>
           <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
           {money !== null && money.refundedNet > 0n && <p className="stat-meta stats-meta-quiet"><SalesLine sales={money.salesNet} refunds={money.refundedNet} /></p>}
         </div>
         {hub.data ? (
           <Link className="stat" to={hubRoute(pageLabel, window?.from ?? null, window?.to ?? null, backTo)}>
-            <p className="stat-label">По операциям Hub</p>
+            <p className="stat-label">По операциям Hub {isHubBeta && <ArrowUpRight size={14} className="inline" aria-hidden />}</p>
             <p className="stat-value">{formatMills(hub.data.totalNetMills)}</p>
             <div className="stat-meta"><CheckWord check={check} /></div>
             {reversals && hubRefunds && (
@@ -164,7 +166,7 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
   const salesGross = money?.salesGross ?? null;
   const withRefunds = money !== null && (money.refundedNet > 0n || money.refunds > 0);
 
-  return (
+  if (!isHubBeta) return (
     <StatsCard
       wide
       id="stats-income-days"
@@ -247,6 +249,122 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="card-body stats-table-after">
+            <ChartTable
+              caption={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
+              rows={bars.rows}
+              rowKey={(row) => row.bucketStart}
+              columns={[
+                { key: "day", label: text.column, value: (row) => text.label(row.bucketStart) },
+                ...series.map((entry) => ({
+                  key: entry.key,
+                  label: entry.label,
+                  num: true,
+                  value: (row: DayPoint) => (typeof row[entry.key] === "number" ? formatMills(row[entry.key] as number) : "—"),
+                })),
+                {
+                  key: "total",
+                  label: "Итого",
+                  num: true,
+                  value: (row) => {
+                    const values = series.map((entry) => row[entry.key]).filter((value): value is number => typeof value === "number");
+                    return values.length === 0 ? "—" : formatMills(sumMills(values));
+                  },
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
+    </StatsCard>
+  );
+
+  return (
+    <StatsCard
+      wide
+      id="stats-income-days"
+      title={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
+      description={withRefunds ? "После комиссии, по видам дохода Fansly. Возвраты — вниз." : "После комиссии, по видам дохода Fansly."}
+    >
+      {stats.revenue.length === 0 ? (
+        <StatsEmpty>На {pageLabel} за {periodText} Fansly дохода не прислал.</StatsEmpty>
+      ) : (
+        <>
+          <div className="stats-income-detail">
+            <div className="card-body">
+              <StackedBarChart
+                title=""
+                data={barRows(bars.rows)}
+                xKey="bucketStart"
+                series={legend}
+                xTickFormatter={text.tick}
+                tooltipLabelFormatter={text.label}
+                valueFormatter={(value) => formatMills(value)}
+                axisFormatter={usdAxisFormatter}
+                tickSpacing={text.spacing}
+                totalLabel="Итого"
+                note={text.note}
+                unfinished={text.unfinished}
+                height={280}
+              />
+            </div>
+            <div className="table-wrap stats-income-types">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Вид дохода</th>
+                    <th scope="col" className="num">Покупок</th>
+                    <th scope="col" className="num">До комиссии</th>
+                    <th scope="col" className="num">После комиссии</th>
+                    {withRefunds && <th scope="col" className="num stats-col-wide">Возвратов</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {types.map((row) => (
+                    <tr key={row.label}>
+                      <td>
+                        <span className="stats-type">
+                          <span className="stats-swatch" style={{ background: revenueTypeColor(row.label) }} aria-hidden="true" />
+                          {revenueTypeLabel(row.label)}
+                        </span>
+                      </td>
+                      <td className="num">{formatCount(row.transactions)}</td>
+                      <td className="num muted">{row.gross === null ? "—" : formatMills(row.gross)}</td>
+                      <td className="num">{formatMills(row.net)}</td>
+                      {withRefunds && <td className="num muted stats-col-wide">—</td>}
+                    </tr>
+                  ))}
+                  {withRefunds && money !== null && (
+                    <tr>
+                      <td>
+                        <span className="stats-type">
+                          <span className="stats-swatch" style={{ background: REFUND_COLOR }} aria-hidden="true" />
+                          Возвраты
+                        </span>
+                      </td>
+                      <td className="num muted">—</td>
+                      <td className="num muted">{money.refundedGrossKnown && refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
+                      <td className="num">−{formatMills(money.refundedNet)}</td>
+                      <td className="num stats-col-wide">{formatCount(money.refunds)}</td>
+                    </tr>
+                  )}
+                  {money !== null && (
+                    <tr className="row-total">
+                      <td>Итого</td>
+                      <td className="num">{formatCount(money.purchases)}</td>
+                      <td className="num">
+                        {salesGross !== null && (money.refunds === 0 || money.refundedGrossKnown)
+                          ? formatMills(sumMills([salesGross, -refundedGross]))
+                          : "—"}
+                      </td>
+                      <td className="num">{formatMills(money.earnings)}</td>
+                      {withRefunds && <td className="num stats-col-wide">{money.refunds > 0 ? formatCount(money.refunds) : "—"}</td>}
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
           <div className="card-body stats-table-after">
             <ChartTable

@@ -1,6 +1,8 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { AgentReportCard } from "@/components/shared/AgentReportCard";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
@@ -16,7 +18,7 @@ export const TRAFFIC_REPORT_SLUG = "traffic";
  */
 export function TrafficSummaryPage() {
   const query = useAgentReport(TRAFFIC_REPORT_SLUG);
-  const { data, error, isLoading, isError, refetch, dataUpdatedAt } = query;
+  const { data, error, isLoading, isError, refetch, dataUpdatedAt, isFetching } = query;
 
   if (!data) {
     if (error instanceof KernelApiError && error.status === 404) {
@@ -32,7 +34,9 @@ export function TrafficSummaryPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={isHubBeta ? "stack" : "space-y-6"}>
+      {isHubBeta && <PageHeader fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }}
+        actions={<Link className="btn btn-sm" to="/system/reports">Все отчёты</Link>} />}
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       <AgentReportCard report={data.report} body={data.report.body} now={Date.parse(data.serverNow)} />
     </div>

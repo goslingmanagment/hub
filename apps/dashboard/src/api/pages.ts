@@ -51,8 +51,8 @@ export function prefetchPages(): void {
 export function usePageRevenue(pageLabel: string, period: string, options: QueryOptions = {}) {
   return useQuery({
     queryKey: ["pageRevenue", pageLabel, period, options.windowAt],
-    queryFn: () =>
-      kernel.pageRevenue({ params: { pageLabel }, query: { period, windowAt: options.windowAt } as RevenueQuery }),
+    queryFn: ({ signal }) =>
+      kernel.pageRevenue({ params: { pageLabel }, query: { period, windowAt: options.windowAt } as RevenueQuery }, { signal }),
     enabled: options.enabled ?? true,
     meta: { suppressGlobalError: Boolean(options.windowAt) },
   });

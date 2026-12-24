@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 /**
  * Group fans-page: a page's own Fansly screens (its account, its management and the login, under Настройки → Модели и страницы since
  * its card left on 12.11) and connecting a page (design/screens/fans-page.md). «Фаны» itself is Workboard's since
@@ -8,7 +9,10 @@ import { Link, Route, useParams } from "react-router";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { ScreenFallback } from "@/components/layout/ScreenFrame";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { decodeRouteSegment } from "@/lib/navigation";
+import { pathSegment } from "@agency_hub_core/ui/path";
+import { Tabs } from "@agency_hub_core/ui";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute, decodeRouteSegment } from "@/lib/navigation";
 import { named, Owner } from "./shared.js";
 
 const PageBrowserOnboardingPage = named(() => import("@/pages/page-browser/PageBrowserOnboardingPage"), "PageBrowserOnboardingPage");
@@ -46,5 +50,21 @@ function FanslyPage({ children }: { children: ReactNode }) {
   if (pageCatalogState === "error") return <NoAnswerPanel retry={retryPageCatalog} />;
   if (!page) return <StatusPanel title="Такой страницы нет" description="Её нет среди доступных вам." action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
   if (page.platform !== "fansly") return <StatusPanel title="Этот экран есть только у страниц Fansly" action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
-  return <>{children}</>;
+  if (!isHubBeta) return <>{children}</>;
+  return (
+    <>
+      <PageHeader title={`${page.label} · Fansly`} actions={(
+        <>
+          <Link className="btn" to={buildPageRoute(page.label)}>Обзор страницы</Link>
+          <Link className="btn" to={buildPageCollectionRoute(page.label)}>Сбор данных</Link>
+        </>
+      )} />
+      <Tabs label="Настройки страницы" className="hub-account-nav" items={[
+        { to: buildPageSectionRoute(page.label, "account"), label: "Аккаунт" },
+        { to: `/settings/pages/${pathSegment(page.label)}/manage`, label: "Управление" },
+        { to: buildPageSectionRoute(page.label, "browser-login"), label: "Вход в Fansly" },
+      ]} />
+      {children}
+    </>
+  );
 }

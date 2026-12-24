@@ -4,6 +4,7 @@
  * charts and the operations list all read it, so a sum on one screen is the
  * sum of the rows on the next — the drill-down reconciles, as in the hub.
  */
+import { resolvePeriodBounds, UTC_TIME_ZONE, type Period } from "../../shared/src/time.ts";
 import { between, daysAgo, demoError, hashString, isoDay, pick, rng, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoDailyNet, demoFans, demoPage, demoUserByRole, type DemoFan, type DemoPage } from "../world.ts";
 
@@ -232,33 +233,19 @@ export interface PlatformWindow {
   comparisonToMs: number | null;
 }
 
-/**
- * A period's window on one platform. Trailing windows end at the end of the
- * current UTC day; OnlyFans' run one day longer (7d spans 8 days), as in the
- * hub (audit B2). "all" has no bounds and no comparison.
- */
+/** Hub and the drill-down use the same Moscow days. Only the explicit
+ * creator-stats reconciliation asks for Fansly's UTC calendar. */
 export function platformWindow(
   platform: DemoPage["platform"],
-  period: string,
+  period: Period,
   now: Date,
   custom?: { from: string; to: string },
+  utcDays = false,
 ): PlatformWindow {
-  const tomorrow = startOfDayMs(now) + DAY_MS;
-  let fromMs: number;
-  let toMs = tomorrow;
-  if (period === "custom" && custom) {
-    // The end is exclusive, as `resolveCustomPeriodBounds`; one day when they are equal.
-    fromMs = Date.parse(`${custom.from}T00:00:00Z`);
-    toMs = Date.parse(`${custom.to}T00:00:00Z`) + (custom.from === custom.to ? DAY_MS : 0);
-  } else if (period === "all") {
-    return { platform, fromMs: null, toMs: null, comparisonFromMs: null, comparisonToMs: null };
-  } else {
-    const days = period === "today" ? 1 : period === "30d" ? 30 : period === "90d" ? 90 : 7;
-    const extra = platform === "onlyfans" && period !== "today" ? 1 : 0;
-    fromMs = tomorrow - (days + extra) * DAY_MS;
-  }
-  const span = toMs - fromMs;
-  return { platform, fromMs, toMs, comparisonFromMs: fromMs - span, comparisonToMs: fromMs };
+  const bounds = resolvePeriodBounds(period === "custom" && !custom ? "30d" : period, now, custom, utcDays ? UTC_TIME_ZONE : undefined);
+  const fromMs = bounds.from?.getTime() ?? null;
+  const toMs = bounds.to?.getTime() ?? null;
+  return { platform, fromMs, toMs, comparisonFromMs: fromMs === null || toMs === null ? null : fromMs - (toMs - fromMs), comparisonToMs: fromMs };
 }
 
 export function isoOrNull(ms: number | null): string | null {

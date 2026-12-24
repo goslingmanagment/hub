@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Search } from "lucide-react";
 
@@ -85,7 +86,7 @@ export function TrackingLinksPanel({ data, pageLabel, periodText }: { data: Audi
   const groups = links?.groups ?? [];
   const totals = trackingTotals(groups);
   const count = (value: number | null) => (value === null ? "—" : formatCount(value));
-  return (
+  if (!isHubBeta) return (
     <StatsCard
       wide
       id="stats-links"
@@ -138,11 +139,65 @@ export function TrackingLinksPanel({ data, pageLabel, periodText }: { data: Audi
       )}
     </StatsCard>
   );
+
+  return (
+    <StatsCard
+      wide
+      id="stats-links"
+      title="Подписки по ссылкам"
+      description={`Все источники за ${periodText} по UTC. Fansly показывает доход по ссылкам до комиссии.`}
+      measure={<Link className="link stats-card-link" to={buildPageSectionRoute(pageLabel, "promo")}>Все ссылки</Link>}
+    >
+      {links === null ? (
+        <StatsEmpty>У {pageLabel} трекинг-ссылок пока нет.</StatsEmpty>
+      ) : groups.length === 0 ? (
+        <StatsEmpty>За {periodText} по ссылкам {pageLabel} переходов и подписок пока нет.</StatsEmpty>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table stats-links-table">
+            <thead>
+              <tr>
+                <th scope="col">Источник</th>
+                {/* On a phone the units that never add up give their room to follows, subscriptions and money. */}
+                <th scope="col" className="num stats-col-wide">Визиты / клики</th>
+                <th scope="col" className="num">Фолловы</th>
+                <th scope="col" className="num">Подписки</th>
+                <th scope="col" className="num stats-col-wide">Подписки / фолловы</th>
+                <th scope="col" className="num">До комиссии</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((row) => (
+                <tr key={row.group}>
+                  <td className={row.group === "unknown" ? "muted" : undefined}>{trackingGroupLabel(row)}</td>
+                  <td className="num stats-col-wide"><LinkVisits row={row} /></td>
+                  <td className="num">{count(row.follows)}</td>
+                  <td className="num">{count(row.subscriptions)}</td>
+                  <td className="num stats-col-wide">{followRate(row.subscriptions, row.follows)}</td>
+                  <td className="num">{row.grossMills === null ? "—" : formatMills(row.grossMills)}</td>
+                </tr>
+              ))}
+              {groups.length > 1 && (
+                <tr className="row-total">
+                  <td>Итого</td>
+                  <td className="num muted stats-col-wide">—</td>
+                  <td className="num">{count(totals.follows)}</td>
+                  <td className="num">{count(totals.subscriptions)}</td>
+                  <td className="num stats-col-wide">{followRate(totals.subscriptions, totals.follows)}</td>
+                  <td className="num">{totals.grossMills === null ? "—" : formatMills(totals.grossMills)}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </StatsCard>
+  );
 }
 
 // ── countries ────────────────────────────────────────────────────────────────
 
-const COUNTRIES_PAGE = 15;
+const COUNTRIES_PAGE = isHubBeta ? 7 : 15;
 
 export function CountriesPanel({ data, source, pageLabel, periodText }: { data: Audience; source: SourcePick; pageLabel: string; periodText: string }) {
   const [offset, setOffset] = useState(0);
@@ -153,14 +208,16 @@ export function CountriesPanel({ data, source, pageLabel, periodText }: { data: 
   const partial = data.countriesCoveredDays > 0 && data.countriesCoveredDays < data.window.days;
   const start = safeOffset(offset, rows.length, COUNTRIES_PAGE);
   const page = rows.slice(start, start + COUNTRIES_PAGE);
-  const lead = all
+  const lead = isHubBeta ? (all
+    ? "Просмотры медиа и визиты профиля."
+    : `Просмотры из «${sourceLabel(source)}». Визиты профиля доступны для всех источников вместе.`) : (all
     ? "Откуда смотрят медиа: просмотры видео и фото, визиты профиля."
-    : `Откуда смотрят медиа из «${sourceLabel(source)}». Визиты профиля общие для всех источников — они под «Все».`;
+    : `Откуда смотрят медиа из «${sourceLabel(source)}». Визиты профиля общие для всех источников — они под «Все».`);
   return (
     <StatsCard
       wide
       id="stats-countries"
-      title="Страны"
+      title={isHubBeta ? "География аудитории" : "Страны"}
       description={partial ? `${lead} За ${data.countriesCoveredDays} из ${data.window.days} дней: остальные ещё не собраны.` : lead}
       footer={rows.length > COUNTRIES_PAGE ? <Pagination offset={start} limit={COUNTRIES_PAGE} total={rows.length} onPageChange={setOffset} /> : undefined}
     >
@@ -202,10 +259,15 @@ export function ActiveHoursPanel({ data, source, pageLabel }: { data: Audience; 
   const grid = useMemo(() => heatGrid(cells, source), [cells, source]);
   const max = Math.max(0, ...grid.flat());
   const peak = peakOf(grid);
+  const table = useRef<HTMLTableElement>(null);
+  const [picked, setPicked] = useState<{ weekday: number; hour: number } | null>(null);
+  const [hover, setHover] = useState<{ weekday: number; hour: number } | null>(null);
+  const selected = picked ?? peak;
+  const point = hover ?? selected;
   const span = data.activeHours ? formatStatsRange(data.activeHours.fromDay, data.activeHours.toDay) : null;
   const hours = Array.from({ length: 24 }, (_, hour) => hour);
   const color = pickColor(source);
-  return (
+  if (!isHubBeta) return (
     <StatsCard
       wide
       id="stats-hours-grid"
@@ -257,11 +319,91 @@ export function ActiveHoursPanel({ data, source, pageLabel }: { data: Audience; 
       )}
     </StatsCard>
   );
+
+  return (
+    <StatsCard
+      wide
+      id="stats-hours-grid"
+      title="Когда смотрят"
+      description={span ? `${span} · По Москве. Период задаёт Fansly.` : "Просмотры по московскому времени."}
+    >
+      {cells.length === 0 || max === 0 ? <StatsEmpty>Для {pageLabel} сетка часов ещё не собрана.</StatsEmpty> : (
+        <div className="card-body">
+          <div className="stats-heatmap-wrap">
+            <table className="stats-heatmap" ref={table} onMouseLeave={() => setHover(null)} aria-label="Просмотры по часам Москвы">
+              <thead>
+                <tr>
+                  <th scope="col" className="stats-heatmap-corner">МСК</th>
+                  {hours.map((hour) => <th key={hour} scope="col">{hour % 3 === 0 ? hour : ""}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {grid.map((row, index) => (
+                  <tr key={WEEKDAYS[index]}>
+                    <th scope="row">{WEEKDAYS[index]}</th>
+                    {row.map((value, hour) => (
+                      <td key={hour} title={`${WEEKDAYS[index]}, ${hour}:00 — ${formatCount(value)} просмотров`}>
+                        <button
+                          type="button"
+                          aria-label={`${WEEKDAY_NAMES[index]}, ${hour}:00 · ${formatCount(value)}`}
+                          tabIndex={selected?.weekday === index && selected.hour === hour ? 0 : -1}
+                          data-active={point?.weekday === index && point.hour === hour}
+                          onMouseEnter={() => setHover({ weekday: index, hour })}
+                          onClick={() => setPicked({ weekday: index, hour })}
+                          onFocus={() => { setPicked({ weekday: index, hour }); setHover(null); }}
+                          onKeyDown={(event) => {
+                            const delta: Record<string, [number, number]> = {
+                              ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+                            };
+                            const step = delta[event.key];
+                            if (!step) return;
+                            event.preventDefault();
+                            const day = (index + step[0] + grid.length) % grid.length;
+                            const next = (hour + step[1] + hours.length) % hours.length;
+                            table.current?.tBodies[0]?.rows[day]?.cells[next + 1]?.querySelector("button")?.focus();
+                          }}
+                        >
+                          {value > 0 && <span style={{ opacity: 0.12 + 0.88 * (value / max), background: color }} />}
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {peak && point && (
+            <div className="stats-heatmap-peak">
+              <div>
+                <span>{WEEKDAY_NAMES[point.weekday]}, {point.hour}:00–{(point.hour + 1) % 24}:00</span>
+                <b>{formatCount(grid[point.weekday]![point.hour]!)} просмотров</b>
+              </div>
+              {peak.weekday === point.weekday && peak.hour === point.hour
+                ? <span className="stats-peak-flag">Пик просмотров</span>
+                : <button type="button" className="link" onClick={() => { setPicked(null); setHover(null); }}>Показать пик</button>}
+            </div>
+          )}
+          <div className="stats-chart-table">
+            <ChartTable
+              caption="Просмотры по часам и дням недели"
+              rows={hours}
+              rowKey={(hour) => String(hour)}
+              columns={[
+                { key: "hour", label: "Час", value: (hour) => `${hour}:00` },
+                ...WEEKDAYS.map((day, index) => ({ key: day, label: day, num: true, value: (hour: number) => formatCount(grid[index]![hour]!) })),
+              ]}
+            />
+          </div>
+          <p className="sr-only">Дни недели: {WEEKDAY_NAMES.join(", ")}.</p>
+        </div>
+      )}
+    </StatsCard>
+  );
 }
 
 // ── tags ─────────────────────────────────────────────────────────────────────
 
-const TAGS_PAGE = 25;
+const TAGS_PAGE = isHubBeta ? 10 : 25;
 
 function formatLift(points: number): string {
   const text = Math.abs(points).toFixed(1).replace(".", ",");

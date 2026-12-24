@@ -1,9 +1,11 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { OfapiAction, OfapiActionIntent } from "@agency_hub_core/contracts";
 import { useAdminOfapiCollection } from "@/api/adminOfapiCollection";
 import { accountActions, useOfapiActions } from "@/api/ofapiActions";
 import { StatusPanel } from "@/components/shared/StatusPanel";
+import { Segmented } from "@/components/ui/Segmented";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { OFAPI_OFF_WORD } from "@/lib/statusWords";
@@ -87,6 +89,10 @@ export function OfapiActions() {
   const [selectedPage, setSelectedPage] = useState<number | null>(null);
   const pageId = selectedPage ?? pages[0]?.id ?? null;
   const history = useOfapiActions(pageId);
+  const [filter, setFilter] = useState<"all" | "unresolved">("all");
+  const recent = history.data?.intents ?? [];
+  const unresolved = recent.filter((item) => item.state === "indeterminate" || item.state === "partial");
+  const visible = filter === "unresolved" ? unresolved : recent;
   const [section, setSection] = useState(sections[0]!);
   const [action, setAction] = useState(forms[0]!.action);
   const form = forms.find(item => item.action === action)!;
@@ -164,10 +170,19 @@ export function OfapiActions() {
       <details className="help"><summary>Подробнее</summary><div className="help-body break-all text-xs"><p>ID запроса: {pending.id}</p></div></details>
     </section>}
     {showWorkspace && <section className="card" aria-labelledby="ofapi-actions-history-title">
-      <div className="card-header"><h2 id="ofapi-actions-history-title" className="card-title">Последние действия</h2></div>
+      <div className="card-header">
+        <h2 id="ofapi-actions-history-title" className="card-title">Последние действия</h2>
+        {isHubBeta && history.data && <Segmented label="Состояние действия" value={filter} onChange={setFilter} options={[
+          { value: "all", label: "Все", count: recent.length },
+          { value: "unresolved", label: "Нужно проверить", count: unresolved.length },
+        ]} />}
+      </div>
+      {filter === "unresolved" && recent.length > 0 && !visible.length && (
+        <p className="card-body">Нет действий с неизвестным или частичным результатом.</p>
+      )}
       {pageId !== null && history.isPending && <p role="status" className="px-6 py-4 text-sm text-text-muted">Загружаем историю действий…</p>}
       {history.data && !history.isError && history.data.intents.length === 0 && <div className="empty py-8"><p className="empty-text">У этой страницы пока нет сохранённых действий.</p></div>}
-      {history.data && history.data.intents.length > 0 && <ul className="divide-y divide-border-light">{history.data.intents.map(item => <li key={item.id}><button type="button" disabled={busy} className="flex w-full flex-wrap items-center justify-between gap-2 px-6 py-3 text-left text-sm transition-colors hover:bg-hover-alt disabled:cursor-not-allowed disabled:opacity-45" onClick={() => { setAllowNewAfterUnknown(false); void run(() => accountActions.get(item.id)); }}><span className="font-medium text-text-primary">{forms.find(form => form.action === item.action)?.label ?? item.action}</span><span className="flex items-center gap-3"><span className={stateBadges[item.state]}>{stateLabels[item.state]}</span><span className="text-xs text-text-muted">{formatDateTime(item.createdAt)}</span></span></button></li>)}</ul>}
+      {visible.length > 0 && <ul className="divide-y divide-border-light">{visible.map(item => <li key={item.id}><button type="button" disabled={busy} className="flex w-full flex-wrap items-center justify-between gap-2 px-6 py-3 text-left text-sm transition-colors hover:bg-hover-alt disabled:cursor-not-allowed disabled:opacity-45" onClick={() => { setAllowNewAfterUnknown(false); void run(() => accountActions.get(item.id)); }}><span className="font-medium text-text-primary">{forms.find(form => form.action === item.action)?.label ?? item.action}</span><span className="flex items-center gap-3"><span className={stateBadges[item.state]}>{stateLabels[item.state]}</span><span className="text-xs text-text-muted">{formatDateTime(item.createdAt)}</span></span></button></li>)}</ul>}
     </section>}
     {showWorkspace && <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
       <form className="card min-w-0" aria-labelledby="ofapi-action-form-title" onSubmit={event => { event.preventDefault(); void prepare(); }}>
@@ -188,7 +203,7 @@ export function OfapiActions() {
       </fieldset>
         </details>
       </form>
-      <section className="card min-w-0" aria-label="Результат действия">
+      <section hidden={isHubBeta && ofapi.status === "off" && !intent && !error} className="card min-w-0" aria-label="Результат действия">
         {intent ? <>
           <div className="card-header">
             <div className="min-w-0"><h2 className="card-title">{reviewedForm?.label ?? intent.action}</h2><p className="card-description">{intent.pageLabel}</p></div>

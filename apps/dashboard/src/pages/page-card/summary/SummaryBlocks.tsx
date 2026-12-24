@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import type { Platform } from "@agency_hub_core/shared";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -26,18 +27,19 @@ export function CollectionBlock({ page, collection, owner, compact = false }: { 
   const fresh = collection.kind === "working" && page.lastLightSyncAt ? formatUpdated(page.lastLightSyncAt) : null;
   return (
     <section className={`card ${compact ? "summary-collection-compact" : ""}`} aria-labelledby="summary-collection-title">
-      <div className="card-header"><h2 id="summary-collection-title" className="card-title">Вход и сбор</h2></div>
+      <div className={isHubBeta && compact ? "sr-only" : "card-header"}><h2 id="summary-collection-title" className="card-title">Вход и сбор</h2></div>
       <div className="card-body summary-collection">
         <div className="summary-collection-word">
+          {isHubBeta && compact && <strong>Сбор данных</strong>}
           {word === null ? <Skeleton width={96} /> : <StatusBadge status={word} />}
           {collection.reason && collection.kind !== "working" && <span className="summary-row-note">{collection.reason}</span>}
           {fresh && <span className="summary-row-note">{fresh}</span>}
         </div>
-        {owner && (
+        {owner && (!isHubBeta || !compact || collection.kind === "login") && (
           <div className="summary-collection-actions">
             {page.platform === "fansly" && <Link className="btn btn-sm" to={buildPageSectionRoute(page.label, "browser-login")}>Войти в Fansly</Link>}
             {page.platform === "onlyfans" && <Link className="link" to="/system/onlyfans-api">OnlyFans API</Link>}
-            <Link className="link" to={buildPageCollectionRoute(page.label)}>Сбор данных страницы</Link>
+            {(!isHubBeta || !compact) && <Link className="link" to={buildPageCollectionRoute(page.label)}>Сбор данных страницы</Link>}
           </div>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -432,15 +433,27 @@ function RulesScreen() {
               Повторить
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-sm btn-danger-outline"
-            disabled={snapshot.backgroundPaused || busy || blocked !== null}
-            title={blocked ?? undefined}
-            onClick={() => openPausePreview(false)}
-          >
-            Остановить фоновый сбор
-          </button>
+          {isHubBeta ? (
+            !off && !snapshot.backgroundPaused && <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              disabled={busy || blocked !== null}
+              title={blocked ?? undefined}
+              onClick={() => openPausePreview(false)}
+            >
+              Остановить фоновый сбор
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              disabled={snapshot.backgroundPaused || busy || blocked !== null}
+              title={blocked ?? undefined}
+              onClick={() => openPausePreview(false)}
+            >
+              Остановить фоновый сбор
+            </button>
+          )}
         </div>
       </div>
       {applyPhase.kind === "error" && (
@@ -452,7 +465,16 @@ function RulesScreen() {
         </div>
       )}
 
-      <UsageSummary views={views} totals={totals} />
+      {isHubBeta ? (
+        off ? (
+          <details className="card hub-archive">
+            <summary>Лимиты и расход кредитов</summary>
+            <UsageSummary views={views} totals={totals} />
+          </details>
+        ) : <UsageSummary views={views} totals={totals} />
+      ) : (
+        <UsageSummary views={views} totals={totals} />
+      )}
 
       <section className="card" aria-labelledby="collection-categories-heading">
         <div className="card-header">

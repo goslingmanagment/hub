@@ -1,4 +1,6 @@
-import { useEffect, type ReactNode } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { useBlocker } from "react-router";
 import { Field } from "@/components/shared/Field";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
@@ -32,9 +34,20 @@ export function PersonaFields({
   touched?: boolean;
   between?: ReactNode;
 }) {
+  const [wide, setWide] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const expand = useRef<HTMLButtonElement>(null);
+  function toggle() {
+    setWide(!wide);
+    requestAnimationFrame(() => {
+      if (wide) expand.current?.focus({ preventScroll: true });
+      else editor.current?.focus({ preventScroll: true });
+      expand.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
   const nameError = touched && !displayName.trim() ? "Нужно название." : undefined;
   const textError = touched && !/\S/.test(systemBlock) ? "Инструкция не может быть пустой." : undefined;
-  return (
+  if (!isHubBeta) return (
     <div className="persona-form">
       <Field label="Название" hint="Его видят чаттеры, когда выбирают персону." error={nameError}>
         <input
@@ -52,6 +65,56 @@ export function PersonaFields({
         <label htmlFor="persona-system-block" className="field-label">Инструкция для ИИ</label>
         <textarea
           id="persona-system-block"
+          value={systemBlock}
+          maxLength={SYSTEM_BLOCK_MAX}
+          readOnly={readOnly}
+          aria-invalid={textError !== undefined}
+          onChange={(event) => onSystemBlockChange(event.target.value)}
+          placeholder="Кто она, как пишет, о чём говорит и чего избегает…"
+          className="textarea persona-textarea"
+        />
+        <div className="persona-counter">
+          <span>Характер, манера речи и ограничения персоны.</span>
+          <span className="tabular-nums">{formatCount(systemBlock.length)} из {formatCount(SYSTEM_BLOCK_MAX)} знаков</span>
+        </div>
+        {textError && <p className="field-error" role="alert">{textError}</p>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`persona-form hub-persona-form ${wide ? "is-wide" : ""}`}>
+      <div className="card card-body hub-persona-name">
+        <Field label="Название" hint="Его видят чаттеры, когда выбирают персону." error={nameError}>
+          <input
+            value={displayName}
+            maxLength={DISPLAY_NAME_MAX}
+            readOnly={readOnly}
+            aria-invalid={nameError !== undefined}
+            onChange={(event) => onDisplayNameChange(event.target.value)}
+            placeholder="например, Мия: нежная и игривая"
+            className="input"
+          />
+        </Field>
+        {between}
+      </div>
+      <div className="card card-body hub-persona-text">
+        <div className="hub-editor-head">
+          <label htmlFor="persona-system-block" className="field-label">Инструкция для ИИ</label>
+          <button type="button" className="btn btn-ghost btn-sm" ref={expand} aria-controls="persona-system-block" aria-pressed={wide} onClick={toggle}>
+            {wide ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
+            {wide ? "Свернуть" : "Развернуть"}
+          </button>
+        </div>
+        <textarea
+          id="persona-system-block"
+          ref={editor}
+          onKeyDown={(event) => {
+            if (wide && event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              toggle();
+            }
+          }}
           value={systemBlock}
           maxLength={SYSTEM_BLOCK_MAX}
           readOnly={readOnly}

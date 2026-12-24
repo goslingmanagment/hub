@@ -1,6 +1,7 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useLocation } from "react-router";
-import { PLACES } from "@agency_hub_core/look";
+import { Link, useLocation } from "react-router";
+import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
 import { useInspectAccountLink, useRedeemAccountLink } from "@/api/queries";
 import { KernelApiError } from "@/api/sdk";
 import { WORKBOARD_HOME, workboardHere } from "@/lib/navigation";
@@ -30,7 +31,7 @@ import {
 function Card({ children }: { children: ReactNode }) {
   return (
     <div className="entry-screen">
-      <h1 className="entry-logo">{PLACES.workboard}</h1>
+      <EntryBrand workboard />
       <div className="entry-card entry-card-wide">{children}</div>
     </div>
   );
@@ -57,6 +58,7 @@ function Unusable({ message }: { message: string }) {
   return (
     <Card>
       <p role="alert" className="entry-text">{message}</p>
+      {isHubBeta && <Link to="/login" className="btn entry-submit mt-5">Вернуться ко входу</Link>}
     </Card>
   );
 }
@@ -176,9 +178,9 @@ export function JoinPage() {
       <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4" aria-busy={redeem.isPending}>
         <div className="flex flex-col gap-2">
           <label htmlFor="join-password" className="field-label mb-0">Пароль</label>
-          <input
+          <PasswordInput
             id="join-password"
-            type="password"
+            aria-describedby="password-hint"
             autoComplete="new-password"
             disabled={redeem.isPending}
             value={password}
@@ -186,14 +188,13 @@ export function JoinPage() {
             required
             className="input"
           />
-          <p className="field-hint">{PASSWORD_HINT}</p>
+          <p className="field-hint" id="password-hint">{PASSWORD_HINT}</p>
         </div>
 
         <div className="flex flex-col gap-2">
           <label htmlFor="join-password-again" className="field-label mb-0">Повторите пароль</label>
-          <input
+          <PasswordInput
             id="join-password-again"
-            type="password"
             autoComplete="new-password"
             disabled={redeem.isPending}
             value={confirmation}

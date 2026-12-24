@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { useOfLinkSource, useSetOfLinkSource } from "@/api/ofLinkFans";
 import { KernelApiError } from "@/api/sdk";
+import { scopedTraffic } from "@/lib/trafficNavigation";
 import { sourcePath, type LinkHead } from "./linkView.js";
 
 type LinkKey = { pageId: number; linkKind: "tracking" | "trial"; linkRef: string };
@@ -21,7 +22,7 @@ function refusal(error: unknown): string {
  * its state. The source opens its page; a link without one gets a quiet
  * «Назначить источник» — the sources by title, the proposed one chosen.
  */
-export function LinkFacts({ head, link }: { head: LinkHead; link: LinkKey }) {
+export function LinkFacts({ head, link, scope }: { head: LinkHead; link: LinkKey; scope?: string | null }) {
   const unbound = head.source.kind === "none";
   const source = useOfLinkSource(link, { enabled: unbound });
   const write = useSetOfLinkSource();
@@ -37,7 +38,7 @@ export function LinkFacts({ head, link }: { head: LinkHead; link: LinkKey }) {
     {
       key: "source",
       node: head.source.kind === "bound"
-        ? <>источник <Link className="tl-source-link" to={sourcePath(head.source.channelKey)}>{head.source.title}</Link>{head.source.contractor ? `, ${head.source.contractor}` : ""}</>
+        ? <>источник <Link className="tl-source-link" to={scopedTraffic(sourcePath(head.source.channelKey), scope)}>{head.source.title}</Link>{head.source.contractor ? `, ${head.source.contractor}` : ""}</>
         : <span className="tl-unbound">без источника</span>,
     },
     ...head.after.map((fact) => ({ key: `a:${fact}`, node: fact })),

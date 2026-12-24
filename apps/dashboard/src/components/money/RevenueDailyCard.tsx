@@ -1,64 +1,20 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { BUSINESS_TIME_ZONE, sumMills, toBusinessDate } from "@agency_hub_core/shared";
+import { sumMills } from "@agency_hub_core/shared";
 import { useRevenueChart, useRevenueChartComparison } from "@/api/overview";
 import { ChartTable } from "@/components/charts/ChartTable";
 import { MoneyDelta } from "@/components/money/Delta";
 import { ruPlural } from "@/lib/plural";
 import { RevenueLineChart, dayChange, type RevenueGoal, type RevenueLinePoint } from "@/components/charts/RevenueLineChart";
-import { businessDateRange } from "@/components/charts/scale";
+import { dailyPace, dailyPoints } from "@/lib/revenueSeries";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { Segmented } from "@/components/ui/Segmented";
 import { formatBusinessDateMonth, formatBusinessDateShort, formatMills, formatWindowRange } from "@/lib/format";
-import { businessDayOf, lastBusinessDayOf, mainRevenueWindow, revenueComparisonRange, type RevenueWindow } from "@/lib/revenueWindow";
+import { businessDayOf, mainRevenueWindow, revenueComparisonRange, type RevenueWindow } from "@/lib/revenueWindow";
 
-type Series = ReadonlyArray<{ businessDate: string; netAmountMills: number }>;
+export { dailyPace };
 
-/** Today in Hub's days: Moscow. */
-const today = () => toBusinessDate(new Date(), BUSINESS_TIME_ZONE);
-
-/** The days of the axis, the window's: inside it a day without operations is a zero. */
-function dailyPoints(current: Series, previous: Series | undefined, window: RevenueWindow | null): RevenueLinePoint[] {
-  const known = current.map((point) => point.businessDate).sort();
-  const from = window?.from ? businessDayOf(window.from) : known[0];
-  const to = window?.to ? lastBusinessDayOf(window.to) : known.at(-1);
-  if (!from || !to) return [];
-  const values = new Map(current.map((point) => [point.businessDate, point.netAmountMills]));
-  const before = new Map((previous ?? []).map((point) => [point.businessDate, point.netAmountMills]));
-  const comparisonDays = window?.comparisonFrom && window.comparisonTo
-    ? businessDateRange(businessDayOf(window.comparisonFrom), lastBusinessDayOf(window.comparisonTo))
-    : [];
-  const now = today();
-  return businessDateRange(from, to).map((date, index) => {
-    const previousDate = comparisonDays[index];
-    return {
-      date,
-      current: date > now ? null : values.get(date) ?? 0,
-      previous: previous && previousDate !== undefined ? before.get(previousDate) ?? 0 : null,
-      ...(previousDate === undefined ? {} : { previousDate }),
-      incomplete: date === now,
-    };
-  });
-}
-
-/** The average of whole mills, or nothing to average. */
-function averageMills(values: readonly number[]): number | null {
-  return values.length === 0 ? null : Math.round(Number(sumMills(values)) / values.length);
-}
-
-/**
- * Money a day (owner, 2026-11-28): the period's finished days only — today is still
- * going and would pull the average down — against the previous period's days.
- */
-export function dailyPace(points: readonly RevenueLinePoint[]) {
-  const current = averageMills(points.flatMap((point) => (point.current === null || point.incomplete ? [] : [point.current])));
-  const previous = averageMills(points.flatMap((point) => (point.previous === null || point.previous === undefined ? [] : [point.previous])));
-  const delta = current !== null && previous !== null ? current - previous : null;
-  const pct = delta !== null && previous ? (delta / Math.abs(previous)) * 100 : null;
-  return { current, days: points.filter((point) => point.current !== null && !point.incomplete).length, delta, pct };
-}
-
-function monthlyPoints(current: Series): RevenueLinePoint[] {
+function monthlyPoints(current: ReadonlyArray<{ businessDate: string; netAmountMills: number }>): RevenueLinePoint[] {
   const months = new Map<string, number[]>();
   for (const point of current) {
     const month = `${point.businessDate.slice(0, 7)}-01`;
@@ -103,9 +59,10 @@ export function RevenueDailyCard({ scope, title = "Доход по дням", pe
   const monthly = allowMonthly && period === "all" && step === "month";
   const series = daily.data?.series;
   const previousSeries = compared ? previous.data?.series : undefined;
+  const now = businessDayOf(windowAt ?? new Date().toISOString());
   const days = useMemo(
-    () => (!series ? [] : dailyPoints(series, previousSeries, period === "all" ? null : main)),
-    [main, period, previousSeries, series],
+    () => (!series ? [] : dailyPoints(series, previousSeries, period === "all" ? null : main, now)),
+    [main, now, period, previousSeries, series],
   );
   const points = useMemo(() => (!series ? [] : monthly ? monthlyPoints(series) : days), [days, monthly, series]);
   const pace = dailyPace(days);

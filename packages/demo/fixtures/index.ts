@@ -24,7 +24,7 @@ import { systemHandlers } from "./system.ts";
 import { teamHandlers } from "./team.ts";
 import { teamsHandlers } from "./teams.ts";
 import { todayHandlers } from "./today.ts";
-import { historyWithNewLinks, trafficLinkFansHandlers } from "./traffic-link-fans.ts";
+import { trafficLinkFansHandlers } from "./traffic-link-fans.ts";
 import { trafficSourcesHandlers } from "./traffic-sources.ts";
 import { moneyMonthHandlers } from "./money-month.ts";
 import { teamLedgerHandlers } from "./team-ledger.ts";
@@ -91,7 +91,7 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   // The rows Workboard is made of, by the cookie `hub-demo-rows`; else 404 (workboard-rows.ts).
   "workboard-rows": workboardRowsHandlers,
   // Трафик → Источники: the OnlyFans links by source, day by day (traffic-sources.ts).
-  "traffic-sources": { ...trafficSourcesHandlers, ofLinksHistoryGet: historyWithNewLinks(trafficSourcesHandlers.ofLinksHistoryGet!) },
+  "traffic-sources": trafficSourcesHandlers,
   // The page of one link: its fans, its source when it has none, given in memory (traffic-link-fans.ts).
   "traffic-link-fans": trafficLinkFansHandlers,
 };

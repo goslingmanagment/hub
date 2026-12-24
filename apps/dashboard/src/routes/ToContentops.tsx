@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
+import { CalendarDays } from "lucide-react";
 
 /**
  * «Публикации» and «Статистика → Контент» are ContentOps' screens (products package C2). Hub's server answers their
@@ -12,6 +13,10 @@ export function ToContentops() {
   const address = `${pathname}${search}${hash}`;
   const [stuck, setStuck] = useState(false);
   useLayoutEffect(() => {
+    if (import.meta.env.MODE === "demo") {
+      document.title = "ContentOps — демо Hub";
+      return;
+    }
     const key = "hub:to-contentops";
     let last: string | null;
     try {
@@ -27,6 +32,21 @@ export function ToContentops() {
     }
     window.location.replace(address);
   }, [address]);
+  if (import.meta.env.MODE === "demo") {
+    return (
+      <main className="entry-screen px-4">
+        <section className="card hub-unavailable">
+          <span className="hub-glyph"><CalendarDays size={23} aria-hidden /></span>
+          <h1 className="page-title">ContentOps</h1>
+          <p>Публикации и статистика контента открываются в отдельном приложении. В локальном демо Hub доступны задачи ContentOps.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link to="/" className="btn">К обзору</Link>
+            <Link to="/waiting?page=all#product-contentops" className="btn btn-primary">Задачи ContentOps</Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
   return (
     <div role="status" className="flex items-center justify-center h-full py-20 text-text-muted">
       {stuck ? "Публикации и статистика контента живут в ContentOps: откройте его." : "Открываем ContentOps…"}

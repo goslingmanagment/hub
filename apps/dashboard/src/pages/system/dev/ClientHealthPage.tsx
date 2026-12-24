@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
+import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
 import { useAdminClientHealth } from "@/api/queries";
@@ -7,6 +8,7 @@ import { staleDataText } from "@/components/shared/QueryNotice";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { Segmented } from "@/components/ui/Segmented";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatDayRange } from "@/lib/format";
@@ -59,6 +61,7 @@ function EmptyRow({ columns, children }: { columns: number; children: ReactNode 
  * person in them, so the page has none to show.
  */
 export function ClientHealthPage() {
+  const [detail, setDetail] = useState<"report" | "speed" | "counters" | "cache">("report");
   const { key } = useScreenPeriod("7d");
   const period: ClientHealthPeriod = key === "today" || key === "30d" ? key : "7d";
   const range = clientHealthRange(period, toBusinessDate(new Date(), MOSCOW_TIME_ZONE));
@@ -114,160 +117,178 @@ export function ClientHealthPage() {
           </div>
         </div>
       ) : (
-        <div className="space-y-6 sys-screen">
-          <Section
-            title="Проверка страницы ChatSpace"
-            description={<>Всего отчётов: {formatCount(model.reports)}, с ошибкой: {formatCount(model.failedReports)}.</>}
-            help={(
-              <p>
-                При запуске расширение проверяет, что на странице ChatSpace есть всё, на что оно опирается.
-                Отчёт с ошибкой значит: чего-то не нашлось, и зависящие от этого функции были выключены.
-              </p>
-            )}
-          >
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Версия расширения</th>
-                  <th>Версия ChatSpace</th>
-                  <th className="num">Отчётов</th>
-                  <th className="num">С ошибкой</th>
-                  <th>Что не найдено и в скольких отчётах</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.contract.length === 0 && <EmptyRow columns={5}>Отчётов о проверке нет.</EmptyRow>}
-                {model.contract.map((row) => (
-                  <tr key={row.key}>
-                    <td className="whitespace-nowrap font-medium">{row.version}</td>
-                    <td className={CELL_CODE}>{row.build}</td>
-                    <td className={CELL_NUMBER}>{row.reports}</td>
-                    <td className={CELL_NUMBER}>{row.failedReports}</td>
-                    <td className={`${CELL} sys-code-cell`}>{row.missing || "—"}</td>
+        <div className={isHubBeta ? "stack" : "space-y-6 sys-screen"}>
+          {isHubBeta && (
+            <div className="hub-filters">
+              <Segmented label="Отчёты расширения" value={detail} onChange={setDetail} options={[
+                { value: "report", label: "ChatSpace", count: model.reports },
+                { value: "speed", label: "Скорость" },
+                { value: "counters", label: "Счётчики", count: counters.length },
+                { value: "cache", label: "Хранилище" },
+              ]} />
+            </div>
+          )}
+          {(!isHubBeta || detail === "report") && (
+            <Section
+              title="Проверка страницы ChatSpace"
+              description={<>Всего отчётов: {formatCount(model.reports)}, с ошибкой: {formatCount(model.failedReports)}.</>}
+              help={(
+                <p>
+                  При запуске расширение проверяет, что на странице ChatSpace есть всё, на что оно опирается.
+                  Отчёт с ошибкой значит: чего-то не нашлось, и зависящие от этого функции были выключены.
+                </p>
+              )}
+            >
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Версия расширения</th>
+                    <th>Версия ChatSpace</th>
+                    <th className="num">Отчётов</th>
+                    <th className="num">С ошибкой</th>
+                    <th>Что не найдено и в скольких отчётах</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
-
-          <Section
-            title="Скорость"
-            description="Сколько времени занимают действия расширения, по версиям."
-            help={(
-              <p>
-                Медиана: половина замеров быстрее этого. «95 из 100»: быстрее этого 95 замеров из 100.
-                Если замеров меньше {formatCount(model.minGroupSize)}, показано только их число: по нескольким замерам судить нельзя.
-              </p>
-            )}
-          >
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Версия расширения</th>
-                  <th>Версия ChatSpace</th>
-                  <th className="num">Замеров</th>
-                  <th className="num">Среднее</th>
-                  <th className="num">Медиана</th>
-                  <th className="num">95 из 100</th>
-                  <th className="num">Самый долгий</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.perf.length === 0 && <EmptyRow columns={7}>Замеров скорости нет.</EmptyRow>}
-                {model.perf.map((block) => (
-                  <Fragment key={block.key}>
-                    <tr>
-                      <th colSpan={7} scope="rowgroup" className="sys-rowgroup">
-                        {block.label ?? block.metric}
-                        {block.label !== null && <span className="sys-code sys-rowgroup-code">{block.metric}</span>}
-                      </th>
+                </thead>
+                <tbody>
+                  {model.contract.length === 0 && <EmptyRow columns={5}>Отчётов о проверке нет.</EmptyRow>}
+                  {model.contract.map((row) => (
+                    <tr key={row.key}>
+                      <td className="whitespace-nowrap font-medium">{row.version}</td>
+                      <td className={CELL_CODE}>{row.build}</td>
+                      <td className={CELL_NUMBER}>{row.reports}</td>
+                      <td className={CELL_NUMBER}>{row.failedReports}</td>
+                      <td className={`${CELL} sys-code-cell`}>{row.missing || "—"}</td>
                     </tr>
-                    {block.rows.map((row) => (
-                      <tr key={row.key}>
-                        <td className="whitespace-nowrap font-medium">{row.version}</td>
-                        <td className={CELL_CODE}>{row.build}</td>
-                        <td className={CELL_NUMBER}>{row.count}</td>
-                        {row.suppressed ? (
-                          <td colSpan={4} className={`${CELL_CODE} text-right`}>мало замеров</td>
-                        ) : (
-                          <>
-                            <td className={CELL_NUMBER}>{row.mean}</td>
-                            <td className={CELL_NUMBER}>{row.p50}</td>
-                            <td className={CELL_NUMBER}>{row.p95}</td>
-                            <td className={CELL_NUMBER}>{row.max}</td>
-                          </>
-                        )}
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
+
+          {(!isHubBeta || detail === "speed") && (
+            <Section
+              title="Скорость"
+              description="Сколько времени занимают действия расширения, по версиям."
+              help={(
+                <p>
+                  Медиана: половина замеров быстрее этого. «95 из 100»: быстрее этого 95 замеров из 100.
+                  Если замеров меньше {formatCount(model.minGroupSize)}, показано только их число: по нескольким замерам судить нельзя.
+                </p>
+              )}
+            >
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Версия расширения</th>
+                    <th>Версия ChatSpace</th>
+                    <th className="num">Замеров</th>
+                    <th className="num">Среднее</th>
+                    <th className="num">Медиана</th>
+                    <th className="num">95 из 100</th>
+                    <th className="num">Самый долгий</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {model.perf.length === 0 && <EmptyRow columns={7}>Замеров скорости нет.</EmptyRow>}
+                  {model.perf.map((block) => (
+                    <Fragment key={block.key}>
+                      <tr>
+                        <th colSpan={7} scope="rowgroup" className="sys-rowgroup">
+                          {block.label ?? block.metric}
+                          {block.label !== null && <span className="sys-code sys-rowgroup-code">{block.metric}</span>}
+                        </th>
                       </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </Section>
+                      {block.rows.map((row) => (
+                        <tr key={row.key}>
+                          <td className="whitespace-nowrap font-medium">{row.version}</td>
+                          <td className={CELL_CODE}>{row.build}</td>
+                          <td className={CELL_NUMBER}>{row.count}</td>
+                          {row.suppressed ? (
+                            <td colSpan={4} className={`${CELL_CODE} text-right`}>мало замеров</td>
+                          ) : (
+                            <>
+                              <td className={CELL_NUMBER}>{row.mean}</td>
+                              <td className={CELL_NUMBER}>{row.p50}</td>
+                              <td className={CELL_NUMBER}>{row.p95}</td>
+                              <td className={CELL_NUMBER}>{row.max}</td>
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
 
-          <Section
-            title="Счётчики"
-            description="Сколько раз за период случилось событие, по всем версиям вместе."
-            help={(
-              <p>
-                Четыре критичных счётчика стоят наверху экрана и здесь не повторяются. Строки без названия — прочие коды;
-                те, что начинаются с CG-, — ошибки. Внизу служебные счётчики: что расширение не включило в отчёты. Это не ошибки.
-              </p>
-            )}
-          >
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Событие</th>
-                  <th>Код</th>
-                  <th className="num">Сколько раз</th>
-                </tr>
-              </thead>
-              <tbody>
-                {counters.length === 0 && <EmptyRow columns={3}>Счётчиков нет.</EmptyRow>}
-                {counters.map((row) => (
-                  <tr key={row.code}>
-                    <td>{row.label ?? "—"}</td>
-                    <td className={CELL_CODE}>{row.code}</td>
-                    <td className={CELL_NUMBER}>{row.total}</td>
+          {(!isHubBeta || detail === "counters") && (
+            <Section
+              title="Счётчики"
+              description="Сколько раз за период случилось событие, по всем версиям вместе."
+              help={(
+                <p>
+                  Четыре критичных счётчика стоят наверху экрана и здесь не повторяются. Строки без названия — прочие коды;
+                  те, что начинаются с CG-, — ошибки. Внизу служебные счётчики: что расширение не включило в отчёты. Это не ошибки.
+                </p>
+              )}
+            >
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Событие</th>
+                    <th>Код</th>
+                    <th className="num">Сколько раз</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
+                </thead>
+                <tbody>
+                  {counters.length === 0 && <EmptyRow columns={3}>Счётчиков нет.</EmptyRow>}
+                  {counters.map((row) => (
+                    <tr key={row.code}>
+                      <td>{row.label ?? "—"}</td>
+                      <td className={CELL_CODE}>{row.code}</td>
+                      <td className={CELL_NUMBER}>{row.total}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
 
-          <Section
-            title="Сколько расширение держит у себя"
-            description="Размер сохранённых данных и журналов расширения и число его элементов на странице ChatSpace."
-            help={(
-              <p>
-                Показано значение, которого не превышают 95 отчётов из 100. Нужно не меньше{" "}
-                {formatCount(model.minGroupSize)} отчётов.
-              </p>
-            )}
-          >
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Версия расширения</th>
-                  <th className="num">Сохранённые данные</th>
-                  <th className="num">Журналы</th>
-                  <th className="num">Элементов на странице</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.footprint.length === 0 && <EmptyRow columns={4}>Данных о размере нет.</EmptyRow>}
-                {model.footprint.map((row) => (
-                  <tr key={row.version}>
-                    <td className="whitespace-nowrap font-medium">{row.version}</td>
-                    <td className={CELL_NUMBER}>{row.caches}</td>
-                    <td className={CELL_NUMBER}>{row.logs}</td>
-                    <td className={CELL_NUMBER}>{row.domNodes}</td>
+          {(!isHubBeta || detail === "cache") && (
+            <Section
+              title="Сколько расширение держит у себя"
+              description="Размер сохранённых данных и журналов расширения и число его элементов на странице ChatSpace."
+              help={(
+                <p>
+                  Показано значение, которого не превышают 95 отчётов из 100. Нужно не меньше{" "}
+                  {formatCount(model.minGroupSize)} отчётов.
+                </p>
+              )}
+            >
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Версия расширения</th>
+                    <th className="num">Сохранённые данные</th>
+                    <th className="num">Журналы</th>
+                    <th className="num">Элементов на странице</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
+                </thead>
+                <tbody>
+                  {model.footprint.length === 0 && <EmptyRow columns={4}>Данных о размере нет.</EmptyRow>}
+                  {model.footprint.map((row) => (
+                    <tr key={row.version}>
+                      <td className="whitespace-nowrap font-medium">{row.version}</td>
+                      <td className={CELL_NUMBER}>{row.caches}</td>
+                      <td className={CELL_NUMBER}>{row.logs}</td>
+                      <td className={CELL_NUMBER}>{row.domNodes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
         </div>
       )}
     </div>

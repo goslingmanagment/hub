@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link, useNavigate } from "react-router";
 import type { AssignedPage } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
@@ -25,7 +26,7 @@ function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
   if (workers.length === 0) return <span className="muted">—</span>;
   const shown = workers.slice(0, SHOWN_WORKERS);
   const rest = workers.length - shown.length;
-  return (
+  if (!isHubBeta) return (
     <span className="settings-workers">
       {shown.map((worker, index) => (
         <span key={worker.userId}>
@@ -38,6 +39,30 @@ function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
       ))}
       {rest > 0 && <a href={workboardHref("access")} className="settings-link text-text-secondary">ещё {rest}</a>}
     </span>
+  );
+
+  return (
+    <div className="settings-workers">
+      {shown.map((worker, index) => (
+        <span key={worker.userId}>
+          <Link to={personHref(worker.userId, false, "pages")} className={`settings-link ${worker.invited ? "text-text-secondary" : ""}`}>
+            {worker.username}
+          </Link>
+          {worker.invited && <span className="text-text-secondary"> (приглашён)</span>}
+          {index < shown.length - 1 ? ", " : ""}
+        </span>
+      ))}
+      {rest > 0 && (
+        <details className="catalog-workers-more">
+          <summary>Ещё {rest}</summary>
+          {workers.slice(SHOWN_WORKERS).map((worker) => (
+            <Link key={worker.userId} to={personHref(worker.userId, false, "pages")} className="settings-link">
+              {worker.username}{worker.invited ? " (приглашён)" : ""}
+            </Link>
+          ))}
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -91,6 +116,7 @@ export function PageRow({
   const collectionRoute = buildPageCollectionRoute(page.label);
   const menu: RowMenuItem[] = [];
   if (page.platform === "fansly") {
+    if (isHubBeta && collection.action) menu.push({ label: "Аккаунт", onSelect: () => navigate(buildPageSectionRoute(page.label, "account")) });
     if (collection.action !== "login") menu.push({ label: "Войти в Fansly", onSelect: () => navigate(loginRoute) });
     menu.push({ label: verifyPage.isPending ? "Проверяем…" : "Проверить вход", onSelect: () => void handleVerify(), disabled: verifyPage.isPending });
   }
@@ -108,7 +134,11 @@ export function PageRow({
   return (
     <tr id={`page-${page.label}`} className={highlighted ? "settings-row-flash" : undefined}>
       <td>
-        <Link to={buildPageRoute(page.label)} className="settings-link font-medium">{page.label}</Link>
+        {isHubBeta ? (
+          <Link to={buildPageRoute(page.label)} className="settings-link font-medium" title={`Обзор · ${page.label}`}>{page.label}</Link>
+        ) : (
+          <Link to={buildPageRoute(page.label)} className="settings-link font-medium">{page.label}</Link>
+        )}
         <div className="settings-second">{handle ? `@${handle} · ` : ""}{platformName(page.platform)}</div>
       </td>
       <td className="status-col">
@@ -126,6 +156,11 @@ export function PageRow({
         <div className="settings-actions">
           {collection.action === "login" && <Link to={loginRoute} className="btn btn-sm">Войти в Fansly</Link>}
           {collection.action === "collection" && <Link to={collectionRoute} className="btn btn-sm">Сбор данных страницы</Link>}
+          {isHubBeta && (
+            page.platform === "fansly" && !collection.action && (
+              <Link to={buildPageSectionRoute(page.label, "account")} className="hub-drill" aria-label={`Аккаунт ${page.label}`}>Аккаунт</Link>
+            )
+          )}
           <RowMenu label={`Действия со страницей ${page.label}`} items={menu} />
         </div>
       </td>

@@ -43,8 +43,9 @@ export function useNotificationIncidents(params: {
   pageLabel?: string;
   limit?: number;
   offset?: number;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["notifications", "incidents", params],
     queryFn: () => kernel.notificationsIncidents({
       query: params as Parameters<typeof kernel.notificationsIncidents>[0]["query"],

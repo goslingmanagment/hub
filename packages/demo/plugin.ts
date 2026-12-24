@@ -268,9 +268,17 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
           const role = as === "anon" ? "anon" : ROLES.find((item) => item === as) ?? "owner";
           const next = role === "anon" ? null : safeNext(url.searchParams.get("next"));
           const narrow = role !== "anon" && url.searchParams.get("narrow") === "1";
+          // Shareable inbox previews. The matching incidents are also available on the failures screen.
+          const inbox = url.searchParams.get("inbox");
+          const inboxCookie = inbox && ["owner", "0", "6", "40", "partial", "default"].includes(inbox)
+            ? [kernelOperations.mattersList.path, kernelOperations.notificationsIncidents.path].map((path) =>
+              inbox === "default" ? `${SCENARIO_COOKIE}=; Path=${path}; SameSite=Lax; Max-Age=0`
+                : `${SCENARIO_COOKIE}=matters-${inbox}; Path=${path}; SameSite=Lax`)
+            : [];
           response.statusCode = 302;
           response.setHeader("set-cookie", [
             `${ROLE_COOKIE}=${role}; Path=/; SameSite=Lax`,
+            ...inboxCookie,
             narrow ? `${NARROW_COOKIE}=1; Path=/; SameSite=Lax` : `${NARROW_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`,
           ]);
           response.setHeader("location", next ?? home(role));

@@ -1,5 +1,8 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { FindField } from "@/components/ui/FindField";
+import { Segmented } from "@/components/ui/Segmented";
 import { Plus } from "lucide-react";
 import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
 import {
@@ -100,7 +103,16 @@ export function ModelsPagesPage() {
   const models = modelsQuery.data;
   const modelList = models ?? [];
   const modelsUnavailable = !models;
-  const lit = useAnchoredPage(pages !== undefined);
+  const { hash } = useLocation();
+  const [cut, setCut] = useState<"all" | "attention">("all");
+  const [platform, setPlatform] = useState("");
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const filtered = cut !== "all" || !!platform || !!term;
+  const reset = () => { setCut("all"); setPlatform(""); setQuery(""); };
+  // An incoming anchor must reveal its target, even after filtering this same catalog.
+  useEffect(() => { if (hash.startsWith("#page-")) reset(); }, [hash]);
+  const lit = useAnchoredPage(pages !== undefined && !filtered);
   const workersOf = useMemo(() => workersByPage(usersQuery.data), [usersQuery.data]);
 
   const engineStatusOf = (pageLabel: string) => {
@@ -188,6 +200,27 @@ export function ModelsPagesPage() {
   const collections = new Map(pages.map((page) => [page.label, collectionOf(page)]));
   const loginPages = pages.filter((page) => page.platform === "fansly" && collections.get(page.label)?.kind === "login").map((page) => page.label);
 
+  const attention = (page: AssignedPage) => {
+    const status = collections.get(page.label);
+    return status?.word?.tone === "broken" || status?.word?.tone === "attention" || status?.action === "login";
+  };
+  const platforms = [
+    { key: "fansly", title: "Fansly" }, { key: "onlyfans", title: "OnlyFans" }, { key: "telegram", title: "Telegram" },
+  ].filter((option) => option.key === platform || pages.some((page) => page.platform === option.key));
+  const matching = new Set(pages.filter((page) => !platform || page.platform === platform).filter((page) => !term || [
+    page.label, page.username, page.displayName, page.modelName, page.modelSlug,
+    ...(workersOf?.(page.label) ?? []).map((worker) => worker.username),
+  ].join(" ").toLowerCase().includes(term)));
+  const count = (test: (page: AssignedPage) => boolean) => [...matching].filter(test).length;
+  const visible = groups.flatMap((group, index) => {
+    if (!filtered) return [{ group, index, total: group.pages.length }];
+    const rows = group.pages.filter((page) => matching.has(page) && (
+      cut === "all" || attention(page)
+    ));
+    const emptyModel = !group.pages.length && !platform && cut === "all" && [group.name, group.slug].join(" ").toLowerCase().includes(term);
+    return rows.length || emptyModel ? [{ group: { ...group, pages: rows }, index, total: group.pages.length }] : [];
+  });
+
   // One quiet notice for every part that did not come (no more than two notices with the login one).
   const partial: string[] = [];
   if (pagesQuery.isError) partial.push(staleDataText(pagesQuery.dataUpdatedAt));
@@ -236,10 +269,33 @@ export function ModelsPagesPage() {
           />
         )}
 
-        {groups.map((group, index) => (
+        {isHubBeta && (
+          <>
+            <UnfinishedConnections />
+            {groups.length > 0 && (
+              <div className="hub-filters">
+                <Segmented label="Показать страницы" value={cut} onChange={setCut} options={[
+                  { value: "all", label: "Все", count: matching.size },
+                  { value: "attention", label: "Есть проблемы", count: count(attention) },
+                ]} />
+                <select className="select hub-platform-choice" aria-label="Площадка" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+                  <option value="">Все площадки</option>
+                  {platforms.map((option) => <option key={option.key} value={option.key}>{option.title}</option>)}
+                </select>
+                <FindField label="Модель, страница или логин" value={query} onChange={setQuery} />
+              </div>
+            )}
+            {filtered && visible.length === 0 && (
+              <StatusPanel title="Нет подходящих страниц" action={<button type="button" className="btn btn-sm" onClick={reset}>Сбросить фильтры</button>} />
+            )}
+          </>
+        )}
+        {visible.map(({ group, index, total }) => (
           <ModelCard
             key={group.slug}
             group={group}
+            total={total}
+            canMove={!filtered && modelList.length > 1}
             first={index === 0}
             last={index >= modelList.length - 1}
             reorderPending={reorder.isPending}
@@ -258,11 +314,12 @@ export function ModelsPagesPage() {
           />
         ))}
 
-        <UnfinishedConnections />
-
+        {!isHubBeta && <UnfinishedConnections />}
         <Disclosure label="Подробнее">
           <p>Порядок моделей задаёт порядок в фильтре страницы и в списках консоли.</p>
-          <p>«Кто работает»: чаттеры с доступом к странице; доступы меняются в «Команда → Сотрудники».</p>
+          <p>{isHubBeta
+            ? "В колонке «Кто работает» показаны чаттеры с доступом. Настроить доступ можно в разделе «Люди»."
+            : "«Кто работает»: чаттеры с доступом к странице; доступы меняются в «Команда → Сотрудники»."}</p>
           <p>Отключённая страница сохраняет собранную историю.</p>
         </Disclosure>
       </div>

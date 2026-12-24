@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -17,7 +18,9 @@ import { ruPlural } from "@/lib/plural";
 import { isUncertainActionFailure } from "./ofapi-actions/form-values.ts";
 const labels: Record<OfapiTypedExportProfile, string> = { profile_visitors: "Посетители профиля", fans: "Фаны", tracking_links: "Трекинг-ссылки", trial_links: "Пробные ссылки", smart_links: "Смарт-ссылки" };
 const fanTypeLabels: Record<string, string> = { all: "Все", active: "Активные", expired: "Бывшие", latest: "Новые" };
-const daysAgo = (days: number) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+// This is the date behind OFAPI_FROZEN_NOTE. The last full UTC day precedes shutdown.
+const ARCHIVE_END = Date.UTC(2026, 10, 1);
+const daysAgo = (days: number, until = Date.now()) => new Date(until - days * 86400000).toISOString().slice(0, 10);
 const metric = (value: number | string | null) => value === null ? "—" : typeof value === "number" ? value.toLocaleString("ru-RU") : /^-?\d+(\.\d+)?$/.test(value) ? Number(value).toLocaleString("ru-RU") : value;
 const credits = (count: number) => `${count} ${ruPlural(count, "кредит", "кредита", "кредитов")}`;
 /** "2026-09-01…" → "01.09.2026": the export window is a run of UTC days. */
@@ -119,7 +122,10 @@ export function OfapiExportsPage() {
   const pages = useOfapiExportPages(); const [selectedPage, setSelectedPage] = useState(0);
   const pageId = selectedPage || pages.data?.pages[0]?.id || 0;
   const [profile, setProfile] = useState<OfapiTypedExportProfile>("profile_visitors");
-  const [from, setFrom] = useState(daysAgo(7)); const [to, setTo] = useState(daysAgo(1));
+  const [dates, setDates] = useState<{ from: string; to: string } | null>(null);
+  const [today] = useState(Date.now);
+  const until = isHubBeta && ofapi.status === "off" ? Math.min(today, ARCHIVE_END) : today;
+  const { from, to } = dates ?? { from: daysAgo(7, until), to: daysAgo(1, until) };
   const [maxCredits, setMaxCredits] = useState(10); const [startCredits, setStartCredits] = useState(2);
   const [fanType, setFanType] = useState<"all" | "active" | "expired" | "latest">("all");
   const [source, setSource] = useState<"export" | "rest">("export");
@@ -207,9 +213,12 @@ export function OfapiExportsPage() {
     {owner && <OfapiOffBar ofapi={ofapi} />}
     <div className="sys-export-row">
       <label className="w-full sm:w-64"><span className="field-label">Страница</span><select disabled={busy || !pages.data} className="select" value={pageId} onChange={e => { setSelectedPage(Number(e.target.value)); setSelectedJob(""); clearPreview(); }}>{pages.data?.pages.map(page => <option key={page.id} value={page.id}>{page.label}</option>)}</select></label>
-      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">С</span><input disabled={busy} className="input" type="date" value={from} onChange={e => { setFrom(e.target.value); clearPreview(); }} /></label>
-      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">По</span><input disabled={busy} className="input" type="date" max={daysAgo(1)} value={to} onChange={e => { setTo(e.target.value); clearPreview(); }} /></label>
+      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">С</span><input disabled={busy} className="input" type="date" value={from} onChange={e => { setDates({ from: e.target.value, to }); clearPreview(); }} /></label>
+      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">По</span><input disabled={busy} className="input" type="date" max={daysAgo(1)} value={to} onChange={e => { setDates({ from, to: e.target.value }); clearPreview(); }} /></label>
       <span className="cell-second sys-export-utc">дни по UTC</span>
+      {isHubBeta && dates && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDates(null); clearPreview(); }}>
+        {ofapi.status === "off" ? "Неделя до отключения" : "Последние 7 дней"}
+      </button>}
     </div>
     {loadError && <Notice tone="danger" role="alert">{loadError}</Notice>}
     {pages.isError && !pages.data && <button type="button" className="btn" disabled={pages.isFetching} onClick={() => void pages.refetch()}>Повторить загрузку страниц</button>}
@@ -228,8 +237,7 @@ export function OfapiExportsPage() {
         if (inFlight.current || reviewSnapshot === null) return;
         setSelectedPage(unconfirmedQuote.body.pageId);
         setProfile(unconfirmedQuote.body.profile);
-        setFrom(unconfirmedQuote.body.startDate.slice(0, 10));
-        setTo(unconfirmedQuote.body.endDate.slice(0, 10));
+        setDates({ from: unconfirmedQuote.body.startDate.slice(0, 10), to: unconfirmedQuote.body.endDate.slice(0, 10) });
         setMaxCredits(unconfirmedQuote.body.maxCredits ?? 10);
         setFanType(unconfirmedQuote.body.fanType ?? "all");
         clearPreview();
@@ -240,7 +248,7 @@ export function OfapiExportsPage() {
     />}
     <section className="card" aria-labelledby="export-visitors-title">
       <div className="card-header">
-        <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">Пропущенные дни остаются неизвестными; категории посетителей могут пересекаться.</p></div>
+        <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">{isHubBeta ? "Категории могут пересекаться. Прочерк означает, что данных нет." : "Пропущенные дни остаются неизвестными; категории посетителей могут пересекаться."}</p></div>
         <label className="flex items-center gap-2 text-sm text-text-secondary"><span>Источник</span><select disabled={busy} className="select w-auto min-h-[32px] py-1" value={source} onChange={e => setSource(e.target.value as typeof source)}><option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option></select></label>
       </div>
       {!windowError && pageId > 0 && visitors.isPending && <p role="status" className="px-6 py-4 text-text-secondary">Загружаем посетителей…</p>}
@@ -252,7 +260,7 @@ export function OfapiExportsPage() {
     <section className="card" aria-labelledby="export-jobs-title">
       <div className="card-header">
         <h2 id="export-jobs-title" className="card-title">Выгрузки</h2>
-        {owner && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
+        {owner && (!isHubBeta || ofapi.status !== "off") && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
       </div>
       {!validStartCredits && <div className="px-6 pt-4"><p role="alert" className="notice notice-danger">Лимит на запуск — целое число от 1 до 50.</p></div>}
       {pageId > 0 && jobs.isPending && <p role="status" className="px-6 py-4 text-sm text-text-muted">Загружаем выгрузки…</p>}

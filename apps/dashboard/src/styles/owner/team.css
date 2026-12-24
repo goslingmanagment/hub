@@ -1,0 +1,101 @@
+.team-screen { gap: var(--hub-gap, 18px); }
+.application-progress {
+  display: inline-flex; gap: 9px; align-items: center; white-space: nowrap; color: var(--ui-text-2);
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.application-progress > span { width: clamp(52px, 6vw, 106px); height: 6px; background: var(--ui-track); border-radius: 6px; }
+.application-progress i { display: block; height: 100%; background: var(--ui-series-1); border-radius: inherit; }
+.application-progress[data-state=sent] i { background: var(--ui-good); }
+.application-progress[data-state=abandoned] i { background: var(--ui-series-compare); }
+.hub-applications .team-link { display: inline-flex; color: var(--ui-text); }
+.hub-applications .data-table td { padding-block: 14px; }
+.application-summary { display: grid; gap: 10px; }
+.application-summary > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.application-summary .application-progress { margin-left: auto; }
+.application-summary .application-progress > span { width: min(30vw, 280px); }
+.application-summary > p { margin: 0; }
+.application-reader { display: flex; align-items: start; gap: 18px; }
+.application-reader > .stack { flex: 1 1 620px; min-width: 0; }
+.application-reader > nav {
+  flex: 0 1 245px; position: sticky; top: 24px; display: grid; gap: 3px; align-content: start; max-height: 80vh; overflow: auto;
+}
+.application-reader nav a {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px;
+  color: var(--ui-text-2); font-weight: 525; border-radius: 10px; overflow-wrap: anywhere;
+}
+.application-reader nav a:hover { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.application-reader nav a span { color: var(--ui-text-3); font-size: 13px; }
+.application-reader h2 { scroll-margin-block: 40px; }
+.application-reader h2:target { color: var(--ui-accent); }
+.application-reader .application-answer + .application-answer { border-top: 1px solid var(--ui-line-soft); padding-top: 12px; }
+.application-reader .application-answer { grid-template-columns: minmax(165px, 1fr) 2fr; }
+.hub-proposals summary {
+  display: flex; align-items: center; gap: 10px; font-weight: 570; cursor: pointer; list-style: none;
+  padding: 14px var(--hub-pad); color: var(--ui-text);
+}
+.hub-proposals summary:hover { color: var(--ui-accent); }
+.hub-proposals summary > svg { margin-left: auto; color: var(--ui-text-3); }
+.hub-proposals summary::-webkit-details-marker { display: none; }
+.hub-proposals[open] summary > svg { transform: rotate(180deg); }
+.hub-proposals .hub-count { background: var(--ui-warn-soft); color: var(--ui-warn-text); }
+.hub-proposals .card-body { padding-top: 0; }
+.hub-people .registry-who { min-width: 150px; }
+.hub-people .registry-table .ui-table td { vertical-align: middle; padding-block: 13px; }
+.hub-people .registry-table .ui-table th { background: var(--ui-hover-soft); }
+.hub-people .registry-mark { display: inline-flex; }
+.profile-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: var(--hub-pad); }
+.profile-strip > * { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-weight: 535; }
+.profile-strip .hub-initials { width: 44px; height: 44px; font-size: 16px; }
+.profile-strip a:hover { color: var(--ui-accent); }
+.profile-strip a .hub-meta { margin-bottom: 3px; }
+.hub-profile > .ui-tabs { max-width: 100%; overflow-x: auto; }
+@media (max-width: 940px) {
+  .application-reader { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .application-reader > nav { display: flex; overflow: auto; position: static; }
+  .application-reader nav a { white-space: nowrap; padding: 6px 10px; gap: 6px; }
+  .hub-applications .data-table :is(td,th):nth-child(4) { display: none; }
+  .profile-strip > * { flex-basis: calc(50% - 12px); }
+}
+@media (max-width: 720px) {
+  .application-reader .application-answer { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  .application-summary .application-progress { width: 100%; }
+  .application-summary .application-progress > span { flex: 1; }
+  .hub-applications .data-table { display: block; width: 100%; min-width: 0; }
+  .hub-applications .data-table thead { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden; }
+  .hub-applications .data-table tbody { display: block; }
+  .hub-applications .data-table tbody tr {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center;
+    border-top: 1px solid var(--ui-line-soft); padding: 15px var(--hub-pad);
+  }
+  .hub-applications .data-table tbody tr td { position: static; border: 0; padding: 0; box-shadow: none; min-width: 0; }
+  .hub-applications .data-table tbody td:nth-child(6) { grid-area: 1/2; text-align: right; }
+  .hub-applications .data-table tbody td:nth-child(3) { grid-area: 3/1/4/-1; color: var(--ui-text-3); }
+  .hub-applications .data-table tbody td:nth-child(5) { text-align: right; font-size: 12px; }
+  .hub-applications .team-link { overflow-wrap: anywhere; white-space: normal; gap: 7px; }
+  .profile-strip { gap: 14px 12px; }
+  .profile-strip .hub-initials { display: none; }
+  .hub-profile .registry-order__row { flex-wrap: wrap; }
+}
+@media (max-width: 750px) {
+  .hub-people .registry-table .ui-table,
+  .hub-people .registry-table tbody { display: block; min-width: 0; width: 100%; }
+  .hub-people .registry-table thead { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden; }
+  .hub-people .registry-table tbody tr {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 8px; align-items: center;
+    border-bottom: 1px solid var(--ui-line-soft); padding: 14px var(--hub-pad);
+  }
+  .hub-people .registry-table .registry-who { min-width: 0; overflow-wrap: anywhere; }
+  .hub-people .registry-table .ui-table tr td {
+    position: static; width: auto; min-width: 0; border: 0; padding: 0;
+    box-shadow: none; white-space: normal; font-size: 13px;
+  }
+  .hub-people .registry-table td:nth-child(2) { justify-self: end; }
+  .hub-people .registry-table td:nth-child(n+3) { grid-column: 1/-1; margin-left: 43px; }
+  .hub-people .registry-table td:has(.people-dash) { display: none; }
+  .hub-people .registry-table .ui-table__more { display: none; }
+}
+.hub-profile > .section-tabs { margin-block: -6px 0; }
+@media (max-width: 720px) {
+  .hub-applications .data-table thead, .hub-people .registry-table thead { width: 1px; }
+  .hub-applications .data-table tbody td:nth-child(3):has(.team-muted) { display: none; }
+}

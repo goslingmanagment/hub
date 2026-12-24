@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -41,6 +42,19 @@ export function SectionTabs({ items, label, sub = false, current: currentTo, end
   if (all.length < 2) return null;
   return (
     <nav aria-label={label} className={sub ? "section-subnav" : "section-tabs"}>
+      {isHubBeta && !sub && (all.length > 3 || end) && (
+        <Menu
+          label={label}
+          align="start"
+          items={all.map((item) => ({ label: item.label, checked: item === current, onSelect: () => navigate(item.to) }))}
+          renderTrigger={({ ref, ...trigger }) => (
+            <button type="button" className="btn hub-section-picker" ref={ref} {...trigger}>
+              {current?.label ?? label}
+              <ChevronDown size={16} aria-hidden />
+            </button>
+          )}
+        />
+      )}
       {items.map((item) => (
         <Link
           key={item.to}

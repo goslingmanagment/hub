@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Check, Pencil, RotateCcw, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { AdminPersonUpdateBody } from "@agency_hub_core/contracts";
@@ -163,7 +164,7 @@ export function EditButton({ onClick, children = "Изменить" }: { onClick
 export function PersonBlock({ person, onEdit }: { person: RegistryPerson; onEdit: (() => void) | undefined }) {
   const telegram = [person.telegram.handle ? `@${person.telegram.handle}` : null, person.telegram.userId ? `id ${person.telegram.userId}` : null].filter(Boolean).join(", ");
   const doneSteps = person.onboarding.filter((step) => step.doneAt !== null).length;
-  return (
+  if (!isHubBeta) return (
     <Card title="Человек" actions={onEdit && <EditButton onClick={onEdit} />}>
       <KeyValue
         items={[
@@ -171,6 +172,20 @@ export function PersonBlock({ person, onEdit }: { person: RegistryPerson; onEdit
           { label: "Код", value: <code className="registry-code">{person.code}</code> },
           { label: "Роль", value: PERSON_ROLE_WORD[person.role] ?? person.role },
           { label: "Состояние", value: `${PERSON_STATE_WORD[person.state] ?? person.state}${person.state === "left" && person.leftOn ? `, с ${formatDay(person.leftOn)}` : ""}` },
+          { label: "Telegram", value: telegram || "—" },
+          { label: "Тег отчёта", value: person.telegram.reportTag ?? "—" },
+          ...(person.onboarding.length > 0 ? [{ label: "Оформление", value: `${doneSteps} из ${person.onboarding.length} ${ruPlural(person.onboarding.length, "шага", "шагов", "шагов")}: ${person.onboarding.map((step) => `${step.step}${step.doneAt ? "" : " (нет)"}`).join(", ")}` }] : []),
+          ...(person.note ? [{ label: "Заметка", value: person.note }] : []),
+        ]}
+      />
+    </Card>
+  );
+
+  return (
+    <Card title="Данные профиля" actions={onEdit && <EditButton onClick={onEdit} />}>
+      <KeyValue
+        items={[
+          ...(person.state === "left" && person.leftOn ? [{ label: "Дата ухода", value: formatDay(person.leftOn) }] : []),
           { label: "Telegram", value: telegram || "—" },
           { label: "Тег отчёта", value: person.telegram.reportTag ?? "—" },
           ...(person.onboarding.length > 0 ? [{ label: "Оформление", value: `${doneSteps} из ${person.onboarding.length} ${ruPlural(person.onboarding.length, "шага", "шагов", "шагов")}: ${person.onboarding.map((step) => `${step.step}${step.doneAt ? "" : " (нет)"}`).join(", ")}` }] : []),

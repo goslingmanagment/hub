@@ -1,8 +1,10 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { useAdminDbStats } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
@@ -40,6 +42,8 @@ function formatBytes(bytes: number | null | undefined): string {
 export function DbStatsPage() {
   const query = useAdminDbStats();
   const { data, isLoading, isError } = query;
+  const [tableFilter, setTableFilter] = useState("");
+  const [migrationFilter, setMigrationFilter] = useState("");
   const [allTables, setAllTables] = useState(false);
   const [allMigrations, setAllMigrations] = useState(false);
 
@@ -60,13 +64,15 @@ export function DbStatsPage() {
 
   const tables = data.tables ?? [];
   const migrations = data.migrations ?? [];
-  const shownTables = allTables ? tables : tables.slice(0, TABLES_SHOWN);
+  const foundTables = tables.filter((row) => row.table.toLowerCase().includes(tableFilter.trim().toLowerCase()));
+  const shownTables = allTables ? foundTables : foundTables.slice(0, TABLES_SHOWN);
   // The latest first: the one applied last is what a deploy is checked against.
   const latestFirst = [...migrations].reverse();
-  const shownMigrations = allMigrations ? latestFirst : latestFirst.slice(0, MIGRATIONS_SHOWN);
+  const foundMigrations = latestFirst.filter((row) => (row.name ?? "").toLowerCase().includes(migrationFilter.trim().toLowerCase()));
+  const shownMigrations = allMigrations ? foundMigrations : foundMigrations.slice(0, MIGRATIONS_SHOWN);
 
   // A size is not money: the sum is the bytes' own, for show only. An unknown table size stays out, never a zero.
-  const known = tables.map((t) => t.totalBytes).filter((bytes): bytes is number => bytes != null && Number.isFinite(bytes));
+  const known = tables.map((t) => t.totalBytes).filter((bytes): bytes is number => bytes != null && bytes >= 0 && Number.isFinite(bytes));
   const total = known.length === 0 ? null : known.reduce((sum, bytes) => sum + bytes, 0);
   const lastMigration = latestFirst[0];
 
@@ -90,10 +96,17 @@ export function DbStatsPage() {
 
       <section className="card" aria-labelledby="db-tables-title">
         <div className="card-header">
-          <div>
-            <h2 id="db-tables-title" className="card-title">Таблицы</h2>
-            <p className="card-description">Самые большие сверху.</p>
-          </div>
+          {isHubBeta ? (
+            <>
+              <h2 id="db-tables-title" className="card-title">Таблицы <span className="hub-count">{foundTables.length}</span></h2>
+              <FindField label="Название таблицы" value={tableFilter} onChange={setTableFilter} />
+            </>
+          ) : (
+            <div>
+              <h2 id="db-tables-title" className="card-title">Таблицы</h2>
+              <p className="card-description">Самые большие сверху.</p>
+            </div>
+          )}
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -106,31 +119,46 @@ export function DbStatsPage() {
               </tr>
             </thead>
             <tbody>
-              {tables.length === 0 && (
+              {foundTables.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="text-center text-text-secondary">Данных о таблицах нет.</td>
+                  <td colSpan={4} className="text-center text-text-secondary">{tableFilter.trim() ? "Таблица не найдена." : "Данных о таблицах нет."}</td>
                 </tr>
               )}
               {shownTables.map((t) => (
                 <tr key={t.table}>
                   <td><span className="sys-code sys-code-strong">{t.table}</span></td>
                   <td className="num">{t.rowEstimate != null ? Number(t.rowEstimate).toLocaleString("ru-RU") : "—"}</td>
-                  <td className="num">{formatBytes(t.totalBytes)}</td>
+                  <td className="num">
+                    <div className={isHubBeta ? "hub-storage" : undefined}>
+                      {isHubBeta && total !== null && total > 0 && t.totalBytes != null && t.totalBytes >= 0 && (
+                        <meter min={0} max={total} value={t.totalBytes}
+                          aria-label="Доля в известном объёме базы" title={`${(100 * t.totalBytes / total).toFixed(1)}%`} />
+                      )}
+                      {formatBytes(t.totalBytes)}
+                    </div>
+                  </td>
                   <td className="num">{formatBytes(t.indexBytes)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <ShowAll total={tables.length} shown={TABLES_SHOWN} open={allTables} onToggle={() => setAllTables((value) => !value)} />
+        <ShowAll total={foundTables.length} shown={TABLES_SHOWN} open={allTables} onToggle={() => setAllTables((value) => !value)} />
       </section>
 
       <section className="card" aria-labelledby="db-migrations-title">
         <div className="card-header">
-          <div>
-            <h2 id="db-migrations-title" className="card-title">Миграции</h2>
-            <p className="card-description">Последние применённые сверху.</p>
-          </div>
+          {isHubBeta ? (
+            <>
+              <h2 id="db-migrations-title" className="card-title">Миграции <span className="hub-count">{foundMigrations.length}</span></h2>
+              <FindField label="Название миграции" value={migrationFilter} onChange={setMigrationFilter} />
+            </>
+          ) : (
+            <div>
+              <h2 id="db-migrations-title" className="card-title">Миграции</h2>
+              <p className="card-description">Последние применённые сверху.</p>
+            </div>
+          )}
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -141,9 +169,9 @@ export function DbStatsPage() {
               </tr>
             </thead>
             <tbody>
-              {migrations.length === 0 && (
+              {foundMigrations.length === 0 && (
                 <tr>
-                  <td colSpan={2} className="text-center text-text-secondary">Миграций нет.</td>
+                  <td colSpan={2} className="text-center text-text-secondary">{migrationFilter.trim() ? "Миграция не найдена." : "Миграций нет."}</td>
                 </tr>
               )}
               {shownMigrations.map((m) => (
@@ -156,7 +184,7 @@ export function DbStatsPage() {
           </table>
         </div>
         <ShowAll
-          total={migrations.length}
+          total={foundMigrations.length}
           shown={MIGRATIONS_SHOWN}
           open={allMigrations}
           onToggle={() => setAllMigrations((value) => !value)}

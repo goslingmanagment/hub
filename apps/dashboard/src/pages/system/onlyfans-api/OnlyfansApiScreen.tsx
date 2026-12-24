@@ -1,4 +1,6 @@
-import { ScreenSections } from "@/components/layout/ScreenSections";
+import { isHubBeta } from "@/lib/hubEdition";
+import { ScreenSections as ClassicSections } from "@/components/layout/ScreenSections";
+import { ScreenSections as BetaSections } from "@/components/layout/ScreenSections.beta";
 import { useRole } from "../shared.js";
 import { OfapiActions } from "./OfapiActions.js";
 import { OfapiExportsPage } from "./OfapiExportsPage.js";
@@ -7,6 +9,8 @@ import { OfapiSaidAbove } from "./OfapiOffBar.js";
 import { CollectionTab } from "./rules/CollectionTab.js";
 import { OfapiStateNotice, StatePage } from "./StatePage.js";
 import { ToolsPage } from "./ToolsPage.js";
+
+const ScreenSections = isHubBeta ? BetaSections : ClassicSections;
 
 const SECTIONS = {
   state: () => <StatePage />,

@@ -1,4 +1,5 @@
-import { Fragment, useRef, useState } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { AgentHydrationRequest, AgentHydrationRequestDecideBody } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
 import { hydrationRequestTakesApproval, useAgentHydrationRequests, useDecideAgentHydrationRequest } from "@/api/queries";
@@ -254,7 +255,8 @@ function RequestDetails({ request }: { request: AgentHydrationRequest }) {
  * every decision is the row's own `requestRef`, `rowVersion`, `coverageFingerprint`;
  * the page filter only narrows the rows.
  */
-export function AgentRequestsCard({ state, pageLabel, ofapi, onShowAllPages }: {
+export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onShowAllPages }: {
+  filterControl?: ReactNode;
   state: string;
   pageLabel: string | null;
   ofapi: OfapiView;
@@ -319,13 +321,25 @@ export function AgentRequestsCard({ state, pageLabel, ofapi, onShowAllPages }: {
   return (
     <section className="card" aria-labelledby="agent-requests-title">
       <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="agent-requests-title" className="card-title">Заявки агентов</h2>
-          <p className="card-description sys-measure">
-            На OnlyFans чтение истории тратит кредиты, поэтому заявка выполняется только после одобрения и только в пределах лимитов.
-            На Fansly одобрять нечего: историю читает сбор данных.
-          </p>
-        </div>
+        {isHubBeta ? (
+          <>
+            <div className="min-w-0">
+              <h2 id="agent-requests-title" className="card-title">
+                Заявки агентов {data && <span className="hub-count">{items.length}{all.length >= limit ? "+" : ""}</span>}
+              </h2>
+              <p className="card-description sys-measure">Чтение OnlyFans требует одобрения и расходует кредиты.</p>
+            </div>
+            {filterControl}
+          </>
+        ) : (
+          <div className="min-w-0">
+            <h2 id="agent-requests-title" className="card-title">Заявки агентов</h2>
+            <p className="card-description sys-measure">
+              На OnlyFans чтение истории тратит кредиты, поэтому заявка выполняется только после одобрения и только в пределах лимитов.
+              На Fansly одобрять нечего: историю читает сбор данных.
+            </p>
+          </div>
+        )}
       </div>
       {isError && data && (
         <div className="card-body sys-card-notice">

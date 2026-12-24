@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 /**
  * Group applications: «Анкеты», the site's model questionnaires. They stayed in
  * the console when «Команда» moved to Workboard (hiring models is not the team's
@@ -7,8 +8,8 @@
 import { Route } from "react-router";
 import { named, Owner } from "./shared.js";
 
-const ModelApplicationsPage = named(() => import("@/pages/applications/ModelApplicationsPage"), "ModelApplicationsPage");
-const ModelApplicationPage = named(() => import("@/pages/applications/ModelApplicationPage"), "ModelApplicationPage");
+const ModelApplicationsPage = named(() => isHubBeta ? import("@/pages/applications/ModelApplicationsPage.beta") : import("@/pages/applications/ModelApplicationsPage"), "ModelApplicationsPage");
+const ModelApplicationPage = named(() => isHubBeta ? import("@/pages/applications/ModelApplicationPage.beta") : import("@/pages/applications/ModelApplicationPage"), "ModelApplicationPage");
 
 export function applicationsRoutes() {
   return (

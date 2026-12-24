@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import { formatMills } from "@/lib/format";
 import { SOURCE_LABELS } from "@/lib/revenueDisplay";
@@ -40,24 +41,25 @@ export function IncomeKinds({ rows, label, compare, previousLabel = "Прошл�
   label: string;
   compare: boolean;
   previousLabel?: string;
-  amountLink?: ((row: IncomeKindRow, previous: boolean) => string | null) | undefined;
+  amountLink?: ((type: string | undefined, previous: boolean) => string | null) | undefined;
   /** The last row, from the server's own total. */
   total?: { label: string; currentNetMills: number; previousNetMills: number | null; deltaNetMills: number | null; deltaPct: number | null } | undefined;
 }) {
-  const amount = (row: IncomeKindRow, previous: boolean) => {
+  const amount = (row: Omit<IncomeKindRow, "canonicalType"> & { canonicalType?: string }, previous: boolean) => {
     const value = previous ? row.previousNetMills : row.currentNetMills;
     if (value === null) return "—";
-    const to = amountLink?.(row, previous) ?? null;
-    return to ? <Link className="money-link" to={to}>{formatMills(value)}</Link> : formatMills(value);
+    const to = isHubBeta || row.canonicalType ? amountLink?.(row.canonicalType, previous) : null;
+    const id = `income-${previous ? "previous" : "current"}-${row.canonicalType ?? "total"}`;
+    return to ? <Link id={isHubBeta ? id : undefined} className="money-link" to={to} title={isHubBeta ? "Открыть операции" : undefined}>{formatMills(value)}</Link> : formatMills(value);
   };
   return (
     <div className="table-wrap">
-      <table className="data-table" aria-label={label}>
+      <table className={isHubBeta ? "data-table hub-income" : "data-table"} data-comparison={compare ? "full" : "none"} aria-label={label}>
         <thead>
           <tr>
             <th scope="col">Вид дохода</th>
             <th scope="col" className="num">Доход</th>
-            {compare && <th scope="col" className="num">{previousLabel}</th>}
+            {compare && <th scope="col" className="num">{isHubBeta ? <><span className="home-long">{previousLabel}</span><span className="home-short">Было</span></> : previousLabel}</th>}
             {compare && <th scope="col" className="num">Изменение</th>}
           </tr>
         </thead>
@@ -73,8 +75,8 @@ export function IncomeKinds({ rows, label, compare, previousLabel = "Прошл�
           {total && (
             <tr className="row-total">
               <td>{total.label}</td>
-              <td className="num">{formatMills(total.currentNetMills)}</td>
-              {compare && <td className="num">{total.previousNetMills === null ? "—" : formatMills(total.previousNetMills)}</td>}
+              <td className="num">{amount(total, false)}</td>
+              {compare && <td className="num">{amount(total, true)}</td>}
               {compare && <td className="num"><MoneyDelta mills={total.deltaNetMills} pct={total.deltaPct} bare /></td>}
             </tr>
           )}

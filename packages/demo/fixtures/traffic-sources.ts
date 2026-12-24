@@ -118,6 +118,8 @@ const PAYMENTS: Readonly<Record<string, readonly PaymentSeed[] | "no_ledger_name
 
 interface LinkSeed {
   name: string;
+  /** Preserve a reference already used by an inbox card and its deep link. */
+  refSeed?: string;
   page: 0 | 1;
   kind: "tracking" | "trial";
   channel: string | null;
@@ -182,7 +184,10 @@ const LINKS: readonly LinkSeed[] = [
   { name: "Тест · старый", page: 0, kind: "tracking", channel: null, rate: 0, createdDaysAgo: null, idle: true, before: 3 },
   { name: "Тест · новый", page: 0, kind: "tracking", channel: null, rate: 0, createdDaysAgo: null, idle: true },
   { name: "Осенняя акция", page: 0, kind: "trial", channel: null, rate: 0, createdDaysAgo: null, idle: true, before: 45, trialDays: 7, expiredDaysAgo: 25 },
+  { name: "Twitter Rounds Two", refSeed: "traffic-link-fans:new", page: 0, kind: "tracking", channel: null, rate: 2.4, createdDaysAgo: 5 },
 ];
+
+const referenceFor = (seed: LinkSeed, index: number) => demoDigits(seed.refSeed ?? `traffic-sources-ref:${index}`, 8);
 
 // ── Time ──────────────────────────────────────────────────────────────────
 
@@ -246,6 +251,11 @@ function arrivals(seed: LinkSeed, index: number, day: string, daysAgo: number, s
   return { fans, clicks, money: mills(fans * between(random, 2, 9)) + pay, spenders };
 }
 
+/** The same in-memory assignments are used by the link card and the daily
+ * series, so a link moves between sources without changing its history. */
+export const demoSourceAssignments = new Map<string, string>();
+export const hasDemoChannel = (key: string) => Object.hasOwn(CHANNELS, key);
+
 function linkLife(seed: LinkSeed, index: number, now: Date): LinkLife {
   const lastRead = readAtOrBefore(now.getTime());
   const today = mskDayKey(now);
@@ -269,10 +279,12 @@ function linkLife(seed: LinkSeed, index: number, now: Date): LinkLife {
       money: mills(beforeFans * between(random, 4, 14)),
       spenders: Math.round(beforeFans * 0.08),
     };
+  const linkRef = referenceFor(seed, index);
+  const channel = seed.channel ?? demoSourceAssignments.get(`${page.id}:${seed.kind}:${linkRef}`);
   return {
-    seed,
+    seed: channel ? { ...seed, channel } : seed,
     index,
-    linkRef: demoDigits(`traffic-sources-ref:${index}`, 8),
+    linkRef,
     pageId: page.id,
     pageLabel: page.label,
     createdAt,
@@ -421,7 +433,14 @@ export function ofLinkChannels(request: DemoRequest): Channels | ReturnType<type
     .filter((link) => (pageId === undefined || link.pageId === pageId) && (channelKey === undefined || link.seed.channel === channelKey));
   const whole = { from, to };
   const segments = links.flatMap((link) => segmentOf(link, range, whole, null, withDays) ?? []);
-  const channelKeys = [...new Set(segments.map((segment) => segment.channelKey))]
+  // A page counter belongs to its configured page, even if its campaign
+  // also has links on a different account.
+  const counters = Object.keys(CHANNELS).filter((key) => {
+    const index = CHANNELS[key]?.counterPage;
+    return index !== undefined && (channelKey === undefined || channelKey === key)
+      && (pageId === undefined || OF_PAGES[index]?.id === pageId);
+  });
+  const channelKeys = [...new Set([...segments.map((segment) => segment.channelKey), ...counters])]
     .sort((left, right) => (left === right ? 0 : left === null ? 1 : right === null ? -1 : left < right ? -1 : 1));
 
   // The contractor-cut segments: each link's piece under each term, and the stretches without one.
@@ -638,7 +657,7 @@ function ofLinkHistory(request: DemoRequest): History | ReturnType<typeof demoEr
   const kind = queryString(request, "linkKind");
   const ref = queryString(request, "linkRef");
   const index = LINKS.findIndex((seed, position) =>
-    (OF_PAGES[seed.page] ?? OF_PAGES[0]!).id === pageId && seed.kind === kind && demoDigits(`traffic-sources-ref:${position}`, 8) === ref);
+    (OF_PAGES[seed.page] ?? OF_PAGES[0]!).id === pageId && seed.kind === kind && referenceFor(seed, position) === ref);
   if (index < 0) return demoError(404, "Not Found", "The series has never seen this link");
   const link = linkLife(LINKS[index]!, index, now);
   const to = queryString(request, "to") ?? link.today;

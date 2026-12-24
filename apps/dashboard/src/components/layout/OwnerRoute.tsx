@@ -1,8 +1,22 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { FileQuestion, LockKeyhole } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useAuthMe } from "@/api/queries";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+
+function Unavailable({ forbidden = false }: { forbidden?: boolean }) {
+  const Icon = forbidden ? LockKeyhole : FileQuestion;
+  return (
+    <section className="card hub-unavailable">
+      <span className="hub-glyph"><Icon size={24} aria-hidden /></span>
+      <h1 className="page-title">{forbidden ? "Нет доступа" : "Такой страницы нет"}</h1>
+      <p>{forbidden ? "Этот экран доступен только владельцу." : "Возможно, ссылка устарела или в ней опечатка."}</p>
+      <Link to="/" className="btn btn-primary">На главную</Link>
+    </section>
+  );
+}
 
 /**
  * A screen of the owner. A team lead does not see its menu item and, reaching it
@@ -24,6 +38,7 @@ export function OwnerRoute({ children }: { children: ReactNode }) {
   }
 
   if (data?.user.role !== "owner") {
+    if (isHubBeta) return <Unavailable forbidden />;
     return (
       <StatusPanel
         title="Нет доступа"
@@ -41,6 +56,7 @@ export function NotFoundScreen() {
   useEffect(() => {
     document.title = "Такой страницы нет — Hub";
   }, []);
+  if (isHubBeta) return <Unavailable />;
   return (
     <StatusPanel
       title="Такой страницы нет"

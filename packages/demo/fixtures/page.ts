@@ -34,7 +34,7 @@ const pageRevenueHandlers: DemoHandlers = {
     if (isReply(page)) return page;
     const now = clockOf(request);
     const period = periodOf(request, "7d");
-    const window = platformWindow(page.platform, period, now, customOf(request));
+    const window = platformWindow(page.platform, period, now, customOf(request), queryString(request, "utcDays") === "true");
     const current = pageTotals(page, window.fromMs, window.toMs, now);
     const previous = period === "all" ? null : pageTotals(page, window.comparisonFromMs, window.comparisonToMs, now);
     // Fansly's UTC days (a custom window): the sales apart from the reversal rows, as the server says them.
