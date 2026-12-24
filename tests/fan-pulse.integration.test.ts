@@ -71,6 +71,9 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   const scope = { id, model: "Pulse", account: "pulse", pageLabel: record.label, platform: record.platform };
   const history = await pulseHistory(app, scope, member);
   expect(history.messages.map((m) => m.kind)).toEqual(["fan", "us", "us", "fan", "fundraiser"]);
+  await pool.query("update message_archive set price_mills=9990 where account_id=$1 and message_ref='47003'", [id]);
+  expect((await pulseHistory(app, scope, member)).messages.filter((m) => m.priceMills)).toMatchObject([{ kind: "us", priceMills: 9990 }]);
+  await pool.query("update message_archive set price_mills=null where account_id=$1 and message_ref='47003'", [id]);
   const latest = async () => (await fromRows(app, reader, fanPulsePreviewsBuilder, { pageLabel: record.label, members: [member] }))!.messages;
   expect(await latest()).toMatchObject([{ member, conversation: "37000", at: iso(10), kind: "fundraiser", text: history.messages.at(-1)!.text }]);
 

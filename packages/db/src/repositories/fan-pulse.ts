@@ -823,7 +823,8 @@ async function chatLines(db: Db, page: number, platform: string, fans: readonly 
       case when m.deleted_at is not null or m.content_pending then ''
         else left(coalesce(nullif(m.text_plain,''),m.tip_text_plain,''),8000) end as text,
       case when m.deleted_at is not null or m.content_pending then 0 else m.media end as media,
-      case when m.deleted_at is null and not coalesce(m.content_pending,false) then coalesce(m.tip_amount_mills,m.price_mills)::text end as price
+      case when m.deleted_at is null and not coalesce(m.content_pending,false) then
+        case when m.is_tip then m.tip_amount_mills when m.is_sent_by_me then m.price_mills end::text end as price
     from chosen c join slice m on m.pulse_member=c.member
     left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
       and a.platform=m.platform and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
