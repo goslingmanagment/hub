@@ -23,6 +23,7 @@ import { pulseKind } from "./kinds/pulse.ts";
 import { pulsePageKind } from "./kinds/pulsePage.ts";
 import { questionKind } from "./kinds/question.ts";
 import { reportKind } from "./kinds/report.ts";
+import { reportCardKind } from "./kinds/reportCard.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { shiftKind } from "./kinds/shift.ts";
 import { shiftLiveKind } from "./kinds/shiftLive.ts";
@@ -87,6 +88,7 @@ export const WB_KINDS = wbRegistry([
   heldSendKind,
   matterKind,
   reportKind,
+  reportCardKind,
   saleKind,
   sourceKind,
   sourceFanKind,

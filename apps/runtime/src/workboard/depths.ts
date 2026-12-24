@@ -23,11 +23,14 @@ const LATELY = { reader: both(MONTH), leader: both(TWO_MONTHS) };
 const DEPTHS: Record<WbKindName, "whole" | "asked" | { reader: Days; leader: Days }> = {
   page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
-  custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
+  custom: "whole", customBoard: "whole", finding: "whole", pot: "whole",
   work: LATELY, shift: LATELY, dayPage: LATELY, sale: LATELY, ledgerReport: LATELY,
-  // The two that weigh: a report is up to a hundred kilobytes, and a shift's numbers name every fan and every wait.
-  report: { reader: { own: TWO_WEEKS, others: 3 }, leader: both(TWO_WEEKS) },
+  // Of a colleague's report a chatter's screens tell only what it says to the next shift.
+  reportCard: { reader: { own: MONTH, others: 3 }, leader: both(TWO_MONTHS) },
+  // A shift's numbers name every fan and every wait.
   shiftQuality: { reader: { own: MONTH, others: TWO_WEEKS }, leader: both(TWO_MONTHS) },
+  // One is opened at a time: a report is up to a hundred kilobytes, an order's whole story ten.
+  report: "asked", customDetail: "asked",
   ledgerPay: "whole", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
@@ -43,6 +46,8 @@ export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<
   const named = [...kinds.keys()];
   const leads = viewer.owner || viewer.ledPages.size > 0;
   return [
+    // Of no day, and first: every sum of the shifts is counted by it.
+    ...(kinds.has("dayPage") ? [{ kind: "dayPage" as const, keys: [WB_MONEY_RULE_KEY] }] : []),
     ...named.filter((kind) => DEPTHS[kind] === "whole").map((kind) => ({ kind })),
     ...PIECES.flatMap((days, index) => named.flatMap((kind) => {
       const depth = DEPTHS[kind];
@@ -53,16 +58,17 @@ export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<
       if (days > held.own || first > to) return [];
       return [{ kind, days: { from: first > from ? first : from, to }, ...(days > held.others && { users: [...viewer.ownLogins] }) }];
     })),
-    // Of no day: every sum of the shifts is counted by it.
-    ...(kinds.has("dayPage") ? [{ kind: "dayPage" as const, keys: [WB_MONEY_RULE_KEY] }] : []),
   ];
 }
 
-/** «Отчёт» of a person: their board that needs them most, and the other shifts it names, are looked for among these. */
-export function ownReportNeed(viewer: WbViewer, now: Date): WbNeed {
-  // As the builder asks (`livingOf`): the day a shift begins may be the one after its report's.
-  return { kind: "report", users: [...viewer.ownLogins], days: { from: dayBefore(now, OWN_SHIFTS_DAYS + 1), to: WB_LAST_DAY } };
-}
+/** The person's week as «Отчёт» asks for it (`livingOf`): the day a shift begins may be the one after its report's. */
+const ownWeek = (viewer: WbViewer, now: Date) => ({ users: [...viewer.ownLogins], days: { from: dayBefore(now, OWN_SHIFTS_DAYS + 1), to: WB_LAST_DAY } });
+
+/** The person's other shifts, which a board of theirs names. */
+export const ownShiftsNeed = (viewer: WbViewer, now: Date): WbNeed => ({ kind: "reportCard", ...ownWeek(viewer, now) });
+
+/** «Отчёт» of a person: which of their shifts needs them most is told by the cards, and its board is among the reports. */
+export const ownReportNeeds = (viewer: WbViewer, now: Date): WbNeed[] => [ownShiftsNeed(viewer, now), { kind: "report", ...ownWeek(viewer, now) }];
 
 /**
  * What the screens of ChatGoose's frame are made of, and not a kind more: «Отчёт», «Кастомы» of every page the reader sees and
@@ -77,7 +83,7 @@ export function narrowNeeds(viewer: WbViewer, now: Date): WbNeed[] {
     { kind: "customBoard" },
     { kind: "custom", days: { from: dayBefore(now, CUSTOM_CLOSED_DAYS), to: WB_CUSTOM_LIVE_DAY } },
     { kind: "finding" },
-    ownReportNeed(viewer, now),
+    ...ownReportNeeds(viewer, now),
     // Whether the ledger has seen the post of the report handed in.
     { kind: "ledgerPay", keys: ["mirrored"] },
     { kind: "ledgerReport", days: { from: dayBefore(now, 1), to: WB_LAST_DAY } },

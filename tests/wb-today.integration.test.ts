@@ -32,7 +32,7 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 /** Every column of every table the fixture has a row in, one by one. */
 const TOUCH_TIMEOUT_MS = 240_000;
-const KINDS = ["page", "person", "work", "shiftQuality", "shiftLive", "team", "report", "custom"];
+const KINDS = ["page", "person", "work", "shiftQuality", "shiftLive", "team", "report", "reportCard", "custom"];
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -146,7 +146,7 @@ describe("«Сегодня» and «Новички» of the rows", () => {
 
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
-    const rowsOf = async (name: Name, kind: "team" | "work" | "report") => await bench.rows(await viewerOf(name), kind);
+    const rowsOf = async (name: Name, kind: "team" | "work" | "reportCard") => await bench.rows(await viewerOf(name), kind);
     const fields = [
       "leadName", ...["endMinute", "kind", "pageId", "personId", "startMinute", "validFrom", "validTo", "weekdays"].map((field) => `lines[].${field}`),
       ...["name", "onShift", "pageIds[]", "personId", "userIds[]"].map((field) => `members[].${field}`), "name", "pages[].id", "pages[].label", "scheduled",
@@ -158,8 +158,8 @@ describe("«Сегодня» and «Новички» of the rows", () => {
       expect(wirePaths(await rowsOf(name, "work")), name).not.toContain("review");
     }
     expect(wirePaths(await rowsOf("lena", "work"))).toContain("review");
-    const words = async (name: Name) => (await rowsOf(name, "report") as WireRow<"report">[]).flatMap((row) => (row.x.is === "report" && row.x.handover ? [row.x.handover] : []));
-    expect([await words("anna"), await words("lena"), await words("boss"), await words("bob")]).toEqual([[{ pages: ["mia-1"], text: "Fan two is back" }], [], [], []]);
+    const words = async (name: Name) => (await rowsOf(name, "reportCard") as WireRow<"reportCard">[]).flatMap((row) => row.x.handover ?? []);
+    expect([await words("anna"), await words("lena"), await words("boss"), await words("bob")]).toEqual([[{ name: "lena", pages: ["mia-1"], text: "Fan two is back" }], [], [], []]);
   });
 
   it("answer the addresses, which refuse whom they should", async (context) => {

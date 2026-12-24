@@ -5,7 +5,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { dayBefore, ownReportNeed, WB_LAST_DAY } from "./depths.ts";
+import { dayBefore, ownReportNeeds, ownShiftsNeed, WB_LAST_DAY } from "./depths.ts";
 import { readWbMoment } from "./moment.ts";
 import { emptyPortion, readPortion, wbRowsState, wholeOf, type WbLimits } from "./portions.ts";
 import type { WbReader } from "./reader.ts";
@@ -24,7 +24,7 @@ import { namesPeriod, workboardPeriodOf, type WorkboardAddress } from "./screens
 const LIMITS: WbLimits = { rows: 1_000, bytes: 180_000 };
 /** A report is sixty kilobytes of the same words, five once compressed: a person's week of them fits. */
 const REPORTS: WbLimits = { rows: 1_000, bytes: 600_000 };
-/** Weeks of a person or of the teams: every sale of the pages, half a kilobyte each, and a week of everybody's reports. */
+/** Weeks of a person or of the teams: every sale of the pages, half a kilobyte each, and the cards of everybody's reports. */
 const WEEKS: WbLimits = { rows: 5_000, bytes: 5_000_000 };
 
 interface Shown {
@@ -85,10 +85,10 @@ const MENU: WbNeed[] = [...WAITING, ...all("source", "pulsePage")];
 /** Whom a sale is credited to is looked for in the week behind the shifts too. */
 const salesFrom = (window: { from: string }) => before(window.from, 9);
 
-/** What makes the person's own work of a window their journal, in two pieces: the small rows, and the sales with their reports. */
+/** What makes the person's own work of a window their journal, in two pieces: the small rows, and the sales with the cards of their reports. */
 const ownJournal = (viewer: WbViewer, window: { from: string; to: string }): [WbNeed[], WbNeed[]] => [
   [MONEY_RULE, ...all("ledgerPay", "guide"), ...byDays([around(window)], ["shift"], own(viewer)), ...byDays([around(window)], ["ledgerReport"])],
-  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"]), ...byDays([around(window)], ["report"], own(viewer))],
+  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"]), ...byDays([around(window)], ["reportCard"], own(viewer))],
 ];
 
 /** What the teams' shifts of a window came to in money. */
@@ -178,6 +178,8 @@ function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
   return [
     ...all("customBoard", "finding"), ...byDays([since(now, CUSTOM_CLOSED_DAYS)], ["custom"]), ...all("pot"),
     ...(viewer.owner ? [] : [...ownWork(viewer, now, since(now, 20)), ...ownJournal(viewer, since(now, 13)).flat()]),
+    // How many of the week's reports are handed in.
+    ...byDays([since(now, 6)], ["reportCard"]),
     // A newcomer stands beside the average of two weeks.
     ...teamNumbers(since(now, NEWCOMER_NORM_DAYS)),
   ];
@@ -185,7 +187,7 @@ function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
 
 /** «От прошлой смены» is in the colleagues' reports, the orders to give are of the person's own pages; the owner has neither. */
 const handedOver = (viewer: WbViewer, now: Date): WbNeed[] =>
-  (viewer.assignedPages === null ? [] : [{ kind: "custom", pages: [...viewer.assignedPages] }, ...byDays([since(now, 2)], ["report"])]);
+  (viewer.assignedPages === null ? [] : [{ kind: "custom", pages: [...viewer.assignedPages] }, ...byDays([since(now, 2)], ["reportCard"])]);
 
 interface Screen {
   at: RegExp;
@@ -211,16 +213,15 @@ const SCREENS: readonly Screen[] = [
   { at: /^\/shifts\/team$/, limits: WEEKS, needs: shifts },
   {
     at: /^\/shifts\/reports$/, limits: WEEKS,
-    needs: (at) => [...teamMoney(period(at).compared), ...byDays([period(at).window], ["report"]), ...teamQuality(period(at).window)],
+    needs: (at) => [...teamMoney(period(at).compared), ...byDays([period(at).window], ["reportCard"]), ...teamQuality(period(at).window)],
   },
   // Who has no shift by the schedule is said to the leader alone, and of nobody's reports; a swap stands in its team's card.
   { at: /^\/shifts\/schedule$/, needs: ({ now }) => [...all("team", "question"), ...byDays([since(now, 3)], ["work"])] },
   {
     at: /^\/report(?:\/(\d{1,15}))?$/, limits: REPORTS,
-    // One's own board names their other shifts, so the week of them is a part of either; its post is looked for in the ledger's reports.
+    // One's own board names their other shifts, so their cards are a part of either; its post is looked for in the ledger's reports.
     needs: ({ viewer, now, match }) => [
-      ...(match[1] === undefined ? [] : [{ kind: "report" as const, keys: [String(Number(match[1]))] }]),
-      ownReportNeed(viewer, now),
+      ...(match[1] === undefined ? ownReportNeeds(viewer, now) : [{ kind: "report" as const, keys: [String(Number(match[1]))] }, ownShiftsNeed(viewer, now)]),
       ...(leads(viewer) ? [] : [{ kind: "ledgerPay" as const, keys: ["mirrored"] }, ...byDays([lately(now)], ["ledgerReport"])]),
     ],
   },
@@ -228,8 +229,8 @@ const SCREENS: readonly Screen[] = [
   { at: /^\/reactivation$/, needs: () => all("pulsePage", "source") },
   {
     at: /^\/customs(?:\/([^/]+))?$/,
-    needs: ({ match }) => {
-      const id = parseCustomOrderCode(match[1] ?? "");
+    needs: ({ match, search }) => {
+      const id = parseCustomOrderCode(match[1] ?? search.get("order") ?? "");
       const order = id === null ? [] : (["custom", "customDetail"] as const).map((kind) => ({ kind, keys: [String(id)] }));
       return [...all("customBoard"), ...order, ...all("custom", "finding")];
     },

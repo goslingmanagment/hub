@@ -49,14 +49,10 @@ const later = (teamDay: boolean, { what, needs }: Lacking) =>
   // The average of the team beside the person's own numbers.
   || (/^accountShiftNumbers /.test(what) && needs.every((need) => !need.includes("users=")))
   // The boards under the team's day, and the own weeks of whoever leads a team.
-  || (teamDay && /^(?:teamNewcomers|customOrdersBoard|accountPots|accountPay|accountShift(?:Journal|Live|Numbers)) /.test(what));
+  || (teamDay && /^(?:teamNewcomers|teamShiftReports|customOrdersBoard|accountPots|accountPay|accountShift(?:Journal|Live|Numbers)) /.test(what));
 
-/** Not worth its weight in every page: the tab asks for it itself. */
-const asked = ({ what, needs }: Lacking) =>
-  // A week of everybody's whole reports for one number below the window.
-  /^teamShiftReports .*"only":"totals"/.test(what)
-  // Whoever has no report of the days read is looked for further back.
-  || needs.every((need) => /^report;users=\d+$/.test(need));
+/** Not worth its weight in every page: the tab asks for it itself. Whoever has no report of the days read is looked for further back. */
+const asked = ({ needs }: Lacking) => needs.every((need) => /^reportCard;users=\d+$/.test(need));
 
 const nothing = () => undefined;
 const location = { href: "", origin: "http://hub.test", protocol: "http:", host: "hub.test", hostname: "hub.test", pathname: "/", search: "", hash: "", assign: nothing, replace: nothing, reload: nothing };

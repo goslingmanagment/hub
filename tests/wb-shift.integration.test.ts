@@ -17,6 +17,7 @@ import { guideKind } from "../apps/runtime/src/workboard/kinds/guide.ts";
 import { pageKind } from "../apps/runtime/src/workboard/kinds/page.ts";
 import { personKind } from "../apps/runtime/src/workboard/kinds/person.ts";
 import { reportKind } from "../apps/runtime/src/workboard/kinds/report.ts";
+import { reportCardKind } from "../apps/runtime/src/workboard/kinds/reportCard.ts";
 import { saleKind } from "../apps/runtime/src/workboard/kinds/sale.ts";
 import { shiftKind } from "../apps/runtime/src/workboard/kinds/shift.ts";
 import { shiftQualityKind } from "../apps/runtime/src/workboard/kinds/shiftQuality.ts";
@@ -133,7 +134,7 @@ describe("the rows of what a person wrote in a shift and of the days' money", ()
 
 describe("the shifts' money out of the rows", () => {
   let bench: RowsBench;
-  const KINDS = [pageKind, personKind, workKind, saleKind, shiftKind, shiftQualityKind, dayPageKind, reportKind, guideKind];
+  const KINDS = [pageKind, personKind, workKind, saleKind, shiftKind, shiftQualityKind, dayPageKind, reportKind, reportCardKind, guideKind];
 
   beforeAll(async () => {
     if (!testDb) return;

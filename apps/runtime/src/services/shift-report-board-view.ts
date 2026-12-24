@@ -155,7 +155,7 @@ export async function ownShiftsForBoard(
 }
 
 /** The board's switch for a shift: the person's right, granted before the shift began (a shift begun before is handed in the old way). */
-export function boardOn(subject: Pick<Subject, "person" | "shift">): boolean {
+export function boardOn(subject: { person: Pick<HandinPerson, "submitsShiftSince"> | null; shift: Pick<HandinShift, "startedAt"> }): boolean {
   const since = subject.person?.submitsShiftSince ?? null;
   return since !== null && since.getTime() <= subject.shift.startedAt.getTime();
 }
@@ -221,7 +221,7 @@ const sameOwner = (a: ShiftReportOwner, b: ShiftReportOwner) => a.kind === b.kin
  * draft too — never sees it, as no screen of theirs shows a nobody's sale (`isTeamHiddenSaleHome`). The owner reads the
  * whole report.
  */
-export const nobodysNearLine = (line: Pick<HandinVersionLine, "rule" | "amountMills" | "statement">) =>
+export const nobodysNearLine = (line: Pick<HandinVersionLine, "amountMills" | "statement"> & { rule: Pick<HandinVersionLine["rule"], "home"> }) =>
   isTeamHiddenSaleHome(line.rule.home) && line.amountMills === 0 && line.statement === null;
 
 /** The report the board is of, whoever reads it. */

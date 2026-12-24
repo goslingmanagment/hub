@@ -115,6 +115,24 @@ describe("Workboard's projector", () => {
     expect(await work.all()).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("calls a kind made of another's rows whole when that one is, and one computed anew holds nobody back", async () => {
+    const kinds = [countKind, nameKind({ atOnce: 1 })];
+    const anew = () => q("select kind, rebuilding, filled_from is not null as filled from wb_kinds order by kind");
+    const work = lane(kinds);
+    await work.prepare();
+    await work.step();
+    expect((await rows()).map((row) => row.key)).toEqual(["a", "all"]);
+    expect(await anew()).toEqual([{ kind: "finding", rebuilding: true, filled: false }, { kind: "matter", rebuilding: true, filled: false }]);
+    await work.all();
+    expect((await rows()).at(-1)).toMatchObject({ key: "all", doc: { n: 3 } });
+    expect(await anew()).toEqual([{ kind: "finding", rebuilding: false, filled: true }, { kind: "matter", rebuilding: false, filled: true }]);
+
+    const other = lane(kinds, { hash: "two" });
+    await other.prepare();
+    await other.step();
+    expect(await anew()).toEqual([{ kind: "finding", rebuilding: true, filled: true }, { kind: "matter", rebuilding: false, filled: true }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("leaves a failing row at its last document, says so once, tries it again in a minute, and computes the others", async () => {
     let now = new Date();
     const work = lane([nameKind()], { now: () => now });

@@ -1,19 +1,24 @@
 import { hasLaterHandinShift, type Database } from "@agency_hub_core/db";
-import { HANDOVER_MS, moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportCard, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
+import { HANDOVER_MS, moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportCardDoc, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { SALE_RULE } from "./sale-rule.ts";
 import { arrivingOf, homesOfShifts, ownShiftOf, phaseOf } from "./shift-report-board-view.ts";
-import { reportCardOf } from "./shift-report-card.ts";
+import { reportCardOf, type ReportCardFacts } from "./shift-report-card.ts";
 import {
   handoverText, pageCatalog, personAccess, readSubjectOf, reportDateOf, saysSomething, shiftPageLabels, type PageCatalog, type Subject,
 } from "./shift-report-draft.ts";
 import { isTake, TAKE_NOTICE_MS } from "./shift-report-phases.ts";
-import { isGone, listItemFor, pressHashesOf, provisionalOf, readReportFacts, reportFor, type ReportFacts, type ReportReader } from "./shift-report-read.ts";
+import {
+  isGone, postsOfList, pressHashesOf, provisionalOf, readReportFacts, reportFor, shiftListItemOf,
+  type ListedLine, type ListedPerson, type ReportFacts,
+} from "./shift-report-read.ts";
 
 /**
  * A report as Workboard's row of it (workboard/kinds/report.ts): the same facts Hub's own read takes, read for every
  * reader at once, and each reader's view made of them by the same pure functions. What is not the report's own — the
  * person's other shifts, the moment — is put together by `reportAt` (packages/shared/src/wb/report.ts) where the rows are.
+ *
+ * And its card (workboard/kinds/reportCard.ts), made of that row: the little the lists of shifts read of it.
  */
 
 export { pageCatalog };
@@ -69,60 +74,126 @@ export function reportRowOf({ facts, ...row }: ReportRow): ReportRow {
   // Its models' other pages too: the board names those the shift was not on.
   const models = new Set(shiftPageLabels(facts.subject.shift).flatMap((label) => catalog.info.get(label)?.modelSlug ?? []));
   for (const [label, info] of catalog.info) if (models.has(info.modelSlug)) labels.add(label);
-  const kept = [...labels].filter((label): label is string => label !== null);
-  const pageIds = kept.flatMap((label) => catalog.idOf.get(label) ?? []);
   return {
     ...row,
     facts: {
-      ...facts,
-      catalog: {
-        idOf: new Map(kept.flatMap((label) => (catalog.idOf.has(label) ? [[label, catalog.idOf.get(label)!] as const] : []))),
-        labelOf: new Map(pageIds.map((id) => [id, catalog.labelOf.get(id)!])),
-        info: new Map(kept.flatMap((label) => (catalog.info.has(label) ? [[label, catalog.info.get(label)!] as const] : []))),
-      },
+      ...facts, catalog: catalogOf(catalog, labels),
       board: board === null ? null : { ...board, colleagues: board.colleagues.map((one) => ({ ...one, until: null })) },
     },
   };
 }
 
+/** What is known of these pages alone. */
+function catalogOf({ idOf, info }: PageCatalog, labels: ReadonlySet<string | null>): PageCatalog {
+  const pages = [...idOf].filter(([label]) => labels.has(label));
+  return { idOf: new Map(pages), labelOf: new Map(pages.map(([label, id]) => [id, label])), info: new Map([...info].filter(([label]) => labels.has(label))) };
+}
+
+type Reader = Pick<WbViewer, "userId" | "role" | "ownLogins" | "pages" | "assignedPages" | "owner">;
+
+const accessFor = (viewer: Reader, subject: Parameters<typeof personAccess>[1], catalog: PageCatalog) =>
+  personAccess({ userId: viewer.userId, role: viewer.role, pageIds: viewer.assignedPages ?? [] }, subject, catalog);
+const enabledSince = (person: ListedPerson | null) => person?.submitsShiftSince?.toISOString() ?? null;
+
 /** The row as this reader has it. Pure. */
-export function reportRowFor({ facts, shift, arriving }: ReportRow, viewer: Pick<WbViewer, "userId" | "role" | "ownLogins" | "pages" | "assignedPages" | "owner">): Exclude<WbReportDoc, { is: "joined" }> {
-  const { subject, catalog } = facts;
-  const person = { userIds: subject.userIds, enabledSince: subject.person?.submitsShiftSince?.toISOString() ?? null };
-  const access = personAccess({ userId: viewer.userId, role: viewer.role, pageIds: viewer.assignedPages ?? [] }, subject, catalog);
-  if (access === null) return { is: "closed", ...person, card: cardFor(facts, viewer, null) };
+export function reportRowFor({ facts }: ReportRow, viewer: Reader): Exclude<WbReportDoc, { is: "joined" }> {
+  const { subject } = facts;
+  const access = accessFor(viewer, subject, facts.catalog);
+  if (access === null) return { is: "closed" };
   const own = access.access === "own";
-  const reader: ReportReader = {
+  const { lines, ...still } = reportFor(facts, {
     ...access, kind: "person", userIds: own ? subject.userIds : [...viewer.ownLogins], decides: viewer.role === "owner" || viewer.role === "team_lead", decidesGone: viewer.owner,
-  };
-  const { lines, ...still } = reportFor(facts, reader);
-  const { view } = still.report;
-  const draftTotalMills = view?.source === "draft" ? view.totalMills : null;
-  const given = own || isGone(subject) || facts.handin === null || !saysSomething(facts.handin) ? []
-    : shiftPageLabels(subject.shift).filter((label) => viewer.assignedPages?.has(catalog.idOf.get(label) ?? -1) === true);
+  });
+  return { is: "report", userIds: subject.userIds, enabledSince: enabledSince(subject.person), ...still, own: !own ? null : pressHashesOf(facts, lines) };
+}
+
+// ── The card ─────────────────────────────────────────────────────────────────
+
+/** What the row of a report's card keeps: for every reader, and nothing no list reads. */
+export interface ReportCardRow {
+  userIds: readonly number[];
+  person: ListedPerson | null;
+  /** Null — the shift is gone, no list has it. */
+  listed: ListedShift | null;
+}
+
+interface ListedShift extends Omit<ReportCardFacts, "person" | "userIds" | "personName"> {
+  /** The person's; null — not known. */
+  name: string | null;
+  catalog: PageCatalog;
+  /** The models whose post was copied. */
+  copied: readonly string[];
+  /** The person's own draft's sum: nobody else is told it. */
+  draftTotalMills: number | null;
+  own: NonNullable<WbReportCardDoc["own"]>;
+}
+
+/** The card of a report's row. Pure. */
+export function reportCardRowOf({ facts, shift: own, arriving }: ReportRow): ReportCardRow {
+  const { subject: { shift, person, userIds }, handin, board } = facts;
+  const whose = { userIds, person: person && { submitsShiftSince: person.submitsShiftSince } };
+  if (own === null) return { ...whose, listed: null };
+  const version = facts.versions.at(-1) ?? null;
+  const candidate = board?.candidates.at(-1) ?? null;
+  // Confirmed, its sales are the version's.
+  const onCheck = candidate === null || candidate.confirmedVersion !== null ? [] : candidate.lines.map(listedLine);
+  const lines = [...version?.lines ?? [], ...onCheck];
+  // A hand-in's sales are the board's while it is on the check.
+  const fans = new Map([...board?.fans ?? [], ...facts.fans]);
+  const { view } = reportFor(facts, { access: "own", cutTo: null, draftPreview: false, kind: "person", userIds, decides: false, decidesGone: false }).report;
   return {
-    is: "report", ...person, ...still,
-    item: listItemFor(facts, reader, draftTotalMills),
-    card: cardFor(facts, viewer, draftTotalMills),
-    ...(given.length === 0 ? {} : { handover: { pages: given, text: handoverText(facts.handin!, catalog, given) } }),
-    own: !own ? null : { shift, arriving, ...pressHashesOf(facts, lines) },
+    ...whose,
+    listed: {
+      shift, name: person?.displayName ?? facts.names.get(shift.userId) ?? null,
+      handin: handin && {
+        state: handin.state, phase: handin.phase, reportDate: handin.reportDate, comment: handin.comment, modelComments: handin.modelComments, postCopiedAt: handin.postCopiedAt,
+      },
+      version: version && {
+        version: version.version, submittedAt: version.submittedAt, door: version.door, totalMills: version.totalMills, pages: version.pages, lines: version.lines.map(listedLine),
+      },
+      candidate: candidate && {
+        number: candidate.number, madeAt: candidate.madeAt, door: candidate.door, totalMills: candidate.totalMills, pages: candidate.pages, lines: onCheck,
+        confirmedVersion: candidate.confirmedVersion, hubCheck: candidate.hubCheck, expectedReviewerPersonId: candidate.expectedReviewerPersonId,
+        gengarAnsweredAt: candidate.gengarAnsweredAt, gengarClean: candidate.gengarClean,
+      },
+      ownerChanges: (board?.proposals ?? []).filter((one) => one.candidateId === candidate?.id && one.kind === "owner_change").length,
+      fans: new Map(lines.flatMap(({ transactionId: id }) => (id === null || !fans.has(id) ? [] : [[id, { name: fans.get(id)!.name }] as const]))),
+      catalog: catalogOf(facts.catalog, new Set([
+        ...shiftPageLabels(shift), ...[...lines, ...version?.pages ?? [], ...candidate?.pages ?? [], ...candidate?.hubCheck ?? []].map((one) => one.pageLabel),
+      ])),
+      copied: facts.postCopies.map((copy) => copy.modelSlug),
+      draftTotalMills: view?.source === "draft" ? view.totalMills : null,
+      own: { shift: own, arriving },
+    },
   };
 }
 
-/** The shift in the lists of the team's reports: on a page of the reader's teams, whether they were given it or not. Pure. */
-function cardFor(facts: ReportFacts, viewer: Pick<WbViewer, "userId" | "pages">, draftTotalMills: number | null): WbReportCard | null {
-  const { subject: { shift, person, userIds }, catalog, names, board } = facts;
+const listedLine = ({ transactionId, pageLabel, occurredAt, amountMills, kind, group, statement, rule }: ListedLine): ListedLine =>
+  ({ transactionId, pageLabel, occurredAt, amountMills, kind, group, statement, rule: { home: rule.home } });
+
+/** The card as this reader has it. Pure. */
+export function reportCardRowFor({ userIds, person, listed }: ReportCardRow, viewer: Reader): WbReportCardDoc {
+  const whose = { userIds, enabledSince: enabledSince(person) };
+  if (listed === null) return { ...whose, item: null, card: null, own: null };
+  const { shift, handin, version, catalog, draftTotalMills } = listed;
+  const access = accessFor(viewer, { shift, userIds }, catalog);
+  const own = access?.access === "own";
+  const given = access === null || own || handin === null || !saysSomething(handin) ? []
+    : shiftPageLabels(shift).filter((label) => viewer.assignedPages?.has(catalog.idOf.get(label) ?? -1) === true);
+  // In the lists of the team's reports: on a page of the reader's teams, whether they were given it or not.
   const pages = viewer.pages === null ? null : new Set([...viewer.pages].flatMap((id) => catalog.labelOf.get(id) ?? []));
-  if (isGone(facts.subject) || (pages !== null && !shiftPageLabels(shift).some((label) => pages.has(label)))) return null;
-  const own = userIds.includes(viewer.userId);
-  const candidate = board?.candidates.at(-1) ?? null;
-  return reportCardOf({
-    shift, person, userIds, catalog, candidate, handin: facts.handin, version: facts.versions.at(-1) ?? null,
-    personName: person?.displayName ?? names.get(shift.userId) ?? `#${shift.userId}`,
-    ownerChanges: (board?.proposals ?? []).filter((one) => one.candidateId === candidate?.id && one.kind === "owner_change").length,
-    // A hand-in's sales are the board's while it is on the check.
-    fans: new Map([...board?.fans ?? [], ...facts.fans]),
-  }, { own, cutTo: own ? null : pages }, draftTotalMills);
+  return {
+    ...whose,
+    item: access === null ? null : {
+      ...shiftListItemOf(shift, handin, version, person, access.cutTo),
+      ...postsOfList({ shift, person }, handin, version, catalog, listed.copied, own),
+      draftTotalMills: own && handin?.state !== "submitted" ? draftTotalMills : null,
+    },
+    card: pages !== null && !shiftPageLabels(shift).some((label) => pages.has(label)) ? null
+      : reportCardOf({ ...listed, person, userIds, personName: listed.name ?? `#${shift.userId}` }, { own, cutTo: own ? null : pages }, draftTotalMills),
+    ...(given.length === 0 ? {} : { handover: { name: listed.name ?? "", pages: given, text: handoverText(handin!, catalog, given) } }),
+    own: own ? listed.own : null,
+  };
 }
 
 /**

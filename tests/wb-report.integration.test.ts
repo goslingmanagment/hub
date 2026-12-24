@@ -14,6 +14,7 @@ import { withLivePartsOf } from "../apps/runtime/src/services/shift-report-live.
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import { reportKind } from "../apps/runtime/src/workboard/kinds/report.ts";
+import { reportCardKind } from "../apps/runtime/src/workboard/kinds/reportCard.ts";
 import { withProjectorRead } from "../apps/runtime/src/workboard/read.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -44,13 +45,13 @@ let bench: RowsBench;
 let made: ReportsFixture;
 
 async function benchOf({ pool }: StartedTestDatabase): Promise<RowsBench> {
-  const one = new RowsBench(pool, [reportKind]);
+  const one = new RowsBench(pool, [reportKind, reportCardKind]);
   one.now = REPORTS_NOW;
   await one.settle();
   return one;
 }
 const reader = async (login: Login): Promise<HumanAuthPrincipal> => ({ ...(await principalOfLogin(app, made.users[login]))!, authSessionId: 1 });
-const rowsOf = async (login: Login) => await bench.rows(await wbViewerOf(app, await reader(login)), "report") as WireRow<"report">[];
+const rowsOf = async <Kind extends "report" | "reportCard">(login: Login, kind: Kind) => await bench.rows(await wbViewerOf(app, await reader(login)), kind) as WireRow<Kind>[];
 
 /** The report as the reader's rows give it; null — they do not. */
 async function reportFor(principal: HumanAuthPrincipal, shiftId: number) {
@@ -65,8 +66,8 @@ const joined = (reports: readonly TouchReport[]) => {
   return { missed: all("missed"), unseeded: all("unseeded"), unlisted: all("unlisted"), idle: all("idle"), broken: all("broken") };
 };
 
-/** What a reader has of the reports, by the names of its parts: what lies in them is compared with the report a press is answered with. */
-const partsOf = async (login: Login) => [...new Set(wirePaths(await rowsOf(login)).map((path) => path.split(".").slice(0, 2).join(".").replaceAll("[]", "")))].sort();
+/** What a reader has of the reports and of their cards, by the names of its parts: what lies in them is compared with the report a press is answered with. */
+const partsOf = async (login: Login, kind: "report" | "reportCard") => [...new Set(wirePaths(await rowsOf(login, kind)).map((path) => path.split(".").slice(0, 2).join(".").replaceAll("[]", "")))].sort();
 
 describe("the rows of reports", () => {
   beforeAll(async () => {
@@ -105,32 +106,42 @@ describe("the rows of reports", () => {
 
   it("give each reader these parts and no others", async (context) => {
     if (!testDb) return context.skip();
-    const known = ["is", "userIds", "enabledSince"];
+    const known = ["userIds", "enabledSince"];
     const beside = ["postDay", "silentAt", "takeable", "ownBefore"];
     const item = ["draftTotalMills", "endedAt", "ongoing", "pages", "phase", "postCopied", "posts", "reportDate", "shiftId", "startedAt", "state", "submittedAt", "totalMills", "userId", "version"].map((name) => `item.${name}`);
-    const report = [
+    const report = ["is", ...known, ...beside, ...[
       "access", "afterSubmission", "board", "boardShift", "canEdit", "claims", "colleagues", "enabled", "gone", "latest", "posts", "provisional", "serverNow", "shift", "state", "versions", "view",
-    ].map((name) => `report.${name}`);
+    ].map((name) => `report.${name}`)];
     // The word left to whoever works its pages after them: to a login that was given one, of another's shift.
-    const word = ["handover.pages", "handover.text"];
-    const own = ["own.arriving", "own.contentHash", "own.lineHashes", "own.shift"];
+    const word = ["handover.name", "handover.pages", "handover.text"];
+    const pressed = ["own.contentHash", "own.lineHashes"];
+    const own = ["own.arriving", "own.shift"];
     const card = [
       "board", "check", "comments", "counted", "draftTotalMills", "endedAt", "handed", "ongoing", "own", "pages", "pauses", "personName", "phase", "postCopied", "reportDate",
       "shiftId", "startedAt", "userId", "userIds", "workedMinutes",
     ].map((name) => `card.${name}`);
     const parts = (...lists: string[][]) => [...new Set(lists.flat())].sort();
-    // A gone shift is in nobody's list; a merged one says only which it is in now. «own» is null but in one's own.
-    expect(await partsOf("boss")).toEqual(parts(known, beside, item, card, report, ["item", "card", "own", "to"]));
-    expect(await partsOf("lena")).toEqual(parts(known, beside, item, card, report, word, ["own"]));
-    expect(await partsOf("anna")).toEqual(parts(known, beside, item, card, report, word, own, ["own"]));
-    expect(await partsOf("bella")).toEqual(parts(known, beside, item, card, report, word, own, ["own", "ownBefore.key", "ownBefore.shiftId"]));
-    expect(await partsOf("cora")).toEqual(parts(known, beside, item, card, report, own, ["item", "card", "to"]));
-    expect(await partsOf("vera")).toEqual(parts(known, beside, item, card, report, word, ["own"]));
-    expect(await rowsOf("dora")).toEqual([]);
+    // A merged shift says only which it is in now. «own» is null but in one's own.
+    expect(await partsOf("boss", "report")).toEqual(parts(report, ["own", "to"]));
+    expect(await partsOf("lena", "report")).toEqual(parts(report, ["own"]));
+    expect(await partsOf("anna", "report")).toEqual(parts(report, pressed, ["own"]));
+    expect(await partsOf("bella", "report")).toEqual(parts(report, pressed, ["own", "ownBefore.key", "ownBefore.shiftId"]));
+    expect(await partsOf("cora", "report")).toEqual(parts(report, pressed, ["to"]));
+    expect(await partsOf("vera", "report")).toEqual(parts(report, ["own"]));
+    expect(await rowsOf("dora", "report")).toEqual([]);
+    // In the lists a merged one is not, and a gone one says whose it was alone.
+    expect(await partsOf("boss", "reportCard")).toEqual(parts(known, item, card, ["item", "card", "own"]));
+    expect(await partsOf("lena", "reportCard")).toEqual(parts(known, item, card, word, ["own"]));
+    expect(await partsOf("anna", "reportCard")).toEqual(parts(known, item, card, word, own, ["own"]));
+    expect(await partsOf("bella", "reportCard")).toEqual(parts(known, item, card, word, own, ["own"]));
+    expect(await partsOf("cora", "reportCard")).toEqual(parts(known, item, card, own, ["item", "card", "own"]));
+    expect(await partsOf("vera", "reportCard")).toEqual(parts(known, item, card, word, ["own"]));
+    expect(await rowsOf("dora", "reportCard")).toEqual([]);
 
     // A colleague of the page before the report is handed in: that there is a shift, and not a line, a word or a sum of it.
-    const [going] = await rowsOf("vera");
-    expect(going!.x).toMatchObject({ is: "report", own: null, takeable: [], ownBefore: [], item: { draftTotalMills: null, totalMills: null }, report: { view: null, claims: [], colleagues: [], provisional: null } });
+    const [going] = await rowsOf("vera", "report");
+    expect(going!.x).toMatchObject({ is: "report", own: null, takeable: [], ownBefore: [], report: { view: null, claims: [], colleagues: [], provisional: null } });
+    expect((await rowsOf("vera", "reportCard"))[0]!.x).toMatchObject({ own: null, item: { draftTotalMills: null, totalMills: null }, card: { draftTotalMills: null, handed: null } });
     expect(going!.x.is === "report" && going!.x.report.board).toMatchObject({ candidate: null, totals: { count: 0, nowMills: 0 }, columns: [{ pageLabel: "mia-2", rows: [], sumMills: 0 }] });
   });
 
@@ -234,7 +245,7 @@ describe("the rows of reports", () => {
     await testDb.pool.query("update reversal_deductions set state = 'cancelled', cancelled_at = '2026-12-20T14:00:00Z', cancelled_reason = 'redecided', updated_rev = updated_rev + 1 where target = 'person'");
     await testDb.pool.query("update pot_distributions set reversed_at = '2026-12-20T14:00:00Z', reversed_by_user_id = $1, reversed_reason = 'By mistake'", [users.boss]);
     await bench.settle();
-    expect(await bench.stale("report")).toEqual([]);
+    expect([...await bench.stale("report"), ...await bench.stale("reportCard")]).toEqual([]);
     expect([await refund(), await chargeback()]).toEqual(["pending", "pending"]);
 
     await testDb.pool.query(`
@@ -242,7 +253,7 @@ describe("the rows of reports", () => {
       select handin_id, shift_id, 3, door, actor_user_id, submitted_at + interval '1 hour', 0, rule_version, '[]', '[]', report_date from shift_handin_versions where handin_id = $1 and version = 2`, [reports.bellaCounted]);
     await testDb.pool.query("update shift_handins set current_version = 3 where id = $1", [reports.bellaCounted]);
     await bench.settle();
-    expect(await bench.stale("report")).toEqual([]);
+    expect([...await bench.stale("report"), ...await bench.stale("reportCard")]).toEqual([]);
     expect((await reportOf("boss", shifts.bellaCounted))?.latest).toMatchObject({ version: 3, totalMills: 0 });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

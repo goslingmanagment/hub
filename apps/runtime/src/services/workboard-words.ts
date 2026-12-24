@@ -7,7 +7,7 @@ export const WB_CATALOG = "catalog";
 
 const WORDS: Readonly<Record<string, string>> = {
   page: "страницы", person: "люди", team: "команды", work: "часы работы", sale: "продажи", shift: "смены", shiftQuality: "качество смен", shiftLive: "«Моя смена»",
-  dayPage: "день страницы", report: "отчёты смен",
+  dayPage: "день страницы", report: "отчёты смен", reportCard: "карточки отчётов",
   custom: "кастомы", customBoard: "доска кастомов", customDetail: "карточки кастомов", finding: "находки кастомов",
   pot: "общаки", matter: "дела", matterCheck: "проверка дел", waitingOrders: "кастомы к выдаче", question: "вопросы", heldSend: "зависшие отправки", moneyTask: "денежные вопросы",
   ledgerPay: "выплаты ledger", ledgerReport: "отчёты ledger", ledgerQuestion: "вопросы ledger", guide: "план недели",

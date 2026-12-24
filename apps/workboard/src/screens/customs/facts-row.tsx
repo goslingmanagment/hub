@@ -3,6 +3,7 @@ import { previewId } from "@/app/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { orderAhead } from "@/shared/rows/ahead";
 import { readFailure, useCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
 import { CF_EASE, Collapse, prefersReducedMotion, useOpenCardInWindow } from "./facts-motion";
@@ -64,6 +65,7 @@ const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
   const showedSkeletonRef = useRef(false);
   if (!open) showedSkeletonRef.current = false;
   else if (read.isPending) showedSkeletonRef.current = true;
+  const comes = useMemo(() => orderAhead(code), [code]);
   const step = useQuickStep(async (result) => {
     const element = row.current;
     if (!element || result.order.state !== "given") return;
@@ -124,7 +126,7 @@ const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
   };
   return (
     <li ref={row} className={cx("cf-card", urgent && "cf-card--bad", gap && "cf-card--gap", open && "cf-card--open")} data-order={code}>
-      <div className={cx("cf-row", quick && "cf-row--hot")}>
+      <div className={cx("cf-row", quick && "cf-row--hot")} {...comes}>
         <button type="button" className="cf-hit" aria-expanded={open} aria-label={`${fanName(order)}, ${code}, ${stage.action}`}
           title={[order.reason, order.move?.what].filter(Boolean).join(" · ")}
           onClick={() => view.toggle(code)} />

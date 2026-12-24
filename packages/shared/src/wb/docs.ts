@@ -28,7 +28,7 @@ import type { WbSourceSyncDoc } from "./kinds/sourceSync.ts";
 import type { WbSourceViewDoc } from "./kinds/sourceView.ts";
 import type { WbTeamDoc } from "./kinds/team.ts";
 import type { WbWorkDoc } from "./kinds/work.ts";
-import type { WbReportDoc } from "./kinds/report.ts";
+import type { WbReportCardDoc, WbReportDoc } from "./kinds/report.ts";
 import type { WbKindName } from "./types.ts";
 
 /** What each kind puts on the wire: the type `forViewer` returns, the only one a builder or a screen reads. A new kind adds its line. */
@@ -66,6 +66,7 @@ export interface WbWireDocs {
   guide: WbGuideDoc;
   work: WbWorkDoc;
   report: WbReportDoc;
+  reportCard: WbReportCardDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

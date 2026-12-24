@@ -23,7 +23,9 @@ export interface WbLimits {
 const PORTION: WbLimits = { rows: 2_000, bytes: 1_000_000 };
 /** Whether the reader sees a row is known by its audience alone; the documents are read for the rows they see. */
 const LOOKED_AT_ONCE = 5_000;
-const READ_AT_ONCE = 500;
+/** So many documents first; then, by what those weighed, as many as the portion still has room for. */
+const READ_FIRST = 50;
+const READ_AT_ONCE = { least: 10, most: 500 };
 
 /** The first part goes on after this key. */
 interface Rest {
@@ -57,9 +59,10 @@ export async function readPortion(
   /** The rows of these keys, in their order. The last one that went in; null — all of them did. */
   const give = async (need: WbNeed, keys: readonly string[]): Promise<{ stoppedAfter: string | null } | null> => {
     let last: string | null = null;
-    for (let from = 0; from < keys.length; from += READ_AT_ONCE) {
+    const began = bytes;
+    for (let from = 0, atOnce = READ_FIRST; from < keys.length;) {
       if (late()) return { stoppedAfter: last };
-      const slice = keys.slice(from, from + READ_AT_ONCE);
+      const slice = keys.slice(from, from + atOnce);
       const stored = new Map((await readWbRows(tx, [{ kind: need.kind, keys: slice }])).map((row) => [row.key, row]));
       for (const key of slice) {
         const row = stored.get(key);
@@ -73,6 +76,9 @@ export async function readPortion(
         }
         last = key;
       }
+      from += slice.length;
+      const weight = Math.max((bytes - began) / from, 1);
+      atOnce = Math.min(Math.max(Math.ceil((limits.bytes - bytes) / weight), READ_AT_ONCE.least), READ_AT_ONCE.most);
     }
     return null;
   };

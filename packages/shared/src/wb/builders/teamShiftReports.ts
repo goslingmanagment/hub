@@ -25,7 +25,7 @@ export const teamShiftReportsBuilder: WbBuilder<WbTeamShiftReportsQuery, WbTeamS
     if (window.from < SALE_RULE_SINCE_DAY || askedPages(rows, viewer, pageLabel) === undefined) return null;
     const money = query.only === "totals" ? null : teamMoneyFromRows(rows, { days, until, pageLabel }, viewer, now)?.money;
     if (money === undefined) return null;
-    const cards = rows.of("report", { days: { from: window.from, to: window.to } }).flatMap(({ x }) => (x.is === "joined" || x.card === null ? [] : [x.card]));
+    const cards = rows.of("reportCard", { days: { from: window.from, to: window.to } }).flatMap(({ x }) => x.card ?? []);
     return teamReportsOf(cards, { window, page: pageLabel ?? null, userId, money, now });
   },
 };

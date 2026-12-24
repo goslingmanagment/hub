@@ -53,7 +53,7 @@ const KINDS: DemoRows = {
   ...homeRows,
 };
 /** What ChatGoose's frame is given (`scope=narrow`; the runtime's workboard/depths.ts). */
-const NARROW: readonly WbKindName[] = ["page", "sourceHealth", "customBoard", "custom", "finding", "report", "ledgerPay", "ledgerReport"];
+const NARROW: readonly WbKindName[] = ["page", "sourceHealth", "customBoard", "custom", "finding", "reportCard", "report", "ledgerPay", "ledgerReport"];
 const heardBy = ({ query }: DemoRequest, kind: WbKindName) => query.scope !== "narrow" || NARROW.includes(kind);
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person", "sourceHealth"];

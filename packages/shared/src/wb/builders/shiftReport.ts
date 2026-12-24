@@ -1,6 +1,6 @@
 import { moscowDayOfMs } from "../../time.ts";
 import type { WbBuilder } from "../builder.ts";
-import type { WbOwnShift, WbReportDoc, WbReportOpenDoc, WbShiftReport } from "../kinds/report.ts";
+import type { WbOwnShift, WbReportCardDoc, WbReportDoc, WbReportOpenDoc, WbShiftReport } from "../kinds/report.ts";
 import { OWN_SHIFTS_DAYS, ownShiftsAt, reportAt } from "../report.ts";
 import type { WbRowSource } from "../rows.ts";
 
@@ -30,29 +30,31 @@ export function reportDocOf(rows: WbRowSource, shiftId: number): WbReportOpenDoc
 
 export function reportOf(rows: WbRowSource, doc: WbReportOpenDoc, now: Date): WbShiftReport {
   const { own, report: { board } } = doc;
-  if (own === null) return reportAt(doc, null, now);
-  const { contentHash, lineHashes } = own;
-  return { ...reportAt(doc, board === null || board.preview === true ? null : ownShiftsOf(rows, doc, now), now), contentHash, lineHashes };
+  return own === null ? reportAt(doc, null, now)
+    : { ...reportAt(doc, board === null || board.preview === true ? null : ownShiftsOf(rows, doc, now), now), ...own };
 }
 
 /** The person's shifts of the week, and the shares on their way: those are in the row of the newest shift there is. */
 function ownShiftsOf(rows: WbRowSource, doc: WbReportOpenDoc, now: Date) {
   const living = livingOf(rows, doc.userIds, now);
-  return { shifts: weekOf(living, doc.enabledSince, now), arriving: (living[0] ?? doc).own?.arriving ?? null };
+  return { shifts: weekOf(living, doc.enabledSince, now), arriving: living[0]?.arriving ?? null };
 }
 
-/** The reports of the shifts of these logins that are there, newest first: of the last week; none — every one. */
-export function livingOf(rows: WbRowSource, userIds: readonly number[], now: Date): WbReportOpenDoc[] {
-  const living = (found: readonly { x: WbReportDoc }[]) => found
-    .flatMap(({ x }) => (x.is === "report" && x.own != null && x.own.shift !== null ? [x] : []))
-    .sort((left, right) => startOf(right) - startOf(left) || right.report.shift.id - left.report.shift.id);
+/** A shift of the reader's own that is there, with their right as its row tells it. */
+type OwnCard = NonNullable<WbReportCardDoc["own"]> & Pick<WbReportCardDoc, "enabledSince">;
+
+/** The reader's own shifts, by these logins of theirs, that are there, newest first: of the last week; none — every one. */
+export function livingOf(rows: WbRowSource, userIds: readonly number[], now: Date): OwnCard[] {
+  const living = (found: readonly { x: WbReportCardDoc }[]) => found
+    .flatMap(({ x: { own, enabledSince } }) => (own === null ? [] : [{ ...own, enabledSince }]))
+    .sort((left, right) => startOf(right) - startOf(left) || right.shift.shiftId - left.shift.shiftId);
   // A shift's day is the one its report is of: a day off its start at most.
   const week = { users: userIds, days: { from: moscowDayOfMs(now.getTime() - (OWN_SHIFTS_DAYS + 1) * DAY_MS), to: moscowDayOfMs(now.getTime() + DAY_MS) } };
-  const found = living(rows.of("report", week));
-  return found.length > 0 || !rows.whole("report", week) ? found : living(rows.of("report", { users: userIds }));
+  const found = living(rows.of("reportCard", week));
+  return found.length > 0 || !rows.whole("reportCard", week) ? found : living(rows.of("reportCard", { users: userIds }));
 }
 
-export const weekOf = (living: readonly WbReportOpenDoc[], enabledSince: string | null, now: Date): WbOwnShift[] =>
-  ownShiftsAt(living.flatMap((doc) => doc.own?.shift ?? []), enabledSince === null ? null : new Date(enabledSince), now);
+export const weekOf = (living: readonly OwnCard[], enabledSince: string | null, now: Date): WbOwnShift[] =>
+  ownShiftsAt(living.map(({ shift }) => shift), enabledSince === null ? null : new Date(enabledSince), now);
 
-const startOf = (doc: WbReportOpenDoc) => Date.parse(doc.report.shift.startedAt);
+const startOf = ({ shift }: OwnCard) => Date.parse(shift.startedAt);

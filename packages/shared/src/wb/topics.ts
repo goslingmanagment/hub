@@ -15,7 +15,7 @@ export const WB_TOPICS_OF: Readonly<Record<WbKindName, readonly WbTopic[]>> = {
   work: ["shifts"], shift: ["shifts"], guide: ["shifts"],
   shiftQuality: ["sent"], shiftLive: ["sent"],
   sale: ["sales"], dayPage: ["sales"], pot: ["sales"], moneyTask: ["sales", "matters"],
-  report: ["report"],
+  report: ["report"], reportCard: ["report"],
   custom: ["customs"], customBoard: ["customs"], customDetail: ["customs"], finding: ["customs"],
   matter: ["matters"], matterCheck: ["matters"], waitingOrders: ["matters"], question: ["matters"], heldSend: ["matters"], ledgerQuestion: ["matters"],
   pulse: ["pulse"], pulsePage: ["pulse"], sourceFan: ["pulse"], source: ["pulse"],

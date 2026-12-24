@@ -7,6 +7,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { perHourMills } from "@/shared/metrics";
+import { orderAhead, reportAhead } from "@/shared/rows/ahead";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
@@ -42,7 +43,7 @@ function BoardStep({ row, shiftId, when, simple = false }: { row: MyShiftRow; sh
   const action = simple && row.hub?.phase === "confirm" ? "Подтвердить отчёт" : step.action;
   if (simple && when && action) {
     return (
-      <Link to={`/report/${shiftId}`} className="today-previous wt-link">
+      <Link to={`/report/${shiftId}`} className="today-previous wt-link" {...reportAhead(shiftId)}>
         <span>{action}</span>
         <span className="ui-muted">{when}</span>
       </Link>
@@ -56,7 +57,7 @@ function BoardStep({ row, shiftId, when, simple = false }: { row: MyShiftRow; sh
       {step.action !== null && step.progress !== undefined && <span className="today-report__words">{step.progress}</span>}
       {/* One accent on «Сегодня»: an older shift's step is a quiet button, its dot and words carry the urgency. */}
       <Tooltip content={step.action === null ? "" : step.note ?? ""}>
-        <LinkButton size="sm" variant={step.action !== null && when === undefined ? "primary" : "secondary"} to={`/report/${shiftId}`}>{action ?? "Отчёт"}</LinkButton>
+        <LinkButton size="sm" variant={step.action !== null && when === undefined ? "primary" : "secondary"} to={`/report/${shiftId}`} {...reportAhead(shiftId)}>{action ?? "Отчёт"}</LinkButton>
       </Tooltip>
     </div>
   );
@@ -142,7 +143,7 @@ function MyShift({ rows, loading, failed, simple = false }: {
       <div className="today-shift__head">
         <h2 className="today-card__title" id="today-shift">Моя смена</h2>
         <Link className="wt-link today-card__more" to="/shifts/mine">Все смены</Link>
-        {quickReport !== null && <LinkButton size="sm" variant="primary" to={`/report/${quickReport}`}>Отчёт</LinkButton>}
+        {quickReport !== null && <LinkButton size="sm" variant="primary" to={`/report/${quickReport}`} {...reportAhead(quickReport)}>Отчёт</LinkButton>}
       </div>
       {body}
       {simple && <ShiftNotes />}
@@ -162,7 +163,7 @@ function ShiftNotes() {
       {orders.length > 0 && <div className="today-ready">
         <PackageCheck size={16} aria-hidden /> Отдать фану
         {orders.slice(0, 3).map((order) => (
-          <Link className="wt-link" key={order.code} to={`/customs/${order.code}`}>
+          <Link className="wt-link" key={order.code} to={`/customs/${order.code}`} {...orderAhead(order.code)}>
             {[order.code, order.fanName, order.pageLabel].filter(Boolean).join(" · ")}
           </Link>
         ))}
@@ -223,7 +224,7 @@ function FromLastShift({ today }: { today: Today | undefined }) {
               </span>
               <span className="today-list__links">
                 {customs.slice(0, 4).map((order) => (
-                  <Link key={order.code} className="wt-link" to={`/customs/${order.code}`}>{order.code}{order.fanName ? `, ${order.fanName}` : ""}</Link>
+                  <Link key={order.code} className="wt-link" to={`/customs/${order.code}`} {...orderAhead(order.code)}>{order.code}{order.fanName ? `, ${order.fanName}` : ""}</Link>
                 ))}
                 {customs.length > 4 && <Link className="wt-link" to="/customs">ещё {customs.length - 4}</Link>}
               </span>

@@ -4,6 +4,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { qualityOfChatterNumbers } from "@/shared/metrics";
 import { shiftPath, type BackTarget } from "@/shared/links";
+import { reportAhead } from "@/shared/rows/ahead";
 import { ShiftCardFrame } from "../my-shifts/ShiftCard.js";
 import type { ShiftNumbersAnswer } from "./data.js";
 import { feedStepOf, type Report } from "./model.js";
@@ -101,7 +102,6 @@ export const ReportCard = memo(function ReportCard({ report, numbers, maxSaleMil
     const { startedAt, endedAt, ongoing, pauses } = report;
     return { startedAt, endedAt, ongoing, pauses, sales: (report.report?.parts ?? report.rule)?.sales ?? [] };
   }, [report]);
-  const board = `/report/${report.shiftId}`;
   return (
     <ShiftCardFrame
       cardKey={String(report.shiftId)}
@@ -126,7 +126,7 @@ export const ReportCard = memo(function ReportCard({ report, numbers, maxSaleMil
       actions={report.own
         ? (
           <Tooltip content={step.action !== null ? step.note ?? "" : ""} align="end">
-            <LinkButton to={board} state={back} variant={step.action !== null ? "primary" : "ghost"} size="md">{step.action ?? "Открыть отчёт"}</LinkButton>
+            <LinkButton to={`/report/${report.shiftId}`} {...reportAhead(report.shiftId)} state={back} variant={step.action !== null ? "primary" : "ghost"} size="md">{step.action ?? "Открыть отчёт"}</LinkButton>
           </Tooltip>
         )
         : null}
