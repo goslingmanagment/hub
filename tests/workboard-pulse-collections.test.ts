@@ -22,7 +22,11 @@ function originalCompare(key: Sort) {
     if (key === "spend30") return b.metrics.spend30Mills - a.metrics.spend30Mills;
     if (key === "due" && a.nextCheck !== b.nextCheck) return (millis(a.nextCheck) || Infinity) - (millis(b.nextCheck) || Infinity);
     if (key === "author") return millis(b.lastByMe) - millis(a.lastByMe);
-    if (key === "priority" && a.priority !== b.priority) return b.priority - a.priority;
+    if (key === "priority") {
+      if (a.priority !== b.priority) return b.priority - a.priority;
+      const recent = (row: Row) => row.shift ? row.metrics.spend30Mills : 0;
+      if (recent(a) !== recent(b)) return recent(b) - recent(a);
+    }
     return b.grossMills - a.grossMills || a.member - b.member;
   };
 }

@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 import type { PulseAccount, PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, PULSE_QUEUES, pulseSlice, type WbPulseQueue } from "@agency_hub_core/shared";
+import { millsFromDollars, PULSE_QUEUES, pulsePosition, pulsePriority, pulsePriorityGroup, pulseSlice, SPENDER_TIERS, type WbPulseQueue } from "@agency_hub_core/shared";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { DAY } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
+import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseWalk } from "../apps/runtime/src/services/fan-pulse.ts";
 import { collections } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { pulseRow } from "./helpers/pulse-rule.ts";
@@ -24,11 +24,41 @@ beforeEach(() => { vi.useFakeTimers({ now }); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("the walk of a queue", () => {
-  const position = { asOf: now, after: { priority: 100, gross: 300_000, member: 50 } };
+  const position = { asOf: now, after: { priority: 100, recent: 0, grossMills: 300_000, member: 50 } };
 
   it("goes on from the last row served", () => {
     const cursor = pulseWalk(app, page, viewer, { queue: "all" }).sign(position);
     expect(pulseWalk(app, page, { ...viewer, related: [20, 10] }, { queue: "all", cursor })).toMatchObject({ queue: "all", limit: 50, from: position });
+  });
+
+  it("keeps live turns ahead of old questions and walks identical sections across spend ties", () => {
+    const ago = (ms: number) => new Date(now - ms).toISOString();
+    const whale = SPENDER_TIERS[0].fromMills;
+    const fan = (member: number, age: number, grossMills: number, spend30Mills: number, check = false) => {
+      const row = {
+        member, grossMills, shift: true, account: "seen", needsAttention: true, reconnect: false,
+        lane: check ? "check" : "answer", reason: check ? "order" : age >= DAY ? "waiting" : "newTurn",
+        lastIn: ago(age), lastOut: ago(5 * DAY), metrics: { pendingSince: ago(4 * DAY), usualReplyMinutes: 10, spend30Mills },
+      } as FanPulseRow;
+      return { ...row, priority: pulsePriority({ ...row, score: age >= DAY ? 990 : 820 }, null, now) };
+    };
+    const older = fan(1, 3 * DAY, 500, 500);
+    const today = fan(2, HOUR, whale, 0);
+    const order = fan(3, HOUR - 1, whale, whale, true);
+    const recent = fan(4, 60_000, 500, 500);
+    const lifetime = fan(5, 60_000, 800, 200);
+    const tie = fan(6, 60_000, 800, 200);
+    const returningWhale = fan(8, HOUR - 1, whale, 0);
+    const rows = [older, today, order, tie, lifetime, recent, returningWhale];
+    expect([order, today, fan(7, DAY, 500, 500)].map((r) => pulsePriorityGroup(r, now))).toEqual(["hour", "day", "earlier"]);
+    expect(pulsePriorityGroup({ ...order, lastOut: ago(0) }, now)).toBe("review");
+    const sorted = collections(rows, ago(0)).shift.rows;
+    expect(sorted.map((r) => r.member)).toEqual([8, 4, 5, 6, 3, 2, 1]);
+    expect(order.lane).toBe("check");
+    for (const [i, row] of sorted.entries()) {
+      const { after } = pulsePosition(row, now);
+      expect(pulseSlice(rows, { queue: "shift", now, limit: rows.length, after }).rows).toEqual(sorted.slice(i + 1));
+    }
   });
 
   it("takes a cursor from its own viewer, page, queue and size only, for ten minutes", () => {

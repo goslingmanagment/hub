@@ -94,9 +94,9 @@ const changes = [
 ] as const;
 const shift = (now: number) => [
   ["Все", () => true],
-  ["Сначала", (r: Row) => r.needsAttention],
+  ["Важные", (r: Row) => r.needsAttention],
   ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
-  ["Приоритет 7+ д", (r: Row) => r.contact?.stage === "priority"],
+  ["Пауза 7+ д", (r: Row) => r.contact?.stage === "priority"],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
   ["Киты", whale],
   ["Срок прошёл 30+ д назад", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now - 30 * 86_400_000],

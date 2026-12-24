@@ -16,6 +16,7 @@ const boardsOf = (request: DemoRequest) => answerOf(fanPulseHandlers, "fanPulseP
 
 /** What the row decided of the priority the demo gives: the rest of it is the minute's. */
 function scoreOf({ priority, seenAt, ...fan }: FanPulseRow, now: Date): number {
+  if (fan.shift) return 0; // A shift is ordered directly from the facts of each chat.
   const base = 10_000;
   return priority + base - pulsePriority({ ...fan, score: base }, seenAt, now.getTime());
 }

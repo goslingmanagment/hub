@@ -536,7 +536,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
         <Segments view={view} segments={segments} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
         <div ref={list} className="fp-list">
           {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
-            rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
+            rows={rows} shownTo={shownTo} shift={view === "shift"} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!rows.length && (

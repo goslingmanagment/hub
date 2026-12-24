@@ -59,16 +59,24 @@ export function pulseQueueCounts(rows: readonly WbPulseQueued[], now: number): R
   return Object.fromEntries(FAN_PULSE_QUEUES.map((name) => [name, rows.filter((r) => PULSE_QUEUES[name](r, now)).length])) as Record<WbPulseQueue, number>;
 }
 
-type Place = Pick<WbPulseFan, "priority" | "grossMills" | "member">;
-/** Workboard's order «По приоритету». */
-const byPriority = (a: Place, b: Place) => b.priority - a.priority || b.grossMills - a.grossMills || a.member - b.member;
+type Place = Pick<WbPulseFan, "priority" | "grossMills" | "member" | "shift"> & { metrics: Pick<WbPulseFan["metrics"], "spend30Mills"> };
+
+/** Shift rows in the same section and of the same kind go by recent spend, then lifetime spend.
+ * Outside the shift the existing score and lifetime tie-break still apply. */
+const recentSpend = (row: Place) => row.shift ? row.metrics.spend30Mills : 0;
+export const comparePulsePriority = (a: Place, b: Place | WbPulsePosition["after"]) =>
+  b.priority - a.priority || ("recent" in b ? b.recent : recentSpend(b)) - recentSpend(a) || b.grossMills - a.grossMills || a.member - b.member;
 
 /** Where a walk of a queue stands. */
 export interface WbPulsePosition {
   /** The walk's clock, unix ms: every part is worked out for the moment the first one was. */
   asOf: number;
   /** The last row served. */
-  after: { priority: number; gross: number; member: number };
+  after: { priority: number; recent: number; grossMills: number; member: number };
+}
+
+export function pulsePosition(row: Place, asOf: number): WbPulsePosition {
+  return { asOf, after: { priority: row.priority, recent: recentSpend(row), grossMills: row.grossMills, member: row.member } };
 }
 
 /** The part of a queue after `after`: its rows, how many the queue holds and whether more follow. Pure. */
@@ -76,8 +84,8 @@ export function pulseSlice<Row extends WbPulseQueued & Place>(
   rows: readonly Row[], input: { queue: WbPulseQueue; now: number; limit: number; after?: WbPulsePosition["after"] | undefined },
 ) {
   const { queue, now, limit, after } = input;
-  const all = rows.filter((r) => PULSE_QUEUES[queue](r, now)).sort(byPriority);
-  const rest = after ? all.filter((r) => byPriority(r, { priority: after.priority, grossMills: after.gross, member: after.member }) > 0) : all;
+  const all = rows.filter((r) => PULSE_QUEUES[queue](r, now)).sort(comparePulsePriority);
+  const rest = after ? all.filter((r) => comparePulsePriority(r, after) > 0) : all;
   return { rows: rest.slice(0, limit), matched: all.length, more: rest.length > limit };
 }
 
@@ -87,10 +95,35 @@ export function pulseAccessAt(access: WbPulseFan["access"], seenAt: string | nul
   return { ...access, signal: "online", signalAt: seenAt };
 }
 
-/** Ordering within a shift, not a probability: what the row decided (`score`), and what the clock says of it now — how long
- * the fan has been silent, whether they wait longer than they are used to, whether they are here this minute. */
-export function pulsePriority({ score, lastIn, metrics, access }: Pick<WbPulseDoc, "score" | "lastIn" | "access"> & { metrics: Pick<WbPulseDoc["metrics"], "pendingSince" | "usualReplyMinutes"> },
-  seenAt: string | null, now: number): number {
+type ShiftFacts = Pick<WbPulseFan, "lane" | "reason" | "lastIn" | "lastOut" | "needsAttention" | "reconnect">
+  & { contact?: WbPulseDoc["contact"] | undefined; metrics: Pick<WbPulseFan["metrics"], "pendingSince"> };
+
+/** A check may be about a fresh incoming turn, but it never becomes permission to answer.
+ * Use the last inbound line for freshness: a run can have started days before the fan came back. */
+export function pulsePriorityGroup(row: ShiftFacts, now: number) {
+  const incoming = ms(row.lastIn);
+  const pending = row.lane === "answer" || (row.lane === "check" && row.metrics.pendingSince && incoming > ms(row.lastOut));
+  if (pending && incoming > 0 && incoming <= now) {
+    if (incoming > now - HOUR) return "hour";
+    if (incoming > now - DAY) return "day";
+  }
+  if (row.lane === "answer") return "earlier";
+  if ((row.needsAttention && row.contact?.stage !== "priority") || row.reason === "tip" || row.reason === "missedReply") return "review";
+  if (row.contact?.stage === "priority" || row.reconnect) return "focus";
+  return "routine";
+}
+
+// Separate the shift from the lower, continuous scores of deferred and unavailable chats.
+const shiftPriority = { hour: 6000, day: 5000, earlier: 4000, review: 3000, focus: 2000, routine: 1000 };
+type PriorityFacts = ShiftFacts & Pick<WbPulseDoc, "shift" | "score" | "access" | "grossMills">
+  & { metrics: Pick<WbPulseDoc["metrics"], "usualReplyMinutes"> };
+
+export function pulsePriority(row: PriorityFacts, seenAt: string | null, now: number): number {
+  if (row.shift) {
+    const section = shiftPriority[pulsePriorityGroup(row, now)];
+    return section + (row.lane === "answer" ? 2 : 0) + (spenderTierOf(row.grossMills) === "Whale" ? 1 : 0);
+  }
+  const { score, lastIn, metrics, access } = row;
   const silent = lastIn ? (now - ms(lastIn)) / DAY : 90;
   const here = ms(seenAt) <= now && ms(seenAt) > now - 10 * 60_000;
   const waits = metrics.pendingSince && metrics.usualReplyMinutes && now - ms(metrics.pendingSince) > metrics.usualReplyMinutes * 60_000;

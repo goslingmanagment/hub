@@ -1,5 +1,5 @@
 import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
-import { millsFromDollars, millsToNumber, pulseAccessPending, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
 
@@ -90,6 +90,14 @@ function example(page: string, now: Date) {
     };
   });
   for (const row of rows) {
+    // Both an answer and a task that needs checking in the first hour of the shift.
+    if (row.member === 2 || row.member === 14) {
+      row.lastIn = row.metrics.pendingSince = at(0);
+      row.lastOut = at(1);
+      row.needsAttention = true;
+      if (row.queue?.timing) row.queue.timing.notBefore = null;
+    }
+    if (row.lane === "check" && row.reminder) row.needsAttention = true;
     row.signal = row.lane === "archive" ? "missing" : "stable";
     row.reviewAt = null;
     if (!row.reminder && !row.fundraiser && ["hold", "wait", "return", "personal"].includes(row.lane)) {
@@ -154,6 +162,9 @@ function example(page: string, now: Date) {
       row.reconnect = false;
       row.cue = null;
     }
+  }
+  for (const row of rows) {
+    if (row.shift) row.priority = pulsePriority({ ...row, score: row.priority }, row.seenAt, now.getTime());
   }
   return rows;
 }
@@ -276,7 +287,7 @@ export const fanPulseHandlers: DemoHandlers = {
     }
     // The demo's cursor is the place in the queue; Hub signs its own.
     const name = (queue ?? "all") as FanPulseQueue;
-    const list = [...queues[name] ?? []].sort((a, b) => b.priority - a.priority || b.grossMills - a.grossMills || a.member - b.member);
+    const list = [...queues[name] ?? []].sort(comparePulsePriority);
     const from = Number(cursor ?? 0);
     const to = from + Number(limit ?? 50);
     return { page, ...standing, counts, queue: name, matched: list.length, rows: list.slice(from, to),

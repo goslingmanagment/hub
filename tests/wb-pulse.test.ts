@@ -145,7 +145,7 @@ describe("a fan's row", () => {
         }, chat ?? undefined, now, logins);
         const stored = fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(now));
         const { score, last, contact, otherContact, ...fan } = pulseKind.forViewer(stored as never, viewer) as WbPulseDoc;
-        const read = { ...fan, contact: contact ?? undefined, otherContact: otherContact ?? undefined, rank: 1, seenAt: null, priority: pulsePriority({ score, ...fan }, null, now) };
+        const read = { ...fan, contact: contact ?? undefined, otherContact: otherContact ?? undefined, rank: 1, seenAt: null, priority: pulsePriority({ score, ...fan, contact }, null, now) };
         expect(last).toBeNull();
         expect(read, `${name} at ${new Date(now).toISOString()}`).toEqual(ruled);
         // The other pages are named to whoever has them open.

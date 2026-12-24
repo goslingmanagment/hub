@@ -46,9 +46,9 @@ const position = z.object({
   /** The walk's clock, unix ms: every part is worked out for the moment the first one was. */
   asOf: z.number().int().positive(),
   /** The last row served. */
-  after: z.object({ priority: z.number().int(), gross: z.number().int(), member: z.number().int().positive() }).strict(),
+  after: z.object({ priority: z.number().int(), recent: z.number().int(), grossMills: z.number().int(), member: z.number().int().positive() }).strict(),
 }).strict() satisfies z.ZodType<WbPulsePosition>;
-const CURSOR: SignedCursorSpec<WbPulsePosition> = { domain: "agency-hub:fan-pulse-cursor:v1", state: position, ttlMs: 10 * 60_000 };
+const CURSOR: SignedCursorSpec<WbPulsePosition> = { domain: "agency-hub:fan-pulse-cursor:v2", state: position, ttlMs: 10 * 60_000 };
 
 export interface PulsePartQuery { queue?: string | undefined; limit?: number | undefined; cursor?: string | undefined }
 
