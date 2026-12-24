@@ -1,12 +1,12 @@
 import { useMemo, type ReactNode } from "react";
-import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "@agency_hub_core/contracts";
+import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, hubPersonPath } from "@agency_hub_core/contracts";
+import { shiftPaceTotals } from "@agency_hub_core/shared";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, Money, Section, Skeleton, Tooltip, readDelta } from "@agency_hub_core/ui";
 import { formatDuration, formatMills, formatPercent } from "@agency_hub_core/ui/format";
 import { addDays } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { hubHref } from "@/shared/links";
-import { hubPersonPath } from "@agency_hub_core/contracts";
-import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
+import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_HINT, PACE_LABEL, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
@@ -17,12 +17,9 @@ import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { SlowFailed } from "./SlowFailed.js";
 import { capitalized, dayWords, periodWords, versusTitle } from "@agency_hub_core/ui/people/words";
 
-/**
- * «Работа» (spec §4.4, D2): the period's verdict in one line — money and its
- * change, per hour, and the review's three numbers as the average per shift —
- * then the shifts by the hour (the owner's favourite picture), then every
- * shift in one table, each row opening its review.
- */
+const PERIOD_PACE_HINT = "Темп за период считаем по общей длительности всех смен, включая текущую.";
+
+/** «Работа»: the period's totals, the shifts by the hour and a row per shift opening its review. */
 export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) {
   const { period, today } = usePeriod();
   const { isOwner } = useMe();
@@ -46,7 +43,14 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
   return (
     <>
       {card.quality === "failed" && <SlowFailed onRetry={card.refresh} />}
-      <Verdict work={work} quality={person.quality} pending={person.qualityPending} failed={card.quality === "failed"} username={person.username} />
+      <Verdict
+        work={work}
+        shifts={card.shifts}
+        quality={person.quality}
+        pending={person.qualityPending}
+        failed={card.quality === "failed"}
+        username={person.username}
+      />
       <Section title="Смены по часам" description="Время московское.">
         <Card>
           <ShiftRibbon
@@ -71,15 +75,10 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
   );
 }
 
-/**
- * The verdict of the period (spec §4.4) as the review's row of numbers: money
- * and per hour with their change under them, the shifts and the time worked,
- * then how the person answers and writes — the average per shift by the
- * review's rules. Each definition, what the change is against and the page
- * filter's caveat are in the tile's hint, not on the page.
- */
-function Verdict({ work, quality, pending: counting, failed, username }: {
+/** Pace covers the whole period. Reply and AI are averages over finished shifts. */
+function Verdict({ work, shifts, quality, pending: counting, failed, username }: {
   work: PeriodWork;
+  shifts: PersonCard["shifts"];
   quality: PeriodQuality | null | undefined;
   /** Hub still counts a finished shift's numbers: «—», not a zero, with why. */
   pending: boolean;
@@ -98,6 +97,7 @@ function Verdict({ work, quality, pending: counting, failed, username }: {
   const pending = quality === undefined && !failed;
   const number = (text: string) => (pending ? <Skeleton width={72} height={24} radius={6} /> : text);
   const later = counting ? "Числа смен ещё считаются: появятся через несколько минут." : "";
+  const pace = shiftPace(shiftPaceTotals(shifts.map((shift) => shift.numbers)));
   const within = quality && quality.replies > 0 ? quality.repliesWithinHour / quality.replies : null;
   const against = work.previous === null ? `Сравнить не с чем: за ${period.previousLabel} у Hub нет всей работы ${username}.` : `Под числом изменение ${versus}.`;
   const allPages = page ? " По всей смене, на всех её страницах." : "";
@@ -125,14 +125,14 @@ function Verdict({ work, quality, pending: counting, failed, username }: {
       hint: "Смены периода и время работы в них без пауз.",
     },
     {
+      label: PACE_LABEL,
+      value: number(formatPace(pace)),
+      hint: [pace === null ? later || "Для части смен нет данных о темпе." : "", PACE_HINT, PERIOD_PACE_HINT, allPages].filter(Boolean).join(" "),
+    },
+    {
       label: METRICS.reply.label,
       value: number(quality ? formatReplyMedian(quality.replyMedianSeconds) : "—"),
       hint: [later, METRICS.reply.hint, PER_SHIFT_HINT, within !== null && within < 0.95 ? `${formatPercent(within * 100)} ответов быстрее часа.` : "", allPages].filter(Boolean).join(" "),
-    },
-    {
-      label: METRICS.unanswered.label,
-      value: number(quality ? formatUnanswered(quality.unansweredAtEnd, { average: true }) : "—"),
-      hint: [later, METRICS.unanswered.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.aiUnedited.label,
@@ -166,8 +166,7 @@ function Below({ card }: { card: PersonCard }) {
   if (page) {
     lines.push(
       <p key="page" className="people-note">
-        Фильтр {page} сужает смены и продажи. {METRICS.reply.label}, без ответа к концу и ИИ без правки считаются по всей смене: Hub пока не делит их по
-        страницам.
+        Фильтр {page} сужает смены и продажи. Темп, медиана ответа и доля ИИ без правки считаются по всей смене.
       </p>,
     );
   }
@@ -185,10 +184,10 @@ function HowItCounts() {
           выплатах стоит в дне, где прошла большая её часть. Длительность: время работы без пауз.
         </p>
         <p>Продажи: деньги после комиссии площадки на страницах, где человек писал в смене. Это ориентир, а не основание для оплаты.</p>
+        <p><b>{PACE_LABEL}.</b> {PACE_HINT} {PERIOD_PACE_HINT}</p>
         <p><b>{METRICS.reply.label}.</b> {METRICS.reply.hint}</p>
-        <p><b>{METRICS.unanswered.label}.</b> {METRICS.unanswered.hint}</p>
         <p><b>{METRICS.aiUnedited.label}.</b> {METRICS.aiUnedited.hint}</p>
-        <p>{PER_SHIFT_HINT}</p>
+        <p>В итогах за период медиана ответа и доля ИИ без правки усредняются по завершённым сменам.</p>
       </div>
     </Disclosure>
   );

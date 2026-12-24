@@ -1,5 +1,5 @@
-import { shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { isValidBusinessDateString, numbersOf, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
+import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { isValidBusinessDateString, shownNumbersOf, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage } from "../world.ts";
@@ -307,15 +307,9 @@ function parseInstant(value: string | undefined): number | null | undefined {
 }
 
 
-/** A shift's numbers, of the demo's review of it (`shiftNumbersRow`). */
-const countedOf = (shift: DemoShift, now: Date) => ({ workedMinutes: shift.workedMinutes, row: shiftNumbersRow(shift, now.getTime()) });
-
-/** What Hub keeps of them beside the shift's money (the review's three and its replies). */
+/** The card takes the same counts as the demo's review. */
 function shiftNumbersFor(request: DemoRequest): (shift: DemoShift) => DemoShiftNumbers {
-  return (shift) => {
-    const numbers = numbersOf([countedOf(shift, request.now)]);
-    return { ...shiftQualityOf(numbers), messages: numbers.messages, replies: numbers.replies, repliesWithinHour: numbers.repliesWithinHour };
-  };
+  return (shift) => shownNumbersOf(shiftNumbersRow(shift, request.now.getTime()), shift.workedMinutes);
 }
 
 /**

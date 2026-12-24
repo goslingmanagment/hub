@@ -43,7 +43,7 @@ import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
-import type { PeriodQuality as AveragedQuality, ShiftQuality } from "@/shared/metrics";
+import type { PeriodQuality as AveragedQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
 import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_core/ui/people/words";
 
@@ -115,12 +115,8 @@ export interface ShiftSale {
   overlap: boolean;
 }
 
-/** The per-shift numbers: the review's three (D1), and the replies within an hour. */
-export interface ShiftNumbers extends ShiftQuality {
-  messages: number;
-  replies: number;
-  repliesWithinHour: number;
-}
+/** The card shows the same per-shift numbers as the review. */
+export type ShiftNumbers = NonNullable<CardShift["quality"]["value"]>;
 
 /** One shift of the person (`teamPersonShifts.shifts[]`). */
 export interface PersonShift {

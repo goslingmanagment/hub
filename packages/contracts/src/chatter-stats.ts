@@ -271,12 +271,15 @@ const weeklyPaceSchema = z.object({
 /** Where a shift's numbers (or a period's) come from: the stored table, counted now, or not yet (never a zero). */
 export const TEAM_QUALITY_STATUSES = ["stored", "live", "pending"] as const;
 
-/** A shift's numbers of the review's rules (`shiftQualityOf`), and its replies. */
+/** A shift's quality, pace and replies by the review's rules. */
 const shiftNumbersSchema = z.object({
   replyMedianSeconds: count.nullable(),
   unansweredAtEnd: count,
   aiUneditedShare: z.number().min(0).max(1).nullable(),
   messages: count,
+  /** Personal sends except Hi and elapsed minutes including pauses. Older rows may lack both. */
+  paceMessages: count.optional(),
+  paceMinutes: count.optional(),
   replies: count,
   repliesWithinHour: count,
 });
