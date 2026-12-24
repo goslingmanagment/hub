@@ -1,3 +1,5 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { formatMomentAgo } from "@/lib/format";
 import type { ReactNode } from "react";
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
 import { Link, useParams } from "react-router";
@@ -90,7 +92,12 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
   return (
     <section className="card" aria-labelledby="page-requests-title">
       <div className="card-header">
-        <h2 id="page-requests-title" className="card-title">Заявки на историю{open.data ? ` · открыто ${list.length}` : ""}</h2>
+        <h2 id="page-requests-title" className="card-title">
+          Заявки на историю
+          {open.data && (isHubBeta
+            ? list.length > 0 && <span className="hub-count">{list.length}</span>
+            : ` · открыто ${list.length}`)}
+        </h2>
         <Link to={`/system/history-requests?page=${encodeURIComponent(pageLabel)}`} className="link sys-header-link">Все заявки страницы</Link>
       </div>
       {open.isLoading && !open.data ? (
@@ -109,12 +116,24 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
 function FanslyBody({ page }: { page: SyncBlocksPage }) {
   const statusOf = useEngineStatusOf();
   const state = statusOf(page.pageLabel);
-  return (
+  if (!isHubBeta) return (
     <>
       <EngineNotices page={page} state={state} />
       <EngineBlocksTable page={page} />
       <PageRequests pageLabel={page.pageLabel} />
       <CoverageBlock pageLabel={page.pageLabel} pageId={page.pageId} />
+      <EngineDetails page={page} state={state} />
+    </>
+  );
+
+  return (
+    <>
+      <EngineNotices page={page} state={state} />
+      <EngineBlocksTable page={page} />
+      <div className="hub-collection-extra">
+        <PageRequests pageLabel={page.pageLabel} />
+        <CoverageBlock pageLabel={page.pageLabel} pageId={page.pageId} />
+      </div>
       <EngineDetails page={page} state={state} />
     </>
   );
@@ -153,9 +172,11 @@ function Body({ pageLabel }: { pageLabel: string }) {
   const actions = (
     <>
       <OtherPageChip current={pageLabel} to={buildPageCollectionRoute} />
-      <Link to={buildPageRoute(pageLabel)} className="btn">Открыть на Главной</Link>
+      <Link to={buildPageRoute(pageLabel)} className="btn">{isHubBeta ? "Обзор страницы" : "Открыть на Главной"}</Link>
       {isFansly && (
-        <Link to={buildPageSectionRoute(pageLabel, "browser-login")} className={row?.login ? "btn btn-primary" : "btn"}>Войти в Fansly</Link>
+        <Link to={buildPageSectionRoute(pageLabel, !isHubBeta || row?.login ? "browser-login" : "account")} className={row?.login ? "btn btn-primary" : "btn"}>
+          {!isHubBeta || row?.login ? "Войти в Fansly" : "Аккаунт"}
+        </Link>
       )}
     </>
   );
@@ -184,9 +205,16 @@ function Body({ pageLabel }: { pageLabel: string }) {
       ) : (
         <>
           {row?.word && page.platform !== "telegram" && (
-            <div className="sys-status-line" data-page-status>
+            <div className={isHubBeta ? "card sys-status-line hub-sync-status" : "sys-status-line"} data-page-status>
               <StatusBadge status={row.word} />
-              {row.second && <span className="text-text-secondary">{row.second}</span>}
+              {isHubBeta ? (
+                <>
+                  {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-text-secondary">{row.second}</span>}
+                  {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
+                </>
+              ) : (
+                row.second && <span className="text-text-secondary">{row.second}</span>
+              )}
             </div>
           )}
           {query.isError && (

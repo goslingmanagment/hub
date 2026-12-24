@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useCallback, useMemo, useState } from "react";
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Power } from "lucide-react";
@@ -25,7 +26,7 @@ import { CloseFailureDialog } from "./CloseFailureDialog.js";
 import { FailureDrawer } from "./FailureDrawer.js";
 
 const LIMIT = 50;
-/** The open ones: the same read as the count of «Ждут вас». */
+/** The same open incidents used for last signal times in «Ждут вас». */
 const OPEN_LIMIT = 200;
 
 type StatusFilter = "open" | "resolved" | "all";
@@ -174,6 +175,10 @@ export function FailuresPage() {
     return { count: others.length, global: others.filter((item) => item.pageLabel === null).length };
   }, [everyOpen.data, ofapiOff, pageLabel]);
 
+  const openKinds = new Map<NotificationsIncidentItem["kind"], number>();
+  if (status === "open" && !kind) {
+    for (const item of main) openKinds.set(item.kind, (openKinds.get(item.kind) ?? 0) + 1);
+  }
   const stale = list.isError && list.data !== undefined;
   const open = (item: NotificationsIncidentItem) => change({ failure: String(item.id) });
 
@@ -182,8 +187,8 @@ export function FailuresPage() {
       <PageHeader fresh={freshOf(list, [everyOpen])} />
       <OfapiUnknownNotice ofapi={ofapi} />
 
-      <div className="space-y-3">
-        <div className="table-toolbar sys-toolbar">
+      <div className="space-y-3 hub-failure-controls">
+        <div className="table-toolbar sys-toolbar hub-filters">
           <Segmented
             label="Какие сбои"
             value={status}
@@ -208,6 +213,19 @@ export function FailuresPage() {
             ))}
           </select>
         </div>
+        {isHubBeta && (kind || openKinds.size > 1) && (
+          <div className="hub-kind-row">
+            {kind ? (
+              <button type="button" className="hub-drill" onClick={() => refilter({ kind: null })}>Сбросить вид сбоя</button>
+            ) : (
+              [...openKinds].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id, count]) => (
+                <button key={id} type="button" onClick={() => refilter({ kind: id })}>
+                  {failureKindLabel(id)} <span className="hub-count">{count}</span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
         {pageLabel && (
           <p className="table-toolbar-note">
             Показаны сбои {pageLabel}.
@@ -259,7 +277,7 @@ export function FailuresPage() {
               {status === "open" && list.data.total > OPEN_LIMIT && (
                 <p className="card-footer">Показаны первые {OPEN_LIMIT} из {list.data.total}.</p>
               )}
-              {status !== "open" && list.data.total > LIMIT && (
+              {status !== "open" && list.data.total > LIMIT && greyed.length === 0 && (
                 <Pagination
                   offset={offset}
                   limit={LIMIT}
@@ -270,7 +288,7 @@ export function FailuresPage() {
             </section>
           ) : (
             <div className="card">
-              <StatusPanel title="Открытых сбоев нет" description="Ниже только сбои выключенного OnlyFans API: чинить их нечего." />
+              {isHubBeta ? <StatusPanel title="Здесь только сбои выключенного OnlyFans API" description="Пока API выключен, действий не требуется." /> : <StatusPanel title="Открытых сбоев нет" description="Ниже только сбои выключенного OnlyFans API: чинить их нечего." />}
             </div>
           )}
           {greyed.length > 0 && (
@@ -288,14 +306,23 @@ export function FailuresPage() {
               <FailureRows items={greyed} off onOpen={open} onClose={setClosing} closing={list.isError} />
             </details>
           )}
+          {status !== "open" && list.data.total > LIMIT && greyed.length > 0 && (
+            <Pagination
+              offset={offset}
+              limit={LIMIT}
+              total={list.data.total}
+              onPageChange={(next) => change({ offset: next === 0 ? null : String(next), failure: null })}
+            />
+          )}
         </>
       )}
 
       <Disclosure label="Как это считается">
         <p>
           Сбой открывается сам, когда Hub замечает проблему, и обычно сам закрывается, когда она прошла. Закрыть вручную нужно те,
-          что сами не закрываются. Без страницы — сбои всей системы: при выбранной странице они скрыты. «Ждут вас» считает
-          открытые сбои, кроме серой группы и «Входа заблокирован», который уже посчитан строкой «Нужен вход в Fansly».
+          что сами не закрываются. Без страницы — сбои всей системы: при выбранной странице они скрыты. В «Ждут вас» в счётчик входят
+          только сбои, требующие вашего вмешательства. Остальные попадают в «На контроле» или, если за сутки не повторялись,
+          в «Уведомления». Серая группа в очередь не попадает, а заблокированный вход показывается один раз.
         </p>
       </Disclosure>
 

@@ -153,7 +153,7 @@ function buildRun(page: DemoPage, streamIdx: number, startedAt: number, now: num
       });
       status = "partial";
     } else if (plan.stream === "light" && roll < 0.01) {
-      anomaly("rate_limited", "warn", "Fansly answered 429; the stream retries next cycle", { httpStatus: 429, route: plan.endpoint });
+      anomaly("rate_limited", "warn", `${page.platform === "onlyfans" ? "OnlyFans API" : "Fansly"} answered 429; the stream retries next cycle`, { httpStatus: 429, route: plan.endpoint });
       status = "partial";
     } else if (plan.stream === "dm_conversations" && roll < 0.015) {
       anomaly("timeout", "warn", "Request timed out after 30000 ms", { timeoutMs: 30_000, route: plan.endpoint });
@@ -257,10 +257,13 @@ function incidentSeverity(item: LogItem): string {
 
 /** The newest events that pass `keep`, widening the window until `limit` are found (at most two weeks). */
 function newestEvents(now: number, limit: number, keep: (item: LogItem) => boolean): LogItem[] {
+  // This feed contains only the retired collector. Its latest records precede
+  // shutdown. The separate seven-day incident count still uses today's date.
+  const end = Math.min(now, OF_STOP);
   for (const windowMs of [12 * HOUR, 3 * DAY, 14 * DAY]) {
-    const items = runsBetween(now - windowMs, now, now)
+    const items = runsBetween(end - windowMs, end, end)
       .flatMap(logItems)
-      .filter((item) => Date.parse(item.emittedAt) <= now && keep(item))
+      .filter((item) => Date.parse(item.emittedAt) <= end && keep(item))
       .sort((left, right) => Date.parse(right.emittedAt) - Date.parse(left.emittedAt) || right.id - left.id);
     if (items.length >= limit || windowMs === 14 * DAY) return items.slice(0, limit);
   }
@@ -309,11 +312,12 @@ export function demoSyncRunDetail(request: DemoRequest): RunDetail | DemoReply {
   const startedAt = ID_EPOCH + Math.floor(runId / 64) * MINUTE;
   if (!page) return notFound;
   const plan = streamsOf(page)[streamIdx];
-  if (!plan || startedAt > now || startedAt < now - 30 * DAY) return notFound;
+  const end = page.platform === "onlyfans" ? Math.min(now, OF_STOP) : now;
+  if (!plan || startedAt > end || startedAt < end - 30 * DAY) return notFound;
   if (page.platform === "onlyfans" && startedAt >= OF_STOP) return notFound;
   const offset = offsetMin(page, streamIdx, plan.cadenceMin) * MINUTE;
   if ((startedAt - offset) % (plan.cadenceMin * MINUTE) !== 0) return notFound;
-  const run = buildRun(page, streamIdx, startedAt, now);
+  const run = buildRun(page, streamIdx, startedAt, end);
   const accountId = 1000 + page.id;
   return {
     run: {

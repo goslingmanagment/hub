@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { X } from "lucide-react";
@@ -15,7 +16,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { failureKindLabel } from "@/lib/failures";
-import { formatBusinessDateShort, formatDateTime, formatMills } from "@/lib/format";
+import { formatBusinessDateShort, formatDateTime, formatDayRange, formatMills } from "@/lib/format";
 import {
   BREAKDOWN_DAYS,
   BalanceChart,
@@ -52,12 +53,17 @@ export function OfapiCostsPage() {
   const { status: ofapi, isLoading: ofapiLoading, refetch: refetchOfapi } = useOfapiStatusQuery(user.data?.user.role ?? "team_lead");
   const off = ofapi === "off";
   const on = ofapi === "on";
+  const defaultDays = isHubBeta && off ? 90 : CHART_DAYS;
   const rawDays = Number(search.get("days"));
-  const breakdownDays: BreakdownDays = (BREAKDOWN_DAYS as readonly number[]).includes(rawDays) ? (rawDays as BreakdownDays) : 30;
+  const breakdownDays: BreakdownDays = (BREAKDOWN_DAYS as readonly number[]).includes(rawDays) ? (rawDays as BreakdownDays) : defaultDays;
 
   const summaryQuery = useAdminOfapiCreditsSummary();
-  const chartsQuery = useAdminOfapiCreditsDaily(CHART_DAYS);
   const breakdownQuery = useAdminOfapiCreditsDaily(breakdownDays);
+  // Classic keeps its fixed graph when the breakdown changes. The beta
+  // has one period for both views and only needs the selected data.
+  const fixedChart = !isHubBeta && breakdownDays !== CHART_DAYS;
+  const fixedQuery = useAdminOfapiCreditsDaily(CHART_DAYS, fixedChart);
+  const chartsQuery = fixedChart ? fixedQuery : breakdownQuery;
   const operationListId = useId();
 
   // The journal's filters live in the screen's state, as before: it promises no address.
@@ -85,12 +91,26 @@ export function OfapiCostsPage() {
   const ledgerQuery = useAdminOfapiCreditsLedger({ offset: ledgerOffset, limit: LEDGER_PAGE_SIZE, ...ledgerFilters });
 
   const summary = summaryQuery.data;
-  const charts = chartsQuery.data;
   const breakdown = breakdownQuery.data;
+  const charts = chartsQuery.data;
   const ledger = ledgerQuery.data;
   const pageOptions = ledger?.pageOptions ?? (breakdown?.byPage ?? []).map((row) => ({ pageId: row.pageId, pageLabel: row.pageLabel }));
 
-  const chartDays = useMemo(() => (charts?.days ?? []).map((day) => day.day), [charts]);
+  // No projected zeroes after the last known reading of a disconnected provider.
+  const history = useMemo(() => {
+    const days = charts?.days ?? [];
+    if (!isHubBeta || !off || !charts) return days;
+    const through = [
+      ...charts.balance.map((row) => row.at.slice(0, 10)),
+      ...charts.refills.map((row) => row.at.slice(0, 10)),
+      ...days.filter((row) => Object.values(row.bySource).some((amount) => amount !== 0)).map((row) => row.day),
+    ].sort().at(-1);
+    return through ? days.filter((row) => row.day <= through) : [];
+  }, [charts, off]);
+  const chartDays = history.map((day) => day.day);
+  const chartWindow = isHubBeta
+    ? chartDays.length ? formatDayRange(chartDays[0]!, chartDays.at(-1)!) : ""
+    : `Последние ${CHART_DAYS} дней${off ? ", по 1 ноября" : ""}`;
   const balanceByDay = useMemo(() => new Map((charts?.balance ?? []).map((point) => [point.at.slice(0, 10), point.value])), [charts]);
   // Balance residuals can be tiny and frequent; they are not payment receipts.
   const refillsByDay = useMemo(() => {
@@ -104,13 +124,13 @@ export function OfapiCostsPage() {
     }
     return [...byDay.values()];
   }, [charts]);
-  const dailyBars = useMemo(() => (charts?.days ?? []).map((day) => ({
+  const dailyBars = useMemo(() => history.map((day) => ({
     day: day.day,
     rest: day.bySource.rest,
     webhookAccrual: day.bySource.webhookAccrual,
     external: day.bySource.external,
     adjustment: day.bySource.adjustment,
-  })), [charts]);
+  })), [history]);
   const activeSeries = useMemo(() => {
     const active = SOURCE_SERIES.filter((series) => dailyBars.some((row) => row[series.key] !== 0));
     return active.length > 0 ? active : [...SOURCE_SERIES];
@@ -129,11 +149,22 @@ export function OfapiCostsPage() {
   const usd = (amount: number) => creditsToUsd(amount, microUsdPerCredit);
 
   const focusLedger = () => ledgerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const drillByOperation = (operation: string) => { setOperationFilter(operation); setLedgerOffset(0); focusLedger(); };
-  const drillByPage = (pageId: number) => { setPageFilter(String(pageId)); setLedgerOffset(0); focusLedger(); };
+  function drill(operation: string, pageId: string) {
+    if (isHubBeta) {
+      setSourceFilter("");
+      setFromFilter(breakdown?.days[0]?.day ?? "");
+      setToFilter(breakdown?.days.at(-1)?.day ?? "");
+    }
+    if (isHubBeta || operation) setOperationFilter(operation);
+    if (isHubBeta || pageId) setPageFilter(pageId);
+    setLedgerOffset(0);
+    focusLedger();
+  }
+  const drillByOperation = (operation: string) => drill(operation, "");
+  const drillByPage = (pageId: number) => drill("", String(pageId));
   const setBreakdownDays = (days: BreakdownDays) => {
     const next = new URLSearchParams(search);
-    if (days === 30) next.delete("days");
+    if (days === defaultDays) next.delete("days");
     else next.set("days", String(days));
     setSearch(next, { state: location.state });
   };
@@ -184,9 +215,26 @@ export function OfapiCostsPage() {
       <button type="button" className="link" onClick={refetchOfapi}>Повторить</button>
     </p>
   );
+  const periodControl = (
+    <Segmented<`${BreakdownDays}`>
+      label={isHubBeta ? "Период графиков и разбивки" : "Период"}
+      value={`${breakdownDays}`}
+      onChange={(value) => setBreakdownDays(Number(value) as BreakdownDays)}
+      options={BREAKDOWN_DAYS.map((days) => ({ value: `${days}` as const, label: `${days} ${daysWord(days)}` }))}
+    />
+  );
   const header = (
     <PageHeader
-      fresh={summaryQuery.dataUpdatedAt ? { at: summaryQuery.dataUpdatedAt, frozen: off, refreshing: summaryQuery.isFetching, onRefresh: () => void Promise.all([summaryQuery.refetch(), chartsQuery.refetch(), breakdownQuery.refetch(), ledgerQuery.refetch()]) } : undefined}
+      actions={isHubBeta && periodControl}
+      window={isHubBeta && "Графики и разбивка по дням UTC"}
+      fresh={summaryQuery.dataUpdatedAt ? {
+        at: summaryQuery.dataUpdatedAt, frozen: off,
+        refreshing: summaryQuery.isFetching || chartsQuery.isFetching || breakdownQuery.isFetching || ledgerQuery.isFetching,
+        onRefresh: () => void Promise.all([
+          summaryQuery.refetch(), breakdownQuery.refetch(), ledgerQuery.refetch(),
+          ...(fixedChart ? [fixedQuery.refetch()] : []),
+        ]),
+      } : undefined}
     />
   );
   const howCounted = (
@@ -233,9 +281,9 @@ export function OfapiCostsPage() {
   const budgets = limited.some((budget) => budget.stream === "all") ? limited.filter((budget) => budget.stream === "all") : limited.slice(0, 1);
 
   return (
-    <div className="space-y-6">
+    <div className={isHubBeta ? "stack" : "space-y-6"}>
       {header}
-      {offNotice}
+      {!isHubBeta && offNotice}
       {unknownNote}
       <QueryNotice error={summaryQuery.isError} stale retry={summaryQuery.refetch} at={summaryQuery.dataUpdatedAt} />
       {showAlarm && (
@@ -257,52 +305,74 @@ export function OfapiCostsPage() {
       )}
 
       <section className="space-y-3">
-        <StatGrid className="ofc-tiles">
-          <Stat
-            label="Баланс"
-            value={summary.balance.value !== null ? <>{fmtCredits(summary.balance.value)} <span className="ofc-unit">{creditsWord(summary.balance.value)}</span></> : "—"}
-            meta={summary.balance.observedAt
-              ? `${summary.balance.value !== null && priceKnown ? `≈ ${usd(summary.balance.value)}, ` : ""}на ${formatDateTime(summary.balance.observedAt)}`
-              : "ждём первое показание баланса"}
-          />
-          {off ? (
-            <Stat label="Хватит на" value="—" meta="API выключен, кредиты не тратятся" />
-          ) : (
+        {isHubBeta && off ? (
+          <div className="card ofc-archive">
+            <div>
+              <p className="stat-label">Последний баланс</p>
+              <p className="stat-value">{summary.balance.value !== null ? credits(summary.balance.value) : "Нет данных"}</p>
+              <p className="stat-meta">
+                {summary.balance.value !== null && priceKnown && `≈ ${usd(summary.balance.value)}`}
+                {summary.balance.observedAt && ` · ${formatDateTime(summary.balance.observedAt, { yearUnlessCurrent: true })}`}
+              </p>
+            </div>
+            <div>
+              <h2 className="card-title">OnlyFans API выключен с 1 ноября</h2>
+              <p className="card-description">Показана история операций. Прогноз расхода приостановлен.</p>
+              <div className="mt-2 flex flex-wrap gap-4">
+                <Link className="hub-drill" to="/system/onlyfans-api">Состояние</Link>
+                <Link className="hub-drill" to="/system/onlyfans-api#collection">Правила сбора</Link>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <StatGrid className="ofc-tiles">
             <Stat
-              label={recorded ? "Прогноз по операциям" : "Хватит на"}
-              value={forecast.daysLeft !== null ? <span className={runwayTone}>≈ {fmtCredits(forecast.daysLeft)} <span className="ofc-unit">{daysWord(forecast.daysLeft)}</span></span> : "—"}
-              meta={forecast.daysLeft !== null
-                ? <>{forecast.runOutDate && <span className="block">закончатся ≈ {humanDay(forecast.runOutDate)}</span>}≈ {credits(Math.round(forecast.avgDailySpend7d))} в день{priceKnown ? ` (≈ ${usd(Math.round(forecast.avgDailySpend7d))})` : ""}, среднее за 7 дней</>
-                : forecast.avgDailySpend7d <= 0 ? "за последние 7 дней нет учтённых трат для прогноза" : "ждём показание баланса"}
+              label="Баланс"
+              value={summary.balance.value !== null ? <>{fmtCredits(summary.balance.value)} <span className="ofc-unit">{creditsWord(summary.balance.value)}</span></> : "—"}
+              meta={summary.balance.observedAt
+                ? `${summary.balance.value !== null && priceKnown ? `≈ ${usd(summary.balance.value)}, ` : ""}на ${formatDateTime(summary.balance.observedAt)}`
+                : "ждём первое показание баланса"}
             />
-          )}
-          {off ? (
-            <Stat label="Пополнение" value="—" meta="Не нужно, пока API выключен" />
-          ) : refill ? (
-            refill.credits > 0 ? (
-              <Stat
-                label="Пополнение"
-                value={<span className={on ? "ai-warn" : undefined}>+{fmtCredits(refill.credits)} <span className="ofc-unit">{creditsWord(refill.credits)}</span></span>}
-                meta={`чтобы хватило на ${refill.targetDays} ${daysWord(refill.targetDays)}${priceKnown ? `, ≈ ${usd(refill.credits)}` : ""}`}
-              />
+            {off ? (
+              <Stat label="Хватит на" value="—" meta="API выключен, кредиты не тратятся" />
             ) : (
               <Stat
-                label="Пополнение"
-                value={<span className={on ? "ofc-good" : undefined}>{residual && residual.credits > 0 ? "Уточнить расход" : "Не нужно"}</span>}
-                meta={`по учтённым операциям баланса хватит больше чем на ${refill.targetDays} ${daysWord(refill.targetDays)}`}
+                label={recorded ? "Прогноз по операциям" : "Хватит на"}
+                value={forecast.daysLeft !== null ? <span className={runwayTone}>≈ {fmtCredits(forecast.daysLeft)} <span className="ofc-unit">{daysWord(forecast.daysLeft)}</span></span> : "—"}
+                meta={forecast.daysLeft !== null
+                  ? <>{forecast.runOutDate && <span className="block">закончатся ≈ {humanDay(forecast.runOutDate)}</span>}≈ {credits(Math.round(forecast.avgDailySpend7d))} в день{priceKnown ? ` (≈ ${usd(Math.round(forecast.avgDailySpend7d))})` : ""}, среднее за 7 дней</>
+                  : forecast.avgDailySpend7d <= 0 ? "за последние 7 дней нет учтённых трат для прогноза" : "ждём показание баланса"}
               />
-            )
-          ) : (
-            <Stat label="Пополнение" value="—" meta="появится после нескольких дней истории трат" />
-          )}
-        </StatGrid>
+            )}
+            {off ? (
+              <Stat label="Пополнение" value="—" meta="Не нужно, пока API выключен" />
+            ) : refill ? (
+              refill.credits > 0 ? (
+                <Stat
+                  label="Пополнение"
+                  value={<span className={on ? "ai-warn" : undefined}>+{fmtCredits(refill.credits)} <span className="ofc-unit">{creditsWord(refill.credits)}</span></span>}
+                  meta={`чтобы хватило на ${refill.targetDays} ${daysWord(refill.targetDays)}${priceKnown ? `, ≈ ${usd(refill.credits)}` : ""}`}
+                />
+              ) : (
+                <Stat
+                  label="Пополнение"
+                  value={<span className={on ? "ofc-good" : undefined}>{residual && residual.credits > 0 ? "Уточнить расход" : "Не нужно"}</span>}
+                  meta={`по учтённым операциям баланса хватит больше чем на ${refill.targetDays} ${daysWord(refill.targetDays)}`}
+                />
+              )
+            ) : (
+              <Stat label="Пополнение" value="—" meta="появится после нескольких дней истории трат" />
+            )}
+          </StatGrid>
+        )}
         {recorded && !off && <p className="ofc-note">Прогноз учитывает запросы приложения, их корректировки и оценку событий. Необъяснённая разница баланса в прогноз не включена.</p>}
         {residual && residual.credits > 0 && (
           <Notice tone={off ? "off" : "warning"} role="status" detail={off ? undefined : "Фактический расход может быть выше прогноза; требуется проверка этой разницы."}>
             По сверке за {formatDateTime(residual.from)} – {formatDateTime(residual.to)}: ещё {credits(residual.credits)} уменьшения баланса без подтверждённого источника.
           </Notice>
         )}
-        {(forecast.monthToDateSpend !== undefined || forecast.monthEndProjection !== undefined) && (
+        {(!isHubBeta || !off || Boolean(forecast.monthToDateSpend || forecast.monthUnverifiedResidualCredits)) &&
+          (forecast.monthToDateSpend !== undefined || forecast.monthEndProjection !== undefined) && (
           <p className="ofc-note">
             {forecast.monthToDateSpend !== undefined && <>{recorded ? "По операциям за месяц: " : "Потрачено за месяц: "}{credits(forecast.monthToDateSpend)}{priceKnown ? ` (≈ ${usd(forecast.monthToDateSpend)})` : ""}</>}
             {forecast.monthUnverifiedResidualCredits !== undefined && forecast.monthUnverifiedResidualCredits !== 0 && <>, разница баланса за месяц: {credits(forecast.monthUnverifiedResidualCredits)}</>}
@@ -312,52 +382,56 @@ export function OfapiCostsPage() {
         )}
       </section>
 
-      <section className="card" aria-label="Учтено сегодня и дневной лимит">
-        <div className="card-body ofc-today">
-          <div>
-            <p className="stat-label">Учтено сегодня, {humanDay(summary.today.day)}</p>
-            <p className="ofc-today-value">
-              {credits(summary.today.total)}
-              {priceKnown && <span className="ofc-unit"> ≈ {usd(summary.today.total)}</span>}
-            </p>
-            {todaySources.length > 0 ? (
-              <p className="ofc-sources">
-                {todaySources.map((series) => (
-                  <span key={series.key}><span className="ofc-dot" style={{ backgroundColor: series.color }} aria-hidden="true" />{series.label} {fmtCredits(series.value)}</span>
-                ))}
+      {(!isHubBeta || !off || summary.today.total !== 0 || !!pendingToday?.eventCount) && (
+        <section className="card" aria-label="Учтено сегодня и дневной лимит">
+          <div className="card-body ofc-today">
+            <div>
+              <p className="stat-label">Учтено сегодня, {humanDay(summary.today.day)}</p>
+              <p className="ofc-today-value">
+                {credits(summary.today.total)}
+                {priceKnown && <span className="ofc-unit"> ≈ {usd(summary.today.total)}</span>}
               </p>
-            ) : <p className="ofc-note">Сегодня пока ничего не потрачено.</p>}
-            {pendingToday && pendingToday.eventCount > 0 && (
-              <p className="ofc-note">
-                Ещё ≈ {credits(pendingToday.estimatedCredits)} за {fmtCredits(pendingToday.eventCount)} событий ещё не проведены: оценка добавится в журнал после завершения дня.
-              </p>
-            )}
-          </div>
-          <div>
-            <p className="stat-label">Дневной лимит кредитов</p>
-            <div className="mt-2 space-y-3">
-              {budgets.length > 0
-                ? budgets.map((budget) => <BudgetMeter key={budget.stream} spentToday={budget.spentToday} dailyCeiling={budget.dailyCeiling} state={budget.state} retryAt={budget.retryAt} ofapi={ofapi} />)
-                : <p className="ofc-note">Дневной лимит не задан.</p>}
+              {todaySources.length > 0 ? (
+                <p className="ofc-sources">
+                  {todaySources.map((series) => (
+                    <span key={series.key}><span className="ofc-dot" style={{ backgroundColor: series.color }} aria-hidden="true" />{series.label} {fmtCredits(series.value)}</span>
+                  ))}
+                </p>
+              ) : <p className="ofc-note">Сегодня пока ничего не потрачено.</p>}
+              {pendingToday && pendingToday.eventCount > 0 && (
+                <p className="ofc-note">
+                  Ещё ≈ {credits(pendingToday.estimatedCredits)} за {fmtCredits(pendingToday.eventCount)} событий ещё не проведены: оценка добавится в журнал после завершения дня.
+                </p>
+              )}
+            </div>
+            <div>
+              <p className="stat-label">Дневной лимит кредитов</p>
+              <div className="mt-2 space-y-3">
+                {budgets.length > 0
+                  ? budgets.map((budget) => <BudgetMeter key={budget.stream} spentToday={budget.spentToday} dailyCeiling={budget.dailyCeiling} state={budget.state} retryAt={budget.retryAt} ofapi={ofapi} />)
+                  : <p className="ofc-note">Дневной лимит не задан.</p>}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="card-footer justify-start">
-          {summary.floor.value > 0
-            ? `Порог автостопа: ${credits(summary.floor.value)}. Если баланс упадёт ниже, траты сами остановятся.`
-            : "Автостоп по остатку не задан. Остальные ограничения расхода продолжают действовать."}
-        </div>
-      </section>
+          <div className="card-footer justify-start">
+            {summary.floor.value > 0
+              ? `Порог автостопа: ${credits(summary.floor.value)}. Если баланс упадёт ниже, траты сами остановятся.`
+              : "Автостоп по остатку не задан. Остальные ограничения расхода продолжают действовать."}
+          </div>
+        </section>
+      )}
 
       {chartsQuery.isLoading ? (
         <div className="ofc-charts"><div className="card"><TableSkeleton rows={5} columns={2} /></div><div className="card"><TableSkeleton rows={5} columns={2} /></div></div>
       ) : !charts ? (
-        <NoAnswerPanel retry={chartsQuery.refetch} />
+        isHubBeta ? null : <NoAnswerPanel retry={chartsQuery.refetch} />
       ) : chartsEmpty && off ? (
-        <StatusPanel title={`За последние ${CHART_DAYS} дней движений нет: OnlyFans API выключен с 1 ноября`} />
+        isHubBeta ? null : (
+          <StatusPanel title={`За последние ${CHART_DAYS} дней движений нет: OnlyFans API выключен с 1 ноября`} />
+        )
       ) : (
         <div className="ofc-charts">
-          <BalanceChart days={chartDays} balanceByDay={balanceByDay} refills={refillsByDay} usd={priceKnown ? usd : undefined} frozen={off} />
+          <BalanceChart days={chartDays} balanceByDay={balanceByDay} refills={refillsByDay} usd={priceKnown ? usd : undefined} window={chartWindow} />
           <StackedBarChart
             title="Движение кредитов по дням"
             data={dailyBars}
@@ -368,7 +442,7 @@ export function OfapiCostsPage() {
             tooltipValueFormatter={(value) => (priceKnown ? `${credits(value)} · ${usd(value)}` : credits(value))}
             yAxisWidth={56}
             height={260}
-            headerExtra={<span className="text-sm text-text-secondary">Последние {CHART_DAYS} дней{off ? ", по 1 ноября" : ""}</span>}
+            headerExtra={<span className="text-sm text-text-secondary">{chartWindow}</span>}
           />
         </div>
       )}
@@ -377,14 +451,11 @@ export function OfapiCostsPage() {
         <div className="card-header">
           <div className="min-w-0">
             <h2 id="ofc-where-title" className="card-title">{on ? "Куда уходят кредиты" : "Куда уходили кредиты"}</h2>
-            <p className="card-description">По видам запросов и по страницам. Нажмите строку, чтобы открыть её в журнале.</p>
+            <p className="card-description">{isHubBeta
+              ? "Выберите вид запроса или страницу, чтобы увидеть операции за этот период."
+              : "По видам запросов и по страницам. Нажмите строку, чтобы открыть её в журнале."}</p>
           </div>
-          <Segmented<`${BreakdownDays}`>
-            label="Период"
-            value={`${breakdownDays}`}
-            onChange={(value) => setBreakdownDays(Number(value) as BreakdownDays)}
-            options={BREAKDOWN_DAYS.map((days) => ({ value: `${days}` as const, label: `${days} ${daysWord(days)}` }))}
-          />
+          {!isHubBeta && periodControl}
         </div>
         {breakdownQuery.isLoading ? (
           <TableSkeleton rows={6} columns={5} />
@@ -392,10 +463,10 @@ export function OfapiCostsPage() {
           <div className="card-body"><NoAnswerPanel retry={breakdownQuery.refetch} /></div>
         ) : (
           <>
-            {breakdown.byOperation.length === 0 && breakdown.byPage.length === 0 && off ? (
+            {breakdown.byOperation.length === 0 && (isHubBeta ? breakdown.byPage.every((row) => row.credits === 0) : breakdown.byPage.length === 0) && off ? (
               <div className="card-body">
                 <div className="empty">
-                  <p className="empty-title">За эти дни трат нет: OnlyFans API выключен с 1 ноября</p>
+                  <p className="empty-title">{isHubBeta ? "За выбранный период расходов нет" : "За эти дни трат нет: OnlyFans API выключен с 1 ноября"}</p>
                   {breakdownDays !== 90 && <div className="empty-actions"><button type="button" className="btn btn-sm" onClick={() => setBreakdownDays(90)}>Показать 90 дней</button></div>}
                 </div>
               </div>

@@ -1,14 +1,15 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { RefreshCw } from "lucide-react";
-import { formatChecked, formatUpdated } from "@/lib/format";
+import { formatChecked, formatTimeOfDay, formatUpdated } from "@/lib/format";
 import { useScreenFrame } from "./screenFrame.js";
 
 export interface PageFreshness {
   at: string | number | Date;
   onRefresh?: (() => void) | undefined;
   refreshing?: boolean | undefined;
-  /** The data is frozen (OnlyFans API off): the moment is of the check, not of the data. */
+  /** For archives and published reports this is the time of the check. */
   frozen?: boolean | undefined;
 }
 
@@ -17,8 +18,9 @@ export function PageFresh({ at, onRefresh, refreshing = false, frozen = false }:
   const text = refreshing ? "Обновляем…" : frozen ? formatChecked(at) : formatUpdated(at);
   if (!onRefresh) return <span>{text}</span>;
   return (
-    <button type="button" className="page-fresh" disabled={refreshing} onClick={onRefresh} title="Обновить">
-      {text}
+    <button type="button" className="page-fresh" disabled={refreshing} onClick={onRefresh} title={`Обновить · ${text}`} aria-label={text}>
+      <span className="fresh-full">{text}</span>
+      {isHubBeta && <span className="fresh-clock" aria-hidden>{refreshing ? "…" : formatTimeOfDay(at)}</span>}
       <RefreshCw size={14} aria-hidden="true" className={refreshing ? "animate-spin" : ""} />
     </button>
   );
@@ -27,8 +29,8 @@ export function PageFresh({ at, onRefresh, refreshing = false, frozen = false }:
 function PageWindowLine({ window, fresh }: { window?: ReactNode; fresh?: PageFreshness | undefined }) {
   return (
     <>
-      {window}
-      {window && fresh ? (typeof window === "string" && window.endsWith(".") ? " " : ". ") : null}
+      {isHubBeta && window ? <span className="hub-window">{window}</span> : window}
+      {!isHubBeta && window && fresh ? (typeof window === "string" && window.endsWith(".") ? " " : ". ") : null}
       {fresh && <PageFresh {...fresh} />}
     </>
   );

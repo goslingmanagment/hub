@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 /**
  * Group home-money: Главная and Деньги (design/screens/home-money.md). The routes
  * and what they render.
@@ -8,9 +9,9 @@ import type { LegacyRule } from "@/lib/redirects";
 import { Legacy } from "../legacy.js";
 import { named, Owner } from "./shared.js";
 
-const OverviewPage = named(() => import("@/pages/OverviewPage"), "OverviewPage");
-const MonthPage = named(() => import("@/pages/money/month/MonthPage"), "MonthPage");
-const TransactionsPage = named(() => import("@/pages/money/TransactionsPage"), "TransactionsPage");
+const OverviewPage = named(() => isHubBeta ? import("@/pages/OverviewPage.beta") : import("@/pages/OverviewPage.classic"), "OverviewPage");
+const MonthPage = named(() => isHubBeta ? import("@/pages/money/month/MonthPage.beta") : import("@/pages/money/month/MonthPage"), "MonthPage");
+const TransactionsPage = named(() => isHubBeta ? import("@/pages/money/TransactionsPage.beta") : import("@/pages/money/TransactionsPage"), "TransactionsPage");
 const AiCostsPage = named(() => import("@/pages/money/costs/ai/AiCostsPage"), "AiCostsPage");
 const ReconciliationPage = named(() => import("@/pages/money/costs/anthropic/ReconciliationPage"), "ReconciliationPage");
 const OfapiCostsPage = named(() => import("@/pages/money/costs/onlyfans-api/OfapiCostsPage"), "OfapiCostsPage");

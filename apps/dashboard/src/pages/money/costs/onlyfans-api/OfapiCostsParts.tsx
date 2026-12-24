@@ -113,16 +113,16 @@ export function BudgetMeter({ spentToday, dailyCeiling, state, retryAt, ofapi }:
 }
 
 /** «Баланс»: one line, no fill; the increases found by the balance check are neutral marks. */
-export function BalanceChart({ days, balanceByDay, refills, usd, frozen }: {
+export function BalanceChart({ days, balanceByDay, refills, usd, window, frozen }: {
   days: string[];
   balanceByDay: Map<string, number>;
   refills: Array<{ day: string; credits: number; count: number }>;
   usd?: ((amount: number) => string) | undefined;
-  frozen: boolean;
+  window?: string;
+  frozen?: boolean;
 }) {
   const color = "var(--color-chart-blue)";
-  // The axis spans the whole window, so «Последние 30 дней» is honest even when the
-  // readings only cover a part of it.
+  // Draw only observed values. Missing days stay gaps.
   const data = days.map((day) => ({ day, value: balanceByDay.get(day) ?? null }));
   const hasReadings = balanceByDay.size > 0;
   const { budget, onResize } = useTickBudget();
@@ -137,7 +137,7 @@ export function BalanceChart({ days, balanceByDay, refills, usd, frozen }: {
     <section className="card" aria-labelledby="ofc-balance-title">
       <div className="card-header">
         <h2 id="ofc-balance-title" className="card-title">Баланс</h2>
-        <span className="text-sm text-text-secondary">Последние {CHART_DAYS} дней{frozen ? ", по 1 ноября" : ""}</span>
+        <span className="text-sm text-text-secondary">{window ?? `Последние ${CHART_DAYS} дней${frozen ? ", по 1 ноября" : ""}`}</span>
       </div>
       <div className="card-body">
         {!hasReadings ? (

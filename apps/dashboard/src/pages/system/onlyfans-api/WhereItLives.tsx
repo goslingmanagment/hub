@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import { useAdminOfapiWebhookStatus } from "@/api/queries";
 import { buildPageSectionRoute } from "@/lib/navigation";
@@ -39,7 +40,14 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
   return (
     <section className="card" aria-labelledby="where-heading">
       <div className="card-header">
-        <h2 id="where-heading" className="card-title">Где что лежит</h2>
+        {isHubBeta ? (
+          <>
+            <h2 id="where-heading" className="card-title">Источники данных</h2>
+            {ofapi === "off" && <span className="card-description">Подключить API может разработчик с ключом сервера.</span>}
+          </>
+        ) : (
+          <h2 id="where-heading" className="card-title">Где что лежит</h2>
+        )}
       </div>
       <div className="table-wrap">
         <table className="data-table">

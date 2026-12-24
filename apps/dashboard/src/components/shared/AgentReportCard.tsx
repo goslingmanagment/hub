@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import "@agency_hub_core/ui/styles/markdown.css";
 
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
@@ -46,12 +47,16 @@ export function AgentReportCard({ report, body, now, titled = true }: {
   /** False where the screen's header already names the report. */
   titled?: boolean;
 }) {
+  // The page, the card or the first Markdown heading names a report once.
+  const titleOnCard = titled && (!isHubBeta || !/^\s*#\s/u.test(body));
+  const content = !isHubBeta ? body : body.replace(/^\s*#\s+([^\r\n]+)\r?\n/u, (line, heading: string) =>
+    !titled && heading.trim() === report.title.trim() ? "" : line);
   const by = report.publishedBy === null ? null : `агент «${report.publishedBy.name}»`;
   return (
-    <section className="card min-w-0" aria-label={titled ? undefined : report.title} aria-labelledby={titled ? `report-${report.slug}` : undefined}>
+    <section className="card hub-report min-w-0" aria-label={titleOnCard ? undefined : report.title} aria-labelledby={titleOnCard ? `report-${report.slug}` : undefined}>
       <header className="card-header">
         <div className="min-w-0">
-          {titled && <h2 id={`report-${report.slug}`} className="card-title">{report.title}</h2>}
+          {titleOnCard && <h2 id={`report-${report.slug}`} className="card-title">{report.title}</h2>}
           <p className="card-description">
             {reportPublishedLine(report, now)}
             {by && ` · ${by}`}
@@ -65,7 +70,7 @@ export function AgentReportCard({ report, body, now, titled = true }: {
         {report.stale && <StatusBadge status={AGENT_REPORT_STATUS.stale} />}
       </header>
       <div className="card-body">
-        <Markdown source={body} headingLevel={3} />
+        <Markdown source={content} headingLevel={3} />
       </div>
     </section>
   );

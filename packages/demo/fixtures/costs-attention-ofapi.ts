@@ -65,7 +65,7 @@ function fullDaySources(day: string): Sources {
 }
 
 function daySources(day: string, now: Date): Sources {
-  const fraction = fractionOf(day, now);
+  const fraction = fractionOf(day, now > OFF_AT ? OFF_AT : now);
   const full = fullDaySources(day);
   if (fraction >= 1) return full;
   // The accrual of a day is posted after it ends; the rest so far.
@@ -202,7 +202,11 @@ export function adminOfapiCreditsDaily(request: DemoRequest): KernelOperationRes
   const count = Math.min(90, Math.max(1, Math.round(queryNumber(request, "days", 30))));
   const today = isoDay(now);
   const days = Array.from({ length: count }, (_, index) => shiftUtcDay(today, index - count + 1));
-  const balances = balanceByDay(days, now);
+  // The key stopped receiving readings that day. Its balance, ledger and
+  // top-ups share the same last instant even when this demo runs months later.
+  const last = now > OFF_AT ? OFF_AT : now;
+  const observed = days.filter((day) => day <= isoDay(last));
+  const balances = observed.length ? balanceByDay(observed, last) : new Map<string, number>();
   const operations = new Map<string, { requests: number; credits: number }>();
   const pageCredits = new Map<string, number>();
   for (const day of days) {
@@ -222,14 +226,14 @@ export function adminOfapiCreditsDaily(request: DemoRequest): KernelOperationRes
       const sources = daySources(day, now);
       return { day, total: total(sources), bySource: { ...sources } };
     }),
-    balance: days.map((day) => ({
-      at: day === today ? iso(new Date(now.getTime() - 7 * 60_000)) : `${day}T23:55:00.000Z`,
+    balance: observed.map((day) => ({
+      at: day === isoDay(last) ? iso(last) : `${day}T23:55:00.000Z`,
       value: balances.get(day) ?? BALANCE_NOW,
     })),
     refills: REFILLS
-      .filter((refill) => refill.ago < count)
+      .filter((refill) => refill.ago < observed.length)
       .map((refill) => ({
-        at: iso(new Date(utcDayStart(shiftUtcDay(today, -refill.ago)) + refill.hour * HOUR_MS)),
+        at: iso(new Date(utcDayStart(shiftUtcDay(isoDay(last), -refill.ago)) + refill.hour * HOUR_MS)),
         credits: -refill.credits,
       })),
     byOperation: [...operations.entries()]
@@ -381,7 +385,7 @@ export function adminOfapiCreditsLedger(request: DemoRequest): KernelOperationRe
   const to = queryString(request, "to");
   const fromMs = from ? Date.parse(from) : null;
   const toMs = to ? Date.parse(to) : null;
-  const rows = ledgerRows(request.now).filter((row) =>
+  const rows = ledgerRows(request.now > OFF_AT ? OFF_AT : request.now).filter((row) =>
     (source === undefined || row.source === source)
     && (pageId === undefined || String(row.pageId) === pageId)
     && (operation === undefined || row.operation === operation)

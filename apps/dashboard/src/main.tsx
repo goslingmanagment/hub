@@ -8,6 +8,7 @@ import { prefetchPages } from "./api/pages.js";
 import { queryClient } from "./lib/queryClient.js";
 import { useThemeStore } from "./lib/theme.js";
 import { applySiteTitle } from "./lib/sites.js";
+import { hubBase, isHubBeta, routerPath } from "./lib/hubEdition.js";
 import "./globals.css";
 
 applySiteTitle();
@@ -16,7 +17,8 @@ applySiteTitle();
 // request here — before React, before the lazily-chunked route, before the first
 // render — is worth ~0.5 s of the cold page. Route-scoped on purpose: a `/pages`
 // request on `/login` would be a request nobody reads.
-if (window.location.pathname.startsWith("/stats") || window.location.pathname.startsWith("/analytics")) {
+const initialPath = routerPath(window.location.pathname);
+if (initialPath.startsWith("/stats") || initialPath.startsWith("/analytics")) {
   prefetchPages();
 }
 
@@ -48,10 +50,28 @@ const router = createBrowserRouter([
       </>
     ),
   },
-]);
+], { basename: hubBase || "/" });
 
-createRoot(document.getElementById("root")!).render(
-  <QueryClientProvider client={queryClient}>
-    <RouterProvider router={router} />
-  </QueryClientProvider>,
-);
+const root = document.getElementById("root")!;
+function render() {
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+if (isHubBeta) {
+  const icon = document.createElement("link");
+  icon.rel = "icon";
+  icon.href = "/hub-beta.svg";
+  document.head.append(icon);
+  // Wait for this edition's stylesheet. Classic never fetches it.
+  void import("./beta.css").then(render, () => {
+    const link = document.createElement("a");
+    link.href = "/";
+    link.className = "btn";
+    link.textContent = "Не удалось загрузить бету. Открыть обычный Hub";
+    root.replaceChildren(link);
+  });
+} else render();

@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
@@ -11,6 +12,8 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { OFAPI_OFF_WORD } from "@/lib/statusWords";
 import { useOfapi } from "../shared.js";
 import { OfapiOffBar } from "./OfapiOffBar.js";
+import { Segmented } from "@/components/ui/Segmented";
+import { FindField } from "@/components/ui/FindField";
 import { OfapiVaultListsCard } from "./OfapiVaultListsCard.js";
 import { formatDateTime } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
@@ -76,6 +79,12 @@ export function OfapiMediaPage() {
     [offset, setOffset] = useState(0);
   const pageId = selectedPage || pages.data?.pages[0]?.id || 0;
   const saved = useOfapiMedia(pageId, offset);
+  const [view, setView] = useState<"catalog" | "albums" | "uploads">("catalog");
+  const [fileSearch, setFileSearch] = useState("");
+  const needle = fileSearch.trim().toLowerCase();
+  const matches = !needle ? saved.data?.media : saved.data?.media.filter((item) =>
+    [item.filename, item.mediaRef, item.providerType, item.providerType && providerTypeLabels[item.providerType]]
+      .join(" ").toLowerCase().includes(needle));
   const [file, setFile] = useState<File | null>(null),
     [sourceId, setSourceId] = useState("");
   const [destination, setDestination] = useState<"vault" | "cdn">("vault"),
@@ -292,9 +301,21 @@ export function OfapiMediaPage() {
           />
         </div>
       )}
-      {!unbound && pageId > 0 && <OfapiVaultListsCard pageId={pageId} owner={owner} writeOff={writeOff} />}
+      {isHubBeta && !unbound && pageId > 0 && (
+        <div className="hub-filters">
+          <Segmented label="Медиа" value={view} onChange={setView} options={[
+            { value: "catalog", label: "Файлы", count: saved.data?.totalMedia },
+            { value: "albums", label: "Альбомы" },
+            { value: "uploads", label: "Загрузки", count: saved.data?.uploads.length },
+          ]} />
+          {view === "catalog" && <FindField label="Имя или ID на этой странице" value={fileSearch} onChange={setFileSearch} />}
+        </div>
+      )}
+      {!unbound && pageId > 0 && <div hidden={isHubBeta && view !== "albums"}>
+        <OfapiVaultListsCard key={pageId} pageId={pageId} owner={owner} writeOff={writeOff} />
+      </div>}
       {!unbound && (
-        <section className="card" aria-labelledby="media-catalog-title">
+        <section className="card hub-api-catalog" hidden={isHubBeta && view !== "catalog"} aria-labelledby="media-catalog-title">
           <div className="card-header">
             <div className="min-w-0">
               <h2 id="media-catalog-title" className="card-title">Медиатека</h2>
@@ -304,7 +325,7 @@ export function OfapiMediaPage() {
                   : saved.isError ? "Недоступна" : pageId ? "Загружаем…" : "Выберите страницу"}
               </p>
             </div>
-            {owner && (
+            {owner && (!isHubBeta || ofapi.status !== "off") && (
               <button
                 type="button"
                 className="btn btn-sm"
@@ -341,7 +362,10 @@ export function OfapiMediaPage() {
               </thead>
               <tbody>
                 {saved.data && !saved.isError && saved.data.media.length === 0 && <tr><td colSpan={5} className="muted">{offset > 0 ? "На этой позиции файлов нет. Вернитесь на предыдущую страницу." : "В сохранённом каталоге нет файлов. Это не значит, что медиатека в OnlyFans пуста."}</td></tr>}
-                {saved.data?.media.map((media) => (
+                {matches?.length === 0 && !!saved.data?.media.length && (
+                  <tr><td colSpan={5} className="muted">На этой странице совпадений нет.</td></tr>
+                )}
+                {matches?.map((media) => (
                   <tr key={`${media.materialKind}:${media.mediaRef}`}>
                     <td title={`ID ${media.mediaRef}`}>
                       <span className="block text-text-primary">
@@ -442,7 +466,7 @@ export function OfapiMediaPage() {
         </section>
       )}
       {!unbound && (
-        <section className="card" aria-labelledby="media-uploads-title">
+        <section className="card" hidden={isHubBeta && view !== "uploads"} aria-labelledby="media-uploads-title">
           <div className="card-header">
             <h2 id="media-uploads-title" className="card-title">Загрузки</h2>
           </div>

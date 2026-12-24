@@ -210,7 +210,7 @@ export function sourceChart(recent: Channels, metric: SourceMetric): SourceChart
   };
 }
 
-function amountText(payment: Payment): string {
+export function amountText(payment: Payment): string {
   const dollars = ["USD", "USDT", "USDC"].includes(payment.currency);
   const magnitude = Math.abs(payment.amountMills);
   const text = dollars

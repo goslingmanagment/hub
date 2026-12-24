@@ -398,12 +398,37 @@ function incident(seed: IncidentSeed, index: number, now: Date): Incident {
   };
 }
 
+/** An ordinary day: some signals repeated, others are just old, unclosed records. */
+function ownerDayIncidents(now: Date): Incident[] {
+  const rows: Incident[] = [];
+  function record(kind: Incident["kind"], page: string | null, tail: string, title: string, days: number, recent = false) {
+    const row = incident({
+      kind, page, stream: null, openedHoursAgo: 24 * days, durationHours: null, error: title, code: kind, tail,
+    }, 500 + rows.length, now);
+    rows.push({ ...row, lastSeenAt: recent ? row.lastSeenAt : row.openedAt });
+  }
+  record("ai_provider_billing", null, "anthropic:balance_low", "Низкий баланс Anthropic", 4, true);
+  for (const page of ["mia-of", "mia-vip-of"]) {
+    record("read_gateway_capture", page, "collection_stale", "Нет свежих данных по части ресурсов", 8, true);
+  }
+  for (let i = 1; i <= 5; i++) {
+    record("ai_provider_billing", null, `account:demo-${i}`, `Закончились средства на резервном счёте №${i}`, i + 7);
+  }
+  for (const provider of ["Google", "OpenRouter", "Aistar"]) {
+    record("ai_provider_failed", null, provider.toLowerCase(), `${provider} не ответил на запрос`, 15);
+  }
+  record("fansly_sync_engine", "nova-1", "public_lookup", "Не удалось получить открытые данные", 9);
+  record("fansly_sync_engine", "mia-1", "route_limited", "Ограничение частоты запросов", 13);
+  return rows;
+}
+
 export function notificationsIncidents(request: DemoRequest): Incidents {
   const status = queryString(request, "status");
   const kind = queryString(request, "kind");
   const pageLabel = queryString(request, "pageLabel");
-  const all = incidentSeeds(request.now)
-    .map((seed, index) => incident(seed, index, request.now))
+  const source = request.scenario === "matters-owner" ? ownerDayIncidents(request.now)
+    : incidentSeeds(request.now).map((seed, index) => incident(seed, index, request.now));
+  const all = source
     .filter((item) =>
       (status === undefined || item.status === status)
       && (kind === undefined || item.kind === kind)

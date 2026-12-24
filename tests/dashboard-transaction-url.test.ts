@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseTransactionUrl } from "../apps/dashboard/src/lib/transactionNavigation.ts";
+import { inclusiveTransactionWindow, parseTransactionUrl } from "../apps/dashboard/src/lib/transactionNavigation.ts";
 
 // The one piece of «Операции» a sum depends on (design/screens/home-money.md §12.2):
 // the list must add up to the number that was clicked on Главная.
@@ -42,5 +42,19 @@ describe("parseTransactionUrl", () => {
   it("never sends the page filter's reserved value", () => {
     const parsed = query("page=all", { pageLabel: null });
     expect(parsed.success && parsed.data.pageLabel).toBeUndefined();
+  });
+});
+
+describe("inclusiveTransactionWindow", () => {
+  it("keeps a single Moscow day and carries the last day across month boundaries", () => {
+    expect(inclusiveTransactionWindow("2026-12-31", "2026-12-31")).toEqual({
+      from: "2026-12-30T21:00:00.000Z",
+      to: "2026-12-31T21:00:00.000Z",
+    });
+    const dates = inclusiveTransactionWindow("2024-02-28", "2024-02-29");
+    expect(query(new URLSearchParams(dates).toString(), { platform: "onlyfans" })).toMatchObject({
+      success: true,
+      data: { from: "2024-02-27T21:00:00.000Z", to: "2024-02-29T21:00:00.000Z" },
+    });
   });
 });

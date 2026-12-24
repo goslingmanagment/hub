@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import {
   DIAG_PRESET_SUITES,
   DIAG_TICKET_DAYS_MAX,
@@ -78,7 +79,7 @@ export function DiagTicketsCard() {
         <StatusPanel title={all ? "Билетов за 7 дней не было" : "Действующих билетов нет"} />
       ) : (
         <div className="table-wrap">
-          <table className="data-table">
+          <table className={isHubBeta ? "data-table hub-doctor-tickets" : "data-table"}>
             <thead>
               <tr>
                 <th>Кому</th>
@@ -103,9 +104,9 @@ export function DiagTicketsCard() {
                       {ticket.vpnNodes.length > 0 && <span className="cell-second">узлы VPN: {ticket.vpnNodes.join(", ")}</span>}
                     </td>
                     <td className="status-col"><span className={state.badge}>{state.label}</span></td>
-                    <td className="num">{ticket.usedCount} из {ticket.maxReports}</td>
+                    <td className="num">{isHubBeta && <span className="hub-duration">Отчётов </span>}{ticket.usedCount} из {ticket.maxReports}</td>
                     <td className="muted">
-                      <span className="block whitespace-nowrap">{formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}</span>
+                      <span className="block whitespace-nowrap">{isHubBeta && <span className="hub-duration">До </span>}{formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}</span>
                       <span className="cell-second whitespace-nowrap">выдан {TICKET_ORIGIN_WORDS[ticket.origin]} {formatDateTime(ticket.createdAt, { yearUnlessCurrent: true })}</span>
                     </td>
                     <td className="sys-actions">

@@ -1,5 +1,7 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { FindField } from "@/components/ui/FindField";
 import { useAdminQueueJobs } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
@@ -50,7 +52,10 @@ function JsonBlock({ title, value }: { title: string; value: unknown }) {
 /** System → «Очередь задач»: the server's latest background jobs; a row
  *  opens its input and result right under it. */
 export function QueuePage() {
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [needle, setNeedle] = useState("");
   const raw = search.get("state");
   const stateFilter: StateFilter = STATE_FILTERS.some((entry) => entry.value === raw) ? raw as StateFilter : "all";
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -66,17 +71,20 @@ export function QueuePage() {
   const header = (
     <>
       <PageHeader fresh={freshOf(query)} />
-      <div className="sys-seg-scroll"><Segmented
-        label="Состояние задачи"
-        value={stateFilter}
-        options={STATE_FILTERS}
-        onChange={(next) => {
-          const query = new URLSearchParams(search);
-          if (next === "all") query.delete("state");
-          else query.set("state", next);
-          setSearch(query);
-        }}
-      /></div>
+      <div className={isHubBeta ? "hub-filters" : "sys-seg-scroll"}>
+        <Segmented
+          label="Состояние задачи"
+          value={stateFilter}
+          options={STATE_FILTERS}
+          onChange={(next) => {
+            const query = new URLSearchParams(search);
+            if (next === "all") query.delete("state");
+            else query.set("state", next);
+            void navigate({ search: query.toString(), hash: isHubBeta ? "queue" : "" }, { state: location.state });
+          }}
+        />
+        {isHubBeta && <FindField label="Задача или ID" value={needle} onChange={setNeedle} />}
+      </div>
     </>
   );
 
@@ -89,7 +97,9 @@ export function QueuePage() {
     );
   }
 
-  const jobs = data;
+  const filter = needle.trim().toLowerCase();
+  const jobs = data.map((job, index) => ({ job, rowId: job.id != null ? String(job.id) : `index-${index}` }))
+    .filter(({ job }) => `${job.name ?? ""} ${job.id ?? ""}`.toLowerCase().includes(filter));
 
   return (
     <div className="space-y-6 sys-screen">
@@ -111,12 +121,11 @@ export function QueuePage() {
             {jobs.length === 0 && (
               <tr>
                 <td colSpan={COLUMNS.length} className="text-center text-text-secondary">
-                  Задач нет.
+                  {filter ? "Среди последних задач совпадений нет." : "Задач нет."}
                 </td>
               </tr>
             )}
-            {jobs.map((job, idx) => {
-              const rowId = job.id != null ? String(job.id) : `${idx}`;
+            {jobs.map(({ job, rowId }) => {
               const isExpanded = expandedId === rowId;
               const toggle = () => setExpandedId(isExpanded ? null : rowId);
 
@@ -145,6 +154,7 @@ export function QueuePage() {
                     <tr data-job-detail={rowId} className="sys-detail-row">
                       <td colSpan={COLUMNS.length} className="sys-event-cell">
                         <div className="sys-event-detail">
+                          {isHubBeta && job.id != null && <span className="sys-code">ID · {job.id}</span>}
                           {job.data != null && <JsonBlock title="Данные" value={job.data} />}
                           {job.output != null && <JsonBlock title="Результат" value={job.output} />}
                           {job.data == null && job.output == null && (

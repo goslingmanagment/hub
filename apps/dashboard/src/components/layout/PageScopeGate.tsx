@@ -1,4 +1,8 @@
-import type { ReactNode } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
+import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
 import { Link, useSearchParams } from "react-router";
 import { useAuthMe, useOverview } from "@/api/queries";
 import { useOfapiStatus } from "@/api/waiting";
@@ -30,7 +34,70 @@ function freeSubscriptions(row: { platform: string; subscriberCount: Metric; pai
  * else's list, but the pages with their numbers. A click on a row is a choice by
  * hand: the page goes into the filter and the address.
  */
-function PagePicker() {
+function DirectoryPagePicker() {
+  const filter = usePageFilter();
+  const { pages } = useDashboardShell();
+  const overview = useOverview();
+  const { data: auth } = useAuthMe();
+  const ofapi = useOfapiStatus(auth?.user.role ?? "team_lead");
+  const [search, setSearch] = useState("");
+  const offered = pages.filter((page) => !filter.screen?.platforms || filter.screen.platforms.includes(page.platform));
+
+  if (offered.length === 0) return <StatusPanel title="Нет подходящих страниц" description={filter.screen?.platformsNote} />;
+  if (overview.isLoading) return <TableSkeleton rows={Math.min(offered.length, 8)} columns={5} />;
+
+  const shown = offered.filter((page) => [page.label, page.modelName, page.username, page.platform].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  const numbers = new Map((overview.data?.pages ?? []).map((page) => [page.label, page]));
+  const frozen = (page: { platform: string }) => page.platform === "onlyfans" && ofapi === "off";
+  return (
+    <section className="card" aria-labelledby="page-picker-title">
+      <div className="card-header">
+        <h2 id="page-picker-title" className="card-title">Выберите страницу <span className="hub-count">{shown.length}</span></h2>
+        <FindField label="Страница, модель или площадка" value={search} onChange={setSearch} />
+      </div>
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Страница</th>
+              <th scope="col">Площадка</th>
+              <th scope="col" className="num">Платные</th>
+              <th scope="col" className="num">Бесплатные</th>
+              <th scope="col" className="num">Фолловеры</th>
+              <th scope="col"><span className="sr-only">Выбрать</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 && <tr><td colSpan={6}>Таких страниц нет</td></tr>}
+            {shown.map((page) => {
+              const row = numbers.get(page.label);
+              return (
+                <tr key={page.label} className="cursor-pointer" onClick={() => filter.select(page.label)}>
+                  <td>
+                    <button type="button" className="hub-person text-left">
+                      <Initials name={page.modelName} />
+                      <span>{page.label}<small className="hub-meta">{page.modelName}</small></span>
+                    </button>
+                  </td>
+                  <td>
+                    <PlatformBadge platform={page.platform} />
+                    {frozen(page) && <span className="hub-meta">{OFAPI_FROZEN_NOTE}</span>}
+                  </td>
+                  <td className="num">{count(row?.paidSubscriberCount)}</td>
+                  <td className="num">{freeSubscriptions(row)}</td>
+                  <td className="num">{page.platform === "fansly" ? count(row?.followerCount) : "—"}</td>
+                  <td className="muted"><ChevronRight size={16} aria-hidden /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function ClassicPagePicker() {
   const filter = usePageFilter();
   const { pages } = useDashboardShell();
   const overview = useOverview();
@@ -85,6 +152,8 @@ function PagePicker() {
     </section>
   );
 }
+
+const PagePicker = isHubBeta ? DirectoryPagePicker : ClassicPagePicker;
 
 /** The chosen page has no data of this kind: said plainly, never another page in its place. */
 function OutOfScopePanel() {

@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { ExternalLink } from "lucide-react";
@@ -198,7 +199,7 @@ export function PageBrowserLoginPage() {
   const { pageLabel: raw = "" } = useParams<{ pageLabel: string }>();
   const pageLabel = decodeRouteSegment(raw);
   const login = usePageBrowserLogin(pageLabel);
-  const header = (
+  const header = !isHubBeta && (
     <PageHeader
       title="Вход в Fansly"
       description="Браузер страницы входит в Fansly со своего устройства и IP. Пароль и код нигде не сохраняются."
@@ -233,11 +234,20 @@ export function PageBrowserLoginPage() {
   return (
     <div className="login-page">
       {header}
-      <div className="login-grid">
-        <Card title="Экран браузера" aside={<span className="login-card-note">{live ? "обновляется раз в секунду" : "не показывается, пока вход закрыт"}</span>}>
-          <LiveScreenshot urlFor={(tick) => pageBrowserScreenshotUrl(pageLabel, tick)} live={live} />
-        </Card>
+      <div className={!isHubBeta || live ? "login-grid" : "login-closed"}>
+        {(!isHubBeta || live) && (
+          <Card title="Экран браузера" aside={<span className="login-card-note">{live ? "обновляется раз в секунду" : "не показывается, пока вход закрыт"}</span>}>
+            <LiveScreenshot urlFor={(tick) => pageBrowserScreenshotUrl(pageLabel, tick)} live={live} />
+          </Card>
+        )}
         <Body data={data} view={view} pageLabel={pageLabel} />
+        {isHubBeta && !live && (
+          <aside className="login-explanation">
+            <h2 className="card-title">Как проходит вход</h2>
+            <p>Hub откроет экран браузера этой страницы с её устройства и IP. На время входа сбор данных приостановится.</p>
+            <p>Пароль и код не сохраняются.</p>
+          </aside>
+        )}
       </div>
     </div>
   );

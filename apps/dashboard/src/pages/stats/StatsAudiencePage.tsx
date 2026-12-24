@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 
@@ -62,28 +63,62 @@ export function StatsAudiencePage() {
           const listKey = `${pageLabel}-${days}-${shown}`;
           return (
             <div className="stats-stack">
-              {/* Above the source filter: the links are where visitors come from, the filter does not apply to them. */}
-              <TrackingLinksPanel data={data} pageLabel={pageLabel} periodText={periodText} />
-              {sources.length > 1 && (
-                <div className="table-toolbar stats-source-bar">
-                  <div className="stats-source-pick">
-                    <span className="stats-source-label" id="stats-source-label">Откуда пришли</span>
-                    <Segmented
-                      label="Откуда пришли"
-                      value={String(shown)}
-                      onChange={(value) => pick(value === "all" ? "all" : Number(value))}
-                      options={[{ value: "all", label: "Все" }, ...sources.map((value) => ({ value: String(value), label: sourceLabel(value) }))]}
-                    />
+              {isHubBeta ? (
+                <>
+                  {sources.length > 1 && (
+                    <div className="table-toolbar stats-source-bar">
+                      <div className="stats-source-pick">
+                        <span className="stats-source-label" id="stats-source-label">Источник просмотров</span>
+                        <Segmented
+                          label="Источник просмотров"
+                          value={String(shown)}
+                          onChange={(value) => pick(value === "all" ? "all" : Number(value))}
+                          options={[{ value: "all", label: "Все" }, ...sources.map((value) => ({ value: String(value), label: sourceLabel(value) }))]}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <div className="stats-geography">
+                    <CountriesPanel key={`countries-${listKey}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
+                    <ActiveHoursPanel key={`hours-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} />
                   </div>
-                </div>
+                  <TagsPanel key={`tags-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
+                  <div className="stats-grid">
+                    <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
+                    <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />
+                  </div>
+                  {/* Link totals always cover every source, even when media are filtered. */}
+                </>
+              ) : (
+                <>
+                  {/* Above the source filter: the links are where visitors come from, the filter does not apply to them. */}
+                </>
               )}
-              <CountriesPanel key={`countries-${listKey}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
-              <ActiveHoursPanel data={data} source={shown} pageLabel={pageLabel} />
-              <TagsPanel key={`tags-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
-              <div className="stats-grid">
-                <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
-                <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />
-              </div>
+              <TrackingLinksPanel data={data} pageLabel={pageLabel} periodText={periodText} />
+            {!isHubBeta && (
+                <>
+                  {sources.length > 1 && (
+                    <div className="table-toolbar stats-source-bar">
+                      <div className="stats-source-pick">
+                        <span className="stats-source-label" id="stats-source-label">Откуда пришли</span>
+                        <Segmented
+                          label="Откуда пришли"
+                          value={String(shown)}
+                          onChange={(value) => pick(value === "all" ? "all" : Number(value))}
+                          options={[{ value: "all", label: "Все" }, ...sources.map((value) => ({ value: String(value), label: sourceLabel(value) }))]}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <CountriesPanel key={`countries-${listKey}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
+                  <ActiveHoursPanel data={data} source={shown} pageLabel={pageLabel} />
+                  <TagsPanel key={`tags-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
+                  <div className="stats-grid">
+                    <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
+                    <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />
+                  </div>
+                </>
+              )}
             </div>
           );
         }}

@@ -8,7 +8,7 @@ import { kernel } from "./sdk.js";
 export function useOverview() {
   return useQuery({
     queryKey: ["overview"],
-    queryFn: () => kernel.overview(),
+    queryFn: ({ signal }) => kernel.overview({ signal }),
     meta: { suppressGlobalError: true },
   });
 }
@@ -20,8 +20,8 @@ export const REVENUE_REFRESH_MS = 60_000;
 export function useOverviewRevenue(period: string) {
   return useQuery({
     queryKey: ["overviewRevenue", period],
-    queryFn: () =>
-      kernel.overviewRevenue({ query: { period } as RevenueQuery }),
+    queryFn: ({ signal }) =>
+      kernel.overviewRevenue({ query: { period } as RevenueQuery }, { signal }),
     refetchInterval: REVENUE_REFRESH_MS,
     refetchOnWindowFocus: true,
     meta: { suppressGlobalError: true },
@@ -30,20 +30,22 @@ export function useOverviewRevenue(period: string) {
 
 /** A new clock of the same chart keeps the old line until the new one comes, so
  *  the minute refresh does not blink; another scope or period starts clean. */
-function sameChart(scope: string, period: string) {
+function sameChart(scope: string, period: string, windowAt: string | undefined) {
   return <T,>(previous: T | undefined, previousQuery: { queryKey: readonly unknown[] } | undefined) =>
-    previousQuery?.queryKey[1] === scope && previousQuery.queryKey[2] === period ? previous : undefined;
+    previousQuery?.queryKey[1] === scope && previousQuery.queryKey[2] === period &&
+    typeof previousQuery.queryKey[3] === "string" && windowAt &&
+    businessDayOf(previousQuery.queryKey[3]) === businessDayOf(windowAt) ? previous : undefined;
 }
 
 export function useRevenueChart(scope: string, period: string, windowAt: string | undefined, enabled: boolean) {
   const query = { period, windowAt } as RevenueDailyQuery;
   return useQuery({
     queryKey: ["revenueChart", scope, period, windowAt],
-    placeholderData: sameChart(scope, period),
-    queryFn: () => {
-      if (scope.startsWith("page:")) return kernel.pageRevenueDaily({ params: { pageLabel: scope.slice(5) }, query });
-      if (scope.startsWith("model:")) return kernel.modelRevenueDaily({ params: { modelSlug: scope.slice(6) }, query });
-      return kernel.overviewRevenueDaily({ query });
+    placeholderData: sameChart(scope, period, windowAt),
+    queryFn: ({ signal }) => {
+      if (scope.startsWith("page:")) return kernel.pageRevenueDaily({ params: { pageLabel: scope.slice(5) }, query }, { signal });
+      if (scope.startsWith("model:")) return kernel.modelRevenueDaily({ params: { modelSlug: scope.slice(6) }, query }, { signal });
+      return kernel.overviewRevenueDaily({ query }, { signal });
     },
     enabled,
     meta: { suppressGlobalError: true },
@@ -60,10 +62,10 @@ export function useRevenueChartComparison(scope: string, from: string | null | u
   const query = { period: "custom", ...days } as RevenueDailyQuery;
   return useQuery({
     queryKey: ["revenueChart", scope, "custom", days],
-    queryFn: () => {
-      if (scope.startsWith("page:")) return kernel.pageRevenueDaily({ params: { pageLabel: scope.slice(5) }, query });
-      if (scope.startsWith("model:")) return kernel.modelRevenueDaily({ params: { modelSlug: scope.slice(6) }, query });
-      return kernel.overviewRevenueDaily({ query });
+    queryFn: ({ signal }) => {
+      if (scope.startsWith("page:")) return kernel.pageRevenueDaily({ params: { pageLabel: scope.slice(5) }, query }, { signal });
+      if (scope.startsWith("model:")) return kernel.modelRevenueDaily({ params: { modelSlug: scope.slice(6) }, query }, { signal });
+      return kernel.overviewRevenueDaily({ query }, { signal });
     },
     enabled: enabled && days !== null,
     meta: { suppressGlobalError: true },

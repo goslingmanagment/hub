@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
 import type {
   SystemPlace,
@@ -6,7 +7,7 @@ import type {
   SystemStateResponse,
   SystemStateRoutine,
 } from "@agency_hub_core/contracts";
-import { ExternalLink } from "lucide-react";
+import { ArrowDown, ExternalLink, Activity, Server, HardDrive, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useSystemState } from "@/api/systemState";
 import { staleDataText } from "@/components/shared/QueryNotice";
@@ -80,9 +81,14 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
     <section className="card" aria-labelledby="state-server-title">
       <div className="card-header">
         <h2 id="state-server-title" className="card-title">Сервер</h2>
-        <a href={SERVER_MONITOR_URL} target="_blank" rel="noreferrer" className="link state-external">
-          Монитор сервера <ExternalLink size={14} aria-hidden="true" />
-        </a>
+        {isHubBeta && server.revision && <span className="hub-meta state-build">Hub · {server.revision.slice(0, 12)}</span>}
+        {import.meta.env.MODE === "demo" ? (
+          <span className="hub-meta state-external">Монитор сервера · вне демо</span>
+        ) : (
+          <a href={SERVER_MONITOR_URL} target="_blank" rel="noreferrer" className="link state-external">
+            Монитор сервера <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        )}
       </div>
       <dl className="state-lines">
         {lines.map((line) => (
@@ -94,7 +100,7 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
             </dd>
           </div>
         ))}
-        {server.revision && (
+        {!isHubBeta && server.revision && (
           <div className="state-line">
             <dt>Версия Hub</dt>
             <dd><span className="sys-code">{server.revision.slice(0, 12)}</span></dd>
@@ -140,7 +146,7 @@ function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStat
       <table className="data-table state-table">
         <thead>
           <tr>
-            <th>Рутина</th>
+            <th>{isHubBeta ? "Задача" : "Рутина"}</th>
             <th className="state-col-mark">Состояние</th>
           </tr>
         </thead>
@@ -150,7 +156,7 @@ function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStat
             const word = ROUTINE_WORD[routine.state];
             return (
               <Fragment key={routine.key}>
-                <tr className="sys-click-row" data-routine={routine.key} data-state={routine.state} onClick={() => toggle(routine.key)}>
+                <tr className="sys-click-row" id={`routine-${routine.key}`} data-routine={routine.key} data-state={routine.state} onClick={() => toggle(routine.key)}>
                   <td>
                     <span className="state-title">
                       <RowChevron open={opened} label={`Подробнее: ${routine.title}`} onToggle={() => toggle(routine.key)} />
@@ -232,10 +238,10 @@ function PlaceGroup({ place, routines, reporter, ledger }: {
   const unchecked = routines.filter((routine) => routine.level === "unchecked");
   const healthy = routines.filter((routine) => routine.level === "healthy");
   return (
-    <div className="state-place" data-place={place}>
+    <div className="state-place" id={`place-${place}`} data-place={place}>
       <div className="state-place-head">
         <h3 className="state-place-title">{PLACE_TITLE[place]}</h3>
-        {routines.length > 0 && <span className="state-place-count">{routines.length} {ruPlural(routines.length, "рутина", "рутины", "рутин")}</span>}
+        {routines.length > 0 && <span className="state-place-count">{routines.length} {isHubBeta ? ruPlural(routines.length, "задача", "задачи", "задач") : ruPlural(routines.length, "рутина", "рутины", "рутин")}</span>}
       </div>
       <ReporterLine place={place} reporter={reporter} ledger={ledger} />
       {shown.length > 0 && <RoutineRows routines={shown} open={open} toggle={toggle} />}
@@ -276,7 +282,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
             const toggle = () => setOpen((current) => (current === copy.key ? null : copy.key));
             return (
               <Fragment key={copy.key}>
-                <tr className="sys-click-row" data-copy={copy.key} data-state={copy.state} onClick={toggle}>
+                <tr className="sys-click-row" id={`copy-${copy.key}`} data-copy={copy.key} data-state={copy.state} onClick={toggle}>
                   <td>
                     <span className="state-title">
                       <RowChevron open={opened} label={`Подробнее: ${copy.title}`} onToggle={toggle} />
@@ -319,15 +325,56 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
 
 // ── The screen ──────────────────────────────────────────────────────────────
 
+/** Jump to the exact check, keeping the server, reports and copy collection independent. */
+function StateProblems({ data }: { data: SystemStateResponse }) {
+  const panel: { Icon: LucideIcon; title: string; label: string; target: string; caution?: boolean }[] = [];
+  for (const reporter of data.reporters) {
+    if (reporter.silentProblem) panel.push({
+      Icon: Server, title: `${PLACE_TITLE[reporter.place]} · ${reporter.reporter}`,
+      label: "Нет сигнала", target: `place-${reporter.place}`,
+    });
+  }
+  for (const routine of data.routines) {
+    if (routine.level === "problem" || routine.level === "attention") panel.push({
+      Icon: Activity, title: routine.title, label: ROUTINE_WORD[routine.state].word,
+      target: `routine-${routine.key}`, caution: routine.level === "attention",
+    });
+  }
+  for (const copy of data.copies) {
+    if (copy.level === "problem") panel.push({
+      Icon: HardDrive, title: copy.title, label: COPY_WORD[copy.state].word, target: `copy-${copy.key}`,
+    });
+  }
+  if (!panel.length) return null;
+  return (
+    <section className="card hub-state-warnings">
+      <div className="card-header">
+        <h2 className="card-title">Проверить <span className="hub-count">{panel.length}</span></h2>
+        <span className="hub-meta">Сборщики, регулярные задачи и копии</span>
+      </div>
+      <div>
+        {panel.sort((a, b) => Number(!!a.caution) - Number(!!b.caution)).map(({ Icon, title, label, target, caution }) => (
+          <a href={`#${target}`} key={`${target}-${title}`} className="hub-state-issue">
+            <Icon size={17} aria-hidden />
+            <span>{title}</span>
+            <StatusBadge tone={caution ? "attention" : "broken"}>{label}</StatusBadge>
+            <ArrowDown size={15} aria-hidden />
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Система → «Состояние»: every routine and every copy, problems first, from the owner's place. */
 export function SystemStatePage() {
   const query = useSystemState();
   const data = query.data;
   const stale = query.isError && data !== undefined;
-
   const problems = data ? data.routines.filter((routine) => routine.level === "problem").length
     + data.copies.filter((copy) => copy.level === "problem").length
     + data.reporters.filter((reporter) => reporter.silentProblem).length : 0;
+
   const reporterOf = (place: SystemPlace) => data?.reporters.find((reporter) => reporter.place === place && (place !== "server" || reporter.reporter === "hub"));
 
   return (
@@ -345,20 +392,19 @@ export function SystemStatePage() {
         <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
       ) : (
         <>
-          {problems > 0 ? (
+          {isHubBeta ? <StateProblems data={data} /> : problems > 0 ? (
             <Notice tone="danger" role="status">
               Требуют внимания: {problems}. Они наверху своих блоков.
             </Notice>
           ) : (
             <Notice tone="success" role="status">Проблем нет: всё, что проверено, работает вовремя.</Notice>
           )}
-
           <ServerBlock server={data.server} ledger={data.routines.find((routine) => routine.key === "server.ledger.service")} />
 
           <section className="card" aria-labelledby="state-routines-title">
             <div className="card-header">
-              <h2 id="state-routines-title" className="card-title">Рутины</h2>
-              <span className="card-description">Что работает само: на сервере, на маке и на ПК</span>
+              <h2 id="state-routines-title" className="card-title">{isHubBeta ? "Регулярные задачи" : "Рутины"}</h2>
+              <span className="card-description">{isHubBeta ? "Сервер, Мак и ПК" : "Что работает само: на сервере, на маке и на ПК"}</span>
             </div>
             {PLACES.map((place) => (
               <PlaceGroup

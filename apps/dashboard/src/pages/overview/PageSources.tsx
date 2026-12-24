@@ -1,7 +1,12 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
-import type { PlatformRevenueWindow } from "@agency_hub_core/contracts";
+import type { OverviewRevenueResponse, PlatformRevenueWindow } from "@agency_hub_core/contracts";
+import { reportableTransactionTypes } from "@agency_hub_core/shared";
+import { scopedTraffic } from "@/lib/trafficNavigation";
+import { ALL_PAGES_PARAM } from "@/lib/pageParam";
+import { inclusiveTransactionWindow } from "@/lib/transactionNavigation";
 import { usePageRevenue } from "@/api/pages";
-import { IncomeKinds, incomeKindRows, type IncomeKindRow } from "@/components/money/IncomeKinds";
+import { IncomeKinds, incomeKindRows } from "@/components/money/IncomeKinds";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { buildFansRoute, buildPageCollectionRoute, buildPageRoute } from "@/lib/navigation";
 import { buildRevenueTransactionsRoute, buildSubscriberRoute } from "@/lib/overviewNavigation";
@@ -84,16 +89,36 @@ export function pageWindowOf(page: PageRow, windows: readonly PlatformRevenueWin
   return windows.find((window) => window.platform === platform) ?? null;
 }
 
-/** What a page's sum opens: its operations in the exact window of its platform. */
-export function pageTransactionsLink(page: PageRow, window: PlatformRevenueWindow | null, backTo: string, previous = false, type?: string) {
-  if (!window) return null;
-  return buildRevenueTransactionsRoute({
-    pageLabel: page.pageLabel,
-    from: previous ? window.comparisonFrom : window.from,
-    to: previous ? window.comparisonTo : window.to,
-    ...(type ? { type: type as NonNullable<Parameters<typeof buildRevenueTransactionsRoute>[0]["type"]> } : {}),
-    backTo,
+/** A day or month of a chart can be opened for the agency or one page.
+ * A model with multiple pages has no matching operation filter. */
+export function chartTransactionsLink(page: { pageLabel: string } | "all", backTo: string) {
+  const pageLabel = page === "all" ? ALL_PAGES_PARAM : page.pageLabel;
+  return (first: string, last: string) => buildRevenueTransactionsRoute({
+    pageLabel, backTo, ...inclusiveTransactionWindow(first, last),
   });
+}
+
+/** An amount only links to operations that can represent its exact window. */
+export function pageTransactionsLink(page: { pageLabel: string } | "all", window: PlatformRevenueWindow | null, backTo: string, previous = false, type?: string) {
+  if (!window) return null;
+  const from = previous ? window.comparisonFrom : window.from;
+  const to = previous ? window.comparisonTo : window.to;
+  const kind = reportableTransactionTypes.find((candidate) => candidate === type);
+  if ((type && !kind) || (from === null) !== (to === null) || (previous && !from)) return null;
+  return buildRevenueTransactionsRoute({
+    pageLabel: page === "all" ? ALL_PAGES_PARAM : page.pageLabel,
+    from, to, backTo,
+    ...(kind ? { type: kind } : {}),
+  });
+}
+
+export function agencyTransactionsLink(report: OverviewRevenueResponse, backTo: string, previous = false, type?: string) {
+  const target = previous ? report.comparison : report;
+  const [first] = report.platformWindows;
+  if (!target || !first || !report.platformWindows.every((window) => previous
+    ? window.comparisonFrom === target.from && window.comparisonTo === target.to
+    : window.from === target.from && window.to === target.to)) return null;
+  return pageTransactionsLink("all", first, backTo, previous, type);
 }
 
 /**
@@ -118,7 +143,7 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
   });
   const window = pageWindowOf(page, windows);
   const compare = period === "7d" || period === "30d";
-  const amountLink = (row: IncomeKindRow, previous: boolean) => pageTransactionsLink(page, window, backTo, previous, row.canonicalType);
+  const amountLink = (type: string | undefined, previous: boolean) => pageTransactionsLink(page, window, backTo, previous, type);
 
   if (!active) return <p className="row-detail-note">Страница удалена. Её доход сохранён, операции открываются по сумме в строке.</p>;
   if (query.isLoading) {
@@ -137,8 +162,10 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
       </p>
     );
   }
-  const rows = incomeKindRows(query.data);
-  if (rows.length === 0 && !total) return <p className="row-detail-note">За этот период операций нет.</p>;
+  // Today's list should not be padded with yesterday's categories.
+  // A real zero (e.g. a sale and its reversal) still links to its operations.
+  const rows = incomeKindRows(!isHubBeta || compare ? query.data : { breakdown: query.data.breakdown });
+  if (rows.length === 0 && !total) return <p className="row-detail-note">{isHubBeta ? "За этот период нет дохода по видам." : "За этот период операций нет."}</p>;
   return (
     <div className={query.isFetching ? "is-refreshing" : undefined}>
       {query.isError && (
@@ -198,6 +225,7 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
               </p>
             )}
           </div>
+          {isHubBeta && active && <div className="home-small-audience"><AudienceNow page={page} backTo={backTo} ofapi={ofapi} /></div>}
           <div className="row-detail-table">
             <PageKinds page={page} period={period} windowAt={windowAt} windows={windows} backTo={backTo} />
           </div>
@@ -206,6 +234,11 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
               {active && (
                 <Link id={`source-page-${page.pageId}`} className="btn btn-sm" to={buildPageRoute(page.pageLabel, { period })} state={{ backTo }}>
                   Только эта страница
+                </Link>
+              )}
+              {isHubBeta && active && isOwner && (platform === "fansly" || platform === "onlyfans") && (
+                <Link id={`source-traffic-${page.pageId}`} className="btn btn-sm" to={scopedTraffic("/traffic/sources", page.pageLabel)}>
+                  Трафик страницы
                 </Link>
               )}
               {all && <Link className="btn btn-sm" to={all}>Все операции за период</Link>}

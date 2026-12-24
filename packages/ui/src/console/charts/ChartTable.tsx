@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Disclosure } from "../Disclosure.js";
 
 export interface ChartTableColumn<Row> {
@@ -13,14 +13,20 @@ export interface ChartTableColumn<Row> {
  * «Числа таблицей» under a chart: no value lives only in a tooltip. Folded, and built
  * at the first opening: a year of days is not worth rendering for nobody.
  */
-export function ChartTable<Row>({ rows, columns, rowKey, caption }: {
+export function ChartTable<Row>({ rows, columns, rowKey, caption, initiallyOpen, summary }: {
   rows: readonly Row[];
   columns: readonly ChartTableColumn<Row>[];
   rowKey: (row: Row) => string;
   caption: string;
+  /** Restore a drilldown into this table without opening other charts. */
+  initiallyOpen?: boolean;
+  /** Extra totals kept with the detailed figures until the table opens. */
+  summary?: ReactNode;
 }) {
+  const [open] = useState(initiallyOpen);
   return (
-    <Disclosure label="Числа таблицей" lazy>
+    <Disclosure label="Числа таблицей" lazy open={open}>
+      {summary}
       <div className="table-wrap">
         <table className="data-table data-table-dense" aria-label={caption}>
           <thead>

@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import type { ReactNode } from "react";
 import {
   Bar,
@@ -150,7 +151,7 @@ export function StackedBarChart(props: {
                 ),
               } : {})}
               {...stroke}
-              maxBarSize={24}
+              maxBarSize={!isHubBeta ? 24 : props.data.length <= 8 ? 56 : 30}
               {...CHART_ANIMATION}
             />
           ))}

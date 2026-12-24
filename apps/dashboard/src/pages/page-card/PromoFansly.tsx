@@ -1,3 +1,8 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { useState } from "react";
+import { FindField } from "@/components/ui/FindField";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Segmented } from "@/components/ui/Segmented";
 import { useRoutePageLabel } from "@/components/layout/usePageFilter";
 import type { PagePromoResponse } from "@agency_hub_core/contracts";
 import { usePagePromo } from "@/api/page-promo";
@@ -88,20 +93,36 @@ function linkDays(days: Promo["trackingDays"], links: Promo["trackingLinks"]) {
 
 function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: Promo["trackingDays"] }) {
   const live = links.filter((link) => link.missingSince === null);
-  const chart = linkDays(days, live);
+  const [find, setFind] = useState("");
+  const [order, setOrder] = useState<"paid" | "subs" | "clicks">("subs");
+  const field = order === "paid" ? "grossMills" : order === "subs" ? "subscriptions" : "clicks";
+  const shown = !isHubBeta ? live : live.filter((link) => [link.label, link.linkRef].join(" ").toLowerCase().includes(find.trim().toLowerCase()))
+    .sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
+  const refs = new Set(shown.map((link) => link.linkRef));
+  const chart = !isHubBeta ? linkDays(days, live) : linkDays(days.filter((row) => refs.has(row.linkRef)), shown);
   return (
     <section className="card" aria-labelledby="promo-tracking-title">
-      <div className="card-header">
-        <div>
-          <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки</h2>
-          <p className="card-description">Всего с создания ссылки и прирост за 7 и 30 дней. Доход — до комиссии: после комиссии Fansly по ссылкам не отдаёт.</p>
+      {isHubBeta ? (
+        <div className="card-header">
+          <div>
+            <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки <span className="hub-count">{shown.length}</span></h2>
+            <p className="card-description">Итоги с момента создания. Fansly показывает доход по ссылкам до комиссии.</p>
+          </div>
+          <FindField label="Название или номер ссылки" value={find} onChange={setFind} />
         </div>
-      </div>
+      ) : (
+        <div className="card-header">
+          <div>
+            <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки</h2>
+            <p className="card-description">Всего с создания ссылки и прирост за 7 и 30 дней. Доход — до комиссии: после комиссии Fansly по ссылкам не отдаёт.</p>
+          </div>
+        </div>
+      )}
       {live.length === 0 ? <div className="card-body"><p className="fan-muted-line">Трекинг-ссылок нет.</p></div> : (
         <>
           {chart && (
             <div className="card-body promo-chart">
-              <h3 className="fan-subtitle">Подписки по ссылкам за день, последние 90 дней</h3>
+              <h3 className="fan-subtitle">Подписки по дням{chart.series.length > 5 ? " · пять ведущих ссылок и остальные" : ""}</h3>
               <StackedBarChart title="" data={chart.rows} xKey="day" series={chart.series} xTickFormatter={formatBusinessDateShort} valueFormatter={(value) => formatCount(value)} height={220} />
               <ChartTable
                 rows={chart.rows}
@@ -114,8 +135,14 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
               />
             </div>
           )}
+          {isHubBeta && <div className="promo-sort">
+            <span>Сначала больше</span>
+            <Segmented label="Сортировка ссылок" value={order} onChange={setOrder} options={[
+              { value: "subs", label: "Подписок" }, { value: "paid", label: "Дохода" }, { value: "clicks", label: "Кликов" },
+            ]} />
+          </div>}
           <div className="table-wrap">
-            <table className="data-table fan-table">
+            <table className="data-table fan-table promo-mobile promo-mobile-tracking">
               <thead>
                 <tr>
                   <th scope="col">Ссылка</th>
@@ -128,21 +155,22 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
                 </tr>
               </thead>
               <tbody>
-                {live.map((link) => (
+                {shown.length === 0 && <tr><td colSpan={7}>Таких ссылок нет</td></tr>}
+                {shown.map((link) => (
                   <tr key={link.linkRef}>
                     <td>
                       <div>{link.label ?? "без названия"}{link.linkType === 1 && <span className="badge promo-badge">Fansly</span>}</div>
                       {link.createdAt && <div className="fan-cell-sub">с {day(link.createdAt)}</div>}
                     </td>
-                    <td className="num">
+                    <td className="num" data-field="Клики">
                       <div>{count(link.clicks)}</div>
                       {link.claims !== null && <div className="fan-cell-sub">визитов {formatCount(link.claims)}</div>}
                     </td>
-                    <td className="num">{count(link.follows)}</td>
-                    <td className="num">{count(link.subscriptions)}</td>
-                    <td className="num">{money(link.grossMills)}</td>
-                    <td><Growth growth={link.last7} /></td>
-                    <td><Growth growth={link.last30} /></td>
+                    <td className="num" data-field="Фолловеры">{count(link.follows)}</td>
+                    <td className="num" data-field="Подписки">{count(link.subscriptions)}</td>
+                    <td className="num" data-field="До комиссии">{money(link.grossMills)}</td>
+                    <td data-field="За 7 дней"><Growth growth={link.last7} /></td>
+                    <td data-field="За 30 дней"><Growth growth={link.last30} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -167,7 +195,7 @@ function GiftLinks({ links }: { links: Promo["giftLinks"] }) {
       </div>
       {active.length === 0 ? <div className="card-body"><p className="fan-muted-line">Активных подарочных ссылок нет.</p></div> : (
         <div className="table-wrap">
-          <table className="data-table fan-table">
+          <table className="data-table fan-table promo-mobile promo-mobile-gift">
             <thead><tr><th scope="col">Ссылка</th><th scope="col" className="num">Цена</th><th scope="col">Срок</th><th scope="col" className="num">Использовано</th><th scope="col">Действует</th></tr></thead>
             <tbody>
               {active.map((link) => (
@@ -176,13 +204,13 @@ function GiftLinks({ links }: { links: Promo["giftLinks"] }) {
                     <div>{link.label ?? "без названия"}</div>
                     {link.newSubscribersOnly && <div className="fan-cell-sub">только новым</div>}
                   </td>
-                  <td className="num">
+                  <td className="num" data-field="Цена">
                     <div>{link.priceMills === 0 ? "бесплатно" : money(link.priceMills)}</div>
                     {link.originalPriceMills !== null && link.originalPriceMills !== link.priceMills && <div className="fan-cell-sub line-through">{money(link.originalPriceMills)}</div>}
                   </td>
-                  <td>{duration(link.durationDays)}</td>
-                  <td className="num">{count(link.uses)}{link.maxUses ? ` из ${formatCount(link.maxUses)}` : ""}</td>
-                  <td>{link.startsAt && link.endsAt ? formatDayRange(link.startsAt, link.endsAt) : link.endsAt ? `до ${day(link.endsAt)}` : "без срока"}</td>
+                  <td data-field="Срок">{duration(link.durationDays)}</td>
+                  <td className="num" data-field="Использовано">{count(link.uses)}{link.maxUses ? ` из ${formatCount(link.maxUses)}` : ""}</td>
+                  <td data-field="Действует">{link.startsAt && link.endsAt ? formatDayRange(link.startsAt, link.endsAt) : link.endsAt ? `до ${day(link.endsAt)}` : "без срока"}</td>
                 </tr>
               ))}
             </tbody>
@@ -259,15 +287,15 @@ function Rank({ months, current }: { months: Promo["months"]; current: Promo["cu
             </p>
           )}
           <div className="table-wrap">
-            <table className="data-table fan-table">
+            <table className="data-table fan-table promo-mobile promo-mobile-month">
               <thead><tr><th scope="col">Месяц</th><th scope="col">Место</th><th scope="col" className="num">После комиссии</th><th scope="col" className="num">До комиссии</th></tr></thead>
               <tbody>
                 {ranked.map((row) => (
                   <tr key={`${row.year}-${row.month}`}>
                     <td className="whitespace-nowrap">{formatMonth(row.year, row.month)}</td>
-                    <td className="whitespace-nowrap">{topPercent(row.topPercent!)}</td>
-                    <td className="num">{money(row.netMills)}</td>
-                    <td className="num muted">{money(row.grossMills)}</td>
+                    <td className="whitespace-nowrap" data-field="Место">{topPercent(row.topPercent!)}</td>
+                    <td className="num" data-field="После комиссии">{money(row.netMills)}</td>
+                    <td className="num muted" data-field="До комиссии">{money(row.grossMills)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -289,7 +317,8 @@ export function PromoFansly() {
   const data = query.data;
   return (
     <div className="pc-promo">
-      <TrackingLinks links={data.trackingLinks} days={data.trackingDays} />
+      {isHubBeta && <PageHeader fresh={{ at: query.dataUpdatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() }} />}
+      <TrackingLinks key={pageLabel} links={data.trackingLinks} days={data.trackingDays} />
       <GiftLinks links={data.giftLinks} />
       <div className="promo-grid">
         <Tiers tiers={data.tiers} />

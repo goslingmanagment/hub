@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_END_IDLE_MINUTES, CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "@agency_hub_core/contracts";
 import { useAdminAiSpend } from "@/api/adminAiSpend";
@@ -50,17 +51,30 @@ export function AiCostsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        actions={(
-          <>
-            <AnchorNav anchor={anchor} mode={mode} today={today} onChange={(at) => go({ at })} />
-            <Segmented label="Период" value={mode} onChange={(period) => go({ period })} options={MODES} />
-          </>
-        )}
-        window={`${formatDayRange(range.from, range.to)}, дни по Москве`}
-        fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
-      />
+    <div className={isHubBeta ? "stack" : "space-y-6"}>
+      {isHubBeta ? (
+        <PageHeader
+          actions={(
+            <>
+              <AnchorNav anchor={anchor} mode={mode} today={today} onChange={(at) => go({ at })} />
+              <Segmented label="Период" value={mode} onChange={(period) => go({ period })} options={MODES} />
+            </>
+          )}
+          window="Остаток на сегодня · Расходы по МСК"
+          fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
+        />
+      ) : (
+        <PageHeader
+          actions={(
+            <>
+              <AnchorNav anchor={anchor} mode={mode} today={today} onChange={(at) => go({ at })} />
+              <Segmented label="Период" value={mode} onChange={(period) => go({ period })} options={MODES} />
+            </>
+          )}
+          window={`${formatDayRange(range.from, range.to)}, дни по Москве`}
+          fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
+        />
+      )}
       <AiMoneyBlock />
       {data && <QueryNotice error={spend.isError} stale retry={spend.refetch} at={spend.dataUpdatedAt} />}
       {!data && spend.isError ? (
@@ -72,7 +86,7 @@ export function AiCostsPage() {
           <div className="card"><TableSkeleton rows={4} columns={7} /></div>
         </div>
       ) : (
-        <div className={spend.isPlaceholderData ? "is-refreshing space-y-6" : "space-y-6"}>
+        <div className={isHubBeta ? (spend.isPlaceholderData ? "is-refreshing stack" : "stack") : (spend.isPlaceholderData ? "is-refreshing space-y-6" : "space-y-6")}>
           <AiPeriodBlock data={data} mode={mode} onShowMonth={() => go({ period: "month" })} />
           {/* A change of the period folds the people's rows, as before. */}
           <AiPeopleBlock key={`${range.from}-${range.to}`} data={data} range={range} />

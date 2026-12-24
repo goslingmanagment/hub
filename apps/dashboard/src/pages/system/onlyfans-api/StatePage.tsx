@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import { useAdminOfapiWebhookStatus } from "@/api/queries";
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -95,10 +96,22 @@ function PagesCard({ off }: { off: boolean }) {
 /** What is said once above every section of «OnlyFans API»: switched off since 1 November, or on, or not known (§8). */
 export function OfapiStateNotice() {
   const ofapi = useOfapi();
-  return (
+  if (!isHubBeta) return (
     <>
       {ofapi.status === "off" && (
         <Notice tone="off" detail="Включается ключом в настройках сервера: это делает разработчик.">
+          <b className="font-medium">OnlyFans API выключен с 1 ноября.</b> Hub ничего не покупает и не отправляет через него. Настройки и собранные данные сохранены.
+        </Notice>
+      )}
+      {ofapi.status === "on" && <Notice>OnlyFans API подключён. Hub покупает данные по правилам сбора.</Notice>}
+      <OfapiUnknownNotice ofapi={ofapi} />
+    </>
+  );
+
+  return (
+    <>
+      {ofapi.status === "off" && (
+        <Notice tone="off">
           <b className="font-medium">OnlyFans API выключен с 1 ноября.</b> Hub ничего не покупает и не отправляет через него. Настройки и собранные данные сохранены.
         </Notice>
       )}
@@ -112,13 +125,25 @@ export function OfapiStateNotice() {
 export function StatePage() {
   const ofapi = useOfapi();
   const webhook = useAdminOfapiWebhookStatus();
-  return (
+  if (!isHubBeta) return (
     <div className="space-y-6 sys-screen">
       <PageHeader fresh={freshOf(webhook, [], ofapi.status === "off")} />
       <WhereItLives ofapi={ofapi.status} />
       <PagesCard off={ofapi.status === "off"} />
       <WebhookCard ofapi={ofapi.status} />
       <CreditsHealthCard ofapi={ofapi.status} />
+    </div>
+  );
+
+  return (
+    <div className="space-y-6 sys-screen">
+      <PageHeader fresh={freshOf(webhook, [], ofapi.status === "off")} />
+      <PagesCard off={ofapi.status === "off"} />
+      <div className="hub-api-health">
+        <WebhookCard ofapi={ofapi.status} />
+        <CreditsHealthCard ofapi={ofapi.status} />
+      </div>
+      <WhereItLives ofapi={ofapi.status} />
     </div>
   );
 }

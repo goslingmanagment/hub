@@ -1,3 +1,5 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { FindField } from "@/components/ui/FindField";
 import { useState } from "react";
 import { requestOfapiVaultListsWalk, useOfapiVaultLists } from "@/api/ofapiMedia";
 import { Notice } from "@/components/ui/Notice";
@@ -17,6 +19,8 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
   const [error, setError] = useState("");
   const data = saved.data;
   const albums = data?.lists.filter((list) => list.type === "custom") ?? [];
+  const [name, setName] = useState("");
+  const filtered = albums.filter((album) => `${album.name ?? ""} ${album.listRef}`.toLowerCase().includes(name.trim().toLowerCase()));
   const present = albums.filter((album) => album.missingSince === null);
   const missing = albums.length - present.length;
   const walk = data?.walk;
@@ -57,7 +61,8 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
             {failedLast && !refreshing && walk?.completedAt ? <span className="badge badge-warning ml-2">не до конца</span> : null}
           </p>
         </div>
-        {owner && (
+        {isHubBeta && <FindField label="Альбом или ID" value={name} onChange={setName} />}
+        {owner && (!isHubBeta || writeOff === null) && (
           <button
             type="button"
             className="btn btn-sm"
@@ -80,9 +85,10 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
           </thead>
           <tbody>
             {data && albums.length === 0 && (
-              <tr><td colSpan={2} className="muted">{walk?.completedAt ? "Альбомов нет" : "Нажмите «Обновить альбомы»"}</td></tr>
+              <tr><td colSpan={2} className="muted">{walk?.completedAt ? "Альбомов нет" : isHubBeta && (!owner || writeOff) ? "Список альбомов не получен" : "Нажмите «Обновить альбомы»"}</td></tr>
             )}
-            {albums.map((album) => (
+            {albums.length > 0 && !filtered.length && <tr><td colSpan={2}>Совпадений нет.</td></tr>}
+            {filtered.map((album) => (
               <tr key={album.listRef} className={album.missingSince ? "opacity-60" : undefined}>
                 <td title={`ID ${album.listRef} · видели ${formatDateTime(album.lastSeenAt)}`}>
                   <span className="text-text-primary">{album.name || "Без названия"}</span>

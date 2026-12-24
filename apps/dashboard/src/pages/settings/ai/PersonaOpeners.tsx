@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type {
@@ -122,6 +123,7 @@ function quote(text: string) {
 /** «Первые сообщения»: the table of texts, the switch per text and the form of a new one. */
 export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
   const [search, setSearch] = useSearchParams();
+  const [view, setView] = useState<"replies" | "money" | "both">("replies");
   const asked = search.get("fans");
   const group: FanGroup = FAN_GROUPS.some((entry) => entry.value === asked) ? (asked as FanGroup) : "all";
   const { data, isLoading, isError, refetch } = useAdminAiPersonaOpeners(persona.key);
@@ -179,7 +181,7 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
     table = (
       <div className="card">
         <div className="table-wrap">
-          <table className="data-table persona-openers-table">
+          <table className="data-table persona-openers-table" data-view={isHubBeta ? view : undefined}>
             <thead>
               <tr>
                 <th>Текст</th>
@@ -232,7 +234,19 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
 
   return (
     <div className="stack">
-      <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" className="settings-segmented" />
+      {isHubBeta ? (
+        <div className="hub-filters hub-opener-views">
+          <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" />
+          <Segmented label="Показатели первых сообщений" value={view} onChange={setView} options={[
+            { value: "replies", label: "Диалоги" },
+            { value: "money", label: "Оплаты" },
+            { value: "both", label: "Всё" },
+          ]} />
+          {!archived && <a className="hub-drill" href="#new-opener-title">К новому тексту</a>}
+        </div>
+      ) : (
+        <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" className="settings-segmented" />
+      )}
       {table}
       {!archived && <AddOpenerForm persona={persona} />}
       <Disclosure>

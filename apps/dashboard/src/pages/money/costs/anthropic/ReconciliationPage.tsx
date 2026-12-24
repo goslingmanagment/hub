@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type {
@@ -142,18 +143,15 @@ function CsvUpload({ data }: { data: Data }) {
 
   const orgOf = (target: Account) => data.orgs.find((org) => org.accountIds.includes(target.id)) ?? null;
 
-  return (
-    <section className="card" aria-labelledby="csv-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="csv-title" className="card-title">Загрузить CSV</h2>
-          <p className="card-description">
-            Со страницы Cost консоли Anthropic. Дни файла заменяют прежние данные этой организации. Ключ с именем «hub»
-            считается ключом Hub, остальные — нет, пока вы не отметите иначе.
-          </p>
-        </div>
-      </div>
+  const form = (
+    <>
       <div className="card-body space-y-4">
+        {isHubBeta && (
+          <p className="card-description">
+            Нужен CSV со страницы Cost в консоли Anthropic. Дни из файла заменят данные этой организации за те же даты.
+            Hub автоматически учитывает ключ «hub». Остальные ключи можно отметить вручную.
+          </p>
+        )}
         <div className="tx-filters">
           <label className="tx-field">
             <span className="field-label">Счёт, чей это файл</span>
@@ -265,6 +263,25 @@ function CsvUpload({ data }: { data: Data }) {
           />
         );
       })()}
+    </>
+  );
+
+  return isHubBeta ? (
+    <DisclosureCard title="Загрузить CSV" meta="Anthropic Cost" defaultOpen={!data.configured}>
+      {form}
+    </DisclosureCard>
+  ) : (
+    <section className="card" aria-labelledby="csv-title">
+      <div className="card-header">
+        <div className="min-w-0">
+          <h2 id="csv-title" className="card-title">Загрузить CSV</h2>
+          <p className="card-description">
+            Со страницы Cost консоли Anthropic. Дни файла заменяют прежние данные этой организации. Ключ с именем «hub»
+            считается ключом Hub, остальные — нет, пока вы не отметите иначе.
+          </p>
+        </div>
+      </div>
+      {form}
     </section>
   );
 }
@@ -326,16 +343,46 @@ function ModelBreakdown({ row }: { row: AdminAiReconciliationRow }) {
 
 function DaysTable({ data, days }: { data: Data; days: number }) {
   const [open, setOpen] = useState<string | null>(null);
-  const shownDays = [...new Set([
+  const [filter, setFilter] = useState<"all" | "diff" | "gaps">("all");
+  const allDays = [...new Set([
     ...data.rows.map((row) => row.day),
     ...data.otherKeys.map((line) => line.day),
     ...data.hubUnattributed.map((line) => line.day),
   ])].sort().reverse();
+  // Keep the other rows of each matching day: a discrepancy needs context.
+  const diff = new Set(data.rows.filter((row) => row.status === "mismatch").map((row) => row.day));
+  const gaps = new Set([
+    ...data.rows.filter((row) => ["unmapped", "no_source", "not_synced"].includes(row.status)).map((row) => row.day),
+    ...data.otherKeys.filter((row) => row.kind === "unknown").map((row) => row.day),
+    ...data.hubUnattributed.map((row) => row.day),
+  ]);
+  const shownDays = allDays.filter((day) => filter === "all" || (filter === "diff" ? diff : gaps).has(day));
   return (
     <section className="card" aria-labelledby="rc-days-title">
-      <div className="card-header"><h2 id="rc-days-title" className="card-title">По дням</h2></div>
+      <div className="card-header">
+        {isHubBeta ? (
+          <>
+            <h2 id="rc-days-title" className="card-title">Сверка по дням</h2>
+            <Segmented label="Дни" value={filter} onChange={setFilter} options={[
+              { value: "all", label: "Все", count: allDays.length },
+              { value: "diff", label: "Расхождения", count: diff.size },
+              { value: "gaps", label: "Пропуски", title: "Нет данных или привязки ключей", count: gaps.size },
+            ]} />
+          </>
+        ) : (
+          <h2 id="rc-days-title" className="card-title">По дням</h2>
+        )}
+      </div>
       {shownDays.length === 0 ? (
-        <div className="card-body"><div className="empty"><p className="empty-title">За {daysWord(days)} ни Hub, ни Anthropic трат не видели.</p></div></div>
+        <div className="card-body">
+          <div className="empty">
+            <p className="empty-title">
+              {!isHubBeta ? `За ${daysWord(days)} ни Hub, ни Anthropic трат не видели.`
+                : filter === "all" ? `За ${daysWord(days)} трат нет`
+                : filter === "diff" ? "Дней с расхождениями нет" : "Дней с пропусками нет"}
+            </p>
+          </div>
+        </div>
       ) : (
         <div className="table-wrap">
           <table className="data-table" aria-label="Сверка по дням">
@@ -514,7 +561,7 @@ export function ReconciliationPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className={isHubBeta ? "stack" : "space-y-6"}>
       <PageHeader
         actions={(
           <Segmented<`${Days}`>
@@ -524,7 +571,7 @@ export function ReconciliationPage() {
             options={DAYS.map((value) => ({ value: `${value}` as const, label: daysWord(value) }))}
           />
         )}
-        window="Сутки по UTC, как у Anthropic. Сегодня и вчера Anthropic ещё досчитывает."
+        window={isHubBeta ? "UTC · Сегодня и вчера суммы ещё меняются" : "Сутки по UTC, как у Anthropic. Сегодня и вчера Anthropic ещё досчитывает."}
         fresh={data ? { at: data.generatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() } : undefined}
       />
       {!data && query.isError ? (

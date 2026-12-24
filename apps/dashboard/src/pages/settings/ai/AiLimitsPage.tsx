@@ -1,3 +1,7 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
+import { Segmented } from "@/components/ui/Segmented";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AdminAiChatterLimit } from "@agency_hub_core/contracts";
@@ -57,11 +61,17 @@ export function AiLimitsPage() {
   const { hash } = useLocation();
   const { data, isLoading, isError, isFetching, isPlaceholderData, refetch, dataUpdatedAt } = useAdminAiChatterLimits(day, live);
   const [editing, setEditing] = useState<AdminAiChatterLimit | null>(null);
+  const [cut, setCut] = useState<"all" | "pool" | "blocked">("all");
+  const [query, setQuery] = useState("");
   const [lit, setLit] = useState<number | null>(null);
+
+  const term = query.trim().toLowerCase();
+  const reset = () => { setCut("all"); setQuery(""); };
+  useEffect(() => { if (hash.startsWith("#person-")) reset(); }, [hash]);
 
   // `#person-<userId>` from the AI spending or a person's card: scroll and light the row.
   useEffect(() => {
-    if (!data || !hash.startsWith("#person-")) return;
+    if (!data || term || cut !== "all" || !hash.startsWith("#person-")) return;
     const id = Number(hash.slice("#person-".length));
     const row = document.getElementById(`person-${id}`);
     if (!row) return;
@@ -69,9 +79,9 @@ export function AiLimitsPage() {
     setLit(id);
     const timer = window.setTimeout(() => setLit(null), FLASH_MS);
     return () => window.clearTimeout(timer);
-  }, [data, hash]);
+  }, [data, hash, term, cut]);
 
-  const shownDay = data?.day ?? day;
+  const shownDay = isHubBeta && isPlaceholderData ? day : data?.day ?? day;
   const dayLabel = formatBusinessDateShort(shownDay);
   const header = (
     <PageHeader
@@ -86,11 +96,11 @@ export function AiLimitsPage() {
     />
   );
 
-  if (isLoading && !data) {
+  if ((isHubBeta && isPlaceholderData) || (isLoading && !data)) {
     return (
       <>
         {header}
-        <div className="stack"><StatCardSkeleton count={3} /><div className="card"><TableSkeleton rows={4} columns={4} /></div></div>
+        <div className={`stack ${isPlaceholderData ? "opacity-60" : ""}`}><StatCardSkeleton count={3} /><div className="card"><TableSkeleton rows={4} columns={4} /></div></div>
       </>
     );
   }
@@ -110,6 +120,11 @@ export function AiLimitsPage() {
 
   const { pool } = data;
   const dataLive = data.day >= today;
+  const matching = data.chatters.filter((person) =>
+    [person.username, ROLE_WORDS[person.role]].join(" ").toLowerCase().includes(term));
+  const usingPool = matching.filter((person) => (person.fromPoolMicroUsd ?? 0) > 0);
+  const blocked = matching.filter((person) => person.blocked);
+  const rows = cut === "pool" ? usingPool : cut === "blocked" ? blocked : matching;
 
   return (
     <>
@@ -118,7 +133,7 @@ export function AiLimitsPage() {
         {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} />}
         <StatGrid className="settings-pool">
           <Stat
-            label="Осталось в общем запасе"
+            label={isHubBeta ? "Остаток общего запаса" : "Осталось в общем запасе"}
             value={formatAiUsd(pool.remainingMicroUsd)}
             meta={pool.remainingMicroUsd <= 0 && pool.microUsd > 0 ? "Запас кончился" : undefined}
           />
@@ -130,7 +145,18 @@ export function AiLimitsPage() {
           <StatusPanel title="Сотрудников пока нет" description="Лимиты появятся, когда в команде будут люди." />
         ) : (
           <div className="card">
-            <div className="table-wrap">
+            {isHubBeta && (
+              <div className="card-header hub-filters">
+                <Segmented label="Расход лимита" value={cut} onChange={setCut} options={[
+                  { value: "all", label: "Все", count: matching.length },
+                  { value: "pool", label: "Из запаса", count: usingPool.length },
+                  { value: "blocked", label: "Лимит исчерпан", count: blocked.length },
+                ]} />
+                <FindField label="Логин или роль" value={query} onChange={setQuery} />
+              </div>
+            )}
+            {rows.length === 0 && <StatusPanel title="Нет подходящих сотрудников" action={<button type="button" className="btn btn-sm" onClick={reset}>Сбросить фильтры</button>} />}
+            <div className="table-wrap" hidden={!rows.length}>
               <table className="data-table settings-limits-table">
                 <thead>
                   <tr>
@@ -142,7 +168,7 @@ export function AiLimitsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.chatters.map((person) => {
+                  {rows.map((person) => {
                     const fromPool = person.fromPoolMicroUsd ?? 0;
                     const badge = person.blocked
                       ? dataLive ? AI_LIMIT_STATUS.exhausted : AI_LIMIT_STATUS.wasExhausted
@@ -151,12 +177,19 @@ export function AiLimitsPage() {
                       <tr key={person.userId} id={`person-${person.userId}`} className={lit === person.userId ? "settings-row-flash" : undefined}>
                         <td>
                           <div className="settings-person">
-                            <a href={personHref(person.userId, false)} className="settings-link font-medium">{person.username}</a>
+                            {isHubBeta ? (
+                              <Link to={personHref(person.userId, false)} className="settings-link hub-person">
+                                <Initials name={person.username} />
+                                <span>{person.username}<small className="hub-meta">{ROLE_WORDS[person.role] ?? person.role}</small></span>
+                              </Link>
+                            ) : (
+                              <a href={personHref(person.userId, false)} className="settings-link font-medium">{person.username}</a>
+                            )}
                             {badge && <StatusBadge status={badge} />}
                           </div>
-                          <div className="settings-second">{ROLE_WORDS[person.role] ?? person.role}</div>
+                          {!isHubBeta && <div className="settings-second">{ROLE_WORDS[person.role] ?? person.role}</div>}
                         </td>
-                        <td className="num">
+                        <td className="num" data-label={dataLive ? "Сегодня" : dayLabel}>
                           <div>
                             {formatAiUsd(person.spentMicroUsd)}
                             {person.dayLimitMicroUsd !== null && <span className="muted"> из {formatAiUsd(person.dayLimitMicroUsd)}</span>}
@@ -164,13 +197,13 @@ export function AiLimitsPage() {
                           <LimitBar person={person} />
                           {fromPool > 0 && <div className="settings-second">из запаса {formatAiUsd(fromPool)}</div>}
                         </td>
-                        <td className="num">
+                        <td className="num" data-label={dataLive ? "Вчера" : formatBusinessDateShort(previousBusinessDate(data.day))}>
                           <div>{formatAiUsd(person.dayBeforeMicroUsd)}</div>
                           {person.intoPoolMicroUsd !== null && person.intoPoolMicroUsd > 0 && (
                             <div className="settings-second">в запас +{formatAiUsd(person.intoPoolMicroUsd)}</div>
                           )}
                         </td>
-                        <td className="num">
+                        <td className="num" data-label={dataLive ? "Лимит в день" : "Лимит сейчас"}>
                           {person.dailyLimitMicroUsd === null ? <span className="muted">нет</span> : formatAiUsd(person.dailyLimitMicroUsd)}
                         </td>
                         <td>

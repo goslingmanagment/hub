@@ -1,3 +1,4 @@
+import { hubBase } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 import { ChevronRight } from "lucide-react";
@@ -150,7 +151,7 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
         </div>
       )}
       <div className="table-wrap">
-        <table className="data-table" aria-label="Траты на ИИ по сотрудникам">
+        <table className="data-table ai-employee-cost" aria-label="Траты на ИИ по сотрудникам">
           <thead>
             <tr>
               <th scope="col">Сотрудник</th>
@@ -181,17 +182,17 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
                           <ChevronRight size={16} aria-hidden="true" />
                         </button>
                         <div className="min-w-0">
-                          <a className="money-link font-medium" href={personHref(entry.userId, isChatter)}>{entry.username}</a>
+                          <a className="money-link font-medium" href={isChatter ? personHref(entry.userId) : hubBase + personHref(entry.userId, false)}>{entry.username}</a>
                           {entry.role && <div className="ai-sub">{ROLE_WORD[entry.role] ?? entry.role}</div>}
                         </div>
                       </div>
                     </td>
-                    <td className="num">{entry.approximate ? "≈ " : ""}{formatAiUsd(entry.cost)}</td>
-                    <td className="num">{formatCount(entry.calls)}</td>
-                    <td className="num"><TodayCell limit={entry.limit} /></td>
-                    <td className="num">{entry.shift ? formatDuration(entry.shift.workedMinutes) : "—"}</td>
-                    <td className="num">{entry.shift?.perWorkedHourMicroUsd != null ? formatAiUsd(entry.shift.perWorkedHourMicroUsd) : "—"}</td>
-                    <td className="num">
+                    <td className="num" data-field="Траты">{entry.approximate ? "≈ " : ""}{formatAiUsd(entry.cost)}</td>
+                    <td className="num" data-field="Вызовов">{formatCount(entry.calls)}</td>
+                    <td className="num" data-field="Сегодня / лимит"><TodayCell limit={entry.limit} /></td>
+                    <td className="num" data-field="Часы работы">{entry.shift ? formatDuration(entry.shift.workedMinutes) : "—"}</td>
+                    <td className="num" data-field="За час">{entry.shift?.perWorkedHourMicroUsd != null ? formatAiUsd(entry.shift.perWorkedHourMicroUsd) : "—"}</td>
+                    <td className="num" data-field="Перегенерации">
                       {entry.usage && entry.usage.totalGenerations > 0 ? (
                         <span className="inline-flex items-center justify-end gap-2">
                           {Math.round(entry.usage.regenerateRatePct)} %
@@ -213,8 +214,8 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
             {hub && (
               <tr>
                 <td><span className="ai-hub-name">Сам Hub</span></td>
-                <td className="num">{hub.approximateMicroUsd > 0 ? "≈ " : ""}{formatAiUsd(hub.costMicroUsd)}</td>
-                <td className="num">{formatCount(hub.calls)}</td>
+                <td className="num" data-field="Траты">{hub.approximateMicroUsd > 0 ? "≈ " : ""}{formatAiUsd(hub.costMicroUsd)}</td>
+                <td className="num" data-field="Вызовов">{formatCount(hub.calls)}</td>
                 <td className="num" colSpan={4} />
               </tr>
             )}

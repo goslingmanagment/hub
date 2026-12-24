@@ -1,11 +1,17 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { PeriodControl } from "@/components/layout/PeriodControl";
-import { ScreenSections } from "@/components/layout/ScreenSections";
+import { ScreenSections as ClassicSections } from "@/components/layout/ScreenSections";
+import { ScreenSections as BetaSections } from "@/components/layout/ScreenSections.beta";
 import { ConfigurationTab } from "@/pages/settings/ConfigurationTab";
-import { ClientHealthPage } from "./ClientHealthPage.js";
-import { ConnectivityReportsPanel } from "./ConnectivityReportsPanel.js";
-import { DbStatsPage } from "./DbStatsPage.js";
-import { LogPage } from "./LogPage.js";
-import { QueuePage } from "./QueuePage.js";
+
+import { named } from "@/routes/screens/shared";
+
+const ClientHealthPage = named(() => import("./ClientHealthPage.js"), "ClientHealthPage");
+const ConnectivityReportsPanel = named(() => import("./ConnectivityReportsPanel.js"), "ConnectivityReportsPanel");
+const DbStatsPage = named(() => import("./DbStatsPage.js"), "DbStatsPage");
+const LogPage = named(() => import("./LogPage.js"), "LogPage");
+const QueuePage = named(() => import("./QueuePage.js"), "QueuePage");
+const ScreenSections = isHubBeta ? BetaSections : ClassicSections;
 
 const SECTIONS = {
   log: () => <LogPage />,
@@ -18,7 +24,7 @@ const SECTIONS = {
       <ClientHealthPage />
     </div>
   ),
-  connectivity: () => (
+  connectivity: () => isHubBeta ? <ConnectivityReportsPanel /> : (
     <div className="space-y-4">
       <div className="screen-part-controls"><PeriodControl /></div>
       <ConnectivityReportsPanel />

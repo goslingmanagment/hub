@@ -3,8 +3,16 @@ import {
   type CrossPageTransactionListQuery,
   type CrossPageTransactionListResponse,
 } from "@agency_hub_core/contracts";
-import { resolveRevenuePeriodBoundsForPlatform, type Platform } from "@agency_hub_core/shared";
+import { businessDateToUtcStart, nextBusinessDate, resolveRevenuePeriodBoundsForPlatform, type Platform } from "@agency_hub_core/shared";
 import type { PeriodOption } from "@/stores/periodStore";
+
+/** The date picker includes its last Moscow day. The transaction read takes [from, to). */
+export function inclusiveTransactionWindow(first: string, last: string) {
+  return {
+    from: businessDateToUtcStart(first).toISOString(),
+    to: businessDateToUtcStart(nextBusinessDate(last)).toISOString(),
+  };
+}
 
 /** The parameters of the address a request may take as they are. */
 const PASSED = ["type", "state", "sortBy", "sortDir", "from", "to", "offset"] as const;

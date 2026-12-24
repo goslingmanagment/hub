@@ -3,21 +3,19 @@
  * ledger in money-ledger.ts, so every amount on Overview opens operations
  * that add up to it.
  */
+import { moscowDayOfMs, startOfBusinessDay } from "../../shared/src/time.ts";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { daysAgo, demoError, hoursAgo, iso, isoDay, queryNumber, queryString, rng, intBetween, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS, DEMO_OFAPI_OFF_AT, DEMO_PAGES, demoFans, type DemoPage } from "../world.ts";
 import { pagePopulation } from "./page-world.ts";
 import {
-  DAY_MS,
   HISTORY_DAYS,
   LEDGER_BUCKET,
   LEDGER_TYPES,
-  daysBetween,
   deltaPct,
   emptyTotals,
   historyStartMs,
   isoOrNull,
-  ledgerDay,
   ledgerRange,
   pageTotals,
   platformWindow,
@@ -280,7 +278,7 @@ function overview(request: DemoRequest): KernelOperationResponse<"overview"> {
       const off = page.health === "off";
       // One count with the card and «Подписчики»: as the server, a subscription with a price.
       const paid = pagePopulation(page).filter((item) => item.subscription?.paid === true).length;
-      const today = pageTotals(page, startOfDayMs(now), now.getTime() + 1, now);
+      const today = pageTotals(page, startOfBusinessDay(now).getTime(), now.getTime() + 1, now);
       const week = platformWindow(page.platform, "7d", now);
       const month = platformWindow(page.platform, "30d", now);
       return {
@@ -318,35 +316,24 @@ function overview(request: DemoRequest): KernelOperationResponse<"overview"> {
 
 // --- Daily series ---
 
-/** The days a series covers: the period's widest platform window, or the
- *  stored history for "all". */
-function seriesRange(pages: readonly DemoPage[], period: Period, now: Date, custom?: { from: string; to: string }) {
-  if (period === "all") return { fromMs: historyStartMs(now), toMs: startOfDayMs(now) + DAY_MS };
-  const windows = windowsFor(pages, period === "custom" && !custom ? "30d" : period, now, custom);
-  return {
-    fromMs: Math.min(...windows.map((window) => window.fromMs!)),
-    toMs: Math.max(...windows.map((window) => window.toMs!)),
-  };
-}
-
 function dailySeries(request: DemoRequest, pages: readonly DemoPage[]): KernelOperationResponse<"overviewRevenueDaily"> {
   const now = clockOf(request);
   const period = periodOf(request, "30d");
   const byType = queryString(request, "groupByType") === "true";
   const utcDays = queryString(request, "utcDays") === "true";
   if (pages.length === 0) return { series: [] };
-  const range = seriesRange(pages, period, now, customOf(request));
-  const series: KernelOperationResponse<"overviewRevenueDaily">["series"] = [];
-  for (const day of daysBetween(range.fromMs, range.toMs)) {
-    const txs: LedgerTx[] = [];
-    for (const page of pages) {
-      // Each page keeps to its own platform's window.
-      const window = period === "all" ? null : platformWindow(page.platform, period, now, customOf(request));
-      const dayMs = Date.parse(`${day}T00:00:00Z`);
-      if (window && (dayMs < window.fromMs! || dayMs >= window.toMs!)) continue;
-      txs.push(...ledgerDay(page, day, now));
+  const buckets = new Map<string, LedgerTx[]>();
+  for (const page of pages) {
+    const window = platformWindow(page.platform, period, now, customOf(request), utcDays);
+    for (const tx of ledgerRange(page, window.fromMs ?? historyStartMs(now), window.toMs ?? now.getTime() + 1, now)) {
+      const day = utcDays ? isoDay(new Date(tx.occurredMs)) : moscowDayOfMs(tx.occurredMs);
+      const bucket = buckets.get(day) ?? [];
+      bucket.push(tx);
+      buckets.set(day, bucket);
     }
-    if (txs.length === 0) continue;
+  }
+  const series: KernelOperationResponse<"overviewRevenueDaily">["series"] = [];
+  for (const [day, txs] of [...buckets].sort(([a], [b]) => a.localeCompare(b))) {
     if (byType) {
       const groups = new Map<LedgerType, { net: number; count: number }>();
       for (const tx of txs) {

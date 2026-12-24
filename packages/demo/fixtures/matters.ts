@@ -1,11 +1,15 @@
 import {
-  CUSTOM_FINDING_KIND, HUB_WAITING_PATH, MATTER_INFO_KINDS, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingSinceOf, waitingGroupOf, waitingToneOf, worstWaitingTone, type KernelOperationResponse, type Matter,
+  CONTENTOPS_ORIGIN, CUSTOM_FINDING_KIND, HUB_WAITING_PATH, MATTER_INFO_KINDS, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingSinceOf, waitingGroupOf, waitingToneOf, worstWaitingTone, type KernelOperationResponse, type Matter,
 } from "@agency_hub_core/contracts";
 
-import { formatDay } from "@agency_hub_core/look/format";
+import { formatDay, formatDayRange } from "@agency_hub_core/look/format";
+import { addDays, mondayOf, moscowDayOf } from "@agency_hub_core/look/moscow";
+import { isoWeekOf } from "@agency_hub_core/ui/waiting/kinds";
 
 import { isDemoReply, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_USERS } from "../world.ts";
+import { notificationsIncidents } from "./costs-attention-queues.ts";
+import { peopleHandlers } from "./people.ts";
 import { demoAskMatters } from "./asks.ts";
 import { demoPendingReversalEvents } from "./reversal-deductions.ts";
 import { demoClaimMatters } from "./sale-claims.ts";
@@ -21,8 +25,8 @@ import { wbHeldHandlers } from "./wb-admin.ts";
  * held sends as their own fixtures, so a line shows their words), the
  * console's rows, and the new checks: people and access, the ledger's.
  * The cookie `hub-demo-scenario` picks how many: `matters-0`, `matters-6`,
- * `matters-40`. Without it, every matter of the agency as it stands
- * (about a dozen). Invented names and sums only.
+ * `matters-40`, `matters-owner` (an ordinary day), or `matters-partial` (a source stopped responding).
+ * Without it, every matter of the agency as it stands. Invented names and sums only.
  */
 
 type ListAnswer = KernelOperationResponse<"mattersList">;
@@ -230,6 +234,83 @@ function six(seeds: readonly Seed[]): Seed[] {
   return want.map((kind) => seeds.find((seed) => seed.kind === kind)).filter((seed): seed is Seed => seed !== undefined);
 }
 
+/** An ordinary day: a handful of decisions among recurring notices. The busy fixture
+ * still exercises disputes, refunds, held sends and all other Workboard handoffs. */
+function ownerDay(request: DemoRequest, all: Seed[]): Seed[] {
+  const now = request.now.getTime();
+  const day = moscowDayOf(now);
+  const monday = mondayOf(day);
+  const week = isoWeekOf(monday);
+  const pages = ["mia-1", "mia-2", "nova-1"];
+  const seeds = all.filter(({ owner, kind }) => owner?.kind === "user" || owner?.role === "team_lead" || kind === "people.access_idle");
+  const link = all.find((seed) => seed.kind === "traffic.link_unbound");
+  if (link) seeds.push(link);
+  const proposals = peopleHandlers.adminPeopleProposals?.({ ...request, query: { state: "open" } });
+  if (proposals && !isDemoReply(proposals)) {
+    for (const proposal of proposals.proposals) {
+      const code = proposal.personCode;
+      const newPerson = proposal.kind === "create";
+      seeds.push({
+        kind: "people.proposal_open", key: `people.proposal_open:${code}`, title: newPerson ? "Добавить сотрудника" : `Предложение агента о человеке: ${code === "den" ? "Денис" : code}`,
+        evidence: { code, newPerson, proposals: 1, since: proposal.createdAt },
+        link: newPerson ? "/people" : `/people/${code}`, agoMs: now - Date.parse(proposal.createdAt),
+      });
+    }
+  }
+  seeds.push(
+    { kind: "content.week_approve", key: "content.week_approve:mia", title: `Утвердить план Mia на ${formatDayRange(monday, addDays(monday, 6))}`,
+      evidence: { monday, week, url: `${CONTENTOPS_ORIGIN}/mia/plan/w/${week}` }, pages: ["mia-1"], agoMs: 2 * DAY },
+    { kind: "content.schedule_gap", key: "content.schedule_gap:mia-1", title: "Пробелы в расписании mia-1",
+      evidence: {
+        date: addDays(day, -1), holes: Array.from({ length: 7 }, (_, i) => ({ date: addDays(day, i - 1), expected: 2, queued: 0 })),
+      }, pages: ["mia-1"], agoMs: 12 * HOUR },
+    { kind: "custom.overdue_owner", key: "custom.overdue_owner:all", title: "Кастом не выдан в срок",
+      evidence: { count: 1, codes: ["CUS-0009"] }, link: "/workboard/customs/CUS-0009", agoMs: DAY },
+    { kind: "people.off_team", key: "people.off_team:all", title: "Сотрудник выходит на смены вне своей команды",
+      link: "/workboard/team", pages: ["nova-1"], agoMs: 3 * DAY },
+  );
+  for (const [check, name, summary, severity, days] of [
+    ["card_anchors", "остатки по картам", "Остаток по двум картам расходится с выпиской. Проверьте последние списания.", "urgent", 2],
+    ["bybit_cash", "остаток в кассе", "Баланс кошелька расходится с учётом. Проверьте последние переводы.", "urgent", 1],
+    ["source", "загрузка выписки", "По одному счёту нет свежей выписки.", "warn", 2],
+    ["deposit", "заявки на пополнение", "Одно поступление без заявки.", "warn", 3],
+    ["sync", "сверка отчётов", "Отчёт за прошлую неделю ещё не подтверждён.", "warn", 4],
+  ] as const) {
+    seeds.push({ kind: "ledger.check", key: `ledger.check:${check}`, title: `Проверка не пройдена · ${name}`, money: true,
+      evidence: { check, name, severity, summary, failingSince: isoAt(now - days * DAY) }, agoMs: days * DAY });
+  }
+  for (const [i, page] of pages.entries()) {
+    for (let j = 0; j < 6; j++) {
+      const status = j < 3 ? "draft" : "unknown";
+      const publicationId = 8800 + i * 6 + j;
+      const agoMs = (12 + j + i) * DAY;
+      const title = status === "draft" ? "Пост на утверждение" : "Исход публикации неизвестен";
+      seeds.push({ kind: `publication.${status}`, key: `publication.${status}:${publicationId}`, title: `${title} · ${page}`,
+        pages: [page], evidence: { publicationId, publishAt: isoAt(now - agoMs), kind: "fyp_post", version: 1 },
+        link: `/contentops/publications?page=${page}&publication=${publicationId}&status=${status}&window=all`, agoMs });
+    }
+  }
+  for (const entry of notificationsIncidents({ ...request, query: { status: "open", limit: "200" } }).items) {
+    seeds.push({
+      kind: "incident.open", key: `incident.open:${entry.id}`, title: entry.errorSummary ?? "Сбой",
+      pages: entry.pageLabel ? [entry.pageLabel] : [],
+      evidence: {
+        incidentId: entry.id, incidentKind: entry.kind, incidentKey: entry.incidentKey,
+        openedAt: entry.openedAt, platform: entry.platform,
+      },
+      link: "/system/failures?page=all", agoMs: now - Date.parse(entry.openedAt),
+    });
+  }
+  for (const routine of ["Обновление отчётов", "Проверка расписания", "Проверка источников"]) {
+    seeds.push({ kind: "routine.silent", key: `routine.silent:${seeds.length}`, title: `Нет ответа · ${routine}`, agoMs: 6 * HOUR, link: "/system/state" });
+  }
+  for (let i = 0; i < 4; i++) {
+    seeds.push({ kind: "contentops.custom_copy", key: `contentops.custom_copy:case-${i}`, title: `Копия CUS-002${i} вне папки кастомов`,
+      pages: ["mia-1"], evidence: { model: "mia" }, agoMs: (i + 15) * DAY });
+  }
+  return seeds;
+}
+
 /** The matters the demo's viewer reads, by the server's rule: the owner every one, a team lead their role's on their pages, a chatter their own. */
 function visible(request: DemoRequest): Matter[] {
   const now = request.now.getTime();
@@ -237,6 +318,8 @@ function visible(request: DemoRequest): Matter[] {
   const all = standing(request).filter((seed) => !(seed.kind === "chargeback.review" && acknowledged.has(Number(seed.evidence?.eventId))));
   let seeds: Seed[];
   if (scenario === "matters-0") seeds = [];
+  else if (scenario === "matters-owner" && request.role === "owner") seeds = ownerDay(request, all);
+  else if (scenario === "matters-partial") seeds = [];
   else if (scenario === "matters-6") seeds = six(all);
   else if (scenario === "matters-40") seeds = [...all, ...filler(Math.max(0, 40 - all.length))];
   else seeds = all;
@@ -329,8 +412,8 @@ function mattersList(request: DemoRequest): ListAnswer {
   const kinds = [...new Set([...known, ...counts.keys()])].sort().map((kind) => ({
     kind,
     open: counts.get(kind) ?? 0,
-    checked: known.includes(kind) ? "yes" as const : "not_mirrored" as const,
-    checkedAt: known.includes(kind) ? isoAt(request.now.getTime() - MIN) : null,
+    checked: request.scenario === "matters-partial" && kind === "ledger.check" ? "no" as const : known.includes(kind) ? "yes" as const : "not_mirrored" as const,
+    checkedAt: known.includes(kind) && request.scenario !== "matters-partial" ? isoAt(request.now.getTime() - MIN) : null,
   }));
   return { matters: matters.filter((matter) => inView(request, matter)), kinds, serverNow: request.now.toISOString() };
 }
@@ -364,7 +447,7 @@ function mattersWaiting(request: DemoRequest): WaitingAnswer {
     groups,
     products,
     total: groups.reduce((sum, group) => sum + group.count, 0),
-    failed: [],
+    failed: request.scenario === "matters-partial" ? ["ledger"] : [],
     customOrders: 0,
     serverNow: request.now.toISOString(),
   };

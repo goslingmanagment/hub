@@ -1,3 +1,5 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
   PEOPLE_MESSAGE_QUIET_FROM_HOUR,
@@ -177,6 +179,8 @@ export function PeopleMessagesPage() {
   const [done, setDone] = useState<Partial<Record<PeopleMessageKindView["kind"], PeopleMessageSwitchResponse>>>({});
   const data = query.data;
   const stale = query.isError && data !== undefined;
+  const [selected, setSelected] = useState<string | null>(null);
+  const active = data?.kinds.find((kind) => kind.kind === selected) ?? data?.kinds[0];
   const on = data?.kinds.filter((kind) => kind.on).length ?? 0;
   const held = data?.kinds.reduce((sum, kind) => sum + kind.counts.held, 0) ?? 0;
 
@@ -209,9 +213,42 @@ export function PeopleMessagesPage() {
           <Notice tone={data.tokenSet ? "info" : "warning"} role="status">
             {data.sentence} Включено видов: {on} из {data.kinds.length}. За 7 дней задержано {held} {ruPlural(held, "сообщение", "сообщения", "сообщений")}.
           </Notice>
-          {data.kinds.map((kind) => (
-            <KindCard key={kind.kind} kind={kind} tokenSet={data.tokenSet} onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[kind.kind]} />
-          ))}
+          {isHubBeta ? (
+            active && (
+              <div className="hub-messages">
+                <nav className="card" aria-label="Виды сообщений">
+                  <div className="card-header">
+                    <h2 className="card-title">Сообщения</h2>
+                    <a className="hub-drill" href="#people-messages-chats">Рабочие чаты</a>
+                  </div>
+                  {data.kinds.map((kind) => (
+                    <button type="button" key={kind.kind} onClick={() => setSelected(kind.kind)}
+                      aria-pressed={kind.kind === active.kind} aria-controls="hub-message-detail">
+                      <span>
+                        {kind.title}
+                        <small className="hub-meta">
+                          {kind.on ? "Включено" : "Выключено"} · {countsLine(kind)}
+                          {kind.blockedFor.length > 0 && <span className="hub-message-risk"> · Не все чаты заданы</span>}
+                        </small>
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </button>
+                  ))}
+                  <select aria-label="Вид сообщения" className="select" value={active.kind} onChange={(event) => setSelected(event.target.value)}>
+                    {data.kinds.map((kind) => <option key={kind.kind} value={kind.kind}>{kind.title} · {kind.counts.held}</option>)}
+                  </select>
+                </nav>
+                <div id="hub-message-detail">
+                  <KindCard key={active.kind} kind={active} tokenSet={data.tokenSet}
+                    onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[active.kind]} />
+                </div>
+              </div>
+            )
+          ) : (
+            data.kinds.map((kind) => (
+              <KindCard key={kind.kind} kind={kind} tokenSet={data.tokenSet} onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[kind.kind]} />
+            ))
+          )}
           <ChatsBlock chats={data.chats} />
         </>
       )}

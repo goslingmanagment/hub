@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -160,6 +161,7 @@ export function PageFilterChip() {
   useOverlay(open, () => setOpen(false), wrap);
 
   if (filter.mode === "none") return null;
+  if (isHubBeta && filter.mode === "all" && !filter.remembered) return null;
   if (filter.mode === "all") {
     return (
       <span className="page-scope">
@@ -180,7 +182,7 @@ export function PageFilterChip() {
       aria-label={`Страница: ${label}`}
       onClick={() => setOpen((value) => !value)}
     >
-      {filter.page && filter.item ? `${filter.page} · ${PLATFORM_WORD[filter.item.platform]}` : label}
+      <span className="truncate">{filter.page && filter.item ? `${filter.page} · ${PLATFORM_WORD[filter.item.platform]}` : label}</span>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
   );

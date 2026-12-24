@@ -1,19 +1,11 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, Navigate, useSearchParams } from "react-router";
-import { PLACES } from "@agency_hub_core/look";
+import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
 import { useLogin, useAuthMe } from "@/api/queries";
 import { KernelApiError } from "@/api/sdk";
 import { afterSignIn, contentopsExit, hasHub, opensContentopsOnly, isSigninContinuation, leavesTheConsole, resolveLoginReturnPath, resolveRoleHome, silentSignInTry, workboardExit, workboardHere } from "@/lib/navigation";
 import { isChatterSite, isConsoleSite } from "@/lib/sites";
-
-// One sign-in screen for two names. A chatter signs in to the product they
-// use, so on their site it carries that product's wordmark — the one
-// ChatterLayout and /join show — and not the name of a console they never see.
-// The console's is the one word its sidebar and browser titles say: one word,
-// one tone (the wordmark's strong one), no muted half.
-function Wordmark() {
-  return <>{isChatterSite() ? PLACES.workboard : PLACES.hub}</>;
-}
 
 /** Back to Workboard, or on to the other name, after the sign-in: outside the console's router, so a page load. */
 function LeaveFor({ href }: { href: string }) {
@@ -99,10 +91,9 @@ export function LoginPage() {
 
   return (
     <div className="entry-screen">
-      <h1 className="entry-logo">
-        <Wordmark />
-      </h1>
+      <EntryBrand workboard={isChatterSite()} />
       <div className="entry-card">
+        {isHubBeta && <h2 className="dialog-title">Вход в аккаунт</h2>}
         {authQuery.isError && !(authQuery.error instanceof KernelApiError && authQuery.error.status === 401) && <p role="alert" className="notice notice-warning mb-4">Не удалось проверить текущую сессию. Можно повторить вход.</p>}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-busy={login.isPending}>
           <div className="flex flex-col gap-2">
@@ -111,6 +102,7 @@ export function LoginPage() {
             </label>
             <input
               id="username"
+              name="username"
               type="text"
               autoComplete="username"
               autoCapitalize="none"
@@ -127,9 +119,9 @@ export function LoginPage() {
             <label htmlFor="password" className="field-label mb-0">
               Пароль
             </label>
-            <input
+            <PasswordInput
               id="password"
-              type="password"
+              name="password"
               autoComplete="current-password"
               disabled={login.isPending}
               value={password}

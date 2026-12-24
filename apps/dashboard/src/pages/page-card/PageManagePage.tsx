@@ -1,3 +1,4 @@
+import { isHubBeta } from "@/lib/hubEdition";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { Paperclip } from "lucide-react";
@@ -56,6 +57,12 @@ export function PageManagePage() {
   return (
     <div className="pc-account">
       <SwitchCard label={label} state={data} />
+      {isHubBeta && (
+        <nav className="hub-filters hub-change-nav" aria-label="Управление страницей">
+          <a className="hub-drill" href="#pm-face-title">Данные страницы</a>
+          <a className="hub-drill" href="#pm-form">Подготовить изменение</a>
+        </nav>
+      )}
       <PageChangeSets
         pageLabel={label}
         sets={sets.data?.sets ?? []}
@@ -155,7 +162,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
     <section className="card" aria-labelledby="pm-face-title">
       <div className="card-header">
         <div>
-          <h2 id="pm-face-title" className="card-title">Что Hub знает о странице</h2>
+          <h2 id="pm-face-title" className="card-title">{isHubBeta ? "По последним данным Hub" : "Что Hub знает о странице"}</h2>
           <p className="card-description">С этим сверяется изменение. Перед каждой записью Hub читает страницу заново.</p>
         </div>
       </div>

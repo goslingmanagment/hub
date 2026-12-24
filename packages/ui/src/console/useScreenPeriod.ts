@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { periodDays, periodParam, resolvePeriod, type PeriodKey, type ResolvedPeriod } from "./period.js";
 import { forcedPeriodOf, type ForcedPeriod, type ScreenPeriod } from "../screens.js";
 import { useScreenRow } from "./useScreenRow.js";
@@ -22,7 +22,8 @@ export interface ScreenPeriodView extends ResolvedPeriod {
  */
 export function useScreenPeriod(fallback: PeriodKey = "7d"): ScreenPeriodView {
   const location = useLocation();
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
   const stored = usePeriodStore((state) => state.period);
   const setStored = usePeriodStore((state) => state.setPeriod);
   const screen = useScreenRow();
@@ -41,6 +42,8 @@ export function useScreenPeriod(fallback: PeriodKey = "7d"): ScreenPeriodView {
   // The address and the memory stay as they are: back to another filter, back to the choice.
   const resolved = forced ? { key: forced.key, missing: null } : chosen;
 
+  // On screens with sections the anchor selects the tool that owns the period.
+  const hash = screen?.parts ? location.hash : "";
   const isForced = forced !== null;
   const select = useCallback((key: PeriodKey) => {
     if (isForced) return;
@@ -49,8 +52,8 @@ export function useScreenPeriod(fallback: PeriodKey = "7d"): ScreenPeriodView {
     next.set("period", key);
     // The old names of the same choice, and what the change makes meaningless.
     for (const name of ["range", "days", "offset", "spendersOffset", "txOffset"]) next.delete(name);
-    setSearch(next, { state: location.state });
-  }, [isForced, location.state, period?.class, search, setSearch, setStored]);
+    void navigate({ search: next.toString(), hash }, { state: location.state });
+  }, [hash, isForced, location.state, navigate, period?.class, search, setStored]);
 
   return { ...resolved, period, days: periodDays(resolved.key), select, forced };
 }

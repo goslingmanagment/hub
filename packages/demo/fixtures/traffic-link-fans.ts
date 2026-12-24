@@ -13,161 +13,30 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { proposeTrafficSource } from "@agency_hub_core/shared";
 
-import { between, demoError, iso, isDemoReply, mills, queryNumber, queryString, rng, type DemoHandler, type DemoHandlers, type DemoRequest } from "../core.ts";
+import { between, demoError, iso, isDemoReply, mills, queryNumber, queryString, rng, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { demoFans } from "../world.ts";
-import { DAY_MS, HOUR_MS, OF_PAGES, demoDigits, mskDayKey, mskDayStart } from "./publish-of-common.ts";
+import { DAY_MS, HOUR_MS, OF_PAGES, mskDayKey, mskDayStart } from "./publish-of-common.ts";
 import { ofLinks } from "./publish-of-ofapi.ts";
-import { trafficSourcesHandlers } from "./traffic-sources.ts";
+import { demoSourceAssignments as given, hasDemoChannel, trafficSourcesHandlers } from "./traffic-sources.ts";
 
 type OfLink = KernelOperationResponse<"ofLinksGet">["links"][number];
 type Fans = KernelOperationResponse<"ofLinkFansGet">;
 type Fan = Fans["fans"][number];
 type Source = KernelOperationResponse<"ofLinkSourceGet">;
-type History = KernelOperationResponse<"ofLinksHistoryGet">;
 
 const keyOf = (link: { pageId: number; linkKind: string; linkRef: string }) => `${link.pageId}:${link.linkKind}:${link.linkRef}`;
 
-// ── A new link without a source ─────────────────────────────────────────────
-
-/** Made this many days ago on the main page; its name says X. */
-const NEW_LINK_DAYS = 5;
-const NEW_LINK = { name: "Twitter Rounds Two", page: 0, kind: "tracking" as const };
-
-function newLinkRef(): string {
-  return demoDigits("traffic-link-fans:new", 8);
-}
-
-/** Its days: a few fans a day from the day it was made. */
-function newLinkDay(day: string, made: string): { fans: number; clicks: number; money: number } | null {
-  if (day < made) return null;
-  const random = rng(`traffic-link-fans:new:${day}`);
-  const fans = Math.round(between(random, 0.5, 4.4));
-  const clicks = Math.round(fans * between(random, 1.6, 3) + between(random, 0, 4));
-  return { fans, clicks, money: mills(fans * between(random, 2, 7)) };
-}
-
-function newLinkMadeAt(now: Date): number {
-  return mskDayStart(now, -NEW_LINK_DAYS) + 14 * HOUR_MS;
-}
-
-/** The new links the demo's `ofLinksGet` lists beside the sources' (publish-of-ofapi.ts). */
-export function demoNewLinks(now: Date): OfLink[] {
-  const page = OF_PAGES[NEW_LINK.page] ?? OF_PAGES[0]!;
-  const made = newLinkMadeAt(now);
-  const lastRead = now.getTime() - 20 * 60_000;
-  let fans = 0;
-  let clicks = 0;
-  let money = 0;
-  for (let day = mskDayKey(made); day <= mskDayKey(now); day = mskDayKey(Date.parse(`${day}T12:00:00Z`) + DAY_MS)) {
-    const figures = newLinkDay(day, mskDayKey(made));
-    if (figures) {
-      fans += figures.fans;
-      clicks += figures.clicks;
-      money += figures.money;
-    }
-  }
-  return [{
-    pageId: page.id,
-    linkKind: NEW_LINK.kind,
-    linkRef: newLinkRef(),
-    name: NEW_LINK.name,
-    url: `https://onlyfans.com/${page.username}/c${demoDigits("traffic-link-fans:url", 3)}`,
-    linkCreatedAt: iso(new Date(made)),
-    linkEndsAt: null,
-    isFinished: null,
-    state: "active",
-    trialDays: null,
-    tags: [],
-    observedAt: iso(new Date(lastRead)),
-    businessDate: mskDayKey(lastRead),
-    runRef: "2001",
-    inLatestRun: true,
-    clicks,
-    claims: null,
-    subscribers: fans,
-    spenders: Math.max(1, Math.round(fans * 0.2)),
-    fans,
-    fansMetric: "subscribers",
-    vendorMoney: {
-      revenueBasis: "creator_net_after_platform_fee", netMills: money, chargebacksMills: 0,
-      calculatedAt: iso(new Date(lastRead - 40 * 60_000)), isLoading: false, lastRecalculation: null,
-    },
-    hubMoney: {
-      state: "no_data", reason: "no_completed_walk", revenueBasis: "creator_net_after_platform_fee",
-      attributionRule: "ofapi_subscription_period_equal_split.v1", floorAt: null, netMills: null, pendingMills: null,
-      transactionCount: null, fanCount: null,
-    },
-    comparison: { state: null, flags: [], fromAt: null, toAt: null, vendorDeltaMills: null, hubNetMills: null, differenceMills: null },
-    binding: null,
-  }];
-}
-
-/** `ofLinksHistoryGet` that knows the new link too; every other link is the sources' (traffic-sources.ts). */
-export function historyWithNewLinks(base: DemoHandler<"ofLinksHistoryGet">): DemoHandler<"ofLinksHistoryGet"> {
-  return (request) => {
-    const page = OF_PAGES[NEW_LINK.page] ?? OF_PAGES[0]!;
-    if (Number(queryString(request, "pageId")) !== page.id || queryString(request, "linkKind") !== NEW_LINK.kind || queryString(request, "linkRef") !== newLinkRef()) {
-      return base(request);
-    }
-    const { now } = request;
-    const made = mskDayKey(newLinkMadeAt(now));
-    const to = queryString(request, "to") ?? mskDayKey(now);
-    const from = queryString(request, "from") ?? mskDayKey(Date.parse(`${to}T12:00:00Z`) - 29 * DAY_MS);
-    const days: History["days"] = [];
-    for (let day = from; day <= to; day = mskDayKey(Date.parse(`${day}T12:00:00Z`) + DAY_MS)) {
-      const start = Date.parse(`${day}T00:00:00Z`) - 3 * HOUR_MS;
-      if (start >= now.getTime()) break;
-      const figures = newLinkDay(day, made);
-      days.push({
-        businessDate: day,
-        dayStartAt: iso(new Date(start)),
-        dayEndAt: iso(new Date(Math.min(start + DAY_MS, now.getTime()))),
-        startObservedAt: figures === null || day === made ? null : iso(new Date(start + 50 * 60_000)),
-        endObservedAt: figures === null ? null : iso(new Date(Math.min(now.getTime(), start + DAY_MS + 50 * 60_000))),
-        clicks: figures?.clicks ?? null,
-        claims: null,
-        subscribers: figures?.fans ?? null,
-        fans: figures?.fans ?? null,
-        spenders: figures === null ? null : 0,
-        vendorNetMills: figures?.money ?? null,
-        missedWindows: 0,
-        flags: [],
-        hub: null,
-      });
-    }
-    const link = demoNewLinks(now)[0]!;
-    return {
-      generatedAt: iso(now),
-      businessTimeZone: "Europe/Moscow",
-      revenueBasis: "creator_net_after_platform_fee",
-      seriesFloorAt: iso(new Date(mskDayStart(now, -70) + 50 * 60_000)),
-      pageId: page.id,
-      pageLabel: page.label,
-      linkKind: NEW_LINK.kind,
-      linkRef: link.linkRef,
-      name: link.name,
-      linkCreatedAt: link.linkCreatedAt,
-      fansMetric: "subscribers",
-      range: { from, to, fromAt: iso(new Date(Date.parse(`${from}T00:00:00Z`) - 3 * HOUR_MS)), toAt: iso(new Date(Math.min(now.getTime(), Date.parse(`${to}T00:00:00Z`) - 3 * HOUR_MS + DAY_MS))) },
-      snapshots: [],
-      attempts: [],
-      days,
-      hubMoney: link.hubMoney,
-    };
-  };
-}
-
 // ── Sources given in the demo (kept in memory) ──────────────────────────────
-
-const given = new Map<string, string>();
 
 interface DemoSource { key: string; title: string; contractor: NonNullable<OfLink["binding"]>["contractor"]; linkNames: string[] }
 
-/** The sources as the links show them: every channel a link is bound to, with its links' names. */
+/** Only channel keys the traffic series can open. Older promotion fixtures
+ * also carry short keys for the same titles, which would produce duplicate
+ * choices and make a unique proposal ambiguous. */
 function sourcesOf(links: readonly OfLink[]): DemoSource[] {
   const byKey = new Map<string, DemoSource>();
   for (const link of links) {
-    if (link.binding === null) continue;
+    if (link.binding === null || !hasDemoChannel(link.binding.channelKey)) continue;
     const source = byKey.get(link.binding.channelKey) ?? { key: link.binding.channelKey, title: link.binding.channelTitle, contractor: null, linkNames: [] };
     if (source.contractor === null && link.binding.contractor?.validTo === null) source.contractor = link.binding.contractor;
     if (link.name) source.linkNames.push(link.name);

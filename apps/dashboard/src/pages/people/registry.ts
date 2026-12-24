@@ -54,9 +54,9 @@ export function useOwnerCard(code: string, enabled = true) {
 }
 
 /** The agents' open proposals (`adminPeopleProposals`): a proposed new person waits on the list. */
-export function useOpenProposals() {
+export function useOpenProposals(enabled = true) {
   return useQuery({
-    queryKey: OPEN_PROPOSALS_KEY,
+    queryKey: OPEN_PROPOSALS_KEY, enabled,
     queryFn: () => kernel.adminPeopleProposals({ query: { state: "open" } }),
     staleTime: MINUTE,
   });
@@ -119,6 +119,7 @@ export function useDecideProposal() {
     mutationFn: ({ proposalId, decision }: { proposalId: number; decision: "accept" | "reject"; code: string }) =>
       kernel.adminPersonProposalDecide({ params: { proposalId }, body: { decision } }),
     onSuccess: (_answer, { code }) => Promise.all([
+      qc.invalidateQueries({ queryKey: ["matters"] }),
       qc.invalidateQueries({ queryKey: cardKey(code), exact: true }),
       qc.invalidateQueries({ queryKey: PEOPLE_REGISTRY_KEY, exact: true }),
       qc.invalidateQueries({ queryKey: OPEN_PROPOSALS_KEY, exact: true }),

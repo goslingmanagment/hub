@@ -1,3 +1,5 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { Segmented } from "@/components/ui/Segmented";
 import { Fragment, useState } from "react";
 import type { AdminSyncBlockResponse, SyncBlocksPage } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
@@ -208,6 +210,15 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
 
 /** «Что собирается» of a Fansly page: five rows, a chevron opens each (design/screens/system.md §3.1, block 3). */
 export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocksPage; now?: number }) {
+  const [cut, setCut] = useState<"all" | "attention">("all");
+  const blocks = engineBlockOrder();
+  const attention = blocks.filter((key) => {
+    const block = page.blocks[key];
+    if (!isEngineBlock(block)) return true;
+    const { tone } = engineBlockWord(block, now).word;
+    return tone === "broken" || tone === "attention";
+  });
+  const visible = cut === "all" ? blocks : attention;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) => setOpen((previous) => {
     const next = new Set(previous);
@@ -218,7 +229,11 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
   return (
     <section className="card" aria-labelledby="engine-blocks-title">
       <div className="card-header">
-        <h2 id="engine-blocks-title" className="card-title">Что собирается</h2>
+        <h2 id="engine-blocks-title" className="card-title">{isHubBeta ? "Блоки данных" : "Что собирается"}</h2>
+        {isHubBeta && <Segmented label="Состояние блоков" value={cut} onChange={setCut} options={[
+          { value: "all", label: "Все", count: blocks.length },
+          { value: "attention", label: "С проблемами", count: attention.length },
+        ]} />}
       </div>
       <div className="table-wrap">
         <table className="data-table sys-blocks">
@@ -233,7 +248,8 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
             </tr>
           </thead>
           <tbody>
-            {engineBlockOrder().map((key) => {
+            {!visible.length && <tr><td colSpan={6} className="muted">Блоков с этим статусом нет.</td></tr>}
+            {visible.map((key) => {
               const block = page.blocks[key];
               const label = engineBlockLabel(key);
               if (!isEngineBlock(block)) {

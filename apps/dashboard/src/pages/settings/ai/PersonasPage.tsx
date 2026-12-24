@@ -1,3 +1,7 @@
+import { isHubBeta } from "@/lib/hubEdition";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
+import { Segmented } from "@/components/ui/Segmented";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Plus } from "lucide-react";
@@ -26,7 +30,13 @@ function OpenersCell({ persona }: { persona: AdminAiPersona }) {
   const to = personaRoute(persona.key, "openers");
   if (openers.length === 0) return <Link to={to} className="settings-link text-text-secondary">Текстов нет: Hi пишет сам</Link>;
   const enabled = openers.filter((opener) => opener.enabled).length;
-  return <Link to={to} className="settings-link">{enabled} из {openers.length} {enabled === 1 ? "включён" : "включены"}</Link>;
+  if (!isHubBeta) return <Link to={to} className="settings-link">{enabled} из {openers.length} {enabled === 1 ? "включён" : "включены"}</Link>;
+  return (
+    <Link to={to} className="settings-link persona-opener-count">
+      <span className="hub-meter" aria-hidden><i style={{ width: `${100 * enabled / openers.length}%` }} /></span>
+      {enabled} из {openers.length} включено
+    </Link>
+  );
 }
 
 /**
@@ -38,8 +48,15 @@ export function PersonasPage() {
   const navigate = useNavigate();
   const [archiving, setArchiving] = useState<AdminAiPersona | null>(null);
   const personas = query.data?.personas ?? [];
-  const active = personas.filter((persona) => persona.status === "active");
-  const archived = personas.filter((persona) => persona.status !== "active");
+  const [cut, setCut] = useState<"active" | "archive" | null>(null);
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  const matches = personas.filter((persona) => [persona.displayName, persona.key].join(" ").toLowerCase().includes(term));
+  const active = matches.filter((persona) => persona.status === "active");
+  const archived = matches.filter((persona) => persona.status !== "active");
+
+  const group = cut ?? (personas.some((persona) => persona.status === "active") ? "active" : "archive");
+  const shown = group === "active" ? active : archived;
 
   const header = (
     <PageHeader
@@ -82,7 +99,14 @@ export function PersonasPage() {
     return (
       <tr key={persona.key}>
         <td>
-          <Link to={personaRoute(persona.key)} className="settings-link font-medium">{persona.displayName}</Link>
+          {isHubBeta ? (
+            <Link to={personaRoute(persona.key)} className="hub-person settings-link">
+              <Initials name={persona.displayName} />
+              <span>{persona.displayName}<small className="hub-meta">{persona.key} · версия {persona.version}</small></span>
+            </Link>
+          ) : (
+            <Link to={personaRoute(persona.key)} className="settings-link font-medium">{persona.displayName}</Link>
+          )}
         </td>
         <td>{isActive ? <OpenersCell persona={persona} /> : <span className="muted">—</span>}</td>
         <td className="muted">{formatMomentAgo(persona.updatedAt)}</td>
@@ -108,30 +132,48 @@ export function PersonasPage() {
     <>
       {header}
       <div className="stack">
-      {query.isError && <StaleNotice at={query.dataUpdatedAt} retry={() => query.refetch()} />}
-      <div className="card">
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Название</th>
-                <th>Первые сообщения</th>
-                <th>Изменена</th>
-                <th><span className="sr-only">Действия</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {active.map(row)}
-              {archived.length > 0 && (
-                <tr className="row-group">
-                  <td colSpan={4}>В архиве</td>
-                </tr>
-              )}
-              {archived.map(row)}
-            </tbody>
-          </table>
+        {query.isError && <StaleNotice at={query.dataUpdatedAt} retry={() => query.refetch()} />}
+        <div className={isHubBeta ? "card hub-personas" : "card"}>
+          {isHubBeta && (
+            <div className="card-header hub-filters">
+              <Segmented label="Статус персоны" value={group} onChange={setCut} options={[
+                { value: "active", label: "Активные", count: active.length },
+                { value: "archive", label: "Архив", count: archived.length },
+              ]} />
+              <FindField label="Название или внутреннее имя" value={search} onChange={setSearch} />
+            </div>
+          )}
+          {isHubBeta && shown.length === 0 ? (
+            <StatusPanel title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
+              action={<button type="button" className="btn btn-sm" onClick={() => { setSearch(""); setCut(null); }}>Вернуться к списку</button>} />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{isHubBeta ? "Персона" : "Название"}</th>
+                    <th>Первые сообщения</th>
+                    <th>Изменена</th>
+                    <th><span className="sr-only">Действия</span></th>
+                  </tr>
+                </thead>
+                {isHubBeta ? (
+                  <tbody>{shown.map(row)}</tbody>
+                ) : (
+                  <tbody>
+                    {active.map(row)}
+                    {archived.length > 0 && (
+                      <tr className="row-group">
+                        <td colSpan={4}>В архиве</td>
+                      </tr>
+                    )}
+                    {archived.map(row)}
+                  </tbody>
+                )}
+              </table>
+            </div>
+          )}
         </div>
-      </div>
       </div>
       {archiving && <ArchivePersonaConfirm persona={archiving} onClose={() => setArchiving(null)} />}
     </>
