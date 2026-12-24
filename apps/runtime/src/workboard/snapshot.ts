@@ -73,7 +73,7 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; bytes?:
       ? [...byDays(shown(at), ["work", "dayPage", "report"]), MONEY_RULE]
       : [...byDays(shown(at), ["work", "shift", "shiftQuality"], own(at.viewer)), MONEY_RULE, ...all("ledgerPay"), ...byDays(shown(at), ["sale"])]),
   },
-  { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => [...byDays(shown(at), ["work", "dayPage", "report", "reportNote"]), MONEY_RULE] },
+  { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => [...byDays(shown(at), ["work", "dayPage", "report"]), MONEY_RULE] },
   {
     at: /^\/report(?:\/(\d{1,15}))?$/, bytes: REPORTS_BYTES,
     // One's own board names their other shifts, so the week of them is a part of either; its post is looked for in the ledger's reports.
