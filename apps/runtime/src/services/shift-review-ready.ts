@@ -40,12 +40,14 @@ import { together } from "./together.ts";
  *   workboard/reviews.ts). Anything else than the same — the review is computed as if there were no row.
  * - WHAT IS OF THE MOMENT is never kept: the fans' all-time money and names, the shifts beside this one, the clock.
  * - A DEPLOY of another formula makes them all again, the newest first, some minutes long: meanwhile the ones made before it
- *   are given while all the rest holds, shaped as the answer is now. A reader sees what they saw before the deploy.
+ *   are given while all the rest holds, shaped as the answer is now. A reader sees what they saw before the deploy. Unless
+ *   what they saw was not to be shown: then the change moves `MAKING` too, and none made before it is given to anybody.
  * - What no mark speaks of (an AI text the extension names later, the tables of the stand itself read a moment apart) is
  *   met by making the review again: ten minutes after, then each time it is twice as old.
  *
  * A reader who is not the owner takes it only when every page of the shift and of its sales is theirs: a cut review is
- * another count, not a part of this one. A shift going on, a look-in, an agent key's review are computed as before.
+ * another count, not a part of this one. So the pages it names are the ones it was read from (`salePagesOf`), or it is not
+ * kept. A shift going on, a look-in, an agent key's review are computed as before.
  */
 
 const MINUTE_MS = 60_000;
@@ -54,6 +56,12 @@ const DAY_MS = 86_400_000;
 
 /** The closed shifts kept ready: further back a review is opened once in a blue moon. */
 const KEPT_DAYS = 60;
+
+/**
+ * How a review is made, as far as who may be given it goes. A row of another making is as good as none, whichever process wrote
+ * it and whenever: the old worker still makes some while a deploy is under way.
+ */
+const MAKING = 2;
 
 const pack = promisify(gzip);
 const unpack = promisify(gunzip);
@@ -67,7 +75,9 @@ type Summary = TeamShiftReviewSummaryResponse;
 
 /** What a review was made of, beside its messages. */
 interface ReviewMade {
+  making: number;
   endedAt: string;
+  /** Every page it was read from, never none. */
   pages: Array<{ id: number; label: string }>;
   /** The pages of the sales it shows. */
   salePageIds: number[];
@@ -93,7 +103,7 @@ interface ReviewMarks {
 }
 
 /** What of a review is not as it was when it was made. */
-export type ReviewMoved = keyof ReviewMarks | "fans" | "purchases" | "bought";
+export type ReviewMoved = keyof ReviewMarks | "fans" | "purchases" | "bought" | "making";
 
 interface ShiftOfReview {
   userId: number;
@@ -215,9 +225,22 @@ const readsFromOf = (review: TeamShiftReviewResponse, start: number) => new Date
 ));
 
 /**
+ * The pages of the sales in these reviews of a shift, counted one after another; null — one of them was read from other pages
+ * than the shift was said to have, or there are none: by such a list nobody can tell whose the review is. Pure.
+ */
+export function salePagesOf(pageIds: readonly number[], reviews: readonly Pick<ComputedShiftReview["from"], "pageIds" | "fans" | "salePageIds">[]): number[] | null {
+  const said = new Set(pageIds);
+  const same = reviews.every((from) => {
+    const read = new Set([...from.pageIds, ...from.fans.map((fan) => fan.pageId)]);
+    return read.size === said.size && [...read].every((id) => said.has(id));
+  });
+  return said.size > 0 && same ? [...new Set(reviews.flatMap((from) => from.salePageIds))] : null;
+}
+
+/**
  * The review of a closed shift, made ready. What it is held against is read before it, so a change landing between the two
  * leaves the old mark and the review does not stand; of the sales, which are known only from it, the revision says the
- * same. Null — the shift is not as its row says: the row is behind, and will come.
+ * same. Null — the shift is not as its row says, its pages among the rest: the row is behind, and will come.
  */
 export async function makeReview(app: Pick<AppContext, "db">, shift: Pick<ShiftToReview, "userId" | "startedAt" | "endedAt" | "pages">): Promise<MadeReview | null> {
   const { db } = app;
@@ -234,12 +257,14 @@ export async function makeReview(app: Pick<AppContext, "db">, shift: Pick<ShiftT
   const query = { userId: span.userId, at: shift.startedAt.toISOString() };
   const { review, from } = await computeShiftReview(app, query, { talk: once });
   if (review.shift.ongoing || review.shift.startedAt !== query.at || review.shift.endedAt !== shift.endedAt.toISOString()) return null;
-  const { review: team } = await computeShiftReview(app, query, { talk: once, hideNobody: true });
+  const { review: team, from: teamFrom } = await computeShiftReview(app, query, { talk: once, hideNobody: true });
+  const salePageIds = salePagesOf(pageIds, [from, teamFrom]);
+  if (salePageIds === null) return null;
   const sales = await readSalesMark(db, span, { pageIds, logins: beside.logins, purchases: from.purchases });
 
   const pageIdOf = new Map(pages.map((page) => [page.label, page.id]));
   const made: ReviewMade = {
-    endedAt: review.shift.endedAt, pages, salePageIds: from.salePageIds, logins: beside.logins, ppvFans: from.ppvFans, purchases: from.purchases,
+    making: MAKING, endedAt: review.shift.endedAt, pages, salePageIds, logins: beside.logins, ppvFans: from.ppvFans, purchases: from.purchases,
     fans: from.fans.map((fan) => [fan.pageId, fan.conv, fan.fanId, fan.fanRef, fan.shiftNetMills]),
     unbought: review.chats.flatMap((chat) => chat.messages.filter((message) => message.bought === false).map((message) => ({
       pageId: pageIdOf.get(chat.pageLabel)!, platform: chat.platform, ref: message.ref, conv: chat.conversationRef, at: message.at,
@@ -253,7 +278,7 @@ export async function makeReview(app: Pick<AppContext, "db">, shift: Pick<ShiftT
   return {
     userId: span.userId, startedAt: shift.startedAt, endedAt: shift.endedAt,
     made: await packed(made), summary: await packed(summary), team: own ? await packed(teamSummary) : null, chats: await packed(chats),
-    pageIds: [...new Set([...pageIds, ...from.salePageIds])], readsFrom: readsFromOf(review, span.startedAt),
+    pageIds: [...new Set([...pageIds, ...salePageIds])], readsFrom: readsFromOf(review, span.startedAt),
     contentHash: createHash("sha256").update(JSON.stringify([summary, own ? teamSummary : null, chats])).digest().subarray(0, 16),
     old: sales.rev > state.work.rev,
   };
@@ -299,7 +324,8 @@ export async function giveReview(
 ): Promise<{ summary: Summary; whole: TeamShiftReviewResponse | null } | { moved: ReviewMoved | "pages" }> {
   const { reader, at, now } = input;
   const made = await unpacked<ReviewMade>(kept.made);
-  if (reader !== "owner" && ![...made.pages.map((page) => page.id), ...made.salePageIds].every((id) => reader.has(id))) return { moved: "pages" };
+  if (made.making !== MAKING) return { moved: "making" };
+  if (reader !== "owner" && (made.pages.length === 0 || ![...made.pages.map((page) => page.id), ...made.salePageIds].every((id) => reader.has(id)))) return { moved: "pages" };
   const [stand, kind, chats] = await Promise.all([
     standOf(db, made, { userId: kept.userId, startedAt: kept.startedAt.getTime(), endedAt: Date.parse(made.endedAt) }, at, now),
     unpacked<Summary>(reader === "owner" ? kept.summary : kept.team ?? kept.summary),

@@ -1,9 +1,11 @@
+import { gzipSync } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
-import type { ShiftToReview } from "@agency_hub_core/db";
+import type { Database, KeptShiftReview, ShiftToReview } from "@agency_hub_core/db";
 import type { ComputedWork, WbWorkDoc } from "@agency_hub_core/shared";
 
-import { reviewToCheck, reviewToMake, workAround, type RowWork } from "../apps/runtime/src/services/shift-review-ready.ts";
+import { giveReview, reviewToCheck, reviewToMake, salePagesOf, workAround, type RowWork } from "../apps/runtime/src/services/shift-review-ready.ts";
 
 // When a ready review of a closed shift stands (services/shift-review-ready.ts), as far as the work around it says so:
 // whatever moves its numbers moves the mark, and a colleague at work this minute does not, or nothing would ever stand.
@@ -64,6 +66,27 @@ describe("the work a ready review was made of", () => {
     // Another moment of the same shift is the same review, with its own neighbours.
     const later = around([row(ME, mine), row(ME, work(300, 420))], { at: at(90) });
     expect(later).toMatchObject({ mark: around([row(ME, mine), row(ME, work(300, 420))])!.mark, neighbours: { previousAt: null, nextAt: new Date(at(300)).toISOString() } });
+  });
+});
+
+describe("whose a ready review is", () => {
+  const read = (pageIds: number[], salePageIds: number[] = [], chatsOn = pageIds) => ({ pageIds, salePageIds, fans: chatsOn.map((pageId) => ({ pageId })) }) as Parameters<typeof salePagesOf>[1][number];
+
+  it("is told by the pages it was read from: one the shift was not said to have, or lacks, and none at all make no review", () => {
+    expect(salePagesOf([1, 2], [read([2, 1], [1, 5]), read([1, 2], [6], [1])])).toEqual([1, 5, 6]);
+    expect(salePagesOf([1], [read([1]), read([1, 2])])).toBeNull();
+    expect(salePagesOf([1], [read([1], [], [1, 2])])).toBeNull();
+    expect(salePagesOf([1, 2], [read([1])])).toBeNull();
+    expect(salePagesOf([], [read([])])).toBeNull();
+  });
+
+  it("is nobody's but the owner's without a page, and nobody's at all when it was made in another way", async () => {
+    const kept = (made: object) => ({ userId: ME, startedAt: new Date(start), endedAt: new Date(at(180)), made: gzipSync(JSON.stringify(made)), summary: gzipSync("{}"), team: null, chats: null }) as KeptShiftReview;
+    const given = (made: object, reader: "owner" | ReadonlySet<number>) => giveReview(null as unknown as Database, kept(made), { reader, at: start, now });
+    const page = { id: 1, label: "one" };
+    expect(await given({ making: 2, pages: [], salePageIds: [] }, new Set([1]))).toEqual({ moved: "pages" });
+    expect(await given({ making: 2, pages: [page], salePageIds: [5] }, new Set([1]))).toEqual({ moved: "pages" });
+    for (const reader of ["owner", new Set([1])] as const) expect(await given({ pages: [page], salePageIds: [] }, reader)).toEqual({ moved: "making" });
   });
 });
 

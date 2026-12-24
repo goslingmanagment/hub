@@ -1,3 +1,5 @@
+import { gunzipSync, gzipSync } from "node:zlib";
+
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { insertPersonScheduleSlot, insertSaleDecision, revokeTeamRole, setSaleRuleSwitch, switchWbTracking } from "@agency_hub_core/db";
@@ -204,6 +206,13 @@ describe("a closed shift's ready review", () => {
     await q("update shift_reviews set rule_hash = null");
     expect(await given(owner())).toBeNull();
     await job();
+    // Made when who may be given it was told otherwise: nobody's either, whatever else holds.
+    const [row] = await q("select user_id, started_at, made from shift_reviews where user_id = $1 order by started_at desc limit 1", [work.users.anna]);
+    const { making: _, ...made } = JSON.parse(gunzipSync(row!.made as Buffer).toString("utf8")) as Record<string, unknown>;
+    await q("update shift_reviews set made = $3 where user_id = $1 and started_at = $2", [row!.user_id, row!.started_at, gzipSync(JSON.stringify(made))]);
+    expect(await given(owner())).toBeNull();
+    expect((await job()).made).toBeGreaterThan(0);
+    expect(await given(owner())).not.toBeNull();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("is not given while nobody hears of changes: the marks switched off, the projector silent", async (context) => {
