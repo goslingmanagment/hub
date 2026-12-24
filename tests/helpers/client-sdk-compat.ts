@@ -771,4 +771,16 @@ export const COMPAT_OPERATION_EXERCISERS: Record<string, (ctx: CompatContext) =>
       expect(detail.pages.map((page) => page.pageId), period).toContain(ctx.pageIds.onlyfans);
     }
   },
+  async workboardRows(ctx) {
+    // Workboard's one frame over the site (packages/core/src/services/workboard-rows.ts): the rows, then what changed after them.
+    const held = await rawChecked<{ cursor: string; epoch: string; rights: string; schema: number; build: string }>(
+      ctx.sdk, ctx.client, "workboardRows", { query: { scope: "narrow" } },
+    );
+    const { cursor, epoch, rights, schema, build } = held;
+    const { events } = await rawChecked<{ events: Array<{ t: string }> }>(
+      ctx.sdk, ctx.client, "workboardStream", { query: { scope: "narrow", cursor, epoch, rights, schema, build } },
+    );
+    expect(events.map((event) => event.t)).toContain("hello");
+    expect(events.map((event) => event.t)).not.toContain("resync");
+  },
 };
