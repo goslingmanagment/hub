@@ -253,7 +253,7 @@ export async function listShiftReviewMessages(
           where a.page_id = any(${pages}) and a.composed_with = 'hi'`)}
       ) sends
       group by 1, 2, 3
-      having count(*) >= ${input.burstMinChats}
+      having count(conv) >= ${input.burstMinChats}
     ),
     -- A broadcast is told within the sends of one file set at one price on a page (and one sender): only the sets the
     -- chats shown sent in a message nothing has told as mass yet are weighed — every chat of theirs.
