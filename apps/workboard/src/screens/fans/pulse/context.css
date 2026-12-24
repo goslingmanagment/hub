@@ -81,6 +81,9 @@
 }
 .fp-source b { display: block; font-size: 12px; margin-bottom: 3px; }
 .fp-facts .fp-reason p + p { margin-top: 7px; }
+.fp-access-note { font-size: 13px; line-height: 1.4; color: var(--ui-text-2); }
+.fp-facts .fp-access dl { margin: 10px 0; gap: 5px 10px; }
+.fp-facts .fp-access .fp-evidence, .fp-table .fp-action[data-access] .fp-why-line { font-weight: 580; color: var(--wb-purple); }
 .fp-study { min-width: 0; gap: 16px; font-size: 14px; color: var(--ui-text-2); line-height: 1.48; }
 .fp-study > div { min-width: 0; overflow-x: auto; }
 .fp-study-tabs { flex-wrap: wrap; }

@@ -32,6 +32,7 @@ import {
   listOfapiMappedPages,
   listOnlyfansFansDueForAccountCheck,
   OfapiCollectionPolicyError,
+  onlyfansAccountRechecksByActivity,
   readOnlyfansJoinDays,
   recordOnlyfansAccountCheck,
   type Database,
@@ -82,6 +83,7 @@ export interface OfapiFanAccountCheckPageResult {
 
 /** The page's answer for one returned profile, in the order it decides. */
 export function ofapiProfileContactability(profile: Record<string, unknown>): FanPageContactability {
+  if (profile.isDeleted === true) return "gone";
   if (typeof profile.username !== "string" || profile.username.trim().length === 0) return "gone";
   if (profile.isBlocked === true) return "blocked";
   if (profile.isRestricted === true) return "restricted";
@@ -126,13 +128,19 @@ async function checkPage(
   const result: OfapiFanAccountCheckPageResult = {
     pageLabel: input.pageLabel, status: "checked", reason: null, requests: 0, answers: {}, unanswered: 0,
   };
+  const now = new Date();
   const due = await listOnlyfansFansDueForAccountCheck(app.db, {
     platformAccountId: input.pageId,
-    now: new Date(),
+    now,
     recheckAfterDays: RECHECK_AFTER_DAYS,
     limit: input.maxRequests * FANS_PER_REQUEST,
   });
   if (due.length === 0) return result;
+  // Recheck earlier without ever starting another paid request or displacing a weekly check.
+  const spare = (FANS_PER_REQUEST - due.length % FANS_PER_REQUEST) % FANS_PER_REQUEST;
+  if (spare) due.push(...await onlyfansAccountRechecksByActivity(app.db, {
+    pageId: input.pageId, now, exclude: due.map((fan) => fan.fanId), limit: spare,
+  }));
 
   const egress = await resolveEgress(app, { kind: "vendor", vendor: "ofapi" });
   const context: OfapiRequestContext = {
@@ -182,13 +190,13 @@ async function checkPage(
     }
     result.requests += 1;
 
-    const profiles = new Map(page.items.flatMap((item) => {
-      const id = idToString(asRecord(item)?.id);
-      return id ? [[id, item] as const] : [];
-    }));
+    // Both the requested key and the returned profile must identify this fan.
+    // Flattened items alone could transfer permission between two asked ids.
+    const profiles = asRecord(asRecord(page.rawBody)?.data);
     const answers = batch.flatMap((fan) => {
-      const profile = profiles.get(fan.platformUserId);
-      return profile ? [{ fanId: fan.fanId, contactability: ofapiProfileContactability(profile) }] : [];
+      const profile = asRecord(profiles?.[fan.platformUserId]);
+      return profile && idToString(profile.id) === fan.platformUserId
+        ? [{ fanId: fan.fanId, contactability: ofapiProfileContactability(profile) }] : [];
     });
     // The days bound by the answer's own keys (the client's items lose them): `rawBody` is the parsed body.
     const told = joinDatesFromUsersList(page.rawBody ?? null, userIds);

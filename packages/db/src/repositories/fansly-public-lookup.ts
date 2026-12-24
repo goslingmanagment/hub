@@ -401,8 +401,8 @@ type CandidateSqlRow = {
 };
 
 /** The demand of the reader as one SQL: every Fansly fan that needs an answer,
- *  with its reasons and its priority (the owner's queue first, then the
- *  partners of established episodes, then the page lookup misses, then the
+ *  with its reasons and its priority (the owner's queue first, then unexplained
+ *  misses for paying fans, then the partners of established episodes, then the page lookup misses, then the
  *  renewed misses, then the marked fans a page sees). `aged`: a demand that
  *  asks only when the fan was never checked or his check is older than
  *  `recheckBefore`; the others carry their own freshness rule. */
@@ -413,7 +413,7 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
         from fansly_public_lookup_queue q
        where q.done_at is null
       union all
-      select coalesce(t.fan_id, fp.id), 'episode_partner', 1, e.established_at, true
+      select coalesce(t.fan_id, fp.id), 'episode_partner', 2, e.established_at, true
         from page_dm_thread_unavailability e
         join page_dm_threads t on t.id = e.thread_id
         left join fans fp
@@ -427,13 +427,18 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
       -- of the column is null: 71 520 rows expected for 51 (prod 2026-10-10),
       -- which hash-joined every Fansly fan, regex and all. IS FALSE is priced
       -- from the column's own frequencies and matches 0268's partial index.
-      select pf.fan_id, 'page_lookup_miss', 2, pf.account_probe_at, true
+      -- With single-id reads a first miss must not wait behind weeks of
+      -- routine refreshes. An already explained miss retains its usual rank.
+      select pf.fan_id, 'page_lookup_miss',
+             case when pf.total_creator_net_mills > 0 and
+               (select f.public_checked_at is null from fans f where f.id = pf.fan_id)
+               then 1 else 3 end, pf.account_probe_at, true
         from page_fans pf
        where pf.account_probe_resolved is false
       union all
       -- A page stopped seeing him after his latest check (its streak's start is
       -- known, 0374): that check says nothing of why. Once a day at most.
-      select pf.fan_id, 'page_miss_renewed', 3, pf.account_miss_since, false
+      select pf.fan_id, 'page_miss_renewed', case when pf.total_creator_net_mills > 0 then 1 else 4 end, pf.account_miss_since, false
         from page_fans pf
         join fans f on f.id = pf.fan_id
        where pf.account_probe_resolved is false
@@ -446,7 +451,7 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
       -- The page side is a probe per marked fan (offset 0 keeps the lateral
       -- unflattened): as a plain join it was priced as a seq scan of every
       -- page_fans row (~30 ms a poll, prod 2026-11-18). Same pairs, same filters.
-      select pf.fan_id, 'marked_seen', 4, pf.account_probe_at, false
+      select pf.fan_id, 'marked_seen', 5, pf.account_probe_at, false
         from fans f
         cross join lateral (
           select pf.fan_id, pf.account_probe_at
@@ -462,7 +467,8 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
       -- The fan is read by a correlated subquery (a primary-key probe per demand
       -- row; no row → null → dropped, as the inner join dropped it): as a join
       -- the planner hash-joined every Fansly fan (~55 ms a poll, prod 2026-11-18).
-      select d.fan_id, min(d.priority) as priority, min(d.since) as since,
+      select d.fan_id, min(d.priority) as priority,
+             coalesce(min(d.since) filter (where d.priority = 0), min(d.since)) as since,
              array_agg(distinct d.demand order by d.demand) as demands
         from demand d
        where (
@@ -492,6 +498,7 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
 /**
  * The next fans to ask about, at most `limit`, each once however many pages
  * and reasons name it: the owner's queue first (oldest request first), then
+ * paying fans without a public result for their current miss, then
  * the partners of established unavailability episodes, then the fans a page's
  * lookup missed — the latter two only when the fan was never checked or its
  * latest check is older than `recheckBefore` — then the fans a page stopped

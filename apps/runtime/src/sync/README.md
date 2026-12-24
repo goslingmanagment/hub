@@ -565,13 +565,14 @@ who blocked a page is still returned; a deleted account is not.
   waits 5 s at most). An answer is dated when it arrived (its journal instant), however late it is applied: it is
   never fresher than it is, closes only the owner's requests queued before it, and never replaces a newer check.
 - **Whom** (`pickFanslyPublicLookupBatch`): the owner's queue first (`sync public-lookup recheck-marks`, owner decision
-  Р2 (а): the fans carrying the legacy deleted mark), then the partners of established unavailability episodes, then
+  Р2 (а): the fans carrying the legacy deleted mark). Then come paying fans without a public result for their
+  current absence (a previous result must be over a day old), then the partners of established unavailability episodes, then
   the fans a page's lookup missed (`page_fans.account_probe_resolved = false`) — those two only when never checked or
   checked over 7 days ago — then the fans a page stopped seeing after their latest check (`page_miss_renewed`: the
   page's `account_miss_since` is known and newer than the check, and the check is over a day old), then the fans
   carrying the legacy deleted mark whom a page sees with an answer newer than their latest check (`marked_seen`: only a
   found answer takes the mark off, and the reader asked only about fans a page does not see). One id once however many
-  pages and reasons name it, up to `fanslyPublicLookupBatchSize` (≤ 100) ids a request, within the same budget.
+  pages and reasons name it. Keep `fanslyPublicLookupBatchSize` at one. Multiple ids can require authentication.
 - **Journal before parse**: the `fansly_send_log` row before the send, completed after it; the raw answer committed
   to `observations` (`account_id` null, kind `account_lookup_public` — `:failed` for a body that is not a successful
   envelope; every asked id in `requestedIds`) before the contract reads it. Then every asked fan gets `fans.public_checked_at` / `public_found`; a found account

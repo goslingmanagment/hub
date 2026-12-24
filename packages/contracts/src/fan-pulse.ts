@@ -96,6 +96,14 @@ const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
+  historyPaused: z.boolean().optional(),
+  /** Read-only evidence. An unanswered lookup has an attempt time, not an account verdict. */
+  access: z.object({
+    issue: z.enum(["never", "omitted", "missing", "publicOnly", "notFound", "blocked", "deleted",
+      "closed", "restricted", "permission", "noChat", "hidden", "unavailable"]),
+    attemptedAt: instant, missingSince: instant, publicCheckedAt: instant,
+    signal: z.enum(["message", "payment", "online", "permission"]).nullable(), signalAt: instant,
+  }).optional(),
   queue: z.object({ name: z.string(), mine: z.boolean(), by: z.string().nullable(), leased: z.boolean() }).nullable(),
   lastIn: instant, lastOut: instant, author: z.string().nullable(), lastPaid: instant,
   /** Present when the team contact schedule governs this row. All dates are instants. */

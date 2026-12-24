@@ -1,4 +1,5 @@
 import {
+  FANSLY_ACCOUNT_RECHECK_REASONS,
   latestResourceAdmissionAt,
   listFanslyAccountRecheckDue,
   listFanslyFanPageIdentityBackfillTargets,
@@ -52,8 +53,9 @@ import { recordOf } from "../lib/values.ts";
 //   for the fans whose answer matters, whoever names them. Each pass derives
 //   the due ids from the database (`listFanslyAccountRecheckDue`: a chatter's
 //   browser that disagreed with the page's answer, the partners of the page's
-//   open chat-unavailability episodes, the paying fans whose answer is over 72
-//   hours old) and asks up to 100 of them, at most one request a page in 5
+//   open chat-unavailability episodes, fresh fan activity after a miss,
+//   then paying fans whose answer is over 72 hours old) and asks up to
+//   100 of them, at most one request a page in 5
 //   minutes; a pass with nothing due asks nothing, and paying fans alone,
 //   fewer than a hundred, are asked at most once in 6 hours. Its own due rule
 //   is the freshness: it takes no part in the lookup walk's day of reuse.
@@ -294,7 +296,7 @@ export const FAN_PROFILES_RECHECK_EVERY_MS = 5 * 60_000;
 /** A request that would name paying fans alone, and fewer than a full batch,
  *  waits until the page's re-check has been quiet this long: their answers
  *  come due one by one all day, and one request names up to a hundred. A
- *  browser's word or an episode's partner is never held by it, and takes the
+ *  browser's word, an episode's partner or fresh activity bypasses it and takes the
  *  due payers along. */
 export const FAN_PROFILES_RECHECK_PAYERS_EVERY_MS = 6 * 60 * 60_000;
 
@@ -304,7 +306,7 @@ type RecheckStep = Partial<Record<FanslyAccountRecheckReason, number>>;
 function recheckStepOf(value: unknown): RecheckStep {
   const record = recordOf(value);
   const step: RecheckStep = {};
-  for (const reason of ["client_signal", "episode_partner", "payer"] as const) {
+  for (const reason of FANSLY_ACCOUNT_RECHECK_REASONS) {
     const count = record[reason];
     if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) step[reason] = count;
   }

@@ -188,6 +188,32 @@ describe("the page's answer is dated when it arrived and never replaces a newer 
 });
 
 describe("the page's re-check (fan-profiles.recheck)", () => {
+  it("brings forward missed payers only on their own inbound or payment, once per new answer", async (context) => {
+    if (!testDb) return context.skip();
+    const here = await fanslyPage("recheck-events");
+    const other = await fanslyPage("recheck-sibling");
+    const chat = await linkedFan(here, "761", 1);
+    const paid = await linkedFan(here, "762", 1);
+    await linkedFan(other, "761", 1);
+    for (const [page, ref] of [[here, "761"], [here, "762"], [other, "761"]] as const) {
+      await answer(page, ref, false, ago(4 * HOUR));
+    }
+    const due = () => listFanslyAccountRecheckDue(db(), { pageId: here, now: new Date(), limit: 10 });
+    await q(`insert into page_dm_threads (platform_account_id, fan_id, platform_conversation_id,
+      partner_platform_user_id, last_fan_message_at, last_model_message_at)
+      values ($1,$3,'101','761',$4,$5),($2,$3,'102','761',$5,null)`, [here, other, chat, ago(6 * HOUR), ago(HOUR)]);
+    expect(await due()).toEqual([]);
+    await q(`insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state,
+      raw_status, gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, is_active)
+      values ($1,$2,'test-tip','tip','tip','posted','posted',1,1,1,$3,'fansly:rest',true)`, [here, paid, ago(2 * HOUR)]);
+    await q("update page_dm_threads set last_fan_message_at=$2 where platform_account_id=$1", [here, ago(HOUR)]);
+    const activity = (platformUserId: string) => ({ platformUserId, reason: "activity" });
+    expect(await due()).toEqual([activity("762"), activity("761")]);
+    await answer(here, "762", false, ago(1000));
+    await answer(here, "761", true, ago(1000));
+    expect(await due()).toEqual([]);
+  });
+
   it("derives its due ids: a browser's word first, then open episodes' partners, then paying fans, the oldest first, each once", async (context) => {
     if (!testDb) return context.skip();
     const pageId = await fanslyPage("recheck-due");
@@ -356,6 +382,24 @@ describe("the page's re-check (fan-profiles.recheck)", () => {
 });
 
 describe("the public reader's demand: a renewed page miss, a marked fan a page sees", () => {
+  it("resolves unexplained payer misses ahead of routine refreshes and respects the owner's enqueue order", async (context) => {
+    if (!testDb) return context.skip();
+    const page = await fanslyPage("public-order");
+    const old = await linkedFan(page, "771", 1);
+    await linkedFan(page, "772", 1);
+    const first = await linkedFan(page, "773");
+    await answer(page, "771", false, ago(12 * DAY));
+    await publicCheck("771", false, ago(8 * DAY));
+    await answer(page, "772", false, ago(HOUR));
+    const next = async () => (await pickFanslyPublicLookupBatch(db(), {
+      limit: 1, ...fanslyPublicLookupDemandWindows(new Date()),
+    }))[0]?.platformUserId;
+    expect(await next()).toBe("772");
+    await q(`insert into fansly_public_lookup_queue (fan_id, reason, enqueued_at)
+      values ($1,'owner_list',$3),($2,'owner_list',$4)`, [first, old, ago(5000), ago(1000)]);
+    expect(await next()).toBe("773");
+  });
+
   it("asks after its present classes, each by its own freshness", async (context) => {
     if (!testDb) return context.skip();
     const pageId = await fanslyPage("reader-1");

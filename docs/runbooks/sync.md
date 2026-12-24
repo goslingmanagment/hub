@@ -1027,12 +1027,12 @@ pnpm cli sync public-lookup proxy remove --note 'proxy rotated'
 `admin.fansly_public_egress_remove`: the masked route, never the password).
 
 **The reader** runs in the `sync` process and is **off** until the owner turns it on (`fanslyPublicLookupEnabled`, a
-live setting: no restart). It asks, in this order and each fan once however many pages name it: the owner's one-off
-re-check of the legacy deleted marks (owner decision Р2 (а), queued by `recheck-marks`: 1 207 marks ≈ 13 requests),
-the partners of chats Fansly stopped serving (established episodes) and the fans a page's lookup missed — those two
-when never checked or checked over 7 days ago. Up to `fanslyPublicLookupBatchSize` ids a request (100 by default),
-at most 1 request a minute and 50 a day, and never sooner than the page pause S × (1 + u) after its previous one; no
-page's budget is used. What it writes: `fans.public_checked_at` and `public_found`; a found account loses its
+live setting). It checks each fan once across pages. Owner requests go first in enqueue order, then paying fans
+without a public result for this absence, then established episodes and routine page misses. Routine results last
+seven days. A new absence can be checked once the previous answer is a day old. Keep `fanslyPublicLookupBatchSize`
+at **1** (default). Multiple ids can require authentication even when a single public profile works. A refusal
+stops the reader. Check the setting, the refusal and the route before resuming. Never supply a page session.
+The reader uses its own budget of one request per minute and 50 per rolling day, respecting the page pause S × (1 + u). What it writes: `fans.public_checked_at` and `public_found`; a found account loses its
 deleted mark, a missing one keeps it. The chat's banner and `hub thread-availability` then say «вероятно ЧС»
 (`probably_blocked`: found) or «вероятно удалён» (`probably_deleted`: not found); unchecked stays `unchecked`.
 

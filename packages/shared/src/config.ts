@@ -185,7 +185,7 @@ const envSchema = z.object({
   // Arena "vanished chat" R5: the session-less public account reader (off at
   // rest) and the ids it asks for per request.
   FANSLY_PUBLIC_LOOKUP_ENABLED: booleanSchema.default(false),
-  FANSLY_PUBLIC_LOOKUP_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(100),
+  FANSLY_PUBLIC_LOOKUP_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(1),
   OFAPI_REST_DELAY_MS: z.coerce.number().int().min(0).default(500),
   OFAPI_MIRROR_GLOBAL_DAILY_CREDIT_BUDGET: z.coerce.number().int().min(1)
     .default(OFAPI_MIRROR_BUDGET_DEFAULTS.globalDailyCreditBudget),

@@ -114,9 +114,9 @@ describe("the rows of «Пульс»", () => {
 
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
-    await bench.settle();
     const of = (group: string, ...fields: string[]) => fields.map((field) => `${group}.${field}`);
     const pulse = [
+      ...of("access", "attemptedAt", "issue", "missingSince", "publicCheckedAt", "signal", "signalAt"), "historyPaused",
       "account", "acknowledged", "acknowledgedAt", "answered", "attempts", "author", "caution", "checkedAt", "conversation", "cue", "daily[]", "dispatch", "dispatchedAt", "dispatchedBy",
       "gaps[]", "grossMills", "handle", "hasChat", "important", "lane", "lastByMe", "lastIn", "lastOut", "lastPaid", "lastQuestion", "lastTaskAt", "lastTip", "median", "member", "name", "needsAttention",
       "nextCheck", "partial", "payMedian", "personalMessages", "personalQuestions", "reason", "recentReturn", "reconnect", "ref", "reminder", "restarts", "reviewAt", "score", "shift", "signal", "subscribed",
@@ -137,10 +137,23 @@ describe("the rows of «Пульс»", () => {
       ...of("calibration.paymentTests[]", "days", "earlier", "earlierFirst", "fanFirst", "later", "laterFirst", "members", "paid", "periods", "quiet", "replied", "teamFirst", "tied", "turns"),
     ].sort();
     const seen = { pulse, pulsePage: page, presence: ["*"], burst: [] };
-    for (const login of ["boss", "lena", "anna"] as const) {
-      const viewer = await viewerOf(login);
-      for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen[kind]);
+    // Exercise both optional fields on the page all three readers have. Never send the thread metadata itself.
+    const hide = (hidden: boolean) => teams.query(`update page_dm_threads set is_visible=not $3,
+      metadata=case when $3 then '{"messageSyncExcludedReason":"test"}'::jsonb else '{}'::jsonb end
+      where platform_account_id=$1 and fan_id=$2`, [fans.pages["mia-1"], fans.fans.eve, hidden]);
+    await hide(true);
+    try {
+      expect((await fansOf("carl")).eve).toMatchObject({ historyPaused: true, access: { issue: "hidden" }, shift: false });
+      for (const login of ["boss", "lena", "anna"] as const) {
+        const viewer = await viewerOf(login);
+        for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen[kind]);
+      }
+    } finally {
+      await hide(false);
     }
+    const restored = (await fansOf("carl")).eve;
+    expect(restored.historyPaused).toBeUndefined();
+    expect(restored.access).toBeUndefined();
     // Carl has one page of the three, and nothing says there are others; Boris none of them.
     const carl = await bench.rows(await viewerOf("carl"), "pulse", "pulsePage", "presence");
     expect([...new Set(carl.map((row) => row.p))]).toEqual([fans.pages["mia-1"]]);

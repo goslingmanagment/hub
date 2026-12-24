@@ -65,7 +65,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 1,
+  schema: 2,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),

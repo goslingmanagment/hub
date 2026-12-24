@@ -9,7 +9,7 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
+import { accessSignal, accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
 import { historyQuery, pageKey } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
@@ -78,8 +78,10 @@ function Breakdown({ row: r, board }: Context) {
       <dt>Личных обращений после фана</dt><dd>{r.attempts}</dd>
       <dt>Сообщений / из них с вопросом</dt><dd>{r.personalMessages} / {r.personalQuestions}</dd>
       {r.fundraiser && <><dt>Ссылка на сбор</dt><dd>{when(r.fundraiser.at)}</dd></>}
-      <dt>Статус</dt><dd>{accountLabel[r.account]}</dd>
-      <dt>Проверка аккаунта</dt><dd>{when(r.checkedAt)}</dd>
+      <dt>Статус</dt><dd>{r.access ? action(r) : accountLabel[r.account]}</dd>
+      {r.access && <AccessDates access={r.access} />}
+      {(!r.access || r.checkedAt && r.checkedAt !== r.access.attemptedAt)
+        && <><dt>Последний ответ по профилю</dt><dd>{when(r.checkedAt)}</dd></>}
     </dl>
     <p>Активный фан писал хотя бы в 4 из 14 дней до паузы. Через 5 полных суток тишины подсвечиваем чат, через 7 повышаем приоритет. Если пауза началась в первые 30 дней с первой оплаты, первая проверка через 7 дней. Для редких контактов — через 14 дней.</p>
     <p>Личные сообщения команды после 12 часов тишины считаем отдельной попыткой. От последней реплики серии ждём 7, 14, 30 и затем по 60 дней. Для редких контактов — 30 и затем по 60 дней. Ответ фана сбрасывает счётчик.</p>
@@ -153,6 +155,44 @@ function ResponseHistory({ row: r, board }: Context) {
   </details>;
 }
 
+type Access = NonNullable<Row["access"]>;
+const accessNotes = {
+  never: "Hub ещё не получил данных о проверке профиля на этой странице.",
+  omitted: "OnlyFans ответил на запрос, но пропустил этот ID. Причина неизвестна.",
+  missing: "Страница не увидела профиль. Публичная проверка Fansly пока не уточнила причину.",
+  publicOnly: "Профиль виден публично, но Fansly не показывает его этой странице. Возможна блокировка.",
+  notFound: "Профиль не найден ни со страницы, ни публично. Возможно, аккаунт удалён.",
+  blocked: "OnlyFans сообщил о блокировке на этой странице.",
+  deleted: "В ответе OnlyFans аккаунт отмечен как удалённый.",
+  closed: "Профиль виден. OnlyFans сообщил, что отправка сообщений закрыта.",
+  restricted: "OnlyFans ограничил общение с этим профилем.",
+  permission: "Профиль виден. OnlyFans не подтвердил возможность отправки.",
+  noChat: "Страница видит профиль. У Hub пока нет чата с этим фаном.",
+  hidden: "Профиль виден, но диалог отсутствует в текущем списке чатов.",
+  unavailable: "Страница видит профиль, но площадка не отдаёт этот диалог.",
+};
+function AccessDates({ access: a }: { access: Access }) {
+  return <>
+    {a.attemptedAt && <><dt>Последний запрос</dt><dd>{when(a.attemptedAt)}</dd></>}
+    {a.missingSince && <><dt>Не виден с</dt><dd>{when(a.missingSince)}</dd></>}
+    {a.publicCheckedAt && <><dt>Публичная проверка</dt><dd>{when(a.publicCheckedAt)}</dd></>}
+    {a.signal && <><dt className="fp-evidence">{accessSignal[a.signal]}</dt><dd className="fp-evidence">{when(a.signalAt)}</dd></>}
+  </>;
+}
+function AccessSummary({ row, board }: Context) {
+  const a = row.access!;
+  return <section className="fp-reason fp-access">
+    <strong>{action(row)} <small>Пока не писать</small></strong>
+    <p>{accessNotes[a.issue]}</p>
+    <dl><AccessDates access={a} /></dl>
+    {a.signal && <p>{a.signal === "online" ? "Онлайн не подтверждает доступ к чату."
+      : a.signal === "permission" ? "Получены новые данные о правах чата. Нужна проверка профиля."
+      : "Есть новая активность. Доступ нужно подтвердить повторно."}</p>}
+    {a.missingSince && <p>Профиль не виден {elapsed(board.asOf, a.missingSince)}.</p>}
+    <p>Когда доступ подтвердится, Hub заново проверит историю, ограничения и срок контакта.</p>
+  </section>;
+}
+
 function ContactSummary({ row, board, mask }: Context) {
   const c = row.contact;
   if (!c) return null;
@@ -197,7 +237,9 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
       <MessageCircle size={13} />{when(at)}</button> : when(at);
   }
   return <div className="fp-facts">
+    {r.historyPaused && <p className="fp-reason">Загрузка истории приостановлена. В чате могут быть сообщения, которых здесь нет.</p>}
     {newer ? <div role="status" className="fp-reason">В чате есть новые сообщения. Обновляем очередь…</div>
+    : r.access ? <AccessSummary {...props} />
     : <section className="fp-reason" data-lane={r.lane} data-contact={r.contact?.stage}>
       <strong>{action(r)} <small>{!r.contact && lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
       <ContactSummary {...props} />

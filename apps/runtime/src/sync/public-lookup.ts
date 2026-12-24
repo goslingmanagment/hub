@@ -96,7 +96,7 @@ export interface SyncPublicLookupStatus {
 }
 
 function batchSizeOf(config: AppConfig): number {
-  const size = Math.trunc(config.fanslyPublicLookupBatchSize ?? FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS);
+  const size = Math.trunc(config.fanslyPublicLookupBatchSize ?? 1);
   return Math.min(Math.max(size, 1), FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS);
 }
 

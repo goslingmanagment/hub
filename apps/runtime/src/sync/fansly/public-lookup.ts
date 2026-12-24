@@ -552,7 +552,7 @@ export class FanslyPublicLookupReader {
     });
     if (next.why !== null) return { kind: "wait", until: next.at, why: next.why };
 
-    const limit = Math.min(Math.max(Math.trunc(effective.fanslyPublicLookupBatchSize ?? FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS), 1),
+    const limit = Math.min(Math.max(Math.trunc(effective.fanslyPublicLookupBatchSize ?? 1), 1),
       FANSLY_PUBLIC_ACCOUNT_LOOKUP_MAX_IDS);
     const batch = await pickFanslyPublicLookupBatch(db, { limit, ...fanslyPublicLookupDemandWindows(now) });
     if (batch.length === 0) return { kind: "idle" };
