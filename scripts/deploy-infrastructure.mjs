@@ -20,7 +20,7 @@ export function infrastructureFingerprint(config) {
   }
   // The runtime image's services. An app-scope deploy may add, change or drop
   // any of them; everything else (PostgreSQL first) must stay byte-identical.
-  const appServices = new Set(["api", "worker", "scheduler", "sync"]);
+  const appServices = new Set(["api", "api-standby", "worker", "scheduler", "sync"]);
   const services = Object.fromEntries(Object.entries(config.services).filter(([name]) => !appServices.has(name)));
   const infrastructure = { name: config.name, services };
   for (const key of ["networks", "volumes", "configs", "secrets"]) {

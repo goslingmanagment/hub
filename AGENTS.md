@@ -26,7 +26,8 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
 
 ## Deploy
 - `scripts/deploy.sh` in the background: `origin/main` with a green gate. `--dry-run` shows what would go; after a
-  `package.json` or lockfile change add `-- --mode full`. Extensions get 502 for 2–3 s: batch merged work into one deploy.
+  `package.json` or lockfile change add `-- --mode full`. Nobody meets a 502 (a stand-in answers
+  meanwhile), unless a migration has no `rollback-compatible` header: then 2–3 s. Open tabs reconnect: batch merged work.
 - The page browsers and the ChatSpace tab deploy apart: `scripts/deploy-page-browser.sh`, `scripts/deploy-chatspace-browser.sh`.
 - Migrations are forward-only, numbered above main's highest (the runner refuses a lower one). When the old image runs on
   the new schema, the header says `-- agency-hub:rollback-compatible — <why>`: a failed deploy then rolls itself back.
