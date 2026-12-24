@@ -57,6 +57,12 @@ function normalizeFanNamePart(value: string | null | undefined) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** Skip bare markers like «+» with no letter or digit when using a page alias as a name. */
+export function meaningfulAlias(alias: string | null | undefined): string | null {
+  const trimmed = normalizeFanNamePart(alias);
+  return trimmed && /[\p{L}\p{N}]/u.test(trimmed) ? trimmed : null;
+}
+
 function deletedUserLabel(platformUserId: string) {
   const shortId = platformUserId.length > 8
     ? platformUserId.slice(-8)

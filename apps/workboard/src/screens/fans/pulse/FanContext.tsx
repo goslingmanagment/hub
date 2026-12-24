@@ -23,7 +23,6 @@ export function FanContext({ row, user, pageLabel }: { row: Row; user: number; p
   });
   if (isError || isPaused) return <p>Карточка фана недоступна. <button className="fp-jump" onClick={() => void refetch()}>Повторить</button></p>;
   if (!data?.known || data.pageLabel !== pageLabel || data.fanRef !== row.ref) return null;
-  const alias = data.pages.find((p) => p.granted && p.pageLabel === pageLabel && p.fanRef === row.ref)?.alias;
   const orders = data.customs.filter((o) => o.granted && o.pageLabel === pageLabel && (o.state === "ordered" || o.state === "paid"));
   const facts = kinds.flatMap(([kind, label]) => data.facts
     .filter((f) => f.granted && f.pageLabel === pageLabel && f.kind === kind)
@@ -32,7 +31,6 @@ export function FanContext({ row, user, pageLabel }: { row: Row; user: number; p
       <p>{fact.text}</p>
     </li>));
   return <>
-    {alias && alias !== row.name && <p>У команды · <b>{alias}</b></p>}
     {orders.length > 0 && <section className="fp-memory">
       <strong>Кастомы в работе</strong>
       <ul>{orders.map((order) => <li key={order.id}>

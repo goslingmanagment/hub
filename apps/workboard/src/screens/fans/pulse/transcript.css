@@ -68,7 +68,6 @@
 .fp-reader[data-narrow] .fp-marks button { height: 40px; }
 .fp-chat:has([data-narrow]) .ui-modal__head { gap: 8px; }
 .fp-chat:has([data-narrow]) .fp-prev { border: 0; padding: 0; gap: 0; }
-.fp-chat:has([data-narrow]) .fp-name small span { display: none; }
 .fp-chat-foot {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 11px 22px; border-top: 1px solid var(--ui-line); color: var(--ui-text-3); font-size: 13px;

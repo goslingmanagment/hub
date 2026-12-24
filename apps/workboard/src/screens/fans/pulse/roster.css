@@ -19,6 +19,9 @@
 .fp-table b { font-weight: 530; }
 .fp-table small { font-size: 12px; margin-top: 2px; }
 .fp-table .fp-person b { font-size: 14px; font-weight: 610; }
+.fp-fan-label { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; line-height: 18px; }
+.fp-table .fp-fan-label small { display: flex; margin: 0; color: var(--ui-text-2); }
+.fp-fan-label bdi { overflow: hidden; text-overflow: ellipsis; }
 .fp-table .fp-gross { width: 10%; }
 .fp-table .fp-gross i { margin-left: 6px; color: var(--ui-warn-text); font-size: 11px; font-style: normal; }
 .fp-table .fp-spend30 { width: 10%; }
@@ -95,7 +98,7 @@
   .fp-table .fp-person, .fp-table tbody tr { scroll-margin-block: 48px calc(68px + env(safe-area-inset-bottom)); }
 }
 /* The excerpt gets the space left by the narrow, comparable columns. */
-.fp-table[data-previews] th:first-child { width: clamp(178px, 14cqi, 260px); }
+.fp-table[data-previews] th:first-child { width: clamp(190px, 16cqi, 280px); }
 .fp-table[data-previews] .fp-gross { width: 104px; }
 .fp-table[data-previews] .fp-spend30 { width: 108px; }
 .fp-table[data-previews] .fp-last { width: 112px; }

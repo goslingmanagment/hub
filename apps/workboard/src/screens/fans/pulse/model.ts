@@ -12,7 +12,17 @@ export const whale = (r: Row) => spenderTierOf(r.grossMills) === "Whale";
 export const visible = (r: Row) => r.account === "seen";
 // The server assigns “missing” instead of a signal whenever contactability is unconfirmed.
 export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymentWatch(r) || r.signal === "soon");
-export const shortName = (r: Row, mask: boolean) => mask ? "Фан " + (r.rank ? "№" + r.rank : "· архив") : r.name;
+export function fanIdentity(r: Row, mask: boolean) {
+  if (mask) {
+    const name = "Фан " + (r.rank ? "№" + r.rank : "· архив");
+    return { name, handle: null, label: name, initial: "·" };
+  }
+  const username = r.handle?.trim().replace(/^@/, "");
+  const name = r.alias || username || r.name;
+  const handle = username && username.toLowerCase() !== name.replace(/^@/, "").toLowerCase() ? username : null;
+  return { name, handle, label: handle ? `${name} (${handle})` : name, initial: Array.from(name)[0]?.toLocaleUpperCase() || "?" };
+}
+
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
 interface Times { lastIn: number; team: number; seenAt: number; lastTip: number; lastPaid: number; nextCheck: number; lastByMe: number }
 // A row's moments in numbers, parsed once per row of an answer: sorting and grouping read them many times over.

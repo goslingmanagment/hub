@@ -9,7 +9,7 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accessSignal, accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
+import { accessSignal, accountLabel, action, cues, elapsed, fanIdentity, inRadar, lanes, reasons, resumeOn, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
 import { historyQuery, type PulseBoard } from "./pageData.js";
 
 type Context = { user: number; board: PulseBoard; row: Row; mask: boolean };
@@ -49,7 +49,7 @@ function History({ row, history, messages, target }: Conversation & { row: Row; 
     <button onClick={() => void history.refetch()}>Проверить ещё раз</button></div>;
   if (!messages) return <div className="fp-blank" role="status">Загружаем историю…</div>;
   if (!messages.length) return <div className="fp-blank">Сохранённых сообщений нет</div>;
-  return <Transcript name={row.name} messages={messages} target={target} hasMore={history.hasNextPage}
+  return <Transcript name={fanIdentity(row, false).name} messages={messages} target={target} hasMore={history.hasNextPage}
     busy={history.isFetching} loadingMore={history.isFetchingNextPage} loadMore={() => void history.fetchNextPage()} />;
 }
 
@@ -416,13 +416,13 @@ function Reader(props: ReaderProps) {
 
 export function Details(props: ReaderProps) {
   const { row, mask, board, step, close, index, count } = props;
-  const name = shortName(row, mask);
+  const fan = fanIdentity(row, mask);
   const canRead = !mask && row.hasChat;
   return <Modal className="fp-chat" size="wide" onClose={close} closeLabel={canRead ? "Закрыть чат" : "Закрыть карточку"} title={<>
     <span className="fp-name">
-      <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{mask ? "·" : name.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>
-      <span><span className="ui-sr-only">{canRead ? "Чат с " : "Карточка фана "}</span><strong>{name}</strong>
-        <small>{!mask && row.handle && <span>@{row.handle} · </span>}@{board.page.account} · {row.subscribed ? "Подписан" : "Без подписки"}</small></span>
+      <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{fan.initial}</span>
+      <span><span className="ui-sr-only">{canRead ? "Чат с " : "Карточка фана "}</span><strong title={fan.label}>{fan.label}</strong>
+        <small>@{board.page.account} · {row.subscribed ? "Подписан" : "Без подписки"}</small></span>
     </span>
     <span className="fp-prev">
       <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>

@@ -5,7 +5,7 @@ import { pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
 import { useMinute } from "../useMinute.js";
 import {
-  accessSignal, action, cues, elapsed, lanes, markKey, onPause, resumeOn, risk, shortName, signalLabel, sortLabels, teamContact, whale,
+  accessSignal, action, cues, elapsed, fanIdentity, lanes, markKey, onPause, resumeOn, risk, signalLabel, sortLabels, teamContact, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
 import { useLastLines } from "./pageData.js";
@@ -65,7 +65,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   /** The message is not the one the row was counted with. */
   changed: boolean;
 }) {
-  const name = shortName(r, mask);
+  const fan = fanIdentity(r, mask);
   const canRead = !mask && r.hasChat;
   const team = teamContact(r, mask);
   const sent = team.at ? elapsed(asOf, team.at) : r.reason === "history" || r.partial || r.historyPaused ? "Нет данных" : "Нет личных";
@@ -107,9 +107,12 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     <td>
       <button className="fp-person fp-name" aria-current={current} aria-haspopup="dialog"
         title={canRead ? "Открыть чат" : "Открыть информацию о фане"}>
-        <span className="fp-face" data-swatch={r.member % 6} aria-hidden>{mask ? "·" : r.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}</span>
+        <span className="fp-face" data-swatch={r.member % 6} aria-hidden>{fan.initial}</span>
         <span>
-          <b>{name}</b>
+          <span className="fp-fan-label" title={fan.label}>
+            <b>{fan.name}</b>
+            {fan.handle && <small>(<bdi>{fan.handle}</bdi>)</small>}
+          </span>
           <small className="fp-sub">{r.subscribed ? "Подписан" : "Без подписки"}</small>
           <small className="fp-compact">{usd(r.grossMills)}{whale(r) && " ◆"}</small>
           <small className="fp-mini-fan" title={when(r.lastIn)}>Фан · {elapsed(asOf, r.lastIn)}</small>
@@ -141,9 +144,9 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     </td>
     <td className="fp-quick">
       <div onClick={(event) => event.stopPropagation()}>
-        <button title={seen + " · только в этой вкладке"} aria-label={seen + " · " + name}
+        <button title={seen + " · только в этой вкладке"} aria-label={seen + " · " + fan.label}
           aria-pressed={selected === "seen"} onClick={() => mark(r, "seen")}><Check size={17} /></button>
-        <button title={later + " · только в этой вкладке"} aria-label={later + " · " + name}
+        <button title={later + " · только в этой вкладке"} aria-label={later + " · " + fan.label}
           aria-pressed={selected === "later"} onClick={() => mark(r, "later")}><Clock3 size={16} /></button>
       </div>
       {selected === "seen" ? <Check size={16} aria-label="Просмотрено" />
