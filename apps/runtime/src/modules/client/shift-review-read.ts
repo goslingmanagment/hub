@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TeamShiftReviewQuery, TeamShiftReviewResponse, TeamShiftReviewSummaryResponse } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../../bootstrap.ts";
+import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import type { AuthPrincipal } from "../../services/auth.ts";
 import { readReadyReview, readReadySummary } from "../../services/shift-review-ready.ts";
 import { readShiftReviewSummary, readTeamShiftReview } from "../../services/shift-review.ts";
@@ -11,9 +12,11 @@ import { analyticsRead } from "../analytics-read.ts";
 
 type Asked = [app: AppContext, reply: Parameters<typeof analyticsRead>[1], principal: AuthPrincipal, query: TeamShiftReviewQuery];
 
-/** A change on its way into the rows is there within a second; the review itself takes longer than that to compute. */
-const SETTLES_WITHIN_MS = 900;
-const LOOK_EVERY_MS = 75;
+/**
+ * A change on its way into the rows is there within a second; the review itself takes longer than that to compute. Looked for
+ * again after each of these, and no more. By the clock and not by the feed's word: that comes with any row of anybody's.
+ */
+const LOOKS_AFTER_MS = [100, 250, 500];
 
 /**
  * A ready review is read on the statistics' own connections, a few at a time, and one nobody waits for any more is called
@@ -23,12 +26,17 @@ async function ready<T>(
   [app, reply, principal, { userId, at }]: Asked, op: string, read: (...asked: [AppContext, AuthPrincipal, TeamShiftReviewQuery]) => Promise<T | "settling" | null>,
 ): Promise<T | null> {
   requireTeamReader(principal);
-  const until = Date.now() + SETTLES_WITHIN_MS;
-  for (;;) {
-    const found = await analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
-    if (found !== "settling") return found;
-    if (Date.now() >= until) return null;
-    await delay(LOOK_EVERY_MS);
+  const gone = replyAbortSignal(reply);
+  try {
+    for (const pause of [...LOOKS_AFTER_MS, null]) {
+      const found = await analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
+      if (found !== "settling") return found;
+      // Whoever has left waits no longer: the next look refuses them.
+      if (pause !== null) await delay(pause, undefined, { signal: gone.signal }).catch(() => undefined);
+    }
+    return null;
+  } finally {
+    gone.dispose();
   }
 }
 

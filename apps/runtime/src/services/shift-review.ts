@@ -678,6 +678,8 @@ export interface ComputedShiftReview {
   pagesRead: number;
   /** What a ready review is held against when it is given (shift-review-ready.ts). */
   from: {
+    /** The pages it was read from. */
+    pageIds: number[];
     /** The fan of each chat as read, their money with them. */
     fans: ShiftReviewFanRow[];
     /** Who was sent a PPV in the shift, and the sales of a PPV to them after it. */
@@ -929,6 +931,7 @@ export async function computeShiftReview(
   return {
     review, pagesLeftOut, pagesRead: pages.length,
     from: {
+      pageIds,
       fans: talk.fans.map(({ pageId, conv }) => fanMoney.get(`${pageId}:${conv}`)!),
       ppvFans,
       purchases: purchases.map((sale) => sale.transactionId),
