@@ -63,8 +63,8 @@ describe("the rows of a shift's numbers", () => {
     if (!testDb) return context.skip();
     const alone = new RowsBench(testDb.pool, [workKind, shiftQualityKind]);
     alone.now = bench.now;
-    // A hand-in tells of its new version; the numbers name nobody.
-    expect(await alone.touch("shiftQuality")).toMatchObject({ missed: [], unseeded: [], unlisted: [], idle: ["shift_handin_versions", "users"], broken: [] });
+    // A hand-in tells of its new version; the numbers name nobody, and a note on them changes none.
+    expect(await alone.touch("shiftQuality")).toMatchObject({ missed: [], unseeded: [], unlisted: [], idle: ["review_notes", "shift_handin_versions", "users"], broken: [] });
     expect(await alone.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 

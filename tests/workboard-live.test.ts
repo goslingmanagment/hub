@@ -16,6 +16,7 @@ import {
   readWorkboardLive,
   type LiveViewer,
 } from "../apps/runtime/src/services/workboard-live.ts";
+import type { WorkboardFeed } from "../apps/runtime/src/workboard/stream.ts";
 
 // Workboard's live door: a reader learns that something THEY see changed, and nothing of the rest — not another page,
 // not the owner's money; the tabs waiting are let go before the process stops.
@@ -203,7 +204,7 @@ describe("the door", () => {
     const db = { query: { configSettings: { findFirst: async () => undefined } } };
     const app = { db, config: { workboardLive: false } } as unknown as AppContext;
     const owner = { authMethod: "session", authSessionId: 1, assignedPageIds: [], user: { id: 1, username: "o", role: "owner" } } as unknown as HumanAuthPrincipal;
-    await expect(readWorkboardLive(app, live, owner, { wait: 0 }, new AbortController().signal)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(readWorkboardLive(app, { live, feed: {} as WorkboardFeed }, owner, { wait: 0 }, new AbortController().signal)).rejects.toMatchObject({ statusCode: 404 });
     expect(read).not.toHaveBeenCalled();
   });
 });

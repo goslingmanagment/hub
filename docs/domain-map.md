@@ -34,7 +34,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     fails without it) and its columns under `wb_track` (the loop reads as `wb_projector` up to the first write).
   - A rule has one home: a kind calls what the old read calls, from a pure module named in `kindServices` (`eslint.config.mjs`).
   - `person` — everyone of the registry, for their team; in their own row, `own`: «Начало» and the records of their teams.
-    `teamPeople`, `teamRoles`, `accountStart` are made of it. Not in it, so read the old way: what only Hub «Люди» shows (contacts,
+    `teamPeople`, `teamRoles`, `accountStart` are made of it. A chatter in their first week has `newcomer`, for the owner and
+    whoever leads them: «Начало» on the pages the reader sees, when they first worked (`teamNewcomers`, with the numbers of `shiftQuality`). Not in it, so read the old way: what only Hub «Люди» shows (contacts,
     keys, notes, the owner's list) and where a person is paid: the row knows only since when it is written.
     The role reads `users.has_password`, `person_payout_details.written_at` and, every quarter of an hour, `wb_v_login_seen`.
   - «Ждут вас» is five kinds: `matter` (the open ones; what a matter with money saw is the owner's alone, in `owner_doc`),
@@ -78,11 +79,20 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     the first day the book covers. `teamShifts` is made of it. The rule is `chatter-work.ts` on both roads. One going on keeps moments (the
     last action, since when it is silent) and its reader counts the minutes (`workAt`), so the clock writes nothing; it ends at its `due_at`.
     A late minute, a hand-in, a line of the schedule leads to every piece of that person it can reach, and a key no piece has goes.
+    Whether its review has a note is told to the owner and to whoever leads a team.
+  - `team` — a model's chat team with its schedule around today and who of it is on a shift, a row a model, for the owner and
+    its lead. Who is late and which hours are nobody's are counted at the moment asked (`packages/shared/src/wb/today.ts`), so the row
+    turns at a Moscow midnight alone. `workboardToday` is made of it, of `work`, of the word a report leaves to the next shift
+    (`handover` of `report`, for whoever was given a page of it) and of `custom`.
+  - `shiftLive` — who waits for a person in their shift going on, by the rules of «Моя смена» (`shift-live-facts.ts`), theirs
+    alone. Counted anew once a minute, as `shiftQuality` is; what is late at a moment, `packages/shared/src/wb/shift-live.ts`. It names fans: a page
+    taken from the login changes it at once. `accountShiftLive` is made of it. Whether a page's events come is `wb_v_page_stops` (0515).
+  - `workboardNav` is made of what its parts are; what no row has (`WbNavAside`: «Обучение», the rule's day, OnlyFans' switch)
+    the server gives the builder as its question. The menu of a login of nobody is the old read's.
   - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`, since 09.11.2026: a closed one as the job
     stored it (`shift_numbers`, 0512), one going on counted from its messages once a minute, at its login's own second. The count is
     `shift-count.ts` (the facts of a review in `shift-review-facts.ts`) on both roads, what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
-    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`. `accountShiftLive` stays on the old read: it is
-    about chats — who waits this second, what the page's socket saw — and of no shift's row.
+    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
@@ -138,6 +148,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
     row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told to
     forget it (`revoke`) and asks for the rows anew.
+  - The old «what changed» (`workboardLive`, ChatGoose's `shiftReportLive`) looks at the same rows once every kind that has a
+    topic (`packages/shared/src/wb/topics.ts`) is filled: its cursor is the lanes' (`workboard/live.ts`), and no print of the
+    tables is taken. The api's memory of old answers is dropped by the stream too.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
     changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in. No handler does anything for it.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
@@ -152,7 +165,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory alone: the page's
     `#wb-snapshot`, one stream of changes, the rest loaded beside it. A screen reads `useAnswer(builder, question, old query)` in
     its `data.ts`: no snapshot, or a 404 of `rows`, and the old query answers. A read not made of rows hears of a change by the
-    topics its kind has in `signals.ts`. A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
+    topics its kind has (`packages/shared/src/wb/topics.ts`). A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
     `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step).

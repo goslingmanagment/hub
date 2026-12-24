@@ -53,6 +53,7 @@ import {
   HANDIN_LOOKBACK_DAYS,
   claimedSale,
   classifySale,
+  commentText,
   lineAmount,
   modelComment,
   reasonWords,
@@ -210,6 +211,14 @@ export function commentsOf(
   const pages = postPagesOf(report, subject).map((page) => page.pageLabel).filter((label) => cutTo === null || cutTo.has(label));
   return modelsOfPages(catalog, pages).map((model) => ({ modelSlug: model.slug, modelName: model.name, comment: modelComment(report, model.slug) }));
 }
+
+/** What a report's comments say to whoever works these pages of its shift: their models' own, as one text; empty — nothing to them. Pure. */
+export function handoverText(report: ReportComments, catalog: Pick<PageCatalog, "info">, pageLabels: readonly string[]): string {
+  return commentText(report, modelsOfPages(catalog, pageLabels), { line: (name, text) => `${name}: ${text}`, separator: " · " }).trim();
+}
+
+/** Whether a report says anything to anyone after its shift. Pure. */
+export const saysSomething = (report: ReportComments): boolean => [report.comment, ...Object.values(report.modelComments)].some((text) => text.trim() !== "");
 
 /** How a reader sees a report: whole or cut to their pages (`cutTo`), before anything is handed in or not. */
 export interface ReportAccess {

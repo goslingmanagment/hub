@@ -8,7 +8,7 @@ import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KE
  * A new kind says here how deep it goes.
  */
 const DEPTHS: Record<WbKindName, "whole" | "days" | "own" | "asked"> = {
-  page: "whole", person: "whole", presence: "whole", sourceHealth: "whole",
+  page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
   work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "own", reportNote: "days", sale: "days",

@@ -477,6 +477,8 @@ export interface WbReportOpenDoc extends WbReportStill, WbReportPerson {
   item: WbShiftReportItem | null;
   /** Null — the shift is gone, or on none of the pages of the reader's teams. */
   card: WbReportCard | null;
+  /** Its comments as whoever works the pages of the shift after them reads them; no field — it has none. Empty — it says nothing of their pages' models. */
+  handover?: { pages: string[]; text: string };
   /** The person's own reading alone. */
   own: {
     /** Null — the shift is gone. */

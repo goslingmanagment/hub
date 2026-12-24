@@ -1,11 +1,12 @@
 import { hasLaterHandinShift, type Database } from "@agency_hub_core/db";
-import { moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportCard, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
+import { HANDOVER_MS, moscowDayOfMs, otherShiftsOf, type WbOwnShift, type WbReportCard, type WbReportDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { SALE_RULE } from "./sale-rule.ts";
-import { HANDOVER_MS } from "./shift-handin-rules.ts";
 import { arrivingOf, homesOfShifts, ownShiftOf, phaseOf } from "./shift-report-board-view.ts";
 import { reportCardOf } from "./shift-report-card.ts";
-import { pageCatalog, personAccess, readSubjectOf, reportDateOf, shiftPageLabels, type PageCatalog, type Subject } from "./shift-report-draft.ts";
+import {
+  handoverText, pageCatalog, personAccess, readSubjectOf, reportDateOf, saysSomething, shiftPageLabels, type PageCatalog, type Subject,
+} from "./shift-report-draft.ts";
 import { isTake, TAKE_NOTICE_MS } from "./shift-report-phases.ts";
 import { isGone, listItemFor, pressHashesOf, provisionalOf, readReportFacts, reportFor, type ReportFacts, type ReportReader } from "./shift-report-read.ts";
 
@@ -97,10 +98,13 @@ export function reportRowFor({ facts, shift, arriving }: ReportRow, viewer: Pick
   const { lines, ...still } = reportFor(facts, reader);
   const { view } = still.report;
   const draftTotalMills = view?.source === "draft" ? view.totalMills : null;
+  const given = own || isGone(subject) || facts.handin === null || !saysSomething(facts.handin) ? []
+    : shiftPageLabels(subject.shift).filter((label) => viewer.assignedPages?.has(catalog.idOf.get(label) ?? -1) === true);
   return {
     is: "report", ...person, ...still,
     item: listItemFor(facts, reader, draftTotalMills),
     card: cardFor(facts, viewer, draftTotalMills),
+    ...(given.length === 0 ? {} : { handover: { pages: given, text: handoverText(facts.handin!, catalog, given) } }),
     own: !own ? null : { shift, arriving, ...pressHashesOf(facts, lines) },
   };
 }

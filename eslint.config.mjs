@@ -77,6 +77,7 @@ const kindServices = [
   "schedule-slots.ts",
   "share-days.ts",
   "shift-count.ts",
+  "shift-live-facts.ts",
   "shift-report-row.ts",
   "shift-review-facts.ts",
   "team-question-docs.ts",

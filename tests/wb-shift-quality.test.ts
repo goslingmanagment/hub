@@ -75,7 +75,7 @@ function shift(userId: number, personId: number, from: number, to: number | null
   const row = { i: workKeyOf(userId, at(from)), r: 1, u: userId, d: new Date(at(from) + 3 * 60 * MINUTE).toISOString().slice(0, 10) };
   const last = iso(to ?? from + 60);
   const work: WbWorkDoc = {
-    kind: "shift", username: `login-${userId}`, personId, startedAt: iso(from), endedAt: to === null ? null : iso(to), workedMinutes: 100, pauses: [],
+    kind: "shift", username: `login-${userId}`, name: `Person ${personId}`, personId, startedAt: iso(from), endedAt: to === null ? null : iso(to), workedMinutes: 100, pauses: [],
     lastInputAt: last, lastBeatAt: last, silentFrom: null, holdsSales: true,
     pages: Object.keys(byPage).map((id) => ({ id: Number(id), label: `page-${id}`, activeMinutes: 60, messages: 10, salesSince: iso(from) })),
   };

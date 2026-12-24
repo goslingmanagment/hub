@@ -77,7 +77,7 @@ const iso = (minute: number) => new Date(at(minute)).toISOString();
 const piece = (userId: number, from: number, to: number | null, more: Partial<WbWorkDoc> = {}): WireRow<"work"> => ({
   k: "work", i: workKeyOf(userId, at(from)), r: 1, u: userId, d: new Date(at(from) + 3 * 60 * MINUTE).toISOString().slice(0, 10),
   x: {
-    username: `login-${userId}`, personId: null, kind: "shift", startedAt: iso(from), endedAt: to === null ? null : iso(to), workedMinutes: 100, pauses: [],
+    username: `login-${userId}`, name: `login-${userId}`, personId: null, kind: "shift", startedAt: iso(from), endedAt: to === null ? null : iso(to), workedMinutes: 100, pauses: [],
     lastInputAt: iso(to ?? from + 100), lastBeatAt: iso(to ?? from + 100), silentFrom: null, holdsSales: true,
     pages: [{ id: 1, label: "one", activeMinutes: 90, messages: 60, salesSince: iso(from) }, { id: 2, label: "two", activeMinutes: 5, messages: 0, salesSince: null }],
     ...more,

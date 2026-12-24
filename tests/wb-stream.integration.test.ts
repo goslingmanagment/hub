@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveResponse } from "@agency_hub_core/contracts";
 import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride } from "@agency_hub_core/db";
 import { parseWbCursor, type WbEvent, type WbRowsAnswer } from "@agency_hub_core/shared";
 
@@ -197,6 +198,34 @@ describe("Workboard's rows on the wire", () => {
     const later = await rename("mia-1");
     expect(framesOf(await waiting).some(named(later))).toBe(true);
     tab.close();
+  });
+
+  it("say which topics changed to a page and an extension that know of no stream", async (context) => {
+    if (!testDb) return context.skip();
+    await setConfigOverride(app.db, { key: "workboardLive", value: true, userId: null, groupId: randomUUID() });
+    const told = async (answer: ReturnType<typeof get>) => {
+      const response = await answer;
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<WorkboardLiveResponse>();
+    };
+    const tab = (who: string, since?: string, wait = 0) =>
+      told(get(who, `/api/v1/workboard/live?wait=${wait}${since === undefined ? "" : `&since=${encodeURIComponent(since)}`}`));
+    const goose = (since: string) => told(asChatGoose(`/api/v1/shift-reports/live?since=${encodeURIComponent(since)}`));
+
+    const [boss, anna] = [await tab("boss"), await tab("anna")];
+    expect([boss.changed, anna.changed]).toEqual([[], []]);
+    // Another's rights, and the cursor of the print of the database: nobody knows what changed since.
+    for (const since of [boss.cursor, "a.b.c.d.e.f.g.h"]) expect((await goose(since)).changed).toEqual(WORKBOARD_LIVE_TOPICS);
+    const chat = (await goose("x")).cursor;
+    expect((await goose(chat)).changed).toEqual([]);
+    await rename("ada-1");
+    const [bossNow, annaNow] = [await tab("boss", boss.cursor), await tab("anna", anna.cursor)];
+    expect([bossNow.changed, annaNow.changed, (await goose(chat)).changed]).toEqual([["people"], [], []]);
+    const waiting = tab("anna", annaNow.cursor, 20);
+    await sleep(300);
+    await rename("mia-1");
+    expect((await waiting).changed).toEqual(["people"]);
+    expect((await goose(chat)).changed).toEqual(["people"]);
   });
 
   it("lose nothing when a connection breaks: the tab's, the one that hears, the database's", async (context) => {

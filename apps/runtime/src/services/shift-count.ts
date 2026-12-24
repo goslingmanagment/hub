@@ -26,7 +26,7 @@ import {
   type ShiftReviewSendRow,
 } from "@agency_hub_core/db";
 import {
-  autoOpenings, mergeShiftNumbersParts, shiftPaceBuckets, shiftPulseMinutes, type ComputedWork, type ShiftNumbersRow,
+  autoOpenings, mergeShiftNumbersParts, shiftPaceBuckets, shiftPageLabels, shiftPulseMinutes, type ComputedWork, type ShiftNumbersRow,
 } from "@agency_hub_core/shared";
 
 import type { PersonWork } from "./chatter-shifts.ts";
@@ -40,7 +40,6 @@ import {
   pagesWithAllFans,
   piecesOf,
   shiftChatsOf,
-  shiftPageLabels,
   shiftRuleDataOf,
   workedWindowsOf,
   type ClampedColleagueSpan,

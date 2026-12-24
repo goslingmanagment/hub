@@ -1,5 +1,6 @@
 import type { WorkboardNavResponse } from "@agency_hub_core/contracts";
 import { hasShiftRows } from "@agency_hub_core/db";
+import type { WbNavAside } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { principalKeyOf } from "./analytics-budget.ts";
@@ -23,25 +24,28 @@ export function readWorkboardNav(app: AppContext, principal: HumanAuthPrincipal)
   return remembered(app, `workboardNav|${principalKeyOf(principal)}`, screenKeep("matters", "customs", "people"), () => navOf(app, principal));
 }
 
+/** What of the menu is in none of Workboard's rows. */
+export async function readNavAside(app: Pick<AppContext, "db" | "config">, principal: HumanAuthPrincipal): Promise<WbNavAside> {
+  const [learn, rule] = await Promise.all([readLearnPages(app, principal), readScreensRule(app.db)]);
+  return { learn: learn.pages.length > 0, ruleFrom: rule?.from ?? null, ofapiEnabled: principal.user.role === "owner" ? Boolean(app.config.ofapiApiKey) : null };
+}
+
 async function navOf(app: AppContext, principal: HumanAuthPrincipal): Promise<WorkboardNavResponse> {
-  const [start, learn, sources, pulse, waiting, rule, hasOwnShifts] = await Promise.all([
+  const [start, aside, sources, pulse, waiting, hasOwnShifts] = await Promise.all([
     readAccountStart(app, principal),
-    readLearnPages(app, principal),
+    readNavAside(app, principal),
     fanSources(app, principal),
     pulsePages(app, principal),
     waitingCount(app, principal),
-    readScreensRule(app.db),
     loginsOfPersonOf(app.db, principal.user.id).then((logins) => hasShiftRows(app.db, logins.userIds)),
   ]);
   return {
+    ...aside,
     ownName: start.person?.displayName ?? start.username,
     newcomer: principal.user.role === "chatter" && start.start?.newcomer === true && start.start.done < start.start.total,
-    learn: learn.pages.length > 0,
     sources: sources.sources.length,
     pulsePages: pulse.pages.length,
     waitingCount: waiting,
-    ruleFrom: rule?.from ?? null,
-    ofapiEnabled: principal.user.role === "owner" ? Boolean(app.config.ofapiApiKey) : null,
     hasOwnShifts,
   };
 }

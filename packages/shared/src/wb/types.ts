@@ -11,7 +11,7 @@ export type WbLane = "chat" | "work";
 
 /** Every kind of row and the lane that writes it. */
 export const WB_KIND_LANES = {
-  page: "work", person: "work", work: "work", sale: "work", shift: "work", shiftQuality: "work", dayPage: "work", report: "work",
+  page: "work", person: "work", team: "work", work: "work", sale: "work", shift: "work", shiftQuality: "work", shiftLive: "work", dayPage: "work", report: "work",
   reportNote: "work", custom: "work", customBoard: "work", customDetail: "work", finding: "work", pot: "work", matter: "work", matterCheck: "work",
   waitingOrders: "work", question: "work", heldSend: "work",
   moneyTask: "work", ledgerPay: "work", ledgerReport: "work", ledgerQuestion: "work", guide: "work",

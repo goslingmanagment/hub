@@ -45,6 +45,7 @@ import {
   type SaleFacts,
   type ShiftSale,
 } from "@agency_hub_core/db";
+import { shiftPageLabels } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
@@ -64,7 +65,7 @@ import {
 } from "./sale-rule-screens.ts";
 import {
   CYRILLIC_RE, SENDABLE_FEATURES, chatGenerationsOf, chatKey, chatOriginsOf, colleagueSpansOf, marksOf, pagesWithAllFans, pageWatchesOf, piecesOf, ruleMessageOf, seenMessage,
-  shiftChatsOf, shiftPageLabels, waitRowsOf, workedWindowsOf,
+  shiftChatsOf, waitRowsOf, workedWindowsOf,
 } from "./shift-review-facts.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";

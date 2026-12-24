@@ -7,6 +7,7 @@ import {
   type TeamNewcomersResponse,
   type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
+import { accountShiftLiveBuilder, teamNewcomersBuilder, workboardTodayBuilder } from "@agency_hub_core/shared";
 
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireOwner, requireSessionUser } from "../../services/auth.ts";
@@ -19,6 +20,7 @@ import { readTeamNewcomers } from "../../services/team-newcomers.ts";
 import { readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { ledPagesFor, teamPagesFor } from "../../services/teams.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
 
@@ -87,7 +89,9 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     reply.header("cache-control", "private, no-store");
-    return readAccountShiftLive(appContext, principal);
+    requireSessionUser(principal);
+    const old = () => readAccountShiftLive(appContext, principal);
+    return await fromRows<object, AccountShiftLiveResponse | null>(appContext, principal, accountShiftLiveBuilder, {}, old) ?? await old();
   });
 
   // «Сегодня» reads what is going on now from the shared recent read (recent-work.ts) in tens of milliseconds: a turn of
@@ -96,8 +100,9 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "workboardToday", lane: "fast", principal, keep: screenKeep("shifts", "report", "customs", "people") },
-      (app) => readWorkboardToday(app, principal));
+    return fromRows(appContext, principal, workboardTodayBuilder, {}, () =>
+      analyticsRead(appContext, reply, { op: "workboardToday", lane: "fast", principal, keep: screenKeep("shifts", "report", "customs", "people") },
+        (app) => readWorkboardToday(app, principal)));
   });
 
   server.get("/api/v1/team/newcomers", { schema: routeSchemas.teamNewcomers }, async (request, reply): Promise<TeamNewcomersResponse> => {
@@ -106,9 +111,10 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     requireSessionUser(principal);
     // Whose newcomers they are and what is seen of them, read anew every time: a team taken away is another answer.
     const [pageScope, led] = await Promise.all([teamPagesFor(appContext, principal), ledPagesFor(appContext, principal)]);
-    return analyticsRead(appContext, reply, {
+    const old = () => analyticsRead(appContext, reply, {
       op: "teamNewcomers", principal, pageScope: pageScope ?? "all", query: { led },
       keep: watchedKeep(5 * 60_000, "people", "shifts"),
     }, (app) => readTeamNewcomers(app, principal));
+    return await fromRows(appContext, principal, teamNewcomersBuilder, {}, old) ?? await old();
   });
 }

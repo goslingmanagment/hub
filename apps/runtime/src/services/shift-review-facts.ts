@@ -519,12 +519,6 @@ export function shiftRuleDataOf(
   };
 }
 
-/** The shift's pages as «Смены» lists them: most messages first, then most active minutes. Pure. */
-export function shiftPageLabels(shift: Pick<ComputedWork, "pages" | "messages">): string[] {
-  return [...new Set([...shift.pages.keys(), ...shift.messages.keys()])]
-    .sort((a, b) => (shift.messages.get(b) ?? 0) - (shift.messages.get(a) ?? 0) || (shift.pages.get(b) ?? 0) - (shift.pages.get(a) ?? 0) || a.localeCompare(b));
-}
-
 /** Maximum grace past the chatter's scheduled slot end when an incoming colleague arrives late, minutes. */
 export const SHIFT_REVIEW_HANDOVER_SOFT_JOIN_MINUTES = 15;
 /** Maximum window after the chatter's scheduled slot end to recognize a colleague as that slot's incoming successor, minutes. */

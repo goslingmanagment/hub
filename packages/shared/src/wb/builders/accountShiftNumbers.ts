@@ -1,9 +1,9 @@
 import type { WbBuilder } from "../builder.ts";
 import { lastDaysOf, ownShiftsWindow, ownWindowHoldsDay, ownWorkDay } from "../own-window.ts";
 import {
-  averageShiftQuality, numbersOf, qualityOfRow, shiftQualityOf, type PeriodQuality, type ShiftQuality, type ShownShiftNumbers,
+  averageShiftQuality, numbersOf, shiftQualityOf, type PeriodQuality, type ShiftQuality, type ShownShiftNumbers,
 } from "../shift-numbers.ts";
-import { shiftsWithNumbers, type NumberedShift } from "../shift-quality.ts";
+import { shiftsWithNumbers, teamAverageOf, type NumberedShift } from "../shift-quality.ts";
 import { middleOfWork, type ComputedWork } from "../work.ts";
 
 export interface WbAccountShiftNumbersQuery {
@@ -58,16 +58,6 @@ export function ownNumbersOf(
       quality: one.quality,
       numbers: one.numbers,
     })),
-  };
-}
-
-/** The team's average over its closed shifts; null — none. `personOf` — a login of nobody is a person of its own. Pure. */
-export function teamAverageOf<Shift extends Pick<NumberedShift, "userId" | "row">>(
-  closed: readonly Shift[], personOf: (shift: Shift) => number | null,
-): WbAccountShiftNumbers["team"] {
-  return closed.length === 0 ? null : {
-    ...averageShiftQuality(closed.map((one) => qualityOfRow(one.row))),
-    people: new Set(closed.map((one) => personOf(one) ?? -one.userId)).size,
   };
 }
 

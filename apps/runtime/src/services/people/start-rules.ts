@@ -44,6 +44,29 @@ export function isNewcomerRow(row: Pick<PersonRow, "kind" | "role" | "state">): 
   return row.kind === "human" && row.role === "chatter" && (row.state === "invited" || row.state === "set_up");
 }
 
+/** A working chatter is a newcomer this long after their first minute in the extension. */
+export const FIRST_WEEK_MS = 7 * 24 * HOUR_MS;
+
+/** Whether «Команда → Новички» has them at `now`: not working yet, or in their first week. Pure. */
+export function inFirstWeek(row: Pick<PersonRow, "kind" | "role" | "state">, facts: Pick<StartFacts, "firstActive">, now: Date): boolean {
+  if (isNewcomerRow(row)) return true;
+  return row.kind === "human" && row.role === "chatter" && row.state === "working"
+    && facts.firstActive !== null && now.getTime() - facts.firstActive.minute.getTime() < FIRST_WEEK_MS;
+}
+
+/** «Начало» as someone who sees these pages alone (null — every one) may see it: the pages opened and where they first worked. Pure. */
+export function startOnPages<Start extends Pick<PersonStart, "pages" | "firstActivity">>(
+  start: Start | null, facts: { pages: readonly { pageId: number; label: string }[]; firstActive: { pageId: number } | null }, seen: ReadonlySet<number> | null,
+): Start | null {
+  if (start === null || seen === null) return start;
+  const labels = new Set(facts.pages.filter((page) => seen.has(page.pageId)).map((page) => page.label));
+  return {
+    ...start,
+    pages: start.pages.filter((page) => labels.has(page.pageLabel)),
+    firstActivity: facts.firstActive !== null && seen.has(facts.firstActive.pageId) ? start.firstActivity : null,
+  };
+}
+
 /** The facts of many people, read once for all of them. */
 export async function loadStartFacts(db: Database, rows: readonly PersonRow[]): Promise<Map<number, StartFacts>> {
   const facts = new Map<number, StartFacts>();

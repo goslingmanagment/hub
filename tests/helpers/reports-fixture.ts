@@ -255,6 +255,8 @@ export async function seedReports(app: AppContext, pool: Pool) {
     bellaChecking: await handin(users.bella, people.bella, shifts.bellaChecking, "2026-12-19", { phase: "checking", phase_at: "2026-12-20T14:55:00Z", comment: "See fan two" }),
     coraDropped: await handin(users.cora, people.cora, shifts.coraDropped, "2026-12-18", counted("2026-12-18T15:00:00Z", 1)),
   };
+  // What the lead wrote to Bella of the shift she handed in.
+  await insert("review_notes", { shift_id: shifts.bellaCounted, chatter_user_id: users.bella, author_user_id: users.lena, text: "Well done" });
   const reviewer = await insert("agent_keys", { name: "reviewer", key_prefix: "test", key_digest: "1".repeat(64), capabilities: ["review:shift_reports"], page_ids: [pages.main], expires_at: "2027-12-01T00:00:00Z", created_by: users.boss });
   await insert("person_agent_keys", { agent_key_id: reviewer, person_id: await insert("people", { code: "reviewer", display_name: "Проверка", kind: "agent", role: "agent", state: "working", origin: "owner" }) });
 

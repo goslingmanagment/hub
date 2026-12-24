@@ -1,3 +1,4 @@
+import { WB_TOPICS } from "@agency_hub_core/shared";
 import { z } from "zod";
 
 import { businessDate, errorResponseSchema } from "./primitives.ts";
@@ -8,19 +9,14 @@ import { businessDate, errorResponseSchema } from "./primitives.ts";
  * **Live** (`workboardLive`, and `shiftReportLive` for the extension's «Отчёт»: one answer, two addresses). A tab asks
  * with the cursor it has and waits up to `wait` seconds; it is answered as soon as something the READER sees changed,
  * with the topics to read again. No event carries data: the tab reads the screens it has open as it always did. The
- * cursor is a keyed hash of what the reader sees, topic by topic: it says nothing about anyone else's activity, and one of
- * another process (a restarted Hub) simply reads as «everything changed».
+ * cursor says nothing about anyone else's activity, and one Hub does not know (of another process, of another way to look:
+ * a print of the database, or Workboard's rows) simply reads as «everything changed».
  *
  * **Menu** (`workboardNav`): what Workboard's frame needs to draw the menu, in one small read.
  */
 
-/**
- * What a screen is made of, as the live door names it. `sales` — the pages' sales, whose they are, what is said and
- * decided about them, their reversals; `shifts` — who works now; `sent` — messages written by the team (at most once in
- * 15 seconds); `pulse` — tasks, held chats, holds; `customs` — the customs and their findings; `report` — shift reports;
- * `matters` — what waits for the reader; `people` — the registry and the schedule.
- */
-export const WORKBOARD_LIVE_TOPICS = ["sales", "shifts", "sent", "pulse", "customs", "report", "matters", "people"] as const;
+/** What a screen is made of, as the live door names it (packages/shared, wb/topics.ts). */
+export const WORKBOARD_LIVE_TOPICS = WB_TOPICS;
 
 /** The longest wait, seconds. A hidden tab's; a visible one waits 10, the extension's frame does not wait (0). */
 export const WORKBOARD_LIVE_MAX_WAIT_SECONDS = 25;

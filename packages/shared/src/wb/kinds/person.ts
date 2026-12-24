@@ -20,6 +20,17 @@ export interface WbPersonDoc {
   pageSchedules: WbScheduleSlot[];
   /** In the reader's own row alone. */
   own?: WbPersonOwn;
+  /** Of a chatter not working yet, or in the week from their first minute of work: for the owner and whoever leads a team of theirs. */
+  newcomer?: WbPersonNewcomer;
+}
+
+/** The first week of a chatter, on the reader's pages. */
+export interface WbPersonNewcomer {
+  start: WbPersonStart | null;
+  /** The beginning of their first minute of work. Null — there was none, or `elsewhere`. */
+  firstActiveAt: string | null;
+  /** It was on a page the reader does not see: when, is not told. */
+  elsewhere?: true;
 }
 
 export interface WbPersonLogin {
@@ -54,6 +65,8 @@ export interface WbPersonOwn {
   payoutWrittenAt: string | null;
   /** They hand shifts in through Hub. */
   submitsShift: boolean;
+  /** Hub has kept a shift or a look-in of theirs. */
+  hasShifts: boolean;
   /** The models of their teams, the live records on these, and what they may give. */
   teams: WbTeamRecords;
 }

@@ -24,6 +24,7 @@ import { questionKind } from "./kinds/question.ts";
 import { reportKind } from "./kinds/report.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { shiftKind } from "./kinds/shift.ts";
+import { shiftLiveKind } from "./kinds/shiftLive.ts";
 import { shiftQualityKind } from "./kinds/shiftQuality.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
 import { sourceKind } from "./kinds/source.ts";
@@ -32,6 +33,7 @@ import { sourceHealthKind } from "./kinds/sourceHealth.ts";
 import { sourceSyncKind } from "./kinds/sourceSync.ts";
 import { sourceTextsKind } from "./kinds/sourceTexts.ts";
 import { sourceViewKind } from "./kinds/sourceView.ts";
+import { teamKind } from "./kinds/team.ts";
 import { workKind } from "./kinds/work.ts";
 
 /** The kinds as they are, or an error that names every one that cannot be: checked once, when the process loads them. */
@@ -102,4 +104,6 @@ export const WB_KINDS = wbRegistry([
   shiftKind,
   shiftQualityKind,
   dayPageKind,
+  shiftLiveKind,
+  teamKind,
 ]);

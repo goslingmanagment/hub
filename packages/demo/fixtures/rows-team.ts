@@ -45,10 +45,11 @@ export const teamRows: DemoRows = {
   work: (request) => {
     const pages = teamViewerPages(request)!;
     const { people } = answerOf(peopleHandlers, "teamPeople", { ...request, role: "owner" })!;
+    const personOf = (userId: number) => people.find((person) => person.logins.some((login) => login.userId === userId));
     return teamWorld(request.now).shifts.filter((shift) => shift.pages.some((page) => pages.includes(page.pageLabel))).map((shift) => ({
       i: workKeyOf(shift.user.id, shift.startedAt), u: shift.user.id, d: moscowDayOfMs(shift.startedAt),
       x: {
-        username: shift.user.username, personId: people.find((person) => person.logins.some((login) => login.userId === shift.user.id))?.id ?? null,
+        username: shift.user.username, name: personOf(shift.user.id)?.displayName ?? shift.user.username, personId: personOf(shift.user.id)?.id ?? null,
         kind: "shift", startedAt: isoAt(shift.startedAt), lastInputAt: isoAt(shift.lastInputAt), lastBeatAt: isoAt(shift.lastBeatAt), silentFrom: null, holdsSales: true,
         ...standing(shift), pauses: standing(shift).pauses.map((pause) => ({ from: isoAt(pause.from), to: isoAt(pause.to) })),
         pages: shift.pages.map(({ pageLabel, activeMinutes, messages }) => ({

@@ -95,18 +95,19 @@ mkdirSync(join(staging, "src/shared"), { recursive: true });
 // is dependency-free (or types-only on each other). ai-stop-reason carries the
 // coach-chat isOutputExhausted predicate (spec §8) the contracts barrel
 // re-exports so out-of-workspace consumers (the extension) can apply it.
-for (const file of ["types.ts", "time.ts", "spender-retention.ts", "ai-stop-reason.ts", "ofapi-vendor-usage.ts", "ofapi-collection-registry.ts", "ofapi-read-catalog.ts", "ofapi-export-profiles.ts", "publications.ts", "money.ts", "people-messages.ts", "forbidden-words.ts", "page-manage.ts", "custom-order-rules.ts", "waiting-groups.ts"]) {
+for (const file of ["types.ts", "time.ts", "spender-retention.ts", "ai-stop-reason.ts", "ofapi-vendor-usage.ts", "ofapi-collection-registry.ts", "ofapi-read-catalog.ts", "ofapi-export-profiles.ts", "publications.ts", "money.ts", "people-messages.ts", "forbidden-words.ts", "page-manage.ts", "custom-order-rules.ts", "waiting-groups.ts", "chat-team.ts"]) {
   stageFile(`packages/shared/src/${file}`, join(staging, `src/shared/${file}`), []);
 }
 writeFileSync(
   join(staging, "src/shared/index.ts"),
-  'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\nexport * from "./custom-order-rules";\nexport * from "./waiting-groups";\n',
+  'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\nexport * from "./custom-order-rules";\nexport * from "./waiting-groups";\nexport * from "./chat-team";\n',
 );
 
 // Workboard's rows on the wire: the answers' shapes and every file they reach. The kinds of questions are a contract's too,
-// and so are a shift's numbers, the window of a person's shifts and when a piece of work is over.
+// and so are a shift's numbers, who waits in one going on, the window of a person's shifts, when a piece of work is over and
+// the topics a change is told by.
 const wbFiles = new Set();
-for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/own-window.ts", "wb/shift-numbers.ts", "wb/types.ts", "wb/work.ts"]; queue.length > 0;) {
+for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/kinds/shiftLive.ts", "wb/own-window.ts", "wb/shift-live.ts", "wb/shift-numbers.ts", "wb/topics.ts", "wb/types.ts", "wb/work.ts"]; queue.length > 0;) {
   const file = queue.pop();
   if (wbFiles.has(file) || existsSync(join(staging, "src/shared", file))) continue;
   wbFiles.add(file);
@@ -116,7 +117,7 @@ for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/own-window.ts",
     queue.push(join(dirname(file), next));
   }
 }
-appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/own-window";\nexport * from "./wb/shift-numbers";\nexport * from "./wb/types";\nexport * from "./wb/work";\n');
+appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/kinds/shiftLive";\nexport * from "./wb/own-window";\nexport * from "./wb/shift-live";\nexport * from "./wb/shift-numbers";\nexport * from "./wb/topics";\nexport * from "./wb/types";\nexport * from "./wb/work";\n');
 
 const toShared = [["@agency_hub_core/shared", "../shared/index"]];
 // The contracts the SDK needs: everything the barrel reaches by relative imports, followed to the end. This used to

@@ -1,12 +1,13 @@
-import { listMatterPageLabels, listNotedShiftStarts, listPersonRows } from "@agency_hub_core/db";
+import { listNotedShiftStarts, listPersonRows } from "@agency_hub_core/db";
 import type { TeamNewcomersResponse } from "@agency_hub_core/contracts";
+import { FIRST_SHIFTS, firstShiftsUntil, NEWCOMER_NORM_DAYS, newcomersInOrder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { teamAverage } from "./account-shift-numbers.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { qualityOfRow, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ForbiddenError } from "./errors.ts";
-import { isNewcomerRow, loadStartFacts, personStart } from "./people/start-rules.ts";
+import { inFirstWeek, loadStartFacts, personStart, startOnPages } from "./people/start-rules.ts";
 import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
 
 /**
@@ -18,10 +19,6 @@ import { personOfLogin, readModelsOf, teamFactsFor, teamPagesFor, teamsOfPerson 
  */
 
 const DAY_MS = 86_400_000;
-/** A working chatter is a newcomer this long after their first minute in the extension. */
-const FIRST_WEEK_MS = 7 * DAY_MS;
-const FIRST_SHIFTS = 5;
-const NORM_DAYS = 14;
 
 export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<TeamNewcomersResponse> {
   requireSessionUser(principal);
@@ -33,18 +30,8 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
   // THE cut of every team read (services/teams.ts): a lead's newcomers' shifts are the ones on the pages of the teams the
   // lead reads, never a shift worked wholly on another model's pages; the names of the newcomer's teams likewise.
   const pageScope = await teamPagesFor(app, principal);
-  const labels = (await listMatterPageLabels(app.db)).labelOf;
-  // The page labels the reader may see; null — every one (the owner).
-  const seenLabels = pageScope === undefined ? null : new Set(pageScope.map((id) => labels.get(id)).filter((label): label is string => label !== undefined));
-  /** «Начало» as the reader may see it: the pages opened to the newcomer and where they first worked, of the reader's pages only. */
-  const startSeen = (start: ReturnType<typeof personStart>) => {
-    if (start === null || seenLabels === null) return start;
-    return {
-      ...start,
-      pages: start.pages.filter((page) => seenLabels.has(page.pageLabel)),
-      firstActivity: start.firstActivity !== null && seenLabels.has(start.firstActivity.pageLabel) ? start.firstActivity : null,
-    };
-  };
+  // Null — every page (the owner).
+  const seenPages = pageScope === undefined ? null : new Set(pageScope);
   const seenModels = owner ? everyModel : new Set(readModelsOf(teamsOfPerson(facts, personOfLogin(facts, principal.user.id))));
 
   const modelOfPage = new Map(facts.pages.map((page) => [page.pageId, page.modelId]));
@@ -52,17 +39,12 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
     const model = modelOfPage.get(row.pageId);
     return model === undefined ? [] : [model];
   }));
-  const people = (await listPersonRows(app.db)).filter((row) => row.kind === "human" && row.role === "chatter"
-    && (isNewcomerRow(row) || row.state === "working")
+  const people = (await listPersonRows(app.db)).filter((row) => row.kind === "human" && row.role === "chatter" && row.state !== "left"
     // A lead's: of a team they lead; the owner's: every one, with no team yet too.
     && (owner || [...modelsOf(row.id)].some((model) => led.has(model))));
   const startFacts = await loadStartFacts(app.db, people);
   const firstOf = (personId: number) => startFacts.get(personId)?.firstActive?.minute ?? null;
-  const newcomers = people.filter((row) => {
-    if (isNewcomerRow(row)) return true;
-    const first = firstOf(row.id);
-    return first !== null && now.getTime() - first.getTime() < FIRST_WEEK_MS;
-  });
+  const newcomers = people.filter((row) => inFirstWeek(row, startFacts.get(row.id) ?? { firstActive: null }, now));
 
   const answer: TeamNewcomersResponse["newcomers"] = [];
   for (const row of newcomers) {
@@ -72,7 +54,7 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
     let shifts: TeamNewcomersResponse["newcomers"][number]["shifts"] = [];
     if (first !== null && userIds.length > 0) {
       const from = first;
-      const to = new Date(Math.min(now.getTime(), first.getTime() + FIRST_WEEK_MS + DAY_MS));
+      const to = new Date(firstShiftsUntil(first.getTime(), now.getTime()));
       const found = await teamShiftJobs(app, { from, to, now, scope: pageScope ?? "all", userIds, fromBook: true });
       const jobs = [...found.jobs].sort((a, b) => a.shift.startedAt - b.shift.startedAt).slice(0, FIRST_SHIFTS);
       const rows = await shiftRowsOf(app, { ...found, jobs }, { fromTable: true, liveFallback: false });
@@ -98,13 +80,12 @@ export async function readTeamNewcomers(app: AppContext, principal: HumanAuthPri
       name: row.displayName,
       state: row.state === "invited" || row.state === "set_up" ? row.state : "working",
       teams,
-      start: mine ? startSeen(personStart(row, mine, now)) : null,
+      start: mine ? startOnPages(personStart(row, mine, now), mine, seenPages) : null,
       // When they first worked: only when it was on a page the reader sees (else a moment of another team's page).
-      firstActiveAt: first !== null && (seenLabels === null || seenLabels.has(startFacts.get(row.id)?.firstActive?.pageLabel ?? "")) ? first.toISOString() : null,
+      firstActiveAt: first !== null && (seenPages === null || seenPages.has(mine!.firstActive!.pageId)) ? first.toISOString() : null,
       shifts,
-      team: teams.length === 0 ? null : await teamAverage(app, { personId: row.id, from: new Date(now.getTime() - NORM_DAYS * DAY_MS), to: now, now, models: seenModels }),
+      team: teams.length === 0 ? null : await teamAverage(app, { personId: row.id, from: new Date(now.getTime() - NEWCOMER_NORM_DAYS * DAY_MS), to: now, now, models: seenModels }),
     });
   }
-  answer.sort((a, b) => (b.firstActiveAt ?? "9").localeCompare(a.firstActiveAt ?? "9") || a.name.localeCompare(b.name, "ru"));
-  return { newcomers: answer, serverNow: now.toISOString() };
+  return { newcomers: newcomersInOrder(answer), serverNow: now.toISOString() };
 }

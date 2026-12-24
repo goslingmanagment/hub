@@ -76,6 +76,7 @@ export async function listPersonStartPages(db: Database, userIds: readonly numbe
 
 export interface PersonFirstActiveMinuteRow {
   userId: number;
+  pageId: number;
   pageLabel: string;
   minute: Date;
 }
@@ -88,7 +89,7 @@ export interface PersonFirstActiveMinuteRow {
 export async function listPersonFirstActiveMinutes(db: Database, userIds: readonly number[]): Promise<PersonFirstActiveMinuteRow[]> {
   if (userIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select distinct on (u.id) u.id as user_id, pg.label, fm.minute
+    select distinct on (u.id) u.id as user_id, pg.id as page_id, pg.label, fm.minute
       from unnest(${ids(userIds)}) as u(id)
       cross join pages pg
       cross join lateral (
@@ -97,7 +98,7 @@ export async function listPersonFirstActiveMinutes(db: Database, userIds: readon
          order by c.minute limit 1
       ) fm
      order by u.id, fm.minute, pg.id`);
-  return result.rows.map((row) => ({ userId: Number(row.user_id), pageLabel: String(row.label), minute: date(row.minute) }));
+  return result.rows.map((row) => ({ userId: Number(row.user_id), pageId: Number(row.page_id), pageLabel: String(row.label), minute: date(row.minute) }));
 }
 
 /** When each login first used an invitation (set its password through it); a login never invited has no row. */

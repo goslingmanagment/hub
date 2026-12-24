@@ -105,3 +105,11 @@ export async function hasShiftRows(db: Database, userIds: readonly number[]): Pr
     select exists (select 1 from shifts where user_id = any(${sql.param([...userIds])}::bigint[])) as some`);
   return result.rows[0]?.some === true;
 }
+
+/** Of these people, the ones `hasShiftRows` says yes of. */
+export async function listPeopleWithShiftRows(db: Database, personIds: readonly number[]): Promise<Set<number>> {
+  const result = await db.execute<{ person_id: string | number }>(sql`
+    select distinct l.person_id from person_logins l
+     where l.person_id = any(${sql.param([...personIds])}::bigint[]) and exists (select 1 from shifts s where s.user_id = l.user_id)`);
+  return new Set(result.rows.map((row) => Number(row.person_id)));
+}

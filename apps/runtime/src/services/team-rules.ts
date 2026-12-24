@@ -1,5 +1,6 @@
 import { isChatTeamRole, type TeamRolesResponse } from "@agency_hub_core/contracts";
 import type { DeciderFacts, TeamFacts, TeamRoleKind } from "@agency_hub_core/db";
+import { moscowDayOfMs, TODAY_LINE_DAYS, type ScheduleLine, type WbTeamDoc } from "@agency_hub_core/shared";
 
 /**
  * The rules of teams.ts (what a team is, who leads it, who decides), pure: from the facts (`loadTeamFacts`) alone. The old
@@ -20,6 +21,8 @@ export interface ViewerTeams {
 }
 
 export const uniqueIds = (values: Iterable<number>) => [...new Set(values)].sort((a, b) => a - b);
+
+const DAY_MS = 86_400_000;
 
 /** The model of each page. */
 function modelOfPage(facts: TeamFacts): Map<number, number> {
@@ -71,6 +74,58 @@ export function chatTeamOf(facts: TeamFacts, personId: number, models?: Readonly
   const chat = new Set(facts.people.filter((person) => isChatTeamRole(person.role)).map((person) => person.personId));
   const working = facts.working.filter((row) => pages.includes(row.pageId) && chat.has(row.personId)).map((row) => row.personId);
   return { pages, people: uniqueIds([personId, ...working]) };
+}
+
+/**
+ * The members of a team: the chat team (`isChatTeamRole`: chatters and team leads, not left) working a page of the model,
+ * with their logins, by name. A content manager with working pages is not on the chat team's schedule.
+ */
+export function membersOf(facts: TeamFacts, modelId: number): Omit<WbTeamDoc["members"][number], "onShift">[] {
+  const pages = new Set(pagesOfModels(facts, [modelId]));
+  const names = new Map(facts.people.filter((person) => isChatTeamRole(person.role)).map((person) => [person.personId, person.name]));
+  const byPerson = new Map<number, Set<number>>();
+  for (const row of facts.working) {
+    if (!pages.has(row.pageId) || !names.has(row.personId)) continue;
+    byPerson.set(row.personId, (byPerson.get(row.personId) ?? new Set()).add(row.pageId));
+  }
+  return [...byPerson].map(([personId, pageIds]) => ({
+    personId,
+    name: names.get(personId)!,
+    userIds: facts.logins.filter((login) => login.personId === personId).map((login) => login.userId),
+    pageIds: [...pageIds],
+  })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+}
+
+/** The days of the swaps a team is read with at a moment (`TODAY_LINE_DAYS`). */
+export const teamLineDays = (now: Date): { from: string; to: string } => ({
+  from: moscowDayOfMs(now.getTime() - TODAY_LINE_DAYS.before * DAY_MS), to: moscowDayOfMs(now.getTime() + TODAY_LINE_DAYS.after * DAY_MS),
+});
+
+/**
+ * The chat team of a model with its schedule around now, as «Сегодня» reads it. `standing`, `swaps` — the lines of
+ * everybody, the swaps' of `teamLineDays`; `going` — the logins on a shift.
+ */
+export function teamDocOf(facts: TeamFacts, model: TeamFacts["models"][number], input: {
+  standing: readonly ScheduleLine[]; swaps: readonly ScheduleLine[]; going: ReadonlySet<number>; now: Date;
+}): WbTeamDoc {
+  const pages = new Set(pagesOfModels(facts, [model.modelId]));
+  const lead = facts.roles.find((role) => role.modelId === model.modelId && role.kind === "lead");
+  const members = membersOf(facts, model.modelId).map((member) => ({ ...member, onShift: member.userIds.some((userId) => input.going.has(userId)) }));
+  const personIds = new Set(members.map((member) => member.personId));
+  const standing = input.standing.filter((line) => personIds.has(line.personId));
+  // A line that began the evening before the first day still runs on it.
+  const from = moscowDayOfMs(input.now.getTime() - (TODAY_LINE_DAYS.before + 1) * DAY_MS);
+  const { to } = teamLineDays(input.now);
+  const runs = (line: ScheduleLine) => (line.validFrom === null || line.validFrom <= to) && (line.validTo === null || line.validTo >= from);
+  return {
+    name: model.name,
+    leadName: lead === undefined ? null : facts.people.find((person) => person.personId === lead.personId)?.name ?? null,
+    pages: facts.pages.filter((page) => pages.has(page.pageId)).map((page) => ({ id: page.pageId, label: page.label ?? "" })).sort((a, b) => a.id - b.id),
+    members,
+    scheduled: standing.length > 0,
+    lines: [...standing.filter(runs), ...input.swaps.filter((line) => personIds.has(line.personId))]
+      .map(({ personId, pageId, startMinute, endMinute, weekdays, validFrom, validTo, kind }) => ({ personId, pageId, startMinute, endMinute, weekdays, validFrom, validTo, kind })),
+  };
 }
 
 /** The team records as `me` reads them (the owner: every model's), and what `me` may give. `codes` — of `facts.people`. */

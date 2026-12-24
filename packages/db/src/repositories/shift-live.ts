@@ -293,8 +293,8 @@ export async function listFanPresence(
     select c.page_id, c.conv
     from chat_fans c
     cross join lateral (
-      select pf.external_presence_at from page_fans pf
-      where pf.fan_id = c.fan_id and pf.platform_account_id = c.page_id
+      select pf.external_presence_at from wb_v_presence pf
+      where pf.fan_id = c.fan_id and pf.page_id = c.page_id
       offset 0
     ) pf
     where c.fan_id is not null and pf.external_presence_at >= ${input.since.toISOString()}::timestamptz`);
@@ -349,23 +349,24 @@ export async function listUnseenPageSends(
   return result.rows.map((row) => ({ pageId: Number(row.page_id), conv: row.conv, observedAt: new Date(row.observed_at) }));
 }
 
-/** A page whose browser's event intake stopped: halted on a buffer it cannot take, or a loss not repaired yet. */
-export interface BrowserIntakeStopRow {
+/** Of a page's browser, what says that its events do not come, or come late. */
+export interface PageStopRow {
   pageId: number;
-  pageLabel: string;
-  /** The earlier of the halt and the loss. */
-  since: Date;
+  step: string | null;
+  haltReason: string | null;
+  haltAt: Date | null;
+  downSince: Date | null;
+  /** Its event intake is halted on a buffer it cannot take, or a loss is not repaired yet: the earlier of the two. */
+  intakeSince: Date | null;
 }
 
-export async function listBrowserIntakeStops(db: Database, pageIds: readonly number[]): Promise<BrowserIntakeStopRow[]> {
+export async function listPageStops(db: Database, pageIds: readonly number[]): Promise<PageStopRow[]> {
   if (pageIds.length === 0) return [];
-  const result = await db.execute<{ page_id: string | number; label: string; since: Date | string }>(sql`
-    select b.page_id, p.label, min(least(b.events_halted_at, b.events_gap_since)) as since
-    from page_browsers b
-    join pages p on p.id = b.page_id
-    where b.page_id = any(${sql.param(pageIds.map(String))}::bigint[])
-      and (b.events_halted_at is not null or b.events_gap_since is not null)
-    group by b.page_id, p.label
-    order by b.page_id`);
-  return result.rows.map((row) => ({ pageId: Number(row.page_id), pageLabel: row.label, since: new Date(row.since) }));
+  const result = await db.execute<{
+    page_id: string | number; step: string | null; halt_reason: string | null; halt_at: Date | string | null; down_since: Date | string | null; intake_since: Date | string | null;
+  }>(sql`select page_id, step, halt_reason, halt_at, down_since, intake_since from wb_v_page_stops where page_id = any(${sql.param(pageIds.map(String))}::bigint[])`);
+  const at = (value: Date | string | null) => (value === null ? null : new Date(value));
+  return result.rows.map((row) => ({
+    pageId: Number(row.page_id), step: row.step, haltReason: row.halt_reason, haltAt: at(row.halt_at), downSince: at(row.down_since), intakeSince: at(row.intake_since),
+  }));
 }
