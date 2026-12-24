@@ -1,17 +1,16 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { TEAM_QUESTION_KINDS, TEAM_QUESTION_KIND_WORDS, isChatTeamRole, type TeamQuestion, type TeamQuestionKind, type TeamQuestionSwap } from "@agency_hub_core/contracts";
 import { Button, ErrorState, Field, Modal, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
-import { useLivePollInterval } from "@/shared/live";
 import { Keep } from "@/shared/Keep";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { useTeamPeople } from "../team/teamPeople";
-import { QUESTIONS_KEY, teamQuestionsQuery } from "./myQuestions";
+import { QUESTIONS_KEY, SWAPS_KEY, useTeamQuestion, useTeamQuestions } from "./myQuestions";
 
 /**
  * Вопросы тому, кто решает (products plan §4.6), Workboard's door: «Спросить» in «Ждут вас» asks the decider of the
@@ -22,7 +21,7 @@ import { QUESTIONS_KEY, teamQuestionsQuery } from "./myQuestions";
 
 /** The asker's open questions, the newest first; `pending` — not read yet. */
 export function useMyOpenQuestions() {
-  const read = useQuery({ ...teamQuestionsQuery, refetchInterval: useLivePollInterval(60_000) });
+  const read = useTeamQuestions();
   return { pending: read.isLoading, questions: (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open") };
 }
 
@@ -264,12 +263,7 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
   const refresh = useRefresh();
   const queryClient = useQueryClient();
   const [line, setLine] = useState("");
-  const read = useQuery({
-    queryKey: [...QUESTIONS_KEY, "one", id],
-    queryFn: ({ signal }) => kernel.teamQuestions({ query: { id } }, { signal }),
-    meta: { suppressGlobalError: true },
-    retry: false,
-  });
+  const read = useTeamQuestion(id);
   const question = read.data?.questions[0] ?? null;
   const done = (words: string) => {
     toast.success(words);
@@ -290,7 +284,7 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
     mutationFn: () => kernel.teamSwapRevoke({ params: { id } }),
     onSuccess: () => {
       done("Подмена отменена: график этого дня как был");
-      void queryClient.invalidateQueries({ queryKey: ["team-swaps"] });
+      void queryClient.invalidateQueries({ queryKey: SWAPS_KEY });
     },
     onError: () => toast.error("Не отменилось: день мог уже наступить"),
   });

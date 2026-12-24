@@ -1,4 +1,4 @@
-import { WbRowSet, type WbEvent, type WbRowsState, type WireChange } from "@agency_hub_core/shared";
+import { WbRowSet, type WbCursor, type WbEvent, type WbRowsState, type WireChange } from "@agency_hub_core/shared";
 import { RowAnswers, type RowClock } from "./answers.js";
 import { startFeed, statusOf, type Feed, type FeedAt, type FeedPage, type FeedPort, type LinkState } from "./feed.js";
 import { RowLoader, type AskRows } from "./load.js";
@@ -13,6 +13,8 @@ import { baseOf, RowStore } from "./store.js";
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const AGAIN_MS = [SECOND, 2 * SECOND, 5 * SECOND, 15 * SECOND] as const;
+/** A write's answer waits this long for its rows: Hub has computed them by the time it answers, and they are on their way. */
+const OWN_WRITE_MS = SECOND;
 const pauseOf = (attempt: number) => AGAIN_MS[Math.min(attempt, AGAIN_MS.length - 1)]!;
 
 export interface RowsHost {
@@ -101,6 +103,18 @@ export class RowsTab {
   retry(): void {
     this.feed?.again();
     this.loader.retry();
+  }
+
+  /**
+   * The person has written something, and the rows have it from `cursor` on. Settles once they are here: whoever pressed
+   * the button gets their answer then, so what the screen does after a press is drawn on rows that know of it. They are late,
+   * or there is no connection — the answer goes on without them, and the screen says «обновляется».
+   */
+  wrote(cursor: WbCursor, pending: boolean): Promise<void> {
+    this.status.setWritten(cursor, pending);
+    const caughtUp = this.status.caughtUp(OWN_WRITE_MS);
+    this.feed?.again();
+    return caughtUp;
   }
 
   // ─────────────────────────────────────────────────────────── The stream

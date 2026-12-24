@@ -2,13 +2,12 @@ import { useCallback, useState } from "react";
 import { useMutation, useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { ClientSendCustodyListItem, ClientSendCustodyResolveBody, KernelOperationResponse } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
-import { dropMatters } from "../waiting/answered";
+import { dropLateMatters } from "../waiting/answered";
 
 /**
  * A held send's resolve — its data (the window is HeldSends.tsx; «Ждут вас»,
  * screens/waiting, opens it from the send's line):
- *   - held sends: `clientSendCustodyList`, state `held` (the shared key of
- *     src/shared/decisions.ts);
+ *   - held sends: `clientSendCustodyList`, state `held` (screens/waiting/data.ts);
  *   - fan names: `pageFanCard` per fan — Hub sends the number only.
  *
  * The one write keeps the console's request and body: a held send's resolve,
@@ -90,7 +89,7 @@ export function useResolveHeldSend() {
     mutationFn: (input: { pageLabel: string; attemptId: string; body: ClientSendCustodyResolveBody }) =>
       kernel.clientSendCustodyResolve({ params: { pageLabel: input.pageLabel, attemptId: input.attemptId }, body: input.body }),
     // Its line goes at once. The matters are not read again here: Hub takes the send off them in its next pass, a minute later.
-    onSuccess: (_answer, { attemptId }) => dropMatters(qc, (matter) => matter.kind === "send.held" && heldAttemptOf(matter) === attemptId),
+    onSuccess: (_answer, { attemptId }) => dropLateMatters(qc, (matter) => matter.kind === "send.held" && heldAttemptOf(matter) === attemptId),
     onSettled: () => qc.invalidateQueries({ predicate: isQueueKey }),
   });
 }

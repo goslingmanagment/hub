@@ -67,7 +67,7 @@ export function startRows(): void {
       else void queryClient.invalidateQueries({ queryKey: ME_KEY });
     },
   });
-  onWritten((cursor) => { if (rowsTab() === tab) tab.status.setWritten(cursor); });
+  onWritten(async (cursor, pending) => { if (rowsTab() === tab) await tab.wrote(cursor, pending); });
   if (snapshot !== null && previewId === null) {
     queryClient.setQueryData(ME_KEY, snapshot.me);
     queryClient.setQueryData(NAV_KEY, snapshot.nav);

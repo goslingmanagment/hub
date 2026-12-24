@@ -29,6 +29,11 @@ export interface DemoRequest {
   role: DemoRole;
   /** A screen's other demo state, from the `hub-demo-scenario` cookie (Система → Состояние: `healthy`). */
   scenario?: string | undefined;
+  /**
+   * Workboard made of rows, from the `hub-demo-rows` cookie, beside any role and scenario (fixtures/workboard-rows.ts): `1` —
+   * all is well. No cookie — Hub with the switch off, and the screens read as before.
+   */
+  rows?: string | undefined;
   /** The narrow web session the extension opens (`/__demo/role?as=chatter&narrow=1`): it is not told where payouts go, as on Hub. */
   narrow?: boolean;
   /** A cookie of the demo browser: a fixture's own switch (the board «Кастомы» reads `hub-demo-customs`). */

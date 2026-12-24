@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Card, EmptyState, ErrorState, LinkButton, Segmented, Skeleton, StatusDot, Tabs, toast } from "@agency_hub_core/ui";
@@ -16,7 +16,7 @@ import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
 import { usePersonCard, usePersonShifts, usePersonStats } from "./data.js";
-import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, type RegistryLogin, type RegistryPerson } from "./registry.js";
+import { isNewcomerRow, liveLogins, TEAM_ROLES_KEY, useOwnerCard, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
 import { WorkTab } from "./WorkTab.js";
@@ -169,7 +169,7 @@ function useFirstTab(person: RegistryPerson | null, bare: boolean): PersonTab {
  */
 function LeadTeamRoles({ person }: { person: RegistryPerson }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: TEAM_ROLES_KEY, queryFn: ({ signal }) => kernel.teamRoles({ signal }) });
+  const read = useTeamRoles();
   const set = useMutation({
     mutationFn: (change: TeamRoleChange) => kernel.teamRoleSet({ body: { personCode: person.code, ...change } }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: TEAM_ROLES_KEY }),
@@ -188,8 +188,6 @@ function LeadTeamRoles({ person }: { person: RegistryPerson }) {
     />
   );
 }
-
-const TEAM_ROLES_KEY = ["team", "roles"] as const;
 
 /** The login whose numbers Работа and Продажи show by default: a working one, a chatter's first. */
 function defaultLogin(logins: readonly RegistryLogin[]): RegistryLogin | null {

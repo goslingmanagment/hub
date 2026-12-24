@@ -1,6 +1,8 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { demoError, queryNumber, type DemoHandlers } from "../core.ts";
 import { DEMO_MODELS } from "../world.ts";
+import { peopleHandlers } from "./people.ts";
+import { answerOf } from "./rows.ts";
 import { chatterLeads } from "./shell.ts";
 
 /**
@@ -35,8 +37,10 @@ export const teamsHandlers: DemoHandlers = {
       return demoError(403, "Forbidden", "Это может тот, кто ведёт команду этой модели");
     }
     const at = records.findIndex((one) => one.personCode === body.personCode && one.modelId === body.modelId && one.kind === body.kind);
+    const person = answerOf(peopleHandlers, "teamPeople", { ...request, role: "owner" })?.people.find((one) => one.code === body.personCode);
+    if (person === undefined) return demoError(404, "Not Found", "No such person");
     if (body.granted && at < 0) {
-      records.push({ personId: 0, personCode: body.personCode, personName: body.personCode, modelId: body.modelId, kind: body.kind, grantedByName: "вы", grantedAt: request.now.toISOString() });
+      records.push({ personId: person.id, personCode: person.code, personName: person.displayName, modelId: body.modelId, kind: body.kind, grantedByName: "вы", grantedAt: request.now.toISOString() });
     }
     if (!body.granted && at >= 0) records.splice(at, 1);
     return { changed: true, savedAt: request.now.toISOString() };

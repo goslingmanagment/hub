@@ -27,6 +27,7 @@ function principal(request: DemoRequest) {
     teams: user.role === "team_lead" ? { mine: [], view: [], lead: [1] }
       : user.role === "chatter" ? { mine: [1], view: [], lead: chatterLeads(request) ? [1] : [] }
         : { mine: [], view: [], lead: [] },
+    ...(request.narrow === true ? { narrow: true as const } : {}),
   };
 }
 

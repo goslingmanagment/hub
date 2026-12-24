@@ -14,9 +14,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kernelOperations } from "../sdk/src/operations.ts";
 import { routeSchemas } from "../contracts/src/routes.ts";
-import { WORKBOARD_SNAPSHOT_ID, type WorkboardSnapshot } from "../contracts/src/routes-workboard-rows.ts";
+import { WORKBOARD_SNAPSHOT_ID } from "../contracts/src/routes-workboard-rows.ts";
 import { PASSWORD_ONLY_OPERATIONS } from "../contracts/src/web-session-scopes.ts";
+import { WB_CURSOR_HEADER } from "../shared/src/wb/answers.ts";
+import type { WbEvent } from "../shared/src/wb/types.ts";
 import { demoError, isDemoReply, type DemoRequest, type DemoRole } from "./core.ts";
+import type * as fixtureModule from "./fixtures/index.ts";
 
 // The fixtures load through Vite's module graph on every request, so an edit
 // to a fixture shows on the next reload without restarting the server. An
@@ -39,6 +42,8 @@ const ROLE_COOKIE = "hub-demo-role";
 const NARROW_COOKIE = "hub-demo-narrow";
 /** A screen's other demo state (`hub-demo-scenario=healthy`): set by hand or by a screenshot tool. */
 const SCENARIO_COOKIE = "hub-demo-scenario";
+/** Workboard made of rows, beside any role and scenario (`hub-demo-rows=1`, fixtures/workboard-rows.ts). */
+const ROWS_COOKIE = "hub-demo-rows";
 const ROLES: readonly DemoRole[] = ["owner", "team_lead", "chatter"];
 
 function compile(): Route[] {
@@ -109,17 +114,19 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 /** Hub speaks this often on the stream of Workboard's rows. */
 const BEAT_MS = 5_000;
 
-type StreamEvent = { t: string; cursor?: string; now?: string };
+type Fixtures = typeof fixtureModule;
 
-/** The same events as the JSON answer, then the beat until the page leaves. */
-function stream(request: IncomingMessage, response: ServerResponse, events: readonly StreamEvent[]): void {
+/** The same events as the JSON answer, then what the writes change and the beat, until the page leaves. */
+function stream(request: IncomingMessage, response: ServerResponse, events: readonly WbEvent[], asked: DemoRequest, fixtures: Fixtures): void {
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-  const write = (event: StreamEvent) => response.write(`id: ${event.cursor ?? ""}\nevent: ${event.t}\ndata: ${JSON.stringify(event)}\n\n`);
+  const write = (event: WbEvent) => response.write(`id: ${"cursor" in event ? event.cursor : ""}\nevent: ${event.t}\ndata: ${JSON.stringify(event)}\n\n`);
   events.forEach(write);
-  const timer = setInterval(() => {
-    for (const event of events) if (event.t === "beat") write({ ...event, now: new Date().toISOString() });
-  }, BEAT_MS);
-  request.on("close", () => clearInterval(timer));
+  const stop = fixtures.workboardListen(asked, write);
+  const timer = setInterval(() => write(fixtures.workboardBeat({ ...asked, now: new Date() })), BEAT_MS);
+  request.on("close", () => {
+    clearInterval(timer);
+    stop();
+  });
 }
 
 type SchemaLike = { safeParse: (value: unknown) => { success: boolean; error?: { message: string } } };
@@ -144,7 +151,7 @@ export interface DemoApiOptions {
    * visitor there, as in production, and gets a choice of role instead of a 404.
    */
   signInPage?: boolean;
-  /** Send the page with Workboard's rows inside, as Hub does, in the scenarios that have them (fixtures/workboard-rows.ts). */
+  /** Send the page with Workboard's rows inside, as Hub does, when the cookie asks for them (fixtures/workboard-rows.ts). */
   rows?: boolean;
 }
 
@@ -152,9 +159,10 @@ export interface DemoApiOptions {
 async function pageWithRows(server: ViteDevServer, request: IncomingMessage, path: string): Promise<string | null> {
   const { role, narrow, anon } = whoAsks(request);
   if (anon || request.headers.accept?.includes("text/html") !== true) return null;
-  const { workboardSnapshot } = await server.ssrLoadModule(FIXTURES) as { workboardSnapshot: (request: DemoRequest) => WorkboardSnapshot | null };
+  const { workboardSnapshot } = await server.ssrLoadModule(FIXTURES) as Fixtures;
   const snapshot = workboardSnapshot({
-    params: {}, query: {}, body: null, now: new Date(), role, narrow, scenario: readCookie(request, SCENARIO_COOKIE), cookie: (name) => readCookie(request, name),
+    params: {}, query: {}, body: null, now: new Date(), role, narrow, scenario: readCookie(request, SCENARIO_COOKIE), rows: readCookie(request, ROWS_COOKIE),
+    cookie: (name) => readCookie(request, name),
   });
   if (snapshot === null) return null;
   const html = await server.transformIndexHtml(path, await readFile(join(server.config.root, "index.html"), "utf8"));
@@ -335,19 +343,19 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
           }
           const demoRequest: DemoRequest = {
             params, query, body: await readBody(request), now: new Date(), role: preview === undefined ? role : "chatter", scenario: readCookie(request, SCENARIO_COOKIE),
-            narrow,
+            rows: readCookie(request, ROWS_COOKIE), narrow,
             cookie: (name) => readCookie(request, name),
           };
 
-          let handlers: Record<string, ((request: DemoRequest) => unknown) | undefined>;
+          let fixtures: Fixtures;
           try {
-            handlers = (await server.ssrLoadModule(FIXTURES)).demoHandlers as typeof handlers;
+            fixtures = await server.ssrLoadModule(FIXTURES) as Fixtures;
           } catch (error) {
             server.config.logger.error(`[demo] не загрузились данные: ${error instanceof Error ? error.message : String(error)}`);
             send(response, 500, { error: "internal", message: "Демо: не загрузились данные", statusCode: 500 });
             return;
           }
-          const handler = handlers[route.key];
+          const handler = (fixtures.demoHandlers as Record<string, ((request: DemoRequest) => unknown) | undefined>)[route.key];
           if (!handler) {
             if (method !== "GET") {
               const reply = demoError(403, "forbidden", "Демо-режим: изменения не сохраняются.");
@@ -364,15 +372,20 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
 
           let result: unknown;
           try {
-            result = handler(demoRequest);
+            if (method === "GET") {
+              result = handler(demoRequest);
+            } else {
+              const { answer, cursor } = fixtures.workboardWrite(demoRequest, () => handler(demoRequest));
+              result = answer;
+              if (cursor !== undefined) response.setHeader(WB_CURSOR_HEADER, cursor);
+            }
           } catch (error) {
             server.config.logger.error(`[demo] ${route.key} упал: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
             send(response, 500, { error: "internal", message: `Демо: ${route.key} упал`, statusCode: 500 });
             return;
           }
           const status = isDemoReply(result) ? result.status : 200;
-          const answered = isDemoReply(result) ? result.body : result;
-          const body = narrow && route.key === "me" && status === 200 ? { ...(answered as object), narrow: true } : answered;
+          const body = isDemoReply(result) ? result.body : result;
           if (status < 300 && status !== 204) {
             const schema = responseSchema(route.key, status);
             const parsed = schema?.safeParse(body);
@@ -383,7 +396,7 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
             }
           }
           if (route.key === "workboardStream" && status === 200 && request.headers.accept?.includes("text/event-stream") === true) {
-            return stream(request, response, (body as { events: readonly StreamEvent[] }).events);
+            return stream(request, response, (body as { events: readonly WbEvent[] }).events, demoRequest, fixtures);
           }
           send(response, status, body);
         })();
