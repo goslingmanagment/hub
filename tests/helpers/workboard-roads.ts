@@ -2,12 +2,13 @@ import { expect, vi } from "vitest";
 
 import type { AccountShiftsQuery } from "@agency_hub_core/contracts";
 import {
-  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
+  accountCurrentShiftBuilder, accountShiftJournalBuilder, teamPeopleSummaryBuilder, teamPersonSalesBuilder, teamPersonShiftsBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder, moscowDayOfMs, ownShiftsWindow,
   type WbBuilder, type WbTeamShiftReportsQuery, type WbTeamShiftSalesQuery,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../../apps/runtime/src/bootstrap.ts";
 import type { HumanAuthPrincipal } from "../../apps/runtime/src/services/auth.ts";
+import { readTeamChatterStats } from "../../apps/runtime/src/services/chatter-stats.ts";
 import { readAccountCurrentShift, readAccountShiftJournal } from "../../apps/runtime/src/services/own-shift-rows.ts";
 import { listPageSummaries } from "../../apps/runtime/src/services/reporting.ts";
 import { readTeamPeopleSummary, readTeamPersonShifts } from "../../apps/runtime/src/services/team-people-stats.ts";
@@ -16,6 +17,7 @@ import { readTeamShiftSales, withWeeklyPace } from "../../apps/runtime/src/servi
 import { teamPagesFor } from "../../apps/runtime/src/services/teams.ts";
 import { buildFromRows, inWbSnapshot } from "../../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../../apps/runtime/src/workboard/viewer.ts";
+import { soldOf } from "../../apps/workboard/src/screens/team/personSales.ts";
 
 /**
  * What the rows may not know is counted on the spot instead (`fromRowsOr`): the days before the sale rule, a ledger the
@@ -132,7 +134,22 @@ export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincip
       shifts: shifts.map((shift, at) => ({ ...shift, quality: counted.shifts[at]?.quality.status === "pending" ? "waits" : shift.quality.value })),
     }),
   }, reader, users.flatMap((userId) => periods.map((period) => ({ userId, ...period }))), now);
+  await samePersonSales(app, reader, now, users);
   return numbers;
+}
+
+/** «Продажи» of these people, by every login of theirs: the period of the rows, and Hub's statistics of the same days. */
+async function samePersonSales(app: AppContext, reader: HumanAuthPrincipal, now: Date, users: readonly number[]) {
+  const asked = [1, 7, 31].map((days) => ownShiftsWindow({ days, now: now.getTime() }));
+  await sameByBoth(app, {
+    builder: teamPersonSalesBuilder,
+    count: async (inApp, principal, { userId, from, to }) => {
+      const { days } = asked.find((one) => one.from === from)!;
+      const { stats } = await readTeamChatterStats(inApp, principal, { query: { days, until: to, userId }, pageScope: await teamPagesFor(inApp, principal) });
+      return stats?.user.userId === userId ? soldOf(stats, { from, to }) : { shifts: 0, sales: [] };
+    },
+    weighed: ({ shifts, sales }) => ({ shifts, sales: sales.map((sale) => JSON.stringify([sale.pageLabel, sale.platform, sale.fanName, sale.kind, sale.netMills])).sort() }),
+  }, reader, users.flatMap((userId) => asked.map(({ from, to }) => ({ userId, from, to, alone: true as const }))), now);
 }
 
 export async function sameOwnShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, asked: readonly AccountShiftsQuery[]) {

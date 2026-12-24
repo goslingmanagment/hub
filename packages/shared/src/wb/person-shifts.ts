@@ -6,6 +6,8 @@ import {
 import { dayOfWork, netOf, ruledWork, saleKindOf, type CountedSale, type ShownSaleKind } from "./sale-credit.ts";
 import { perHour, type OutsideSale, type PersonPiece } from "./shift-money.ts";
 import type { ShiftNumbersRow } from "./shift-numbers.ts";
+import type { WbRowSource } from "./rows.ts";
+import type { WbViewer } from "./types.ts";
 import { middleOfWork, type ComputedWork } from "./work.ts";
 
 /**
@@ -34,7 +36,7 @@ export interface CardLogin {
   pages: string[];
 }
 
-interface CardSale {
+export interface ShownSale {
   at: string;
   netMills: number;
   kind: ShownSaleKind;
@@ -52,10 +54,10 @@ export interface PersonShifts {
   shifts: Array<{
     userId: number; date: string; startedAt: string; endedAt: string; ongoing: boolean; workedMinutes: number; pauses: Array<{ from: string; to: string }>;
     pages: string[]; salesNetMills: number; overlapNetMills: number; sales: number; perHourMills: number | null; quality: TeamShiftQuality;
-    saleList: Array<CardSale & { overlap: boolean }>;
+    saleList: Array<ShownSale & { overlap: boolean }>;
   }>;
   visits: Array<{ date: string; startedAt: string; endedAt: string; workedMinutes: number; messages: number; salesNetMills: number; sales: number }>;
-  withoutShift: Array<CardSale & { date: string }>;
+  withoutShift: Array<ShownSale & { date: string }>;
 }
 
 const iso = (at: number) => new Date(at).toISOString();
@@ -73,13 +75,19 @@ export function seenInWindow(window: PersonWindow, userId: number): boolean {
     || window.recent.has(userId);
 }
 
+/** Whom the reader sees whatever they did in the period: the owner everyone, anyone else themselves and the people of their teams. Pure. */
+export function seesLogin(rows: WbRowSource, viewer: WbViewer, userId: number): boolean {
+  return viewer.owner || viewer.userId === userId
+    || rows.of("person").some(({ x }) => x.logins.some((login) => login.userId === userId && (login.state === "active" || login.state === "invited")));
+}
+
 /** Whether the window holds a look-in in the period: one the rule counts by its day, any other by its middle. Pure. */
 function visitInPeriod({ window: w, read }: PersonWindow, work: ComputedWork): boolean {
   if (ruledWork(read.rule, work)) return w.dates.includes(dayOfWork(work)) && work.startedAt < w.to;
   return middleOfWork(work) >= w.from && middleOfWork(work) < w.to;
 }
 
-const saleOf = (sale: CountedSale): CardSale => ({
+export const shownSaleOf = (sale: CountedSale): ShownSale => ({
   at: sale.occurredAt.toISOString(),
   netMills: sale.netMills,
   kind: saleKindOf(sale.kind),
@@ -123,7 +131,7 @@ export function personShiftsOf(window: PersonWindow, input: { userId: number; pe
       sales: one.own.length,
       perHourMills: perHour(one.salesNetMills, one.work.workedMinutes),
       quality: storedQualityOf(window, one, input.live),
-      saleList: one.own.map((sale) => ({ ...saleOf(sale), overlap: one.overlapIds.has(sale.transactionId) })),
+      saleList: one.own.map((sale) => ({ ...shownSaleOf(sale), overlap: one.overlapIds.has(sale.transactionId) })),
     };
   });
   const visits = read.visits
@@ -159,6 +167,6 @@ export function personShiftsOf(window: PersonWindow, input: { userId: number; pe
     quality: periodQualityOf(shifts),
     shifts,
     visits,
-    withoutShift: withoutShift.map((one) => ({ ...saleOf(one.sale), date: one.day })),
+    withoutShift: withoutShift.map((one) => ({ ...shownSaleOf(one.sale), date: one.day })),
   };
 }

@@ -1,33 +1,33 @@
 import { describe, expect, it } from "vitest";
 
-import { personSalesOf } from "../apps/workboard/src/screens/team/personSales.ts";
+import { personSalesOf, soldOf } from "../apps/workboard/src/screens/team/personSales.ts";
 
-// «Команда → Продажи» of a person: the fans written to and who of them paid are Hub's, a fan once a page over the period
-// (the statistics' `totals`, read for the period's own window), never the shifts' counts added up.
+// «Команда → Продажи» of a person: the same money whether the rows tell it or Hub's statistics do, and the fans written to
+// are Hub's, a fan once a page over the period, never the shifts' counts added up.
 
 const period = { from: "2026-11-02", to: "2026-11-08" } as never;
-const DAY_SHIFT = "2026-11-03T09:00:00.000Z";
-const NIGHT_SHIFT = "2026-11-05T17:00:00.000Z";
+const sale = (netMills: number, fanName: string | null, pageLabel = "alfa-1") => ({ at: "2026-11-03T10:00:00.000Z", kind: "ppv" as const, netMills, pageLabel, fanName });
+const stats = {
+  shifts: [{ date: "2026-11-03", sales: [sale(7000, "ann"), sale(3000, "bob")] }, { date: "2026-10-30", sales: [sale(90_000, "old")] }],
+  withoutShift: [{ ...sale(500, "ann"), date: "2026-11-08" }, { ...sale(80_000, "late"), date: "2026-11-09" }],
+  pages: [{ pageLabel: "alfa-1", platform: "fansly" }],
+} as never;
+const fans = { written: 5, paid: 1 };
 
-function shift(date: string, startedAt: string, fansWritten: number, fansPaid: number) {
-  return { date, startedAt, sales: [], fansWritten, fansPaid };
-}
-
-// Two shifts wrote to three fans each, two of them the same: five fans, not six — Hub's totals say so.
-function statsOf(shifts = [shift("2026-11-03", DAY_SHIFT, 3, 1), shift("2026-11-05", NIGHT_SHIFT, 3, 1)]) {
-  return { user: { userId: 11, username: "c1" }, shifts, withoutShift: [], pages: [], totals: { fansWritten: 5, fansPaid: 1 } } as never;
-}
-
-describe("the fans of a person's period", () => {
-  it("are Hub's, a fan once a page over the period", () => {
-    expect(personSalesOf(statsOf(), period, null).fans).toEqual({ written: 5, paid: 1 });
+describe("what a person sold in a period", () => {
+  it("is the period's shifts and their money with no shift, by its report day", () => {
+    const sold = soldOf(stats, period);
+    expect(sold.shifts).toBe(1);
+    const sales = personSalesOf(sold, fans, null);
+    expect(sales.totalNetMills).toBe(10_500);
+    expect(sales.topFans.map((fan) => [fan.fanName, fan.netMills, fan.sales])).toEqual([["ann", 7500, 2], ["bob", 3000, 1]]);
+    expect(sales.pages).toEqual([{ pageLabel: "alfa-1", platform: "fansly", netMills: 10_500, sales: 3 }]);
+    expect(sales.fans).toEqual(fans);
   });
 
-  it("say nothing with a page picked: Hub counts every page of the reader's", () => {
-    expect(personSalesOf(statsOf(), period, "alfa-1").fans).toBeNull();
-  });
-
-  it("say nothing without a shift in the period", () => {
-    expect(personSalesOf(statsOf([shift("2026-10-30", "2026-10-30T09:00:00.000Z", 3, 1)]), period, null).fans).toBeNull();
+  it("says nothing of the fans with a page picked, or without a shift in the period", () => {
+    const sold = soldOf(stats, period);
+    expect(personSalesOf(sold, fans, "alfa-1").fans).toBeNull();
+    expect(personSalesOf({ ...sold, shifts: 0 }, fans, null).fans).toBeNull();
   });
 });

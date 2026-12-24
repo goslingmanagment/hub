@@ -67,6 +67,7 @@ export * from "./wb/builders/teamChatterNumbers.ts";
 export * from "./wb/builders/teamNewcomers.ts";
 export * from "./wb/builders/teamPeople.ts";
 export * from "./wb/builders/teamPeopleSummary.ts";
+export * from "./wb/builders/teamPersonSales.ts";
 export * from "./wb/builders/teamPersonShifts.ts";
 export * from "./wb/builders/teamQuestions.ts";
 export * from "./wb/builders/teamRoles.ts";
