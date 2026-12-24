@@ -1,11 +1,12 @@
 import { routeSchemas, type WorkboardRowsResponse, type WorkboardStreamResponse } from "@agency_hub_core/contracts";
+import type { WbScope } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { AppError, UnauthorizedError } from "../../services/errors.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../../services/workboard-preview.ts";
 import { readRowsAnswer } from "../../workboard/portions.ts";
-import { wbReaderOf, type WbReader, type WbReaderAsk } from "../../workboard/reader.ts";
+import { wbReaderOf, type WbReader } from "../../workboard/reader.ts";
 import { listenOnce, sessionKeyOf, type WbListenerAsk } from "../../workboard/stream.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -16,7 +17,7 @@ const NO_ROOM_RETRY_MS = 5_000;
 /** Workboard's rows and their stream (contracts, routes-workboard-rows.ts). */
 export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth, feed }: ApiModuleContext) {
   /** The same sign-in asked again while the stream lasts, as a request of this moment would be. */
-  async function readerNow(request: FastifyRequest, ask: WbReaderAsk): Promise<WbReader | "refused" | "signed_out"> {
+  async function readerNow(request: FastifyRequest, ask: { scope: WbScope }): Promise<WbReader | "refused" | "signed_out"> {
     const chatter = request.headers[PREVIEW_HEADER];
     try {
       const signedIn = await auth.requirePrincipal({ headers: request.headers, cookies: request.cookies });

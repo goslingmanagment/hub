@@ -1,21 +1,13 @@
 import { createHash } from "node:crypto";
 
-import { findPageSummaryByLabel } from "@agency_hub_core/db";
 import { packViewer, type WbKindName, type WbNeed, type WbRevoked, type WbScope, type WbViewer } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { canAccessPage, type HumanAuthPrincipal } from "../services/auth.ts";
-import { ForbiddenError, NotFoundError } from "../services/errors.ts";
+import type { HumanAuthPrincipal } from "../services/auth.ts";
+import { ForbiddenError } from "../services/errors.ts";
 import { narrowNeeds } from "./depths.ts";
 import { WB_KINDS } from "./registry.ts";
 import { wbViewerOf } from "./viewer.ts";
-
-/** What a request asks to be shown: everything the person has, or what the screens beside a chat are made of. */
-export interface WbReaderAsk {
-  scope: WbScope;
-  page?: string | undefined;
-  fan?: string | undefined;
-}
 
 export interface WbReader {
   viewer: WbViewer;
@@ -26,21 +18,14 @@ export interface WbReader {
 /**
  * Whoever asks for the rows, by the rights they have at this moment. Refused: a device token that asks for everything (403).
  */
-export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, ask: WbReaderAsk): Promise<WbReader> {
-  if (ask.scope === "all") {
+export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope }: { scope: WbScope }): Promise<WbReader> {
+  if (scope === "all") {
     if (principal.authMethod !== "session") throw new ForbiddenError("A device token reads the rows with scope=narrow");
     return { viewer: await wbViewerOf(app, principal), only: null };
   }
-  const [viewer] = await Promise.all([wbViewerOf(app, principal), chatIsTheirs(app, principal, ask)]);
+  const viewer = await wbViewerOf(app, principal);
   // The owner beside a chat is one more person who works there.
   return { viewer: { ...viewer, owner: false, assignedPages: new Set(principal.assignedPageIds) }, only: narrowNeeds(viewer, new Date()) };
-}
-
-/** A page the person does not work on is not found, whatever is asked beside its chat. No row of the narrow scope is of the chat itself. */
-async function chatIsTheirs(app: AppContext, principal: HumanAuthPrincipal, { page }: WbReaderAsk): Promise<void> {
-  if (page === undefined) return;
-  const known = await findPageSummaryByLabel(app.db, page);
-  if (known === null || !canAccessPage(principal, known.id)) throw new NotFoundError(`Page "${page}" was not found`);
 }
 
 /** The print of what a reader sees and of what kinds. Another one — the rows they hold are not the ones they have now. */

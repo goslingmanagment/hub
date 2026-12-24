@@ -153,18 +153,16 @@ describe("Workboard's rows on the wire", () => {
     for (const bad of ["", "?need=nonsense", "?need=page;days=x", "?more=x"]) expect((await get("boss", `${ROWS}${bad}`)).statusCode, bad).toBe(400);
   });
 
-  it("give ChatGoose what goes with a chat, and nothing else", async (context) => {
+  it("give ChatGoose what its frame is made of, and nothing else", async (context) => {
     if (!testDb) return context.skip();
     for (const path of [`${ROWS}?tier=1`, `${ROWS}?need=page`, STREAM]) expect((await asChatGoose(path)).statusCode, path).toBe(403);
-    const narrow = await asChatGoose(`${ROWS}?scope=narrow&page=mia-1&fan=100000000000000001`);
+    const narrow = await asChatGoose(`${ROWS}?scope=narrow`);
     expect(narrow.statusCode, narrow.body).toBe(200);
     // With no order and no report yet: her one page and the «Кастомы» of it, not a row more.
     const rows = narrow.json<{ rows: WireRow[] }>().rows.filter(({ k }) => k !== "sourceHealth");
     expect(narrow.json()).toMatchObject({ viewer: { owner: false } });
     expect(rows).toMatchObject([{ k: "page", x: { label: "mia-1" } }, { k: "customBoard", x: { name: "anna", pages: [{ label: "mia-1" }] } }]);
-    expect((await asChatGoose(`${STREAM}?scope=narrow&page=mia-1`)).statusCode).toBe(200);
-    // A page she does not work on is not found, as everywhere.
-    for (const path of [ROWS, STREAM]) expect((await asChatGoose(`${path}?scope=narrow&page=ada-1`)).statusCode, path).toBe(404);
+    expect((await asChatGoose(`${STREAM}?scope=narrow`)).statusCode).toBe(200);
   });
 
   it("go on from the cursor of the answer: every change once, in order, in both forms", async (context) => {
