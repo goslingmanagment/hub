@@ -147,7 +147,7 @@ describe("the URL and the answer a look may carry", () => {
     expect(isMediaLookImageAnswer("video/mp4", jpeg)).toBe(false);
     expect(isMediaLookImageAnswer("application/octet-stream", Buffer.from("ftypisom"))).toBe(false);
     // The sink answers before it touches the database.
-    const refused = await MEDIA_LOOK_SINK.store(null as never, { pageId: 1, subjectId: 37, workId: 1, contentType: "video/mp4", bytes: jpeg, hops: 1 });
+    const refused = await MEDIA_LOOK_SINK.store(null as never, { pageId: 1, subject: "look:37", subjectId: 37, workId: 1, contentType: "video/mp4", bytes: jpeg, hops: 1 });
     expect(refused).toEqual({ ok: false, failure: "not_an_image" });
     const plan = await createMediaLookModule().plan({ subject: "desc:37" } as never, {} as never);
     expect(plan).toMatchObject({ kind: "done", reason: "bad_subject" });

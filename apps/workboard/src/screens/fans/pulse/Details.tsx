@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Modal } from "@agency_hub_core/ui";
+import { Avatar, Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
 import { pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
@@ -422,7 +422,7 @@ export function Details(props: ReaderProps) {
   const canRead = !mask && row.hasChat;
   return <Modal className="fp-chat" size="wide" onClose={close} closeLabel={canRead ? "Закрыть чат" : "Закрыть карточку"} title={<>
     <span className="fp-name">
-      <span className="fp-face" data-swatch={row.member % 6} aria-hidden>{fan.initial}</span>
+      <Avatar className="fp-face" name={fan.name} letters={fan.initial} avatarKey={row.avatar} masked={mask} data-swatch={row.member % 6} aria-hidden />
       <span><span className="ui-sr-only">{canRead ? "Чат с " : "Карточка фана "}</span><strong title={fan.label}>{fan.label}</strong>
         <small>@{board.page.account} · {row.subscribed ? "Подписан" : "Без подписки"}</small></span>
     </span>

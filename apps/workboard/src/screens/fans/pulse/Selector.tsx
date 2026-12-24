@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, ChevronDown, ChevronRight, RotateCw, History } from "lucide-react";
 import { SPENDER_TIERS } from "@agency_hub_core/shared";
 import type { FanPulsePage, FanPulsePages } from "@agency_hub_core/contracts";
-import { Modal } from "@agency_hub_core/ui";
+import { Avatar, Modal } from "@agency_hub_core/ui";
 import { carryParams } from "@/shared/links";
 import { useTeamPeople } from "@/shared/people";
 import { useMe } from "@/shared/useMe";
@@ -64,11 +64,12 @@ export function Coverage({ board, page }: { board: Figures; page: string }) {
 
 const network = (page: FanPulsePage) => page.platform === "fansly" ? "Fansly" : "OnlyFans";
 
-function Network({ page }: { page: FanPulsePage }) {
+/** The page's own picture with its platform in the corner; the platform alone, in full, where there is none or names are hidden. */
+function Network({ page, mask }: { page: FanPulsePage; mask: boolean }) {
+  const letters = page.platform === "fansly" ? "F" : "OF";
   return (
-    <span className="fp-network" data-platform={page.platform} aria-label={network(page)} role="img">
-      {page.platform === "fansly" ? "F" : "OF"}
-    </span>
+    <Avatar className="fp-network" data-platform={page.platform} aria-label={network(page)} role="img"
+      name={page.account} avatarKey={page.avatar} masked={mask} letters={letters} mark={letters} />
   );
 }
 
@@ -81,8 +82,8 @@ function pulseParams(params: URLSearchParams, label: string, view?: Collection) 
 
 const modelsOf = (pages: FanPulsePage[]) => [...new Set(pages.map((page) => page.model))];
 
-export function PageIdentity({ page, pages, queue }: {
-  page: FanPulsePage; pages: FanPulsePage[]; queue: Collection | undefined;
+export function PageIdentity({ page, pages, queue, mask }: {
+  page: FanPulsePage; pages: FanPulsePage[]; queue: Collection | undefined; mask: boolean;
 }) {
   const [params, go] = useSearchParams();
   return (
@@ -90,7 +91,7 @@ export function PageIdentity({ page, pages, queue }: {
       <Link className="fp-back" to={{ search: carryParams(params).toString() }} state={{ restoreScroll: true }} aria-label="Все страницы">
         <ArrowLeft size={17} /> <span>Страницы</span>
       </Link>
-      <Network page={page} />
+      <Network page={page} mask={mask} />
       <div className="fp-account">
         <h1>@{page.account}{pages.length > 1 && <ChevronDown size={17} />}</h1>
         <span>{page.model} · {page.pageLabel}</span>
@@ -173,6 +174,7 @@ type DirectoryProps = {
   last: string | undefined;
   queue: Collection | undefined;
   overview: Overview;
+  mask: boolean;
 };
 
 export function PageSelector({ controls, reload, busy, ...directory }: DirectoryProps & {
@@ -221,7 +223,7 @@ function Unassigned({ pages }: Pick<DirectoryProps, "pages">) {
   );
 }
 
-function Directory({ pages, last, queue, overview }: DirectoryProps) {
+function Directory({ pages, last, queue, overview, mask }: DirectoryProps) {
   const [params] = useSearchParams();
   const model = params.get("pulseModel");
   const target = pages.find((p) => p.model === model) ?? pages.find((p) => p.pageLabel === params.get("page"))
@@ -243,7 +245,7 @@ function Directory({ pages, last, queue, overview }: DirectoryProps) {
           <h2><span aria-hidden>{name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase()}</span>{name}</h2>
           <div>
             {pages.filter((p) => p.model === name).map((page) =>
-              <PageSummary key={page.pageLabel} page={page} queue={queue}
+              <PageSummary key={page.pageLabel} page={page} queue={queue} mask={mask}
                 recent={page.pageLabel === last} target={page === target} columns={columns} />
             )}
           </div>
@@ -253,8 +255,8 @@ function Directory({ pages, last, queue, overview }: DirectoryProps) {
   );
 }
 
-function PageSummary({ page, queue, recent, target, columns }: {
-  page: Listed; queue: Collection | undefined; recent: boolean; target: boolean; columns: Column[];
+function PageSummary({ page, queue, mask, recent, target, columns }: {
+  page: Listed; queue: Collection | undefined; mask: boolean; recent: boolean; target: boolean; columns: Column[];
 }) {
   const [params] = useSearchParams();
   const { pageLabel } = page;
@@ -263,7 +265,7 @@ function PageSummary({ page, queue, recent, target, columns }: {
   return (
     <div className="fp-roster-row fp-roster-grid" data-target={target || undefined}>
       <Link className="fp-open" to={{ search: pulseParams(params, pageLabel, queue).toString() }} aria-label={title} title={title}>
-        <Network page={page} />
+        <Network page={page} mask={mask} />
         <span><b>{pageLabel}</b><small>@{page.account}</small></span>
         {recent && <History size={15} aria-label="Последняя открытая страница" />}
         <ChevronRight className="fp-enter" size={18} />

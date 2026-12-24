@@ -4,6 +4,7 @@ import {
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
+import { demoPageAvatar } from "../avatars.ts";
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
@@ -35,11 +36,13 @@ const KINDS: DemoRows = {
     const mine = new Set(meOf(request).user.assignedPages.map(({ id }) => id));
     return DEMO_PAGES.filter(({ id }) => mine.has(id)).map((page) => {
       const order = DEMO_MODELS.findIndex(({ slug }) => slug === page.modelSlug);
+      const avatar = demoPageAvatar(page.label);
       return {
         i: String(page.id), p: page.id,
         x: {
           label: page.label, platform: page.platform, username: page.username, displayName: page.displayName,
           model: { id: DEMO_MODELS[order]!.id, slug: page.modelSlug, name: page.modelName, order },
+          ...(avatar !== undefined && { avatar }),
         },
       };
     });

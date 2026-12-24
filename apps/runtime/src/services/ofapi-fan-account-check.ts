@@ -23,6 +23,7 @@
 // day, a deleted account's stub too) is written onto the fan's row when Hub
 // holds none: only a profile under its own id's key that was asked for, never
 // a new row, a username or the deleted mark (services/onlyfans-registration.ts).
+// Its avatar's address goes to `avatars` (services/avatars/onlyfans.ts).
 // Spend rides the `audience` lane under the shared day budget and the credit
 // floor. A pass stops a page at its first failure and the fleet at a budget
 // block or its own cap; the next pass resumes from what is due.
@@ -40,6 +41,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { takeOnlyFansFanAvatars } from "./avatars/onlyfans.ts";
 import { resolveEgress } from "./egress/resolver.ts";
 import { ofapiAuthStatusNeedsAction } from "./ofapi-account-health.ts";
 import { asRecord, idToString } from "./ofapi-payloads.ts";
@@ -195,11 +197,13 @@ async function checkPage(
     // Both the requested key and the returned profile must identify this fan.
     // Flattened items alone could transfer permission between two asked ids.
     const profiles = asRecord(asRecord(page.rawBody)?.data);
-    const answers = batch.flatMap((fan) => {
+    const returned = batch.flatMap((fan) => {
       const profile = asRecord(profiles?.[fan.platformUserId]);
-      if (!profile || idToString(profile.id) !== fan.platformUserId) return [];
+      return !profile || idToString(profile.id) !== fan.platformUserId ? [] : [{ fanId: fan.fanId, profile }];
+    });
+    const answers = returned.flatMap(({ fanId, profile }) => {
       const contactability = ofapiProfileContactability(profile);
-      return contactability === null ? [] : [{ fanId: fan.fanId, contactability }];
+      return contactability === null ? [] : [{ fanId, contactability }];
     });
     // The days bound by the answer's own keys (the client's items lose them): `rawBody` is the parsed body.
     const told = joinDatesFromUsersList(page.rawBody ?? null, userIds);
@@ -213,6 +217,7 @@ async function checkPage(
       });
       const before = await readOnlyfansJoinDays(db, [...told.keys()]);
       await fillOnlyfansJoinDays(db, [...told].map(([platformUserId, day]) => ({ platformUserId, day })));
+      await takeOnlyFansFanAvatars(db, { fans: returned, answeredAt });
       return before;
     });
     await noteOnlyfansJoinDates(app, { source: "users_list", told, stored });

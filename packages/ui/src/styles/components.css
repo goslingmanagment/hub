@@ -1092,6 +1092,45 @@
     user-select: none;
   }
 
+  .ui-avatar {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--ui-active);
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: 1;
+    font-weight: 600;
+    user-select: none;
+  }
+
+  .ui-avatar > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    border-radius: inherit;
+    object-fit: cover;
+  }
+
+  .ui-avatar__mark {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    background: inherit;
+    box-shadow: 0 0 0 2px var(--ui-surface);
+  }
+
   .ui-person__dot {
     position: absolute;
     right: -2px;

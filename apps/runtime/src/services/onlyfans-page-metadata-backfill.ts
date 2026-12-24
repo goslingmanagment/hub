@@ -7,6 +7,7 @@ import {
 import { redactSensitiveText } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { takeOnlyFansPageAvatar } from "./avatars/onlyfans.ts";
 import type { OfapiAccountRecord } from "./ofapi.ts";
 import {
   normalizeOnlyFansAvatarUrl,
@@ -69,10 +70,12 @@ function resolveOfapiDisplayName(account: OfapiAccountRecord, page: StoredPage) 
   });
 }
 
+interface ListedAccounts { accountsById: Map<string, OfapiAccountRecord>; listedAt: Date }
+
 async function backfillOfapiPageIdentity(
   app: AppContext,
   page: StoredPage,
-  accountsById: Map<string, OfapiAccountRecord>,
+  { accountsById, listedAt }: ListedAccounts,
 ) {
   if (!page.ofapiAccountId) {
     throw new Error(`Page "${page.label}" has no stored platform credentials or OFAPI account mapping`);
@@ -88,7 +91,7 @@ async function backfillOfapiPageIdentity(
     ?? normalizeOnlyFansAvatarUrl(metadata.avatarUrl)
     ?? null;
 
-  return updateOnlyFansPageIdentityFromOfapi(app.db, page.id, {
+  const updated = await updateOnlyFansPageIdentityFromOfapi(app.db, page.id, {
     ofapiAccountId: page.ofapiAccountId,
     username: account.username ?? page.username,
     displayName: resolveOfapiDisplayName(account, page),
@@ -97,6 +100,9 @@ async function backfillOfapiPageIdentity(
       avatarUrl,
     },
   });
+  // The address the account has now, never the one of the page's old metadata.
+  await takeOnlyFansPageAvatar(app.db, { pageId: page.id, avatarUrl: account.avatarUrl, seenAt: listedAt });
+  return updated;
 }
 
 export async function backfillOnlyFansPageMetadata(
@@ -111,18 +117,18 @@ export async function backfillOnlyFansPageMetadata(
     : (await listPagesByPlatform(app.db, "onlyfans")).map((page) => page.label);
 
   const pages: OnlyFansPageMetadataBackfillPageResult[] = [];
-  let ofapiAccountsById: Map<string, OfapiAccountRecord> | null = null;
+  let listed: ListedAccounts | null = null;
 
-  async function getOfapiAccountsById() {
-    if (ofapiAccountsById) {
-      return ofapiAccountsById;
+  async function getOfapiAccounts() {
+    if (listed) {
+      return listed;
     }
     if (!app.ofapi) {
       throw new Error("OFAPI_API_KEY is not configured");
     }
     const accounts = await app.ofapi.listAccounts();
-    ofapiAccountsById = new Map(accounts.map((account) => [account.id, account]));
-    return ofapiAccountsById;
+    listed = { accountsById: new Map(accounts.map((account) => [account.id, account])), listedAt: new Date() };
+    return listed;
   }
 
   for (const pageLabel of pageLabels) {
@@ -150,8 +156,7 @@ export async function backfillOnlyFansPageMetadata(
         throw new Error(`Page "${stored.page.label}" has no OFAPI account mapping`);
       }
 
-      const accountsById = await getOfapiAccountsById();
-      pages.push(pageResult(await backfillOfapiPageIdentity(app, stored.page, accountsById)));
+      pages.push(pageResult(await backfillOfapiPageIdentity(app, stored.page, await getOfapiAccounts())));
     } catch (error) {
       pages.push({
         pageId: resolvedPageId,

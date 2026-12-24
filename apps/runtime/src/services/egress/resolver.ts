@@ -31,8 +31,9 @@ import {
 //   (egress/fansly-public.ts).
 // - page scope       — the page's assigned proxy is the address identity
 //   (Fansly direct-to-platform MUST ride it). The OnlyFans page-scope branch
-//   below has one runtime caller, the AI media describer's file download
-//   (services/ai-media-describe/worker.ts); OFAPI callers must use vendor
+//   below has two runtime callers, the AI media describer's file download
+//   (services/ai-media-describe/worker.ts) and the avatars' (services/avatars);
+//   OFAPI callers must use vendor
 //   scope, including capture and desktop reads. A FANSLY
 //   page without a proxy is REFUSED (W3.1 — this reverses the earlier
 //   direct fallback): a direct request would ride the

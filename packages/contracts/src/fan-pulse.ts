@@ -2,11 +2,14 @@ import { z } from "zod";
 import { FAN_PULSE_QUEUES } from "@agency_hub_core/shared";
 
 import { intId, isoTimestamp, mills } from "./primitives.ts";
+import { avatarKeySchema } from "./routes-avatars.ts";
 
 const count = z.number().int().nonnegative();
 const instant = isoTimestamp.nullable();
 const page = z.object({
   pageLabel: z.string(), model: z.string(), account: z.string(), platform: z.enum(["fansly", "onlyfans"]),
+  /** The page's avatar: `/api/v1/avatars/<key>`. */
+  avatar: avatarKeySchema.optional(),
 });
 
 const lane = z.enum(["answer", "personal", "return", "check", "wait", "hold", "archive"]);
@@ -96,6 +99,8 @@ const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   /** The team's name for the fan on this page only. */
   alias: z.string().optional(),
+  /** Their avatar, `/api/v1/avatars/<key>`: only of an account this page sees. */
+  avatar: avatarKeySchema.optional(),
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
   /** Another one when a line at the chat's end came, changed or went, a broadcast too: `version` is what the decision goes by. */
   tail: z.string().optional(),

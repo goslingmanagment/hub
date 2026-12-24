@@ -40,6 +40,8 @@ export interface WbPulseOtherContact { at: string; author: string | null; pageLa
 export interface WbPulseFan {
   member: number; ref: string; conversation: string | null; name: string; handle: string | null; rank: number | null;
   alias?: string | undefined;
+  /** The key of their avatar (`/api/v1/avatars/<key>`): only while the page sees the account. */
+  avatar?: string | undefined;
   grossMills: number; version: string; tail?: string | undefined; subscribed: boolean; seenAt: string | null; hasChat: boolean; partial: boolean;
   account: "seen" | "blocked" | "deleted" | "unchecked" | "unknown" | "legacy"; checkedAt: string | null;
   historyPaused?: boolean | undefined;

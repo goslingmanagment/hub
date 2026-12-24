@@ -2,6 +2,7 @@ import { Fragment, memo, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
 import { pulsePriorityGroup, pulseTaskState } from "@agency_hub_core/shared";
+import { Avatar } from "@agency_hub_core/ui";
 import { day, usd, when } from "../sources/model.js";
 import { useMinute } from "../useMinute.js";
 import {
@@ -110,7 +111,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     <td>
       <button className="fp-person fp-name" aria-current={current} aria-haspopup="dialog"
         title={canRead ? "Открыть чат" : "Открыть информацию о фане"}>
-        <span className="fp-face" data-swatch={r.member % 6} aria-hidden>{fan.initial}</span>
+        <Avatar className="fp-face" name={fan.name} letters={fan.initial} avatarKey={r.avatar} masked={mask} data-swatch={r.member % 6} aria-hidden />
         <span>
           <span className="fp-fan-label" title={fan.label}>
             <b dir="auto">{fan.name}</b>

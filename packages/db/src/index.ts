@@ -40,6 +40,8 @@ export * from "./repositories/ai-transcript-union.ts";
 export * from "./repositories/ai-usage.ts";
 // One-time sign-in codes between the names Hub serves (0388).
 export * from "./repositories/auth-handoff.ts";
+// The avatars of fans and pages (0551).
+export * from "./repositories/avatars.ts";
 export * from "./repositories/auth.ts";
 export * from "./repositories/canonicalize-sweep.ts";
 // Disk plan phase 3 — the nightly proof of the Sync Engine's `hot_zstd` copies. Barrel-safe on the parity

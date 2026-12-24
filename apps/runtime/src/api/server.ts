@@ -89,6 +89,7 @@ import { registerPageBrowserRoutes } from "../modules/page-browser/index.ts";
 import { registerPublicationRoutes } from "../modules/publications/index.ts";
 import { registerAgentTeamRoutes } from "../modules/agent-team/index.ts";
 import { registerMediaLookRoutes } from "../modules/media-looks/index.ts";
+import { registerAvatarRoutes } from "../modules/avatars/index.ts";
 import { registerTeamLedgerRoutes } from "../modules/team-ledger/index.ts";
 import { registerPeopleRoutes } from "../modules/people/index.ts";
 import { registerShiftHandinRoutes } from "../modules/shift-handins/index.ts";
@@ -241,20 +242,21 @@ export function normalizeOpenApiDocument<T extends Record<string, unknown>>(spec
 
   // A page browser's screenshot (Project Browser PR 15): raw image/jpeg, as
   // the voice-note audio above.
-  // The same of a new page's browser, by its profile (PR 16).
-  for (const screenshotPath of [
-    "/api/v1/page-browser/pages/{pageLabel}/login/screenshot",
-    "/api/v1/page-browser/profiles/{profileId}/login/screenshot",
-  ]) {
-    const screenshotResponse = paths?.[screenshotPath]?.get?.responses?.["200"];
-    const screenshotJsonContent = screenshotResponse?.content?.["application/json"] as
+  // The same of a new page's browser, by its profile (PR 16), and the avatars (0551).
+  for (const [imagePath, mediaType] of [
+    ["/api/v1/page-browser/pages/{pageLabel}/login/screenshot", "image/jpeg"],
+    ["/api/v1/page-browser/profiles/{profileId}/login/screenshot", "image/jpeg"],
+    ["/api/v1/avatars/{key}", "image/webp"],
+  ] as const) {
+    const imageResponse = paths?.[imagePath]?.get?.responses?.["200"];
+    const imageJsonContent = imageResponse?.content?.["application/json"] as
       | { schema?: Record<string, unknown> }
       | undefined;
-    if (screenshotResponse && screenshotJsonContent) {
-      screenshotResponse.content = {
-        "image/jpeg": {
-          ...screenshotJsonContent,
-          schema: { ...(screenshotJsonContent.schema ?? {}), type: "string", format: "binary" },
+    if (imageResponse && imageJsonContent) {
+      imageResponse.content = {
+        [mediaType]: {
+          ...imageJsonContent,
+          schema: { ...(imageJsonContent.schema ?? {}), type: "string", format: "binary" },
         },
       };
     }
@@ -844,6 +846,8 @@ export async function buildApiServer(appContext: AppContext) {
   registerFanQueueRoutes(server, moduleContext);
   registerAgentTeamRoutes(server, moduleContext);
   registerMediaLookRoutes(server, moduleContext);
+  // The faces of fans and pages, by a random key (0551).
+  registerAvatarRoutes(server, moduleContext);
   // Workboard «Выплаты» from the agency ledger (the owner's session, read through Hub's payouts key).
   registerTeamLedgerRoutes(server, moduleContext);
   // Дела: what waits for a person, by reason key (the session, the extension, an agent key with write:matters).

@@ -91,6 +91,8 @@ export type PulsePayment = [at: number, kind: string, gross: string, support: bo
 export type PulseMember = {
   member: number; ref: string; name: string; handle: string | null; platform: string; rank: number;
   legacy: boolean; service: boolean; award: boolean; gross: string;
+  /** The key of their avatar, whatever this page sees of the account. */
+  avatar?: string | null;
   firstPaid?: Date | null; lastPaid: Date | null; lastTip: Date | null; payments?: PulsePayment[]; priorGross?: string;
 };
 
@@ -249,7 +251,7 @@ export async function pulseMembers(db: Db, page: number, { asOf }: PulseRead, fa
       where p.id=${page} and ${active} and s.fan_id=any(${ids(fans)})
     )
     select r.fan_id::int as member,r.ref,coalesce(nullif(r.display_name,''),r.handle,r.ref) as name,r.handle,
-      r.legacy,0 as rank,r.gross::text,r.service,r.platform,
+      r.legacy,0 as rank,r.gross::text,r.service,r.platform,(select a.key from avatars a where a.fan_id=r.fan_id) as avatar,
       ${onlyPrizes(sql`r.platform`, sql`r.gross`)} as award,
       pay.first_paid as "firstPaid", pay.last_paid as "lastPaid", pay.last_tip as "lastTip", coalesce(pay.history,'[]') as payments,
       coalesce(pay.older,0)::text as "priorGross"

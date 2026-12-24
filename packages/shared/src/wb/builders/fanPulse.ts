@@ -7,10 +7,10 @@ import type { WireRow } from "../types.ts";
 
 /** What the reads of «Пульс» share: a page as they name it, its figures, its fans in their places. */
 
-export interface WbPulsePage { model: string; pageLabel: string; account: string; platform: "fansly" | "onlyfans" }
+export interface WbPulsePage { model: string; pageLabel: string; account: string; platform: "fansly" | "onlyfans"; avatar?: string | undefined }
 
-export function pulsePageOf({ label, username, platform, model }: WbPageDoc): WbPulsePage {
-  return { model: model.name, pageLabel: label, account: username ?? label, platform: platform === "onlyfans" ? "onlyfans" : "fansly" };
+export function pulsePageOf({ label, username, platform, model, avatar }: WbPageDoc): WbPulsePage {
+  return { model: model.name, pageLabel: label, account: username ?? label, platform: platform === "onlyfans" ? "onlyfans" : "fansly", ...(avatar !== undefined && { avatar }) };
 }
 
 /** The page by its label and its «Пульс»; null — there is none, or it is not this reader's. */

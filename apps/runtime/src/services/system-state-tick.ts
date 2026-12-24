@@ -51,6 +51,7 @@ const HUB_SCHEDULE_TITLES: Readonly<Record<string, string>> = {
   "ai.balance.watch": "Баланс Anthropic",
   "ai.media.describe.sweep": "Описание медиа ИИ",
   "ai.provider-reports.sync": "Отчёты Anthropic о тратах",
+  "avatars.process": "Аватарки фанов и страниц",
   "canonicalize.sweep": "Разбор наблюдений в события",
   "capture.engine-cas.verify": "Сверка сжатых копий сбора Fansly",
   "capture.payload.parity.verify": "Проверка каталога захвата",

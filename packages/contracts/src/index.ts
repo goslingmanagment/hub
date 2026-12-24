@@ -89,6 +89,7 @@ export * from "./routes-learn.ts";
 export * from "./routes-matters.ts";
 // Media looks: frames of a page's own media for an agent key (look:media), spread by routes.ts.
 export * from "./routes-media-looks.ts";
+export * from "./routes-avatars.ts";
 export * from "./routes-model-applications.ts";
 export * from "./routes-of-link-fans.ts";
 export * from "./routes-of-links.ts";

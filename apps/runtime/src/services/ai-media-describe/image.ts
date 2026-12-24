@@ -12,9 +12,10 @@ export const MEDIA_DESCRIBE_MAX_INPUT_PIXELS = 40_000_000;
 const ACCEPTED_FORMATS = new Set(["jpeg", "png", "webp", "gif", "avif", "heif"]);
 
 // Loaded lazily: a native-binding problem must fail one describe attempt,
-// never the worker's startup (every role imports the sweep module).
+// never the worker's startup (every role imports the sweep module). The
+// avatars' encoder (services/avatars/image.ts) takes it from here.
 let sharpModule: Promise<typeof SharpFactory> | null = null;
-function loadSharp(): Promise<typeof SharpFactory> {
+export function loadSharp(): Promise<typeof SharpFactory> {
   sharpModule ??= import("sharp").then((module) => {
     const sharp = module.default;
     sharp.cache(false);

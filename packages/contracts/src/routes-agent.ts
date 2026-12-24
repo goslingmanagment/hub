@@ -2583,6 +2583,7 @@ export const agentSyncResourceKeyEnum = z.enum([
   "media-download.fetch",
   "media-look.fetch",
   "media-look.resolve",
+  "avatar.fetch",
   "repair.ws-gap",
   "probe.manual",
   "probe.excluded-chat",

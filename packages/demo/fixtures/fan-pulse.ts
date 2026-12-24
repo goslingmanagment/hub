@@ -1,12 +1,13 @@
 import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
 import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { demoFanAvatar, demoPageAvatar } from "../avatars.ts";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
 
 function directory({ role, scenario }: DemoRequest) {
   if (scenario === "source-guest") return [];
   return DEMO_DATA_PAGES.slice(0, role === "owner" ? undefined : role === "team_lead" ? 4 : 2)
-    .map(({ label, platform, modelName, username }) => ({ pageLabel: label, model: modelName, platform, account: username }));
+    .map(({ label, platform, modelName, username }) => ({ pageLabel: label, model: modelName, platform, account: username, avatar: demoPageAvatar(label) }));
 }
 
 const teamDates = new Map<string, FanPulseDate>();
@@ -35,13 +36,14 @@ function example(page: string, now: Date) {
     const cue = i === 0 ? "shortTrip" : i === 5 ? "dogOutside" : i === 10 ? "officeParty" : null;
     const asked = lane === "hold" || similarTask || cue === "officeParty";
     const reminder = i === 3 || i === 4 ? { at: lastIn, kind: "request" as const, due: at(i === 3 ? 5 : -12) } : null;
+    const account = i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of && i === 88 ? "unknown" : "unchecked" : "seen";
     return {
-      reconnect: !!cue && !goal, reminder,
+      reconnect: !!cue && !goal, reminder, avatar: account === "seen" ? demoFanAvatar(fan.platformUserId) : undefined,
       member, ref: fan.platformUserId, conversation: i < 92 && i !== 86 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       alias: ["Max", "Alex / Canada", "Theo", undefined, "Sam / New Zealand", "Chris", undefined, "Leo"][i % 8],
       version: String(member), tail: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
       checkedAt: of && i === 88 ? null : of && i === 89 ? at(96) : at(18),
-      account: i > 91 ? "legacy" : i === 91 ? "deleted" : i === 90 ? "blocked" : i > 87 ? of && i === 88 ? "unknown" : "unchecked" : "seen",
+      account,
       hasChat: i < 92 && i !== 86, partial: false,
       access: i >= 86 && i < 92 ? {
         issue: i === 86 ? "noChat" : i === 87 ? of ? "closed" : "unavailable" : i === 91 ? of ? "deleted" : "notFound"

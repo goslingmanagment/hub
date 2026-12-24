@@ -32,6 +32,10 @@
 .fp-network[data-platform="onlyfans"] {
   font-size: 14px; color: light-dark(#06678a, #6ed4f3); background: light-dark(#dcf3fc, #163d50);
 }
+.fp-network .ui-avatar__mark { width: 17px; height: 17px; font-size: 11px; }
+.fp-network[data-platform="onlyfans"] .ui-avatar__mark { font-size: 8.5px; }
+.fp-identity .fp-network .ui-avatar__mark { width: 20px; height: 20px; border-radius: 7px; font-size: 13px; box-shadow: 0 0 0 2px var(--ui-bg); }
+.fp-identity .fp-network[data-platform="onlyfans"] .ui-avatar__mark { font-size: 10px; }
 .fp-identity .fp-network { width: 44px; height: 44px; border-radius: 13px; font-size: 23px; }
 .fp-identity .fp-network[data-platform="onlyfans"] { font-size: 18px; }
 .fp-inventory dl { margin-bottom: 12px; }
@@ -165,6 +169,8 @@
   .fp-open { gap: 6px; }
   .fp-open .fp-network { width: 25px; height: 25px; border-radius: 7px; font-size: 14px; }
   .fp-open .fp-network[data-platform="onlyfans"] { font-size: 11px; }
+  .fp-open .fp-network .ui-avatar__mark { width: 14px; height: 14px; border-radius: 5px; font-size: 9px; }
+  .fp-open .fp-network[data-platform="onlyfans"] .ui-avatar__mark { font-size: 7px; }
   .fp-open > svg:not(.fp-enter) { display: none; }
   .fp-open small { font-size: 11.5px; }
   .fp-open b { font-size: 13px; }
@@ -177,6 +183,8 @@
   .fp-identity { flex: 1 0 100%; gap: 8px; }
   .fp-identity .fp-network { width: 32px; height: 32px; border-radius: 10px; font-size: 17px; }
   .fp-identity .fp-network[data-platform="onlyfans"] { font-size: 13px; }
+  .fp-identity .fp-network .ui-avatar__mark { width: 16px; height: 16px; border-radius: 5px; font-size: 10px; }
+  .fp-identity .fp-network[data-platform="onlyfans"] .ui-avatar__mark { font-size: 8px; }
   .fp-account h1 { font-size: 19px; }
   .fp-coverage { margin-left: auto; font-size: 12px; padding: 8px 6px; }
   .wb-main > .wb-content.fp-directory { padding-block: 15px; gap: 12px; }

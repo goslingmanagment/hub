@@ -27,7 +27,7 @@ import {
 export type ResourceFile =
   | "account" | "ws" | "dm-conversations" | "dm-messages" | "dm-live" | "transactions" | "top-spenders"
   | "fan-earnings" | "purchases" | "payouts" | "subscribers" | "followers" | "fan-profiles" | "notifications"
-  | "posts" | "post-replies" | "catalog" | "media-stats" | "stats" | "creator-stats" | "media-download" | "media-look" | "repair"
+  | "posts" | "post-replies" | "catalog" | "media-stats" | "stats" | "creator-stats" | "media-download" | "media-look" | "avatar" | "repair"
   | "probe"
   | "publish" | "fan-lists" | "fan-set-lists" | "page-settings" | "tracking-links" | "manage";
 
@@ -143,6 +143,8 @@ const mediaDownloadModule = async (): Promise<ResourceModule> =>
   (await import("./resources/media-download.ts")).mediaDownloadModule;
 const mediaLookModule = async (): Promise<ResourceModule> =>
   (await import("./resources/media-look.ts")).mediaLookModule;
+const avatarModule = async (): Promise<ResourceModule> =>
+  (await import("./resources/avatar.ts")).avatarModule;
 const mediaLookResolveModule = async (): Promise<ResourceModule> =>
   (await import("./resources/media-look-resolve.ts")).mediaLookResolveModule;
 const repairModule = async (): Promise<ResourceModule> =>
@@ -774,6 +776,20 @@ export const FANSLY_RESOURCE_SPECS: readonly ResourceSpec[] = [
     proof: "snapshot", walk: "single", http: true, evidence: false,
     operations: ["posts.by_ids", "vault.media"],
     module: mediaLookResolveModule,
+  },
+  {
+    // The picture of a fan or of the page (0551): one image request, asked for
+    // by the applies that read a profile, its URL in the work's secret, with
+    // the describer's transport and hops. Nobody waits for a face: it goes
+    // only while no urgent work of the page is runnable (`yieldsToUrgent`). A
+    // 401/403 is the signed URL's, never the page session's.
+    key: "avatar.fetch", file: "avatar", subject: "media", kind: "trigger", class: "planned",
+    yieldsToUrgent: true,
+    triggers: ["apply:account.*", "apply:fan-profiles.*"], slo: {},
+    proof: "snapshot", walk: "single", http: true, evidence: false,
+    subjectScopedAuthStatuses: [401, 403],
+    operations: ["cdn.media"],
+    module: avatarModule,
   },
   {
     // Also a frame no chat can be named for (plan §7 p.10 (b), the router).

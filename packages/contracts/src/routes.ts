@@ -29,6 +29,7 @@ import {
   publicationSettingsUpdateBodySchema,
 } from "./publications.ts";
 import { mediaLookRouteSchemas } from "./routes-media-looks.ts";
+import { avatarRouteSchemas } from "./routes-avatars.ts";
 import { agentDoorRouteSchemas } from "./agent-doors.ts";
 import { ownerAgentRouteSchemas } from "./owner-agent.ts";
 import { agentTeamRouteSchemas } from "./agent-team.ts";
@@ -6062,6 +6063,7 @@ const baseRouteSchemas = {
   ...pageBrowserRouteSchemas,
   ...publicationRouteSchemas,
   ...mediaLookRouteSchemas,
+  ...avatarRouteSchemas,
   ...fanQueueRouteSchemas,
   ...agentTeamRouteSchemas,
   ...outreachRouteSchemas,

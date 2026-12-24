@@ -10,6 +10,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { takeOnlyFansPageAvatar } from "./avatars/onlyfans.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { normalizeOnlyFansAvatarUrl } from "./onlyfans.ts";
 
@@ -54,6 +55,7 @@ export async function onboardOnlyFansPage(
   await app.ofapi.assertCredentialReady?.();
   const needle = input.username.trim().toLowerCase().replace(/^@/, "");
   const accounts = await app.ofapi.listAccounts();
+  const listedAt = new Date();
   const matches = accounts.filter((account) =>
     (account.username ?? "").toLowerCase().replace(/^@/, "") === needle
     || (account.onlyfansName ?? "").toLowerCase() === needle,
@@ -92,6 +94,7 @@ export async function onboardOnlyFansPage(
           ...(account.onlyfansUserId ? { onlyfansUserId: account.onlyfansUserId } : {}),
         },
       });
+      await takeOnlyFansPageAvatar(dbTx, { pageId: created.id, avatarUrl: account.avatarUrl, seenAt: listedAt });
       return created;
     });
   } catch (error) {

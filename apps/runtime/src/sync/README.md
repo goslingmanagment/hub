@@ -380,6 +380,10 @@ engine owns — which every page an actor runs is. (The socket's own Upgrade, `w
   breaker, one image only (a video's thumbnail sheet or cover, a photo's resize; never a video, a playlist or a
   manifest, the path must be an image's); the bytes go onto the look (`media_looks.source_bytes`, dropped after
   15 minutes) and the API process cuts them into frames (`services/media-looks`). Subject `look:<id>`.
+- `avatar.fetch` — the avatar of a fan or of the page (0551): the same transport and hops with its own key and breaker,
+  one image, asked for by the applies that read a profile (`lib/fan-avatars.ts`) while the signed location is in memory;
+  it goes only while no urgent work of the page is runnable (`yieldsToUrgent`). The bytes go onto the row (`avatars.raw`)
+  and the worker encodes them (`services/avatars`). Subject `avatar:<row id>:<Fansly's avatar id>`.
 - `media-look.resolve` — the read a look of a published post (`posts.by_ids`) or a vault file (`vault.media`, the
   album's page that starts at the file's own membership row) needs first: one read at the page's pace, journaled and
   never canonicalized (a lone vault page is no walk), closed on any failure (never retried). Its apply takes the

@@ -310,6 +310,7 @@ export const kernelOperations = {
   authSsoWaiting: { method: "POST", path: "/api/v1/auth/sso/waiting" },
   authStaticReports: { method: "GET", path: "/api/v1/auth/static-reports" },
   authWebLink: { method: "POST", path: "/api/v1/auth/web-link" },
+  avatar: { method: "GET", path: "/api/v1/avatars/:key" },
   chatspaceBrowserScreen: { method: "GET", path: "/api/v1/chatspace-browser/screen/*" },
   chatspaceBrowserScreenOpen: { method: "GET", path: "/api/v1/chatspace-browser/screen" },
   clientActivity: { method: "POST", path: "/api/v1/client/activity" },

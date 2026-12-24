@@ -311,6 +311,14 @@ page's money lock.
 - **Capture.** With `captureEngineCasMode = pointer_only` (production) the sync engine's larger `observations` rows have no
   inline payload: the body is a `hot_zstd` object. To step back, set it to `off`: new rows are inline again, written ones stay
   readable. Never go back to an image older than `435db0063cae`.
+- **Avatars.** `packages/db/src/repositories/avatars.ts` alone writes `avatars` (0551): a row a fan, a row a page of ours, one
+  small WebP in it. What was seen later wins; only a whole profile that says «no picture» takes one away, an account left out
+  of an answer never does. Fansly: the sync reads the address in the lookup answers (`sync/fansly/lib/fan-avatars.ts`) and
+  `avatar.fetch` downloads it when the page has nothing urgent; the address is signed, so it lies sealed in the work's
+  secret and nowhere else. OnlyFans: the public address is in the profiles Hub reads anyway, `avatars/worker.ts` downloads it through the
+  page's exit, and makes the pictures of both. `GET /api/v1/avatars/:key` gives one to whoever reads its page; the key is random and never
+  changes its picture. The rows `page` and `pulse` carry the key, `pulse` only while the page sees the account; a new
+  picture moves the row of its fan or page and no other. ChatGoose's frame has no cookie and shows the letter.
 - **The message archive.** `projections/message-archive.ts` copies `message.*` events into `message_archive`, a page of events and
   its watermark in one transaction. `message-archive-wake.ts` runs it when events are appended; the minutely sweep catches what
   that missed. The table's writers take `lockMessageArchiveWriters`: after the chat and `domain_event_seq`, before the first
