@@ -47,7 +47,12 @@ export function Transcript({ name, messages, target, hasMore, busy, loadingMore,
   const previousHeight = useRef<number | null>(null);
   const [away, setAway] = useState(false);
   const first = messages[0]?.id;
+  const last = messages.at(-1)?.id;
   const days = useMemo(() => byDay(messages), [messages]);
+  // Whoever stands at the end goes on to the new message; a place above it is not left.
+  useLayoutEffect(() => {
+    if (!away) reader.current!.scrollTop = reader.current!.scrollHeight;
+  }, [last]);
   useLayoutEffect(() => {
     const box = reader.current!;
     const line = excerpt.current;

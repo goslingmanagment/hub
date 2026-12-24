@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
-import { Modal } from "@agency_hub_core/ui";
+import { Modal, Skeleton } from "@agency_hub_core/ui";
 import type { FanPulseCalibration } from "@agency_hub_core/contracts";
+import { useMe } from "@/shared/useMe";
 import { day } from "../sources/model.js";
 import type { Figures } from "./figures.js";
+import { useReach } from "./pageData.js";
 
 const titles = {
   all: "Все обращения", early: "Пауза 2–6 дней", late: "Пауза 7–20 дней",
@@ -94,9 +96,17 @@ function Contacts({ report: r, mask }: { report: Reach; mask: boolean }) {
   </>;
 }
 
-export function PulseStudy({ calibration: data, figures, page, mask }: { calibration: FanPulseCalibration | null; figures: Figures; page: string; mask: boolean }) {
+export function PulseStudy({ calibration: data, figures, page, user, mask }: {
+  calibration: FanPulseCalibration | null; figures: Figures; page: string; user: number; mask: boolean;
+}) {
+  const { isOwner } = useMe();
   const [open, show] = useState(false);
-  const [tab, select] = useState<keyof typeof tabs>(data?.reach ? "reach" : "rhythm");
+  const [picked, select] = useState<keyof typeof tabs>();
+  const owners = isOwner && !!data && !data.reach;
+  const asked = useReach(user, page, open && owners);
+  const reach = data?.reach ?? asked.data;
+  const hasReach = !!reach || (owners && asked.data === undefined);
+  const tab = picked ?? (hasReach ? "reach" : "rhythm");
   if (!data) return null;
   const { all = 0, risk = 0, whaleRisk = 0 } = figures.counts;
   return <>
@@ -106,9 +116,12 @@ export function PulseStudy({ calibration: data, figures, page, mask }: { calibra
     {open && <Modal title={"Реактивация · " + page} size="wide" onClose={() => show(false)}>
       <div className="fp-study">
         <p>Видимых спендеров · {all} · По сроку · {risk} · Из них китов · {whaleRisk}</p>
-        <div className="fp-study-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).filter((key) => key !== "reach" || data.reach).map((key) =>
+        <div className="fp-study-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).filter((key) => key !== "reach" || hasReach).map((key) =>
           <button key={key} aria-pressed={tab === key} onClick={() => select(key)}>{tabs[key]}</button>)}</div>
-        {tab === "reach" && data.reach ? <Contacts report={data.reach} mask={mask}/> : tab === "rhythm" || tab === "reach" ? <Signals data={data}/> : tab === "restart" ? <Returns data={data}/> : <Payments data={data}/>}
+        {tab === "reach" && reach ? <Contacts report={reach} mask={mask}/>
+          : tab === "reach" && asked.isError ? <p>Не удалось загрузить <button onClick={() => void asked.refetch()}>Повторить</button></p>
+          : tab === "reach" && hasReach ? <Skeleton height={220} width="100%" />
+          : tab === "rhythm" || tab === "reach" ? <Signals data={data}/> : tab === "restart" ? <Returns data={data}/> : <Payments data={data}/>}
         <small>Только архив этой страницы с доступной историей. Показываем наблюдения. По ним нельзя установить, что стало причиной ответа.</small>
       </div>
     </Modal>}

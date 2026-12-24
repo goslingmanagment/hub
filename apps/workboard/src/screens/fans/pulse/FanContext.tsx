@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { ArrowUpRight } from "lucide-react";
 import { kernel } from "@/shared/hub";
@@ -18,6 +18,8 @@ export function FanContext({ row, user, pageLabel }: { row: Row; user: number; p
     queryFn: ({ signal }) => kernel.pageFanCard({ params: { pageLabel, platformUserId: row.ref } }, { signal }),
     meta: { suppressGlobalError: true },
     retry: false, gcTime: 0, staleTime: 30_000, refetchOnWindowFocus: "always",
+    // The same fan's: a message of theirs does not take the card away while it is read again.
+    placeholderData: keepPreviousData,
   });
   if (isError || isPaused) return <p>Карточка фана недоступна. <button className="fp-jump" onClick={() => void refetch()}>Повторить</button></p>;
   if (!data?.known || data.pageLabel !== pageLabel || data.fanRef !== row.ref) return null;

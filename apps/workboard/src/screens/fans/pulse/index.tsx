@@ -184,7 +184,7 @@ function Page({
     window.scrollTo(0, 0);
   }, [page.account, pageLabel]);
   const denied = accessLost(desk.error);
-  const { board: data, figures } = desk;
+  const { board: data, figures, readAt } = desk;
   useEffect(() => {
     if (data) lastPages.set(user, pageLabel);
   }, [user, pageLabel, data]);
@@ -198,14 +198,14 @@ function Page({
         <div className="fp-identity">
           <PageIdentity page={page} pages={pages} queue={queue} />
           {figures && <Coverage key={pageLabel} board={figures} page={pageLabel} />}
-          {data && <small title={"Данные Hub на " + when(data.asOf) + " МСК"}>{clock(data.asOf)} МСК</small>}
+          {readAt && <small title={"Данные Hub на " + when(readAt) + " МСК"}>{clock(readAt)} МСК</small>}
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
-          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} mask={mask} />}
+          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} user={user} mask={mask} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button
-            title={data ? "Данные Hub на " + when(data.asOf) + " МСК" : "Обновить"}
+            title={readAt ? "Данные Hub на " + when(readAt) + " МСК" : "Обновить"}
             aria-label="Обновить данные"
             disabled={desk.fetching}
             onClick={refresh}

@@ -1,30 +1,42 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type { FanPulsePages } from "@agency_hub_core/contracts";
+import { fanPulsePagesBuilder, fanSourcesBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "./hub.js";
 import { useLivePollInterval } from "./live.js";
+import { useAnswer } from "./rows/useBuilt.js";
+
+/** Whose «Реактивация» this is: made of the rows of this tab where they are served, else asked of Hub as before. */
+
+const ALL = {};
 
 export function useSourceLinks(user: number | undefined, enabled: boolean, active = false) {
   const poll = useLivePollInterval(active ? 60_000 : 5 * 60_000);
-  return useQuery({
-    queryKey: ["fanSources", user], queryFn: ({ signal }) => kernel.fanSources({ signal }), enabled: !!user && enabled,
+  const mine = !!user && enabled;
+  return useAnswer(fanSourcesBuilder, mine ? ALL : null, {
+    queryKey: ["fanSources", user], queryFn: ({ signal }) => kernel.fanSources({ signal }), enabled: mine,
     retry: false, staleTime: active ? 0 : 5 * 60_000,
     refetchOnWindowFocus: active ? "always" : true, refetchOnReconnect: "always",
     refetchInterval: poll,
   });
 }
 
+/** The pages; `counting` is what the old read adds to its figures: the rows always have them. */
+const pages: WbBuilder<{ counts?: "0" }, FanPulsePages & Partial<PulseDirectory>> = fanPulsePagesBuilder;
+const LIST = { counts: "0" } as const;
+
 /** The viewer's pages alone, nothing counted for them: for whoever opens one, or only asks which are theirs. */
 export function pulsePagesQuery(user: number | undefined) {
   return queryOptions({
-    queryKey: ["fanPulsePages", user, "list"], queryFn: ({ signal }) => kernel.fanPulsePages({ query: { counts: "0" } }, { signal }),
+    queryKey: ["fanPulsePages", user, "list"], queryFn: ({ signal }) => kernel.fanPulsePages({ query: LIST }, { signal }),
     retry: false,
   });
 }
 
 export function usePulsePages(user: number | undefined, enabled: boolean, active = false) {
   const poll = useLivePollInterval(active ? 60_000 : 5 * 60_000);
-  return useQuery({
-    ...pulsePagesQuery(user), enabled: !!user && enabled, staleTime: active ? 0 : 5 * 60_000,
+  const mine = !!user && enabled;
+  return useAnswer(pages, mine ? LIST : null, {
+    ...pulsePagesQuery(user), enabled: mine, staleTime: active ? 0 : 5 * 60_000,
     refetchOnWindowFocus: active ? "always" : true, refetchOnReconnect: "always",
     refetchInterval: poll,
   });
@@ -68,8 +80,9 @@ export function pulseDirectoryQuery(user: number | undefined) {
 export function usePulseScreenPages(user: number | undefined, enabled: boolean, params: URLSearchParams) {
   const opened = params.has("pulsePage") || params.has("source") || params.get("mode") === "sources";
   const refetchInterval = useLivePollInterval(60_000);
-  const counted = useQuery({
-    ...pulseDirectoryQuery(user), enabled: !!user && enabled && !opened, staleTime: 0,
+  const inFull = !!user && enabled && !opened;
+  const counted = useAnswer(pages, inFull ? ALL : null, {
+    ...pulseDirectoryQuery(user), enabled: inFull, staleTime: 0,
     refetchOnWindowFocus: "always", refetchOnReconnect: "always", refetchInterval,
   });
   const listOn = opened || counted.data === undefined;
