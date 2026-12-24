@@ -106,6 +106,14 @@ export async function listHandinShifts(db: Database, input: { userIds: readonly 
   return result.rows.map(shiftOf);
 }
 
+/** Whether a living shift of the logins began after this one. */
+export async function hasLaterHandinShift(db: Database, input: { userIds: readonly number[]; shiftId: number; startedAt: Date }): Promise<boolean> {
+  const result = await db.execute<{ later: boolean }>(sql`
+    select exists (select 1 from shifts where user_id = any(${ids(input.userIds)}) and state in ('going', 'closed')
+      and (started_at, id) > (${input.startedAt.toISOString()}::timestamptz, ${input.shiftId}::bigint)) as later`);
+  return result.rows[0]!.later;
+}
+
 /** A shift row with its pauses, as the team's reports list it. */
 export interface TeamHandinShift extends HandinShift {
   pauses: Array<{ from: string; to: string }>;
@@ -828,6 +836,15 @@ export async function holdHandinFeedVersions(db: Database, input: { agentKeyId: 
     on conflict do nothing`);
 }
 
+/** Every page by its label and its model: a report of long ago names one no longer active. */
+export async function listHandinPages(db: Database): Promise<{ id: number; label: string; platform: string; active: boolean; modelSlug: string; modelName: string }[]> {
+  const result = await db.execute<Row>(sql`
+    select p.id, p.label, p.platform, p.status = 'active' as active, m.slug, m.name from pages p join models m on m.id = p.model_id`);
+  return result.rows.map((row) => ({
+    id: num(row.id), label: String(row.label), platform: String(row.platform), active: row.active === true, modelSlug: String(row.slug), modelName: String(row.name),
+  }));
+}
+
 // ── Who the report is of ─────────────────────────────────────────────────────
 
 export interface HandinPerson {
@@ -906,32 +923,52 @@ export async function listHandinNames(db: Database, userIds: readonly number[]):
   return new Map(result.rows.map((row) => [num(row.id), String(row.name)]));
 }
 
+/** How long a shift on a page makes one a colleague of it. */
+const COLLEAGUE_MS = 30 * 86_400_000;
+
 /**
- * The people a «делим с…» may name: the living chatters and team leads who may open any of the pages, the person's own
- * logins left out, by name.
+ * The people a «делим с…» may name, by page: the living chatters and team leads who work it or had a shift on it in the
+ * last thirty days before `now`, the person's own logins left out, by name. `until` — when one who does not work the page
+ * is no colleague of it any more.
  */
-export async function listHandinColleagues(
+export async function listPageColleagues(
   db: Database,
-  input: { pageIds: readonly number[]; exceptUserIds: readonly number[] },
-): Promise<Array<{ userId: number; name: string }>> {
+  input: { pageIds: readonly number[]; exceptUserIds: readonly number[]; now: Date },
+): Promise<Array<{ userId: number; name: string; pageId: number; until: Date | null }>> {
   if (input.pageIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select distinct u.id, coalesce(p.display_name, u.username) as name
+    select u.id, coalesce(p.display_name, u.username) as name, pg.id as page_id, w.person_id is not null as works, last.ended_at
     from users u
     join person_logins l on l.user_id = u.id
     join people p on p.id = l.person_id
+    cross join pages pg
+    left join person_working_pages w on w.person_id = p.id and w.page_id = pg.id
+    left join lateral (
+      select max(s.ended_at) as ended_at from shifts s join person_logins sl on sl.user_id = s.user_id
+       where sl.person_id = p.id and s.state in ('going', 'closed') and s.started_at <= ${input.now.toISOString()}::timestamptz
+         and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel', pg.label))) last on w.person_id is null
     where u.deleted_at is null and u.disabled_at is null and u.role in ('chatter', 'team_lead')
       and not (u.id = any(${ids(input.exceptUserIds)}))
       and p.kind = 'human' and p.state <> 'left' and p.role <> 'owner'
-      and exists (select 1 from pages pg
-        where pg.id = any(${ids(input.pageIds)}) and (
-          exists (select 1 from person_working_pages w where w.person_id = p.id and w.page_id = pg.id)
-          or exists (select 1 from shifts s join person_logins sl on sl.user_id = s.user_id
-            where sl.person_id = p.id and s.state in ('going', 'closed')
-              and s.ended_at >= now() - interval '30 days' and s.started_at <= now()
-              and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel', pg.label)))))
-    order by name`);
-  return result.rows.map((row) => ({ userId: num(row.id), name: String(row.name) }));
+      and pg.id = any(${ids(input.pageIds)}) and (w.person_id is not null or last.ended_at is not null)
+    order by name, u.id`);
+  return result.rows.flatMap((row) => {
+    const until = row.works === true ? null : new Date(date(row.ended_at).getTime() + COLLEAGUE_MS);
+    return until !== null && until < input.now ? [] : [{ userId: num(row.id), name: String(row.name), pageId: num(row.page_id), until }];
+  });
+}
+
+/** The people a «делим с…» may name on any of the pages (`listPageColleagues`), each once. */
+export async function listHandinColleagues(
+  db: Database,
+  input: { pageIds: readonly number[]; exceptUserIds: readonly number[]; now?: Date },
+): Promise<Array<{ userId: number; name: string }>> {
+  return colleaguesOf(await listPageColleagues(db, { ...input, now: input.now ?? new Date() }));
+}
+
+/** The people of these rows, each once, in their order. Pure. */
+export function colleaguesOf(rows: ReadonlyArray<{ userId: number; name: string }>): Array<{ userId: number; name: string }> {
+  return [...new Map(rows.map(({ userId, name }) => [userId, { userId, name }])).values()];
 }
 
 /** The names of agent keys (a version handed in «со слов»). */

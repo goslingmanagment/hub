@@ -17,6 +17,8 @@ export interface WbNeed extends WbWhere {
 export interface WbRowSource {
   of<K extends WbKindName>(kind: K, where?: WbWhere): readonly WireRow<K>[];
   one<K extends WbKindName>(kind: K, key: string): WireRow<K> | null;
+  /** The part is here: nothing found in it means there is nothing, not that it is still to be loaded. */
+  whole(kind: WbKindName, where: WbWhere): boolean;
 }
 
 interface Kept {

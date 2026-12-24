@@ -322,23 +322,27 @@ export async function listHandinsPostCopiedBehind(db: Database): Promise<Array<{
 /**
  * The comments of the latest shifts before this one on any of its pages (a draft's too) that ended at `since` or later
  * (a shift going on has not ended), the newest first and at most `limit`, each with a comment that is not empty — the
- * general one or a model's own (0432): who, both, when. Which of them speaks to this shift's models is the caller's to
- * pick (`modelComment`).
+ * general one or a model's own (0432): who, both, when, on which pages, and when the shift ended. Which of them speaks to
+ * this shift's models is the caller's to pick (`modelComment`).
  */
 export async function listPreviousShiftComments(
   db: Database,
   input: { shiftId: number; pageLabels: readonly string[]; before: Date; since: Date; limit: number },
-): Promise<Array<{ userId: number; comment: string; modelComments: Record<string, string>; at: Date }>> {
+): Promise<Array<{ userId: number; comment: string; modelComments: Record<string, string>; at: Date; pageLabels: string[]; endedAt: Date }>> {
   if (input.pageLabels.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select h.user_id, h.comment, h.model_comments, coalesce(h.draft_updated_at, h.submitted_at, h.updated_at) as at
+    select h.user_id, h.comment, h.model_comments, coalesce(h.draft_updated_at, h.submitted_at, h.updated_at) as at, s.ended_at,
+      array(select page ->> 'pageLabel' from jsonb_array_elements(s.pages) as page) as page_labels
     from shift_handins h join shifts s on s.id = h.shift_id
     where s.id <> ${input.shiftId} and s.started_at < ${input.before.toISOString()}::timestamptz
       and s.ended_at >= ${input.since.toISOString()}::timestamptz
       and (btrim(h.comment) <> '' or exists (select 1 from jsonb_each_text(h.model_comments) as own where btrim(own.value) <> ''))
       and exists (select 1 from jsonb_array_elements(s.pages) as page where page ->> 'pageLabel' = any(${sql.param([...input.pageLabels])}::text[]))
     order by s.started_at desc limit ${input.limit}`);
-  return result.rows.map((row) => ({ userId: num(row.user_id), comment: String(row.comment), modelComments: modelCommentsOf(row.model_comments), at: date(row.at) }));
+  return result.rows.map((row) => ({
+    userId: num(row.user_id), comment: String(row.comment), modelComments: modelCommentsOf(row.model_comments), at: date(row.at),
+    pageLabels: (row.page_labels as string[]).map(String), endedAt: date(row.ended_at),
+  }));
 }
 
 /** The notes people wrote on sales in their reports (the newest of each sale): the folded «До 18:00» rows carry them. */

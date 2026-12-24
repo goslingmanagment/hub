@@ -27,6 +27,9 @@ import { teamLedgerPayoutsCheck } from "./teamLedgerPayouts.ts";
 import { teamLedgerQuestionsCheck } from "./teamLedgerQuestions.ts";
 import { teamLedgerReportsCheck } from "./teamLedgerReports.ts";
 import { teamChatterNumbersCheck } from "./teamChatterNumbers.ts";
+import { shiftReportCheck } from "./shiftReport.ts";
+import { shiftReportCurrentCheck } from "./shiftReportCurrent.ts";
+import { shiftReportsListCheck } from "./shiftReportsList.ts";
 import { teamPeopleCheck } from "./teamPeople.ts";
 import { teamQuestionsCheck } from "./teamQuestions.ts";
 import { teamRolesCheck } from "./teamRoles.ts";
@@ -64,6 +67,9 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   teamLedgerQuestionsCheck,
   teamLedgerReportsCheck,
   teamChatterNumbersCheck,
+  shiftReportCheck,
+  shiftReportCurrentCheck,
+  shiftReportsListCheck,
   teamPeopleCheck,
   teamQuestionsCheck,
   teamRolesCheck,

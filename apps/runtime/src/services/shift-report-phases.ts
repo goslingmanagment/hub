@@ -85,14 +85,17 @@ export const SHIFT_REPORT_SIGNATURE_DECLINED_EVENT = "shift_report.signature_dec
  */
 export function checkLetsConfirm(input: { handedInAt: Date; now: Date; hubPending: boolean; gengarPending: boolean }): boolean {
   if (!input.hubPending && !input.gengarPending) return true;
-  return input.now.getTime() - input.handedInAt.getTime() >= SHIFT_REPORT_CHECK_MINUTES * 60_000;
+  return input.now.getTime() >= checkEndsAt(input.handedInAt).getTime();
 }
+
+/** The check of a hand-in holds the person no longer than until then. */
+export const checkEndsAt = (handedInAt: Date) => new Date(handedInAt.getTime() + SHIFT_REPORT_CHECK_MINUTES * 60_000);
 
 /** Gengar's state on the board. */
 export function gengarState(input: { reviewed: boolean; answeredAt: Date | null; clean: boolean | null; handedInAt: Date; now: Date }): "idle" | "reading" | "found" | "clean" | "silent" {
   if (input.answeredAt !== null) return input.clean === true ? "clean" : "found";
   if (!input.reviewed) return "idle";
-  return input.now.getTime() - input.handedInAt.getTime() >= SHIFT_REPORT_CHECK_MINUTES * 60_000 ? "silent" : "reading";
+  return input.now.getTime() >= checkEndsAt(input.handedInAt).getTime() ? "silent" : "reading";
 }
 
 /** How long the side's notice of a take stays open unanswered («Ждут вас», the board's amber row). */

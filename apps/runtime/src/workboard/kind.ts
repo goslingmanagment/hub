@@ -23,6 +23,11 @@ export interface WbTableInput {
   /** How long marks may gather before they are taken: the minutes of activity, not a message. */
   coalesceMs?: number;
   keysOf(marks: readonly WbMark[], db: WbRead, now: Date): Promise<readonly string[]>;
+  /**
+   * The rows that only look around at such a thing, and mostly stay as they were: computed `ms` later, once for all the
+   * marks that led to them meanwhile.
+   */
+  later?: { ms: number; keysOf(marks: readonly WbMark[], db: WbRead, now: Date): Promise<readonly string[]> };
 }
 
 /** Rows of a lower stage: what changed among them in this very step → the keys to compute. */

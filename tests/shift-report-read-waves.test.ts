@@ -7,9 +7,9 @@ import type * as CheckModule from "../apps/runtime/src/services/shift-handin-che
 import type * as BoardModule from "../apps/runtime/src/services/shift-report-board-view.ts";
 import type * as DraftModule from "../apps/runtime/src/services/shift-report-draft.ts";
 
-// A report is read in waves (services/shift-handins.ts `readSubject`): at once on the pool, in turn inside a
+// A report is read in waves (services/shift-report-read.ts `readReportFacts`): at once on the pool, in turn inside a
 // transaction, the same answer either way. A read writes nothing, whatever is due on the report, and another reader's
-// claims are asked only of the lines their view shows.
+// claims are those of the lines their view shows.
 
 const NOW = new Date("2026-12-23T12:00:00Z");
 
@@ -33,16 +33,19 @@ const db = vi.hoisted(() => {
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   ...db.reads("findHandinByShift", "listHandinVersions", "listHandinMarks", "listOffPlatform", "listHandinPostCopies", "listHandinNames",
-    "listHandinAgentKeyNames", "listHandinSaleFans", "listHandinColleagues", "findHandinPersonOfUser"),
+    "listHandinAgentKeyNames", "listHandinSaleFans", "findHandinPersonOfUser"),
 }));
 vi.mock("../apps/runtime/src/services/sale-claims.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClaimsModule>()), ...db.reads("claimsOfReport", "settleAskedTakes"),
+  ...(await importOriginal<typeof ClaimsModule>()), ...db.reads("readReportClaims", "settleAskedTakes"), claimsOfReport: (_claims: unknown, input: object) => [input],
 }));
 vi.mock("../apps/runtime/src/services/shift-handin-check.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof CheckModule>()), ...db.reads("checkReportNow", "moveWhenDue", "goneReportView"),
+  ...(await importOriginal<typeof CheckModule>()), ...db.reads("checkReportNow", "moveWhenDue", "readGoneReport"),
 }));
 vi.mock("../apps/runtime/src/services/shift-report-board-view.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof BoardModule>()), ...db.reads("readBoard"),
+  ...(await importOriginal<typeof BoardModule>()), ...db.reads("readBoardFacts", "ownShiftsForBoard"),
+  boardOf: (report: { handin: object }, facts: object, reader: { actor: { access: string } }) => ({
+    board: { ...facts, ...reader, handin: report.handin, candidate: null, columns: [], post: reader.actor.access === "own" ? {} : null }, silentAt: null, takeable: [], ownBefore: [], lines: [],
+  }),
 }));
 vi.mock("../apps/runtime/src/services/shift-report-draft.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof DraftModule>()),
@@ -51,6 +54,7 @@ vi.mock("../apps/runtime/src/services/shift-report-draft.ts", async (importOrigi
 }));
 vi.mock("../apps/runtime/src/services/sale-arbiter.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("saleArbiterMinutesNow") }));
 vi.mock("../apps/runtime/src/services/chatter-shifts.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("readPeopleWork") }));
+vi.mock("../apps/runtime/src/services/collection-stops.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("collectionStopsOf") }));
 vi.mock("../apps/runtime/src/services/ledger-payouts.ts", async (importOriginal) => ({ ...(await importOriginal<object>()), ...db.reads("ledgerGet") }));
 
 const { readSubject } = await import("../apps/runtime/src/services/shift-handins.ts");
@@ -101,10 +105,9 @@ beforeEach(() => {
     listHandinPostCopies: [{ modelSlug: "m-a", version: 1, copiedAt: NOW }], saleArbiterMinutesNow: 15,
     draftFacts: (...input: unknown[]) => ({ lines: [line(71, "a"), line(72, "b"), line(73, "a", { note: `marks: ${(input[5] as unknown[]).length}` })] }),
     lineDetails: new Map(), listHandinNames: new Map([[1, "Мира"]]), listHandinAgentKeyNames: new Map([[5, "Агент"]]), listHandinSaleFans: new Map(),
-    listHandinColleagues: [{ userId: 2, name: "Тим" }], findHandinPersonOfUser: { userIds: [2, 22] },
-    claimsOfReport: (_db: unknown, input: object) => [input], goneReportView: null,
+    findHandinPersonOfUser: { userIds: [2, 22] }, readReportClaims: null, readGoneReport: null, collectionStopsOf: [],
     ledgerGet: { from: "2026-12-23", to: "2026-12-23", days: [] }, readPeopleWork: new Map(),
-    readBoard: ({ db: _db, ...input }: { db: unknown }) => input,
+    readBoardFacts: (_db: unknown, _report: unknown, input: object) => ({ ...input, colleagues: [] }), ownShiftsForBoard: { shifts: [], arriving: null },
   };
 });
 
@@ -119,7 +122,7 @@ describe("a report is read", () => {
     expect(db.state.most).toBe(1);
     expect(inside).toEqual(pool);
     // What the waves read beforehand reaches the board.
-    expect(pool.board).toMatchObject({ arbiterMinutes: 15, postCopies: [{ modelSlug: "m-a" }], postSeen: false });
+    expect(pool.board).toMatchObject({ arbiterMinutes: 15, postCopies: [{ modelSlug: "m-a" }], post: { seen: false } });
   });
 
   it("as it stands, though its check is due: nothing is checked, moved or settled, and its row is read once", async () => {
@@ -131,11 +134,10 @@ describe("a report is read", () => {
     expect(report.board).toMatchObject({ handin: { phase: "checking" } });
   });
 
-  it("by a colleague: the claims of the lines they see alone, once the view is made, and nothing of the person's own", async () => {
-    await read(person(2, "chatter", [1]));
-    expect(db.state.asked.claimsOfReport?.[0]?.[1]).toMatchObject({ lineIds: [71], own: false, reader: { userIds: [2, 22], decides: false } });
-    expect(db.state.log.indexOf("claimsOfReport")).toBeGreaterThan(db.state.log.indexOf("listHandinSaleFans done"));
-    expect(["listHandinMarks", "draftFacts", "lineDetails", "listHandinColleagues", "ledgerGet", "readPeopleWork"].map(times)).toEqual([0, 0, 0, 0, 0, 0]);
+  it("by a colleague: the claims of the lines they see alone, and nothing of the person's own", async () => {
+    const report = await read(person(2, "chatter", [1]));
+    expect(report.claims).toEqual([expect.objectContaining({ lineIds: [71], own: false, reader: { userIds: [2, 22], decides: false } })]);
+    expect(["listHandinMarks", "draftFacts", "lineDetails", "ownShiftsForBoard", "ledgerGet", "readPeopleWork"].map(times)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it("by a team lead before the hand-in: the draft with its marks, asked once the versions are known to be none", async () => {

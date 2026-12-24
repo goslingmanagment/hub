@@ -1,4 +1,4 @@
-import type { WbNeed, WbRowSet, WbRowSource } from "./rows.ts";
+import type { WbNeed, WbRowSet, WbRowSource, WbWhere } from "./rows.ts";
 import type { WbKindName, WbViewer } from "./types.ts";
 
 /**
@@ -26,15 +26,21 @@ export function wbBuild<Query, Answer>(
 ): WbBuilt<Answer> {
   const needs: WbNeed[] = [];
   const kinds = new Set<WbKindName>();
+  const read = <K extends WbKindName>(kind: K, where: WbWhere) => {
+    kinds.add(kind);
+    const found = set.read(kind, where);
+    if (found === null) needs.push({ kind, ...where });
+    return found;
+  };
   const rows: WbRowSource = {
     of(kind, where = {}) {
-      kinds.add(kind);
-      const found = set.read(kind, where);
-      if (found === null) needs.push({ kind, ...where });
-      return found ?? [];
+      return read(kind, where) ?? [];
     },
     one(kind, key) {
       return rows.of(kind, { keys: [key] })[0] ?? null;
+    },
+    whole(kind, where) {
+      return read(kind, where) !== null;
     },
   };
   try {

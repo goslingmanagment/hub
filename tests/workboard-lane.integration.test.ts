@@ -139,6 +139,43 @@ describe("Workboard's projector", () => {
     expect((await rows()).find((row) => row.key === "b")).toMatchObject({ doc: { name: "Beth" }, failed: false });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("computes later, and once, what only looks around at a change; what changed goes first when a step takes few", async () => {
+    let now = new Date();
+    const taken: string[] = [];
+    const names = nameKind({ atOnce: 1 });
+    const kind: WbKind = {
+      ...names,
+      inputs: [
+        { ...names.inputs[0] as Extract<WbKind["inputs"][number], { table: string }>, later: { ms: 60_000, keysOf: async () => ["c"] } },
+      ],
+      compute: (db, keys, at) => {
+        taken.push(...keys);
+        return names.compute(db, keys, at);
+      },
+    };
+    const work = lane([kind], { now: () => now });
+    // The models themselves are nothing new: whatever marked them is taken.
+    await q("delete from wb_dirty");
+    await work.prepare();
+    await q("update models set name = 'Bee' where slug = 'b'");
+    now = new Date(Date.now() + 1_000);
+    // The whole kind stands in line, and the change does not wait for it.
+    await work.step();
+    expect(taken).toEqual(["b"]);
+    while ((await work.step()).more);
+    await q("update models set name = 'Ada' where slug = 'a'");
+    await q("update models set name = 'Ann' where slug = 'a'");
+    taken.length = 0;
+    now = new Date(Date.now() + 2_000);
+    while ((await work.step()).more);
+    expect(taken).toEqual(["a"]);
+    expect(await q("select ref2 as key from wb_dirty where src = 'key'")).toEqual([{ key: "c" }]);
+    now = new Date(now.getTime() + 60_000);
+    while ((await work.step()).more);
+    expect(taken).toEqual(["a", "c"]);
+    expect(await q("select 1 from wb_dirty where lane = 'work'")).toEqual([]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("computes a kind anew when its formula is another, and drops what the data no longer names", async () => {
     const before = lane([nameKind()]);
     await before.prepare();

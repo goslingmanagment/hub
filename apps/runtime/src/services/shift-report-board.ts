@@ -73,6 +73,7 @@ import {
   type SaleClaimRow,
   type ProposalWord,
 } from "@agency_hub_core/db";
+import { currentShiftOf, otherShiftsOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { runReportDeadlines } from "../workboard/deadlines.ts";
@@ -87,7 +88,7 @@ import {
 import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncGoneMatters, syncLateMarks } from "./shift-handin-check.ts";
-import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
+import { boardOn, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
 import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject, requireShiftStays } from "./shift-handins.ts";
 import {
   accessOf,
@@ -1262,28 +1263,25 @@ async function syncBoardMatters(app: Pick<AppContext, "db" | "logger">, now: Dat
  * The person's own shift that needs them most: the running one, else the newest not counted, else the newest (of the
  * last week, begun after the right was granted). Null — none.
  */
-async function currentShiftOf(app: Pick<AppContext, "db">, userId: number, now: Date): Promise<{ shiftId: number; handin: HandinRow | null; othersWaiting: boolean } | null> {
+export async function readCurrentShift(app: Pick<AppContext, "db">, userId: number, now: Date): Promise<{ shiftId: number; handin: HandinRow | null; othersWaiting: boolean } | null> {
   const person = (await listHandinPeopleOfUsers(app.db, [userId])).get(userId) ?? null;
   const since = person?.submitsShiftSince ?? null;
   if (since === null) return null;
   const userIds = [...new Set([userId, ...(person?.userIds ?? [])])];
   const { shifts, handins } = await ownShiftsOf(app.db, { userIds, since, now });
-  if (shifts.length === 0) {
+  const pick = currentShiftOf(shifts);
+  if (pick === null) {
     const latest = await findLatestHandinShift(app.db, { userIds, before: now });
     return latest === null || latest.startedAt.getTime() < since.getTime() ? null : { shiftId: latest.id, handin: await findHandinByShift(app.db, latest.id), othersWaiting: false };
   }
-  const going = shifts.find((shift) => shift.state === "going");
-  const open = shifts.find((shift) => phaseOf(handins.get(shift.id) ?? null) !== "counted");
-  const pick = going ?? open ?? shifts[0]!;
   // Another closed shift of theirs still waits for its hand-in, «Подтверждаю» or a fix: the board names it, the dot lights.
-  const othersWaiting = otherShiftsOf({ shifts, handins, shiftId: pick.id }).some((one) => one.shift.state !== "going");
-  return { shiftId: pick.id, handin: handins.get(pick.id) ?? null, othersWaiting };
+  return { shiftId: pick.shiftId, handin: handins.get(pick.shiftId) ?? null, othersWaiting: otherShiftsOf(shifts, pick.shiftId).some((one) => !one.ongoing) };
 }
 
 /** `shiftReportCurrent`: the board of the person's shift that needs them most. */
 export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<ShiftReportCurrentResponse> {
   const actor = handinActorOf(principal);
-  const current = await currentShiftOf(app, actor.userId, now);
+  const current = await readCurrentShift(app, actor.userId, now);
   if (current === null) return { report: null, phase: null, serverNow: now.toISOString() };
   const report = await readShiftReport(app, actor, current.shiftId, now);
   return { report, phase: report.board?.phase ?? null, serverNow: now.toISOString() };
@@ -1295,7 +1293,7 @@ export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuth
  * computed.
  */
 export async function pulseReport(app: Pick<AppContext, "db">, userId: number, now: Date = new Date()): Promise<{ shiftId: number; phase: ShiftReportPhase; needsMe: boolean } | null> {
-  const current = await currentShiftOf(app, userId, now);
+  const current = await readCurrentShift(app, userId, now);
   if (current === null) return null;
   const phase = phaseOf(current.handin);
   const person = (await listHandinPeopleOfUsers(app.db, [userId])).get(userId) ?? null;

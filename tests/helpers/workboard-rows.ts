@@ -1,6 +1,6 @@
-import type { Client, Pool, PoolClient } from "pg";
+import type { Client, Pool, PoolClient, QueryResult } from "pg";
 
-import { createDb, type WbStoredRow } from "@agency_hub_core/db";
+import { createDb, WB_DAY_MARK, WB_KEY_MARK, type WbStoredRow } from "@agency_hub_core/db";
 import type { WbKindName, WbViewer, WireRow } from "@agency_hub_core/shared";
 
 import type { WbKind } from "../../apps/runtime/src/workboard/kind.ts";
@@ -49,10 +49,15 @@ export class RowsBench {
   /** The moment of everything the bench does; stands still until it is moved. */
   now = new Date();
   private readonly kinds: readonly WbKind[];
+  private atRest: AtRest | null = null;
 
   constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS) {
-    // Marks that gather for a while in life are taken at once here.
-    this.kinds = kinds.map((kind) => ({ ...kind, inputs: kind.inputs.map((input) => (input.table === undefined ? input : { ...input, coalesceMs: 0 })) }));
+    // Marks that gather for a while in life, and rows put off, are taken at once here, and all of them by one step.
+    this.kinds = kinds.map(({ atOnce: _few, ...kind }) => ({
+      ...kind, inputs: kind.inputs.map((input) => (input.table === undefined ? input : {
+        table: input.table, coalesceMs: 0, keysOf: async (...asked) => [...await input.keysOf(...asked), ...await input.later?.keysOf(...asked) ?? []],
+      })),
+    }));
   }
 
   private kind(name: WbKindName): WbKind {
@@ -89,14 +94,17 @@ export class RowsBench {
     return loadWireRows(createDb(this.pool as unknown as Client), viewer, kinds.map((kind) => ({ kind })));
   }
 
-  async touch(name: WbKindName, options: { only?: readonly string[] } = {}): Promise<TouchReport> {
+  /** `part` — every third table, say, from the second: the rest are touched meanwhile on another database of the same fixture. */
+  async touch(name: WbKindName, options: { only?: readonly string[]; part?: { at: number; of: number } } = {}): Promise<TouchReport> {
     const kind = this.kind(name);
     await this.settle();
     const ready = await this.stale(name);
     if (ready.length > 0) throw new Error(`${name} is not at rest before the first change: ${ready.join(", ")}`);
+    this.atRest = { answers: new Map(), unsure: await hidesTables(this.pool) };
     const inputs = tablesOf(this.kinds, kind);
     const byTimer = new Set(kind.inputs.flatMap((input) => input.timed ?? []));
-    const tables = (await trackedTables(this.pool)).filter((table) => options.only?.includes(table.name) ?? true);
+    const { only, part = { at: 0, of: 1 } } = options;
+    const tables = (await trackedTables(this.pool)).filter((table, index) => (only?.includes(table.name) ?? true) && index % part.of === part.at);
     const report: TouchReport = {
       missed: [], refused: [], idle: [], broken: [],
       unseeded: tables.filter((table) => inputs.has(table.name) && table.rows.length === 0).map((table) => table.name),
@@ -104,7 +112,7 @@ export class RowsBench {
     };
     for (const table of tables) {
       let moved = false;
-      const learned = async (what: string, change: (client: PoolClient) => Promise<boolean>) => {
+      const learned = async (what: string, change: (client: PoolClient, pool: Pool) => Promise<boolean>) => {
         const result = await this.tried(name, change, byTimer.has(table.name));
         if (result === "missed") report.missed.push(what);
         if (result === "broken") report.broken.push(what);
@@ -120,11 +128,11 @@ export class RowsBench {
           if (!taken) report.refused.push(`${table.name}.${column.name}`);
         }
         await learned(`${table.name} (delete)`, (client) => changed(client, `delete from ${ident(table.name)} where ctid = $1`, [row]));
-        await learned(`${table.name} (insert)`, async (client) => {
+        await learned(`${table.name} (insert)`, async (client, pool) => {
           const written = table.written.map(ident).join(", ");
           const kept = await client.query<{ row: unknown }>(`select to_jsonb(t) as row from ${ident(table.name)} t where ctid = $1`, [row]);
           if (!await changed(client, `delete from ${ident(table.name)} where ctid = $1`, [row])) return false;
-          await this.settle(within(client));
+          await this.settle(pool);
           return changed(client, `insert into ${ident(table.name)} (${written}) overriding system value select ${written} from jsonb_populate_record(null::${ident(table.name)}, $1::jsonb)`, [JSON.stringify(kept.rows[0]!.row)]);
         });
       }
@@ -136,15 +144,16 @@ export class RowsBench {
 
   /** One change, the projector's answer to it, and everything as it was. */
   private async tried(
-    name: WbKindName, change: (client: PoolClient) => Promise<boolean>, byTimer: boolean,
+    name: WbKindName, change: (client: PoolClient, pool: Pool) => Promise<boolean>, byTimer: boolean,
   ): Promise<"refused" | "missed" | "broken" | "moved" | "still"> {
     const client = await this.pool.connect();
     const { now } = this;
     try {
-      await client.query("begin");
+      // The server compiles no query either (`jit`): on tables this small it is most of the time.
+      await client.query("begin; set local jit = off");
       const before = await storedHashes(client, name);
-      if (!await change(client)) return "refused";
-      const pool = within(client);
+      const pool = within(client, this.atRest!);
+      if (!await change(client, pool)) return "refused";
       await this.settle(pool);
       let stale = await this.stale(name, pool).catch(() => null);
       if (byTimer && stale !== null && stale.length > 0) {
@@ -195,20 +204,50 @@ async function storedHashes(on: WbRead | PoolClient, kind: WbKindName): Promise<
   return new Map(rows.map((row) => [row.key, row.hash]));
 }
 
+/** What the database answered before a change, by the question. */
+interface AtRest { answers: Map<string, QueryResult>; unsure: RegExp }
+
+/** A question that names one of these may read a table it does not name. */
+async function hidesTables(pool: Pool): Promise<RegExp> {
+  const { rows } = await pool.query<{ name: string }>(`
+    select viewname as name from pg_views where schemaname = 'public'
+    union select proname from pg_proc where pronamespace = 'public'::regnamespace and prorettype <> 'trigger'::regtype`);
+  return new RegExp(`\\bwb_|\\b(?:insert into|update|delete from)\\b|\\b(?:${rows.map((one) => one.name).join("|")})\\b`, "i");
+}
+
 /**
  * The pool of one connection already in a transaction: the projector's own transactions become savepoints of it, so what it
  * writes goes with the rollback. `set local role` outlives a savepoint, and is taken back by hand.
+ *
+ * Of what a kind asks, only the questions that name a table changed here go to the database, and once after a change: a
+ * report asks a hundred, and the rest are answered as they were before it.
  */
-function within(client: PoolClient): Pool {
+function within(client: PoolClient, atRest: AtRest): Pool {
+  const { unsure } = atRest;
+  const changed = new Set<string>();
+  const since: AtRest["answers"] = new Map();
   const inner = Object.create(client, {
     query: {
       value: (config: string | { text: string }, ...rest: unknown[]) => {
         const text = (typeof config === "string" ? config : config.text).trim().toLowerCase();
         const run = (sql: string) => (client as unknown as { query: (sql: string) => Promise<unknown> }).query(sql);
-        if (text.startsWith("begin")) return run("savepoint bench");
+        if (text.startsWith("begin")) {
+          return client.query<{ src: string }>("select distinct src from wb_dirty where src <> all($1)", [[WB_DAY_MARK, WB_KEY_MARK]]).then(({ rows }) => {
+            for (const { src } of rows) changed.add(src);
+            if (rows.length > 0) since.clear();
+            return run("savepoint bench");
+          });
+        }
         if (text === "commit") return run("release savepoint bench; reset role; set local statement_timeout = 0");
         if (text === "rollback") return run("rollback to savepoint bench; reset role; set local statement_timeout = 0");
-        return (client as unknown as { query: (...args: unknown[]) => unknown }).query(config, ...rest);
+        const asked = () => (client as unknown as { query: (...args: unknown[]) => Promise<QueryResult> }).query(config, ...rest);
+        if (!/^(?:select|with)\b/.test(text) || unsure.test(text)) return asked();
+        const answers = text.match(/\w+/g)!.some((word) => changed.has(word)) ? since : atRest.answers;
+        const question = JSON.stringify([config, rest]);
+        const known = answers.get(question);
+        // A copy: whoever asked may sort what it got.
+        const given = (result: QueryResult) => ({ ...result, rows: structuredClone(result.rows) });
+        return known === undefined ? asked().then((result) => { answers.set(question, given(result)); return result; }) : Promise.resolve(given(known));
       },
     },
     release: { value: () => undefined },

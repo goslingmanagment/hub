@@ -8,7 +8,7 @@ import {
   type ShiftReportPhase,
   type ShiftReportRow,
 } from "@agency_hub_core/contracts";
-import { deciderOf, personsOfLogins, teamFactsFor } from "./teams.ts";
+import { deciderOf, personsOfLogins } from "./teams.ts";
 import {
   findHandinPersonOfUser,
   hasHandinEventSince,
@@ -19,7 +19,9 @@ import {
   listHandinCandidates,
   listHandinPeopleOfUsers,
   listNotesOfSales,
-  listHandinColleagues,
+  colleaguesOf,
+  listPageColleagues,
+  loadTeamFacts,
   listHandinNames,
   listHandinProposals,
   listHandinSaleFans,
@@ -39,27 +41,33 @@ import {
   type HandinRow,
   type HandinShift,
   type HandinVersionLine,
+  type HandinPerson,
+  type HandinSaleFan,
+  type HandinSaleRow,
+  type HandinVersionOffPlatform,
   type HandinVersionRow,
   type ProposalRow,
   type SaleDecisionRow,
   type SaleClaimRow,
+  type SaleDeliveryRow,
   type SaleSightingRow,
   sumSaleHomesOfShifts,
 } from "@agency_hub_core/db";
 import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
-import { moscowDayOfMs } from "@agency_hub_core/shared";
+import {
+  moscowDayOfMs, openShiftOf, otherShiftsOf, OWN_BEFORE_WORDS, OWN_SHIFTS_DAYS, ownShiftsAt, type WbOwnShift, type WbReportStill,
+} from "@agency_hub_core/shared";
 
-import { collectionStopsOf } from "./collection-stops.ts";
 import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { openTakeNotices } from "./sale-claims.ts";
-import { draftFacts, draftLines, heldSalesOf, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
+import { draftFacts, draftLines, heldSalesOf, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, shiftPageLabels, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, isTeamHiddenSaleHome, splitShares } from "./sale-rule.ts";
 import { arbiterHolds, closedByRule, moscowClock } from "./sale-arbiter.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
 import { commentText, dayWords, HANDOVER_MS, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
-  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, appliesToLine, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, withSettlementsNow, type BoardActor,
+  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, appliesToLine, cardSuperseded, checkEndsAt, gengarState, holdsSale, isTake, mayAct, signedLines, withSettlementsNow, type BoardActor,
 } from "./shift-report-phases.ts";
 
 /**
@@ -101,33 +109,49 @@ export function phaseOf(handin: Pick<HandinRow, "phase" | "state"> | null): Shif
   return handin.phase;
 }
 
-/** How far back the person's own shifts are looked for: the week «Отчёт» picks the current shift from. */
-export const OWN_SHIFTS_DAYS = 7;
+/** A shift as the person's other boards name it; `homes` — what the rule gives them in it, when it is to be told. */
+export function ownShiftOf(shift: HandinShift, handin: HandinRow | null, homes: { count: number; mills: number } = { count: 0, mills: 0 }): WbOwnShift {
+  return {
+    shiftId: shift.id, startedAt: shift.startedAt.toISOString(), endedAt: shift.endedAt.toISOString(), words: shiftWords(shift.startedAt, shift.endedAt),
+    ongoing: shift.state === "going", phase: phaseOf(handin), count: homes.count, mills: homes.mills,
+  };
+}
 
-/**
- * The person's own shifts of the board: begun after the right was granted and within the last week, going or closed,
- * newest first, with their reports. The one list «Отчёт» picks the current shift from (`currentShiftOf`) and the board
- * names the person's other shifts by (`otherShiftsOf`).
- */
-export async function ownShiftsOf(db: Database, input: { userIds: readonly number[]; since: Date; now: Date }): Promise<{ shifts: HandinShift[]; handins: Map<number, HandinRow> }> {
+/** The person's own shifts (`ownShiftsAt`), with their reports. */
+export async function ownShiftsOf(db: Database, input: { userIds: readonly number[]; since: Date; now: Date }): Promise<{ shifts: WbOwnShift[]; handins: Map<number, HandinRow> }> {
   const from = new Date(Math.max(input.since.getTime(), input.now.getTime() - OWN_SHIFTS_DAYS * DAY_MS));
-  const shifts = (await listHandinShifts(db, { userIds: input.userIds, from, to: new Date(input.now.getTime() + 60_000) }))
-    .filter((shift) => shift.state !== "dropped" && shift.state !== "merged" && shift.startedAt.getTime() >= input.since.getTime())
-    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
-  return { shifts, handins: await listHandinsOfShifts(db, shifts.map((shift) => shift.id)) };
+  const rows = await listHandinShifts(db, { userIds: input.userIds, from, to: new Date(input.now.getTime() + 60_000) });
+  const handins = await listHandinsOfShifts(db, rows.map((shift) => shift.id));
+  return { shifts: ownShiftsAt(rows.map((shift) => ownShiftOf(shift, handins.get(shift.id) ?? null)), input.since, input.now), handins };
+}
+
+/** What the rule gives the person in each of these shifts. */
+export async function homesOfShifts(db: Database, input: { shifts: ReadonlyArray<Pick<WbOwnShift, "shiftId" | "startedAt">>; userIds: readonly number[]; now: Date }) {
+  if (input.shifts.length === 0) return new Map<number, { count: number; mills: number }>();
+  return sumSaleHomesOfShifts(db, {
+    shiftIds: input.shifts.map((shift) => shift.shiftId),
+    userIds: input.userIds,
+    // A PPV bought before a shift waits for it (SALE_RULE.ppvWaitMs): its home names that shift.
+    from: new Date(Math.min(...input.shifts.map((shift) => Date.parse(shift.startedAt))) - SALE_RULE.ppvWaitMs - DAY_MS),
+    to: new Date(input.now.getTime() + 60_000),
+  });
 }
 
 /**
- * The person's other shifts that wait for them, oldest first (pure): one closed whose report is not handed in, waits
- * for «Подтверждаю» or is reopened for a fix — its sales count only in its own report, never in this one — and the one
- * going now (the way back to it from an older board). Checking and counted ones wait for nobody.
+ * The person's own shifts for a board of theirs (`reportAt`): the others that wait for them head the board — a sale of an
+ * earlier shift not handed in counts only in that shift's report, so this board points there, with what is in it — and
+ * the shares that wait for their next shift, when no shift of theirs is open for them.
  */
-export function otherShiftsOf(input: { shifts: readonly HandinShift[]; handins: ReadonlyMap<number, Pick<HandinRow, "phase" | "state">>; shiftId: number }): Array<{ shift: HandinShift; phase: ShiftReportPhase }> {
-  return input.shifts
-    .filter((shift) => shift.id !== input.shiftId)
-    .map((shift) => ({ shift, phase: phaseOf(input.handins.get(shift.id) ?? null) }))
-    .filter((one) => one.shift.state === "going" || one.phase === "draft" || one.phase === "confirm" || one.phase === "fixing")
-    .sort((a, b) => a.shift.startedAt.getTime() - b.shift.startedAt.getTime());
+export async function ownShiftsForBoard(
+  db: Database, input: { userIds: readonly number[]; since: Date | null; shiftId: number; now: Date },
+): Promise<{ shifts: WbOwnShift[]; arriving: { count: number; mills: number } | null }> {
+  const { userIds, since, now } = input;
+  const shifts = since === null ? [] : (await ownShiftsOf(db, { userIds, since, now })).shifts;
+  const homes = await homesOfShifts(db, { shifts: otherShiftsOf(shifts, input.shiftId).filter((shift) => !shift.ongoing), userIds, now });
+  return {
+    shifts: shifts.map((shift) => ({ ...shift, ...homes.get(shift.shiftId) })),
+    arriving: openShiftOf(shifts) === null ? await arrivingOf(db, userIds) : null,
+  };
 }
 
 /** The board's switch for a shift: the person's right, granted before the shift began (a shift begun before is handed in the old way). */
@@ -200,59 +224,226 @@ const sameOwner = (a: ShiftReportOwner, b: ShiftReportOwner) => a.kind === b.kin
 export const nobodysNearLine = (line: Pick<HandinVersionLine, "rule" | "amountMills" | "statement">) =>
   isTeamHiddenSaleHome(line.rule.home) && line.amountMills === 0 && line.statement === null;
 
-export interface BoardRead {
-  db: Database;
+/** The report the board is of, whoever reads it. */
+export interface BoardReport {
   subject: Subject;
   catalog: PageCatalog;
+  handin: HandinRow | null;
+  versions: readonly HandinVersionRow[];
+  /** «Мимо площадки», as the report has it now. */
+  offPlatform: readonly HandinVersionOffPlatform[];
+}
+
+/** One reader of the board. */
+export interface BoardReader {
   actor: BoardActor;
   /** A reader cut to their pages; null — the whole board. */
   cutTo: Set<string> | null;
   /** The owner and a team lead see the draft before a version exists. */
   draftPreview: boolean;
-  handin: HandinRow | null;
-  versions: readonly HandinVersionRow[];
   /** The draft now (own, or a preview); null — not read for this reader. */
   draft: readonly HandinVersionLine[] | null;
-  now: Date;
-  /** Whether the ledger has seen the post of this report's day (own, counted; null — not known or not asked). */
-  postSeen?: boolean | null;
   /** The report's posts, one per model (own, counted), and each model's copy (0427). */
-  posts?: ReadonlyArray<{ modelSlug: string; modelName: string }>;
-  postCopies?: ReadonlyArray<{ modelSlug: string; version: number; copiedAt: Date }>;
-  /** The live `saleArbiterMinutes`: a dispute is on Gengar's line only while it is above 0 (PR-H3); unset — 0. */
-  arbiterMinutes?: number;
+  posts: ReadonlyArray<{ modelSlug: string; modelName: string }>;
+  postCopies: ReadonlyArray<{ modelSlug: string; version: number; copiedAt: Date }>;
 }
 
-/** The board of a shift as the reader may see it; null — no board for this shift (the right is off, or was granted after it began). */
-export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | null> {
-  const { db, subject, catalog, handin, now } = input;
-  const arbiterMinutes = input.arbiterMinutes ?? 0;
-  // A gone shift's report (dropped, or merged into one with its own report) is read as it stands, its stored version
-  // alone: «Учтён», no candidate, no press is anyone's. It is the owner's to decide, the board on or not.
-  const gone = subject.shift.state === "dropped" || subject.shift.state === "merged";
-  // Without the board (the right off, or granted after the shift began) the person still sees their own shift as the old
-  // screen showed it: read only, by the rule, the old notice. Anyone else sees no board of such a shift.
+/** What the board is made of beside the report itself: read once, of every page of it, for any reader (`boardOf` cuts it). */
+export interface BoardFacts {
+  candidates: CandidateRow[];
+  proposals: ProposalRow[];
+  /** What «Подтверждаю» would sign now; null — it signs nothing now. */
+  signable: HandinVersionLine[] | null;
+  /** The sales of the shift's pages and day before it began. */
+  before: Awaited<ReturnType<typeof listHandinSalesOnPages>>;
+  sightings: SaleSightingRow[];
+  /** The deliveries of the shares the report once counted: to the person, by a decision since. */
+  moving: SaleDeliveryRow[];
+  /** Every claim of the board's sales, the newest first. */
+  claims: SaleClaimRow[];
+  /** The takes of the person's sales whose notice is open. */
+  notices: Set<number>;
+  fans: Map<number, HandinSaleFan>;
+  refs: Awaited<ReturnType<typeof listTransactionPlatformRefs>>;
+  colleagues: Awaited<ReturnType<typeof listPageColleagues>>;
+  names: Map<number, string>;
+  /** Who hands shifts in by the board, of the people named; everyone a share may be of, with their logins. */
+  people: Map<number, HandinPerson>;
+  shareNames: Map<number, string>;
+  /** The newest words on the sales given away. */
+  words: Awaited<ReturnType<typeof listCurrentWordsOfSales>>;
+  beforeNotes: Map<number, { note: string; userId: number }>;
+  reversals: Awaited<ReturnType<typeof loadSaleReversalStatuses>>;
+  /** Who decides the disputes of each page. */
+  deciders: Map<string, ShiftReportBoard["decider"]>;
+  decisions: Map<number, SaleDecisionRow>;
+  authorRoles: Map<number, string>;
+  authorNames: Map<number, string>;
+  /** The sales the person may play with, as they stand now. */
+  sales: Map<number, HandinSaleRow>;
+  /** The deliveries of the decisions on the rows' sales. */
+  deliveries: SaleDeliveryRow[];
+  /** The decisions that are the owner's word. */
+  ownersWord: Set<number>;
+  /** The sales whose dispute is on Gengar's line. */
+  onArbiter: Set<number>;
+  /** A signature at the hand-in was not applied. */
+  signatureDeclined: boolean;
+  previous: Awaited<ReturnType<typeof listPreviousShiftComments>>;
+  previousNames: Map<number, string>;
+}
+
+const isGoneShift = (subject: Pick<Subject, "shift">) => subject.shift.state === "dropped" || subject.shift.state === "merged";
+
+/**
+ * What the board stands on for this report. A gone shift's report (dropped, or merged into one with its own report) is
+ * read as it stands, its stored version alone: «Учтён», no candidate, no press is anyone's. It is the owner's to decide,
+ * the board on or not. Without the board (the right off, or granted after the shift began) the person still sees their
+ * own shift as the old screen showed it (`preview`): read only, by the rule, the old notice.
+ */
+function standingOf({ subject, handin }: Pick<BoardReport, "subject" | "handin">): { gone: boolean; preview: boolean; phase: ShiftReportPhase } {
+  const gone = isGoneShift(subject);
   const preview = !gone && !boardOn(subject);
-  if (preview && input.actor.access !== "own") return null;
-  const actor: BoardActor = preview || gone ? { ...input.actor, enabled: false } : input.actor;
+  return { gone, preview, phase: preview ? "draft" : gone ? "counted" : phaseOf(handin) };
+}
+
+/**
+ * `own` — for the person's own reading, `preview` — for one who sees the draft before a version exists: what only they
+ * see is read for them alone. `arbiterMinutes` — the live `saleArbiterMinutes`: a dispute is on Gengar's line only while
+ * it is above 0 (PR-H3). Null — nobody else has a board of such a shift.
+ */
+export async function readBoardFacts(
+  db: Database,
+  report: BoardReport,
+  input: { own: boolean; preview: boolean; draft: readonly HandinVersionLine[] | null; arbiterMinutes: number; now: Date },
+): Promise<BoardFacts | null> {
+  const { subject, catalog, handin } = report;
+  const { own, now } = input;
+  const { gone, preview, phase } = standingOf(report);
+  if (preview && !own) return null;
+  const latest = report.versions.at(-1) ?? null;
+  const candidates = handin === null || gone ? [] : await listHandinCandidates(db, handin.id);
+  const candidate = candidates.at(-1) ?? null;
+  const proposals = handin === null || gone ? [] : await listHandinProposals(db, handin.id);
+  const signable = (own || input.preview) && phase === "confirm" && candidate !== null && handin !== null
+    ? (await signableOf(db, { subject, catalog, handin, candidate })).lines : null;
+
+  // Every line a reader's board may stand on, and every page it may have.
+  const lines = [...(latest?.lines ?? []), ...(phase === "checking" ? candidate?.lines ?? [] : []), ...(signable ?? []), ...(input.draft ?? [])]
+    .filter((line) => line.transactionId !== null);
+  const shiftLabels = shiftPageLabels(subject.shift);
+  const labels = [...new Set([...shiftLabels, ...lines.flatMap((line) => line.pageLabel ?? []), ...(gone ? latest?.pages ?? [] : []).map((page) => page.pageLabel)])];
+  const pageIds = labels.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined);
+  const lineIds = [...new Set(lines.map((line) => line.transactionId!))];
+
+  // Sales of the same pages and day before the shift began: folded into one row a page.
+  // A gone shift's board is its stored version alone: no live read of the sales before it, no «нет в Hub» row on it.
+  const start = subject.shift.startedAt.getTime();
+  const before = gone ? [] : await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true });
+  // «Нет в Hub»: what the site showed and Hub does not hold, in the shift's window.
+  const windowEnd = subject.shift.state === "going" ? now : new Date(subject.shift.endedAt.getTime() + 1);
+  const sightings = gone ? [] : (await listOpenSaleSightings(db, { pageIds, from: subject.shift.startedAt, to: windowEnd }))
+    .filter((one) => one.addedHandinId === null || one.addedHandinId === handin?.id);
+
+  // The counted version may contain no trace of a sale once a decision moves its share.
+  const countedIds = !own || preview || gone || phase !== "counted" ? []
+    : [...new Set([...candidates, ...report.versions].flatMap((version) => version.lines.flatMap((line) => (line.transactionId !== null && line.amountMills > 0 ? [line.transactionId] : []))))];
+  const moving = countedIds.length === 0 ? [] : await listSaleDeliveries(db, { userIds: subject.userIds, transactionIds: countedIds });
+
+  const ids = [...new Set([...lineIds, ...before.map((sale) => sale.transactionId)])];
+  const claims = ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, limit: null });
+  const notices = new Set((await openTakeNotices(db, claims.filter((claim) => isIncoming(claim, report)), now)).map((claim) => claim.id));
+  const fans = await listHandinSaleFans(db, [...ids, ...moving.flatMap((row) => row.decision.transactionId ?? [])]);
+  const refs = await listTransactionPlatformRefs(db, ids);
+  const colleagues = own ? await listPageColleagues(db, { pageIds, exceptUserIds: subject.userIds, now }) : [];
+  const decisions = await listActiveSaleDecisions(db, ids);
+  const authors = [...new Set([...decisions.values()].flatMap((one) => (one.decidedByUserId === null ? [] : [one.decidedByUserId])))];
+
+  // The sale game (PR-H2): every row's words read its open questions, its decisions' deliveries and their people (a
+  // lead's or the owner's look at a board, «Подтвердите» too); the presses (`game`) are for the person's own in play.
+  const sales = new Map((own && isPlayed(report) ? await listHandinSalesByIds(db, lineIds) : []).map((sale) => [sale.transactionId, sale]));
+  const ofLines = [...decisions.values()].filter((one) => one.transactionId !== null && lineIds.includes(one.transactionId));
+  const deliveries = ofLines.length === 0 ? [] : await listSaleDeliveries(db, { decisionIds: ofLines.map((one) => one.id) });
+  // The owner's word as the doors read it (`isOwnersWord`: line 3, or one from before the lines, his own Telegram message
+  // too): a door the board offers is one the server takes.
+  const ownersWord = new Set<number>();
+  for (const one of ofLines) if (await isOwnersWord(db, one)) ownersWord.add(one.id);
+  const onArbiter = new Set(lineIds.filter((id) => arbiterHolds(claims.filter((claim) => claim.transactionId === id && isOpenClaim(claim)), input.arbiterMinutes, now)));
+  // Everyone a row's words may name: the shares, a move's author and the one it came to (never a bare «#id»).
+  const shareUsers = [
+    ...[...sales.values()].flatMap((sale) => currentSharesOf(sale, decisions.get(sale.transactionId))?.map((share) => share.userId) ?? []),
+    ...ofLines.flatMap((decision) => [...decision.shares.map((share) => share.userId), decision.movedByUserId, moveWordsOf(decision)?.toUserId ?? null]),
+  ].filter((id): id is number => id !== null);
+  const userIds = [...new Set([
+    subject.shift.userId, ...colleagues.map((one) => one.userId),
+    ...lines.flatMap((line) => [line.rule.toUserId, line.rule.senderUserId, line.shareWithUserId, line.toUserId ?? null]),
+    ...claims.flatMap((claim) => [claim.claimantUserId, claim.sideUserId]),
+    ...proposals.flatMap((proposal) => [proposal.fromUserId, proposal.toUserId]),
+    ...before.flatMap((sale) => sale.home?.shares.map((share) => share.userId) ?? []),
+  ].filter((id): id is number => id !== null))];
+
+  const teams = await loadTeamFacts(db);
+  const sidePersonIds = personsOfLogins(teams, [subject.shift.userId]);
+  const previous = await listPreviousShiftComments(db, { shiftId: subject.shift.id, pageLabels: shiftLabels, before: subject.shift.startedAt, since: new Date(now.getTime() - HANDOVER_MS), limit: 10 });
+  return {
+    candidates, proposals, signable, before, sightings, moving, claims, notices, fans, refs, colleagues, decisions, sales, deliveries, ownersWord, onArbiter, previous,
+    names: await listHandinNames(db, userIds),
+    people: await listHandinPeopleOfUsers(db, [...new Set([...userIds, ...shareUsers])]),
+    shareNames: await listHandinNames(db, shareUsers),
+    words: await listCurrentWordsOfSales(db, lines.flatMap((line) => (line.statement === "give" ? [line.transactionId!] : []))),
+    beforeNotes: await listNotesOfSales(db, before.map((sale) => sale.transactionId)),
+    // The board's badge is its subject's deduction, whoever reads it (never the sum of every target).
+    reversals: await loadSaleReversalStatuses(db, { transactionIds: ids, viewerPersonId: subject.person?.personId ?? null }),
+    deciders: new Map(labels.map((label) => [label, disputeDecider({ modelSlug: catalog.info.get(label)?.modelSlug ?? null, facts: teams, sidePersonIds })])),
+    authorRoles: await listUserRoles(db, authors),
+    authorNames: await listHandinNames(db, authors),
+    signatureDeclined: own && phase === "confirm" && candidate !== null && handin !== null && candidate.signed === null
+      && await hasHandinEventSince(db, { handinId: handin.id, event: SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, since: candidate.cutoffAt }),
+    previousNames: await listHandinNames(db, previous.map((one) => one.userId)),
+  };
+}
+
+/** A colleague's word on a sale of the person: not of this report itself, nor a dispute of the board (the row says it itself). */
+const isIncoming = (claim: SaleClaimRow, { subject, handin }: Pick<BoardReport, "subject" | "handin">) => claim.kind === "claim" && claim.sideUserId !== null
+  && subject.userIds.includes(claim.sideUserId) && claim.claimantHandinId !== handin?.id && claim.state !== "withdrawn" && claim.origin !== "move";
+/** Every open question of a sale (a dispute of the board too): nothing moves until the decider's word. */
+const isOpenClaim = (claim: Pick<SaleClaimRow, "state">) => claim.state === "asked" || claim.state === "owner";
+/** The sale game is on: a draft, or one line at a time of a counted report. */
+function isPlayed(report: Pick<BoardReport, "subject" | "handin">): boolean {
+  const { gone, preview, phase } = standingOf(report);
+  return !preview && !gone && (phase === "draft" || phase === "counted");
+}
+
+/** The board as the data alone makes it: the rest is of the moment and of the person's other shifts (`reportAt`). */
+export type BoardStill = Pick<WbReportStill, "silentAt" | "takeable" | "ownBefore"> & {
+  board: ShiftReportBoard;
+  /** The lines it stands on, before anything is cut: what the press of its phase signs. */
+  lines: readonly HandinVersionLine[];
+};
+
+/** The board of a shift as the reader may see it; null — no board for this shift (the right is off, or was granted after it began). Pure. */
+export function boardOf(report: BoardReport, facts: BoardFacts | null, reader: BoardReader): BoardStill | null {
+  const { subject, catalog, handin } = report;
+  const { gone, preview, phase } = standingOf(report);
+  if (facts === null || (preview && reader.actor.access !== "own")) return null;
+  const actor: BoardActor = preview || gone ? { ...reader.actor, enabled: false } : reader.actor;
   const me = subject.shift.userId;
   const own = actor.access === "own";
-  const latest = input.versions.at(-1) ?? null;
-  const phase = preview ? "draft" : gone ? "counted" : phaseOf(handin);
-  const candidates = handin === null || gone ? [] : await listHandinCandidates(db, handin.id);
+  const latest = report.versions.at(-1) ?? null;
+  const { candidates, proposals, names, fans, refs, decisions, beforeNotes } = facts;
   const candidate: CandidateRow | null = candidates.at(-1) ?? null;
-  const proposals = handin === null || gone ? [] : await listHandinProposals(db, handin.id);
   const ofCandidate = candidate === null ? [] : proposals.filter((one) => one.candidateId === candidate.id);
 
   // The lines the board stands on: the draft while it is edited, the candidate while it is checked and signed, the
   // version once counted. A reader without the draft sees the counted version only; so does everyone on a gone shift.
   let base: readonly HandinVersionLine[];
-  if (gone || (!own && !input.draftPreview)) base = latest?.lines ?? [];
-  else if (phase === "confirm" && candidate !== null && handin !== null) base = (await signableOf(db, { subject, catalog, handin, candidate })).lines;
+  if (gone || (!own && !reader.draftPreview)) base = latest?.lines ?? [];
+  else if (phase === "confirm" && facts.signable !== null) base = facts.signable;
   else if (phase === "checking" && candidate !== null) base = candidate.lines;
   else if (phase === "counted" && latest !== null) base = latest.lines;
-  else base = input.draft ?? latest?.lines ?? [];
-  const cut = input.cutTo;
+  else base = reader.draft ?? latest?.lines ?? [];
+  const lines = base;
+  const cut = reader.cutTo;
   const visible = (label: string | null) => label !== null && (cut === null || cut.has(label));
   base = base.filter((line) => line.transactionId !== null && visible(line.pageLabel) && !(cut !== null && nobodysNearLine(line)));
 
@@ -260,8 +451,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   // received it after (a candidate holds every sale the draft had at its cutoff), or it lies there at $0 with nothing on
   // it and the rule gave it to the person since (a colleague's «отдать», a decision): `holdsSale`.
   const heldIds = new Set(base.filter(holdsSale).map((line) => line.transactionId!));
-  const late = own && !preview && phase !== "draft" && phase !== "fixing" && candidate !== null && input.draft !== null
-    ? input.draft.filter((line) => line.transactionId !== null && !heldIds.has(line.transactionId) && line.group === "mine" && line.amountMills > 0
+  const late = own && !preview && phase !== "draft" && phase !== "fixing" && candidate !== null && reader.draft !== null
+    ? reader.draft.filter((line) => line.transactionId !== null && !heldIds.has(line.transactionId) && line.group === "mine" && line.amountMills > 0
       && visible(line.pageLabel))
     : [];
   // Its $0 line gives way to the row «после сдачи».
@@ -279,46 +470,23 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   for (const line of [...base, ...late]) if (line.pageLabel !== null && !labels.includes(line.pageLabel)) labels.push(line.pageLabel);
   // A gone shift's report: every page its version sums, a page with no line under it too.
   if (gone) for (const page of latest?.pages ?? []) if (visible(page.pageLabel) && !labels.includes(page.pageLabel)) labels.push(page.pageLabel);
-  const pageIds = labels.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined);
+  const pageIds = new Set(labels.map((label) => catalog.idOf.get(label)));
 
-  // Sales of the same pages and day before the shift began: folded into one row a page.
-  // A gone shift's board is its stored version alone: no live read of the sales before it.
-  const start = subject.shift.startedAt.getTime();
-  const before = gone ? [] : (await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true }))
-    .filter((sale) => !baseIds.has(sale.transactionId));
-  // The person's own shifts (`ownShiftsOf`): the others that wait for them head the board — a sale of an earlier shift
-  // not handed in counts only in that shift's report, so this board points there — and a sale of theirs folded below
-  // says which of their shifts holds it.
-  const since = subject.person?.submitsShiftSince ?? null;
-  const ownList = own && !preview && since !== null ? await ownShiftsOf(db, { userIds: subject.userIds, since, now }) : null;
-  const others = ownList === null ? [] : otherShiftsOf({ ...ownList, shiftId: subject.shift.id });
-  const othersClosed = others.filter((one) => one.shift.state !== "going");
-  const othersSums = othersClosed.length === 0 ? new Map<number, { count: number; mills: number }>() : await sumSaleHomesOfShifts(db, {
-    shiftIds: othersClosed.map((one) => one.shift.id),
-    userIds: subject.userIds,
-    // A PPV bought before a shift waits for it (SALE_RULE.ppvWaitMs): its home names that shift.
-    from: new Date(Math.min(...othersClosed.map((one) => one.shift.startedAt.getTime())) - SALE_RULE.ppvWaitMs - DAY_MS),
-    to: new Date(now.getTime() + 60_000),
-  });
-  // «Нет в Hub»: what the site showed and Hub does not hold, in the shift's window.
-  const windowEnd = subject.shift.state === "going" ? now : new Date(subject.shift.endedAt.getTime() + 1);
-  // A gone shift's board is its stored version alone: no live «нет в Hub» row on it.
-  const sightings = gone ? [] : (await listOpenSaleSightings(db, { pageIds, from: subject.shift.startedAt, to: windowEnd }))
-    .filter((one) => one.addedHandinId === null || one.addedHandinId === handin?.id);
+  const before = facts.before.filter((sale) => labels.includes(sale.pageLabel) && !baseIds.has(sale.transactionId));
+  const sightings = facts.sightings.filter((one) => pageIds.has(one.pageId));
 
   // The counted version may contain no trace of a sale once a decision moves its share. Keep
   // the original report's evidence, never adding the moved money to the draft or receipt.
   const source = new Map<number, HandinVersionLine>();
   if (own && !preview && !gone && phase === "counted") {
-    for (const version of [...candidates, ...input.versions]) {
+    for (const version of [...candidates, ...report.versions]) {
       for (const line of version.lines) {
         if (line.transactionId !== null && line.amountMills > 0 && visible(line.pageLabel)) source.set(line.transactionId, line);
       }
     }
     for (const line of base) if (line.transactionId !== null && line.amountMills > 0) source.delete(line.transactionId);
   }
-  const moving = source.size === 0 ? [] : await listSaleDeliveries(db, { userIds: subject.userIds, transactionIds: [...source.keys()] });
-  const shifted = moving.flatMap((row) => {
+  const shifted = facts.moving.flatMap((row) => {
     const id = row.decision.transactionId;
     if (id === null || row.decision.kind !== "split" || row.shiftId === subject.shift.id || row.ownerSince !== null
       || (row.state !== "pending" && row.state !== "applied")) return [];
@@ -329,42 +497,27 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     return [{ transactionId: id, mills: share.mills, model: catalog.info.get(line.pageLabel)?.modelName ?? line.pageLabel,
       landedShiftId: row.state === "applied" ? row.shiftId : null }];
   });
-  const ids = [...baseIds, ...late.map((line) => line.transactionId!), ...before.map((sale) => sale.transactionId)];
-  const claims = ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, kinds: ["claim"] });
-  const incomingClaims = claims.filter((claim) => claim.sideUserId !== null && subject.userIds.includes(claim.sideUserId)
-    && claim.claimantHandinId !== handin?.id && claim.state !== "withdrawn" && claim.origin !== "move");
-  const notices = new Set((await openTakeNotices(db, incomingClaims, now)).map((claim) => claim.id));
+  const rowIds = new Set([...baseIds, ...late.map((line) => line.transactionId!)]);
+  const ids = new Set([...rowIds, ...before.map((sale) => sale.transactionId)]);
+  const ofSales = facts.claims.filter((claim) => claim.transactionId !== null && ids.has(claim.transactionId));
+  const claims = ofSales.filter((claim) => claim.kind === "claim");
+  const incomingClaims = claims.filter((claim) => isIncoming(claim, report));
   // The sales someone else's word settled or took to the decider (a take, an agreement, a dispute): one take per sale, a
   // word of the person's on them is the decider's (sale-claims.ts `settleTakeWithin`).
-  const settledElsewhere = new Set((ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, states: ["agreed", "owner"] }))
-    .filter((claim) => claim.transactionId !== null && claim.claimantHandinId !== handin?.id && !(claim.claimantUserId !== null && subject.userIds.includes(claim.claimantUserId)))
+  const settledElsewhere = new Set(ofSales
+    .filter((claim) => (claim.state === "agreed" || claim.state === "owner")
+      && claim.claimantHandinId !== handin?.id && !(claim.claimantUserId !== null && subject.userIds.includes(claim.claimantUserId)))
     .map((claim) => claim.transactionId!));
-  const fans = await listHandinSaleFans(db, [...ids, ...shifted.map((item) => item.transactionId)]);
-  const refs = await listTransactionPlatformRefs(db, ids);
-  const colleagues = own ? await listHandinColleagues(db, { pageIds, exceptUserIds: subject.userIds }) : [];
-  // A word names only a colleague of the sale's own page (the write checks it there): one read a page of the shift.
-  const pageColleagues = new Map<string, Set<number>>();
-  if (own) {
-    for (const label of labels) {
-      const pageId = catalog.idOf.get(label);
-      if (pageId === undefined) continue;
-      pageColleagues.set(label, new Set((await listHandinColleagues(db, { pageIds: [pageId], exceptUserIds: subject.userIds })).map((one) => one.userId)));
-    }
-  }
-  const userIds = new Set<number>([me, ...colleagues.map((one) => one.userId)]);
-  for (const line of [...base, ...late]) for (const id of [line.rule.toUserId, line.rule.senderUserId, line.shareWithUserId, line.toUserId ?? null]) if (id !== null) userIds.add(id);
-  for (const claim of claims) for (const id of [claim.claimantUserId, claim.sideUserId]) if (id !== null) userIds.add(id);
-  for (const sale of before) for (const share of sale.home?.shares ?? []) userIds.add(share.userId);
-  const names = await listHandinNames(db, [...userIds]);
+  // A word names only a colleague of the sale's own page (the write checks it there).
+  const colleagues = own ? colleaguesOf(facts.colleagues.filter((one) => pageIds.has(one.pageId))) : [];
+  const worksPage = (userId: number, label: string | null) => facts.colleagues.some((one) => one.userId === userId && one.pageId === catalog.idOf.get(label ?? ""));
   // Who of them hands shifts in by the board: a question, «отдать» or «пополам» with anyone else goes to the decider.
-  const boardPeople = await listHandinPeopleOfUsers(db, [...userIds]);
-  const onBoard = (userId: number) => boardPeople.get(userId)?.submitsShiftSince != null;
+  const onBoard = (userId: number) => facts.people.get(userId)?.submitsShiftSince != null;
   // «Олега» given and taken back: the colleague's own newest report says «не моё» of it.
-  const givenIds = [...base, ...late].flatMap((line) => (line.statement === "give" && line.transactionId !== null ? [line.transactionId] : []));
-  const takenBack = new Set((await listCurrentWordsOfSales(db, givenIds))
-    .filter((word) => word.statement === "not_mine" && [...base, ...late].some((line) => line.transactionId === word.transactionId && line.toUserId === word.userId))
+  const takenBack = new Set(facts.words
+    .filter((word) => word.statement === "not_mine"
+      && [...base, ...late].some((line) => line.statement === "give" && line.transactionId === word.transactionId && line.toUserId === word.userId))
     .map((word) => word.transactionId));
-  const beforeNotes = await listNotesOfSales(db, before.map((sale) => sale.transactionId));
   const people: People = {
     nameOf: (userId) => names.get(userId) ?? `#${userId}`,
     person: (userId) => {
@@ -372,37 +525,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       return { userId, name, forms: personNameForms(name) };
     },
   };
-  const boardSaleIds = [
-    ...new Set([
-      ...base.map((line) => line.transactionId!),
-      ...late.map((line) => line.transactionId!),
-      ...before.map((sale) => sale.transactionId),
-    ]),
-  ];
-  const reversalStatuses = await loadSaleReversalStatuses(db, {
-    transactionIds: boardSaleIds,
-    // The board's badge is its subject's deduction, whoever reads it (never the sum of every target).
-    viewerPersonId: subject.person?.personId ?? null,
-  });
-  const teamFacts = await teamFactsFor({ db });
-  const sidePersonIds = personsOfLogins(teamFacts, [subject.shift.userId]);
   // Who decides is each sale's own (`deciderOf`): the lead of ITS page's model; the pot's and «стык смен» — the owner's.
-  const deciderOfPage = (label: string | null) => disputeDecider({ modelSlug: catalog.info.get(label ?? "")?.modelSlug ?? null, facts: teamFacts, sidePersonIds });
   const ownerDecider = disputeDecider({ modelSlug: null });
+  const deciderOfPage = (label: string | null) => facts.deciders.get(label ?? "") ?? ownerDecider;
   const deciderOfLine = (line: Pick<HandinVersionLine, "pageLabel" | "rule">) =>
     (line.rule.home === "pot" || line.rule.home === "decide" || line.rule.home === "nobody" ? ownerDecider : deciderOfPage(line.pageLabel));
   // The board's own (the first page's), for a text that names no sale.
   const decider = deciderOfPage(labels[0] ?? null);
   // «решил …»: the decision's own author — the owner («владелец»), else the lead by name.
-  const decisions = await listActiveSaleDecisions(db, ids);
-  const authors = [...new Set([...decisions.values()].flatMap((one) => (one.decidedByUserId === null ? [] : [one.decidedByUserId])))];
-  const authorRoles = await listUserRoles(db, authors);
-  const authorNames = await listHandinNames(db, authors);
   const decidedBy = (transactionId: number, line: Pick<HandinVersionLine, "pageLabel" | "rule">): string => {
     const author = decisions.get(transactionId)?.decidedByUserId ?? null;
     if (author === null) return deciderOfLine(line).words;
-    if (authorRoles.get(author) === "owner") return "владелец";
-    return authorNames.get(author) ?? deciderOfLine(line).words;
+    if (facts.authorRoles.get(author) === "owner") return "владелец";
+    return facts.authorNames.get(author) ?? deciderOfLine(line).words;
   };
   const decidedOwner = (transactionId: number): ShiftReportOwner | null => {
     const decision = decisions.get(transactionId);
@@ -417,43 +552,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const counted = phase === "counted";
 
   // ── The sale game (PR-H2): how each sale's shares stand, and what the person may do with its row ──
-  const playing = own && !preview && !gone && (phase === "draft" || phase === "counted");
-  // Every row's words read the game (a lead's or the owner's look at a board, «Подтвердите» too): its open questions, its
-  // decisions' deliveries and their people; the presses (`game`) are only for the person's own board in play.
-  const rowIds = [...baseIds, ...late.map((line) => line.transactionId!)];
-  const gameIds = playing ? rowIds : [];
-  const gameSales = new Map((gameIds.length === 0 ? [] : await listHandinSalesByIds(db, gameIds)).map((sale) => [sale.transactionId, sale]));
-  // Every open question of the sale (a dispute of the board too): nothing moves until the decider's word.
-  const openClaims = rowIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: rowIds, states: ["asked", "owner"] });
+  const playing = own && isPlayed(report);
+  const openClaims = ofSales.filter((claim) => rowIds.has(claim.transactionId!) && isOpenClaim(claim));
   const disputeOf = (transactionId: number) => openClaims.find((claim) => claim.transactionId === transactionId) ?? null;
-  const gameDecisions = [...decisions.values()].filter((one) => one.transactionId !== null && rowIds.includes(one.transactionId));
-  const gameDeliveries = gameDecisions.length === 0 ? [] : await listSaleDeliveries(db, { decisionIds: gameDecisions.map((one) => one.id) });
-  // The owner's word as the doors read it (`isOwnersWord`: line 3, or one from before the lines, his own Telegram message
-  // too): a door the board offers is one the server takes.
-  const ownersWordIds = new Set<number>();
-  for (const one of gameDecisions) if (await isOwnersWord(db, one)) ownersWordIds.add(one.id);
   // A sale whose dispute the decider closed «По правилу» (`closedByRule`): no new «Спор» and no take of it, as the server
   // refuses them (sale-moves.ts `saleFinalized`; review 2026-12, e).
-  const ruledSales = new Set((gameIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: gameIds, states: ["decided"], limit: null }))
-    .filter((claim) => claim.transactionId !== null && closedByRule([claim])).map((claim) => claim.transactionId!));
-  // Everyone a row's words may name: the shares, a move's author and the one it came to (never a bare «#id»).
-  const shareUsers = [...new Set([
-    ...[...gameSales.values()].flatMap((sale) => currentSharesOf(sale, decisions.get(sale.transactionId))?.map((share) => share.userId) ?? []),
-    ...gameDecisions.flatMap((decision) => [...decision.shares.map((share) => share.userId), decision.movedByUserId, moveWordsOf(decision)?.toUserId ?? null])
-      .filter((id): id is number => id !== null),
-  ])];
-  const sharePeople = await listHandinPeopleOfUsers(db, shareUsers);
-  const shareNames = await listHandinNames(db, shareUsers);
-  const nameOfShare = (userId: number) => shareNames.get(userId) ?? people.nameOf(userId);
-  const loginsOfShare = (userId: number) => sharePeople.get(userId)?.userIds ?? [userId];
+  const ruledSales = new Set(ofSales.filter((claim) => closedByRule([claim])).map((claim) => claim.transactionId!));
+  const nameOfShare = (userId: number) => facts.shareNames.get(userId) ?? people.nameOf(userId);
+  const loginsOfShare = (userId: number) => facts.people.get(userId)?.userIds ?? [userId];
   const mineLogin = (userId: number) => subject.userIds.includes(userId);
   // The report's day paid, as Hub recorded it with its newest version: only «Оспорить у владельца» is left then.
   const dayPaid = counted && latest?.dayPaid === true;
-  // The person's own shift a sale may be taken into now: the going one, else the newest closed one still a draft.
-  // A going shift handed in already (checking, to confirm, counted) takes no sale: only a draft does.
-  const openShift = ownList === null ? null
-    : ownList.shifts.find((shift) => shift.state === "going" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft")
-      ?? ownList.shifts.find((shift) => shift.state === "closed" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft") ?? null;
+  /** The rows a take of whose sale waits only for a shift to take it into (`reportAt`). */
+  const takeable: string[] = [];
   /**
    * Who decides an open question of a sale, as `disputeDeciderOf` has it: one with no other side, a paid day's, one
    * carried over from the ledger — the owner; else the sale's own decider.
@@ -475,7 +586,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const open = openClaims.filter((claim) => claim.transactionId === transactionId);
     const owned = open.filter((claim) => claim.state === "owner");
     if (owned.length === 0) return null;
-    if (arbiterHolds(open, arbiterMinutes, now)) {
+    if (facts.onArbiter.has(transactionId)) {
       const until = Math.min(...owned.map((claim) => claim.arbiterUntil!.getTime()));
       return { at: "gengar", until: new Date(until).toISOString(), appeal: false };
     }
@@ -495,7 +606,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const gameOf = (line: HandinVersionLine, isLate: boolean): ShiftReportGame | undefined => {
     if (!playing || line.transactionId === null || line.rule.reason === "authors_pending") return undefined;
     const id = line.transactionId;
-    const sale = gameSales.get(id);
+    const sale = facts.sales.get(id);
     if (sale === undefined) return undefined;
     const decision = decisions.get(id);
     const current = currentSharesOf(sale, decision) ?? [];
@@ -504,7 +615,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       .map((share, index) => ({ userId: share.userId, name: nameOfShare(share.userId), forms: personNameForms(nameOfShare(share.userId)), percent: share.percent, mills: mills[index]?.mills ?? 0, mine: mineLogin(share.userId) }))
       .sort((a, b) => Number(b.mine) - Number(a.mine) || b.percent - a.percent || a.userId - b.userId);
     const minePercent = shares.filter((share) => share.mine).reduce((sum, share) => sum + share.percent, 0);
-    const ownersWord = decision !== undefined && ownersWordIds.has(decision.id);
+    const ownersWord = decision !== undefined && facts.ownersWord.has(decision.id);
     // Closed «По правилу»: no «Спор» and no take any more; «Отдать…» and «Не моя» stay (review 2026-12, e).
     const ruled = ruledSales.has(id);
     const movable = current.length > 0 && !ownersWord && (decision === undefined || decision.kind === "split");
@@ -513,11 +624,11 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const ours = isLate || line.amountMills > 0 || line.rule.shareMills > 0 || minePercent > 0 || sideOfDispute(id, decision?.id ?? null);
     // An owner's decision from before the lines is his word: line 3 (review 2026-12, j).
     const gameLine = decision?.line ?? (ownersWord ? 3 : null);
-    const recipients = colleagues.filter((one) => pageColleagues.get(line.pageLabel ?? "")?.has(one.userId) === true && onBoard(one.userId)).map((one) => people.person(one.userId));
+    const recipients = colleagues.filter((one) => worksPage(one.userId, line.pageLabel) && onBoard(one.userId)).map((one) => people.person(one.userId));
     const words = decision === undefined ? null : moveWordsOf(decision);
     const gainer = words === null ? [] : loginsOfShare(words.toUserId);
     const canWithdraw = decision?.line === 1 && decision.movedByUserId !== null && mineLogin(decision.movedByUserId) && !disputed
-      && gameDeliveries.filter((row) => row.decision.id === decision.id && gainer.includes(row.recipient)).every((row) => row.state === "pending");
+      && facts.deliveries.filter((row) => row.decision.id === decision.id && gainer.includes(row.recipient)).every((row) => row.state === "pending");
     const received = decision?.line === 1 && words !== null && gainer.some(mineLogin);
     const ruleLine = decision === undefined && line.group === "mine" && line.amountMills > 0 && line.settled === undefined && !line.disputed;
     // Gengar's decision: either side of it (the one it gave nothing too) may take it to the decider while the day is unpaid;
@@ -528,11 +639,11 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     if (!isLate && phase === "draft") {
       if (minePercent > 0 && movable && !disputed && recipients.length > 0) actions.push("give");
       // A share a colleague's move gave: «Не моя» sends it back (the draft's word, the move undone).
-      if (received && minePercent > 0 && !disputed && gameDeliveries.some((row) => row.decision.id === decision.id && row.state === "pending" && mineLogin(row.recipient))) actions.push("not_mine");
+      if (received && minePercent > 0 && !disputed && facts.deliveries.some((row) => row.decision.id === decision.id && row.state === "pending" && mineLogin(row.recipient))) actions.push("not_mine");
       if (canWithdraw) actions.push("withdraw");
       // The owner's share delivered to this draft: «Не моя» declines it (he hears of it), «Вернуть себе» takes it back.
       if (decision !== undefined && ownersWord) {
-        const delivered = gameDeliveries.filter((row) => row.decision.id === decision.id && mineLogin(row.recipient));
+        const delivered = facts.deliveries.filter((row) => row.decision.id === decision.id && mineLogin(row.recipient));
         if (delivered.some((row) => row.state === "pending")) actions.push("not_mine");
         if (delivered.some((row) => row.state === "declined")) actions.push("mine");
       }
@@ -547,7 +658,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
         if (ruleLine) actions.push("pot");
       }
       // A sale of the pot is the owner's: nobody takes it into a shift.
-      if (minePercent === 0 && !disputed && openShift !== null && openShift.id !== subject.shift.id && line.rule.home !== "pot") actions.push("take");
+      if (minePercent === 0 && !disputed && !ruled && line.rule.home !== "pot") takeable.push(`t${id}`);
       if (!disputed && !ownersWord && decision?.line !== 2) actions.push("dispute");
       if (canWithdraw) actions.push("withdraw");
       if (appealable) actions.push("appeal");
@@ -559,7 +670,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       line: ours ? gameLine : null,
       shares,
       recipients,
-      actions: ruled ? actions.filter((one) => one !== "dispute" && one !== "take") : actions,
+      actions: ruled ? actions.filter((one) => one !== "dispute") : actions,
       // A decider's why is for the people of the sale: a share of it, or a side of its dispute (never a «Рядом» reader).
       why: decision !== undefined && (gameLine === 2 || gameLine === 3) && (minePercent > 0 || sideOfDispute(id, decision.id)) ? decision.note : null,
       disputed: ours && disputed,
@@ -603,7 +714,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const mine = minePercentOf(id, game);
     // A share of the person's that lives in another report (it came there, or comes to the next shift): this one holds $0.
     if (amount === 0 && mine > 0 && counted) {
-      const mineRow = gameDeliveries.find((row) => row.decision.id === decision.id && mineLogin(row.recipient))
+      const mineRow = facts.deliveries.find((row) => row.decision.id === decision.id && mineLogin(row.recipient))
         ?? null;
       if (mineRow?.state === "applied" && mineRow.shiftId !== subject.shift.id && mineRow.reportDate !== null) return `перешла в смену ${dayWords(mineRow.reportDate)}`;
       if (mineRow?.state === "pending") return "придёт в следующую смену";
@@ -619,7 +730,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       }
       if (words !== null && loginsOfShare(words.toUserId).some(mineLogin) && mover !== null) {
         // Delivered here from the move (a line of the landing shift, not of the sale's own): when the sale was.
-        if (line.added && (line.rule.reason === "owner_split" || line.rule.reason === "owner_claim")) return `пришла от ${formsOf(mover).gen} (${dayWords(moscowDayOfMs(Date.parse(line.occurredAt ?? now.toISOString())))})`;
+        if (line.added && (line.rule.reason === "owner_split" || line.rule.reason === "owner_claim")) return `пришла от ${formsOf(mover).gen} (${dayWords(moscowDayOfMs(Date.parse(line.occurredAt!)))})`;
         return mine === 100 ? `от ${formsOf(mover).gen} целиком` : `договорились: вам ${mine}%`;
       }
       return mine > 0 ? `договорились: вам ${mine}%` : "договорились без вас";
@@ -757,7 +868,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       ...(takenFromMe ? { taken: true } : {}),
     };
     // The side's notice wants them while it is open (a week, unanswered); «Не согласен» stays under the row after.
-    const noticeOpen = incomingWire !== null && incomingWire.canAnswer && (incoming!.state === "asked" || notices.has(incoming!.id));
+    const noticeOpen = incomingWire !== null && incomingWire.canAnswer && (incoming!.state === "asked" || facts.notices.has(incoming!.id));
     const shownProposal = proposal ?? noteProposal;
     const proposalWire = shownProposal === null ? null : {
       id: shownProposal.id,
@@ -817,7 +928,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),
       dispute: ours ? disputeWireOf(id) : null,
-      reversal: reversalStatuses.get(id) ?? null,
+      reversal: facts.reversals.get(id) ?? null,
     };
   };
 
@@ -865,7 +976,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const out: NonNullable<ShiftReportRow["choices"]> = [];
     const mine = owner("me", null, people, me);
     if (rule.kind === "me" || is(mine)) out.push({ owner: mine, asks: null, hint: hintOf(mine, null), current: is(mine), via: "line" });
-    const ofPage = colleagues.filter((one) => pageColleagues.get(line.pageLabel ?? "")?.has(one.userId) === true);
+    const ofPage = colleagues.filter((one) => worksPage(one.userId, line.pageLabel));
     for (const colleague of ofPage) {
       const half = owner("share", colleague.userId, people, me);
       const asks = onBoard(colleague.userId) ? null : askOf(colleague.userId, false);
@@ -923,6 +1034,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     };
   };
 
+  const ownBefore: BoardStill["ownBefore"] = [];
   const beforeRow = (sale: (typeof before)[number]): ShiftReportRow => {
     const platform = platformOf(sale.platform);
     const ref = refs.get(sale.transactionId) ?? null;
@@ -930,10 +1042,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const whose = holder === null ? owner("nobody", null, people, me) : subject.userIds.includes(holder) ? owner("me", null, people, me) : owner("user", holder, people, me);
     // The person's own sale of another shift of theirs: that shift's report holds it, and the words name it.
     const ownShare = sale.home?.shares.find((share) => subject.userIds.includes(share.userId)) ?? null;
-    const ownShift = ownShare?.shiftId == null ? null : ownList?.shifts.find((shift) => shift.id === ownShare.shiftId) ?? null;
-    const ownWords = ownShare === null ? null : ownShift === null ? "другая ваша смена"
-      : `смена ${shiftWords(ownShift.startedAt, ownShift.endedAt)}${others.some((one) => one.shift.id === ownShift.id && one.phase === "draft") ? ", не сдана" : ""}`;
-    const words = holder === null ? "" : ownWords ?? `смена ${personNameForms(people.nameOf(holder)).gen}`;
+    if (holder !== null && ownShare !== null) ownBefore.push({ key: `t${sale.transactionId}`, shiftId: ownShare.shiftId });
+    const words = holder === null ? "" : ownShare !== null ? OWN_BEFORE_WORDS : `смена ${personNameForms(people.nameOf(holder)).gen}`;
     return {
       key: `t${sale.transactionId}`,
       transactionId: sale.transactionId,
@@ -967,7 +1077,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       editable: false,
       canNote: false,
       attention: false,
-      reversal: reversalStatuses.get(sale.transactionId) ?? null,
+      reversal: facts.reversals.get(sale.transactionId) ?? null,
     };
   };
 
@@ -984,8 +1094,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       ? { pages: latest.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: latest.totalMills }
       : reportSums(latest.lines.filter((line) => visible(line.pageLabel) && !nobodysNearLine(line)), latest.pages.map((page) => page.pageLabel).filter(visible));
   } else {
-    const offPlatform = cut !== null || handin === null || gone ? []
-      : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf).filter((line) => line.pageLabel == null || visible(line.pageLabel));
+    const offPlatform = cut !== null ? [] : report.offPlatform.filter((line) => line.pageLabel == null || visible(line.pageLabel));
     sums = reportSums(allRows.map((row) => ({ pageLabel: row.pageLabel, amountMills: row.amountMills })), labels, offPlatform);
   }
   const columns = labels.map((label) => {
@@ -1017,8 +1126,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   // candidate with what it found (a re-made one is never signed), or the signature was not applied (Gengar's card, a
   // colleague's answer, a decision since). The same hand-in: the candidates of its cutoff, the events since it.
   const signatureDeclined = own && phase === "confirm" && candidate !== null && handin !== null && candidate.signed === null
-    && (candidates.some((one) => one.signed !== null && one.cutoffAt.getTime() === candidate.cutoffAt.getTime())
-      || await hasHandinEventSince(db, { handinId: handin.id, event: SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, since: candidate.cutoffAt }));
+    && (candidates.some((one) => one.signed !== null && one.cutoffAt.getTime() === candidate.cutoffAt.getTime()) || facts.signatureDeclined);
   const candidateWire = candidate === null ? null : {
     id: candidate.id,
     number: candidate.number,
@@ -1030,7 +1138,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     totalMills: candidate.totalMills,
     hub: hubOf(candidate),
     gengar: {
-      state: gengarState({ reviewed, answeredAt: candidate.gengarAnsweredAt, clean: candidate.gengarClean, handedInAt: candidate.madeAt, now }),
+      // As at the hand-in: how long he has been reading is the moment's (`reportAt`).
+      state: gengarState({ reviewed, answeredAt: candidate.gengarAnsweredAt, clean: candidate.gengarClean, handedInAt: candidate.madeAt, now: candidate.madeAt }),
       since: candidate.madeAt.toISOString(),
       answeredAt: candidate.gengarAnsweredAt?.toISOString() ?? null,
       proposals: ofCandidate.filter((one) => one.kind === "owner_change").length,
@@ -1057,13 +1166,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const canConfirm = own && mayAct(actor, "confirm", phase) && candidate !== null && candidate.supersededAt === null;
   const lateCards = proposals.some((one) => one.kind === "owner_change" && one.state === "late");
   const previousComment = previousShiftComment(
-    await listPreviousShiftComments(db, { shiftId: subject.shift.id, pageLabels: shiftLabels, before: subject.shift.startedAt, since: new Date(now.getTime() - HANDOVER_MS), limit: 10 }),
-    modelsOfPages(catalog, shiftLabels),
+    facts.previous.filter((one) => one.pageLabels.some((label) => shiftLabels.includes(label))), modelsOfPages(catalog, shiftLabels),
   );
-  const previousNames = previousComment === null ? new Map<number, string>() : await listHandinNames(db, [previousComment.userId]);
-  const moscowToday = moscowDayOfMs(now.getTime());
-  const reportDay = latest?.reportDate ?? handin?.reportDate ?? subject.shift.reportDate;
-  return {
+  const previousName = previousComment === null ? "" : facts.previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`;
+  const board: ShiftReportBoard = {
     phase,
     chip: SHIFT_REPORT_PHASE_CHIPS[phase],
     offShift,
@@ -1074,48 +1180,41 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     colleagues: colleagues.map((one) => ({ userId: one.userId, name: one.name, forms: personNameForms(one.name) })),
     decider,
     canConfirm,
-    needsMe: own && !gone && (phase === "confirm" || flat.some((row) => row.incoming?.canAnswer === true && row.attention) || lateCards || othersClosed.length > 0),
+    needsMe: own && !gone && (phase === "confirm" || flat.some((row) => row.incoming?.canAnswer === true && row.attention) || lateCards),
     handedInAt: candidate?.madeAt.toISOString() ?? null,
     countedAt: latest?.submittedAt.toISOString() ?? null,
     preview,
-    otherShifts: others.map(({ shift, phase: otherPhase }) => ({
-      shiftId: shift.id,
-      startedAt: shift.startedAt.toISOString(),
-      endedAt: shift.endedAt.toISOString(),
-      ongoing: shift.state === "going",
-      phase: otherPhase,
-      count: othersSums.get(shift.id)?.count ?? 0,
-      mills: othersSums.get(shift.id)?.mills ?? 0,
-    })),
+    otherShifts: [],
     movedShares: shifted.map((item) => {
       const fan = fans.get(item.transactionId);
       return { ...item, fan: fan?.alias || fan?.name || fan?.username || "Фан без имени" };
     }),
-    arriving: own && !preview && openShift === null ? await arrivingOf(db, subject.userIds) : null,
-    openShiftId: openShift?.id ?? null,
-    collectionStops: await collectionStopsOf(db, shiftLabels.flatMap((label) => catalog.idOf.get(label) ?? []), subject.shift.state === "going" ? now : subject.shift.endedAt, now),
+    arriving: null,
+    openShiftId: null,
+    collectionStops: [],
     // A gone shift's day paid is the person's and the owner's to read, never a reader cut to their pages.
     dayPaid: gone && cut !== null ? false : dayPaid,
     previous: previousComment === null ? null : {
-      user: { userId: previousComment.userId, name: previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`, forms: personNameForms(previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`) },
+      user: { userId: previousComment.userId, name: previousName, forms: personNameForms(previousName) },
       comment: previousComment.comment,
       at: previousComment.at.toISOString(),
     },
     post: !own || gone || latest === null ? null : {
       copiedAt: handin?.postCopiedAt?.toISOString() ?? null,
-      seen: input.postSeen ?? null,
+      seen: null,
       // A counted report changes only by one line's quiet version (the sale game): never «Пост изменился», nobody is
       // asked to fix a post for it.
       changedSinceCopy: false,
       // Each model's post by its own button: copied or not.
-      models: (input.posts ?? []).map((post) => {
-        const copy = (input.postCopies ?? []).find((one) => one.modelSlug === post.modelSlug) ?? null;
+      models: reader.posts.map((post) => {
+        const copy = reader.postCopies.find((one) => one.modelSlug === post.modelSlug) ?? null;
         return { modelSlug: post.modelSlug, modelName: post.modelName, copiedAt: copy?.copiedAt.toISOString() ?? null, changedSinceCopy: false };
       }),
-      // The ledger's post reader refuses a post whose date is more than a day behind (`date_mismatch`): warn before copying.
-      late: Date.parse(`${moscowToday}T00:00:00Z`) - Date.parse(`${reportDay}T00:00:00Z`) > DAY_MS,
+      late: false,
     },
   };
+  const silentAt = candidateWire?.gengar.state === "reading" ? checkEndsAt(candidate!.madeAt).toISOString() : null;
+  return { board, silentAt, takeable, ownBefore, lines };
 }
 
 /**
@@ -1250,7 +1349,7 @@ export async function arrivingShares(db: Database, userIds: readonly number[], e
 }
 
 /** The board's shares that wait for the person's next shift (`arrivingShares`): how many sales, and their sum. Null — none. */
-async function arrivingOf(db: Database, userIds: readonly number[]): Promise<{ count: number; mills: number } | null> {
+export async function arrivingOf(db: Database, userIds: readonly number[]): Promise<{ count: number; mills: number } | null> {
   const bySale = await arrivingShares(db, userIds);
   if (bySale.size === 0) return null;
   return { count: bySale.size, mills: [...bySale.values()].reduce((sum, one) => sum + one, 0) };

@@ -85,6 +85,15 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     about chats — who waits this second, what the page's socket saw — and of no shift's row.
   - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
+  - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of
+    (`reportFor`, both in `services/shift-report-read.ts`: the old read calls the same two); `forViewer` cuts them for one. A
+    shift merged into another is the other's key, one the reader has no page of is `closed`. `shiftReport`, `shiftReportCurrent`,
+    `shiftReportsList` are made of it; the moment and the person's other shifts are put in by `reportAt`, so no minute changes a
+    row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
+    browser brings nothing now — `services/shift-report-live.ts` puts them into the answer on both roads. `contentHash`
+    (`packages/shared/src/wb/content-hash.ts`) is what a signature would be put under: no command about money asks for it yet.
+  - The rows that only look around at a mark, and mostly stay as they were, are an input's `later`: computed once in some
+    minutes for all the marks that led to them (`report-keys.ts`).
   - The auditor (`apps/runtime/src/workboard/audit.ts`, beside the lanes) computes every row anew for ever and compares: how
     often each kind, `WB_PACES`. A row that differs with no mark on its way is asked of the lane, the kind stops being
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
@@ -146,7 +155,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 | Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
 | What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
-| A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
+| A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts`, read by `shift-report-read.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
 | What is due on a report: the check, «Подтвердите» after 10 minutes, the signature, a take still asked | `workboard/deadlines.ts`: the scheduler's leader every 3 s, each write on the board for its own report; the worker's 10-minute pass is the backstop | A GET writes nothing (`tests/read-only-gets.integration.test.ts`): never move a report from a read. The three may meet on one report, so every step decides again under the lock. The ledger gets 5 s, outside every lock |
 | Report lines against sales | `report-line-pairs.ts`, shown by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |
 | A sale's way to a payout | `sale-chain.ts` (reads only) | Says «неизвестно» when a source does not answer |

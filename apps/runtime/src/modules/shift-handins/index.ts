@@ -1,11 +1,13 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
+import { shiftReportBuilder, shiftReportCurrentBuilder, shiftReportsListBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
-import { requireHumanPrincipal, type AgentAuthPrincipal } from "../../services/auth.ts";
+import { requireHumanPrincipal, type AgentAuthPrincipal, type HumanAuthPrincipal } from "../../services/auth.ts";
 import {
   addShiftReportOffPlatform,
   handinActorOf,
   handinAgentActorOf,
+  listedDaysOf,
   listShiftReports,
   readAgentShiftReport,
   readShiftReport,
@@ -33,9 +35,11 @@ import {
   submitShiftReport,
   withdrawShiftReportAsk,
 } from "../../services/shift-report-board.ts";
+import { withLivePartsOf } from "../../services/shift-report-live.ts";
 import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { runReportDeadlines } from "../../workboard/deadlines.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -73,11 +77,17 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   const { requirePrincipal, requireAgentKeyPrincipal } = ctx.auth;
   const db = appContext.db;
 
-  async function person(request: Parameters<typeof requirePrincipal>[0]) {
+  async function human(request: FastifyRequest) {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return handinActorOf(principal);
+    return principal;
   }
+
+  const person = async (request: FastifyRequest) => handinActorOf(await human(request));
+
+  /** What Workboard's rows say; null — they do not: not served to this reader, no such report or not theirs, which the old read tells apart. */
+  const rowsAnswer = <Query, Answer>(principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer | null>, query: Query) =>
+    fromRows(appContext, principal, builder, query, () => Promise.resolve(null));
 
   /**
    * A change of ticks or «чья» the phase does not take (`PhaseConflictError`): 409 with the fresh board, so the screen
@@ -97,11 +107,17 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   // --- The person's doors: Workboard and the extension ---------------------
 
   server.get("/api/v1/shift-reports", { schema: routeSchemas.shiftReportsList }, async (request) => {
-    return listShiftReports(appContext, await person(request), request.query);
+    const principal = await human(request);
+    listedDaysOf(request.query);
+    return await rowsAnswer(principal, shiftReportsListBuilder, request.query) ?? await listShiftReports(appContext, handinActorOf(principal), request.query);
   });
 
   server.get("/api/v1/shift-reports/:shiftId", { schema: routeSchemas.shiftReport }, async (request) => {
-    return readShiftReport(appContext, await person(request), request.params.shiftId);
+    const principal = await human(request);
+    const actor = handinActorOf(principal);
+    const { shiftId } = request.params;
+    const report = await rowsAnswer(principal, shiftReportBuilder, { shiftId });
+    return report === null ? readShiftReport(appContext, actor, shiftId) : withLivePartsOf(appContext, actor, report, new Date());
   });
 
   // The owner's word on a counted report whose shift is gone (the owner's full session; the service checks it).
@@ -171,9 +187,11 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   // --- The «Отчёт» board (package R): shift-report-board.ts --------------------
 
   server.get("/api/v1/shift-reports/current", { schema: routeSchemas.shiftReportCurrent }, async (request) => {
-    const principal = await requirePrincipal(request);
-    requireHumanPrincipal(principal);
-    return readCurrentShiftReport(appContext, principal);
+    const principal = await human(request);
+    const current = await rowsAnswer(principal, shiftReportCurrentBuilder, {});
+    // None of theirs in the rows: their latest may be of before the first day of them.
+    if (current === null || current.report === null) return readCurrentShiftReport(appContext, principal);
+    return { ...current, report: await withLivePartsOf(appContext, handinActorOf(principal), current.report, new Date()) };
   });
 
   server.post("/api/v1/shift-reports/:shiftId/confirm", { schema: routeSchemas.shiftReportConfirm }, async (request) => {
