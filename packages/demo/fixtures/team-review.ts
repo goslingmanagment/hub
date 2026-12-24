@@ -536,6 +536,7 @@ function inventedReviewOf(shift: DemoShift, now: number): Response {
     },
     previousAt: position > 0 ? new Date(others[position - 1]!.startedAt).toISOString() : null,
     nextAt: position >= 0 && position < others.length - 1 ? new Date(others[position + 1]!.startedAt).toISOString() : null,
+    nextOngoing: position >= 0 && (others[position + 1]?.ongoing ?? false),
     activity,
     chats,
     sales: colleagueChat === null ? [] : [{

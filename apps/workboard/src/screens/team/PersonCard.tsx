@@ -289,7 +289,7 @@ function PersonMeta({ person }: { person: RegistryPerson }) {
   if (now.onShiftSince && shiftLogin !== null && isOwner) {
     const { words } = statusOf({ state: "active", disabledAt: null, now });
     status = (
-      <ShiftLink key="status" userId={shiftLogin} startedAt={now.onShiftSince} backLabel={person.displayName} className="people-meta__live" title="Открыть разбор идущей смены">
+      <ShiftLink key="status" userId={shiftLogin} startedAt={now.onShiftSince} ongoing backLabel={person.displayName} className="people-meta__live" title="Открыть разбор идущей смены">
         <StatusDot tone="success" />
         {capitalized(words)}
       </ShiftLink>

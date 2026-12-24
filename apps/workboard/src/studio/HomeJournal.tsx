@@ -72,7 +72,7 @@ const JournalLine = memo(function JournalLine({
   const ai = s.quality?.aiUneditedShare;
   const noted = s.note !== undefined && noteParts(s.note).length > 0;
   return (
-    <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...reviewAhead(s.userId, s.startedAt)}>
+    <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...reviewAhead(s.userId, s.startedAt, s.ongoing)}>
       <button className="dsPerson" onClick={details} title={"Открыть разбор смены"} aria-label={"Разбор смены · " + words}>
         <span className="dsLabel">
           {s.ongoing && <i className="dot mint" />}

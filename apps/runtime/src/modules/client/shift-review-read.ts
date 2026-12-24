@@ -5,7 +5,7 @@ import type { TeamShiftReviewQuery, TeamShiftReviewResponse, TeamShiftReviewSumm
 import type { AppContext } from "../../bootstrap.ts";
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import type { AuthPrincipal } from "../../services/auth.ts";
-import { readReadyReview, readReadySummary } from "../../services/shift-review-ready.ts";
+import { readReadyReview, readReadyWhole, type ReadyReview } from "../../services/shift-review-ready.ts";
 import { readShiftReviewSummary, readTeamShiftReview } from "../../services/shift-review.ts";
 import { requireTeamReader } from "../../services/teams.ts";
 import { analyticsRead } from "../analytics-read.ts";
@@ -19,17 +19,18 @@ type Asked = [app: AppContext, reply: Parameters<typeof analyticsRead>[1], princ
 const LOOKS_AFTER_MS = [100, 250, 500];
 
 /**
- * A ready review is read on the statistics' own connections, a few at a time, and one nobody waits for any more is called
- * off before its turn: a pointer going down a list of shifts asks for each of them. While it settles, its turn is another's.
+ * What `cut` takes of the ready review, whose one read the whole and its parts share when they are asked at once. It is read
+ * on the statistics' own connections, a few at a time, and one nobody waits for any more is called off before its turn: a
+ * pointer going down a list of shifts asks for each of them. While it settles, its turn is another's.
  */
-async function ready<T>(
-  [app, reply, principal, { userId, at }]: Asked, op: string, read: (...asked: [AppContext, AuthPrincipal, TeamShiftReviewQuery]) => Promise<T | "settling" | null>,
-): Promise<T | null> {
+async function ready<T>([app, reply, principal, { userId, at }]: Asked, cut: (review: ReadyReview) => T | Promise<T | "settling" | null>): Promise<T | null> {
   requireTeamReader(principal);
   const gone = replyAbortSignal(reply);
   try {
     for (const pause of [...LOOKS_AFTER_MS, null]) {
-      const found = await analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
+      const review = await analyticsRead(app, reply, { op: "readyShiftReview", lane: "fast", principal, query: { userId, at } },
+        (analyticsApp) => readReadyReview(analyticsApp, principal, { userId, at }));
+      const found = review === null || review === "settling" ? review : await cut(review);
       if (found !== "settling") return found;
       // Whoever has left waits no longer: the next look refuses them.
       if (pause !== null) await delay(pause, undefined, { signal: gone.signal }).catch(() => undefined);
@@ -42,13 +43,15 @@ async function ready<T>(
 
 /** The review behind `teamShiftReview` and what is cut from it: the ready one while it stands, else computed. */
 export async function sharedShiftReview(...asked: Asked): Promise<TeamShiftReviewResponse> {
-  return await ready(asked, "readyShiftReview", readReadyReview) ?? computedShiftReview(...asked);
+  const [app, reply, principal, { userId, at }] = asked;
+  return await ready(asked, (review) => analyticsRead(app, reply, { op: "readyShiftReviewWhole", lane: "fast", principal, query: { userId, at } },
+    (analyticsApp) => readReadyWhole(analyticsApp, review))) ?? computedShiftReview(...asked);
 }
 
-/** Its first screen, the same way. */
+/** Its first screen, the same way: no conversation is read for it. */
 export async function sharedShiftReviewSummary(...asked: Asked): Promise<TeamShiftReviewSummaryResponse> {
   const [app, reply, principal, query] = asked;
-  return await ready(asked, "readyShiftReviewSummary", readReadySummary)
+  return await ready(asked, (review) => review.summary)
     ?? readShiftReviewSummary(app, principal, query, { review: (one) => computedShiftReview(app, reply, principal, one) });
 }
 

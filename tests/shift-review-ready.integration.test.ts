@@ -7,7 +7,7 @@ import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { readReadyReview, readReadySummary, refreshShiftReviews } from "../apps/runtime/src/services/shift-review-ready.ts";
+import { readReadyReview, readReadyWhole, refreshShiftReviews } from "../apps/runtime/src/services/shift-review-ready.ts";
 import { readShiftReviewSummary, readTeamShiftReview } from "../apps/runtime/src/services/shift-review.ts";
 import { WbDaySteps } from "../apps/runtime/src/workboard/day-loop.ts";
 import { SaleDays } from "../apps/runtime/src/workboard/days.ts";
@@ -77,12 +77,11 @@ const settled = ({ serverNow: _, ...review }: TeamShiftReviewResponse) => review
 
 /** Null — it is not given, or not yet; else the review given, held against the one computed right after it. */
 async function given(who: AuthPrincipal, time?: string): Promise<Omit<TeamShiftReviewResponse, "serverNow"> | null> {
-  const ready = await readReadyReview(app, who, query(time));
-  const summary = await readReadySummary(app, who, query(time));
-  if (ready === null || ready === "settling" || summary === null || summary === "settling") {
-    expect(summary).toBe(ready);
-    return null;
-  }
+  const review = await readReadyReview(app, who, query(time));
+  if (review === null || review === "settling") return null;
+  const { summary } = review;
+  const ready = await readReadyWhole(app, review);
+  if (ready === null || ready === "settling") throw new Error("A review given has no conversations");
   expect(settled(ready)).toEqual(settled(await readTeamShiftReview(app, who, query(time))));
   const { serverNow: _given, ...first } = summary;
   const { serverNow: _computed, ...computed } = await readShiftReviewSummary(app, who, query(time));

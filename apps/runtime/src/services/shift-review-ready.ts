@@ -8,7 +8,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   beginShiftReview, dropShiftReviews, findShiftReview, isAnyPpvBought, listAllAutomatedTexts, listShiftFollows, listShiftReviewFans, listShiftsToReview,
-  readReviewedSalesMark, readShiftReviewHash, readWbRows, readWbState, saveShiftReview,
+  readReviewedSalesMark, readShiftReviewChats, readShiftReviewHash, readWbRows, readWbState, saveShiftReview,
   type Database, type KeptShiftReview, type ShiftReviewFanRow, type ShiftToReview,
 } from "@agency_hub_core/db";
 import { WORK_LONGEST_MS, moscowDayOfMs, workOfRow, type ComputedWork, type SlotOccurrence, type WbWorkDoc, type WorkOfRows } from "@agency_hub_core/shared";
@@ -55,7 +55,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /** The closed shifts kept ready: further back a review is opened once in a blue moon. */
-const KEPT_DAYS = 60;
+const KEPT_DAYS = 30;
 
 /**
  * How a review is made, as far as who may be given it goes. A row of another making is as good as none, whichever process wrote
@@ -206,7 +206,6 @@ export interface MadeReview extends KeptShiftReview {
   chats: Buffer;
   pageIds: number[];
   readsFrom: Date;
-  contentHash: Buffer;
   /** A sale changed while it was made: it is old already. */
   old: boolean;
 }
@@ -214,7 +213,7 @@ export interface MadeReview extends KeptShiftReview {
 /** The review without what is of the moment. */
 function bare<T extends TeamShiftReviewResponse | Summary>(review: T): T {
   return {
-    ...review, serverNow: "", previousAt: null, nextAt: null,
+    ...review, serverNow: "", previousAt: null, nextAt: null, nextOngoing: false,
     chats: review.chats.map((chat) => ({ ...chat, fanUsername: null, fanDisplayName: null, fanLifetimeNetMills: null })),
   };
 }
@@ -318,53 +317,64 @@ async function standOf(db: Database, made: ReviewMade, shift: ShiftOfReview, at:
 /** Who asks: the owner, or a reader of these pages. */
 type ReviewReader = "owner" | ReadonlySet<number>;
 
-/** A ready review as this reader is shown it now; `moved` — why it is not (`pages`: some are not the reader's). */
+/** A ready review as this reader is shown it now, but for its conversations (`wholeOf`); `moved` — why it is not (`pages`: some are not the reader's). */
 export async function giveReview(
   db: Database, kept: KeptShiftReview, input: { reader: ReviewReader; at: number; now: Date },
-): Promise<{ summary: Summary; whole: TeamShiftReviewResponse | null } | { moved: ReviewMoved | "pages" }> {
+): Promise<{ summary: Summary } | { moved: ReviewMoved | "pages" }> {
   const { reader, at, now } = input;
   const made = await unpacked<ReviewMade>(kept.made);
   if (made.making !== MAKING) return { moved: "making" };
   if (reader !== "owner" && (made.pages.length === 0 || ![...made.pages.map((page) => page.id), ...made.salePageIds].every((id) => reader.has(id)))) return { moved: "pages" };
-  const [stand, kind, chats] = await Promise.all([
+  const [stand, kind] = await Promise.all([
     standOf(db, made, { userId: kept.userId, startedAt: kept.startedAt.getTime(), endedAt: Date.parse(made.endedAt) }, at, now),
     unpacked<Summary>(reader === "owner" ? kept.summary : kept.team ?? kept.summary),
-    kept.chats === null ? null : unpacked<ShiftReviewChat[]>(kept.chats),
   ]);
   if (stand.moved !== null) return { moved: stand.moved };
   const pageIdOf = new Map(made.pages.map((page) => [page.label, page.id]));
-  const today = (chat: Pick<ShiftReviewChat, "pageLabel" | "conversationRef">) => {
+  const today = (chat: Summary["chats"][number]) => {
     const fan = stand.fans.get(fanKey({ pageId: pageIdOf.get(chat.pageLabel)!, conv: chat.conversationRef }));
     return { fanUsername: fan?.username ?? null, fanDisplayName: fan?.displayName ?? null, fanLifetimeNetMills: fan?.lifetimeNetMills ?? null };
   };
-  const summary: Summary = {
+  return { summary: {
     ...kind, ...stand.neighbours, serverNow: now.toISOString(), chats: kind.chats.map((chat) => ({ ...chat, ...today(chat) })),
-  };
-  if (chats === null) return { summary, whole: null };
-  const { totals: _totals, chats: lines, ...rest } = summary;
-  const moneyOf = new Map(lines.map((line) => [line.key, line.shiftNetMills]));
-  return { summary, whole: { ...rest, chats: chats.map((chat) => ({ ...chat, ...today(chat), shiftNetMills: moneyOf.get(chat.key)! })) } };
+  } };
 }
 
-/** Whether a review made by the code before this one is shaped as this one answers. */
-const stillAnAnswer = ({ summary, whole }: { summary: Summary; whole: TeamShiftReviewResponse | null }): boolean =>
-  (whole === null ? teamShiftReviewSummaryResponseSchema.safeParse(summary) : teamShiftReviewResponseSchema.safeParse(whole)).success;
+/** The whole of a review given: its conversations, with what its summary says of each fan now. */
+export async function wholeOf({ totals: _totals, chats: lines, ...rest }: Summary, chats: Buffer): Promise<TeamShiftReviewResponse> {
+  const lineOf = new Map(lines.map((line) => [line.key, line]));
+  return { ...rest, chats: (await unpacked<ShiftReviewChat[]>(chats)).map((chat) => {
+    const { fanUsername, fanDisplayName, fanLifetimeNetMills, shiftNetMills } = lineOf.get(chat.key)!;
+    return { ...chat, fanUsername, fanDisplayName, fanLifetimeNetMills, shiftNetMills };
+  }) };
+}
+
+/** A ready review given to a reader. */
+export interface ReadyReview {
+  summary: Summary;
+  kept: Pick<KeptShiftReview, "userId" | "startedAt" | "contentHash">;
+  /** Made by the code before this one: given while it is shaped as this one answers. */
+  before: boolean;
+}
 
 /**
- * The ready review for this reader; `settling` — asked again in a moment it may be there; null — there is none, or it does
- * not stand: it is to be computed. It is a copy, so whatever fails here fails nobody's screen.
+ * The ready review for this reader, not a conversation of it read; `settling` — asked again in a moment it may be there;
+ * null — there is none, or it does not stand: it is to be computed. It is a copy, so whatever fails here fails nobody's screen.
  */
-async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery, chats: boolean) {
+export async function readReadyReview(app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery): Promise<ReadyReview | "settling" | null> {
   requireTeamReader(principal);
   try {
     const now = new Date();
     const [kept, pages] = await Promise.all([
-      findShiftReview(app.db, { userId, at: new Date(at), chats, now }),
+      findShiftReview(app.db, { userId, at: new Date(at), now }),
       principal.user.role === "owner" ? undefined : teamPagesFor(app, principal),
     ]);
     if (kept === null || kept === "settling") return kept;
     const given = await giveReview(app.db, kept, { reader: pages === undefined ? "owner" : new Set(pages), at: Date.parse(at), now });
-    if (!("moved" in given)) return kept.ruleHash === wbRuleHash("review") || stillAnAnswer(given) ? given : null;
+    if (!("moved" in given)) {
+      const before = kept.ruleHash !== wbRuleHash("review");
+      return before && !teamShiftReviewSummaryResponseSchema.safeParse(given.summary).success ? null : { ...given, kept, before };
+    }
     if (given.moved !== "pages") app.logger.info({ moved: given.moved }, "A ready shift review does not stand");
   } catch (error) {
     app.logger.warn({ err: error }, "A ready shift review could not be read");
@@ -372,14 +382,17 @@ async function readReady(app: AppContext, principal: AuthPrincipal, { userId, at
   return null;
 }
 
-export async function readReadySummary(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<Summary | "settling" | null> {
-  const given = await readReady(app, principal, query, false);
-  return given === "settling" ? given : given?.summary ?? null;
-}
-
-export async function readReadyReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery): Promise<TeamShiftReviewResponse | "settling" | null> {
-  const given = await readReady(app, principal, query, true);
-  return given === "settling" ? given : given?.whole ?? null;
+/** The whole of it; `settling` — it was made again since it was given. */
+export async function readReadyWhole(app: AppContext, { summary, kept, before }: ReadyReview): Promise<TeamShiftReviewResponse | "settling" | null> {
+  try {
+    const chats = await readShiftReviewChats(app.db, kept);
+    if (chats === null) return "settling";
+    const whole = await wholeOf(summary, chats);
+    return before && !teamShiftReviewResponseSchema.safeParse(whole).success ? null : whole;
+  } catch (error) {
+    app.logger.warn({ err: error }, "A ready shift review could not be read");
+    return null;
+  }
 }
 
 // ─── The job ─────────────────────────────────────────────────────────────────
@@ -461,7 +474,7 @@ export async function refreshShiftReviews(app: AppContext, input: { now: Date; p
       if (Date.now() >= until) pass.left += 1;
       else await make(shift, review === null || review.ruleHash !== ruleHash || review.staleAt !== null || review.endedAt.getTime() !== shift.endedAt.getTime());
     } else if (review?.computedAt != null && !rests && Date.now() < until && reviewToCheck(shift, now)) {
-      const kept = await findShiftReview(app.db, { userId: shift.userId, at: shift.startedAt, chats: false, now: new Date() });
+      const kept = await findShiftReview(app.db, { userId: shift.userId, at: shift.startedAt, now: new Date() });
       if (kept !== null && kept !== "settling" && "moved" in await giveReview(app.db, kept, { reader: "owner", at: shift.startedAt.getTime(), now: new Date() })) await make(shift, true);
     }
   }

@@ -1,8 +1,8 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
-import { broadcastCtesSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
+import { broadcastCtesSql, mediaKeySql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql } from "./shift-sql.ts";
 
 // The reads of Команда → «Разбор смены» (apps/runtime services/shift-review.ts):
 // the chats a chatter's shift touched with their messages, who sent each page
@@ -121,36 +121,48 @@ export async function listShiftReviewMessages(
   const to = sql`${input.to.toISOString()}::timestamptz`;
   const horizon = sql`${from} - make_interval(hours => ${input.horizonHours})`;
   const extraChats = input.extraChats ?? [];
+  // Rows with the shape of each send a burst may be of: one text with the same price and as many files.
+  const shaped = (rows: SQL) => sql`select m.*, case when m.sent and coalesce(m.message_type, 1) <> 2
+        then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|' || m.media::text) end as shape
+      from (${rows}) m`;
+  // A hashed set, whatever the planner makes of the rows of a statement's own parts: it knows nothing of them.
+  const among = (one: SQL, set: SQL) => sql`coalesce(${one} in (${set}), false)`;
+  const inBurst = (row: "p" | "q") => among(sql.raw(`(${row}.page_id, ${row}.shape, date_trunc('hour', ${row}.at))`), sql`select page_id, shape, hour from bursts`);
+  // The reported send of the message `pm` as `a`, by its primary key: "offset 0" keeps the planner from reading every report there is.
+  const reportedSend = sql`left join lateral (
+        select x.user_id, x.composed_with, x.priced from client_send_attributions x
+        where pm.sent and x.platform = pm.platform and x.page_id = pm.page_id and x.platform_message_id = pm.ref
+        offset 0
+      ) a on true`;
   const result = await db.execute<{
     page_id: string | number; platform: string; conv: string; ref: string; at: Date | string; sent: boolean; text: string | null;
     price_mills: string | number | null; tip_mills: string | number | null; media: string | number; fan_native_id: string | null;
     mass: boolean; author_id: string | number | null; author_name: string | null; bought: boolean | null; unarchived: boolean;
     deleted_at: Date | string | null; hi: boolean; priced_hint: boolean; meaningful: boolean;
   }>(sql`
-    with unarchived_sends as materialized (
-      select a.page_id, a.platform, a.platform_message_id, a.fan_ref, a.priced, a.user_id, a.observed_at, a.composed_with
-      from client_send_attributions a
-      where a.platform = 'fansly' and a.page_id = any(${pages})
-        and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
-        and not exists (
-          select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
-    ),
-    messages as (
+    with archived as materialized (${shaped(sql`
       select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref as ref, m.occurred_at as at,
         m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
         case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
-        false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen, ${sentMediaKeySql("m")} as media_key,
-        a.composed_with is not distinct from 'hi' as hi,
-        coalesce(a.priced, false) as priced_hint, a.user_id as author_id, a.observed_at as reported_at
+        false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen,
+        case when m.is_sent_by_me and coalesce(m.message_type, 1) <> 2 then m.media_metadata end as files
       from message_archive m
-      -- The reported send of a page message, joined once: its author, whether it was a Hi greeting and priced.
-      left join client_send_attributions a
-        on m.is_sent_by_me and a.page_id = m.account_id and a.platform = m.platform and a.platform_message_id = m.message_ref
       where m.account_id = any(${pages}) and m.conversation_ref is not null
         and (not m.content_pending or ${seenMessageSql("m", input.deletedUnseenSeconds)})
         and m.occurred_at > ${horizon} and m.occurred_at < ${to}
-        and ${notOwnAccountMessageSql("m")}
-      union all
+        and ${notOwnAccountMessageSql("m")}`)}
+    ),
+    unarchived_sends as materialized (
+      select a.page_id, a.platform, a.platform_message_id, a.fan_ref
+      from client_send_attributions a
+      where a.platform = 'fansly' and a.page_id = any(${pages})
+        and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
+        -- Nearly every one is among those just read (a hashed set): the archive itself is asked of the rest alone.
+        and (a.page_id, a.platform, a.platform_message_id) not in (select page_id, platform, ref from archived)
+        and not exists (
+          select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
+    ),
+    socket as materialized (${shaped(sql`
       -- A reported send the archive has no row of (deleted or not): the socket's copy, deleted there or not.
       select l.page_id, a.platform, l.platform_conversation_id as conv, l.platform_message_id as ref, l.created_at as at,
         true as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
@@ -158,8 +170,7 @@ export async function listShiftReviewMessages(
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
         true as unarchived, l.deleted_at,
         l.deleted_at is null or l.deleted_at >= l.created_at + make_interval(secs => ${input.deletedUnseenSeconds}) as seen,
-        '' as media_key, a.composed_with is not distinct from 'hi' as hi,
-        coalesce(a.priced, false) as priced_hint, a.user_id as author_id, a.observed_at as reported_at
+        null::jsonb as files
       from unarchived_sends a
       -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
       -- join over a scan of the whole socket table.
@@ -180,8 +191,7 @@ export async function listShiftReviewMessages(
         false as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
         l.sender_platform_user_id as fan_native_id,
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
-        true as unarchived, l.deleted_at, true as seen, '' as media_key, false as hi, false as priced_hint,
-        null::bigint as author_id, null::timestamptz as reported_at
+        true as unarchived, l.deleted_at, true as seen, null::jsonb as files
       from dm_live_messages l
       join pages lp on lp.id = l.page_id and lp.platform = 'fansly'
       where l.page_id = any(${pages}) and not l.is_sent_by_page and l.created_at is not null
@@ -190,13 +200,10 @@ export async function listShiftReviewMessages(
         and l.platform_conversation_id is not null
         and not exists (
           select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)
-        and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}
+        and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}`)}
     ),
-    -- One shape per eligible send for the hourly count and for the messages shown. No second spool of full texts.
-    page_msgs as materialized (
-      select m.*, case when m.sent and not m.hi and coalesce(m.message_type, 1) <> 2
-        then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|' || m.media::text) end as shape
-      from messages m
+    page_msgs as not materialized (
+      select * from archived union all select * from socket
     ),
     worked_windows as (
       select * from unnest(${windowPageIds}, ${windowFroms}, ${windowTos}) as w(page_id, w_from, w_to)
@@ -208,38 +215,62 @@ export async function listShiftReviewMessages(
       where pm.at >= w.w_from and pm.at < w.w_to and not pm.sent and pm.seen
       union
       select pm.page_id, pm.conv from page_msgs pm
-      where pm.author_id = ${input.userId} and pm.reported_at >= ${from} and pm.reported_at < ${to}
+      where pm.sent and ${among(sql`(pm.page_id, pm.platform, pm.ref)`, sql`
+        select a.page_id, a.platform, a.platform_message_id from client_send_attributions a
+        where a.user_id = ${input.userId} and a.page_id = any(${pages}) and a.observed_at >= ${from} and a.observed_at < ${to}`)}
       union
       select page_id, conv from (
-        select distinct on (pm.page_id, pm.conv) pm.page_id, pm.conv, pm.sent
+        select pm.page_id, pm.conv, max(pm.at) filter (where pm.sent) as page_at, max(pm.at) filter (where not pm.sent) as fan_at
         from page_msgs pm
         join worked_windows w on w.page_id = pm.page_id
-        where pm.at < w.w_from and pm.seen
-        order by pm.page_id, pm.conv, pm.at desc, pm.ref desc
-      ) last where not last.sent
+        where pm.at < w.w_from and pm.seen and ${among(sql`(pm.page_id, pm.conv)`, sql`select page_id, conv from page_msgs where not sent`)}
+        group by 1, 2
+      ) last
+      where case when fan_at = page_at
+        -- Both wrote at one moment: the later is told by the ids.
+        then (select not pm.sent from page_msgs pm
+          where pm.page_id = last.page_id and pm.conv = last.conv and pm.at = last.fan_at and pm.seen order by pm.ref desc limit 1)
+        else fan_at > coalesce(page_at, '-infinity') end
       ${extraChats.length === 0 ? sql`` : sql`
       union
       select x.page_id, x.conv
       from unnest(${sql.param(extraChats.map((chat) => String(chat.pageId)))}::bigint[], ${sql.param(extraChats.map((chat) => chat.conv))}::text[])
         as x(page_id, conv)`}
     ),
-    bursts as materialized (
-      select page_id, shape, date_trunc('hour', at) as hour
-      from page_msgs
-      where shape is not null
-      group by 1, 2, 3
-      having count(distinct conv) >= ${input.burstMinChats}
-    ),
     picked as materialized (
-      select pm.* from page_msgs pm
-      where (pm.page_id, pm.conv) in (select page_id, conv from chats)
+      select pm.*, ${mediaKeySql("pm.files")} as media_key,
+        a.user_id as author_id, a.composed_with is not distinct from 'hi' as hi, coalesce(a.priced, false) as priced_hint
+      from page_msgs pm
+      ${reportedSend}
+      where ${among(sql`(pm.page_id, pm.conv)`, sql`select page_id, conv from chats`)}
+    ),
+    bursts as materialized (
+      select page_id, shape, hour
+      from (
+        select distinct pm.page_id, pm.shape, date_trunc('hour', pm.at) as hour, pm.conv from page_msgs pm
+        where pm.shape is not null and not ${among(sql`(pm.page_id, pm.platform, pm.ref)`, sql`
+          select a.page_id, a.platform, a.platform_message_id from client_send_attributions a
+          where a.page_id = any(${pages}) and a.composed_with = 'hi'`)}
+      ) sends
+      group by 1, 2, 3
+      having count(conv) >= ${input.burstMinChats}
     ),
     -- A broadcast is told within the sends of one file set at one price on a page (and one sender): only the sets the
-    -- chats shown sent can make one of their messages mass, so only those sets' sends are weighed — every chat of theirs.
+    -- chats shown sent in a message nothing has told as mass yet are weighed — every chat of theirs.
+    weighed as materialized (
+      select distinct q.page_id, q.media, coalesce(q.price_mills, 0) as price, q.media_key from picked q
+      where q.media_key <> '' and not q.hi and not ${inBurst("q")}
+    ),
     broadcast_msgs as (
-      select pm.* from page_msgs pm
-      where pm.sent and pm.media_key <> '' and (pm.page_id, pm.media_key, coalesce(pm.price_mills, 0)) in (
-        select q.page_id, q.media_key, coalesce(q.price_mills, 0) from picked q where q.sent and q.media_key <> '')
+      select pm.*, a.user_id as author_id, a.composed_with is not distinct from 'hi' as hi
+      from (
+        -- The files are told by their ids only of the sends with as many of them at that price.
+        select s.*, ${mediaKeySql("s.files")} as media_key from page_msgs s
+        where s.files is not null and ${among(sql`(s.page_id, s.media, coalesce(s.price_mills, 0))`, sql`select page_id, media, price from weighed`)}
+        offset 0
+      ) pm
+      ${reportedSend}
+      where ${among(sql`(pm.page_id, pm.media_key, coalesce(pm.price_mills, 0))`, sql`select page_id, media_key, price from weighed`)}
     ),
     ${broadcastCtesSql("broadcast_msgs", { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords })}
     select p.page_id, p.platform, p.conv, p.ref, p.at, p.sent,
@@ -249,11 +280,8 @@ export async function listShiftReviewMessages(
       case when p.sent and p.price_mills > 0 then p.price_mills end as price_mills,
       case when not p.sent and p.is_tip and p.tip_amount_mills > 0 then p.tip_amount_mills end as tip_mills,
       p.media, p.fan_native_id,
-      p.sent and not p.hi and (coalesce(p.message_type, 1) = 2 or exists (
-        select 1 from bursts b
-        where b.page_id = p.page_id and b.hour = date_trunc('hour', p.at)
-          and b.shape = p.shape)
-        or exists (select 1 from broadcast_refs r where r.page_id = p.page_id and r.ref = p.ref)) as mass,
+      p.sent and not p.hi and (coalesce(p.message_type, 1) = 2 or ${inBurst("p")}
+        or ${among(sql`(p.page_id, p.ref)`, sql`select page_id, ref from broadcast_refs`)}) as mass,
       p.author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
       -- Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
       p.sent and coalesce(p.price_mills, 0) <= 0 and p.priced_hint as priced_hint,

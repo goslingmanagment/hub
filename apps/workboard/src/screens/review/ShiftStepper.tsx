@@ -11,8 +11,8 @@ import { usePeopleIndex } from "@/shared/people";
 
 /**
  * ← the chatter's previous shift · «Смены» · next shift → (spec §4.2).
- * A neighbour's first screen is asked for once this review is whole
- * (index.tsx). «Смены» lists the chatter's shifts of the week around this
+ * The first screen of a neighbour that is over is asked for once this review
+ * is whole (index.tsx). «Смены» lists the chatter's shifts of the week around this
  * one and the others' that overlapped it, each with its one label (D12: «вс,
  * 1–2 нояб. 21:00–05:49») and the time worked; it reads them once opened or
  * hovered. Its last item opens the chatter's card, with «← Разбор» back here.
@@ -57,7 +57,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
     const label = `${words}: ${formatWeekdayDay(at)}, ${formatTimeOfDay(at)}`;
     return (
       <Tooltip content={label}>
-        <Link to={pathTo(shift.userId, at)} state={state} className="review-stepper__arrow" aria-label={label} {...reviewAhead(shift.userId, at)}>
+        <Link to={pathTo(shift.userId, at)} state={state} className="review-stepper__arrow" aria-label={label} {...reviewAhead(shift.userId, at, direction === "next" && shift.nextOngoing)}>
           <Icon size={18} strokeWidth={1.75} aria-hidden />
         </Link>
       </Tooltip>

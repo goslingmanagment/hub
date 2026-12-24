@@ -316,6 +316,8 @@ export const teamShiftReviewResponseSchema = z.object({
   /** The person's shifts just before and after, within SHIFT_REVIEW_NEIGHBOUR_DAYS; their start. */
   previousAt: isoTimestamp.nullable(),
   nextAt: isoTimestamp.nullable(),
+  /** The one after is going on: its review is counted on the spot, not kept ready. */
+  nextOngoing: z.boolean().optional(),
   /** The minutes the extension beat on the shift's pages; `input` — the person did something in one of them. A minute missing — closed. */
   activity: z.array(z.object({ at: isoTimestamp, input: z.boolean() })),
   chats: z.array(shiftReviewChatSchema),

@@ -44,7 +44,7 @@ function dataOf(messages: ShiftReviewMessage[]): TeamShiftReviewResponse {
 const shift = {
   userId: 1, username: "chatter", kind: "shift", startedAt: at("09:00"), endedAt: at("11:00"), start: Date.parse(at("09:00")), end: Date.parse(at("11:00")),
   ongoing: false, workedMinutes: 120, lastInputAt: at("10:59"), lastBeatAt: at("10:59"), pauses: [], pauseMinutes: 0, pausePolicy: null, pages: [],
-  salesNetMills: 0, previousAt: null, nextAt: null, unarchived: 0, deleted: 0, serverNow: at("12:00"),
+  salesNetMills: 0, previousAt: null, nextAt: null, nextOngoing: false, unarchived: 0, deleted: 0, serverNow: at("12:00"),
 } satisfies ReviewShift;
 
 function paidOf(messages: ShiftReviewMessage[]) {

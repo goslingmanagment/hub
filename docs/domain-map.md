@@ -101,13 +101,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     `shift-count.ts` (the facts of a review in `shift-review-facts.ts`), what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
     `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
   - The review of a closed shift is no kind: it costs a second, and a step of the lane may not. It is kept ready beside the rows
-    (`shift_reviews`, 0517; `services/shift-review-ready.ts`), sixty days of them, made by the worker's `team.shift-reviews` with the very
+    (`shift_reviews`, 0517; `services/shift-review-ready.ts`), thirty days of them, made by the worker's `team.shift-reviews` with the very
     function that counts it on the spot, `computeShiftReview`. A late or deleted message makes it old in the step that takes its mark
     (`workboard/reviews.ts`); the rest it is made of (the work around, the sales and their homes, the fans' money in the shift, the PPVs bought since,
     the schedule, the rule) is asked anew at every reading, and whatever moved sends the reader to the computation. After a deploy of another formula all are made again, the newest first; till
     then the ones before it are given, shaped as the answer is now, unless the change moved `MAKING` there: whoever narrows who may
     see a review does. Never given: a review with a page not the reader's, one of an agent key, of a shift going on, of a look-in. A new input of `computeShiftReview`
-    joins `standOf` there. Held against the computation by hand: `cli shift-reviews:check`, which only reads.
+    joins `standOf` there. The summary and the whole asked at once share one reading; the conversations are read for the whole alone. Held against the computation by hand: `cli shift-reviews:check`, which only reads.
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. A fan is written to by a message they
     could see and not by one to a page of ours: `wroteToFanSql` (`packages/db/src/repositories/shift-sql.ts`), the one rule of the

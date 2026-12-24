@@ -214,9 +214,10 @@ export function PersonLink({ userId, name, status, hint, tab = "work", backLabel
  * A link to one shift's review (`/shifts/:userId/:shiftStart`). Its «←» returns
  * here, with this screen's filters (`backLabel`: «Смены», «alex.k»).
  */
-export function ShiftLink({ userId, startedAt, backLabel, children, className, title }: {
+export function ShiftLink({ userId, startedAt, ongoing, backLabel, children, className, title }: {
   userId: number;
   startedAt: string;
+  ongoing: boolean;
   backLabel: string;
   children: ReactNode;
   className?: string;
@@ -230,7 +231,7 @@ export function ShiftLink({ userId, startedAt, backLabel, children, className, t
       state={{ back: backHere(location, backLabel) }}
       className={className ?? "ui-quiet-link"}
       title={title}
-      {...reviewAhead(userId, startedAt)}
+      {...reviewAhead(userId, startedAt, ongoing)}
     >
       {children}
     </Link>

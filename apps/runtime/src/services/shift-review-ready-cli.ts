@@ -6,7 +6,7 @@ import { moscowDayOfMs, parseWorkKey, type WbWorkDoc } from "@agency_hub_core/sh
 
 import { readOnlyConnectionString } from "./sale-rule-cli.ts";
 import { readScreensRule, ruledWork } from "./sale-rule-screens.ts";
-import { giveReview, makeReview } from "./shift-review-ready.ts";
+import { giveReview, makeReview, wholeOf } from "./shift-review-ready.ts";
 import { computeShiftReview } from "./shift-review.ts";
 
 const DAY_MS = 86_400_000;
@@ -26,7 +26,7 @@ export function registerShiftReviewsCommands(program: Command): void {
       const url = process.env.DATABASE_URL;
       if (url === undefined || url === "") throw new Error("DATABASE_URL is not set");
       const [days, limit] = [Number(options.days), Number(options.limit)];
-      if (!Number.isInteger(days) || days < 1 || days > 60) throw new Error("--days: 1 to 60");
+      if (!Number.isInteger(days) || days < 1 || days > 30) throw new Error("--days: 1 to 30");
       if (!Number.isInteger(limit) || limit < 1) throw new Error("--limit: a whole number from 1");
       console.log(JSON.stringify(await checkShiftReviewsReadOnly(url, { days, limit }), null, 2));
     });
@@ -65,7 +65,7 @@ async function checkShiftReviewsReadOnly(url: string, input: { days: number; lim
       if (doc.kind !== "shift" || doc.endedAt === null || !ruledWork(rule, { kind: "shift", startedAt: Date.parse(doc.startedAt), endedAt: Date.parse(doc.endedAt) })) return [];
       return [{ userId: parseWorkKey(row.key).userId, startedAt: new Date(doc.startedAt), endedAt: new Date(doc.endedAt), pages: doc.pages }];
     }).sort((left, right) => right.endedAt.getTime() - left.endedAt.getTime()).slice(0, input.limit);
-    const ms = { computed: [] as number[], made: [] as number[], summary: [] as number[], whole: [] as number[] };
+    const ms = { computed: [] as number[], made: [] as number[], summary: [] as number[], conversations: [] as number[] };
     const bytes: number[] = [];
     const result = { shifts: shifts.length, notMade: 0, moved: {} as Record<string, number>, compared: 0, teamHasOwn: 0, differ: [] as string[] };
     const timed = async <T>(to: number[], run: () => Promise<T>): Promise<T> => {
@@ -88,16 +88,16 @@ async function checkShiftReviewsReadOnly(url: string, input: { days: number; lim
       const query = { userId: shift.userId, at: shift.startedAt.toISOString() };
       for (const reader of ["owner", pages] as const) {
         const who = reader === "owner" ? "owner" : "team";
-        await timed(ms.summary, () => giveReview(db, { ...made, chats: null }, { reader, at, now: new Date() }));
-        const given = await timed(ms.whole, () => giveReview(db, made, { reader, at, now: new Date() }));
+        const given = await timed(ms.summary, () => giveReview(db, made, { reader, at, now: new Date() }));
         if ("moved" in given) {
           result.moved[given.moved] = (result.moved[given.moved] ?? 0) + 1;
           continue;
         }
+        const whole = await timed(ms.conversations, () => wholeOf(given.summary, made.chats));
         const { review } = await timed(ms.computed, () => computeShiftReview(app, query, reader === "owner" ? {} : { grantedPageIds: [...pages], hideNobody: true }));
         const summary = shiftReviewSummary(review);
         result.compared += 1;
-        const place = placeOfDifference({ ...given.whole, serverNow: "" }, { ...review, serverNow: "" })
+        const place = placeOfDifference({ ...whole, serverNow: "" }, { ...review, serverNow: "" })
           ?? placeOfDifference({ ...given.summary, serverNow: "" }, { ...summary, serverNow: "" }, "summary");
         if (place !== null) result.differ.push(`${name}, ${who}: ${place}`);
       }

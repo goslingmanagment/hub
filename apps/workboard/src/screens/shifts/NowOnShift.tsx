@@ -63,7 +63,7 @@ export function NowOnShift({ page, only = null, held }: NowOnShiftProps) {
             <>
               <span className="shifts-now-line__sep" aria-hidden>·</span>
               {"последняя смена — "}
-              <ShiftLink userId={last.userId} startedAt={last.startedAt} backLabel="Смены" className="shifts-now-line__link">
+              <ShiftLink userId={last.userId} startedAt={last.startedAt} ongoing={false} backLabel="Смены" className="shifts-now-line__link">
                 {last.username}, закончилась {ended}
               </ShiftLink>
             </>
