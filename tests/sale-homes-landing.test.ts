@@ -490,7 +490,7 @@ describe("report day by the counted line (SALE_FACTS_FIX_FROM)", () => {
       expect(holdingWeek.shares[0]).toMatchObject({ piece: null, elsewhere: false, day: d(3), mills: 24_000 });
       // The report's week (the holding shift not in it): the person's money of the report's day, the feed's day.
       const reportWeek = homeCredit({ home: screenHome, sale: theSale, pieces: new Map([[101, [piece(later)]]]), logins: LOGINS });
-      const own = ownMoneyShares({ from: d(-30), live: false }, theSale, reportWeek);
+      const own = ownMoneyShares({ from: d(-30) }, theSale, reportWeek);
       expect(own).toEqual([expect.objectContaining({ day: feed.shares[0]!.reportDate, mills: 24_000 })]);
     }
     // Counted in its holding shift's own report: it stays on that shift, and another read does not take it.

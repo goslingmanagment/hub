@@ -1,3 +1,4 @@
+import { SALE_RULE_SINCE_DAY } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
@@ -6,8 +7,7 @@ import type { Database } from "../client.ts";
 // services/sale-rule.ts and sale-homes.ts), the screens' switch to it
 // (0381 `sale_rule_switch`) and the refresh-due queue (0441 `sale_home_refresh_due`).
 
-/** First Moscow day covered by the sale rule (matches SALE_RULE.since = 2026-11-02T00:00:00+03:00). */
-export const SALE_RULE_SINCE_DAY = "2026-11-02";
+export { SALE_RULE_SINCE_DAY };
 const SALE_RULE_SINCE_ISO = "2026-11-02T00:00:00+03:00";
 
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;

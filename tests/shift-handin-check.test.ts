@@ -100,7 +100,7 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
     shift: {
       id: 41, userId: 7, state, startedAt: new Date("2026-11-12T15:00:00Z"), endedAt: new Date("2026-11-12T23:00:00Z"), workedMinutes: 480,
       reportDate: "2026-11-12", pages: [{ pageLabel: "mia-2", activeMinutes: 480, messages: 300, salesFrom: "2026-11-12T15:00:00Z" }],
-      mergedInto: state === "merged" ? 42 : null,
+      pauses: [], mergedInto: state === "merged" ? 42 : null,
     },
     person: null, userIds: [7], enabled: true,
   });

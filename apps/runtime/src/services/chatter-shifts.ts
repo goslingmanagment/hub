@@ -19,7 +19,10 @@ import {
   type Database,
   type ShiftSale,
 } from "@agency_hub_core/db";
-import { middleOfWork, moscowDayOfMs as moscowDayOf, teamShiftOf, teamShiftsWindowOf, workOnPages, type ComputedWork } from "@agency_hub_core/shared";
+import {
+  dayOfShift, dayOfWork, middleOfWork, moscowDayOfMs as moscowDayOf, netOf, teamShiftOf, teamShiftsWindowOf, workHoldsSale, workHoldsShiftSale, workOnPages,
+  type ComputedWork, type PersonPiece,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
@@ -88,35 +91,7 @@ export async function recordClientActivity(
 /** The Moscow `YYYY-MM-DD` of an instant (Moscow has no DST: UTC+3): shared's `moscowDayOfMs`, under the name its importers use. Pure. */
 export { moscowDayOf };
 
-/** The Moscow day a piece of work belongs to. Pure. */
-export function dayOfWork(work: { startedAt: number; endedAt: number }): string {
-  return moscowDayOf(middleOfWork(work));
-}
-
-const HOUR_MS = 3_600_000;
-
-/**
- * The Moscow day a person's shift is counted on, on every screen: the day holding most of it (`dayOfWork`); the
- * person's first shift Hub has, begun within an hour of the first minute Hub heard of them (`firstActivityAt`), by its
- * start — it began before Hub heard of them, so most of what Hub saw says nothing of its day. Pure.
- */
-export function dayOfShift(work: { startedAt: number; endedAt: number }, firstActivityAt: number | null | undefined): string {
-  return firstActivityAt !== null && firstActivityAt !== undefined && work.startedAt - firstActivityAt < HOUR_MS
-    ? moscowDayOf(work.startedAt)
-    : dayOfWork(work);
-}
-
-/** Whether a sale is in this piece of work's money. Pure. */
-export function workHoldsSale(work: Pick<ComputedWork, "salesSince" | "endedAt">, sale: { pageLabel: string; at: number }): boolean {
-  const since = work.salesSince.get(sale.pageLabel);
-  return since !== undefined && sale.at >= since && sale.at < work.endedAt;
-}
-
-/** Whether a sale is in this piece of work's money: `workHoldsSale` on the sale's page and time. Pure. */
-export const workHoldsShiftSale = (work: ComputedWork, sale: ShiftSale) => workHoldsSale(work, { pageLabel: sale.pageLabel, at: sale.occurredAt.getTime() });
-
-/** The sales' net, mills. Pure. */
-export const netOf = (sales: readonly ShiftSale[]) => sales.reduce((sum, sale) => sum + sale.netMills, 0);
+export { dayOfShift, dayOfWork, netOf, workHoldsSale, workHoldsShiftSale };
 
 /** How far back a message to a fan says who sold to them: as the facts of a sale in the shift report. */
 export const SALE_LAST_WRITER_HOURS = 48;
@@ -146,12 +121,7 @@ export function lastWriterQuery(sales: readonly ShiftSale[]): Array<{ transactio
   return sales.flatMap((sale) => (sale.fanRef === null ? [] : [{ transactionId: sale.transactionId, pageId: sale.pageId, fanRef: sale.fanRef, at: sale.occurredAt }]));
 }
 
-/** One person's piece of work, with whose it is. */
-export interface PersonPiece {
-  userId: number;
-  username: string;
-  work: ComputedWork;
-}
+export type { PersonPiece };
 
 export interface PersonWork {
   username: string;

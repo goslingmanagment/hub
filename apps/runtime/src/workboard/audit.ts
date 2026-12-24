@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
-  beginWbPass, distrustWbRows, doubtWbKind, endWbPass, listAskedWbKeys, listWbRowContents, listWbRowDays, listWbTrackDrift, markWbKeys,
-  moveWbPass, readWbKinds, readWbMarks, readWbState, recordWbDrift, recordWbMismatches, settleAllWbMistakes, settleRecoveredWbDays,
+  beginWbPass, distrustWbRows, doubtWbKind, endWbPass, listAskedWbKeys, listUnevenWbDays, listWbRowContents, listWbRowDays, listWbTrackDrift,
+  markWbKeys, moveWbPass, readWbKinds, readWbMarks, readWbState, recordWbDrift, recordWbMismatches, settleAllWbMistakes, settleRecoveredWbDays,
   settleRecoveredWbRows,
   type WbKindState, type WbRowContent,
 } from "@agency_hub_core/db";
@@ -40,6 +40,9 @@ import { assertComputed } from "./registry.ts";
  *
  * A MISTAKE: the lane is asked for the row (its one writer), the kind is no longer «сверено», the journal says which fields
  * differed and never what they held, the owner hears of the kind once (services/workboard-matters.ts).
+ *
+ * THE SUM. The rows are looked at one by one, each by its own rule: a sale neither names nor holds is seen by none of that.
+ * So once a minute the sales of the last two weeks are added up and stand against what the days' money says (kinds/dayPage.ts).
  *
  * THE COST: a twentieth of one connection's time, and none while its lane has something older than a second to do.
  */
@@ -82,6 +85,8 @@ const TIMER_MS = HOUR_MS;
 /** More marks than this in the lane: whatever differs is on its way. */
 const MARKS_MAX = 500;
 const PATHS_MAX = 20;
+/** The days whose sales are added up: those a pass looks at more often. */
+const SUMMED_DAYS = 14;
 
 export interface WbAuditOptions {
   app: Pick<AppContext, "db" | "config" | "logger">;
@@ -123,6 +128,8 @@ export class WbAuditor {
   private readonly wholeEnded = new Map<string, number>();
   private readonly recentBegan = new Map<string, number>();
   private onSince: number | null = null;
+  /** The days whose sales did not add up a minute ago. */
+  private uneven: ReadonlySet<string> = new Set();
 
   /** `pause` false — it was cut short, the process stops. */
   constructor(private readonly options: Omit<WbAuditOptions, "mode">, private readonly pause: (ms: number) => Promise<boolean>) {
@@ -328,8 +335,25 @@ export class WbAuditor {
       for (const kind of kinds) if (kind.inputs.some((input) => input.table !== undefined && deaf.has(input.table))) await doubtWbKind(app.db, kind.kind, now);
       await settleRecoveredWbRows(app.db, kinds.map((kind) => kind.kind));
       await settleRecoveredWbDays(app.db, WB_DAY_KIND, now);
+      await this.addUp(now);
     }
     await sayWorkboardMistakes(app, now);
+  }
+
+  /** A day whose sales do not add up for a minute, with nothing on its way, is a mistake; which of them it is the rows' own passes find. */
+  private async addUp(now: Date): Promise<void> {
+    const { app: { db, logger }, kinds, ruleHashOf } = this.options;
+    const states = await readWbKinds(db);
+    const [sale, dayPage] = (["sale", "dayPage"] as const).map((name) => kinds.find((kind) => kind.kind === name && isFilled(kind, states.get(name), ruleHashOf(name))));
+    if (sale === undefined || dayPage === undefined || (await workboardQueues(db, kinds, now)).work.oldestMs > LANE_BUSY_MS) return;
+    const days = await listUnevenWbDays(db, moscowDayOfMs(now.getTime() - (SUMMED_DAYS - 1) * DAY_MS));
+    const wrong = days.filter((day) => this.uneven.has(day));
+    this.uneven = new Set(days);
+    if (wrong.length === 0) return;
+    await doubtWbKind(db, "sale", now);
+    if (await recordWbMismatches(db, wrong.map((key) => ({ kind: "sale", key, rev: null, paths: ["doc.netMills"], detail: "the day's sales do not add up" }))) === 0) return;
+    for (const kind of [sale, dayPage]) this.recentBegan.delete(kind.kind);
+    logger.error({ days: wrong }, "The sales of Workboard's rows do not add up to their days");
   }
 }
 

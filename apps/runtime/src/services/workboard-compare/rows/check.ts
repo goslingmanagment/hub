@@ -25,6 +25,8 @@ export interface RowsCheck<Query, Answer> {
   old(app: AppContext, principal: HumanAuthPrincipal, query: Query, now: Date): Promise<Answer>;
   /** The paths where the two are meant to differ, and why: a fault of the old read that the rows do not repeat. */
   known?: Readonly<Record<string, string>>;
+  /** Null of the builder is not an answer but «ask the old address»: there is nothing to compare, and it is counted apart. */
+  nullLeavesIt?: true;
 }
 
 /** A check as the list keeps it: what its question and answer are is its own affair. */

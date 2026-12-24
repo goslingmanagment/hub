@@ -8,8 +8,8 @@ import {
   type TeamPersonShiftsResponse,
   type TeamQualityStatus,
 } from "@agency_hub_core/contracts";
-import { findUserById, listUserPageAssignments, sumAiSpendByUser, type Database, type ShiftSale } from "@agency_hub_core/db";
-import { moscowDayOfMs } from "@agency_hub_core/shared";
+import { findUserById, listUserPageAssignments, sumAiSpendByUser, type Database } from "@agency_hub_core/db";
+import { moscowDayOfMs, shownNumbersOf, type CountedSale } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics } from "./analytics-budget.ts";
@@ -25,7 +25,6 @@ import {
   loadTeamWindow,
   numbersKey,
   pagesKey,
-  shiftNumbersOf,
   teamWindowKey,
   type ShiftMoney,
   type TeamWindow,
@@ -175,9 +174,9 @@ function currentShiftsOf(window: TeamWindow, logins: ReadonlySet<number>): Shift
 function storedQualityOf(window: TeamWindow, shift: ShiftMoney, live?: ReadonlyMap<string, ShiftNumbersRow>): ShiftQuality {
   const key = numbersKey(shift.userId, shift.work.startedAt);
   const row = window.numbers.get(key)?.row ?? null;
-  if (row !== null) return { status: "stored", value: shiftNumbersOf(row, shift.work.workedMinutes) };
+  if (row !== null) return { status: "stored", value: shownNumbersOf(row, shift.work.workedMinutes) };
   const counted = live?.get(key);
-  if (counted !== undefined) return { status: "live", value: shiftNumbersOf(counted, shift.work.workedMinutes) };
+  if (counted !== undefined) return { status: "live", value: shownNumbersOf(counted, shift.work.workedMinutes) };
   return { status: "pending", value: null };
 }
 
@@ -201,7 +200,7 @@ function visitInPeriod(window: TeamWindow, work: ComputedWork): boolean {
   return middleOfWork(work) >= w.from && middleOfWork(work) < w.to;
 }
 
-const saleOf = (sale: ShiftSale) => ({
+const saleOf = (sale: CountedSale) => ({
   at: sale.occurredAt.toISOString(),
   netMills: sale.netMills,
   kind: saleKindOf(sale.kind),

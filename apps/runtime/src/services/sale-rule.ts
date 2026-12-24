@@ -1,4 +1,4 @@
-import { millsFromInteger, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
+import { SALE_PPV_WAIT_MS, millsFromInteger, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
 
 import { SALE_LAST_WRITER_HOURS, dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
 import { standingLinesOn, weekdayOfDay, type DatedLine, type RuleWeekday } from "./schedule-slots.ts";
@@ -57,8 +57,7 @@ export const SALE_RULE = {
   soloPageToChatter: false,
   /** The first instant the rule settles; its Moscow date is the first day of work it pays (owner, 2026-11-08). */
   since: Date.parse("2026-11-02T00:00:00+03:00"),
-  /** How long a chatter's bought PPV waits for its sender's next shift (owner, 2026-11-08). */
-  ppvWaitMs: 7 * DAY_MS,
+  ppvWaitMs: SALE_PPV_WAIT_MS,
   /**
    * How far back «who last wrote to the fan» looks. Hub's fact, read where the facts are
    * (chatter-shifts.ts SALE_LAST_WRITER_HOURS): the screens read the same one.

@@ -1,4 +1,5 @@
 import type { WeeklyGuide } from "@agency_hub_core/contracts";
+import type { ShiftSale } from "@agency_hub_core/db";
 import { addDays, mondayOf, shiftReportDay } from "@agency_hub_core/look";
 import { millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 
@@ -24,7 +25,7 @@ function percentile(values: number[], p = 0.5) {
   return ordered[left]! + (ordered[Math.ceil(position)]! - ordered[left]!) * (position - left);
 }
 
-type Sale = Pick<ShiftMoney["own"][number], "pageLabel" | "occurredAt" | "netMills" | "kind" | "fanId">;
+type Sale = Pick<ShiftSale, "pageLabel" | "occurredAt" | "netMills" | "kind" | "fanId">;
 export interface GuideShift {
   userId: number;
   date: string;

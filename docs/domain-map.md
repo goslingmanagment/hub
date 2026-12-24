@@ -83,13 +83,23 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     `shift-count.ts` (the facts of a review in `shift-review-facts.ts`) on both roads, what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
     `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`. `accountShiftLive` stays on the old read: it is
     about chats — who waits this second, what the page's socket saw — and of no shift's row.
+  - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
+    price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
+    sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
+    money is counted by: since when by the rule, whose each login is, since when it works.
+  - The shifts' money is counted in one place, pure, for the old reads and for the rows: `packages/shared/src/wb/sale-credit.ts`
+    (whom a home credits), `shift-money.ts` (a team's shifts, what is outside them), `own-stats.ts` (a person's), `team-reports.ts`
+    (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
+    made so. Null — a day before the screens count by the rule (`sale_rule_switch`), a page not this reader's — is asked of the
+    old read. The owner's plan of the week (`weeklyPace`) Hub adds to the answer on both roads.
   - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of
     (`reportFor`, both in `services/shift-report-read.ts`: the old read calls the same two); `forViewer` cuts them for one. A
     shift merged into another is the other's key, one the reader has no page of is `closed`. `shiftReport`, `shiftReportCurrent`,
-    `shiftReportsList` are made of it; the moment and the person's other shifts are put in by `reportAt`, so no minute changes a
-    row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
+    `shiftReportsList` are made of it, and `teamShiftReports` of its `card` (`services/shift-report-card.ts`), cut to the pages of
+    the reader's teams, wider than the pages a report is opened by; the moment and the person's other shifts are put in by
+    `reportAt`, so no minute changes a row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
     browser brings nothing now — `services/shift-report-live.ts` puts them into the answer on both roads. `contentHash`
     (`packages/shared/src/wb/content-hash.ts`) is what a signature would be put under: no command about money asks for it yet.
   - The rows that only look around at a mark, and mostly stay as they were, are an input's `later`: computed once in some
@@ -99,8 +109,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     «сверено» (`wb_kinds.verified`) until a whole pass begun after it finds nothing, `wb_audit` keeps the names of the fields, the
     owner gets one matter and one alert a kind (`services/workboard-matters.ts`). What a kind reads by a timer (a `view` input:
     the `timer` columns of `wb_tracked` are read no other way) waits for the row's moment; name the fields it `feeds`, or the
-    whole row does. It also compares the triggers with `wb_tracked` once a minute and restarts the process when a lane is
-    silent. What a screen may say of all this: `wbHealth`.
+    whole row does. Once a minute it adds the last two weeks' `sale` rows up against `dayPage` (a day that does not add up for a
+    minute is a mistake of `sale`), compares the triggers with `wb_tracked` and restarts the process when a lane is silent. What a screen may say of all this: `wbHealth`.
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with
@@ -153,7 +163,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 
 | Thing | Written by | Know before you change it |
 |---|---|---|
-| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`sale-rule-screens.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
+| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`packages/shared/src/wb/sale-credit.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
 | What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts`, read by `shift-report-read.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |

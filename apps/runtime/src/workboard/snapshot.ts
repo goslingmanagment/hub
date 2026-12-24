@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  moscowDayOfMs, parseCustomOrderCode, workboardPeriodOf, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
+  moscowDayOfMs, parseCustomOrderCode, workboardPeriodOf, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -48,6 +48,9 @@ function shown({ search, now }: Shown): { from: string; to: string }[] {
 const byDays = (days: readonly { from: string; to: string }[], kinds: readonly WbKindName[], where: { users?: number[] } = {}): WbNeed[] =>
   days.flatMap((some) => kinds.map((kind) => ({ kind, ...where, days: some })));
 
+/** What the shifts' money is counted by. */
+const MONEY_RULE: WbNeed = { kind: "dayPage", keys: [WB_MONEY_RULE_KEY] };
+
 /** «Ждут вас» and its number: the matters, whether their kinds were asked for, the orders nobody leads. */
 const WAITING = all("matter", "matterCheck", "waitingOrders", "question");
 
@@ -59,21 +62,21 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
   {
     at: /^\/(?:today)?$/,
     needs: ({ viewer, now }) => (leads(viewer)
-      ? [...WAITING, ...all("heldSend", "moneyTask", "pot"), ...byDays([lately(now)], ["shift", "dayPage", "report"])]
-      : [...byDays([lately(now)], ["shift", "shiftQuality", "report"], own(viewer)), ...WAITING, ...all("pot")]),
+      ? [...WAITING, ...all("heldSend", "moneyTask", "pot"), ...byDays([lately(now)], ["work", "dayPage", "report"]), MONEY_RULE]
+      : [...byDays([lately(now)], ["work", "shift", "shiftQuality", "report"], own(viewer)), ...WAITING, ...all("pot")]),
   },
   {
     at: /^\/shifts(?:\/mine)?$/,
     needs: (at) => (leads(at.viewer)
-      ? byDays(shown(at), ["shift", "dayPage", "report"])
-      : [...byDays(shown(at), ["shift", "shiftQuality"], own(at.viewer)), ...all("ledgerPay"), ...byDays(shown(at), ["sale"])]),
+      ? [...byDays(shown(at), ["work", "dayPage", "report"]), MONEY_RULE]
+      : [...byDays(shown(at), ["work", "shift", "shiftQuality"], own(at.viewer)), MONEY_RULE, ...all("ledgerPay"), ...byDays(shown(at), ["sale"])]),
   },
-  { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => byDays(shown(at), ["shift", "dayPage", "report", "reportNote"]) },
+  { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => [...byDays(shown(at), ["work", "dayPage", "report", "reportNote"]), MONEY_RULE] },
   {
     at: /^\/report(?:\/(\d{1,15}))?$/,
     needs: ({ viewer, now, match }) => [
       ...(match[1] === undefined ? byDays([lately(now)], ["report"], own(viewer)) : [{ kind: "report" as const, keys: [String(Number(match[1]))] }]),
-      ...byDays([lately(now)], ["shift"], own(viewer)), ...byDays([lately(now)], ["sale"]),
+      ...byDays([lately(now)], ["work"], own(viewer)), ...byDays([lately(now)], ["sale"]),
     ],
   },
   { at: /^\/waiting$/, needs: () => [...WAITING, ...all("heldSend", "moneyTask")] },
@@ -86,7 +89,7 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
       return [...all("customBoard"), ...order, ...all("custom", "finding")];
     },
   },
-  { at: /^\/team$/, needs: (at) => byDays(shown(at), ["shift"]) },
+  { at: /^\/team$/, needs: (at) => byDays(shown(at), ["work"]) },
   { at: /^\/money(?:\/mine)?$/, needs: () => all("ledgerPay", "guide") },
   { at: /^\/money\/(?:debts|reports)$/, needs: (at) => [...all("ledgerPay", "ledgerQuestion"), ...byDays(shown(at), ["ledgerReport"])] },
   { at: /^\/money\/pots$/, needs: () => all("pot") },

@@ -111,14 +111,18 @@ describe("the rows of reports", () => {
       "access", "afterSubmission", "board", "boardShift", "canEdit", "claims", "colleagues", "enabled", "gone", "latest", "posts", "provisional", "serverNow", "shift", "state", "versions", "view",
     ].map((name) => `report.${name}`);
     const own = ["own.arriving", "own.contentHash", "own.lineHashes", "own.shift"];
+    const card = [
+      "board", "check", "comments", "counted", "draftTotalMills", "endedAt", "handed", "ongoing", "own", "pages", "pauses", "personName", "phase", "postCopied", "reportDate",
+      "shiftId", "startedAt", "userId", "userIds", "workedMinutes",
+    ].map((name) => `card.${name}`);
     const parts = (...lists: string[][]) => [...new Set(lists.flat())].sort();
     // A gone shift is in nobody's list; a merged one says only which it is in now. «own» is null but in one's own.
-    expect(await partsOf("boss")).toEqual(parts(known, beside, item, report, ["item", "own", "to"]));
-    expect(await partsOf("lena")).toEqual(parts(known, beside, item, report, ["own"]));
-    expect(await partsOf("anna")).toEqual(parts(known, beside, item, report, own, ["own"]));
-    expect(await partsOf("bella")).toEqual(parts(known, beside, item, report, own, ["own", "ownBefore.key", "ownBefore.shiftId"]));
-    expect(await partsOf("cora")).toEqual(parts(known, beside, item, report, own, ["item", "to"]));
-    expect(await partsOf("vera")).toEqual(parts(known, beside, item, report, ["own"]));
+    expect(await partsOf("boss")).toEqual(parts(known, beside, item, card, report, ["item", "card", "own", "to"]));
+    expect(await partsOf("lena")).toEqual(parts(known, beside, item, card, report, ["own"]));
+    expect(await partsOf("anna")).toEqual(parts(known, beside, item, card, report, own, ["own"]));
+    expect(await partsOf("bella")).toEqual(parts(known, beside, item, card, report, own, ["own", "ownBefore.key", "ownBefore.shiftId"]));
+    expect(await partsOf("cora")).toEqual(parts(known, beside, item, card, report, own, ["item", "card", "to"]));
+    expect(await partsOf("vera")).toEqual(parts(known, beside, item, card, report, ["own"]));
     expect(await rowsOf("dora")).toEqual([]);
 
     // A colleague of the page before the report is handed in: that there is a shift, and not a line, a word or a sum of it.

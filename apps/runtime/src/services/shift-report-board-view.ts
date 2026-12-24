@@ -55,7 +55,7 @@ import {
 } from "@agency_hub_core/db";
 import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
 import {
-  moscowDayOfMs, openShiftOf, otherShiftsOf, OWN_BEFORE_WORDS, OWN_SHIFTS_DAYS, ownShiftsAt, type WbOwnShift, type WbReportStill,
+  hubCheckOf, moscowDayOfMs, openShiftOf, otherShiftsOf, OWN_BEFORE_WORDS, OWN_SHIFTS_DAYS, ownShiftsAt, type WbOwnShift, type WbReportStill,
 } from "@agency_hub_core/shared";
 
 import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
@@ -1262,17 +1262,7 @@ function wordOwner(word: ProposalRow["fromWord"], userId: number | null, line: H
 
 /** Hub's check of a candidate as the board says it. */
 export function hubOf(candidate: Pick<CandidateRow, "hubCheck">): NonNullable<ShiftReportBoard["candidate"]>["hub"] {
-  const pages = candidate.hubCheck.map((page) => ({ ...page, at: page.at ?? null }));
-  const any = (state: string) => pages.some((page) => page.state === state);
-  // «сошлись» only when every page proved it: no pages (nothing asked) is «Hub не сверил», never «сошлись».
-  const state = pages.length === 0 ? "unchecked" as const
-    : any("running") ? "running" as const : any("statement") ? "statement" as const : any("unchecked") ? "unchecked" as const : any("found") ? "found" as const : "matched" as const;
-  return {
-    state,
-    pages,
-    foundCount: pages.reduce((sum, page) => sum + page.foundCount, 0),
-    foundMills: pages.reduce((sum, page) => sum + page.foundMills, 0),
-  };
+  return { ...hubCheckOf(candidate.hubCheck), pages: candidate.hubCheck.map((page) => ({ ...page, at: page.at ?? null })) };
 }
 
 /** Whether Hub's check of a candidate is still reading a page. */

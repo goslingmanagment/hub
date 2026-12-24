@@ -1,5 +1,5 @@
 import type { WbKindState } from "@agency_hub_core/db";
-import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, WB_CUSTOM_LIVE_DAY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
@@ -45,6 +45,8 @@ export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<
       const first = kinds.get(kind)!.filledFrom!;
       return first > to ? [] : [{ kind, days: { from: first > from ? first : from, to }, ...(DEPTHS[kind] === "own" ? whose : {}) }];
     })),
+    // Of no day: every sum of the shifts is counted by it.
+    ...(kinds.has("dayPage") ? [{ kind: "dayPage" as const, keys: [WB_MONEY_RULE_KEY] }] : []),
   ];
 }
 
