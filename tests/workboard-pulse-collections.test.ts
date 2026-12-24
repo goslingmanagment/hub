@@ -58,6 +58,9 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
     pause: { label: "Пауза", rows: current.filter((r) => r.lane === "hold" || r.lane === "wait") },
     later: { label: "Отложены", rows: current.filter(paused) },
     seen: { label: "Просмотрено", rows: current.filter((r) => marks.get(markKey(r)) === "seen") },
+    access: { label: "Сверить доступ", rows: rows.filter((r) => ["unknown", "unchecked"].includes(r.account)
+      || ["blocked", "deleted"].includes(r.account) && ["message", "payment", "permission"].includes(r.access?.signal ?? "")) },
+    channel: { label: "Чат недоступен", rows: current.filter((r) => r.reason === "access") },
     other: { label: "Вне доступа", rows: rows.filter((r) => !visible(r) && r.account !== "legacy") },
     archive: { label: "Архив", rows: rows.filter((r) => r.account === "legacy") },
   };
@@ -81,13 +84,14 @@ function rowsOf(count: number, seed: number): Row[] {
   const moment = (from: number, to: number) => pick([null, new Date(Date.parse(asOf) + (from + next() * (to - from)) * HOUR).toISOString()]);
   return Array.from({ length: count }, (_, member) => ({
     member, version: "v" + member, name: "fan " + member, rank: pick([null, member + 1]),
-    account: pick(["seen", "seen", "seen", "seen", "legacy", "deleted", "blocked", "unknown"]),
+    account: pick(["seen", "seen", "seen", "seen", "legacy", "deleted", "blocked", "unknown", "unchecked"]),
+    access: pick([undefined, { signal: "message" }, { signal: "payment" }, { signal: "permission" }, { signal: "online" }]),
     hasChat: next() > 0.2, shift: next() > 0.6,
     reconnect: next() > 0.7,
     teamDate: pick([null, { revision: 1, schedule: null }, { revision: 2, schedule: { purpose: "topic", day: "2026-12-24" } }]),
     lane: pick(["answer", "return", "personal", "check", "wait", "hold", "archive"]),
     signal: pick(["fade", "lost", "soon", "pay", "quiet", "start", "few", "stable", "archive", "never", "missing"]),
-    reason: pick(["boundary", "chargeback", "topic", "waiting"]),
+    reason: pick(["boundary", "chargeback", "topic", "waiting", "access"]),
     dispatch: pick(["none", "sent", "record", "post"]),
     grossMills: Math.floor(next() * 5) * 300_000, priority: Math.floor(next() * 4),
     important: next() > 0.5, recentReturn: next() > 0.8, caution: pick([null, "budget"]),
