@@ -114,7 +114,7 @@
 }
 /* The excerpt gets the space left by the narrow, comparable columns. */
 .fp-table[data-previews] th:first-child { width: clamp(246px, 20cqi, 280px); }
-.fp-table[data-previews] td:first-child { padding-block: 9px; }
+.fp-table[data-previews] tr[data-lane] td:first-child { padding-block: 9px; }
 .fp-table[data-previews] .fp-gross { width: 104px; }
 .fp-table[data-previews] .fp-spend30 { width: 108px; }
 .fp-table[data-previews] .fp-last { width: 112px; }
@@ -184,7 +184,7 @@
   .fp-table[data-previews] th.fp-latest-line { display: none; }
   .fp-table[data-previews] .fp-action .fp-why-line { display: block; white-space: normal; text-align: right; }
   .fp-table[data-previews] .fp-action .fp-lane { margin-left: auto; }
-  .fp-table[data-previews] td:first-child { display: contents; }
+  .fp-table[data-previews] tr[data-lane] td:first-child { display: contents; }
   .fp-table[data-previews] .fp-name { grid-column: 1; grid-row: 1; padding-inline: 12px 6px; }
   .fp-table[data-previews] .fp-mini { grid-column: 1 / -1; grid-row: 2; padding-inline: 12px; }
   .fp-table[data-previews] td.fp-action { grid-column: 2; grid-row: 1; justify-self: end; max-width: 100%; }
