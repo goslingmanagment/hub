@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, X } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router";
@@ -23,12 +22,8 @@ import { stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useBackState } from "@/shared/links";
-import { useReadAt } from "@/shared/readAt";
-import { CHATTER_NUMBERS_KEY } from "@/shared/reads";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
-import { shownPeriod } from "@/shared/stalePeriod";
-import { StaleArea } from "@/shared/StaleArea";
 import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
@@ -214,22 +209,14 @@ export function ShiftReportsScreen() {
   const { page, setPage } = usePageFilter();
   const [search, setParam] = useSearchParam();
   const location = useLocation();
-  const queryClient = useQueryClient();
   const window = useMemo(() => shiftsWindow(period), [period]);
   const personParam = Number(search.get("person"));
   const person = Number.isInteger(personParam) && personParam > 0 ? personParam : null;
   const filter = stateFilterOf(search.get("state"));
-  const read = useTeamShiftReports({ window, page, person, current: period.current, keepPrevious: true });
-  const numbers = useReportNumbers(period, window, person, period.current);
+  const read = useTeamShiftReports({ window, page, person });
+  const numbers = useReportNumbers(period, window, person);
   const back = useBackState("Отчёты");
-  // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
-  // No report of it on screen says nothing of the one picked: that is a wait, never «смен нет».
-  const before = shownPeriod(read, ({ from, to }) => ({ from, to }));
-  const waits = before.stale !== null && !before.shown?.reports.some((report) => keeps(report, filter));
-  const data = waits ? undefined : before.shown;
-  const stale = waits ? null : before.stale;
-  const readAt = useReadAt(read);
-  const numbersWait = !numbers.isError && (numbers.isPending || numbers.isPlaceholderData || stale !== null);
+  const { data } = read;
 
   const { days, maxSaleMills } = useMemo(() => {
     const byDate = new Map<string, Report[]>();
@@ -251,18 +238,12 @@ export function ShiftReportsScreen() {
     return { days, maxSaleMills };
   }, [data, filter]);
 
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["shift-reports"] });
-    void queryClient.invalidateQueries({ queryKey: CHATTER_NUMBERS_KEY });
-    // Of rows nothing of these is asked for: what did not come of them is.
-    void read.refetch({ cancelRefetch: false });
-  };
   const words = periodWords(period);
   const chosen = data?.people.find((one) => one.userId === person) ?? null;
 
   let body: ReactNode;
   if (!data && read.isError) {
-    body = <ErrorState onRetry={refresh} retrying={read.isFetching}>Отчёты не пришли. Это не значит, что их нет: экран их просто не получил.</ErrorState>;
+    body = <ErrorState onRetry={() => void read.refetch()} retrying={read.isFetching}>Отчёты не пришли. Это не значит, что их нет: экран их просто не получил.</ErrorState>;
   } else if (!data) {
     body = <><SummarySkeleton /><FeedSkeleton /></>;
   } else if (data.reports.length === 0) {
@@ -310,7 +291,7 @@ export function ShiftReportsScreen() {
                 </header>
                 <ol className="mys-feed">
                   {reports.map((report: Report) => (
-                    <ReportCard key={report.shiftId} report={report} numbers={numbersFor(report, numbers.data) ?? (numbersWait ? "pending" : undefined)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
+                    <ReportCard key={report.shiftId} report={report} numbers={numbersFor(report, numbers.data) ?? (numbers.isPending ? "pending" : undefined)} maxSaleMills={maxSaleMills} search={location.search} back={back} />
                   ))}
                 </ol>
               </section>
@@ -330,10 +311,6 @@ export function ShiftReportsScreen() {
         pageFilter
         // The days' heads say the order; the row stays (not the period's dates) so the tabs keep their place.
         meta={" "}
-        updatedAt={data ? readAt : undefined}
-        onRefresh={refresh}
-        refreshing={read.isFetching}
-        stale={read.isRefetchError}
         tabs={<ShiftsTabs />}
       />
       <div className="wb-content mys rep">
@@ -342,7 +319,7 @@ export function ShiftReportsScreen() {
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.
           </Notice>
         )}
-        <StaleArea stale={stale} next={formatDayRange(window.from, window.to)} layout="stack">{body}</StaleArea>
+        {body}
       </div>
     </>
   );

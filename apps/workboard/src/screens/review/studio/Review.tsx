@@ -14,7 +14,6 @@ import { Timeline, sum, type Range } from "./Timeline";
 import { Desk } from "./Desk";
 import { ReviewHeader, ShiftReport } from "./Header";
 import { SaveInterval } from "./IntervalCard";
-import { Keep } from "@/shared/Keep";
 import { AddressSync } from "./AddressSync";
 import { useAlign, usePlotHeight, type Reading } from "./pinned";
 import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
@@ -244,11 +243,9 @@ function Review({ data, model, back, refresh, fetching, error, description, read
   return (
     <div className="rReview">
       <AddressSync chosen={chosen} />
-      <Keep name="review:header">
-        <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
-          {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
-        </ReviewHeader>
-      </Keep>
+      <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
+        {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
+      </ReviewHeader>
       <div className="review-toolbar">
         <Tabs<Tab>
           label="Раздел смены"

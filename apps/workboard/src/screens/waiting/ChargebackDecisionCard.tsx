@@ -6,7 +6,6 @@ import type {
   ReversalDeductionQuote,
   ReversalDeductionsDecideBody,
   ReversalDeductionsDecideResponse,
-  ReversalDeductionsQueueResponse,
 } from "@agency_hub_core/contracts";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Badge, Button, Money, Notice, TextInput, toast } from "@agency_hub_core/ui";
@@ -16,7 +15,6 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
-import { dropMatters } from "./answered";
 import {
   buildAgencyDecision,
   buildCustomDecision,
@@ -188,17 +186,13 @@ export function ChargebackDecisionCard({
 
   const decideMutation = useMutation({
     mutationFn: (body: ReversalDeductionsDecideBody) => kernel.reversalDeductionsDecide({ body }),
-    onSuccess: async (res, body) => {
-      const decided = new Set(body.decisions.map((one) => one.reversalId));
-      queryClient.setQueriesData<ReversalDeductionsQueueResponse>({ queryKey: ["reversal-deductions", "pending"] }, (queue) =>
-        queue && { ...queue, events: queue.events.filter((event) => !decided.has(event.reversalId)) });
-      dropMatters(queryClient, ({ kind, evidence }) => kind === "chargeback.review" && typeof evidence.eventId === "number" && decided.has(evidence.eventId));
+    onSuccess: async (res) => {
       setPartialOpen(false);
       setNote("");
       onDecided?.(res);
       toast.success(res.changed ? "Решение по чарджбэку сохранено" : "Решение уже записано");
       // A card of a payout or of the decided ones stays: its buttons wait until it is read again with the decision in it.
-      await Promise.all([["reversal-deductions"], ["matters"], ["payouts"], ["pots"], ["pot"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      await Promise.all([["reversal-deductions"], ["payouts"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
     },
     onError: (error) => {
       if (hubErrorStatus(error) === 409) {

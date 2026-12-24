@@ -26,9 +26,11 @@ export interface RowsHost {
   page: FeedPage;
   /** What changed, for the reads that are not made of rows. None — a word of Hub with nothing in it; «all» — nobody knows what. */
   onChanges: (changes: readonly WireChange[] | "all") => void;
-  onLink: (state: LinkState) => void;
-  /** Hub does not answer from the rows any more, or answers with ones this code does not read (`build`): the old reads go on. */
-  onOff: (build?: string) => void;
+  onLink?: ((state: LinkState) => void) | undefined;
+  /** Hub's rows are of a build this code does not read: what is here stays as it is, and nothing more comes. */
+  onOtherBuild: (build: string) => void;
+  /** There is nothing to begin with. The tab goes on asking; whoever has another way to Hub (the extension's frame) may leave it. */
+  onNothing?: () => void;
   onSignedOut: () => void;
   /** Calls back once the first screen is drawn and its code has had the network to itself. */
   onceDrawn: (then: () => void) => void;
@@ -45,6 +47,8 @@ export class RowsTab {
   private feed: Feed | null = null;
   private stopped = false;
   private renewing = false;
+  /** Cuts the pauses short. */
+  private readonly pauses = new Set<() => void>();
   /** Settled while the memory is something a stream can go on from. */
   private ready: Promise<void>;
   private setReady: () => void = () => undefined;
@@ -79,11 +83,11 @@ export class RowsTab {
         this.status.setLink({ ...link, heardAt: link.heardAt + this.ahead });
         if (link.state === state) return;
         state = link.state;
-        this.host.onLink(state);
+        this.host.onLink?.(state);
         if (state === "up") this.loader.retry();
       },
-      // 401: Hub's client is on its way to the sign-in.
-      onRefused: (status) => (status === 401 ? this.stop() : this.off()),
+      // Hub's client is on its way to the sign-in.
+      onSignedOut: () => this.stop(),
     };
     this.feed = typeof port === "function" ? port(options) : startFeed({ port, page, ...options });
     this.stops.push(page.onReturn(() => {
@@ -98,6 +102,7 @@ export class RowsTab {
     this.stopped = true;
     this.feed?.stop();
     this.loader.stop();
+    this.endPauses();
     clearTimeout(this.minute);
     for (const stop of this.stops) stop();
   }
@@ -106,6 +111,7 @@ export class RowsTab {
   retry(): void {
     this.feed?.again();
     this.loader.retry();
+    this.endPauses();
   }
 
   /**
@@ -133,7 +139,7 @@ export class RowsTab {
     switch (event.t) {
       case "hello":
         this.hear(event);
-        if (event.schema !== this.schema) return this.off(event.build);
+        if (event.schema !== this.schema) return this.outdate(event.build);
         if (event.epoch !== this.store.base?.epoch || event.cursor !== this.store.base.cursor) return void this.renew();
         return;
       case "rows":
@@ -154,7 +160,7 @@ export class RowsTab {
       case "resync":
         return void this.renew();
       case "upgrade":
-        return event.compatible ? undefined : this.off(event.build);
+        return event.compatible ? undefined : this.outdate(event.build);
       case "bye":
     }
   }
@@ -172,30 +178,31 @@ export class RowsTab {
       if (this.stopped) throw new Error("Workboard's rows are not read any more");
       this.schema ??= answer.schema;
       if (answer.schema !== this.schema) {
-        this.off(answer.build);
+        this.outdate(answer.build);
         throw new Error("Workboard's rows are of another build");
       }
       this.hear(answer);
       return answer;
     } catch (error) {
       const status = statusOf(error);
-      if (status === 400 || status === 403 || status === 404) this.off();
-      else if (status === 401) this.stop();
+      if (status === 401) this.stop();
+      // Of the rows as such, not of what is asked for: to a screen «404» says there is no such order.
+      if (status !== null && status < 500) throw new Error("Hub gives no rows", { cause: error });
       throw error;
     }
   };
 
   /** Everything the moves between the screens need. */
   private async fill(): Promise<void> {
-    for (let attempt = 0; !this.stopped; attempt += 1) {
+    if (this.store.base === null) this.stops.push(this.onceBased());
+    // Everything is being asked for anew: this is a part of it.
+    for (let attempt = 0; !this.stopped && !this.renewing; attempt += 1) {
       try {
-        const walk = this.loader.tier();
-        if (this.store.base === null) this.stops.push(this.onceBased());
-        return await walk;
+        return await this.loader.tier();
       } catch {
-        // Nothing to show yet, and Hub does not give it: the old reads say so in their own way.
-        if (this.store.base === null) return this.off();
-        await later(pauseOf(attempt) + 5 * SECOND);
+        const nothing = this.store.base === null;
+        if (nothing) this.host.onNothing?.();
+        await this.pause(pauseOf(attempt) + (nothing ? 0 : 5 * SECOND));
       }
     }
   }
@@ -226,7 +233,7 @@ export class RowsTab {
         await this.loader.anew((rows, viewer) => this.answers.missing(rows, viewer));
         break;
       } catch {
-        await later(pauseOf(attempt));
+        await this.pause(pauseOf(attempt));
       }
     }
     this.renewing = false;
@@ -237,11 +244,27 @@ export class RowsTab {
     this.host.onChanges("all");
   }
 
-  /** The old reads from here on. */
-  private off(build?: string): void {
+  private outdate(build: string): void {
     if (this.stopped) return;
     this.stop();
-    this.host.onOff(build);
+    this.status.setOutdated();
+    this.host.onOtherBuild(build);
+  }
+
+  private pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        this.pauses.delete(end);
+        resolve();
+      };
+      const timer = setTimeout(end, ms);
+      this.pauses.add(end);
+    });
+  }
+
+  private endPauses(): void {
+    for (const end of [...this.pauses]) end();
   }
 
   // ─────────────────────────────────────────────────────────── The minute
@@ -266,5 +289,3 @@ export class RowsTab {
     this.nextMinute();
   }
 }
-
-const later = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });

@@ -17,8 +17,8 @@ export type Built<Answer> =
   /** Not all of it is here: never a number made of a part. */
   | { state: "waiting"; needs: readonly WbNeed[] }
   | { state: "failed"; needs: readonly WbNeed[]; error: Error; asking: boolean }
-  /** The rows do not have it, or the builder says `null`, they do not tell: it is read as before, and Hub says what it is. */
-  | { state: "absent" };
+  /** `told` — the rows are all here and the builder says `null`: there is no such thing, or not for this reader. Else they do not have it. */
+  | { state: "absent"; told: boolean };
 
 /** The moment an answer is made for: it moves by itself once a minute, for every answer at once, and never in a drawing. */
 export interface RowClock {
@@ -55,10 +55,10 @@ interface Question {
 const kindsOf = ({ entry }: Question): ReadonlySet<WbKindName> => new Set(entry?.versions.keys());
 
 const WAITING: Built<never> = { state: "waiting", needs: [] };
-const ABSENT: Built<never> = { state: "absent" };
-const builtOf = (value: unknown): Built<unknown> => (value === null || value === undefined ? ABSENT : { state: "here", value });
+const ABSENT: Built<never> = { state: "absent", told: false };
+const TOLD: Built<never> = { state: "absent", told: true };
 
-/** Null — the builder failed on rows that are all here: its mistake must not take the screen, which is read as before. */
+/** Null — the builder failed on rows that are all here: its mistake must not take the whole screen. */
 function make(...asked: Parameters<typeof wbBuild<unknown, unknown>>): ReturnType<typeof wbBuild<unknown, unknown>> | null {
   try {
     return wbBuild(...asked);
@@ -72,6 +72,8 @@ export class RowAnswers {
   private readonly questions = new Map<WbBuilder<unknown, unknown>, Map<string, Question>>();
   /** The kinds whose answers stand still, and how many want it. */
   private readonly held = new Map<WbKindName, number>();
+  /** Every answer while there is nothing at all, one object for as long as it says one thing. */
+  private nothing: { of: RowLoader["nothing"]; built: Built<never> } = { of: null, built: WAITING };
 
   constructor(
     private readonly store: RowStore, private readonly loader: RowLoader, private readonly clock: RowClock,
@@ -161,7 +163,7 @@ export class RowAnswers {
   private answer(question: Question): Built<unknown> {
     const { store, loader, clock } = this;
     const { entry } = question;
-    if (store.base === null) return WAITING;
+    if (store.base === null) return this.without(loader.nothing);
     if (entry?.built.state === "here" && entry.era === store.era && [...entry.versions.keys()].some((kind) => (this.held.get(kind) ?? 0) > 0)) return entry.built;
     if (entry !== null && entry.era === store.era && entry.tick === clock.tick
       && (entry.loads === null || entry.loads === loader.version)
@@ -175,11 +177,16 @@ export class RowAnswers {
       },
     }, question.query, store.base.viewer, clock.now());
     question.entry = {
-      built: same(entry?.built, made?.ok === false ? this.lacking(made.needs) : builtOf(made?.value)),
+      built: same(entry?.built, made === null ? ABSENT : made.ok ? builtOf(made.value) : this.lacking(made.needs)),
       versions: new Map(reads.map(({ kind }) => [kind, store.version(kind)])),
       reads, era: store.era, tick: clock.tick, loads: made?.ok === false ? loader.version : null,
     };
     return question.entry.built;
+  }
+
+  private without(nothing: RowLoader["nothing"]): Built<never> {
+    if (this.nothing.of !== nothing) this.nothing = { of: nothing, built: nothing === null ? WAITING : { state: "failed", needs: [], ...nothing } };
+    return this.nothing.built;
   }
 
   private lacking(needs: readonly WbNeed[]): Built<unknown> {
@@ -188,6 +195,8 @@ export class RowAnswers {
     return state === null ? { state: "waiting", needs } : { state: "failed", needs, ...state };
   }
 }
+
+const builtOf = (value: unknown): Built<unknown> => (value === null || value === undefined ? TOLD : { state: "here", value });
 
 /** The answer before, where it says the same: nobody draws it again. */
 function same(before: Built<unknown> | undefined, after: Built<unknown>): Built<unknown> {

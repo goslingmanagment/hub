@@ -1,9 +1,8 @@
 import { useEffect } from "react";
-import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { SpenderBatchBody, SpenderBatchResponse } from "@agency_hub_core/contracts";
 
 import { kernel } from "@/shared/hub";
-import { keepPreviousPeriod } from "@/shared/stalePeriod";
 
 type QueryOptions = { enabled?: boolean; windowAt?: string };
 
@@ -11,18 +10,25 @@ type QueryOptions = { enabled?: boolean; windowAt?: string };
  * The reads of «Фаны» (products package M: moved from the console with its screens). Hub answers each by the
  * viewer's teams (services/fan-reads.ts).
  *
- * A list holds the rows of its answer before (`placeholderData`) while its filter, order, period or place changes, and
- * the screen draws them pale (`useKept`, listParts.tsx). Never the rows of another page or platform: they are of the scope.
+ * A list holds the rows of its answer before (`placeholderData`) while it is searched, sorted or turned over, and the
+ * screen draws them pale (`useKept`, listParts.tsx). Never the rows of another page, platform or period: they are of the scope.
  */
+const rowsBefore = (key: QueryKey, scopeOf: (key: QueryKey) => QueryKey) => <Answer>(before: Answer | undefined, asked: { queryKey: QueryKey } | undefined) =>
+  asked !== undefined && hashKey(scopeOf(asked.queryKey)) === hashKey(scopeOf(key)) ? before : undefined;
 
 /** A list of one page: its key is the read, the page, the rest. */
-const pageScope = (key: readonly unknown[]) => [key[0], key[1]];
-/** A list inside a page: of one sum spent, of one fan. */
-const narrowScope = (key: readonly unknown[]) => [key[0], key[1], key[2]];
-/** The payers: of one page, or of one platform's pages together. */
-function spendersScope(key: readonly unknown[]) {
-  const params = key[1] as { scope: string; pageLabel?: string; platform?: string };
-  return [key[0], params.scope, params.pageLabel ?? null, params.platform ?? null];
+const pageScope = (key: QueryKey) => [key[0], key[1]];
+/** One fan's purchases. */
+const fanScope = (key: QueryKey) => [key[0], key[1], key[2]];
+/** Who spent about as much, on one page over one period. */
+function bucketScope(key: QueryKey) {
+  const { period, from, to } = key[3] as { period?: string; from?: string; to?: string };
+  return [key[0], key[1], key[2], period ?? null, from ?? null, to ?? null];
+}
+/** The payers over one period: of one page, or of one platform's pages together. */
+function spendersScope(key: QueryKey) {
+  const { scope, pageLabel, platform, period } = key[1] as { scope: string; pageLabel?: string; platform?: string; period?: string };
+  return [key[0], scope, pageLabel ?? null, platform ?? null, period ?? null];
 }
 
 // `| undefined` per key: callers pass literals where undefined means "not
@@ -47,7 +53,7 @@ export function usePageSubscribers(
   const queryKey = pageSubscribersKey(pageLabel, params);
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, pageScope),
+    placeholderData: rowsBefore(queryKey, pageScope),
     queryFn: ({ signal }) =>
       kernel.pageSubscribers({ params: { pageLabel }, query: params }, { signal }),
     enabled: options.enabled ?? true,
@@ -70,7 +76,7 @@ export function usePageFollowers(
   const queryKey = ["pageFollowers", pageLabel, params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, pageScope),
+    placeholderData: rowsBefore(queryKey, pageScope),
     queryFn: ({ signal }) =>
       kernel.pageFollowers({ params: { pageLabel }, query: params }, { signal }),
   });
@@ -85,10 +91,8 @@ export function usePageSpenderAutoLists(
   } = {},
   options: QueryOptions = {},
 ) {
-  const queryKey = ["pageSpenderAutoLists", pageLabel, params] as const;
   return useQuery({
-    queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, pageScope),
+    queryKey: ["pageSpenderAutoLists", pageLabel, params],
     queryFn: ({ signal }) =>
       kernel.pageSpenderAutoLists({
         params: { pageLabel },
@@ -115,7 +119,7 @@ export function usePageSpenderAutoList(
   const queryKey = ["pageSpenderAutoList", pageLabel, bucketKey, params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, narrowScope),
+    placeholderData: rowsBefore(queryKey, bucketScope),
     queryFn: ({ signal }) =>
       kernel.pageSpenderAutoListDetail({
         params: { pageLabel, bucketKey } as Parameters<typeof kernel.pageSpenderAutoListDetail>[0]["params"],
@@ -136,7 +140,7 @@ export function usePageDeletedFans(
   const queryKey = ["pageDeletedFans", pageLabel, params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, pageScope),
+    placeholderData: rowsBefore(queryKey, pageScope),
     queryFn: ({ signal }) =>
       kernel.pageDeletedFans({ params: { pageLabel }, query: params }, { signal }),
     enabled: options.enabled ?? true,
@@ -151,7 +155,7 @@ export function usePageFanTransactions(
   const queryKey = ["pageFanTransactions", pageLabel, platformUserId, params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, narrowScope),
+    placeholderData: rowsBefore(queryKey, fanScope),
     queryFn: ({ signal }) =>
       kernel.pageFanTransactions({
         params: { pageLabel, platformUserId },
@@ -244,7 +248,7 @@ export function useSpenders(params: {
   const queryKey = ["spenders", params] as const;
   return useQuery({
     queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, spendersScope),
+    placeholderData: rowsBefore(queryKey, spendersScope),
     queryFn: ({ signal }) => kernel.spenders({
       query: params as Parameters<typeof kernel.spenders>[0]["query"],
     }, { signal }),

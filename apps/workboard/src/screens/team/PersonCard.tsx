@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Card, EmptyState, ErrorState, LinkButton, Segmented, Skeleton, StatusDot, Tabs, toast } from "@agency_hub_core/ui";
@@ -9,14 +9,14 @@ import { TeamRolesCard, type TeamRoleChange } from "@agency_hub_core/ui/people/T
 import { capitalized, statusOf } from "@agency_hub_core/ui/people/words";
 import { carryParams, hubHref, personCodePath, ShiftLink, useBackTarget, workPath, type PersonTab } from "@/shared/links";
 import { kernel } from "@/shared/hub";
-import { ScreenHeader } from "@/shared/ScreenHeader";
+import { ScreenHeader, type HubRead } from "@/shared/ScreenHeader";
 import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
 import { usePersonCard, usePersonShifts, usePersonStats } from "./data.js";
-import { isNewcomerRow, liveLogins, TEAM_ROLES_KEY, useOwnerCard, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
+import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
 import { WorkTab } from "./WorkTab.js";
@@ -59,9 +59,8 @@ export function PersonCard({ code }: { code: string }) {
   const hidden = person !== null && person.kind !== "human";
   const first = useFirstTab(hidden ? null : person, bare);
   const current = bare ? first : asked;
-  // The open tab's reads say when its numbers are of and refresh with the header (`TabStatus`).
-  const [tabStatus, setTabStatus] = useState<TabStatus | null>(null);
-  const tabRefresh = useRef<(() => void) | null>(null);
+  // The open tab's own read: the header says when its numbers are old.
+  const [tabRead, setTabRead] = useState<HubRead | null>(null);
 
   // A card not asked for is no answer to wait for: an unknown code is «Нет такого человека» once the list has come.
   const missing = !person && list.data !== undefined && (!needOwnerCard || owner.isError || owner.data !== undefined);
@@ -88,13 +87,6 @@ export function PersonCard({ code }: { code: string }) {
     );
   }
 
-  const refresh = () => {
-    void list.refetch();
-    if (needOwnerCard) void owner.refetch();
-    tabRefresh.current?.();
-  };
-  const listUpdatedAt = needOwnerCard ? owner.dataUpdatedAt || list.dataUpdatedAt : list.dataUpdatedAt;
-
   return (
     <>
       <ScreenHeader
@@ -111,9 +103,7 @@ export function PersonCard({ code }: { code: string }) {
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
           </a>
         ) : undefined}
-        updatedAt={current === "schedule" ? listUpdatedAt : tabStatus?.updatedAt ?? 0}
-        onRefresh={refresh}
-        refreshing={list.isFetching || owner.isFetching || (tabStatus?.refreshing ?? false)}
+        read={current !== "schedule" ? tabRead ?? undefined : needOwnerCard ? owner : undefined}
         tabs={(
           <Tabs
             label="Разделы карточки"
@@ -131,7 +121,7 @@ export function PersonCard({ code }: { code: string }) {
         {isOwner && owner.data && <IntakeCard card={owner.data} />}
         {!person ? <Card><Skeleton height={240} /></Card>
           : current === "schedule" ? <ScheduleTab person={person} card={owner.data} cardFailed={owner.isError} onRetry={() => void owner.refetch()} isOwner={isOwner} />
-            : <Work person={person} tab={current} onStatus={setTabStatus} refreshRef={tabRefresh} />}
+            : <Work person={person} tab={current} onRead={setTabRead} />}
         {person && current === "schedule" && !isOwner && <LeadTeamRoles person={person} />}
       </div>
     </>
@@ -168,11 +158,9 @@ function useFirstTab(person: RegistryPerson | null, bare: boolean): PersonTab {
  * the shared card (packages/ui people/TeamRoles.tsx). The owner gives every record in Hub «Люди».
  */
 function LeadTeamRoles({ person }: { person: RegistryPerson }) {
-  const queryClient = useQueryClient();
   const read = useTeamRoles();
   const set = useMutation({
     mutationFn: (change: TeamRoleChange) => kernel.teamRoleSet({ body: { personCode: person.code, ...change } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: TEAM_ROLES_KEY }),
     onError: () => toast.error("Не сохранилось. Попробуйте ещё раз."),
   });
   return (
@@ -195,34 +183,19 @@ function defaultLogin(logins: readonly RegistryLogin[]): RegistryLogin | null {
   return [...logins].sort((a, b) => rank(a) - rank(b) || a.userId - b.userId)[0] ?? null;
 }
 
-/** What the open tab's reads say to the header: when its numbers are of, whether they are read again now. */
-interface TabStatus {
-  updatedAt: number;
-  refreshing: boolean;
+interface TabProps {
+  onRead: (read: HubRead | null) => void;
 }
 
-interface TabStatusProps {
-  onStatus: (status: TabStatus | null) => void;
-  /** The open tab's own refresh, called by the header's «Обновить». */
-  refreshRef: { current: (() => void) | null };
-}
-
-/** The tab says its status to the card's header while it is open, and nothing once it closes. */
-function useTabStatus({ onStatus, refreshRef }: TabStatusProps, status: TabStatus, refresh: () => void) {
-  const { updatedAt, refreshing } = status;
+/** The tab gives its read to the card's header while it is open. */
+function useTabRead(onRead: TabProps["onRead"], { isRefetchError, dataUpdatedAt, isFetching, refetch }: HubRead) {
   useEffect(() => {
-    refreshRef.current = refresh;
-  });
-  useEffect(() => {
-    onStatus({ updatedAt, refreshing });
-  }, [onStatus, updatedAt, refreshing]);
-  useEffect(() => () => {
-    onStatus(null);
-    refreshRef.current = null;
-  }, [onStatus, refreshRef]);
+    onRead({ isRefetchError, dataUpdatedAt, isFetching, refetch });
+  }, [onRead, isRefetchError, dataUpdatedAt, isFetching, refetch]);
+  useEffect(() => () => onRead(null), [onRead]);
 }
 
-function Work({ person, tab, ...status }: { person: RegistryPerson; tab: "work" | "sales" } & TabStatusProps) {
+function Work({ person, tab, onRead }: { person: RegistryPerson; tab: "work" | "sales" } & TabProps) {
   const [search, setSearch] = useSearchParams();
   const logins = liveLogins(person);
   const asked = Number(search.get("login"));
@@ -259,8 +232,8 @@ function Work({ person, tab, ...status }: { person: RegistryPerson; tab: "work" 
         </div>
       )}
       {tab === "work"
-        ? <WorkTabHost key={login.userId} login={login} {...status} />
-        : <SalesTabHost key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} {...status} />}
+        ? <WorkTabHost key={login.userId} login={login} onRead={onRead} />
+        : <SalesTabHost key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} onRead={onRead} />}
     </>
   );
 }
@@ -273,21 +246,21 @@ function TooLong() {
 }
 
 /** «Работа» of one login: the login's card (`usePersonCard`, one request), its role and state from the registry. */
-function WorkTabHost({ login, ...status }: { login: RegistryLogin } & TabStatusProps) {
+function WorkTabHost({ login, onRead }: { login: RegistryLogin } & TabProps) {
   const { period } = usePeriod();
   const { page } = usePageFilter();
   const card = usePersonCard(login.userId, period, page, { username: login.username, role: login.role, state: login.state });
-  useTabStatus(status, { updatedAt: card.updatedAt, refreshing: card.refreshing }, card.refresh);
+  useTabRead(onRead, card.read);
   if (card.tooLong) return <TooLong />;
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
   return <WorkTab card={card} userId={login.userId} />;
 }
 
 /** «Продажи» of the person: their statistics alone (`usePersonStats`, the same read `SalesTab` takes), no card of shifts. */
-function SalesTabHost({ userId, userIds, name, ...status }: { userId: number; userIds: readonly number[]; name: string } & TabStatusProps) {
+function SalesTabHost({ userId, userIds, name, onRead }: { userId: number; userIds: readonly number[]; name: string } & TabProps) {
   const { period } = usePeriod();
   const { query, window } = usePersonStats(userId, period);
-  useTabStatus(status, { updatedAt: query.dataUpdatedAt, refreshing: query.isFetching && query.data !== undefined }, () => void query.refetch());
+  useTabRead(onRead, query);
   if (window === null) return <TooLong />;
   return <SalesTab userId={userId} userIds={userIds} name={name} />;
 }

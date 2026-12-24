@@ -1,12 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { KernelClient } from "@kernel/sdk";
 import type {
   ShiftReportConfirmResponse, ShiftReportCurrentResponse, ShiftReportLineBody, ShiftReportOffPlatformBody, ShiftReportReportSaleBody, ShiftReportResponse,
 } from "@agency_hub_core/contracts";
 import { shiftReportBuilder, shiftReportCurrentBuilder, type WbBuilder } from "@agency_hub_core/shared";
-import { useLivePollInterval } from "@/shared/live";
-import { builtNow, useAnswer, useBuilt } from "@/shared/rows/useBuilt";
+import { useFramePoll } from "@/shared/framePoll";
+import { builtNow, useAnswerOrAsk, useBuilt, type AnsweredOrAsked } from "@/shared/rows/useBuilt";
 import { asksPaidDay, besideReportBuilder, boardWith } from "./beside";
 import { CURRENT_KEY, phaseConflictReport, reportKey } from "./reread";
 import type { WriteOrder } from "./saves";
@@ -14,8 +14,8 @@ import type { WriteOrder } from "./saves";
 /**
  * The «Отчёт» board's data: one read (`shiftReport`, its `board`), the writes of the board, all on ONE API client the
  * screen is given — Workboard's cookie session in a tab, the extension's port in the frame (transport.ts). Nothing is
- * counted here: the board is the row of the report where this tab has rows, and a write's answer comes once they have it;
- * else it is Hub's answer to the write (or Hub's board read again). Query keys start with "report".
+ * counted here: the board is the row of the report, and a write's answer comes once the rows have it; in the extension's
+ * frame without rows it is Hub's answer to the write (or Hub's board read again). Query keys start with "report".
  */
 
 export const BoardKernel = createContext<KernelClient | null>(null);
@@ -27,11 +27,12 @@ function useKernel(): KernelClient {
 }
 
 /**
- * How often the board looks again: the check every second or three, a gone shift's report while the minute pass moves it
- * to the shift it joined, a running shift every minute, and a closed one while a page's collection stands (`minute`:
- * five of them while the live channel says what changed, frameLive.ts and tabLive.ts).
+ * How often a frame without rows looks again: the check every second or three, a gone shift's report while the minute pass
+ * moves it to the shift it joined, a running shift every minute, and a closed one while a page's collection stands (`minute`:
+ * five of them while the channel says what changed, shared/framePoll.ts).
  */
-function pollOf(report: ShiftReportResponse | undefined, minute: number): number | false {
+function pollOf(report: ShiftReportResponse | undefined, minute: number | false): number | false {
+  if (minute === false) return false;
   if (report?.gone?.moving === true) return import.meta.env.DEV ? 3_000 : 15_000;
   const board = report?.board;
   if (!board) return false;
@@ -47,27 +48,19 @@ const THEIRS = {};
 /** Hub's answer beside the rows: only what they do not say is taken of it (beside.ts). */
 const liveKey = (shiftId: number) => [...reportKey(shiftId), "live"] as const;
 
-/** Of rows: such an answer is right to the moment and has no «read at» (`useAnswer`). */
-const ofRows = (read: { data: unknown; dataUpdatedAt: number; isPlaceholderData: boolean }) =>
-  read.data !== undefined && read.dataUpdatedAt === 0 && !read.isPlaceholderData;
-
-export function useReport(shiftId: number, seed?: ShiftReportResponse) {
+export function useReport(shiftId: number, seed?: ShiftReportResponse): AnsweredOrAsked<ShiftReportResponse> {
   const kernel = useKernel();
-  const minute = useLivePollInterval(60_000);
+  const minute = useFramePoll(60_000);
   const queryFn = () => kernel.shiftReport({ params: { shiftId } });
-  const last = useRef<ShiftReportResponse>(undefined);
-  const read = useAnswer(REPORT, { shiftId }, {
+  const read = useAnswerOrAsk(REPORT, { shiftId }, {
     queryKey: reportKey(shiftId),
     queryFn,
     ...(seed ? { initialData: seed } : {}),
-    // This tab has no rows any more (a new build): the board stays, with what is typed on it, until Hub answers.
-    placeholderData: () => last.current,
     staleTime: 10_000,
     refetchInterval: (query) => pollOf(query.state.data, minute),
   });
 
-  const { data } = read;
-  const rows = ofRows(read);
+  const { data, ofRows: rows } = read;
   const built = useBuilt(besideReportBuilder, rows ? { shiftId } : null);
   const beside = built.state === "here" ? built.value : null;
   // What no row says is Hub's to say: its whole answer is asked for, and nothing else of it is taken.
@@ -84,10 +77,9 @@ export function useReport(shiftId: number, seed?: ShiftReportResponse) {
     if (!rows || data === undefined) return data;
     return { ...data, board, gone: data.gone == null ? data.gone : { ...data.gone, dayPaid: data.gone.dayPaid ?? dayPaid } };
   }, [rows, data, board, dayPaid]);
-  useEffect(() => { last.current = whole; }, [whole]);
   if (!rows || whole === undefined) return read;
   // «Отменить отчёт» is not offered before it is known whether the day is paid.
-  return asksPaidDay(whole) && live.isPending ? { ...read, data: undefined, isPending: true as const } : { ...read, data: whole };
+  return (asksPaidDay(whole) && live.isPending ? { ...read, data: undefined, isPending: true } : { ...read, data: whole }) as typeof read;
 }
 
 /**
@@ -96,21 +88,12 @@ export function useReport(shiftId: number, seed?: ShiftReportResponse) {
  */
 export function useCurrentReport(opened: number) {
   const kernel = useKernel();
-  const last = useRef<ShiftReportCurrentResponse>(undefined);
-  const read = useAnswer(CURRENT, THEIRS, {
-    queryKey: CURRENT_KEY,
-    queryFn: () => kernel.shiftReportCurrent(),
-    // As in `useReport`.
-    placeholderData: () => last.current,
-    staleTime: 10_000,
-  });
-  const { data } = read;
-  useEffect(() => { last.current = data; }, [data]);
-  const report = data?.report ?? null;
+  const read = useAnswerOrAsk(CURRENT, THEIRS, { queryKey: CURRENT_KEY, queryFn: () => kernel.shiftReportCurrent(), staleTime: 10_000 });
+  const report = read.data?.report ?? null;
   const current = report?.shift.id ?? null;
   const [held, setHeld] = useState({ opened, shiftId: current });
   if (held.opened !== opened || (held.shiftId === null && current !== null)) setHeld({ opened, shiftId: current });
-  if (ofRows(read) || read.isPlaceholderData) return { read, shiftId: held.shiftId };
+  if (read.ofRows || read.kept) return { read, shiftId: held.shiftId };
   return report === null ? { read, shiftId: null } : { read, shiftId: current, seed: report };
 }
 
@@ -232,7 +215,6 @@ export function useBoardWrite(shiftId: number, order: WriteOrder) {
     onSuccess: (answer, _write, started) => {
       const fresh = isReport(answer) ? answer : isReport((answer as ShiftReportConfirmResponse | null)?.report) ? (answer as ShiftReportConfirmResponse).report : null;
       settle(fresh, started.serial);
-      void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
       // «Найти продажу» lists the sales that are in no report: a sale just added or given away is read again there.
       void queryClient.invalidateQueries({ queryKey: [...reportKey(shiftId), "claimable"] });
     },

@@ -1,13 +1,11 @@
 import { useLocation } from "react-router";
 import { Button, EmptyState, ErrorState, Tabs } from "@agency_hub_core/ui";
-import { formatDayRange } from "@agency_hub_core/ui/format";
 import { carryParams } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { StaleArea } from "@/shared/StaleArea";
 import { LedgerPayouts, LedgerPersonDrawer, LedgerSkeleton } from "./LedgerPayouts";
 import { ReportsSkeleton, ReportsView } from "./ReportsView";
 import { useLedgerPayouts, useLedgerReports } from "./ledger";
@@ -66,8 +64,6 @@ export function PayoutsScreen() {
     );
   }
 
-  const read = view === "debts" ? ledger.query : reports.query;
-  const stale = view === "debts" ? ledger.stale : reports.stale;
   const problem = ledger.problem;
   let body;
   if (problem !== null) {
@@ -106,13 +102,9 @@ export function PayoutsScreen() {
         period
         pageFilter={view === "reports"}
         tabs={tabs}
-        {...(read.dataUpdatedAt ? { updatedAt: read.dataUpdatedAt } : {})}
-        onRefresh={() => void read.refetch()}
-        refreshing={read.isFetching}
-        stale={read.isRefetchError}
       />
       <div className="wb-content payouts">
-        <StaleArea stale={problem === null ? stale : null} next={formatDayRange(period.from, period.to)} layout="stack">{body}</StaleArea>
+        {body}
       </div>
       {view === "debts" && openPerson && ledger.view && (
         <LedgerPersonDrawer key={openPerson.person.slug} row={openPerson} view={ledger.view} period={period} onClose={() => setParam("person", null)} />

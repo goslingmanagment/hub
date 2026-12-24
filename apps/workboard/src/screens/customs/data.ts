@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse,
   CustomOrdersBoardResponse, CustomOrderState,
@@ -9,35 +9,26 @@ import {
 } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { inExtensionFrame, kernel } from "@/shared/hub";
-import { useLivePollInterval } from "@/shared/live";
-import { answerTarget, readAhead } from "@/shared/prefetch";
-import { holdRows, rowsTab, useAnswer } from "@/shared/rows/useBuilt";
+import { useFramePoll } from "@/shared/framePoll";
+import { holdRows, rowsTab, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 
 /**
  * Кастомы — the data layer and the words. One read for the board (every live
- * order the viewer sees), one for an order, each made of the rows of this tab
- * where they are served; every step answers the order after it, so the screen
- * shows what Hub holds, never a guess.
+ * order the viewer sees), one for an order, each made of the rows of this tab;
+ * the extension's frame without them asks Hub. A step is over once the rows
+ * have it, so the screen shows what Hub holds, never a guess.
  */
 
 const BOARD_KEY = ["customOrders"] as const;
 const orderKey = (code: string) => ["customOrder", code] as const;
 
 /**
- * A step's answer, the order after it, kept as the order — but not in the extension's frame: Hub answers the extension's
- * token with the steps the released extension knows (services/custom-orders `answerFor`), so there the answer would take
- * «Не отдан», «На паузу» and the rest off the panel. The frame reads the order again instead (`refreshAfterStep`).
+ * After a step in the frame without rows: the board and the order are asked for again, and the step waits for them. Its answer
+ * is not kept as the order: Hub answers the extension's token with the steps the released extension knows
+ * (services/custom-orders `answerFor`), and it would take «Не отдан», «На паузу» and the rest off the panel.
  */
-function keepAnswer(qc: QueryClient, detail: CustomOrderDetailResponse) {
-  if (!inExtensionFrame()) qc.setQueryData(orderKey(detail.order.code), detail);
-}
-
-/** After a step: the board, and in the extension's frame the order too, read whole (the step waits for it). */
 function refreshAfterStep(qc: QueryClient, code: string) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: BOARD_KEY }),
-    ...(inExtensionFrame() ? [qc.invalidateQueries({ queryKey: orderKey(code) })] : []),
-  ]);
+  return Promise.all([qc.invalidateQueries({ queryKey: BOARD_KEY }), qc.invalidateQueries({ queryKey: orderKey(code) })]);
 }
 
 /**
@@ -58,46 +49,32 @@ const ALL = {};
 const MONTH = { days: 30 };
 
 const board: WbBuilder<{ pageLabel?: string }, CustomOrdersBoardResponse | null> = customOrdersBoardBuilder;
-const boardQuery = queryOptions({
-  queryKey: [...BOARD_KEY, "all"] as const,
-  queryFn: ({ signal }) => kernel.customOrdersBoard({ query: {} }, { signal }),
-});
 
 export function useCustomBoard() {
-  const poll = useLivePollInterval(60_000);
-  return useAnswer(board, ALL, { ...boardQuery, refetchInterval: poll });
+  return useAnswerOrAsk(board, ALL, {
+    queryKey: [...BOARD_KEY, "all"], queryFn: ({ signal }) => kernel.customOrdersBoard({ query: {} }, { signal }), refetchInterval: useFramePoll(60_000),
+  });
 }
 
-export const customBoardTarget = answerTarget(board, ALL, boardQuery);
-
-const orderQuery = (code: string) => queryOptions({
-  queryKey: orderKey(code), queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }),
-});
-
-/** Asked of Hub while `enabled`; what was read stays, so a card that closes does not lose its body on the way. */
+/** Asked for while `enabled`; what was read stays, so a card that closes does not lose its body on the way. */
 export function useCustomOrder(code: string, { enabled = true }: { enabled?: boolean } = {}) {
   const asked = useRef(false);
   if (enabled) asked.current = true;
-  return useAnswer(customOrderBuilder, asked.current ? { code } : null, { ...orderQuery(code), enabled });
-}
-
-/** Start fetching an order's detail on pointer-down so the card usually opens straight to its body without a skeleton jump. */
-export function prefetchCustomOrder(qc: QueryClient, code: string) {
-  void readAhead(qc, answerTarget(customOrderBuilder, { code }, { ...orderQuery(code), staleTime: 10_000 }));
+  return useAnswerOrAsk(customOrderBuilder, asked.current ? { code } : null, {
+    queryKey: orderKey(code), queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }), enabled,
+  });
 }
 
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
-  const poll = useLivePollInterval(60_000);
-  return useAnswer(customOrdersDoneBuilder, enabled ? MONTH : null, {
-    queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: MONTH }, { signal }), refetchInterval: poll,
+  return useAnswerOrAsk(customOrdersDoneBuilder, enabled ? MONTH : null, {
+    queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: MONTH }, { signal }), refetchInterval: useFramePoll(60_000),
   });
 }
 
 export function useCustomFindings(enabled: boolean) {
-  const poll = useLivePollInterval(60_000);
-  return useAnswer(customFindingsListBuilder, enabled ? ALL : null, {
-    queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), refetchInterval: poll,
+  return useAnswerOrAsk(customFindingsListBuilder, enabled ? ALL : null, {
+    queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), refetchInterval: useFramePoll(60_000),
   });
 }
 
@@ -114,15 +91,17 @@ export function useCustomTakers(pageLabel: string | null, transactionRef: string
   });
 }
 
-/** A finding answered: recorded as an order, linked to one, dismissed. A recorded one makes room for its order at once. */
+/**
+ * A finding answered: recorded as an order, linked to one, dismissed. A recorded one makes room for its order at once. The
+ * extension's frame only shows them.
+ */
 export function useFindingAct() {
-  const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (input: { findingId: number; body: CustomFindingActionBody }) =>
       kernel.customFindingAct({ params: { findingId: String(input.findingId) }, body: input.body }),
     onMutate: ({ body }) => (body.action === "record" ? undefined : holdRows("finding")),
-    onSettled: (_answer, _error, _input, letGo) => qc.invalidateQueries({ queryKey: BOARD_KEY }).finally(letGo),
+    onSettled: (_answer, _error, _input, letGo) => letGo?.(),
   });
 }
 
@@ -140,7 +119,6 @@ export function useAnyCustomStep(onApplied?: (detail: CustomOrderDetailResponse)
     onSuccess: async (detail: CustomOrderDetailResponse, input) => {
       input.onTaken?.(detail);
       await onApplied?.(detail);
-      keepAnswer(qc, detail);
     },
     onSettled: (_detail, _error, input, letGo) => refreshAfterStep(qc, input.code).finally(letGo),
   });
@@ -167,7 +145,6 @@ export function useCustomStep(code: string) {
     meta: { suppressGlobalError: true },
     mutationFn: (body: CustomOrderActionBody) => kernel.customOrderAct({ params: { code }, body }),
     onMutate: () => holdRows("custom"),
-    onSuccess: (detail: CustomOrderDetailResponse) => keepAnswer(qc, detail),
     onSettled: (_detail, _error, _body, letGo) => refreshAfterStep(qc, code).finally(letGo),
   });
 }
@@ -177,7 +154,6 @@ export function useCustomCreate() {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (body: CustomOrderCreateBody) => kernel.customOrderCreate({ body }),
-    onSuccess: (detail: CustomOrderDetailResponse) => qc.setQueryData(orderKey(detail.order.code), detail),
     onSettled: () => qc.invalidateQueries({ queryKey: BOARD_KEY }),
   });
 }

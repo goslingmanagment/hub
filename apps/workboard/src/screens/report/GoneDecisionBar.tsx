@@ -1,10 +1,9 @@
 import { useContext, useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { ShiftReportGone } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { BoardKernel } from "./data";
-import { reportKey } from "./reread";
 import { Ico } from "./icons";
 import { salesCount } from "./model";
 
@@ -16,7 +15,6 @@ import { salesCount } from "./model";
  */
 export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; gone: ShiftReportGone }) {
   const kernel = useContext(BoardKernel);
-  const queryClient = useQueryClient();
   // «Отменить отчёт» asks once more, for the version the board showed at the first press: a newer version, or a cancel
   // no longer possible, drops the question (never a cancel of a report the owner has not seen).
   const [askingVersion, setAskingVersion] = useState<number | null>(null);
@@ -31,16 +29,7 @@ export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; go
       if (kernel === null) throw new Error("The board has no API client");
       return kernel.shiftReportGoneDecide({ params: { shiftId }, body: { decision, version } });
     },
-    onSuccess: (report) => {
-      setAskingVersion(null);
-      queryClient.setQueryData(reportKey(shiftId), report);
-      // «Ждут вас» and its count: the owner's matter closed with this word.
-      void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    },
-    onError: () => {
-      setAskingVersion(null);
-      void queryClient.invalidateQueries({ queryKey: reportKey(shiftId), exact: true });
-    },
+    onSettled: () => setAskingVersion(null),
   });
   const off = useMoneyOff() || decide.isPending;
   const what = gone.state === "merged" ? "Смена слита с другой, у которой свой отчёт" : "Смена отменена";

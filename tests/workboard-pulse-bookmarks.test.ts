@@ -21,10 +21,3 @@ it("keeps a reading position in memory alone, per viewer and page, and drops it 
   expect(readBookmarks(1, "other", rows).size).toBe(0);
   expect(touched).not.toHaveBeenCalled();
 });
-
-it("leaves the marks of the people outside the part of the queue on screen", () => {
-  const all = [row("p1"), row("p2"), row("p3")];
-  writeBookmarks(3, "page", all, new Map([["p1", "seen"], ["p3", "later"]]));
-  writeBookmarks(3, "page", all.slice(0, 2), new Map([["p2", "seen"]]), false);
-  expect(readBookmarks(3, "page", all)).toEqual(new Map([["p2", "seen"], ["p3", "later"]]));
-});

@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
@@ -8,8 +8,6 @@ import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, heldAttemptOf, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
 import { useSaleQuestions } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
-import { Keep } from "@/shared/Keep";
-import { useLivePollInterval } from "@/shared/live";
 import { previewId } from "@/app/document";
 import { useMatters } from "@/shared/myMatters";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
@@ -19,8 +17,6 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import type { HubPage } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
-import { readsHeldSends } from "./ahead";
-import { dropMatters } from "./answered";
 import { ChargebackDecisionList } from "./ChargebackDecisionCard";
 import { pendingChargebacksQuery, useHeldSends, useWaitingCounts } from "./data";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
@@ -37,20 +33,16 @@ import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data
  * here): its anchors open one group alone; `?send=` opens a held send's resolve, as before.
  */
 
-const MINUTE = 60_000;
-
 /**
  * «Решённые» chargebacks, off until opened: the same cards as the pending ones, each with its decision's badge, so a
  * wrong click is changed here (Hub re-decides in place) rather than only by an agent.
  */
 function DecidedChargebacks({ page }: { page: string | null }) {
   const [open, setOpen] = useState(false);
-  const poll = useLivePollInterval(MINUTE);
   const decided = useQuery({
     queryKey: ["reversal-deductions", "decided"] as const,
     queryFn: ({ signal }) => kernel.reversalDeductionsQueue({ query: { state: "decided" } }, { signal }),
     enabled: open,
-    refetchInterval: open ? poll : false,
   });
   const events = (decided.data?.events ?? []).filter((ev) => page === null || ev.pageLabel === page);
   return (
@@ -73,14 +65,11 @@ function DecidedChargebacks({ page }: { page: string | null }) {
 }
 
 export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined }) {
-  const viewer = useMe();
-  const { isOwner } = viewer;
+  const { isOwner } = useMe();
   const { page, setPage } = usePageFilter();
   const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const poll = useLivePollInterval(MINUTE);
   const list = useMatters("all");
   // «Ждут вас» by its groups, the menu's own read (one answer for the badge and the list): the custom orders, a count
   // without matters, are a line here too.
@@ -94,18 +83,13 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
   const asking = previewId === null && search.get("ask") !== null;
   const asked = useMyOpenQuestions();
 
-  // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue. Read
-  // together with the list (ahead.ts), not after it; the list then says which of them go on.
-  const questions = useSaleQuestions(isOwner && (list.isPending || has("ledger.sale_question")));
-  const held = useHeldSends((list.isPending && readsHeldSends(viewer)) || has("send.held") || attemptId !== null);
-  const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: isOwner && (list.isPending || has("chargeback.review")), refetchInterval: poll });
+  // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue.
+  const questions = useSaleQuestions(isOwner && has("ledger.sale_question"));
+  const held = useHeldSends(has("send.held") || attemptId !== null);
+  const chargebacks = useQuery({ ...pendingChargebacksQuery, enabled: isOwner && has("chargeback.review") });
   const moneyOff = useMoneyOff();
   const ackChargeback = useMutation({
     mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
-    onSuccess: (_answer, id) => {
-      dropMatters(queryClient, ({ kind, evidence }) => kind === "chargeback.review" && evidence.eventId === id);
-      void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    },
     onError: (error) => {
       const status = hubErrorStatus(error);
       toast.error(status === 409 ? "По этому чарджбэку нужно выбрать «Вычесть» или «На агентство»." : "Не удалось отметить возврат.");
@@ -131,7 +115,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
 
   const context: WaitingContext = {
     question: (id) => questions.data?.owner.find((one) => one.id === id),
-    questionsPending: questions.isLoading,
+    questionsPending: questions.isPending && questions.isFetching,
     held: (id) => held.data?.items.find((one) => one.attemptId === id),
     fanOf,
     openSend: (id) => setParam("send", id),
@@ -147,16 +131,11 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
       ),
       renderChargebackDecisions: (decisionMatters) => {
         if (!chargebacks.isLoading && decisionCards === null) return null;
-        // By their count: so many cards took so much place last time. Never a `key`: a card keeps what is typed in it.
-        return (
-          <Keep name={`waiting:chargebacks:${decisionMatters.length}`}>
-            {chargebacks.isLoading ? (
-              <div className="cb-list">
-                {decisionMatters.map((matter) => <Skeleton key={matter.id} width="100%" height={150} radius={8} />)}
-              </div>
-            ) : decisionCards}
-          </Keep>
-        );
+        return chargebacks.isLoading ? (
+          <div className="cb-list">
+            {decisionMatters.map((matter) => <Skeleton key={matter.id} width="100%" height={150} radius={8} />)}
+          </div>
+        ) : decisionCards;
       },
     } : {}),
   };
@@ -185,14 +164,14 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
   // A link with an anchor lands at its group once the list has answered.
   const jumped = useRef<string | null>(null);
   useEffect(() => {
-    if (list.isLoading || location.hash === "" || jumped.current === location.key) return;
+    if (list.isPending || location.hash === "" || jumped.current === location.key) return;
     jumped.current = location.key;
     window.scrollTo({ top: 0 });
-  }, [list.isLoading, location.hash, location.key]);
+  }, [list.isPending, location.hash, location.key]);
 
   // Under the title only what changes the list: one group alone, the lines on other pages (the ages say the order). The
   // row stays while the list comes, so the header does not grow under the pointer.
-  const meta = list.isLoading ? " " : (
+  const meta = list.isPending ? " " : (
     <>
       {onlyTitle !== null && (
         <>
@@ -219,13 +198,9 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
         // The owner decides, he does not ask: «Спросить» is everyone else's.
         {...(isOwner || previewId !== null ? {} : { actions: <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button> })}
         meta={meta}
-        updatedAt={list.dataUpdatedAt}
-        stale={list.isRefetchError}
-        onRefresh={() => void list.refetch()}
-        refreshing={list.isFetching}
       />
       <div className="wb-content wt-content">
-        {list.isLoading ? (
+        {list.isPending ? (
           <LoadingLines />
         ) : list.isError && !list.data ? (
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
@@ -250,7 +225,7 @@ export function WaitingScreen({ pages }: { pages: readonly HubPage[] | undefined
         <OffPlatformModal key={offPlatformParam} shiftId={offPlatformParam} onClose={() => setParam("offPlatform", null)} />
       )}
       {isOwner && nobodyParam !== null && nobodyParam !== "" && (
-        <NobodyModal key={nobodyParam} week={/^\d{4}-\d{2}-\d{2}$/.test(nobodyParam) ? nobodyParam : undefined} onClose={() => setParam("nobody", null)} />
+        <NobodyModal onClose={() => setParam("nobody", null)} />
       )}
       {isOwner && unlinkedParam && <UnlinkedModal onClose={() => setParam("unlinked", null)} />}
       {Number.isSafeInteger(questionParam) && questionParam > 0 && (

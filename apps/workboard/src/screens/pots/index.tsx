@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { LegacyLedgerPot, PotFormula, PotSummary, PotUnroutedSale } from "@agency_hub_core/contracts";
 import { millsFromInteger, sumMills } from "@agency_hub_core/shared";
 import {
@@ -59,7 +59,6 @@ export function PotsScreen() {
   const { isOwner } = useMe();
   const location = useLocation();
   const [search, setParam] = useSearchParam();
-  const queryClient = useQueryClient();
 
   const tab = search.get("tab");
   const subView: SubView = tab === "unrouted" || tab === "archive" ? tab : "pots";
@@ -73,7 +72,6 @@ export function PotsScreen() {
     mutationFn: () => kernel.potsCreatePagePots({ body: {} }),
     onSuccess: (res) => {
       setPagePotsConfirm(false);
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
       toast.success(
         res.created.length > 0
           ? `Создано общаков страниц: ${res.created.length}`
@@ -291,15 +289,11 @@ export function PotsScreen() {
         title="Деньги"
         tabs={tabs}
         meta={data?.potsFrom ? `в Workboard с ${formatDay(data.potsFrom)}` : "pots_from не включён"}
-        {...(query.dataUpdatedAt ? { updatedAt: query.dataUpdatedAt } : {})}
-        onRefresh={() => void query.refetch()}
-        refreshing={query.isFetching}
-        stale={query.isRefetchError}
       />
 
       <div className="wb-content pots">
         {query.isError && <ErrorState onRetry={() => void query.refetch()} retrying={query.isFetching} />}
-        {query.isLoading && <Skeleton height={220} />}
+        {query.isPending && query.isFetching && <Skeleton height={220} />}
 
         {data && (
           <>

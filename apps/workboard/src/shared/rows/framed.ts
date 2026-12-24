@@ -133,7 +133,8 @@ export function followFramedRows({ post, page, put, schema, onChanges, onLink, o
       ask, port: feed, page, onChanges, onLink,
       // There is nothing beside what the extension gives.
       onceDrawn: () => undefined,
-      onOff: () => { if (tab === mine) leave(); },
+      onOtherBuild: () => { if (tab === mine) leave(); },
+      onNothing: () => { if (tab === mine) leave(); },
       onSignedOut: () => {
         if (tab !== mine) return;
         leave();

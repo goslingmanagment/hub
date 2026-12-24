@@ -7,7 +7,6 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { ShiftLink, shiftPath, useBackState } from "@/shared/links";
 import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL, extensionSendsWord } from "@/shared/metrics";
-import { Keep } from "@/shared/Keep";
 import { usePeopleIndex } from "@/shared/people";
 import { useNowOnShift, type NowShift } from "./data.js";
 
@@ -18,11 +17,6 @@ import { useNowOnShift, type NowShift } from "./data.js";
  * a team lead, who has no review, gets the person's card). Nobody on a shift:
  * one muted line with the last shift's end, which opens that shift.
  */
-export function NowOnShift(props: NowOnShiftProps) {
-  // As tall as it was here last time while it loads: how many are on shift is not known yet.
-  return <Keep name={props.only ? "shifts-now:own" : `shifts-now:${props.page ?? ""}`}><Now {...props} /></Keep>;
-}
-
 interface NowOnShiftProps {
   page: string | null;
   only?: ReadonlySet<number> | null;
@@ -30,7 +24,7 @@ interface NowOnShiftProps {
   held?: Parameters<typeof useNowOnShift>[1];
 }
 
-function Now({ page, only = null, held }: NowOnShiftProps) {
+export function NowOnShift({ page, only = null, held }: NowOnShiftProps) {
   const read = useNowOnShift(page, held);
   const { sales } = read;
   const people = usePeopleIndex();

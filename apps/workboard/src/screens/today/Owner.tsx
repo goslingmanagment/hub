@@ -507,7 +507,7 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
     }
     return { current, journal };
   }, [sales.data, numbers.data]);
-  const reports = useTeamShiftReports({ window, current: true, person: null, page: null, only: "totals" });
+  const reports = useTeamShiftReports({ window, person: null, page: null, only: "totals" });
   const totals = reports.data?.totals;
   const openReports = () => go("/shifts/reports?from=" + from + "&to=" + to);
   if (data === undefined || now === undefined) return <Skeleton height={352} radius={16} />;

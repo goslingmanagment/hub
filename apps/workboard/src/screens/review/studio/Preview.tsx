@@ -10,7 +10,6 @@ import {
   type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import { Skeleton } from "@agency_hub_core/ui";
-import { Keep } from "@/shared/Keep";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
@@ -86,14 +85,12 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
   return (
     <div className="wb-content wb-studio review-workspace">
       <div className="rReview" aria-busy={!failed && !review}>
-        <Keep name="review:header">
-          <ReviewHeader shift={shift} s={s} own={own} back={back} notes={notes} setNotes={setNotes} report={() => move("report")}>
-            {/* What the whole review adds to the rows, in its places: they do not break anew when it comes. */}
-            <button className="cIco cSave" disabled aria-label="Карточка смены">
-              <Download />
-            </button>
-          </ReviewHeader>
-        </Keep>
+        <ReviewHeader shift={shift} s={s} own={own} back={back} notes={notes} setNotes={setNotes} report={() => move("report")}>
+          {/* What the whole review adds to the rows, in its places: they do not break anew when it comes. */}
+          <button className="cIco cSave" disabled aria-label="Карточка смены">
+            <Download />
+          </button>
+        </ReviewHeader>
         <div className="review-toolbar">
           <Tabs<Tab>
             label="Раздел смены"

@@ -1,5 +1,5 @@
 import { shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { accountShiftNumbersBuilder, isValidBusinessDateString, numbersOf, teamChatterNumbersBuilder, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
+import { isValidBusinessDateString, numbersOf, teamPeopleSummaryBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage } from "../world.ts";
@@ -39,22 +39,6 @@ import { builtOf } from "./workboard-rows.ts";
 /** A window over a year ago: the demo tells of six weeks. */
 const BEFORE_THE_DEMO = () => demoError(400, "Bad Request", "Так далеко демо не помнит.");
 const FORBIDDEN = () => demoError(403, "Forbidden", "Этот раздел — для владельца и тимлидов.");
-
-/** The window Hub refuses `accountShiftNumbers`: both ways of asking at once, or too long. */
-function numbersAskedWrong(request: DemoRequest): DemoReply | null {
-  const until = queryString(request, "until");
-  if (queryString(request, "days") !== undefined || until !== undefined) {
-    if (queryString(request, "from") !== undefined || queryString(request, "to") !== undefined) return demoError(400, "Bad Request", "Ask either `days`/`until` or `from`/`to`");
-    if (daysParam(request, 7, 31) === null) return badDays(31);
-    return until === undefined || isValidBusinessDateString(until) ? null : demoError(400, "Bad Request", "querystring/until must be a date YYYY-MM-DD");
-  }
-  const toParsed = parseInstant(queryString(request, "to"));
-  const fromParsed = parseInstant(queryString(request, "from"));
-  if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to: время в формате RFC 3339.");
-  const to = toParsed ?? request.now.getTime();
-  const from = fromParsed ?? to - 7 * DAY;
-  return from >= to || to - from > 31 * DAY ? demoError(400, "Bad Request", "Окно не больше 31 дня.") : null;
-}
 
 /** `days` as Hub's contract takes it (a whole number from 1 to `max`): absent — `fallback`; anything else — null (a 400). */
 function daysParam(request: DemoRequest, fallback: number, max: number): number | null {
@@ -455,31 +439,6 @@ export const teamHandlers: DemoHandlers = {
     const period = periodParam(request, 30, 31);
     if (period === null) return badDays(31);
     return salesReplies(request, scope, period);
-  },
-
-  teamChatterNumbers: (request) => {
-    const scope = teamViewerPages(request);
-    if (!scope) return FORBIDDEN();
-    const toParsed = parseInstant(queryString(request, "to"));
-    const fromParsed = parseInstant(queryString(request, "from"));
-    if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to — время в формате RFC 3339.");
-    const to = toParsed ?? request.now.getTime();
-    const from = fromParsed ?? to - 7 * DAY;
-    if (from >= to || to - from > 31 * DAY) return demoError(400, "Bad Request", "Окно — не больше 31 дня.");
-    const userId = queryNumber(request, "userId", Number.NaN);
-    return builtOf(teamChatterNumbersBuilder, request, { from: isoAt(from), to: isoAt(to), ...(Number.isNaN(userId) ? {} : { userId }) });
-  },
-
-  // «Мои смены»: the chatter's own numbers and the team's average beside them, as Hub answers (`accountShiftNumbers`).
-  accountShiftNumbers: (request) => {
-    const refused = numbersAskedWrong(request);
-    if (refused !== null) return refused;
-    const text = (name: string) => queryString(request, name);
-    const days = text("days");
-    return builtOf(accountShiftNumbersBuilder, request, {
-      days: days === undefined ? undefined : Number(days), until: text("until"), from: text("from"), to: text("to"),
-      groupBy: text("groupBy") === "day" ? "day" : undefined,
-    });
   },
 
   teamChatterStats: (request) => {

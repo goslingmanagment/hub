@@ -50,8 +50,8 @@ function Purchase({ sale }: { sale: ShiftSale }) {
   );
 }
 function Reactivation({ page }: { page: string }) {
-  const { user, canReactivate } = useMe();
-  const available = usePulsePages(user?.id, canReactivate);
+  const { canReactivate } = useMe();
+  const available = usePulsePages(canReactivate);
   if (!canReactivate || available.isError || !available.data?.pages.some((p) => p.pageLabel === page)) return null;
   return (
     <Link className="all" to={"/reactivation?pulsePage=" + encodeURIComponent(page)}>

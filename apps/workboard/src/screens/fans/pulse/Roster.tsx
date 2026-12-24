@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
 import { pulseTaskState } from "@agency_hub_core/shared";
@@ -13,9 +13,7 @@ import "./roster.css";
 
 export type Column = "gross" | "spend30" | "last" | "seen" | "team";
 type Props = {
-  user: number;
   pageLabel: string;
-  searching: boolean;
   rows: Row[];
   picked: number;
   asOf: string;
@@ -156,34 +154,16 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
 
 type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy">;
 
-/** A narrower filter or a review mark can reuse the same request while its list is current. */
-function useMembers(rows: Row[], asOf: string, mask: boolean) {
-  const wanted = mask ? [] : rows.filter((r) => r.hasChat).map((r) => r.member);
-  const [batch, setBatch] = useState({ asOf, ids: wanted });
-  if (batch.asOf !== asOf || (!wanted.length && batch.ids.length) || wanted.some((id) => !batch.ids.includes(id))) {
-    setBatch({ asOf, ids: wanted });
-  }
-  return mask ? "" : batch.ids.join(",");
-}
-
-/** One history read per visible group. A deep link near the end must not fetch previews for the entire queue. */
-const Group = memo(function Group({ rows, picked, user, pageLabel, searching, marks, asOf, ...props }: GroupProps) {
-  const body = useRef<HTMLTableSectionElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (props.mask) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
-    observer.observe(body.current!);
-    return () => observer.disconnect();
-  }, [props.mask]);
-  const members = useMembers(rows, asOf, props.mask);
-  const { lines, failed, loading, apart } = useLastLines(user, pageLabel, asOf, members, visible && !searching);
+/** The last lines are made a group at a time: a message changes one group, not the whole list. */
+const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, ...props }: GroupProps) {
+  const members = useMemo(() => (props.mask ? [] : rows.filter((r) => r.hasChat).map((r) => r.member)), [rows, props.mask]);
+  const { lines, failed, loading } = useLastLines(pageLabel, members);
   const minute = useMinute(asOf);
-  return <tbody ref={body}>{rows.map((row, i) => {
+  return <tbody>{rows.map((row, i) => {
     const line = lines[row.member];
     return <Person {...props} key={row.member} row={row} current={i === picked} selected={marks.get(markKey(row))} asOf={minute}
       message={failed ? "error" : line ?? (loading ? "loading" : undefined)}
-      changed={!failed && !!line && (line.conversation !== row.conversation || apart && line.kind !== "mass" && line.at > asOf)} />;
+      changed={!failed && !!line && line.conversation !== row.conversation} />;
   })}</tbody>;
 });
 
@@ -230,7 +210,7 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
       <th scope="col" className="fp-quick"><span>Отметки</span></th>
     </tr></thead>
     {groups.map(({ start, batch }) => (
-      <Group {...props} {...actions} key={[props.user, props.pageLabel, props.mask, start].join(":")}
+      <Group {...props} {...actions} key={[props.pageLabel, props.mask, start].join(":")}
         rows={batch} picked={picked >= start && picked < start + batch.length ? picked - start : -1} />
     ))}
   </table>;

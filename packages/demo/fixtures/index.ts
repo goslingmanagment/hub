@@ -86,9 +86,9 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   teams: teamsHandlers,
   // Workboard «Сегодня» and the person's shifts paired with their reports (today.ts).
   today: todayHandlers,
-  // Workboard: what changed, asked by every open tab, and the menu in one read (workboard-live.ts).
+  // Workboard: what changed, asked by ChatGoose's «Отчёт», and the menu in one read (workboard-live.ts).
   "workboard-live": workboardLiveHandlers,
-  // The rows Workboard is made of, by the cookie `hub-demo-rows`; else 404 (workboard-rows.ts).
+  // The rows Workboard is made of (workboard-rows.ts).
   "workboard-rows": workboardRowsHandlers,
   // Трафик → Источники: the OnlyFans links by source, day by day (traffic-sources.ts).
   "traffic-sources": trafficSourcesHandlers,

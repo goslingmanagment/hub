@@ -89,12 +89,6 @@
     line-height: var(--ui-lh-14);
   }
 
-  .shl-asof {
-    color: var(--ui-warn-text);
-    font-size: var(--ui-fs-13);
-    line-height: var(--ui-lh-13);
-  }
-
   /* The going card's line of marks. */
   .shl-compact {
     display: flex;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@kernel/sdk";
 
-import { phaseConflictReport, reportKey, rereadOnReturn, rereadOnShow } from "../apps/workboard/src/screens/report/reread.ts";
+import { phaseConflictReport, reportKey, rereadOnShow } from "../apps/workboard/src/screens/report/reread.ts";
 import { MutationObserver, QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // The report's frame opened again reads the board ONCE: two reads of one board were two of Hub's dearest computations.
@@ -82,35 +82,6 @@ describe("the report's frame opened again", () => {
     await reread;
     expect(own).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(reportKey(7))).toEqual(board(7, "after the write"));
-  });
-});
-
-describe("the report's tab seen again", () => {
-  const draft = (ongoing: boolean) => ({ shift: { id: 7, ongoing }, board: { phase: "draft" } }) as unknown as ShiftReportResponse;
-  /** The board on screen read `age` ms ago: how many reads follow. */
-  async function reads(age: number, topics: Parameters<typeof rereadOnReturn>[2], { ongoing = false, writing = false } = {}) {
-    const client = new QueryClient();
-    client.setQueryData(CURRENT, { report: draft(ongoing) }, { updatedAt: Date.now() - age });
-    client.setQueryData(reportKey(7), draft(ongoing), { updatedAt: Date.now() - age });
-    const read = vi.fn(async () => draft(ongoing));
-    const stops = [CURRENT, reportKey(7)].map((queryKey) => new QueryObserver(client, { queryKey, queryFn: read, staleTime: Infinity }).subscribe(() => {}));
-    if (writing) void new MutationObserver(client, { mutationFn: () => new Promise(() => {}) }).mutate();
-    rereadOnReturn(client, null, topics);
-    stops.forEach((stop) => stop());
-    client.clear();
-    return read.mock.calls.length;
-  }
-
-  it("reads the board alone, when what changed is of it or it is older than a minute", async () => {
-    expect(await reads(5_000, [])).toBe(0);
-    expect(await reads(5_000, ["matters", "shifts"])).toBe(0);
-    expect(await reads(5_000, ["matters", "sales"])).toBe(1);
-    expect(await reads(5_000, ["shifts"], { ongoing: true })).toBe(1);
-    expect(await reads(61_000, [])).toBe(1);
-  });
-
-  it("leaves it to a write on its way, whose answer is the board", async () => {
-    expect(await reads(61_000, ["sales"], { writing: true })).toBe(0);
   });
 });
 

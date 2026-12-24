@@ -3,7 +3,6 @@ import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, Me
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";
-import type { FanPulseList } from "@agency_hub_core/contracts";
 import { pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
 import { ActivityBars } from "./Roster.js";
@@ -11,9 +10,9 @@ import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
 import { accessSignal, accountLabel, action, cues, elapsed, inRadar, lanes, reasons, resumeOn, shortName, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
-import { historyQuery, pageKey } from "./pageData.js";
+import { historyQuery, type PulseBoard } from "./pageData.js";
 
-type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
+type Context = { user: number; board: PulseBoard; row: Row; mask: boolean };
 
 function useConversation({ board, row, user, mask }: Context, ahead: Row | undefined) {
   const { pageLabel } = board.page;
@@ -37,9 +36,6 @@ function useConversation({ board, row, user, mask }: Context, ahead: Row | undef
   const pages = !mask && row.hasChat && !history.isError && !history.isPaused ? history.data?.pages : undefined;
   const messages = useMemo(() => pages?.slice().reverse().flatMap((p) => p.messages), [pages]);
   const newer = !!pages?.[0]?.messages.some((m) => m.kind !== "mass" && m.at > board.asOf);
-  useEffect(() => {
-    if (newer) void client.invalidateQueries({ queryKey: pageKey(user, pageLabel) }, { cancelRefetch: false });
-  }, [newer, client, user, pageLabel]);
   return { history, messages, newer };
 }
 type Conversation = ReturnType<typeof useConversation>;
@@ -312,7 +308,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
       <Assignment {...props} />
     </section>}
     {!mask && !newer && r.hasChat && r.account === "seen" && r.reason !== "access" && messages &&
-      <TeamDate key={r.teamDate?.revision ?? 0} row={r} user={props.user} board={b} />}
+      <TeamDate key={r.teamDate?.revision ?? 0} row={r} board={b} />}
     <div className="fp-summary-numbers">
       <span>Всего<b>{usd(r.grossMills)}</b></span>
       <span>За 30 дней<b>{usd(m.spend30Mills)}</b></span>
@@ -359,7 +355,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
 
 type ReaderProps = Context & {
   mark: Mark | undefined; setMark: (mark: Mark) => void; close: () => void; step: (step: -1 | 1) => void;
-  index: number; count: number; partialResult: boolean;
+  index: number; count: number;
   /** Who comes next on the reader's way. */
   ahead: Row | undefined;
 };
@@ -419,7 +415,7 @@ export function Details(props: ReaderProps) {
     </span>
     <span className="fp-prev">
       <button aria-label="Предыдущий фан" disabled={index === 0} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
-      <span>{props.partialResult ? "№ " + (index + 1) : index + 1 + " из " + count}</span>
+      <span>{index + 1} из {count}</span>
       <button aria-label="Следующий фан" disabled={index >= count - 1} onClick={() => step(1)}><ChevronRight size={18}/></button>
     </span>
   </>}>

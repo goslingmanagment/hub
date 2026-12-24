@@ -76,7 +76,7 @@ export function LearnScreen() {
   }
   return (
     <>
-      <ScreenHeader title="Обучение" updatedAt={read.dataUpdatedAt} onRefresh={() => void read.refetch()} refreshing={read.isFetching} stale={read.isRefetchError} />
+      <ScreenHeader title="Обучение" read={read} />
       <div className="wb-content">{body}</div>
     </>
   );

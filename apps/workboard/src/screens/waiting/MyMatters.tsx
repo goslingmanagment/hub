@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
@@ -10,7 +10,6 @@ import { kernel } from "@/shared/hub";
 import { useMatters, type OpenMatter } from "@/shared/myMatters";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
-import { dropMatters } from "./answered";
 import { rowLink, titleLink } from "./links";
 
 /**
@@ -31,15 +30,9 @@ export const CLAIM_KIND = "sale.claim";
  * The line's title opens their board at that row (`titleLink`), so what is answered about is one press away.
  */
 export function ClaimAnswer({ claimId }: { claimId: number }) {
-  const client = useQueryClient();
   const answer = useMutation({
     mutationFn: (word: "agree" | "disagree") => kernel.saleClaimAnswer({ params: { claimId }, body: { answer: word, note: null } }),
-    onSuccess: (_saved, word) => {
-      toast.success(word === "agree" ? "Записано" : "Записано: вы не согласны");
-      dropMatters(client, (matter) => matter.kind === CLAIM_KIND && matter.evidence.claimId === claimId);
-      void client.invalidateQueries({ queryKey: ["matters"] });
-      void client.invalidateQueries({ queryKey: ["report"] });
-    },
+    onSuccess: (_saved, word) => { toast.success(word === "agree" ? "Записано" : "Записано: вы не согласны"); },
     // A failure is said once, by the common words (shared/hub.ts `writeFailed`): never a second toast of its own.
   });
   // An answer is given once: recorded, the two stay off for as long as the line is still here.
@@ -105,7 +98,7 @@ export function MyMatters() {
         Ждут вас
         {matters.length > 0 && <Link className="wt-link wt-strip__all" to="/waiting">{matters.length > SHOWN ? `все ${matters.length}` : "открыть"}</Link>}
       </h2>
-      {list.isLoading ? <p className="ui-muted wt-strip__none">Смотрим…</p>
+      {list.isPending ? <p className="ui-muted wt-strip__none">Смотрим…</p>
         : list.isError && !list.data ? <p className="ui-muted wt-strip__none">Не удалось узнать, что ждёт. Спросим снова через минуту.</p>
           : matters.length === 0 ? <p className="ui-muted wt-strip__none">Сейчас ничего не ждёт.</p>
             : <ul className="wt-sheet wt-lines">

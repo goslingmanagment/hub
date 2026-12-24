@@ -7,7 +7,8 @@ import { CONSOLE_ONLY_READS, teamLeadRefusal } from "../apps/runtime/src/service
 
 // Hub is the owner's (products plan §2.2): a team lead keeps every dashboard-session read Workboard calls and none of
 // the console's alone. The table is recomputed here from the contract and Workboard's code (with packages/ui, which it
-// draws with), so a console read added later is closed to a team lead until it is written in the table.
+// draws with, and the builders that make a read's answer in the tab), so a console read added later is closed to a team
+// lead until it is written in the table.
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -18,7 +19,8 @@ function sources(dir: string): string[] {
 }
 
 const workboardCode = [...sources("apps/workboard/src"), ...sources("packages/ui/src")].join("\n");
-const workboardReads = new Set([...workboardCode.matchAll(/kernel\.([a-zA-Z]+)\b/g)].map((match) => match[1]!));
+const builders = sources("packages/shared/src/wb/builders").join("\n");
+const workboardReads = new Set([...workboardCode.matchAll(/kernel\.([a-zA-Z]+)\b/g), ...builders.matchAll(/\boperation: "([a-zA-Z]+)"/g)].map((match) => match[1]!));
 
 const dashboardSessionReads = Object.entries(routeSchemas as Record<string, { auth?: { kind?: string; roles?: readonly string[] } }>)
   .filter(([, route]) => (route.auth?.kind === "session" || route.auth?.kind === "monitoring"))

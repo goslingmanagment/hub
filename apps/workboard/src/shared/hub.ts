@@ -4,7 +4,6 @@ import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } fro
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/document";
-import { bootFetch, warnOfUnusedBoot } from "./bootFetch";
 
 /**
  * Workboard's Hub client and query cache: the generated SDK on the console's
@@ -42,8 +41,7 @@ const heard = (send: typeof fetch): typeof fetch => async (input, init) => {
   if (cursor !== null && parseWbCursor(cursor) !== null) await written(cursor as WbCursor, response.headers.has(WB_PENDING_HEADER));
   return response;
 };
-const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: heard(bootFetch(hubFetch)) });
-if (import.meta.env.DEV) warnOfUnusedBoot();
+const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: heard(hubFetch) });
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
 export const previewChatters = (signal?: AbortSignal) => sessionClient.workboardPreviewChatters({ signal });

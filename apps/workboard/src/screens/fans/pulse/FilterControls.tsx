@@ -10,18 +10,16 @@ type Props = {
   replace: (value: Filters) => void;
   rows: Row[];
   marks: Marks;
-  /** `rows` is everyone of the queue; else a number of them says nothing. */
-  complete: boolean;
 };
 
-function Dialog({ filters, replace, rows, marks, complete, close }: Props & { close: () => void }) {
+function Dialog({ filters, replace, rows, marks, close }: Props & { close: () => void }) {
   const [draft, set] = useState(filters);
-  const count = complete && rows.filter((row) => filtered(row, draft, marks)).length;
+  const count = rows.filter((row) => filtered(row, draft, marks)).length;
   return (
     <Modal title="Фильтры" onClose={close} actions={
       <>
         <Button variant="ghost" icon={RotateCcw} onClick={() => set(initial)}>Сбросить</Button>
-        <Button variant="primary" onClick={() => { replace(draft); close(); }}>{complete ? "Показать · " + count : "Показать"}</Button>
+        <Button variant="primary" onClick={() => { replace(draft); close(); }}>Показать · {count}</Button>
       </>
     }>
       <div className="fp-filter-fields">
@@ -38,7 +36,7 @@ function Dialog({ filters, replace, rows, marks, complete, close }: Props & { cl
   );
 }
 
-export function FilterButtons(props: Props & { owner: boolean; onOpen: () => void }) {
+export function FilterButtons(props: Props & { owner: boolean }) {
   const [open, show] = useState(false);
   const { filters, replace, owner } = props;
   const count = applied(filters).length;
@@ -51,7 +49,7 @@ export function FilterButtons(props: Props & { owner: boolean; onOpen: () => voi
         <UserRoundCheck size={16} /><span>{label}</span>
       </button>
       <button className="fp-filter" aria-label="Фильтры" title="Фильтры" aria-haspopup="dialog" data-active={!!count || undefined}
-        onClick={() => { props.onOpen(); show(true); }}>
+        onClick={() => show(true)}>
         <ListFilter size={17} /><span>Фильтры</span>{count > 0 && <b>{count}</b>}
       </button>
       {open && <Dialog {...props} close={() => show(false)} />}
@@ -77,20 +75,20 @@ export function AppliedFilters({ filters, replace }: Pick<Props, "filters" | "re
   );
 }
 
-export function Segments({ view, segments, rows, complete, active, onChange }: {
+export function Segments({ view, segments, rows, active, onChange }: {
   segments: ReturnType<typeof segmentsFor>;
-  view: Collection; rows: Row[]; complete: boolean; active: number; onChange: (i: number) => void;
+  view: Collection; rows: Row[]; active: number; onChange: (i: number) => void;
 }) {
   const [explain, show] = useState(false);
   const items = useMemo(() => segments.map(([name, matches]) => ({
-    name, count: complete ? rows.reduce((n, row) => matches(row) ? n + 1 : n, 0) : 0,
-  })), [segments, rows, complete]);
+    name, count: rows.reduce((n, row) => matches(row) ? n + 1 : n, 0),
+  })), [segments, rows]);
   if (!items.length) return null;
   return (
     <div className="fp-cuts fp-segments" role="group" aria-label={view === "risk" ? "Сигналы" : "Аудитория"}>
       {items.map(({ name, count }, i) => (
-        <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={complete && !count && i !== 0}>
-          {name} {complete && <b>{count}</b>}
+        <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={!count && i !== 0}>
+          {name} <b>{count}</b>
         </button>
       ))}
       {view === "risk" && <button className="fp-why" onClick={() => show(true)}><CircleHelp size={15} />Как считали</button>}

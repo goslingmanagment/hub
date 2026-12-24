@@ -3,7 +3,6 @@ import { ExternalLink } from "lucide-react";
 import { useLocation, useParams } from "react-router";
 import { Badge, Card, EmptyState, ErrorState, LinkButton, Money, Skeleton, StatusDot, Tabs, Tooltip } from "@agency_hub_core/ui";
 import { hubPersonPath } from "@agency_hub_core/contracts";
-import { formatDayRange } from "@agency_hub_core/ui/format";
 import { capitalized, periodShort, ROLE_WORD, statusOf } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { carryParams, hubHref, personPath, ShiftLink, useBackTarget, workPath, type PersonTab } from "@/shared/links";
@@ -68,16 +67,13 @@ export function LoginCard({ userId: id }: { userId: number }) {
         back={back}
         period
         pageFilter
-        meta={person ? <PersonMeta person={person} periodLabel={card.kept === null ? periodShort(period) : `за ${formatDayRange(card.kept.from, card.kept.to)}`} statusKnown={card.nowKnown} /> : <div className="people-meta"><SkeletonLine width={320} /></div>}
+        meta={person ? <PersonMeta person={person} periodLabel={periodShort(period)} statusKnown={card.nowKnown} /> : <div className="people-meta"><SkeletonLine width={320} /></div>}
         actions={isOwner ? (
           <a className="access-link" href={hubHref(hubPersonPath(id, "logins"))}>
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
           </a>
         ) : undefined}
-        updatedAt={card.updatedAt}
-        stale={card.stale}
-        onRefresh={card.refresh}
-        refreshing={card.refreshing}
+        read={card.read}
         tabs={(
           <Tabs
             label="Разделы карточки"

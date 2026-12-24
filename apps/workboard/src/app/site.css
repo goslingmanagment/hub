@@ -243,7 +243,7 @@
   font-size: 12px; white-space: nowrap; color: var(--ui-text-2);
 }
 .wb-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-warn); }
-.wb-note[data-state="offline"] { color: var(--ui-warn-text); }
+.wb-note:is([data-state="offline"], [data-state="outdated"]) { color: var(--ui-warn-text); }
 .wb-note[data-state="updating"] { animation: wb-note-late 0s 800ms backwards; }
 .wb-note[data-state="updating"]::before { background: var(--ui-accent); }
 .wb-note[data-state="updating"]:not(.wb-note--floating) > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
@@ -263,6 +263,9 @@
 [data-wb-site] .wb-header { animation: none; position: static; }
 [data-wb-site] .wb-header__bar { padding: 28px 0 10px; min-height: auto; }
 [data-wb-site] .wb-header__title { font-size: clamp(26px, 2.2vw, 34px); line-height: 1.22; font-weight: 625; letter-spacing: -.043em; }
+/* A part of a screen: one with nothing to say takes no gap either. */
+.wb-block { min-width: 0; }
+.wb-block:empty { display: none; }
 [data-wb-site] .wb-meta { color: var(--ui-text-3); font-size: 13.5px; padding-bottom: 0; min-height: 20px; }
 [data-wb-site] .wb-tabs { margin-top: 13px; }
 [data-wb-site] .wb-content { gap: var(--wb-gap); }

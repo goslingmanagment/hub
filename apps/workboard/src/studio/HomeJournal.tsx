@@ -2,9 +2,8 @@ import { Fragment, memo, useRef, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { RowGlide } from "@agency_hub_core/ui";
 import { ReportNoteLine } from "@/shared/ReportNote";
-import { usePrefetch } from "@/shared/prefetch";
-import { reviewTarget } from "@/shared/reviewTarget";
 import { noteParts } from "@/shared/reportNotes";
+import { reviewAhead } from "@/shared/reviewRead";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { Badge } from "./ui";
 import { clock, day, duration, fmt, money, pct, secs, time } from "./format";
@@ -61,7 +60,6 @@ const JournalLine = memo(function JournalLine({
   open: OpenShift;
 }) {
   const pace = s.pace;
-  const prefetch = usePrefetch();
   const dates = journalDates(s);
   const words = (s.ongoing ? "На смене · " : "") + s.personName + " · " + dates + ", " + clock(s.startedAt);
   const when = clock(s.startedAt) + "–" + (s.ongoing ? "сейчас" : clock(s.endedAt));
@@ -74,7 +72,7 @@ const JournalLine = memo(function JournalLine({
   const ai = s.quality?.aiUneditedShare;
   const noted = s.note !== undefined && noteParts(s.note).length > 0;
   return (
-    <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...prefetch(reviewTarget(s.userId, s.startedAt))}>
+    <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...reviewAhead(s.userId, s.startedAt)}>
       <button className="dsPerson" onClick={details} title={"Открыть разбор смены"} aria-label={"Разбор смены · " + words}>
         <span className="dsLabel">
           {s.ongoing && <i className="dot mint" />}

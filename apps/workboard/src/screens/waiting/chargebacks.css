@@ -11,17 +11,6 @@
     padding: 0;
   }
 
-  /* Until the cards come their placeholders fill the place held for them (shared/Keep.tsx) and no more. */
-  .wb-keep[data-holding]:has(> .cb-list) {
-    position: relative;
-  }
-
-  .wb-keep[data-holding] > .cb-list {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-  }
-
   .cb-card {
     display: flex;
     flex-direction: column;

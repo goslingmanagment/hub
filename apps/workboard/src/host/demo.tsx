@@ -8,8 +8,8 @@ import type { HostCtx, HostScreen } from "./port.js";
 /**
  * The demo's stand of the one frame (`/__report/host`, `pnpm dev:workboard:demo` only, never a production build): the page
  * plays ChatGoose over a site. It keeps the frame made ahead, opens and closes its screens, passes the requests, and holds
- * Workboard's rows for it as the extension's background does (the cookie `hub-demo-rows`; without it the frame is told
- * `rows:off`). Every opening says how long it took; `window.host` is the same for a script.
+ * Workboard's rows for it as the extension's background does. Every opening says how long it took; `window.host` is the same
+ * for a script.
  */
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");

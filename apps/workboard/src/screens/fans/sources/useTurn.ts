@@ -1,7 +1,7 @@
 import { useRef } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import type { FanSourceBoard, FanSourceHoldBody } from "@agency_hub_core/contracts";
+import type { FanSourceHoldBody } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { kernel } from "@/shared/hub";
 import type { Row } from "./model.js";
@@ -25,8 +25,7 @@ function destination() {
   }
 }
 
-export function useTurn(binding: number, queryKey: readonly unknown[]) {
-  const client = useQueryClient();
+export function useTurn(binding: number) {
   const running = useRef(false);
   const mutation = useMutation({
     mutationFn: ({ row, action }: Step) => kernel.fanSourceHold({
@@ -66,12 +65,6 @@ export function useTurn(binding: number, queryKey: readonly unknown[]) {
           else toast.error("Не удалось подтвердить адрес чата. Верните его в очередь или попробуйте ещё раз.");
         }
       }
-      await client.cancelQueries({ queryKey, exact: true });
-      client.setQueryData<FanSourceBoard>(queryKey, (board) => board && ({
-        ...board, rows: board.rows.map((r) =>
-          r.id === row.id && r.version === row.version && r.work.revision < result.revision
-            ? { ...r, work: { ...r.work, revision: result.revision, hold: result.hold } } : r),
-      }));
       return true;
     } catch (error) {
       tab?.close();
@@ -80,7 +73,6 @@ export function useTurn(binding: number, queryKey: readonly unknown[]) {
       return false;
     } finally {
       running.current = false;
-      void client.invalidateQueries({ queryKey, exact: true });
     }
   }
   return { take, working: mutation.isPending };

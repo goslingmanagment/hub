@@ -47,6 +47,8 @@ export class RowLoader {
   private walk = 0;
   /** Grows when a part failed, came back or turned out not to be there. */
   version = 0;
+  /** Nothing at all is here, and why; null — it is on its way for the first time, or here. */
+  nothing: { readonly error: Error; readonly asking: boolean } | null = null;
 
   constructor(private readonly options: LoaderOptions) {}
 
@@ -90,10 +92,18 @@ export class RowLoader {
     for (const [text, part] of this.parts) if (part.state === "failed") this.again(text, part);
   }
 
+  /** The person presses «Повторить» where the rows had nothing to give. */
+  askAgain(): void {
+    for (const part of [...this.parts.values()]) if (part.state === "absent") this.forget(part);
+    this.version += 1;
+    this.options.store.wakeAll();
+  }
+
   /** Everything the moves between the screens need: the whole memory for the first time, or the rest of what the page came with. */
   async tier(): Promise<void> {
     const { store } = this.options;
     const walk = ++this.walk;
+    if (this.nothing !== null) this.setNothing({ ...this.nothing, asking: true });
     for (;;) {
       try {
         let era = store.era;
@@ -102,6 +112,7 @@ export class RowLoader {
           if (store.base === null) {
             const rows = new WbRowSet();
             rows.load(answer.sets, answer.rows);
+            this.nothing = null;
             store.replace(baseOf(answer), rows);
             era = store.era;
           } else {
@@ -111,9 +122,16 @@ export class RowLoader {
         return;
       } catch (error) {
         if (this.walk !== walk) return;
-        if (!(error instanceof Outlived)) throw error;
+        if (error instanceof Outlived) continue;
+        if (store.base === null) this.setNothing({ error: errorOf(error), asking: false });
+        throw error;
       }
     }
+  }
+
+  private setNothing(nothing: NonNullable<RowLoader["nothing"]>): void {
+    this.nothing = nothing;
+    this.options.store.wakeAll();
   }
 
   /**
@@ -222,7 +240,7 @@ export class RowLoader {
       if (isWhole(store.source, part.need)) {
         this.parts.delete(text);
       } else if (failure === null) {
-        // Asked for and not to be had from the rows: whoever needs it reads as before, and nobody asks again.
+        // Asked for and not to be had from the rows: nobody asks again.
         part.state = "absent";
         part.error = null;
       } else if (part.holders === 0) {
@@ -231,7 +249,7 @@ export class RowLoader {
         this.enqueue(text, part);
       } else {
         part.state = "failed";
-        part.error = failure instanceof Error ? failure : new Error(String(failure));
+        part.error = errorOf(failure);
         part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[Math.min(part.attempts, AGAIN_MS.length - 1)]);
         part.attempts += 1;
       }
@@ -249,6 +267,8 @@ export class RowLoader {
     this.options.store.wakeAll();
   }
 }
+
+const errorOf = (failure: unknown) => (failure instanceof Error ? failure : new Error(String(failure)));
 
 function isWhole(rows: Pick<WbRowSet, "read">, { kind, ...where }: WbNeed): boolean {
   return rows.read(kind, where) !== null;

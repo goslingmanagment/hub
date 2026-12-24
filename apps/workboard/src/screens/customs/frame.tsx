@@ -5,9 +5,8 @@ import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState, Skeleton, useScreenRoot, useScreenShown } from "@agency_hub_core/ui";
 import { loadAhead } from "@/app/lostChunk";
 import { FrameGate, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
-import { createTopicRefresher } from "@/shared/live";
 import { part, PartPlace } from "@/shared/part";
-import { onTopics } from "@/shared/rows/start";
+import { createRereader, onChanges } from "@/shared/rows/signals";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
 import { readFailure, useCustomBoard, useCustomsReread } from "./data";
@@ -105,8 +104,7 @@ function useQuietWhileFolded(transport: PortTransport) {
   const client = useQueryClient();
   useEffect(() => {
     if (!hosted || !shown) return;
-    const refresher = createTopicRefresher(client, { hidden: () => false });
-    return onTopics((topics) => refresher.refresh(topics));
+    return onChanges(createRereader(client, { hidden: () => false }).hear);
   }, [client, hosted, shown]);
   useEffect(() => {
     if (hosted) return;

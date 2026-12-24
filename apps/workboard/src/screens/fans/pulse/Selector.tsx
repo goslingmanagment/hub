@@ -3,14 +3,13 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, ChevronDown, ChevronRight, RotateCw, History } from "lucide-react";
 import { SPENDER_TIERS } from "@agency_hub_core/shared";
 import type { FanPulsePage, FanPulsePages } from "@agency_hub_core/contracts";
-import { Modal, Skeleton } from "@agency_hub_core/ui";
+import { Modal } from "@agency_hub_core/ui";
 import { carryParams } from "@/shared/links";
 import { useTeamPeople } from "@/shared/people";
-import type { PulseDirectoryRead } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { when } from "../sources/model.js";
 import type { Collection } from "./model.js";
-import { askWhileCounting, directoryFigures, type Figures } from "./figures.js";
+import { directoryFigures, type Figures } from "./figures.js";
 import "./selector.css";
 
 function Ranking({ stats, label, close }: { stats: Figures; label: string; close: () => void }) {
@@ -173,38 +172,10 @@ type DirectoryProps = {
   overview: Overview;
 };
 
-/**
- * Whether the figures the directory came without are still on their way. Hub counts them behind its answer, so the
- * directory is asked again every second and a half until every page has them, the screen is left (a page opened too) or
- * twenty seconds have passed: from then on a person asks (`again`).
- */
-function useCounting({ data, isError, isFetching, refetch }: PulseDirectoryRead, reload: () => void) {
-  const counting = data?.counting === true;
-  const [round, start] = useState(0);
-  const [lateRound, setLate] = useState<number>();
-  useEffect(() => {
-    if (!counting) return;
-    const stop = askWhileCounting(() => void refetch({ cancelRefetch: false }), () => setLate(round));
-    return () => {
-      stop();
-      setLate(undefined);
-    };
-  }, [counting, round, refetch]);
-  const failed = data === undefined ? isError && !isFetching : counting && lateRound === round;
-  return {
-    failed, busy: isFetching || (counting && !failed),
-    again: () => {
-      reload();
-      start((n) => n + 1);
-    },
-  };
-}
-
-export function PageSelector({ controls, reload, read, ...directory }: DirectoryProps & {
-  controls: ReactNode; reload: () => void; read: PulseDirectoryRead;
+export function PageSelector({ controls, reload, busy, ...directory }: DirectoryProps & {
+  controls: ReactNode; reload: () => void; busy: boolean;
 }) {
   const { isOwner } = useMe();
-  const { failed, busy, again } = useCounting(read, reload);
   useEffect(() => {
     document.title = "Страницы — Реактивация — Workboard";
   }, []);
@@ -214,13 +185,13 @@ export function PageSelector({ controls, reload, read, ...directory }: Directory
         <h1>Страницы <small>{directory.pages.length}</small></h1>
         <div className="fp-page">
           {controls}
-          <button aria-label="Обновить сводку" title="Обновить сводку" onClick={again} disabled={busy} aria-busy={busy}>
+          <button aria-label="Обновить сводку" title="Обновить сводку" onClick={reload} disabled={busy} aria-busy={busy}>
             <RotateCw size={16} />
           </button>
         </div>
       </header>
       {isOwner && <Unassigned pages={directory.pages} />}
-      <Directory {...directory} failed={failed} again={again} />
+      <Directory {...directory} />
     </div>
   );
 }
@@ -229,7 +200,7 @@ export function PageSelector({ controls, reload, read, ...directory }: Directory
 function Unassigned({ pages }: Pick<DirectoryProps, "pages">) {
   const [params] = useSearchParams();
   const registry = useTeamPeople();
-  if (!registry.data || registry.isError || registry.isPaused) return null;
+  if (!registry.data) return null;
   const assigned = new Set(registry.data.people.flatMap((person) =>
     person.role === "chatter" && person.state !== "left" && person.logins.some((l) => l.role === "chatter" && l.state === "active")
       ? person.workingPages.map((p) => p.pageLabel) : []));
@@ -247,7 +218,7 @@ function Unassigned({ pages }: Pick<DirectoryProps, "pages">) {
   );
 }
 
-function Directory({ pages, last, queue, overview, failed, again }: DirectoryProps & { failed: boolean; again: () => void }) {
+function Directory({ pages, last, queue, overview }: DirectoryProps) {
   const [params] = useSearchParams();
   const model = params.get("pulseModel");
   const target = pages.find((p) => p.model === model) ?? pages.find((p) => p.pageLabel === params.get("page"))
@@ -270,7 +241,7 @@ function Directory({ pages, last, queue, overview, failed, again }: DirectoryPro
           <div>
             {pages.filter((p) => p.model === name).map((page) =>
               <PageSummary key={page.pageLabel} page={page} queue={queue}
-                recent={page.pageLabel === last} target={page === target} columns={columns} failed={failed} again={again} />
+                recent={page.pageLabel === last} target={page === target} columns={columns} />
             )}
           </div>
         </section>
@@ -279,9 +250,8 @@ function Directory({ pages, last, queue, overview, failed, again }: DirectoryPro
   );
 }
 
-function PageSummary({ page, queue, recent, target, columns, failed, again }: {
+function PageSummary({ page, queue, recent, target, columns }: {
   page: Listed; queue: Collection | undefined; recent: boolean; target: boolean; columns: Column[];
-  failed: boolean; again: () => void;
 }) {
   const [params] = useSearchParams();
   const { pageLabel } = page;
@@ -295,17 +265,7 @@ function PageSummary({ page, queue, recent, target, columns, failed, again }: {
         {recent && <History size={15} aria-label="Последняя открытая страница" />}
         <ChevronRight className="fp-enter" size={18} />
       </Link>
-      {data ? (
-        <Counts data={data} columns={columns} label={pageLabel} />
-      ) : failed ? (
-        <button className="fp-row-status" onClick={again}>
-          <RotateCw size={14} /> Повторить загрузку
-        </button>
-      ) : (
-        <div className="fp-row-status" role="status" aria-label="Загружаем сводку">
-          <Skeleton height={12} width="100%" />
-        </div>
-      )}
+      {data && <Counts data={data} columns={columns} label={pageLabel} />}
     </div>
   );
 }

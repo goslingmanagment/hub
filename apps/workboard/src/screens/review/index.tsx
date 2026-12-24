@@ -6,7 +6,6 @@ import { EmptyState, ErrorState, LinkButton, Skeleton, cx } from "@agency_hub_co
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
-import { Keep } from "@/shared/Keep";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -27,15 +26,13 @@ function Loading({ back }: { back: BackTarget }) {
   useAlign(desk, docked ? 1 : 0);
   return (
     <div className={cx("wb-content loading-review", docked && "loading-review--docked")} aria-busy="true">
-      <Keep name="review:header">
-        <div className="loading-review__head">
-          <BackLink back={back} />
-          <div>
-            <h1>Разбор смены</h1>
-            <Skeleton width="min(320px, 100%)" height={13} radius={5} />
-          </div>
+      <div className="loading-review__head">
+        <BackLink back={back} />
+        <div>
+          <h1>Разбор смены</h1>
+          <Skeleton width="min(320px, 100%)" height={13} radius={5} />
         </div>
-      </Keep>
+      </div>
       <div className="loading-review__tabs"><Skeleton width="min(420px, 80%)" height={16} radius={6} /></div>
       {tab === "pulse" && <Skeleton className="loading-review__figures" height="var(--figures)" radius={16} />}
       {tab === "pulse" && !docked && <Skeleton height="var(--chart)" radius={16} />}

@@ -6,29 +6,26 @@ import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Modal, Money, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { Keep } from "@/shared/Keep";
 import { payableBalance } from "../my-shifts/MyMoney";
 import { useMyMoney } from "../my-shifts/money";
 import { useTodayPots } from "./data";
 import { splitWords } from "./MyPots";
-import { useLastSeen } from "./lastSeen";
 import type { Days } from "./personalMetrics";
 import "./balance.css";
 
 /** The balance is current. Accruals and distributions follow the personal chart's Moscow dates. Nothing to say: no place taken. */
 export function Balance({ days, window }: { days: Days; window: { from: string; to: string } }) {
-  const money = useMyMoney(window, 5 * 60_000);
+  const money = useMyMoney(window);
   const pots = useTodayPots(window);
   const pay = money.pay;
   const answer = pots.data?.from === window.from && pots.data.to === window.to && pots.data.on && pots.data.pots.length
     ? pots.data : null;
   const balance = pay && payableBalance(pay);
   const potPay = money.failed ? null : pay?.potPay ?? null;
-  const drawn = useLastSeen("balance", money.loading || (money.off && pots.isPending) ? null
-    : money.off && !answer && !pots.isError ? "none" : "some");
+  const none = money.off && !answer && !pots.isPending && !pots.isError;
   return (
-    <Keep name="today/balance" empty={drawn === "none"}>
-      {drawn !== "none" && (
+    <div className="wb-block">
+      {!none && (
         <section className="today-card today-balance" aria-label={money.off ? "Общак" : "Мой баланс"}>
           {money.loading ? <Skeleton height={84} radius={8} /> : !money.off && (
             <div className="today-pay">
@@ -74,7 +71,7 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
           )}
         </section>
       )}
-    </Keep>
+    </div>
   );
 }
 

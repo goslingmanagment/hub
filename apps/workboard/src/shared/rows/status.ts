@@ -20,8 +20,10 @@ export interface Fresh {
     | "checking"
     /** The ledger does not answer: its figures are of `asOf`. */
     | "ledger"
-    /** Ten seconds without a word from Hub. */
-    | "offline";
+    /** Ten seconds without a word from Hub, or Hub gives no rows. */
+    | "offline"
+    /** Hub's rows are of a build this page does not read: nothing more comes to it. */
+    | "outdated";
   /** Milliseconds; null — nothing to say, or not known. */
   asOf: number | null;
 }
@@ -37,6 +39,7 @@ export function freshWords({ state, asOf }: Fresh): string {
     case "checking": return `Проверяем, данные${at}`;
     case "ledger": return `Данные ledger${at}`;
     case "offline": return `Нет связи, данные${at}`;
+    case "outdated": return `Вышла новая версия, данные${at}`;
   }
 }
 
@@ -48,6 +51,7 @@ export class RowStatus {
   /** The page has just come with its rows: nothing is said until something is wrong. */
   private link: Link = { state: "up", heardAt: Date.now() };
   private anew = false;
+  private outdated = false;
   /** What the person wrote themselves is in the rows from this cursor on. */
   private written: Record<WbLane, number> = { chat: 0, work: 0 };
   /** Since when a write is waited for whose rows may never come (`pending`: it may move none); null — they are sure to. */
@@ -71,8 +75,14 @@ export class RowStatus {
     return next;
   }
 
-  get offline(): boolean {
-    return this.link.state === "down";
+  /** Nothing new comes: what is on the screen may not be so any more. */
+  get stands(): boolean {
+    return this.outdated || this.link.state === "down";
+  }
+
+  setOutdated(): void {
+    this.outdated = true;
+    this.tell();
   }
 
   setLink(link: Link): void {
@@ -133,6 +143,7 @@ export class RowStatus {
   }
 
   private look(kinds: ReadonlySet<WbKindName>): Fresh {
+    if (this.outdated) return { state: "outdated", asOf: this.link.heardAt };
     if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt };
     const wrong = this.health.unverified.filter(({ kind }) => kinds.has(kind)).map(({ asOf }) => Date.parse(asOf));
     if (wrong.length > 0) return { state: "checking", asOf: Math.min(...wrong) };

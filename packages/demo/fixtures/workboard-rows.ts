@@ -20,18 +20,16 @@ import { todayHandlers } from "./today.ts";
 import { workboardLiveHandlers } from "./workboard-live.ts";
 
 /**
- * Workboard made of rows (the cookie `hub-demo-rows`, beside any role and scenario): the page comes with its snapshot, `rows`
- * and the stream answer, and a write is in the rows by the time it is answered. Without it `workboardRows` is off: 404, and the
- * screens read as before. `1` — all is well; `checking`, `behind`, `ledger` — what the header says of the data's age;
- * `part` — the page comes with its frame alone, and the rest is asked for.
+ * The rows Workboard is made of: the page comes with its snapshot, `rows` and the stream answer, and a write is in the rows by
+ * the time it is answered. The cookie `hub-demo-rows`, beside any role and scenario, says what is the matter with them:
+ * `checking`, `behind`, `ledger` — what the header says of the data's age; `part` — the page comes with its frame alone, and
+ * the rest is asked for.
  */
 
 const EPOCH = "demo";
-const served = ({ rows }: DemoRequest) => rows !== undefined;
-const off = () => demoError(404, "Not Found", "Not found");
 const meOf = (request: DemoRequest) => answerOf(shellHandlers, "me", request)!;
 
-/** Every kind the demo has rows of; of the others Hub says «absent», and the old read answers. */
+/** Every kind the demo has rows of; of the others Hub says «absent». */
 const KINDS: DemoRows = {
   page: (request) => {
     const mine = new Set(meOf(request).user.assignedPages.map(({ id }) => id));
@@ -73,7 +71,7 @@ function rowsOf(request: DemoRequest, kinds = Object.keys(KINDS) as WbKindName[]
 }
 
 /**
- * An old answer made of the rows by the builder of the screens, for this reader: the two roads cannot say different things.
+ * An answer of Hub's made of the rows by the builder of the screens, for this reader: the two cannot say different things.
  * `rows` it reads must not be made of that very answer.
  */
 export function builtOf<Query, Answer>(builder: WbBuilder<Query, Answer>, request: DemoRequest, query: Query): Answer {
@@ -131,9 +129,9 @@ export function workboardPlay(now: Date): void {
 
 /**
  * A write of the demo's world: every open tab is told which of its rows are others for it, and the answer says from which
- * cursor on they are, as Hub does. Undefined — the writer reads no rows.
+ * cursor on they are, as Hub does.
  */
-export function workboardWrite<Answer>(request: DemoRequest, write: () => Answer): { answer: Answer; cursor: WbCursor | undefined } {
+export function workboardWrite<Answer>(request: DemoRequest, write: () => Answer): { answer: Answer; cursor: WbCursor } {
   // As text: the fixtures change what they keep in place.
   const look = () => new Map([...listeners].map((listener) =>
     [listener, new Map(rowsOf({ ...listener.request, now: request.now }).map((row) => [nameOf(row), { row, said: JSON.stringify(row.x) }]))]));
@@ -148,7 +146,7 @@ export function workboardWrite<Answer>(request: DemoRequest, write: () => Answer
     return { listener, changes };
   });
   tellAll(frames, request.now);
-  return { answer, cursor: served(request) ? cursorNow() : undefined };
+  return { answer, cursor: cursorNow() };
 }
 
 // ── what Hub answers ─────────────────────────────────────────────────────────
@@ -194,9 +192,8 @@ function stateOf(request: DemoRequest, needs: readonly WbNeed[]): WbRowsState {
 
 const EVERYTHING = (Object.keys(WB_KIND_LANES) as WbKindName[]).map((kind): WbNeed => ({ kind }));
 
-/** What the page comes with; null — without rows. */
-export function workboardSnapshot(request: DemoRequest): WorkboardSnapshot | null {
-  if (!served(request)) return null;
+/** What the page comes with. */
+export function workboardSnapshot(request: DemoRequest): WorkboardSnapshot {
   const nav = answerOf(workboardLiveHandlers, "workboardNav", request)!;
   const kinds = request.rows === "part" ? FRAME : Object.keys(KINDS) as WbKindName[];
   const home = request.role !== "owner" ? { home: answerOf(todayHandlers, "accountHomePreferences", request)! } : {};
@@ -211,14 +208,13 @@ export function workboardBeat(request: DemoRequest): WbEvent {
 
 export const workboardRowsHandlers: DemoHandlers = {
   workboardRows: (request): KernelOperationResponse<"workboardRows"> | DemoReply => {
-    if (!served(request)) return off();
     const asked = [request.query.need ?? []].flat().map((text) => parseWbNeed(text));
     if (asked.includes(null)) return demoError(400, "Bad Request", "Not a part of the rows");
     const needs = request.query.scope === "narrow" ? NARROW.map((kind): WbNeed => ({ kind })) : request.query.tier === "1" ? EVERYTHING : asked as WbNeed[];
     return { ...stateOf(request, [...new Map(needs.map((need) => [wbNeedText(need), need])).values()]), more: null };
   },
   // The plugin makes a stream of it: these, the beat again and again, and what the writes change.
-  workboardStream: (request) => (served(request) ? {
+  workboardStream: (request) => ({
     events: [{ t: "hello", epoch: EPOCH, cursor: cursorNow(), build: "demo", schema: 1, now: request.now.toISOString(), health: healthOf(request) }, workboardBeat(request)],
-  } : off()),
+  }),
 };

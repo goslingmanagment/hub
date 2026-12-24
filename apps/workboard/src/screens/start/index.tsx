@@ -57,9 +57,6 @@ export function StartScreen() {
       <ScreenHeader
         title="Начало"
         meta={<span className="start-hello">Здравствуйте, {firstName(data)}! {done ? "Всё готово к работе." : `${leftWords(start)}: каждая строка закроется сама, когда Workboard это увидит.`}</span>}
-        updatedAt={read.dataUpdatedAt}
-        onRefresh={() => void read.refetch()}
-        refreshing={read.isFetching}
       />
       <div className="wb-content">
         <div className="start-grid">

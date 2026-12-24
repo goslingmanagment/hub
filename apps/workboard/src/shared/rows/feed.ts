@@ -62,8 +62,8 @@ export interface FeedOptions {
   at: () => Promise<FeedAt>;
   onEvent: (event: WbEvent) => void;
   onLink: (link: Link) => void;
-  /** Hub's refusal: the rows are not served here (any more), or nobody is signed in. The feed has stopped. */
-  onRefused: (status: number) => void;
+  /** Nobody is signed in any more. The feed has stopped. */
+  onSignedOut: () => void;
   random?: () => number;
 }
 
@@ -81,9 +81,10 @@ export function statusOf(error: unknown): number | null {
   return typeof status === "number" ? status : null;
 }
 
-const REFUSALS: readonly (number | null)[] = [400, 401, 403, 404];
+/** Hub is there, and gives this reader no stream. */
+const REFUSALS: readonly (number | null)[] = [400, 403, 404];
 
-export function startFeed({ port, page, at, onEvent, onLink, onRefused, random = Math.random }: FeedOptions): Feed {
+export function startFeed({ port, page, at, onEvent, onLink, onSignedOut, random = Math.random }: FeedOptions): Feed {
   let stopped = false;
   let heardAt = Date.now();
   /** The silence is counted from here: a tab that slept has not been silent to. */
@@ -185,13 +186,13 @@ export function startFeed({ port, page, at, onEvent, onLink, onRefused, random =
     cut = null;
     if (stopped || round !== mine) return 0;
     if (met.bye !== null) return afterBye(met.bye);
-    if (refused(met.failure)) return 0;
+    if (signedOut(met.failure)) return 0;
     const now = Date.now();
     if (met.word) {
       breaks = [...breaks.filter((one) => now - one < BREAKS_WITHIN_MS), now];
       if (breaks.length >= 2) pollUntil = now + POLL_FOR_MS;
     } else if (met.silent) pollUntil = now + POLL_FOR_MS;
-    return nextPause();
+    return nextPause(met.failure);
   }
 
   /** One question of the long poll. The pause before the next one. */
@@ -211,7 +212,7 @@ export function startFeed({ port, page, at, onEvent, onLink, onRefused, random =
     }
     clearTimeout(limit);
     cut = null;
-    if (failure !== null) return stopped || round !== mine || refused(failure) ? 0 : nextPause();
+    if (failure !== null) return stopped || round !== mine || signedOut(failure) ? 0 : nextPause(failure);
     for (const event of events) {
       // The frame before said to begin anew: the rest is of a place that is no more.
       if (stopped || round !== mine) return 0;
@@ -221,19 +222,23 @@ export function startFeed({ port, page, at, onEvent, onLink, onRefused, random =
     return events.some((event) => event.t === "rows") ? SECOND : Math.max(0, startedAt + POLL_GAP_MS - Date.now());
   }
 
-  function refused(failure: unknown): boolean {
-    const status = statusOf(failure);
-    if (!REFUSALS.includes(status)) return false;
+  function signedOut(failure: unknown): boolean {
+    if (statusOf(failure) !== 401) return false;
     stop();
-    onRefused(status!);
+    onSignedOut();
     return true;
   }
 
   /** Everybody was told at once, and must not come back at once. */
   const afterBye = (ms: number) => ms + 200 + random() * 1_300;
 
-  function nextPause(): number {
+  function nextPause(failure: unknown): number {
     failures += 1;
+    // It will not be otherwise in a second, and nobody has to count ten of silence to know that nothing comes.
+    if (REFUSALS.includes(statusOf(failure))) {
+      failures = PAUSES_MS.length;
+      say("down");
+    }
     return PAUSES_MS[Math.min(failures, PAUSES_MS.length) - 1]! + random() * SECOND;
   }
 

@@ -5,7 +5,7 @@ import { useLocation, useMatch, useSearchParams } from "react-router";
 import { Bar, Button, Disclosure, EmptyState, ErrorState, Money, Notice, PageLabel, Person, Segmented, Tabs, Tooltip, cx, type Column } from "@agency_hub_core/ui";
 import { formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { ScreenHeader } from "@/shared/ScreenHeader";
+import { ScreenHeader, type HubRead } from "@/shared/ScreenHeader";
 import { carryParams } from "@/shared/links";
 import { usePeriod } from "@/shared/usePeriod";
 import type { ReadWindow, SalesBy } from "./data";
@@ -63,16 +63,13 @@ export function useSalesParams() {
  * nothing when the numbers cover the period on screen (X6), the words of an
  * other window when they do not («Ответы до 7 нояб. 01:20: последние сутки…»).
  */
-export function SalesHeader({ meta, updatedAt, onRefresh, refreshing, stale = false, period = true, pageFilter = true }: {
+export function SalesHeader({ meta, read, period = true, pageFilter = true }: {
   meta?: ReactNode;
   /** «Рассылки» has no period of Workboard's and a filter of its own (one Fansly page). */
   period?: boolean;
   pageFilter?: boolean | ReactNode;
-  updatedAt: number | undefined;
-  onRefresh: () => void;
-  refreshing: boolean;
-  /** The tab's last read again failed. */
-  stale?: boolean;
+  /** The tab's read. */
+  read?: HubRead;
 }) {
   const location = useLocation();
   const current = useMatch("/sales/:tab")?.params.tab;
@@ -87,12 +84,9 @@ export function SalesHeader({ meta, updatedAt, onRefresh, refreshing, stale = fa
       period={period}
       pageFilter={pageFilter}
       // Not null: the header would fill an empty line with «Сравнение с …», and nothing here is compared. A no-break
-      // space keeps the line's height while «Обновлено …» is not there yet: the tabs do not jump when the numbers come.
+      // space keeps the line's height: the tabs do not jump when there is something to say in it.
       meta={meta ?? "\u00a0"}
-      {...(updatedAt ? { updatedAt } : {})}
-      onRefresh={onRefresh}
-      refreshing={refreshing}
-      stale={stale}
+      read={read}
       tabs={<Tabs label="Разделы" items={TABS.filter((item) => (!item.sleeping || item.tab === current) && (!("ownerOnly" in item) || isOwner)).map((item) => ({ to: { pathname: `/sales/${item.tab}`, search: search ? `?${search}` : "" }, label: item.label }))} />}
     />
   );

@@ -226,7 +226,7 @@ export function MassMessagesTab() {
   const fansly = (pages.data ?? []).filter((item) => item.platform === "fansly");
   return (
     <div className="console-kit">
-      <SalesHeader period={false} pageFilter={<PageFilter pages={fansly} everyPage={false} />} meta="Рассылки Hub собирает только у страниц Fansly." updatedAt={undefined} onRefresh={() => undefined} refreshing={false} />
+      <SalesHeader period={false} pageFilter={<PageFilter pages={fansly} everyPage={false} />} meta="Рассылки Hub собирает только у страниц Fansly." />
       {!isOwner
         ? <div className="empty"><p className="empty-title">Рассылки видит владелец.</p></div>
         : page

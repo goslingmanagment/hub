@@ -420,20 +420,11 @@ export function GreetingsTab() {
   const greetingsShown = useMemo(() => (greetings.data ? greetingsView(greetings.data, page) : null), [greetings.data, page]);
   const coverage = useMemo(() => (hours.data ? coverageView(hours.data, page) : null), [hours.data, page]);
   const label = hours.data ? windowWords(hours.data.from, hours.data.to) : greetings.data ? windowWords(greetings.data.from, greetings.data.to) : "";
-  const updatedAt = Math.min(...[greetings.dataUpdatedAt, hours.dataUpdatedAt].filter((at) => at > 0));
   const openPage = greetingsShown?.pages.find((one) => `page:${one.pageLabel}` === open) ?? null;
 
   return (
     <>
-      <SalesHeader
-        updatedAt={Number.isFinite(updatedAt) ? updatedAt : undefined}
-        stale={greetings.isRefetchError || hours.isRefetchError}
-        onRefresh={() => {
-          void greetings.refetch();
-          void hours.refetch();
-        }}
-        refreshing={greetings.isFetching || hours.isFetching}
-      />
+      <SalesHeader read={greetings.isRefetchError ? greetings : hours} />
       <div className="wb-content">
         <WindowNotice window={window} maxDays={MAX_DAYS.coverage} {...(label ? { shown: label } : {})} />
         {window.beyond ? <BeyondReach maxDays={MAX_DAYS.coverage} /> : (

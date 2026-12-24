@@ -1,11 +1,9 @@
-import { useEffect, useReducer, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Badge, Disclosure, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingItem } from "@agency_hub_core/contracts";
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
-import { useLivePollInterval } from "@/shared/live";
 import { useShiftLive } from "@/shared/reads";
 import "./shift-live.css";
 
@@ -15,15 +13,7 @@ import "./shift-live.css";
  * fans waiting over 20 minutes (M3), the PPVs without a follow-up (M1), and the pace of replies (M5). Nothing waits:
  * «Сейчас никто не ждёт», the pace beside it. «Моя смена» on «Сегодня» shows it whole, with the fans when the session may
  * name them; the going card of «Мои смены» a line of its marks.
- *
- * Read with the current journal, then each minute while a shift goes on (with the live channel: when something of it changes). A poll that failed keeps the last answer for
- * LIVE_KEEP_MS with the time it is of, then says it did not come (a timer of its own: failed polls after the first
- * notify nothing new).
  */
-
-const MINUTE = 60_000;
-/** A failed poll keeps the last answer this long. */
-const LIVE_KEEP_MS = 5 * MINUTE;
 
 /**
  * The person's live shift of this row: by its key (`<login>:<start>`, two logins' shifts of one start are two), none
@@ -45,26 +35,13 @@ export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false, si
   compact?: boolean;
   simple?: boolean;
 }) {
-  // Only an ongoing shift polls: «Сегодня» and «Мои смены» share the answer.
-  const live = useShiftLive(hasOngoing, { refetchInterval: useLivePollInterval(MINUTE), refetchIntervalInBackground: false });
-  const [, expire] = useReducer((tick: number) => tick + 1, 0);
-  // A failed poll's kept answer goes when LIVE_KEEP_MS since it came is over, whether or not anything else draws again.
-  const keptUntil = live.isError && live.data !== undefined ? live.dataUpdatedAt + LIVE_KEEP_MS : null;
-  useEffect(() => {
-    if (keptUntil === null) return undefined;
-    const timer = setTimeout(expire, Math.max(0, keptUntil - Date.now()) + 50);
-    return () => clearTimeout(timer);
-  }, [keptUntil]);
+  const live = useShiftLive(hasOngoing);
   if (!hasOngoing) return null;
   if (live.isPending) return compact ? null : <Skeleton height={64} radius={8} />;
-  const kept = live.data !== undefined && (keptUntil === null || Date.now() <= keptUntil);
-  if (!kept || live.data === undefined) {
-    return compact ? null : <p className="ui-muted shl-note">Живые числа не пришли. Спросим Hub снова через минуту.</p>;
-  }
+  if (live.data === undefined) return compact ? null : <p className="ui-muted shl-note">Живые числа не пришли. Скоро спросим Hub снова.</p>;
   const shift = pickShift(live.data.shifts, shiftKey, startedAt);
   if (shift === null) return null;
-  const asOf = live.isError ? formatTimeOfDay(live.dataUpdatedAt) : null;
-  return <ShiftLiveView shift={shift} compact={compact} simple={simple} asOf={asOf} />;
+  return <ShiftLiveView shift={shift} compact={compact} simple={simple} />;
 }
 
 const minutesText = (minutes: number) => `${minutes} мин`;
@@ -127,8 +104,7 @@ function Line({ tone, title, hint, facts, children, fold }: { fold?: boolean; to
 const paidKind = (item: ShiftLivePaidItem) => (item.kind === "ppv" ? "купил PPV" : "оставил чаевые");
 
 /** The live shift, drawn: the whole block, or (`compact`) a line of its marks. */
-export function ShiftLiveView({ shift, compact = false, simple = false, asOf = null }: { shift: LiveShift; compact?: boolean; simple?: boolean; asOf?: string | null }) {
-  const note = asOf === null ? null : <span className="shl-asof">данные на {asOf}</span>;
+export function ShiftLiveView({ shift, compact = false, simple = false }: { shift: LiveShift; compact?: boolean; simple?: boolean }) {
   const pace = simple ? null : paceWords(shift.pace);
   if (compact) {
     const marks: Array<{ tone: "warning" | "danger" | "info"; words: string }> = [];
@@ -142,17 +118,15 @@ export function ShiftLiveView({ shift, compact = false, simple = false, asOf = n
       <div className="shl-compact" aria-label="Сейчас">
         {marks.length === 0 ? <Badge tone="success" bare>Сейчас никто не ждёт</Badge> : marks.map((mark) => <Badge key={mark.words} tone={mark.tone} bare>{mark.words}</Badge>)}
         {shift.pace.hourMedianSeconds !== null && <span className="shl-compact__pace">ответ за час {waitText(shift.pace.hourMedianSeconds)}</span>}
-        {note}
       </div>
     );
   }
 
   if (shiftLiveCalm(shift)) {
-    if (simple) return note;
+    if (simple) return null;
     return (
       <div className="shl" aria-label="Сейчас">
         <p className="shl-calm"><Badge tone="success" bare>Сейчас никто не ждёт</Badge>{pace !== null && <span className="ui-muted">{pace}</span>}</p>
-        {note}
       </div>
     );
   }
@@ -203,7 +177,6 @@ export function ShiftLiveView({ shift, compact = false, simple = false, asOf = n
         </Line>
       )}
       {pace !== null && <p className="shl-pace ui-muted">{pace}</p>}
-      {note}
     </div>
   );
 }

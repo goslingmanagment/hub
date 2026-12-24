@@ -18,7 +18,7 @@ import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { FanCell, GoneMark } from "./FanCell.js";
 import { fanName, periodColumn, spenderPeriodOf } from "./fanWords.js";
-import { EmptyRow, ListBody, ListPages, PastTheEnd, useKept, useListParams } from "./listParts.js";
+import { EmptyRow, ListBody, ListPages, PastTheEnd, useListParams } from "./listParts.js";
 
 const LIMIT = 50;
 
@@ -48,9 +48,8 @@ export function BySpendListPage() {
   const list = usePageSpenderAutoList(pageLabel, bucketKey, params, { enabled: pageLabel.length > 0 && bucketKey.length > 0 });
   const bucket = list.data?.bucket;
   const amount = bucket ? bucketAmount(bucket) : null;
-  // Another period, search or place of the list: the rows of the answer before stay, pale, under their own period.
+  // Another search or place of the list: the rows of the answer before stay, pale.
   const waiting = list.isPlaceholderData;
-  const shownPeriod = useKept(key, waiting);
   const here = `${location.pathname}${location.search}`;
   const listsRoute = buildFansRoute("by-spend", pageLabel, { period: key === "all" ? null : key });
 
@@ -71,7 +70,7 @@ export function BySpendListPage() {
   const header = (
     <PageHeader
       title={amount ? `${amount} · ${pageLabel}` : undefined}
-      description={bucket ? `${periodColumn(shownPeriod)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
+      description={bucket ? `${periodColumn(key)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
       actions={bucket ? copy : undefined}
     />
   );

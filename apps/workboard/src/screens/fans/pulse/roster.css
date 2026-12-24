@@ -94,9 +94,6 @@
 @media (max-width: 1100px) {
   .fp-table .fp-person, .fp-table tbody tr { scroll-margin-block: 48px calc(68px + env(safe-area-inset-bottom)); }
 }
-/* The people of the queue before, while the next one is read. */
-.fp-list[inert] { opacity: .5; }
-
 /* The excerpt gets the space left by the narrow, comparable columns. */
 .fp-table[data-previews] th:first-child { width: clamp(178px, 14cqi, 260px); }
 .fp-table[data-previews] .fp-gross { width: 104px; }

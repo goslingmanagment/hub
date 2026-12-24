@@ -7,8 +7,7 @@ import { pickPeriodParams } from "@agency_hub_core/ui/period";
 import { screenById, screenEntryPath } from "@agency_hub_core/ui/screens";
 import type { TeamPersonTab } from "@agency_hub_core/contracts";
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
-import { usePrefetch } from "./prefetch";
-import { reviewTarget } from "./reviewTarget";
+import { reviewAhead } from "./reviewRead";
 import { useMe } from "./useMe";
 
 /**
@@ -224,7 +223,6 @@ export function ShiftLink({ userId, startedAt, backLabel, children, className, t
   title?: string;
 }) {
   const location = useLocation();
-  const prefetch = usePrefetch();
   const to: To = shiftPath(userId, startedAt, location.search);
   return (
     <Link
@@ -232,7 +230,7 @@ export function ShiftLink({ userId, startedAt, backLabel, children, className, t
       state={{ back: backHere(location, backLabel) }}
       className={className ?? "ui-quiet-link"}
       title={title}
-      {...prefetch(reviewTarget(userId, startedAt))}
+      {...reviewAhead(userId, startedAt)}
     >
       {children}
     </Link>

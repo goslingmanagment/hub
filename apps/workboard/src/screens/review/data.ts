@@ -7,8 +7,8 @@ import { addDays } from "@agency_hub_core/ui/moscow";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { reportKey } from "@/screens/report/reread";
 import { kernel } from "@/shared/hub";
-import { reviewKey } from "@/shared/reviewTarget";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { reviewKey } from "@/shared/reviewRead";
+import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { modelOf } from "./reviewIndex.js";
 export { shiftOf, type ReviewModel } from "./reviewIndex.js";
 
@@ -18,7 +18,7 @@ export { shiftOf, type ReviewModel } from "./reviewIndex.js";
  * Two answers are asked for at once, one read in Hub: `teamShiftReviewSummary` (no message's words), which the screen
  * opens with, and the whole `teamShiftReview`, which the pulse minute by minute, the reasons to look and the desk are
  * derived from here. Until the whole is there a conversation is read by `teamShiftReviewChat`, a run at a time, and the
- * words are looked for by Hub (`teamShiftReviewSearch`). A shift going on or just ended is read again every 2 min; an older one does not change.
+ * words are looked for by Hub (`teamShiftReviewSearch`). The review is read again when its shift changes (shared/rows/signals.ts).
  * Query keys start with "review".
  */
 
@@ -31,15 +31,10 @@ function reviewQuery(userId: number, at: string) {
     queryKey: reviewKey(userId, at),
     queryFn: ({ signal }) => kernel.teamShiftReview({ query: { userId, at } }, { signal }),
     staleTime: ({ state: { data } }) => data && !shiftSettling(data.shift, data.serverNow) ? 5 * 60_000 : 60_000,
-    // Going on, or ended under an hour ago (its last messages and sales still coming in): read again every 2 min.
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      return data !== undefined && shiftSettling(data.shift, data.serverNow) ? 120_000 : false;
-    },
   });
 }
 
-export { reviewSummaryQuery } from "@/shared/reviewTarget";
+export { reviewSummaryQuery } from "@/shared/reviewRead";
 
 /** A conversation by runs, from its latest messages or around `msg`; it grows both ways. */
 export function reviewChatQuery(userId: number, at: string, chat: string, msg: string | null) {
@@ -93,17 +88,16 @@ export function useShiftsAround(startedAt: string, enabled: boolean) {
   const start = Date.parse(startedAt);
   // The end stands still, though it may be ahead of the clock: a question that moved with it would be another one at every drawing.
   const query = { from: new Date(start - 6 * DAY_MS).toISOString(), to: new Date(start + DAY_MS).toISOString() };
-  return useAnswer(teamShiftsBuilder, enabled ? query : null, {
-    queryKey: ["review", "around", startedAt] as const,
-    queryFn: ({ signal }) => kernel.teamShifts({ query }, { signal }),
-    staleTime: 60_000,
-  });
+  return useAnswer(teamShiftsBuilder, enabled ? query : null);
 }
 
-/** The person's shifts of a Moscow day and the one before with their reports' state: this shift's row is among them. */
+/**
+ * The person's shifts of a Moscow day and the one before with their reports' state: this shift's row is among them. Whose
+ * report was never in the rows, of them Hub is asked.
+ */
 export function useShiftReports(userId: number, day: string) {
   const query = { userId, from: addDays(day, -1), to: day };
-  return useAnswer(shiftReportsListBuilder, query, {
+  return useAnswerOrAsk(shiftReportsListBuilder, query, {
     queryKey: ["review", "report", userId, day] as const,
     queryFn: ({ signal }) => kernel.shiftReportsList({ query }, { signal }),
     staleTime: 60_000,
@@ -115,7 +109,7 @@ const reportBuilder: WbBuilder<{ shiftId: number }, ShiftReportResponse | null> 
 
 /** One shift's report; null — there is none in Hub. */
 export function useShiftReport(shiftId: number | null) {
-  return useAnswer(reportBuilder, shiftId === null ? null : { shiftId }, {
+  return useAnswerOrAsk(reportBuilder, shiftId === null ? null : { shiftId }, {
     // The board's own key (screens/report/data.ts): the board opens from here at once, and its writes show here.
     queryKey: reportKey(shiftId ?? 0),
     queryFn: ({ signal }) => kernel.shiftReport({ params: { shiftId: shiftId! } }, { signal }),

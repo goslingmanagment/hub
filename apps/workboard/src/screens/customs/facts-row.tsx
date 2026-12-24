@@ -1,10 +1,9 @@
 import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { previewId } from "@/app/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { prefetchCustomOrder, readFailure, useCustomOrder } from "./data";
+import { readFailure, useCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
 import { CF_EASE, Collapse, prefersReducedMotion, useOpenCardInWindow } from "./facts-motion";
 import { OrderBody } from "./facts-order";
@@ -47,7 +46,6 @@ const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
   order: CustomBoardOrder; view: Omit<CardView, "code">; open: boolean; gap: boolean;
 }) {
   const { code, holdReason } = order;
-  const qc = useQueryClient();
   const stage = stageOf(order, view.now);
   const due = dueWords(order);
   const danger = toneOf(order) === "danger";
@@ -129,7 +127,6 @@ const OrderRow = memo(function OrderRow({ order, view, open, gap }: {
       <div className={cx("cf-row", quick && "cf-row--hot")}>
         <button type="button" className="cf-hit" aria-expanded={open} aria-label={`${fanName(order)}, ${code}, ${stage.action}`}
           title={[order.reason, order.move?.what].filter(Boolean).join(" · ")}
-          onPointerDown={(event) => { if (!open && event.button === 0) prefetchCustomOrder(qc, code); }}
           onClick={() => view.toggle(code)} />
         <div className="cf-due">
           <b className={`cf-tone-${due.tone}`}>{due.tone === "danger" && <AlarmClock />}{due.big}</b>

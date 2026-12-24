@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Link2, LockKeyhole, MessageSquare, Search, X } from "lucide-react";
 import type { FanSourceHistory, FanSourceMessage } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
-import { useRowsTab } from "@/shared/rows/useBuilt";
 import { accessLost, clock, day, nameOf, usd, when, type Row } from "./model.js";
 
 type Entry = { ref: string; at: string; label?: string; message?: FanSourceMessage };
@@ -31,18 +30,16 @@ function author(m: FanSourceMessage, row: Row, mask: boolean) {
 
 type Props = {
   binding: number; row: Row; mask: boolean; target: { ref: string } | null; close: () => void;
-  user: number; boardKey: readonly unknown[]; onVersion: (version: string | null) => void; refresh: () => void;
+  user: number; onVersion: (version: string | null) => void; refresh: () => void;
 };
 export function Reader(props: Props) {
-  const { row, binding, boardKey, onVersion } = props;
-  const client = useQueryClient();
+  const { row, binding, onVersion } = props;
   // Keep the reader mounted across edits and new replies. Its version belongs to the result, not the key.
-  // On rows a change of the fan's row reads it again (shared/rows/signals.ts); the timer only makes up for a read that failed.
-  const ofRows = useRowsTab() !== null;
+  // A change of the fan's row reads it again (shared/rows/signals.ts); the timer only makes up for a read that failed.
   const history = useQuery({
     queryKey: ["fanSourceHistory", props.user, binding, row.id], retry: false,
     queryFn: ({ signal }) => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }, { signal }),
-    refetchInterval: ({ state }) => (ofRows && state.status !== "error" && state.data?.version === row.version ? false : 15_000),
+    refetchInterval: ({ state }) => (state.status === "error" ? 15_000 : false),
     refetchOnWindowFocus: "always", refetchOnReconnect: "always",
   });
   const version = history.data?.version;
@@ -53,13 +50,10 @@ export function Reader(props: Props) {
     onVersion(failed ? "unavailable" : version ?? null);
     return () => onVersion(null);
   }, [failed, version, onVersion]);
-  // The list and the reader can each be the first to observe a change. Reconcile once per
-  // mismatched pair, coalescing any reads already in flight; regular polls handle a failed retry.
+  // The list and the conversation can each be the first with a change: read once more for every pair that does not match.
   useEffect(() => {
-    if (!lost && (!version || version === row.version)) return;
-    void client.invalidateQueries({ queryKey: boardKey, exact: true }, { cancelRefetch: false });
-    if (!lost) void retry({ cancelRefetch: false });
-  }, [boardKey, client, lost, retry, row.version, version]);
+    if (!lost && version && version !== row.version) void retry({ cancelRefetch: false });
+  }, [lost, retry, row.version, version]);
   if (lost || !history.data) return <div className="sf-reader"><button onClick={props.close}><ArrowLeft /> К списку</button>
     <div className="sf-empty">{failed ? <><span>Чат недоступен</span><button onClick={() => void history.refetch()}>Повторить</button></> : "Загружаем переписку…"}</div></div>;
   return <Transcript {...props} history={history.data} changed={version !== row.version} failed={failed} />;

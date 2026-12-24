@@ -1,16 +1,15 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { TEAM_QUESTION_KINDS, TEAM_QUESTION_KIND_WORDS, isChatTeamRole, type TeamQuestion, type TeamQuestionKind, type TeamQuestionSwap } from "@agency_hub_core/contracts";
 import { Button, ErrorState, Field, Modal, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
-import { Keep } from "@/shared/Keep";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { useTeamPeople } from "../team/teamPeople";
-import { QUESTIONS_KEY, SWAPS_KEY, useTeamQuestion, useTeamQuestions } from "./myQuestions";
+import { useTeamQuestion, useTeamQuestions } from "./myQuestions";
 
 /**
  * Вопросы тому, кто решает (products plan §4.6), Workboard's door: «Спросить» in «Ждут вас» asks the decider of the
@@ -19,18 +18,10 @@ import { QUESTIONS_KEY, SWAPS_KEY, useTeamQuestion, useTeamQuestions } from "./m
  * reads the answer and marks it read, or withdraws a question still open.
  */
 
-/** The asker's open questions, the newest first; `pending` — not read yet. */
+/** The asker's open questions, the newest first. */
 export function useMyOpenQuestions() {
   const read = useTeamQuestions();
-  return { pending: read.isLoading, questions: (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open") };
-}
-
-function useRefresh() {
-  const queryClient = useQueryClient();
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: QUESTIONS_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["matters"] });
-  };
+  return (read.data?.questions ?? []).filter((question) => question.mine && question.state === "open");
 }
 
 const kindWord = (kind: TeamQuestionKind) => TEAM_QUESTION_KIND_WORDS[kind];
@@ -77,7 +68,6 @@ export function AskModal({ onClose, start, onAsked }: { onClose: () => void; sta
   const pages = usePages({ enabled: fanStart === null });
   const people = useTeamPeople({ enabled: fanStart === null });
   const { leadsTeam, isOwner, user } = useMe();
-  const refresh = useRefresh();
   const [pageLabel, setPageLabel] = useState(start?.pageLabel ?? "");
   const [kind, setKind] = useState<TeamQuestionKind>(start?.kind ?? "discount_over_50");
   const [fanName, setFanName] = useState(fanStart?.name ?? "");
@@ -119,7 +109,6 @@ export function AskModal({ onClose, start, onAsked }: { onClose: () => void; sta
     }),
     onSuccess: (answer) => {
       toast.success(answer.question.decider.kind === "owner" ? "Вопрос ушёл владельцу" : `Вопрос ушёл: ${answer.question.decider.name}`);
-      refresh();
       if (onAsked !== undefined) onAsked();
       else onClose();
     },
@@ -260,14 +249,11 @@ function QuestionFacts({ question }: { question: TeamQuestion }) {
 
 /** A question by the address: the decider answers it, the asker reads the answer or withdraws it. */
 export function QuestionModal({ id, onClose }: { id: number; onClose: () => void }) {
-  const refresh = useRefresh();
-  const queryClient = useQueryClient();
   const [line, setLine] = useState("");
   const read = useTeamQuestion(id);
   const question = read.data?.questions[0] ?? null;
   const done = (words: string) => {
     toast.success(words);
-    refresh();
     onClose();
   };
   const answer = useMutation({
@@ -282,10 +268,7 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
   const revoke = useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: () => kernel.teamSwapRevoke({ params: { id } }),
-    onSuccess: () => {
-      done("Подмена отменена: график этого дня как был");
-      void queryClient.invalidateQueries({ queryKey: SWAPS_KEY });
-    },
+    onSuccess: () => done("Подмена отменена: график этого дня как был"),
     onError: () => toast.error("Не отменилось: день мог уже наступить"),
   });
   const close = useMutation({
@@ -346,12 +329,11 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
 }
 
 /**
- * The asker's questions still waiting for an answer: above the list, so the asker sees them asked. Another read than the
- * list's: until it answers, the block holds the place it took last time, and the lines below stay under the pointer.
+ * The asker's questions still waiting for an answer: above the list, so the asker sees them asked.
  */
-export function MyOpenQuestions({ asked: { pending, questions }, onOpen }: { asked: ReturnType<typeof useMyOpenQuestions>; onOpen: (id: number) => void }) {
+export function MyOpenQuestions({ asked: questions, onOpen }: { asked: ReturnType<typeof useMyOpenQuestions>; onOpen: (id: number) => void }) {
   return (
-    <Keep name="waiting:asked" empty={!pending && questions.length === 0}>
+    <div className="wb-block">
       {questions.length > 0 && (
         <section className="wt-asked" aria-label="Вы спросили">
           <h2 className="wt-asked__title">Вы спросили, ждёт ответа</h2>
@@ -367,6 +349,6 @@ export function MyOpenQuestions({ asked: { pending, questions }, onOpen }: { ask
           </ul>
         </section>
       )}
-    </Keep>
+    </div>
   );
 }

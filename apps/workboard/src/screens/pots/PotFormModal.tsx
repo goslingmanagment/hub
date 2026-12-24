@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { PotFormula, PotParticipantPeriod, PotSummary, PotsListResponse } from "@agency_hub_core/contracts";
 import { Button, Checkbox, Field, Modal, Notice, Select, TextInput, toast } from "@agency_hub_core/ui";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
@@ -37,7 +37,6 @@ function initialWeights(formula: PotFormula | undefined): WeightEntry[] {
 }
 
 export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closedPageIds = [], onClose, onSaved }: PotFormModalProps) {
-  const queryClient = useQueryClient();
   const today = moscowToday();
   const firstModel = models[0];
 
@@ -130,8 +129,6 @@ export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closed
       return res.pot;
     },
     onSuccess: (saved) => {
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot", saved.id] });
       toast.success(mode === "create" ? `Общак «${saved.name}» создан` : `Общак «${saved.name}» обновлён`);
       onSaved?.(saved);
       onClose();

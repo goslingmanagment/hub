@@ -18,7 +18,7 @@ export interface LostChunkWindow {
 const nobodys = new WeakSet<object>();
 let ahead = 0;
 
-/** Code fetched before it is needed (screenCode.ts): null when it did not come, and the page is not reloaded for it. */
+/** Code fetched before it is needed (codeAhead.ts): null when it did not come, and the page is not reloaded for it. */
 export async function loadAhead<T>(load: () => Promise<T>): Promise<T | null> {
   ahead += 1;
   try {

@@ -3,12 +3,10 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
 import { Button, EmptyState, Money, PageLabel, Section, Segmented, Skeleton, Table, cx, type Column } from "@agency_hub_core/ui";
-import { formatCount, formatDateTime, formatDayRange } from "@agency_hub_core/ui/format";
+import { formatCount, formatDateTime } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
-import { StaleArea } from "@/shared/StaleArea";
-import { keepPreviousPeriod, shownPeriod } from "@/shared/stalePeriod";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
@@ -56,15 +54,10 @@ function useHomeFilter(): [TeamSaleHomeFilterWire, (value: TeamSaleHomeFilterWir
   return [value, set];
 }
 
-/** The list without its dates: its page and whose the sales are. */
-const listScope = (key: readonly unknown[]) => [key[4], key[5]];
-
 function useSalesList(input: { from: string; to: string; page: string | null; home: TeamSaleHomeFilterWire }) {
-  const queryKey = ["sales", "list", input.from, input.to, input.page, input.home] as const;
   return useInfiniteQuery({
     meta: { suppressGlobalError: true },
-    queryKey,
-    placeholderData: keepPreviousPeriod(queryKey, listScope),
+    queryKey: ["sales", "list", input.from, input.to, input.page, input.home] as const,
     queryFn: ({ pageParam, signal }) => kernel.teamSalesList({
       query: { from: input.from, to: input.to, home: input.home, offset: pageParam, ...(input.page ? { pageLabel: input.page } : {}) },
     }, { signal }),
@@ -153,15 +146,10 @@ export function ListTab() {
   // Nobody's sales are hidden from chatters and team leads (H8): never offer or query the «Ничьи» chip for them.
   const home: TeamSaleHomeFilterWire = !isOwner && rawHome === "nobody" ? "all" : rawHome;
   const query = useSalesList({ from: period.from, to: period.to, page, home });
-  // Another period picked: the sales of the one before stay under its own days until the answer comes.
-  const { shown: answer, stale: before } = shownPeriod(query, (data) => data.pages[0] ?? null);
-  const start = answer?.pages[0] ?? null;
-  // No sale in the period before says nothing of this one: that is a wait, never «продаж нет».
-  const first = before && start?.counts.all === 0 ? null : start;
-  const stale = first ? before : null;
-  const rows = useMemo(() => first && answer ? answer.pages.flatMap((one) => one.sales) : [], [first, answer]);
-  const counted = useCounts(`${period.from}:${period.to}:${page ?? ""}`, stale === null ? first?.counts ?? null : null);
-  const counts = first?.counts ?? counted;
+  const answer = query.data;
+  const first = answer?.pages[0] ?? null;
+  const rows = useMemo(() => answer?.pages.flatMap((one) => one.sales) ?? [], [answer]);
+  const counts = useCounts(`${period.from}:${period.to}:${page ?? ""}`, first?.counts ?? null);
   const shown = FILTERS.filter((one) => {
     if (one.value === "nobody" && !isOwner) return false;
     return one.value === "all" || one.value === home || (counts !== null && counts[one.value] > 0 && !(one.value === "mine" && isOwner));
@@ -218,14 +206,9 @@ export function ListTab() {
 
   return (
     <>
-      <SalesHeader
-        updatedAt={query.dataUpdatedAt}
-        stale={query.isRefetchError}
-        onRefresh={() => void query.refetch()}
-        refreshing={query.isFetching}
-      />
+      <SalesHeader read={query} />
       <div className="wb-content">
-        <StaleArea stale={stale} next={formatDayRange(period.from, period.to)} layout="stack">{body}</StaleArea>
+        {body}
         <Folds>
           <HowItCounts>
             <p>
