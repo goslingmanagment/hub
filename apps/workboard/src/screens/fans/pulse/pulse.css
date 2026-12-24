@@ -146,6 +146,7 @@
   .fp-groups b { background: transparent; padding: 2px 6px; font-size: 14px; }
 }
 @media (min-width: 1101px) {
+  :root[data-wb-site]:has(.wb-main > .fp-content:not(.fp-directory)) { --wb-gutter: 24px; }
   .wb-main > .wb-content.fp-content:not(.fp-directory) { height: calc(100dvh - 63px); min-height: 590px; }
   .fp-queue { overflow-y: auto; }
   .fp-list { min-height: 120px; }
@@ -190,9 +191,6 @@
 }
 @container (max-width: 485px) {
   .fp-name .fp-face { display: none; }
-}
-@media (min-width: 381px) and (max-width: 560px) {
-  .fp-person.fp-name .fp-face { display: grid; }
 }
 @media (max-width: 380px) {
   .fp-page { flex-wrap: wrap; }

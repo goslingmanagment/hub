@@ -68,6 +68,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   changed: boolean;
 }) {
   const fan = fanIdentity(r, mask);
+  const subscription = <small className="fp-sub">{r.subscribed ? "Подписан" : "Без подписки"}</small>;
   const canRead = !mask && r.hasChat;
   const team = teamContact(r, mask);
   const sent = team.at ? elapsed(asOf, team.at) : r.reason === "history" || r.partial || r.historyPaused ? "Нет данных" : "Нет личных";
@@ -112,15 +113,17 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
         <span className="fp-face" data-swatch={r.member % 6} aria-hidden>{fan.initial}</span>
         <span>
           <span className="fp-fan-label" title={fan.label}>
-            <b>{fan.name}</b>
+            <b dir="auto">{fan.name}</b>
             {fan.handle && <small>(<bdi>{fan.handle}</bdi>)</small>}
           </span>
-          <small className="fp-sub">{r.subscribed ? "Подписан" : "Без подписки"}</small>
-          <small className="fp-compact">{usd(r.grossMills)}{whale(r) && " ◆"}</small>
-          <small className="fp-mini-fan" title={when(r.lastIn)}>Фан · {elapsed(asOf, r.lastIn)}</small>
-          <small className="fp-mini-team" title={teamTitle}>{team.at ? team.name + " · " + sent : sent}</small>
+          {subscription}
         </span>
       </button>
+      <span className="fp-mini">
+        <small className="fp-compact">{usd(r.grossMills)}{whale(r) && " ◆"}</small>
+        <small className="fp-mini-fan" title={when(r.lastIn)}>Фан · {elapsed(asOf, r.lastIn)}</small>
+        <small className="fp-mini-team" title={teamTitle}>{team.at ? team.name + " · " + sent : sent}</small>
+      </span>
     </td>
     {!mask && <td className="fp-latest-line"><LastMessage message={message} row={r} /></td>}
     <td className="fp-gross">
@@ -139,7 +142,10 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
       <b>{team.at ? team.name : "—"}</b>
       <small>{sent}{team.page && " · " + team.page}</small>
     </td>
-    <td className="fp-seen" title={when(r.seenAt)}>{elapsed(asOf, r.seenAt)}</td>
+    <td className="fp-seen">
+      <b title={when(r.seenAt)}>{elapsed(asOf, r.seenAt)}</b>
+      {!mask && subscription}
+    </td>
     <td className="fp-action" data-access={r.access?.signal ?? undefined}>
       <b className="fp-lane" title={changed ? label : lanes[r.lane] + " · " + label}>{label}</b>
       <small className="fp-why-line" title={timing ? (contact?.stage === "waiting" ? context + " МСК" : context) : cue && !changed && !frozen ? cue.next : context}>{context}</small>
