@@ -8,17 +8,17 @@ import {
   type TeamShiftSalesResponse,
 } from "@agency_hub_core/contracts";
 
-import { teamShiftReportsBuilder, teamShiftSalesBuilder } from "@agency_hub_core/shared";
+import { teamPeopleSummaryBuilder, teamShiftReportsBuilder, teamShiftSalesBuilder } from "@agency_hub_core/shared";
 
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
 import { screenKeep, watchedKeep } from "../../services/read-memo.ts";
-import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
+import { readPeriodAiSpend, readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
 import { readTeamShiftReports, readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales, withWeeklyPace } from "../../services/team-shift-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
-import { fromRows } from "../../workboard/rows-read.ts";
+import { fromRows, servedFromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead, analyticsReadShared } from "../analytics-read.ts";
 
@@ -61,7 +61,7 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     requireTeamReader(principal);
     // A page that is not this reader's, or days before the rule: the old read answers.
     const built = await fromRows(appContext, principal, teamShiftSalesBuilder, request.query, () => Promise.resolve(null));
-    if (built !== null) return withWeeklyPace(appContext, principal, request.query, built);
+    if (built !== null) return built;
     const pageScope = await teamPagesFor(appContext, principal);
     return analyticsRead(appContext, reply, {
       op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
@@ -84,6 +84,12 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
   }, async (request, reply): Promise<TeamPeopleSummaryResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
+    if (await servedFromRows(appContext, principal)) {
+      const ai = await readPeriodAiSpend(appContext, principal, request.query, new Date());
+      // As with the shifts' money: what the rows do not know the old read answers, and says what is wrong with the question.
+      const built = await fromRows(appContext, principal, teamPeopleSummaryBuilder, { ...request.query, ai }, () => Promise.resolve(null));
+      if (built !== null) return built;
+    }
     const pageScope = await teamPagesFor(appContext, principal);
     return analyticsReadShared(reply, (signal) => readTeamPeopleSummary(appContext, principal, { query: request.query, pageScope, signal }));
   });

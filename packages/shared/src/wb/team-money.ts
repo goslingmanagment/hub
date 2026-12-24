@@ -4,7 +4,7 @@ import { countedByRule, creditedSales, moneyRuleOf, type MoneyRule } from "./mon
 import type { WbRowSource } from "./rows.ts";
 import {
   outsideByRule, outsideMoneyByRule, shiftSalesWindow, teamShiftMoneyOf,
-  type OutsideMoney, type OutsideSale, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney,
+  type OutsideMoney, type OutsideSale, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney, type WithoutShiftCredit,
 } from "./shift-money.ts";
 import type { WbViewer } from "./types.ts";
 import { workFromRows, type WorkOfRows } from "./work.ts";
@@ -19,6 +19,8 @@ export interface TeamMoney {
   read: { from: number; to: number };
   result: TeamShiftsMoney;
   money: ShiftMoney[];
+  /** The window's money of logins with no work to hold it. */
+  withoutShift: WithoutShiftCredit[];
   outside: OutsideSale[];
   outsideMoney: OutsideMoney;
   /** Everyone's work of the read, on the pages asked. */
@@ -53,12 +55,12 @@ export function teamMoneyFromRows(
     logins: known.logins,
   };
   // What a shift merely holds settles the old count alone.
-  const { result, money, credits } = teamShiftMoneyOf({
+  const { result, money, withoutShift, credits } = teamShiftMoneyOf({
     days, until, now, shifts: pieces("shift").map((shift) => ({ ...shift, held: [] })), lastWriters: new Map(),
     firstActivity: known.firstActivity, knownSince: known.knownSince, rule,
   });
   const outside = outsideByRule({ from: window.from, to: window.to, sales: all, rule, oldWay: [], credits, heldByRuled: new Set() })
     // Nobody's is the owner's alone to see, the rest of a sale claimed below its net too.
     .filter((one) => viewer.owner || one.home !== "nobody");
-  return { rule: known, window, read, result, money, outside, outsideMoney: outsideMoneyByRule(outside, window.dates), works };
+  return { rule: known, window, read, result, money, withoutShift, outside, outsideMoney: outsideMoneyByRule(outside, window.dates), works };
 }

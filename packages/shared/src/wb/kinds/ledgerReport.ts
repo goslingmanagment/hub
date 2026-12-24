@@ -11,6 +11,8 @@
 export interface WbLedgerReportDoc {
   everyone?: WbLedgerReportsDay;
   own?: WbOwnLedgerReport[];
+  /** Beside `own`: what the person's day pays by (`reportSumOf`), a report handed in in Hub too; null — neither it nor a post. */
+  payBaseMills?: number | null;
 }
 
 export interface WbLedgerReportsDay {

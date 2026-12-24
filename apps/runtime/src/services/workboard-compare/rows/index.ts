@@ -1,7 +1,9 @@
+import { accountCurrentShiftCheck } from "./accountCurrentShift.ts";
 import { accountPotsCheck } from "./accountPots.ts";
 import { accountPayCheck } from "./accountPay.ts";
 import { accountReportsCheck } from "./accountReports.ts";
 import { accountShiftLiveCheck } from "./accountShiftLive.ts";
+import { accountShiftJournalCheck } from "./accountShiftJournal.ts";
 import { accountShiftNumbersCheck } from "./accountShiftNumbers.ts";
 import { accountStartCheck } from "./accountStart.ts";
 import type { AnyRowsCheck } from "./check.ts";
@@ -31,8 +33,10 @@ import { teamNewcomersCheck } from "./teamNewcomers.ts";
 import { teamChatterNumbersCheck } from "./teamChatterNumbers.ts";
 import { shiftReportCheck } from "./shiftReport.ts";
 import { shiftReportCurrentCheck } from "./shiftReportCurrent.ts";
+import { shiftReportNotesCheck } from "./shiftReportNotes.ts";
 import { shiftReportsListCheck } from "./shiftReportsList.ts";
 import { teamPeopleCheck } from "./teamPeople.ts";
+import { teamPeopleSummaryCheck } from "./teamPeopleSummary.ts";
 import { teamQuestionsCheck } from "./teamQuestions.ts";
 import { teamRolesCheck } from "./teamRoles.ts";
 import { teamShiftReportsCheck } from "./teamShiftReports.ts";
@@ -45,10 +49,12 @@ import { workboardTodayCheck } from "./workboardToday.ts";
 
 /** One for every builder: a read of Workboard answered from the rows with no check here is not served. */
 export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
+  accountCurrentShiftCheck,
   accountPotsCheck,
   accountPayCheck,
   accountReportsCheck,
   accountShiftLiveCheck,
+  accountShiftJournalCheck,
   accountShiftNumbersCheck,
   accountStartCheck,
   clientSendCustodyListCheck,
@@ -77,8 +83,10 @@ export const ROWS_CHECKS: readonly AnyRowsCheck[] = [
   teamChatterNumbersCheck,
   shiftReportCheck,
   shiftReportCurrentCheck,
+  shiftReportNotesCheck,
   shiftReportsListCheck,
   teamPeopleCheck,
+  teamPeopleSummaryCheck,
   teamQuestionsCheck,
   teamRolesCheck,
   teamShiftReportsCheck,

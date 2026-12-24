@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { pairReportLines, type PairLine, type PairSale } from "../apps/runtime/src/services/report-line-pairs.ts";
+import { pairReportLines, type PairLine, type PairSale } from "../packages/shared/src/index.ts";
 
-// Which line of a person's reports pays which of their sales (report-line-pairs.ts): by the line's reference — the
+// Which line of a person's reports pays which of their sales (shared wb/rules/report-line-pairs.ts): by the line's reference — the
 // platform's, or Hub's own id of the sale — and, for an amount added by hand in words, by the page, the amount to the
 // cent and the sale's Moscow time in those words. Invented sales and amounts.
 

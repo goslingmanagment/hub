@@ -14,8 +14,9 @@ import {
   type StatsShift,
 } from "../apps/workboard/src/screens/my-shifts/model.ts";
 
-/** Hub pairs (contracts own-shift-rows.ts, run by the server's `accountShifts`); the screen labels the rows. */
-const joinShifts = (input: Parameters<typeof pairShiftsWithReports>[0]) => rowsOf(pairShiftsWithReports(input));
+/** Hub pairs (shared wb/own-shift-rows.ts, run by the server's `accountShifts`); the screen labels the rows. */
+const pair = pairShiftsWithReports<StatsShift, AccountShiftReport, ShiftReportsListResponse["shifts"][number]>;
+const joinShifts = (input: Parameters<typeof pair>[0]) => rowsOf(pair(input));
 
 // Workboard's «Мои смены» and «Сегодня»: a chatter's shifts (Hub) and their reports (the agency
 // ledger: the agent's draft, the chatter's post in «Отчётность», or both) as one

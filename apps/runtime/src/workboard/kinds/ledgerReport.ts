@@ -1,11 +1,11 @@
 import {
   listPersonCodes, listUserNames, listWbLedgerReportDays, listWbLedgerReporters, readWbLedgerBodies, type WbLedgerFeed, type WbMark,
 } from "@agency_hub_core/db";
-import type { WbLedgerReportDoc, WbLedgerReportsDay } from "@agency_hub_core/shared";
+import { reportSumOf, type WbLedgerReportDoc, type WbLedgerReportsDay } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import { hubUsersOf } from "../../services/ledger-answers.ts";
-import { reportBodiesOf, shiftReportsOf, teamReportsOf } from "../../services/ledger-report-rules.ts";
+import { reportBodiesOf, reportPageOf, shiftReportsOf, teamReportsOf } from "../../services/ledger-report-rules.ts";
 import type { WbComputed, WbKind } from "../kind.ts";
 import type { WbRead } from "../read.ts";
 
@@ -19,7 +19,7 @@ export const ledgerReportKind: WbKind<WbLedgerReportDoc, WbLedgerReportsDay | nu
   kind: "ledgerReport",
   lane: "work",
   stage: 4,
-  schema: 1,
+  schema: 2,
   inputs: [
     { table: "wb_ledger_raw", keysOf: ofBodies },
     // Who a person is in Hub is found by the login's name.
@@ -50,8 +50,10 @@ export const ledgerReportKind: WbKind<WbLedgerReportDoc, WbLedgerReportsDay | nu
       }
       const audience = { persons: [personId] };
       if (reports === null) return [{ ...row, doc: {}, ownerDoc: null, audience }];
-      const own = shiftReportsOf(reports.drafts.filter((draft) => draft.person === code), reports.days.filter((one) => one.person === code));
-      return own.length === 0 ? [] : [{ ...row, doc: { own }, ownerDoc: null, audience }];
+      const days = reports.days.filter((one) => one.person === code);
+      const own = shiftReportsOf(reports.drafts.filter((draft) => draft.person === code), days);
+      const payBaseMills = reportSumOf({ pages: days.map(reportPageOf) }, null);
+      return own.length === 0 && payBaseMills === null ? [] : [{ ...row, doc: { own, payBaseMills }, ownerDoc: null, audience }];
     });
   },
   forViewer: ({ doc, ownerDoc }): WbLedgerReportDoc => (ownerDoc === null ? doc : { ...doc, everyone: ownerDoc }),

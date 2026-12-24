@@ -245,7 +245,7 @@ describe("the rows of the agency ledger", () => {
     ].sort());
     expect(await paths("vera", "ledgerPay")).toEqual([...mirrored, "own"]);
     expect(await paths("annushka", "ledgerReport")).toEqual([
-      ...under("own[]", "cutAt draftTotalMills id lines[] postedAt reportDate savedAt source status totalMills version versions windowFrom windowTo"),
+      "payBaseMills", ...under("own[]", "cutAt draftTotalMills id lines[] postedAt reportDate savedAt source status totalMills version versions windowFrom windowTo"),
       ...under("own[].lines[]", line), ...under("own[].pages[]", "amountMills draftMills pageLabel postState postedMills"),
     ].sort());
 

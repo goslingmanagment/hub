@@ -1,6 +1,7 @@
 import type { TeamShiftSalesQuery, TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type Database, type ShiftSale } from "@agency_hub_core/db";
 import {
+  pagesKey, TEAM_NOW_DAYS,
   contestedSales, outsideByRule, outsideMoney, outsideMoneyByRule, placedByRule, salesNoShiftHolds, salesOfWork, settleOutsideShifts, shiftSalesWindow, shownNumbersOf,
   teamShiftMoneyOf, visitsAround, WORK_LONGEST_MS,
   type OutsideSale, type RuledShiftsInput, type ShiftMoney, type WithoutShiftCredit,
@@ -279,9 +280,6 @@ export interface TeamWindowInput {
   hideNobody: boolean;
 }
 
-/** How far back «who is on shift now» and «the last shift» read, days (as `teamShifts` from Workboard). */
-export const TEAM_NOW_DAYS = 7;
-
 /** One current shift's numbers: what they are read from, and its stored row (null — none fresh: counted live or pending). */
 export interface WindowShiftNumbers {
   job: ShiftJob;
@@ -308,9 +306,6 @@ export interface TeamWindow {
 }
 
 export const numbersKey = (userId: number, startedAt: number) => `${userId}:${startedAt}`;
-
-/** Pages as a key: "all", or the ids in order. Pure. */
-export const pagesKey = (pages: "all" | readonly number[]) => (pages === "all" ? "all" : `[${[...pages].sort((a, b) => a - b).join(",")}]`);
 
 /**
  * The single-flight key of a team window: what the window's answer depends on — its Moscow days, the money's pages, the

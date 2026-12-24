@@ -1,7 +1,7 @@
 import { teamShiftSalesBuilder, type WbTeamShiftSales, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
 
 import { listPageSummaries } from "../../reporting.ts";
-import { readTeamShiftSales } from "../../team-shift-sales.ts";
+import { readTeamShiftSales, withWeeklyPace } from "../../team-shift-sales.ts";
 import { teamPagesFor } from "../../teams.ts";
 import { rowsCheck, type RowsAsk, type RowsCheck } from "./check.ts";
 
@@ -25,7 +25,8 @@ export async function periodsAsked({ app, principal, days }: RowsAsk): Promise<{
 export const teamShiftSalesExactly: RowsCheck<WbTeamShiftSalesQuery, WbTeamShiftSales | null> = {
   builder: teamShiftSalesBuilder,
   questions: async (ask) => (await periodsAsked(ask)).flatMap((query) => [query, ...(query.days === 7 ? [{ ...query, with: "numbers" as const }] : [])]),
-  old: async (app, principal, query, now) => readTeamShiftSales(app, principal, { query, pageScope: await teamPagesFor(app, principal) }, now),
+  old: async (app, principal, query, now) =>
+    withWeeklyPace(app, principal, query, await readTeamShiftSales(app, principal, { query, pageScope: await teamPagesFor(app, principal) }, now)),
   nullLeavesIt: true,
 };
 

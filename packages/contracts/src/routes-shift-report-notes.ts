@@ -18,9 +18,6 @@ import { z } from "zod";
 import { CHATTER_STATS_MAX_DAYS } from "./chatter-stats.ts";
 import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 
-/** The sales a note lists at most (`unreported.sales`); its `count` and `mills` are of all of them. */
-export const SHIFT_REPORT_NOTE_SALES_MAX = 12;
-
 /** The window of «Смены» and «Мои смены» (`teamShiftSales`, `accountChatterStats`): the same days, the same shifts. */
 export const shiftReportNotesQuerySchema = z.object({
   /** Whole Moscow days back from the window's last day (`until`, default today), that day included. */
@@ -52,7 +49,7 @@ export const shiftReportNoteSchema = z.object({
   /**
    * Sales of the day's shifts, the person's by the rule, that no counted line of any of their reports pays — of the
    * reports from 2 days before the window to 8 days after it (a late sale is paid in a later report). Only for a day
-   * with a saved breakdown. `sales` — the oldest first, at most SHIFT_REPORT_NOTE_SALES_MAX.
+   * with a saved breakdown. `sales` — the oldest first, at most SHIFT_REPORT_NOTE_SALES_MAX (shared wb/rules/report-note.ts).
    */
   unreported: z.object({
     count: z.number().int().nonnegative(),

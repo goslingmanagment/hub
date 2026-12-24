@@ -100,8 +100,20 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - The shifts' money is counted in one place, pure, for the old reads and for the rows: `packages/shared/src/wb/sale-credit.ts`
     (whom a home credits), `shift-money.ts` (a team's shifts, what is outside them), `own-stats.ts` (a person's), `team-reports.ts`
     (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
-    made so. Null — a day before the screens count by the rule (`sale_rule_switch`), a page not this reader's — is asked of the
-    old read. The owner's plan of the week (`weeklyPace`) Hub adds to the answer on both roads.
+    made so, and `teamPeopleSummary` (`people-summary.ts`: a line a person). Null — a day before the screens count by the rule
+    (`sale_rule_switch`), a page not this reader's — is asked of the old read. What the AI cost is in no row: the server gives it
+    to the builder as a part of its question, for the owner.
+  - `guide` — a person's estimate of a week as the job left it, theirs and the owner's. How the week goes against it (`weeklyPace`)
+    moves with every minute, so it is in no row: `packages/shared/src/wb/rules/weekly-pace.ts` counts it at the moment asked.
+  - A person's own journal (`accountShiftJournal`) and the shift going on (`accountCurrentShift`) have no kind: `own-stats-rows.ts`
+    counts the statistics of every login of theirs of `work`, `sale` and `shift`, and `own-shift-rows.ts` pairs each shift with its
+    reports (`ledgerReport`, `report`), the one pairing on both roads. Asked of the old read: a login of nobody, days before the
+    rule or before what the rows hold, and the journal also while the ledger's mirror stands still. Messages sent outside every
+    piece of work are in no row, so they are missing from the rows' count of how one's messages were written.
+  - `shiftReportNotes` has no kind either: a day's note is made at the moment asked of the shifts' money and of the report's sum
+    in `ledgerReport` (`rules/report-note.ts`). A day with a breakdown saved in the ledger is paired line by line by the platform's
+    references, which no row has: Hub's own read answers it. Whose a report is the rows know by the registry's code, the old
+    read only by a login of the same name, so a person who signs in otherwise has notes in the rows alone.
   - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of
@@ -184,7 +196,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 | What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts`, read by `shift-report-read.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |
 | What is due on a report: the check, «Подтвердите» after 10 minutes, the signature, a take still asked | `workboard/deadlines.ts`: the scheduler's leader every 3 s, each write on the board for its own report; the worker's 10-minute pass is the backstop | A GET writes nothing (`tests/read-only-gets.integration.test.ts`): never move a report from a read. The three may meet on one report, so every step decides again under the lock. The ledger gets 5 s, outside every lock |
-| Report lines against sales | `report-line-pairs.ts`, shown by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |
+| Report lines against sales | `packages/shared/src/wb/rules/report-line-pairs.ts`, a day's note of them `report-note.ts` beside it, read by `shift-report-notes.ts` | One pairing, by the sale's reference. Screens show the named difference, never a second sum |
 | A sale's way to a payout | `sale-chain.ts` (reads only) | Says «неизвестно» when a source does not answer |
 | What holds a payout | `payout-sale-blockers.ts` | One selector for Workboard and `hub sale questions --person`: all logins and pages of the person |
 | Pots | `pots.ts` (writes), `pots-books.ts` (what a pot holds, whose it is on a day), `pots-rules.ts` → `pots`, `pot_distributions`, `pot_distribution_parts` | Base in mills, no pay and no rates. The balance is derived, not stored. A distribution is reversed, never edited. Days before `pots_from` (2026-11-28) are the ledger's. The ledger reads `pots-feed.ts` |

@@ -7,7 +7,7 @@ import {
   type TeamNewcomersResponse,
   type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
-import { accountShiftLiveBuilder, teamNewcomersBuilder, workboardTodayBuilder } from "@agency_hub_core/shared";
+import { accountCurrentShiftBuilder, accountShiftJournalBuilder, accountShiftLiveBuilder, teamNewcomersBuilder, workboardTodayBuilder } from "@agency_hub_core/shared";
 
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireOwner, requireSessionUser } from "../../services/auth.ts";
@@ -20,6 +20,7 @@ import { readTeamNewcomers } from "../../services/team-newcomers.ts";
 import { readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { ledPagesFor, teamPagesFor } from "../../services/teams.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
+import { fromLedgerRows } from "../../workboard/ledger-read.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
@@ -65,13 +66,15 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    // The rows carry the person's drafts («черновик $…»), which change under their hands: such a journal is never kept,
-    // only the statistics in it (chatter-stats.ts). Any other is kept for seconds: the ledger's reports are in it.
-    const drafts = await readsOwnDrafts(appContext.db, principal);
-    return analyticsRead(appContext, reply, {
-      op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query,
-      ...(drafts ? {} : { keep: screenKeep("sales", "shifts", "sent", "report", "people") }),
-    }, (app) => readAccountShiftJournal(app, principal, request.query));
+    return fromLedgerRows<typeof request.query, AccountShiftJournalResponse>(appContext, principal, accountShiftJournalBuilder, request.query, async () => {
+      // The rows carry the person's drafts («черновик $…»), which change under their hands: such a journal is never kept,
+      // only the statistics in it (chatter-stats.ts). Any other is kept for seconds: the ledger's reports are in it.
+      const drafts = await readsOwnDrafts(appContext.db, principal);
+      return analyticsRead(appContext, reply, {
+        op: "accountShiftJournal", lane: laneOfDays(request.query.days), principal, query: request.query,
+        ...(drafts ? {} : { keep: screenKeep("sales", "shifts", "sent", "report", "people") }),
+      }, (app) => readAccountShiftJournal(app, principal, request.query));
+    });
   });
 
   // «Сейчас на смене» of «Мои смены»: the shift going on, polled each minute; never kept by a cache on the way.
@@ -80,8 +83,9 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
     reply.header("cache-control", "private, no-store");
-    return analyticsRead(appContext, reply, { op: "accountCurrentShift", lane: "fast", principal },
+    const old = (): Promise<AccountCurrentShiftResponse> => analyticsRead(appContext, reply, { op: "accountCurrentShift", lane: "fast", principal },
       (app) => readAccountCurrentShift(app, principal));
+    return await fromRows<Record<never, never>, AccountCurrentShiftResponse | null>(appContext, principal, accountCurrentShiftBuilder, {}, old) ?? await old();
   });
 
   // «Моя смена» live: the person's own shift going on, five numbers, polled each minute; never kept by a cache on the way.
