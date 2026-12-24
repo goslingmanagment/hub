@@ -111,6 +111,18 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   // A deleted last line can expose neither its caption nor an earlier line as the latest one.
   await pool.query("update message_archive set deleted_at=now() where account_id=$1 and message_ref='47004'", [id]);
   expect(await latest()).toMatchObject([{ member, kind: "deleted", sender: null, text: "", media: 0 }]);
+
+  // A thousand larger spenders must not push this chat out of the list, page totals, history or shared dates.
+  await pool.query(`with ahead as (
+    insert into fans (platform,platform_user_id) select 'fansly',(980000 + n)::text from generate_series(1,1000) n returning id
+  ) insert into fan_spend_lifetime (platform_account_id,fan_id,gross_amount_mills,creator_net_amount_mills,last_transaction_at)
+    select s.platform_account_id,a.id,s.gross_amount_mills+1,s.creator_net_amount_mills,now()
+    from ahead a cross join fan_spend_lifetime s where s.platform_account_id=$1 and s.fan_id=$2`, [id, member]);
+  const expanded = await list();
+  expect(expanded).toMatchObject({ total: 1001, loaded: 1001 });
+  expect(expanded.rows.at(-1)).toMatchObject({ member, rank: 1001 });
+  expect((await pulseHistory(app, scope, member)).messages.at(-1)?.kind).toBe("deleted");
+  expect(await setDay(2)).toEqual({ revision: 3 });
 }, INTEGRATION_TEST_TIMEOUT_MS);
 
 it("marks the weeks a fan was active on the model's other page, each from its Sunday to the next one", async (ctx) => {

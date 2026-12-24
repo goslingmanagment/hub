@@ -2,7 +2,7 @@ import type { WbPageDoc } from "../kinds/page.ts";
 import type { WbPulseFan } from "../kinds/pulse.ts";
 import type { WbPulsePageDoc, WbPulseStanding } from "../kinds/pulsePage.ts";
 import type { WbRowSource } from "../rows.ts";
-import { PULSE_STANDING, pulseAccessAt, pulsePriority } from "../rules/pulse.ts";
+import { pulseAccessAt, pulsePriority } from "../rules/pulse.ts";
 import type { WireRow } from "../types.ts";
 
 /** What the reads of «Пульс» share: a page as they name it, its figures, its fans in their places. */
@@ -36,15 +36,14 @@ export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbP
   const placed = (legacy: boolean, skipped: readonly number[]) => {
     const taken = new Set(skipped);
     let place = 0;
-    return fans.filter((row) => (row.x.account === "legacy") === legacy).flatMap(({ x: { score, last: _, contact, otherContact, ...fan } }): WbPulseFan[] => {
+    return fans.filter((row) => (row.x.account === "legacy") === legacy).map(({ x: { score, last: _, contact, otherContact, ...fan } }): WbPulseFan => {
       do place += 1; while (taken.has(place));
-      if (place > PULSE_STANDING) return [];
       const seenAt = seen[fan.member] ?? null;
       const access = pulseAccessAt(fan.access, seenAt, at);
-      return [{
+      return {
         ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
         rank: legacy ? null : place, seenAt, access, priority: pulsePriority({ score, ...fan, access }, seenAt, at),
-      }];
+      };
     });
   };
   return [...placed(false, board.skipped.active), ...placed(true, board.skipped.legacy)];

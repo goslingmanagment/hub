@@ -8,9 +8,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const ms = (value: string | null) => (value ? Date.parse(value) : 0);
 
-/** So many fans of each standing, the active and the legacy one, are in the list. */
-export const PULSE_STANDING = 1_000;
-
 /** What the queues ask of a row. */
 export type WbPulseQueued = Pick<WbPulseFan, "account" | "access" | "shift" | "reconnect" | "lane" | "reason" | "signal" | "hasChat" | "grossMills" | "fundraiser"
   | "review" | "important" | "lastByMe" | "teamDate" | "nextCheck" | "recentReturn" | "caution" | "dispatch" | "lastTip" | "queue">;
