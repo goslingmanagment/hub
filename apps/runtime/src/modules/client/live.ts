@@ -13,13 +13,12 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
-import { readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary } from "../../services/shift-review.ts";
-import { readReadySummary } from "../../services/shift-review-ready.ts";
+import { readShiftReviewChat, readShiftReviewSearch } from "../../services/shift-review.ts";
 import { readNavAside } from "../../services/workboard-nav.ts";
 import { readWorkboardLive } from "../../workboard/live.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { computedShiftReview, sharedShiftReview } from "./shift-review-read.ts";
+import { sharedShiftReview, sharedShiftReviewSummary } from "./shift-review-read.ts";
 
 /**
  * Workboard's quick reads (contracts, routes-workboard-live.ts): «what changed» — one handler under two addresses, the
@@ -64,8 +63,7 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
     schema: routeSchemas.teamShiftReviewSummary,
   }, async (request, reply): Promise<TeamShiftReviewSummaryResponse> => {
     const principal = await requirePrincipal(request);
-    return await readReadySummary(appContext, principal, request.query)
-      ?? readShiftReviewSummary(appContext, principal, request.query, { review: (query) => computedShiftReview(appContext, reply, principal, query) });
+    return sharedShiftReviewSummary(appContext, reply, principal, request.query);
   });
 
   server.get("/api/v1/team/shift-review/chat", {
