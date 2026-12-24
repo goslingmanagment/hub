@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isHubBeta } from "@/lib/hubEdition";
 import type { ReactNode } from "react";
 import { Search, RefreshCw, X } from "lucide-react";
 import { Link, useInRouterContext, useLocation, useParams } from "react-router";
@@ -289,6 +290,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
 }) {
   const { data, isLoading, isError, isFetching, refetch } = useAdminConfig();
   const searchRef = useRef<HTMLInputElement>(null);
+  const filtersStart = useRef<HTMLDivElement>(null);
   const featureBackRef = useRef<HTMLAnchorElement>(null);
   const [query, setQuery] = useState("");
   const [subsystem, setSubsystem] = useState("");
@@ -387,7 +389,12 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
           {". Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить."}
         </div>
       )}
-      <div className="space-y-3" hidden={feature !== null && !scopeExpanded}>
+      {isHubBeta && !feature && <div ref={filtersStart} className="hub-config-start" aria-hidden />}
+      <div className={feature ? "space-y-3" : "space-y-3 hub-config-filters"} hidden={feature !== null && !scopeExpanded}
+        onChangeCapture={() => {
+          const top = filtersStart.current;
+          if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
+        }}>
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-0 flex-1 basis-64">
             <span className="sr-only">Поиск настроек</span>

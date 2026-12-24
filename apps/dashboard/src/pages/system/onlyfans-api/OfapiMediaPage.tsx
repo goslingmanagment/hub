@@ -1,5 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
 import { useAuthMe } from "@/api/queries";
@@ -82,6 +82,10 @@ export function OfapiMediaPage() {
   const [view, setView] = useState<"catalog" | "albums" | "uploads">("catalog");
   const [fileSearch, setFileSearch] = useState("");
   const needle = fileSearch.trim().toLowerCase();
+  const catalog = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (isHubBeta && catalog.current) catalog.current.scrollTop = 0;
+  }, [pageId, offset, needle]);
   const matches = !needle ? saved.data?.media : saved.data?.media.filter((item) =>
     [item.filename, item.mediaRef, item.providerType, item.providerType && providerTypeLabels[item.providerType]]
       .join(" ").toLowerCase().includes(needle));
@@ -349,8 +353,8 @@ export function OfapiMediaPage() {
             )}
           </div>
           {collectionPreview && collectionPreview.selection.length > 1 && <div className="px-6 pt-4">{collectionConfirm}</div>}
-          <div className="overflow-x-auto">
-            <table className="data-table">
+          <div className="overflow-x-auto" ref={catalog}>
+            <table className="data-table hub-records">
               <thead>
                 <tr>
                   <th>Файл</th>
@@ -376,16 +380,16 @@ export function OfapiMediaPage() {
                         {media.providerType ? ` · ${providerTypeLabels[media.providerType] ?? media.providerType}` : ""}
                       </span>
                     </td>
-                    <td>
+                    <td data-cell="wide">
                       {media.hasError
                         ? <span className="badge badge-danger">Ошибка у OnlyFans</span>
                         : <span className={readyBadge(media.isReady)}>{ready(media.isReady)}</span>}
                     </td>
-                    <td className="muted whitespace-nowrap">
+                    <td data-field="Размер" className="muted whitespace-nowrap">
                       {media.width !== null && media.height !== null ? `${media.width}×${media.height} · ` : ""}
                       {media.bytes === null ? "размер неизвестен" : formatSize(media.bytes)}
                     </td>
-                    <td className="muted">
+                    <td data-field="Согласия" className="muted">
                       {media.releaseForms.length
                         ? (
                           <details className="help sys-consent">
@@ -402,7 +406,7 @@ export function OfapiMediaPage() {
                         )
                         : "Нет"}
                     </td>
-                    <td className="text-right">
+                    <td data-cell="action" className="text-right">
                       {owner && media.materialKind === "vault" && (
                         <RowMenu
                           label={`Действия файла ${media.filename ?? media.mediaRef}`}

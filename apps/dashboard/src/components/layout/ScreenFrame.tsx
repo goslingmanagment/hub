@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { useBetaLayout } from "@/lib/useBetaLayout";
 import { Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, CircleHelp } from "lucide-react";
 import { useOfapiStatus } from "@/api/waiting";
@@ -21,12 +22,13 @@ import {
   type Section,
   type SectionTab,
 } from "@agency_hub_core/ui/screens";
-import { trafficBackLink } from "@/lib/trafficNavigation";
+import { scopedTraffic, trafficBackLink } from "@/lib/trafficNavigation";
 import { workboardHere } from "@/lib/navigation";
 import { PageScopeGate } from "./PageScopeGate.js";
 import { PageFilterChip } from "./PageFilterChip.js";
 import { PeriodControl, PeriodMissingNote } from "./PeriodControl.js";
 import { usePageFilter, usePageFilterSync } from "./usePageFilter.js";
+import { BetaScreen, useListCrumb } from "./ListHistory.js";
 
 export function ScreenFallback() {
   return <div role="status" className="py-16 text-center text-sm text-text-muted">Загружаем экран…</div>;
@@ -45,12 +47,13 @@ function linkTo(target: Screen, current: URLSearchParams): string {
 }
 
 function Crumbs({ crumbs }: { crumbs: readonly Crumb[] }) {
+  const destination = useListCrumb();
   return (
     <nav aria-label="Где вы находитесь" className="page-crumbs">
       {crumbs.filter((crumb, index) => !isHubBeta || !crumb.to || crumb.to !== crumbs[index + 1]?.to).map((crumb, index) => (
         <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1">
           {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
-          {crumb.to ? <Link to={trafficBackLink(crumb.to)}>{crumb.label}</Link> : <span>{crumb.label}</span>}
+          {crumb.to ? <Link {...destination(trafficBackLink(crumb.to))}>{crumb.label}</Link> : <span>{crumb.label}</span>}
         </span>
       ))}
     </nav>
@@ -70,10 +73,15 @@ function SubRow({ sectionTab, role, screen, search }: { sectionTab: SectionTab; 
  * product: a page load on the team's name).
  */
 function OutsideLinks({ outside, role }: { outside: NonNullable<Section["outside"]>; role: Role }) {
+  const { page } = usePageFilter();
+  const { pathname } = useLocation();
   if (outside.site === "hub") {
     // Another section of Hub itself: a link inside the console.
     return (
       <span className="section-outside">
+        {isHubBeta && page && (pathname === "/stats" || pathname.startsWith("/stats/")) && (
+          <Link className="section-tab" to={scopedTraffic("/traffic/sources", page)}>Трафик страницы <ArrowUpRight size={14} aria-hidden /></Link>
+        )}
         {outside.links.map((link) => <Link key={link.to} className="section-tab" to={link.to} title={link.title}>{link.label}</Link>)}
       </span>
     );
@@ -110,6 +118,7 @@ function SectionRow({ section, role, screen, search }: { section: Section; role:
 /** One navigation row leaves the full width for administration tables. Use
  * the screen registry for access and URLs, including entries without a deep page. */
 function AdminRow({ section, role, screen, search }: { section: Section; role: Role; screen: Screen; search: URLSearchParams }) {
+  const wide = useBetaLayout("(min-width: 1560px)");
   const tabs = visibleSectionTabs(section, role);
   const items = tabs.flatMap((tab) => tabRow(tab, role).map((target) => ({
     id: target.id,
@@ -117,11 +126,12 @@ function AdminRow({ section, role, screen, search }: { section: Section; role: R
     label: target.id === "settings-limits" ? "Лимиты ИИ" : target.id === "settings-personas" ? "Персоны ИИ" : target.label,
   })));
   const primary = section.id === "system" ? ["system-collection", "system-failures", "system-history-requests", "system-state", "system-reports"] : items.map((item) => item.id);
+  const other = items.filter((item) => !primary.includes(item.id));
   return (
     <SectionTabs label={section.title}
       current={items.find((item) => item.id === screen.id)?.to}
-      items={primary.flatMap((id) => items.filter((item) => item.id === id))}
-      more={items.filter((item) => !primary.includes(item.id))}
+      items={[...primary.flatMap((id) => items.filter((item) => item.id === id)), ...(wide ? other : [])]}
+      more={wide ? [] : other}
     />
   );
 }
@@ -217,7 +227,7 @@ function FilterNotices() {
         Страница «{filter.rejected}» не найдена или недоступна.{shown}
       </Notice>,
     );
-  } else if (filter.substituted !== null) {
+  } else if (filter.substituted !== null && !isHubBeta) {
     notices.push(
       <Notice key="substituted" role="status">Статистика только по одной странице. Показана {filter.substituted}.</Notice>,
     );
@@ -321,7 +331,7 @@ export function ScreenFrame() {
 
   return (
     <ScreenFrameContext.Provider value={frame}>
-      <div className="hub-screen min-w-0" data-screen={screen.id} data-section={screen.section}>
+      <BetaScreen key={`${auth?.user.id}:${role}`} id={screen.id} section={screen.section}>
         {crumbs && <Crumbs crumbs={crumbs} />}
         <div className="page-bar">
           {/* The deep screen's own name lands here; until it is known, the screen's kind. */}
@@ -335,6 +345,11 @@ export function ScreenFrame() {
             <div ref={setActionsSlot} className="page-actions" />
             {headerPeriodOf(screen) && <PeriodControl />}
             <PageFilterChip />
+            {filter.substituted && !filter.rejected && (
+              <span className="hub-auto-page" role="status" title="Статистика доступна по одной странице. Выбрана автоматически">
+                Автовыбор<span className="sr-only"> страницы · {filter.substituted}</span>
+              </span>
+            )}
           </div>
         </div>
         <div className="page-meta">
@@ -349,7 +364,7 @@ export function ScreenFrame() {
         )}
         {section?.nav === "side" && !deep && <AdminRow section={section} role={role} screen={screen} search={search} />}
         {body}
-      </div>
+      </BetaScreen>
     </ScreenFrameContext.Provider>
   );
 }

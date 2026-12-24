@@ -1,3 +1,5 @@
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { isHubBeta } from "@/lib/hubEdition";
 import { FindField } from "@/components/ui/FindField";
 import { Initials } from "@/components/ui/Initials";
@@ -61,8 +63,8 @@ export function AiLimitsPage() {
   const { hash } = useLocation();
   const { data, isLoading, isError, isFetching, isPlaceholderData, refetch, dataUpdatedAt } = useAdminAiChatterLimits(day, live);
   const [editing, setEditing] = useState<AdminAiChatterLimit | null>(null);
-  const [cut, setCut] = useState<"all" | "pool" | "blocked">("all");
-  const [query, setQuery] = useState("");
+  const [cut, setCut] = useListState<"all" | "pool" | "blocked">("cut", "all");
+  const [query, setQuery] = useListState<string>("query", "");
   const [lit, setLit] = useState<number | null>(null);
 
   const term = query.trim().toLowerCase();
@@ -155,7 +157,8 @@ export function AiLimitsPage() {
                 <FindField label="Логин или роль" value={query} onChange={setQuery} />
               </div>
             )}
-            {rows.length === 0 && <StatusPanel title="Нет подходящих сотрудников" action={<button type="button" className="btn btn-sm" onClick={reset}>Сбросить фильтры</button>} />}
+            {rows.length === 0 && <SearchFallback title="Нет подходящих сотрудников" count={term ? matching.length : 0}
+              widen={() => setCut("all")} reset={reset} />}
             <div className="table-wrap" hidden={!rows.length}>
               <table className="data-table settings-limits-table">
                 <thead>

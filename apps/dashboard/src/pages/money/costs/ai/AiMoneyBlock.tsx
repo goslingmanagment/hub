@@ -279,7 +279,7 @@ export function AiMoneyBlock() {
           </div>
         )}
         <div className="table-wrap mt-4">
-          <table className="data-table" aria-label="Счета Anthropic">
+          <table className="data-table hub-records" aria-label="Счета Anthropic">
             <thead>
               <tr>
                 <th scope="col">Счёт</th>
@@ -317,13 +317,13 @@ export function AiMoneyBlock() {
                           </div>
                         </div>
                       </td>
-                      <td className="num">
+                      <td data-field="За сутки" className="num">
                         {formatAiUsd(account.spent.last24hMicroUsd)}
                         <div className="ai-sub">{callsWord(account.requests.last24h)}</div>
                       </td>
-                      <td className="num">{formatAiUsd(account.spent.last7dMicroUsd)}</td>
-                      <td className="num">{formatAiUsd(account.spent.last30dMicroUsd)}</td>
-                      <td className="num">
+                      <td data-field="За 7 дней" className="num">{formatAiUsd(account.spent.last7dMicroUsd)}</td>
+                      <td data-field="За 30 дней" className="num">{formatAiUsd(account.spent.last30dMicroUsd)}</td>
+                      <td data-field="Остаток" className="num">
                         <BalanceCell
                           key={`${account.id}-${editing?.id === account.id ? editing.mode : "view"}`}
                           account={account}
@@ -338,7 +338,7 @@ export function AiMoneyBlock() {
                           )}
                         />
                       </td>
-                      <td className="num">
+                      <td data-cell="action" className="num">
                         <RowMenu
                           label={`Действия со счётом ${account.label}`}
                           items={[
@@ -415,7 +415,7 @@ export function AiMoneyBlock() {
   const next = disabling ? [...order.slice(at + 1), ...order.slice(0, at)].find(working) ?? null : null;
 
   return (
-    <section className={isHubBeta ? "card ai-wallet" : "card"} aria-label={isHubBeta ? "Счета ИИ" : undefined} aria-labelledby={isHubBeta ? undefined : "ai-money-title"}>
+    <section id={isHubBeta ? "ai-wallet" : undefined} className={isHubBeta ? "card ai-wallet" : "card"} aria-label={isHubBeta ? "Счета ИИ" : undefined} aria-labelledby={isHubBeta ? undefined : "ai-money-title"}>
       {isHubBeta ? (
         <>
           {data && order.length > 0 ? (

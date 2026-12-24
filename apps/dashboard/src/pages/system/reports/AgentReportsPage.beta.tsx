@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { FileText } from "lucide-react";
 import { FindField } from "@/components/ui/FindField";
 import { Segmented } from "@/components/ui/Segmented";
@@ -22,8 +23,8 @@ import { isPlainRowClick } from "@/lib/rowClick";
  */
 export function AgentReportsPage() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const [cut, setCut] = useState<"all" | "stale" | "shared">("all");
+  const [query, setQuery] = useListState<string>("query", "");
+  const [cut, setCut] = useListState<"all" | "stale" | "shared">("cut", "all");
   const { data, isLoading, isError, refetch, dataUpdatedAt, isFetching } = useAgentReports();
 
   if (!data) return isLoading ? <TableSkeleton rows={4} columns={5} /> : <NoAnswerPanel retry={refetch} />;
@@ -59,7 +60,8 @@ export function AgentReportsPage() {
             ]} />
             <FindField label="Отчёт, агент или раздел" value={query} onChange={setQuery} />
           </header>
-          {rows.length === 0 && <StatusPanel title="Нет подходящих отчётов" action={<button type="button" className="btn btn-sm" onClick={() => { setCut("all"); setQuery(""); }}>Все отчёты</button>} />}
+          {rows.length === 0 && <SearchFallback title="Нет подходящих отчётов" count={term ? matches.length : 0}
+            widen={() => setCut("all")} reset={() => { setCut("all"); setQuery(""); }} />}
           <div className="table-wrap" hidden={!rows.length}>
             <table className="data-table">
               <thead>

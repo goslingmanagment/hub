@@ -47,7 +47,7 @@ function PagesCard({ off }: { off: boolean }) {
       ) : (
         <>
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table hub-records">
               <thead>
                 <tr>
                   <th>Страница</th>
@@ -62,8 +62,8 @@ function PagesCard({ off }: { off: boolean }) {
                       <Link to={buildPageRoute(page.label)} className="sys-row-link">{page.label}</Link>
                       {page.username && <span className="cell-second">@{page.username}</span>}
                     </td>
-                    <td className="muted">{connectionText(page.ofapiAuthStatus, page.ofapiAuthChangedAt)}</td>
-                    <td className="muted">
+                    <td data-field="Подключение" className="muted">{connectionText(page.ofapiAuthStatus, page.ofapiAuthChangedAt)}</td>
+                    <td data-field="Последнее событие" className="muted">
                       {page.lastEventAt ? formatDateTime(page.lastEventAt, { yearUnlessCurrent: true }) : "—"}
                       {off && page.lastEventAt && <span className="cell-second">{OFAPI_FROZEN_NOTE}</span>}
                     </td>

@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { isHubBeta } from "@/lib/hubEdition";
 import { DayLine } from "./DayLine.js";
 import type { DaySlot } from "./trafficDays.js";
 
@@ -29,26 +31,66 @@ export function WeeksChart({ slots, values, hints, max, weeks, title, format }: 
   const todayIndex = slots.findIndex((slot) => slot.when === "today");
   const style = { "--ts-slots": slots.length, "--ts-today": todayIndex } as CSSProperties;
   const scroller = useRef<HTMLDivElement>(null);
+  const count = weeks.length;
+  const [visible, setVisible] = useState(count);
+  const [first, setFirst] = useState(0);
+  const scrollable = isHubBeta && visible > 0 && visible < count;
+
+  // Fit whole weeks, including their captions. Keep native touch scrolling
+  // and give keyboard and mouse users the same one-week step.
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (box && box.scrollWidth > box.clientWidth) box.scrollLeft = box.scrollWidth;
-  }, []);
+    if (!isHubBeta || !box) return;
+    const measure = () => setVisible(Math.min(count, Math.max(1, Math.floor(box.clientWidth / 119))));
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    measure();
+    return () => observer.disconnect();
+  }, [count]);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    box.scrollLeft = box.scrollWidth;
+    setFirst(Math.max(0, count - visible));
+  }, [count, visible]);
+
+  function move(index: number) {
+    const box = scroller.current;
+    if (box) box.scrollLeft = index * box.clientWidth / visible;
+  }
+  if (scrollable) style.width = `${100 * count / visible}%`;
   return (
-    <div className="tl-chart-scroll" ref={scroller}>
-      <div className="tl-chart" style={style}>
-        <div className="ts-plot">
-          <DayLine values={values} slots={slots} max={max} size="page" labels="weekPeak" area hints={hints} title={title} {...(format ? { format } : {})} />
+    <>
+      {scrollable && (
+        <div className="tl-week-controls" role="group" aria-label="Недели на графике">
+          <button type="button" className="btn btn-icon" aria-label="На неделю раньше" disabled={first === 0} onClick={() => move(first - 1)}>
+            <ChevronLeft size={17} aria-hidden />
+          </button>
+          <span aria-live="polite" aria-atomic="true">Недели {first + 1}{visible > 1 && `–${first + visible}`} из {count}</span>
+          <button type="button" className="btn btn-icon" aria-label="На неделю позже" disabled={first + visible >= count} onClick={() => move(first + 1)}>
+            <ChevronRight size={17} aria-hidden />
+          </button>
         </div>
-        <div className="ts-plot tl-weeks">
-          {weeks.map((week) => (
-            <div key={week.label} className={week.running ? "tl-week tl-week-running" : "tl-week"}>
-              <span className="tl-week-sum">{week.text}</span>
-              <span className="tl-week-dates">{week.label}{week.running ? ", идёт" : ""}</span>
-              {week.note && <span className="tl-week-note">{week.note}</span>}
-            </div>
-          ))}
+      )}
+      <div className="tl-chart-scroll" ref={scroller} onScroll={scrollable ? (event) => {
+        const box = event.currentTarget;
+        if (box.clientWidth) setFirst(Math.max(0, Math.min(count - visible, Math.round(box.scrollLeft * visible / box.clientWidth))));
+      } : undefined}>
+        <div className="tl-chart" style={style}>
+          <div className="ts-plot">
+            <DayLine values={values} slots={slots} max={max} size="page" labels="weekPeak" area hints={hints} title={title} {...(format ? { format } : {})} />
+          </div>
+          <div className="ts-plot tl-weeks">
+            {weeks.map((week) => (
+              <div key={week.label} className={week.running ? "tl-week tl-week-running" : "tl-week"}>
+                <span className="tl-week-sum">{week.text}</span>
+                <span className="tl-week-dates">{week.label}{week.running ? ", идёт" : ""}</span>
+                {week.note && <span className="tl-week-note">{week.note}</span>}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

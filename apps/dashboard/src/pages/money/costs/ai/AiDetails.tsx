@@ -19,7 +19,7 @@ export function AiUnitPrices({ features }: { features: Spend["features"] }) {
     <section className="card" aria-labelledby="ai-unit-title">
       <div className="card-header"><h2 id="ai-unit-title" className="card-title">Цена результата: вызовы чаттеров</h2></div>
       <div className="table-wrap">
-        <table className="data-table" aria-label="Цена результата">
+        <table className="data-table hub-records" aria-label="Цена результата">
           <thead>
             <tr>
               <th scope="col">Функция</th>
@@ -34,11 +34,11 @@ export function AiUnitPrices({ features }: { features: Spend["features"] }) {
             {features.map((feature) => (
               <tr key={feature.feature}>
                 <td className="font-medium">{anyFeatureLabel(feature.feature)}</td>
-                <td className="num">{formatAiUsd(feature.costMicroUsd)}</td>
-                <td className="num">{feature.perCallMicroUsd == null ? "—" : formatAiUnitPrice(feature.perCallMicroUsd)}</td>
-                <td className="num font-medium">{feature.tracksUse && feature.perSentMessageMicroUsd != null ? formatAiUsd(feature.perSentMessageMicroUsd) : "—"}</td>
-                <td className="num">{feature.tracksUse ? formatCount(feature.sentMessages) : "—"}</td>
-                <td className="num">
+                <td data-field="Траты" className="num">{formatAiUsd(feature.costMicroUsd)}</td>
+                <td data-field="За вызов" className="num">{feature.perCallMicroUsd == null ? "—" : formatAiUnitPrice(feature.perCallMicroUsd)}</td>
+                <td data-field="За сообщение" className="num font-medium">{feature.tracksUse && feature.perSentMessageMicroUsd != null ? formatAiUsd(feature.perSentMessageMicroUsd) : "—"}</td>
+                <td data-field="Отправлено" className="num">{feature.tracksUse ? formatCount(feature.sentMessages) : "—"}</td>
+                <td data-field="Не использовано" className="num">
                   {feature.tracksUse
                     ? <>{formatAiUsd(feature.unusedMicroUsd)}<div className="ai-sub">{formatCount(feature.unusedCalls)} из {formatCount(feature.calls)}</div></>
                     : <span className="ai-sub">не отслеживается</span>}
@@ -65,7 +65,7 @@ function Cut({ title, rows, total, label }: { title: string; rows: readonly AiSp
   if (rows.length === 0) return null;
   return (
     <div className="ai-cut">
-      <table className="data-table data-table-dense" aria-label={title}>
+      <table className="data-table hub-records data-table-dense" aria-label={title}>
         <thead>
           <tr>
             <th scope="col">{title}</th>
@@ -79,10 +79,10 @@ function Cut({ title, rows, total, label }: { title: string; rows: readonly AiSp
           {rows.map((row) => (
             <tr key={row.key}>
               <td>{label ? label(row) : row.label}</td>
-              <td className="num">{formatAiUsd(row.costMicroUsd)}</td>
-              <td className="num muted">{sharePct(row.costMicroUsd, total)}</td>
-              <td className="num">{formatCount(row.calls)}</td>
-              <td className="num muted">{row.calls > 0 ? formatAiUnitPrice(Math.round(row.costMicroUsd / row.calls)) : "—"}</td>
+              <td data-field="Траты" className="num">{formatAiUsd(row.costMicroUsd)}</td>
+              <td data-field="Доля" className="num muted">{sharePct(row.costMicroUsd, total)}</td>
+              <td data-field="Вызовов" className="num">{formatCount(row.calls)}</td>
+              <td data-field="За вызов" className="num muted">{row.calls > 0 ? formatAiUnitPrice(Math.round(row.costMicroUsd / row.calls)) : "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -105,7 +105,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
     <Disclosure label="Подробнее" lazy className="ai-details">
       <DetailSection title="Из чего складывается цена" note={`вход без кэша ${sharePct(parts.inputMicroUsd, total)}, выход и рассуждения ${sharePct(parts.outputMicroUsd, total)}`}>
         <div className="table-wrap">
-          <table className="data-table data-table-dense" aria-label="Из чего складывается цена">
+          <table className="data-table hub-records data-table-dense" aria-label="Из чего складывается цена">
             <thead>
               <tr>
                 <th scope="col">Функция</th>
@@ -119,16 +119,16 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
             </thead>
             <tbody>
               {data.breakdowns.feature.map((row) => {
-                const cell = (value: number) => <td className="num">{formatAiUsd(value)} <span className="ai-sub-inline">{sharePct(value, row.costMicroUsd)}</span></td>;
+                const cell = (label: string, value: number) => <td data-field={label} className="num">{formatAiUsd(value)} <span className="ai-sub-inline">{sharePct(value, row.costMicroUsd)}</span></td>;
                 return (
                   <tr key={row.key}>
                     <td>{anyFeatureLabel(row.key)}</td>
-                    {cell(row.parts.inputMicroUsd)}
-                    {cell(row.parts.cacheReadMicroUsd)}
-                    {cell(row.parts.cacheWriteMicroUsd)}
-                    {cell(row.parts.outputMicroUsd)}
-                    {cell(row.parts.otherMicroUsd)}
-                    <td className="num muted">{row.calls > 0 ? `${compact(Math.round(row.tokens.input / row.calls))} / ${compact(Math.round(row.tokens.cacheRead / row.calls))}` : "—"}</td>
+                    {cell("Вход без кэша", row.parts.inputMicroUsd)}
+                    {cell("Чтение кэша", row.parts.cacheReadMicroUsd)}
+                    {cell("Запись кэша", row.parts.cacheWriteMicroUsd)}
+                    {cell("Выход и рассуждения", row.parts.outputMicroUsd)}
+                    {cell("Прочее", row.parts.otherMicroUsd)}
+                    <td data-field="Вход на вызов" className="num muted">{row.calls > 0 ? `${compact(Math.round(row.tokens.input / row.calls))} / ${compact(Math.round(row.tokens.cacheRead / row.calls))}` : "—"}</td>
                   </tr>
                 );
               })}
@@ -140,7 +140,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
       {data.settingChanges.length > 0 && (
         <DetailSection title="Правки настроек ИИ">
           <div className="table-wrap">
-            <table className="data-table data-table-dense" aria-label="Правки настроек ИИ">
+            <table className="data-table hub-records data-table-dense" aria-label="Правки настроек ИИ">
               <thead>
                 <tr>
                   <th scope="col">Когда</th>
@@ -154,14 +154,14 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
                 {data.settingChanges.map((change) => (
                   <tr key={`${change.at}-${change.key}`}>
                     <td className="whitespace-nowrap">{formatDateTime(change.at)}{change.username && <div className="ai-sub">{change.username}</div>}</td>
-                    <td>
+                    <td data-cell="wide">
                       {CONFIG_COPY_RU[change.key]?.title ?? change.key}
                       {change.features && `: ${change.features.map(anyFeatureLabel).join(", ")}`}
                       <div className="ai-sub">{change.key}</div>
                     </td>
-                    <td className="ai-change">{settingValue(change.oldValue)} → {settingValue(change.newValue)}</td>
-                    <td className="num">{change.before.perDayMicroUsd == null ? "—" : formatAiUsd(change.before.perDayMicroUsd)}</td>
-                    <td className="num">
+                    <td data-field="Было → стало" data-cell="wide" className="ai-change">{settingValue(change.oldValue)} → {settingValue(change.newValue)}</td>
+                    <td data-field="До, в сутки" className="num">{change.before.perDayMicroUsd == null ? "—" : formatAiUsd(change.before.perDayMicroUsd)}</td>
+                    <td data-field="После, в сутки" className="num">
                       {change.after.perDayMicroUsd == null ? "—" : formatAiUsd(change.after.perDayMicroUsd)}
                       {change.after.hours < 72 && <div className="ai-sub">{Math.round(change.after.hours)} ч</div>}
                     </td>
@@ -207,16 +207,16 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
       {data.conversations.top.length > 0 && (
         <DetailSection title="Самые дорогие чаты" note={`всего ${formatCount(data.conversations.count)}, в среднем ${data.conversations.perConversationMicroUsd == null ? "—" : formatAiUsd(data.conversations.perConversationMicroUsd)}`}>
           <div className="table-wrap">
-            <table className="data-table data-table-dense" aria-label="Самые дорогие чаты">
+            <table className="data-table hub-records data-table-dense" aria-label="Самые дорогие чаты">
               <thead><tr><th scope="col">Чат</th><th scope="col">Страница</th><th scope="col" className="num">Траты</th><th scope="col" className="num">Вызовов</th><th scope="col">Функции</th></tr></thead>
               <tbody>
                 {data.conversations.top.map((chat) => (
                   <tr key={`${chat.pageLabel}-${chat.conversationId}`}>
                     <td className="tabular-nums text-text-secondary">{chat.conversationId}</td>
-                    <td>{chat.pageLabel ?? "—"}</td>
-                    <td className="num">{formatAiUsd(chat.costMicroUsd)}</td>
-                    <td className="num">{formatCount(chat.calls)}</td>
-                    <td className="muted">{chat.features.map(anyFeatureLabel).join(", ")}</td>
+                    <td data-field="Страница" data-cell="wide">{chat.pageLabel ?? "—"}</td>
+                    <td data-field="Траты" className="num">{formatAiUsd(chat.costMicroUsd)}</td>
+                    <td data-field="Вызовов" className="num">{formatCount(chat.calls)}</td>
+                    <td data-field="Функции" data-cell="wide" className="muted">{chat.features.map(anyFeatureLabel).join(", ")}</td>
                   </tr>
                 ))}
               </tbody>
@@ -228,7 +228,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
       {data.topCalls.length > 0 && (
         <DetailSection title="Самые дорогие вызовы">
           <div className="table-wrap">
-            <table className="data-table data-table-dense" aria-label="Самые дорогие вызовы">
+            <table className="data-table hub-records data-table-dense" aria-label="Самые дорогие вызовы">
               <thead>
                 <tr>
                   <th scope="col">Когда</th>
@@ -243,16 +243,16 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
                 {data.topCalls.map((call) => (
                   <tr key={call.id}>
                     <td className="whitespace-nowrap">{formatDateTime(call.completedAt)} <span className="ai-sub-inline">#{call.id}</span></td>
-                    <td>
+                    <td data-field="Функция">
                       {anyFeatureLabel(call.feature)}
                       <div className="ai-sub">
                         {[call.reasoningEffort ? EFFORT[call.reasoningEffort] ?? call.reasoningEffort : null, call.outcome !== "completed" ? OUTCOME[call.outcome] ?? call.outcome : null].filter(Boolean).join(", ")}
                       </div>
                     </td>
-                    <td>{call.username ?? "Сам Hub"}{call.pageLabel && <div className="ai-sub">{call.pageLabel}</div>}</td>
-                    <td className="num muted">{compact(call.inputTokens)} / {compact(call.cacheReadTokens)} / {compact(call.cacheWriteTokens)} / {compact(call.outputTokens)}</td>
-                    <td className="num">{call.contextMessages ?? "—"}</td>
-                    <td className="num font-medium">{call.costApproximate ? "≈ " : ""}{formatAiUsd(call.costMicroUsd)}</td>
+                    <td data-field="Кто">{call.username ?? "Сам Hub"}{call.pageLabel && <div className="ai-sub">{call.pageLabel}</div>}</td>
+                    <td data-field="Вход / кэш / запись / выход" data-cell="wide" className="num muted">{compact(call.inputTokens)} / {compact(call.cacheReadTokens)} / {compact(call.cacheWriteTokens)} / {compact(call.outputTokens)}</td>
+                    <td data-field="Сообщений" className="num">{call.contextMessages ?? "—"}</td>
+                    <td data-field="Цена" className="num font-medium">{call.costApproximate ? "≈ " : ""}{formatAiUsd(call.costMicroUsd)}</td>
                   </tr>
                 ))}
               </tbody>

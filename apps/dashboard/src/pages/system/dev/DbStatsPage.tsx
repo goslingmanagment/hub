@@ -109,7 +109,7 @@ export function DbStatsPage() {
           )}
         </div>
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table hub-records">
             <thead>
               <tr>
                 <th>Таблица</th>
@@ -127,8 +127,8 @@ export function DbStatsPage() {
               {shownTables.map((t) => (
                 <tr key={t.table}>
                   <td><span className="sys-code sys-code-strong">{t.table}</span></td>
-                  <td className="num">{t.rowEstimate != null ? Number(t.rowEstimate).toLocaleString("ru-RU") : "—"}</td>
-                  <td className="num">
+                  <td data-field="Строк, оценка" className="num">{t.rowEstimate != null ? Number(t.rowEstimate).toLocaleString("ru-RU") : "—"}</td>
+                  <td data-field="Всего" className="num">
                     <div className={isHubBeta ? "hub-storage" : undefined}>
                       {isHubBeta && total !== null && total > 0 && t.totalBytes != null && t.totalBytes >= 0 && (
                         <meter min={0} max={total} value={t.totalBytes}
@@ -137,7 +137,7 @@ export function DbStatsPage() {
                       {formatBytes(t.totalBytes)}
                     </div>
                   </td>
-                  <td className="num">{formatBytes(t.indexBytes)}</td>
+                  <td data-field="Индексы" className="num">{formatBytes(t.indexBytes)}</td>
                 </tr>
               ))}
             </tbody>
@@ -161,7 +161,7 @@ export function DbStatsPage() {
           )}
         </div>
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table hub-records">
             <thead>
               <tr>
                 <th>Миграция</th>
@@ -177,7 +177,7 @@ export function DbStatsPage() {
               {shownMigrations.map((m) => (
                 <tr key={m.name ?? "unknown-migration"}>
                   <td><span className="sys-code sys-code-strong">{m.name ?? "—"}</span></td>
-                  <td className="muted whitespace-nowrap">{m.appliedAt ? formatDateTime(m.appliedAt, { yearUnlessCurrent: true }) : "—"}</td>
+                  <td data-field="Применена" data-cell="wide" className="muted whitespace-nowrap">{m.appliedAt ? formatDateTime(m.appliedAt, { yearUnlessCurrent: true }) : "—"}</td>
                 </tr>
               ))}
             </tbody>

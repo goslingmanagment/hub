@@ -198,7 +198,7 @@ function CsvUpload({ data }: { data: Data }) {
               Загружен «{result.fileName ?? "CSV"}» для {result.label}: {shortDay(result.periodFrom)} – {shortDay(result.periodTo)}, {daysWord(result.days)}, всего {formatAiUsd(result.microUsd)}.
             </Notice>
             <div className="ai-cut">
-              <table className="data-table data-table-dense" aria-label="Ключи из файла">
+              <table className="data-table hub-records data-table-dense" aria-label="Ключи из файла">
                 <thead>
                   <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="num">В файле</th><th scope="col">Чей ключ</th></tr>
                 </thead>
@@ -206,9 +206,9 @@ function CsvUpload({ data }: { data: Data }) {
                   {result.keys.map((key) => (
                     <tr key={key.apiKeyId ?? "console"}>
                       <td className="font-medium">{key.name ?? "—"}</td>
-                      <td className="muted">{key.apiKeyId ?? "консоль"}</td>
-                      <td className="num">{formatAiUsd(key.microUsd)}</td>
-                      <td>
+                      <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId ?? "консоль"}</td>
+                      <td data-field="В файле" className="num">{formatAiUsd(key.microUsd)}</td>
+                      <td data-field="Чей ключ">
                         {key.apiKeyId === null ? <span className="text-text-secondary">не Hub</span> : (
                           <KeyOwnerControl
                             orgId={result.orgId}
@@ -295,7 +295,7 @@ function ModelBreakdown({ row }: { row: AdminAiReconciliationRow }) {
   return (
     <div className="row-detail-body rc-models">
       <div className="row-detail-table">
-        <table className="data-table data-table-dense" aria-label={`По моделям, ${row.label}`}>
+        <table className="data-table hub-records data-table-dense" aria-label={`По моделям, ${row.label}`}>
           <thead>
             <tr>
               <th scope="col">Модель и источник</th>
@@ -316,16 +316,16 @@ function ModelBreakdown({ row }: { row: AdminAiReconciliationRow }) {
                       {index === 0 && <div className="font-medium">{model.model || "прочее (поиск, код)"}</div>}
                       <div className="ai-sub" title={index === 1 && row.providerTokensEstimated ? "Токены оценены по долларам из CSV и ценам Hub: в файле их нет" : undefined}>{source}</div>
                     </td>
-                    <td className="num">
+                    <td data-field="Запросы" className="num">
                       {index === 0
                         ? side ? formatCount((side as NonNullable<typeof model.hub>).requests) : "—"
                         : model.provider?.webSearchRequests ? `поиск ${formatCount(model.provider.webSearchRequests)}` : ""}
                     </td>
-                    <td className="num">{side ? formatCount(side.inputTokens) : "—"}</td>
-                    <td className="num">{side ? formatCount(side.cacheReadTokens) : "—"}</td>
-                    <td className="num">{side ? formatCount(side.cacheWriteTokens) : "—"}{write1h(side)}</td>
-                    <td className="num">{side ? formatCount(side.outputTokens) : "—"}</td>
-                    <td className="num">{side ? formatAiUsd(side.costMicroUsd) : "—"}</td>
+                    <td data-field="Вход" className="num">{side ? formatCount(side.inputTokens) : "—"}</td>
+                    <td data-field="Кэш, чтение" className="num">{side ? formatCount(side.cacheReadTokens) : "—"}</td>
+                    <td data-field="Кэш, запись" className="num">{side ? formatCount(side.cacheWriteTokens) : "—"}{write1h(side)}</td>
+                    <td data-field="Выход" className="num">{side ? formatCount(side.outputTokens) : "—"}</td>
+                    <td data-field="Траты" className="num">{side ? formatAiUsd(side.costMicroUsd) : "—"}</td>
                   </tr>
                 ))}
               </Fragment>
@@ -385,7 +385,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="data-table" aria-label="Сверка по дням">
+          <table className="data-table hub-records" aria-label="Сверка по дням">
             <thead>
               <tr>
                 <th scope="col">День</th>
@@ -412,24 +412,24 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                       return (
                         <Fragment key={key}>
                           <tr className={index === 0 ? "rc-day-first" : undefined}>
-                            <td className="whitespace-nowrap">{index === 0 ? dayLabel(day) : ""}</td>
-                            <td>
+                            <td className="whitespace-nowrap">{index === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                            <td data-cell="wide">
                               <span className="font-medium">{row.label}</span>
                               {row.split && (
                                 <span className="ai-sub-inline ml-2" title="В организации в этот день тратили несколько ключей: счёт Anthropic поделён между ними по токенам, оценённым ценами Hub">доля счёта</span>
                               )}
                               {row.unmappedMicroUsd !== 0 && <div className="ai-sub ai-warn">и ещё ? {formatAiUsd(row.unmappedMicroUsd)} ключа без решения</div>}
                             </td>
-                            <td className="num">{formatAiUsd(row.hubMicroUsd)}</td>
-                            <td className="num" title={row.source === "csv" ? "из CSV консоли" : row.source === "admin_api" ? "из отчёта Anthropic" : undefined}>
+                            <td data-field="Hub" className="num">{formatAiUsd(row.hubMicroUsd)}</td>
+                            <td data-field="Anthropic" className="num" title={row.source === "csv" ? "из CSV консоли" : row.source === "admin_api" ? "из отчёта Anthropic" : undefined}>
                               {row.providerMicroUsd === null ? "—" : formatAiUsd(row.providerMicroUsd)}
                             </td>
-                            <td className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffMicroUsd === null ? "—" : signedUsd(row.diffMicroUsd)}</td>
-                            <td className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffPct === null ? "—" : percent(row.diffPct)}</td>
-                            <td className="status-col whitespace-nowrap">
+                            <td data-field="Разница" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffMicroUsd === null ? "—" : signedUsd(row.diffMicroUsd)}</td>
+                            <td data-field="Разница, %" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffPct === null ? "—" : percent(row.diffPct)}</td>
+                            <td data-cell="wide" className="status-col whitespace-nowrap">
                               {word && <StatusBadge status={word} title={STATUS_HINT[row.status]} />}
                             </td>
-                            <td className="rc-models-col">
+                            <td data-cell="action" className="rc-models-col">
                               {row.models.length > 0 && (
                                 <button type="button" className="btn btn-ghost btn-sm" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>
                                   {open === key ? "Скрыть" : "По моделям"}
@@ -445,17 +445,17 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     })}
                     {others.map((line, index) => (
                       <tr key={`${day}|${line.orgId}|${line.kind}|${line.apiKeyId ?? ""}`} className={`rc-other${rows.length === 0 && index === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : ""}</td>
-                        <td title={line.orgName ?? line.orgId}>
+                        <td className="whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td data-cell="wide" title={line.orgName ?? line.orgId}>
                           {OTHER_KIND[line.kind]}
                           {(line.kind === "key" || line.kind === "unknown") && ` «${line.keyName ?? line.apiKeyId}»`}
                           {line.keyHint && <div className="ai-sub">{line.keyHint}</div>}
                         </td>
-                        <td className="num">—</td>
-                        <td className="num">{formatAiUsd(line.providerMicroUsd)}</td>
+                        <td data-field="Hub" className="num">—</td>
+                        <td data-field="Anthropic" className="num">{formatAiUsd(line.providerMicroUsd)}</td>
                         <td className="num" />
                         <td className="num" />
-                        <td className="status-col">
+                        <td data-cell="wide" className="status-col">
                           {line.kind === "unknown"
                             ? <StatusBadge tone="attention" title="Не решено, чей это ключ: отметьте его в «Откуда данные»">Не решено</StatusBadge>
                             : <StatusBadge tone="off" title="Эти траты не прошли через Hub: в его учёте их нет">Вне Hub</StatusBadge>}
@@ -465,10 +465,10 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     ))}
                     {unattributed && (
                       <tr className={`rc-other${rows.length === 0 && others.length === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : ""}</td>
-                        <td title="Запросы Hub к Anthropic, где счёт не записан: до того, как Hub начал его отмечать">Hub без счёта</td>
-                        <td className="num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
-                        <td className="num">—</td>
+                        <td className="whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td data-cell="wide" title="Запросы Hub к Anthropic, где счёт не записан: до того, как Hub начал его отмечать">Hub без счёта</td>
+                        <td data-field="Hub" className="num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
+                        <td data-field="Anthropic" className="num">—</td>
                         <td className="num" />
                         <td className="num" />
                         <td />
@@ -512,7 +512,7 @@ function Sources({ data }: { data: Data }) {
               </p>
               {org.keys.length > 0 && (
                 <div className="table-wrap rc-keys">
-                  <table className="data-table data-table-dense" aria-label={`Ключи ${labelsOf(data, org)}`}>
+                  <table className="data-table hub-records data-table-dense" aria-label={`Ключи ${labelsOf(data, org)}`}>
                     <thead>
                       <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="num">За окно</th><th scope="col">Чей ключ</th><th scope="col">Отметка</th></tr>
                     </thead>
@@ -520,10 +520,10 @@ function Sources({ data }: { data: Data }) {
                       {org.keys.map((key) => (
                         <tr key={key.apiKeyId}>
                           <td className="font-medium">{key.name ?? "—"}</td>
-                          <td className="muted">{key.apiKeyId}{key.hint && <div className="ai-sub">{key.hint}</div>}</td>
-                          <td className="num">{formatAiUsd(key.providerMicroUsd)}</td>
-                          <td><KeyOwnerControl orgId={org.orgId} apiKeyId={key.apiKeyId} accountId={key.decided ? key.accountId : null} candidates={candidates} /></td>
-                          <td className="status-col">
+                          <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId}{key.hint && <div className="ai-sub">{key.hint}</div>}</td>
+                          <td data-field="За период" className="num">{formatAiUsd(key.providerMicroUsd)}</td>
+                          <td data-field="Чей ключ"><KeyOwnerControl orgId={org.orgId} apiKeyId={key.apiKeyId} accountId={key.decided ? key.accountId : null} candidates={candidates} /></td>
+                          <td data-cell="wide" className="status-col">
                             {!key.decided
                               ? <StatusBadge tone="attention">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</StatusBadge>
                               : key.source === "owner" ? <span className="text-text-secondary">вы отметили</span>

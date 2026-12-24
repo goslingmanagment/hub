@@ -1,3 +1,5 @@
+import { useListState } from "@/components/layout/ListHistory";
+import { SearchFallback } from "@/components/ui/SearchFallback";
 import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
@@ -104,9 +106,9 @@ export function ModelsPagesPage() {
   const modelList = models ?? [];
   const modelsUnavailable = !models;
   const { hash } = useLocation();
-  const [cut, setCut] = useState<"all" | "attention">("all");
-  const [platform, setPlatform] = useState("");
-  const [query, setQuery] = useState("");
+  const [cut, setCut] = useListState<"all" | "attention">("cut", "all");
+  const [platform, setPlatform] = useListState<string>("platform", "");
+  const [query, setQuery] = useListState<string>("query", "");
   const term = query.trim().toLowerCase();
   const filtered = cut !== "all" || !!platform || !!term;
   const reset = () => { setCut("all"); setPlatform(""); setQuery(""); };
@@ -207,10 +209,11 @@ export function ModelsPagesPage() {
   const platforms = [
     { key: "fansly", title: "Fansly" }, { key: "onlyfans", title: "OnlyFans" }, { key: "telegram", title: "Telegram" },
   ].filter((option) => option.key === platform || pages.some((page) => page.platform === option.key));
-  const matching = new Set(pages.filter((page) => !platform || page.platform === platform).filter((page) => !term || [
+  const found = pages.filter((page) => !term || [
     page.label, page.username, page.displayName, page.modelName, page.modelSlug,
     ...(workersOf?.(page.label) ?? []).map((worker) => worker.username),
-  ].join(" ").toLowerCase().includes(term)));
+  ].join(" ").toLowerCase().includes(term));
+  const matching = new Set(found.filter((page) => !platform || page.platform === platform));
   const count = (test: (page: AssignedPage) => boolean) => [...matching].filter(test).length;
   const visible = groups.flatMap((group, index) => {
     if (!filtered) return [{ group, index, total: group.pages.length }];
@@ -286,7 +289,8 @@ export function ModelsPagesPage() {
               </div>
             )}
             {filtered && visible.length === 0 && (
-              <StatusPanel title="Нет подходящих страниц" action={<button type="button" className="btn btn-sm" onClick={reset}>Сбросить фильтры</button>} />
+              <SearchFallback title="Нет подходящих страниц" count={term ? found.length : 0}
+                widen={() => { setCut("all"); setPlatform(""); }} reset={reset} />
             )}
           </>
         )}

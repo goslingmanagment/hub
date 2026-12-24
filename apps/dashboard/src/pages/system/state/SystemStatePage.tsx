@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { Fragment, useState } from "react";
 import type {
   SystemPlace,
@@ -267,7 +268,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
   const [open, setOpen] = useState<string | null>(null);
   return (
     <div className="table-wrap">
-      <table className="data-table state-table">
+      <table className="data-table hub-records state-table">
         <thead>
           <tr>
             <th>Копия</th>
@@ -295,7 +296,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
                       {copy.state === "stale" && (copy.takenAt ? `. Старше ${limitHours} ч` : ". Копий нет")}
                     </span>
                   </td>
-                  <td className="state-col-when"><MomentCell at={copy.takenAt} empty="нет" /></td>
+                  <td data-field="Снята (МСК)" className="state-col-when"><MomentCell at={copy.takenAt} empty="нет" /></td>
                   <td className="state-col-mark"><StatusBadge tone={word.tone} bare={copy.level === "healthy"}>{word.word}</StatusBadge></td>
                 </tr>
                 {opened && (
@@ -399,6 +400,11 @@ export function SystemStatePage() {
           ) : (
             <Notice tone="success" role="status">Проблем нет: всё, что проверено, работает вовремя.</Notice>
           )}
+          {isHubBeta && <SectionIndex label="Состояние системы" items={[
+            { id: "state-server-title", label: "Сервер" },
+            { id: "state-routines-title", label: "Регулярные задачи", count: data.routines.length },
+            { id: "state-copies-title", label: "Копии", count: data.copies.length },
+          ]} />}
           <ServerBlock server={data.server} ledger={data.routines.find((routine) => routine.key === "server.ledger.service")} />
 
           <section className="card" aria-labelledby="state-routines-title">

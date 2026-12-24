@@ -110,7 +110,9 @@
   .hub-filters > .hub-find { flex: 1 1 100%; }
   .hub-find input { font-size: 16px; }
 }
-.hub-person { display: inline-flex; gap: 10px; align-items: center; font-weight: 555; letter-spacing: -.01em; min-width: 0; }
+.hub-person { display: inline-flex; flex-direction: row; gap: 10px; align-items: center; font-weight: 555; letter-spacing: -.01em; min-width: 0; }
+.hub-person > :not(.hub-initials) { min-width: 0; overflow-wrap: anywhere; }
+.hub-screen :is(tr, .ui-quiet-link):has(a:focus-visible) { background: var(--ui-accent-soft); }
 .hub-drill { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-accent); font-size: 13.5px; font-weight: 535; }
 .hub-drill:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hub-glyph { flex: none; display: inline-grid; place-items: center; border-radius: 12px; height: 40px; width: 40px; background: var(--ui-accent-soft); color: var(--ui-accent); }
@@ -132,31 +134,70 @@
   .card-header .hub-find { flex: 1 1 100%; }
 }
 
+@media (max-width: 560px) {
+  .hub-screen .notice:has(> .notice-action) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 10px; }
+  .hub-screen .notice-action { grid-column: 2; }
+  .hub-screen .notice-action .btn { max-width: 100%; height: auto; min-height: 36px; white-space: normal; }
+}
+/* Keep comparable figures side by side while the navigation is an icon rail. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .hub-screen .data-table:is(.hub-records,.stats-tiers-table,.ai-employee-cost,.sys-keys,.settings-pages-table) :is(td,th) {
+    padding-inline: 7px; font-size: 13px;
+  }
+  .hub-screen .data-table:is(.hub-records,.stats-tiers-table,.ai-employee-cost,.sys-keys,.settings-pages-table) th {
+    font-size: 12px; white-space: normal; vertical-align: bottom;
+  }
+}
+
 /* Each mobile metric keeps a visible label. Native column headings remain
    in the accessibility tree. Detail rows retain the full width. */
 @media (max-width: 767px) {
-  .data-table:is(.promo-mobile,.ai-employee-cost),
-  .data-table:is(.promo-mobile,.ai-employee-cost) > tbody { display: block; min-width: 0; width: 100%; }
-  .data-table:is(.promo-mobile,.ai-employee-cost) > thead {
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records),
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) > tbody { display: block; min-width: 0; width: 100%; }
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) > thead {
     position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px;
   }
-  .data-table:is(.promo-mobile,.ai-employee-cost) > tbody > tr {
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) > tbody > tr {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px 14px; align-items: start;
     border-bottom: 1px solid var(--ui-line-soft); padding: 14px var(--hub-pad);
   }
-  .data-table:is(.promo-mobile,.ai-employee-cost) > tbody > tr > td {
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) > tbody > tr > td {
     display: block; width: auto; min-width: 0; padding: 0; border: 0; white-space: normal;
     text-align: left; overflow-wrap: anywhere; box-shadow: none; position: static;
   }
-  .data-table:is(.promo-mobile,.ai-employee-cost) > tbody > tr > td:first-child {
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) > tbody > tr > td:first-child {
     grid-column: 1/-1; font-weight: 575; font-size: 14px;
   }
-  .data-table:is(.promo-mobile,.ai-employee-cost) td[data-field]::before {
-    content: attr(data-field); display: block; color: var(--ui-text-3); font-size: 12px; margin-bottom: 2px;
+  .data-table:is(.promo-mobile,.ai-employee-cost,.hub-records) td[data-field]::before {
+    content: attr(data-field); content: attr(data-field) / ""; display: block; color: var(--ui-text-3); font-size: 12px; margin-bottom: 2px;
   }
   .data-table.promo-mobile td[data-field] .whitespace-nowrap { white-space: normal; }
   .ai-employee-cost .row-detail-body { width: 100%; }
   .ai-employee-cost td[colspan="4"] { display: none; }
+
+  /* Only explicitly labelled, non-sortable tables opt in. Keep the primary
+     action on the title line and let detail rows use the entire record. */
+  .hub-screen .data-table.hub-records { min-width: 0; width: 100%; }
+  .hub-screen .data-table:is(.hub-records,.sys-keys,.promo-mobile,.ai-employee-cost) > thead { display: block; }
+  .hub-screen .data-table.hub-records > tbody > tr > td {
+    width: auto; min-width: 0; max-width: none; padding: 0; line-height: 1.42; border: 0;
+  }
+  .hub-screen .data-table.hub-records > tbody > tr > td:is([colspan],[data-cell="wide"]) { grid-column: 1/-1; }
+  .hub-screen .data-table.hub-records > tbody > tr > td[colspan] { font-weight: inherit; }
+  .hub-screen .data-table.hub-records > tbody > tr > td:empty { display: none; }
+  .hub-screen .data-table.hub-records > tbody > tr:hover > td { background: transparent; }
+  .hub-screen .data-table.hub-records > tbody > tr.sys-click-row:hover { background: var(--ui-hover-soft); }
+  .hub-records > tbody > tr:has(> [data-cell="action"]) > td:first-child:not([data-cell="action"]),
+  .hub-records > tbody > tr > [data-cell="action"]:first-child + td {
+    grid-area: 1/1/2/-1; margin-right: 44px; align-self: center; font-weight: 575;
+  }
+  .hub-screen .data-table.hub-records > tbody > tr > td[data-cell="action"] {
+    grid-area: 1/2/2/3; justify-self: end; align-self: center; z-index: 1;
+  }
+  .hub-records :is(.ai-sub,.badge,.whitespace-nowrap,.sys-code) { white-space: normal; overflow-wrap: anywhere; }
+  .hub-records :is(input,select,.ai-balance-form,.row-detail-body,.status-col > *) { max-width: 100%; }
+  .hub-records .num[data-field] { font-weight: 535; font-variant-numeric: tabular-nums; }
+  .hub-records .num[data-field]::before { font-weight: 430; }
 }
 
 .drawer .drawer-head { padding: 20px var(--hub-pad); border-bottom: 1px solid var(--ui-line-soft); align-items: center; }
@@ -171,4 +212,37 @@
   .drawer .drawer-head { padding-block: 14px; }
   .drawer .drawer-head .btn-icon { min-width: 40px; min-height: 40px; }
   .kv:not(.connect-parsed .kv, .account-looks .kv) > .contents + .contents > dt { margin-top: 10px; }
+}
+
+/* Location in a long document. On phones every section remains one tap away. */
+.hub-index {
+  position: sticky; top: 0; z-index: 4; min-width: 0; align-self: stretch;
+  background: var(--ui-bg); padding: 7px 0; margin-block: -6px;
+}
+.hub-index-links { position: relative; display: flex; align-items: center; gap: 4px; }
+.hub-index-links a {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 13px; border-radius: 9px; font-size: 13.5px; font-weight: 525;
+  color: var(--ui-text-2); overflow-wrap: anywhere;
+}
+.hub-index-links a span { color: var(--ui-text-3); font-size: 13px; }
+.hub-index-links a:hover { background: var(--ui-hover); }
+.hub-index-links a[aria-current] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.hub-index-links a[aria-current] span { color: inherit; }
+.hub-index.is-rail { top: 14px; align-self: start; }
+.hub-index.is-rail .hub-index-links { display: grid; max-height: calc(100dvh - 52px); overflow: auto; scrollbar-width: thin; }
+.hub-index.is-rail a { padding-block: 10px; }
+.hub-index-picker { display: none; }
+.hub-screen [data-hub-heading="current"] {
+  color: var(--ui-accent); box-shadow: -8px 0 var(--ui-surface), -11px 0 var(--ui-accent);
+}
+.hub-screen :is(.application-reader,.pc-account,.stack,.state-screen):has(> .hub-index) :is(h2[id],section[id]) {
+  scroll-margin-block-start: 78px;
+}
+@media (max-width: 940px) {
+  .hub-index, .hub-index.is-rail { top: 0; width: 100%; padding-block: 8px; }
+  .hub-index .hub-index-links, .hub-index.is-rail .hub-index-links { display: none; }
+  .hub-index-picker { display: flex; gap: 6px; }
+  .hub-index-picker select { flex: 1 1 0; min-width: 0; width: 0; height: 40px; text-overflow: ellipsis; font-weight: 540; }
+  .hub-index-picker .btn-icon { width: 40px; height: 40px; }
 }

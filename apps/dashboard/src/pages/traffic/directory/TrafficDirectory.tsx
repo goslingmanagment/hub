@@ -6,6 +6,7 @@ import { rememberTraffic } from "@/lib/trafficNavigation";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { ModelDirectory } from "./ModelDirectory";
 import { OnlyFansTraffic } from "./OnlyFansTraffic";
 import { FanslyTraffic } from "./FanslyTraffic";
@@ -63,6 +64,11 @@ export function TrafficDirectory() {
         ? <FanslyTraffic account={selected} params={params} update={update} />
         : <OnlyFansTraffic account={selected} params={params} update={update} />}
       <div className="tc-more">
+        {selected.platform === "fansly" && (
+          <Link to={`/stats?page=${encodeURIComponent(selected.label)}`}>
+            Статистика Fansly<ArrowUpRight size={14} aria-hidden />
+          </Link>
+        )}
         <Link to={`/traffic/promo?page=${encodeURIComponent(selected.label)}`}>
           Продвижение · {selected.label}<ArrowUpRight size={14} aria-hidden />
         </Link>
@@ -72,6 +78,14 @@ export function TrafficDirectory() {
   );
   return (
     <div className="tc-shell" ref={container}>
+      <PageHeader actions={
+        <nav className="hub-traffic-links" aria-label="Ещё о трафике" onClickCapture={() => rememberTraffic(search)}>
+          <Link className="hub-drill" to="/traffic">Сводка агентства <ArrowUpRight size={14} aria-hidden /></Link>
+          <Link className="hub-drill" to={selected ? `/traffic/promo?page=${encodeURIComponent(selected.label)}` : "/traffic/promo"}>
+            Продвижение <ArrowUpRight size={14} aria-hidden />
+          </Link>
+        </nav>
+      } />
       {pageCatalogState === "loading" ? <TableSkeleton rows={5} columns={3} />
         : pageCatalogState === "error" ? <NoAnswerPanel retry={retryPageCatalog} />
         : !models.length ? <div className="card"><Empty title="Нет доступных страниц" /></div>

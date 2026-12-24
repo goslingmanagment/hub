@@ -1,4 +1,12 @@
 .stats-screen, .stats-stack, .stats-reach { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--hub-gap); min-width: 0; }
+.stats-stack:has(> .hub-index) section[id] { scroll-margin-block-start: 74px; }
+.hub-screen[data-section="stats"] .section-outside { flex-wrap: wrap; gap: 0 17px; }
+@media (max-width: 520px) {
+  .hub-screen[data-section="stats"] .section-outside { width: 100%; justify-content: space-between; gap: 4px; }
+  .hub-screen[data-section="stats"] .section-outside .section-tab { font-size: 13px; }
+  .hub-screen[data-section="stats"] .section-tabs { row-gap: 0; margin-bottom: 6px; }
+  .hub-screen[data-section="stats"] .page-controls .segmented { order: 1; }
+}
 .stats-grid { gap: var(--hub-gap); }
 .stats-card-header { align-items: center; }
 .stats-pick { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }

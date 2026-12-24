@@ -34,7 +34,7 @@ function SwitchPage({ models, selected, params }: { models: Model[]; selected: A
   const navigate = useNavigate();
   return (
     <label className="tc-switch-page">
-      <ArrowLeftRight size={15} aria-hidden /><span>Сменить страницу</span>
+      <ArrowLeftRight size={15} aria-hidden /><span>Сменить<span> страницу</span></span>
       <select aria-label="Сменить страницу" value={selected.label}
         onChange={(event) => {
           const page = models.flatMap((model) => model.pages).find((item) => item.label === event.target.value);

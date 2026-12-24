@@ -152,12 +152,19 @@ function StaffDecision({ item, now, proposals }: { item: InboxItem; now: number;
 
 function LedgerIssue({ item, now }: { item: InboxItem; now: number }) {
   const { evidence, lastSeenAt } = item.matter!;
+  const source = typeof evidence.summary === "string" ? evidence.summary : "";
+  // Keep the ledger's values and signs verbatim. Only presentation changes.
+  const preview = source
+    .replace(/^card:(\d{1,4}): /u, "Карта $1 · ")
+    .replace(/, Δ /gu, " · разница ")
+    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\b/gu,
+      (stamp) => Number.isFinite(Date.parse(stamp)) ? `${formatDateTime(stamp, { yearUnlessCurrent: true })} МСК` : stamp);
   return (
     <details className="queue-detail">
       <summary className="queue-row">
         <span className="queue-text">
           <span className="queue-name">{topicOf(item)}</span>
-          {typeof evidence.summary === "string" && <span className="queue-note">{evidence.summary}</span>}
+          {preview && <span className="queue-note">{preview}</span>}
         </span>
         <Age item={item} now={now} />
         <span className="queue-action">
@@ -169,6 +176,7 @@ function LedgerIssue({ item, now }: { item: InboxItem; now: number }) {
         <div><dt>Приоритет</dt><dd>{evidence.severity === "urgent" ? "Срочно" : "Предупреждение"}</dd></div>
         {item.since && <div><dt>Не проходит с</dt><dd>{formatDateTime(item.since, { yearUnlessCurrent: true })}</dd></div>}
         <div><dt>Последняя сверка Hub</dt><dd>{formatDateTime(lastSeenAt, { yearUnlessCurrent: true })}</dd></div>
+        {source !== preview && <div className="queue-source"><dt>Исходная запись Ledger</dt><dd>{source}</dd></div>}
       </dl>
     </details>
   );

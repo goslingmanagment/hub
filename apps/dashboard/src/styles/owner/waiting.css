@@ -113,3 +113,6 @@
 .queue-facts { display: flex; flex-wrap: wrap; gap: 12px 32px; font-size: 13px; }
 .queue-facts dt { color: var(--ui-text-3); font-size: 12.5px; }
 .queue-facts dd { margin-top: 3px; font-weight: 525; }
+.queue-facts > div { min-width: 0; overflow-wrap: anywhere; }
+.queue-facts .queue-source { width: 100%; }
+.queue-facts .queue-source dd { white-space: pre-wrap; font-weight: 440; }

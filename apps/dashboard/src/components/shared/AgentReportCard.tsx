@@ -1,4 +1,7 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { useState } from "react";
+import { useBetaLayout } from "@/lib/useBetaLayout";
+import { Segmented } from "@/components/ui/Segmented";
 import "@agency_hub_core/ui/styles/markdown.css";
 
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
@@ -48,6 +51,8 @@ export function AgentReportCard({ report, body, now, titled = true }: {
   titled?: boolean;
 }) {
   // The page, the card or the first Markdown heading names a report once.
+  const narrow = useBetaLayout("(max-width: 767px)");
+  const [layout, setLayout] = useState<"records" | "grid">("records");
   const titleOnCard = titled && (!isHubBeta || !/^\s*#\s/u.test(body));
   const content = !isHubBeta ? body : body.replace(/^\s*#\s+([^\r\n]+)\r?\n/u, (line, heading: string) =>
     !titled && heading.trim() === report.title.trim() ? "" : line);
@@ -70,7 +75,13 @@ export function AgentReportCard({ report, body, now, titled = true }: {
         {report.stale && <StatusBadge status={AGENT_REPORT_STATUS.stale} />}
       </header>
       <div className="card-body">
-        <Markdown source={content} headingLevel={3} />
+        {narrow && (
+          <div className="hub-report-modes">
+            <Segmented label="Вид таблиц в отчёте" value={layout} onChange={setLayout}
+              options={[{ value: "records", label: "По строкам" }, { value: "grid", label: "Таблица" }]} />
+          </div>
+        )}
+        <Markdown source={content} headingLevel={3} stackTables={narrow && layout === "records"} />
       </div>
     </section>
   );

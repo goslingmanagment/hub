@@ -1,5 +1,6 @@
 import { isHubBeta } from "@/lib/hubEdition";
-import { useCallback, useMemo, useState } from "react";
+import { useBetaLayout } from "@/lib/useBetaLayout";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Power } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -140,13 +141,15 @@ export function FailuresPage() {
   const status = statusOf(search);
   const kind = search.get("kind") ?? undefined;
   const offset = Math.max(0, Number(search.get("offset") ?? 0) || 0);
+  const limit = useBetaLayout("(max-width: 767px)") ? 15 : LIMIT;
+  const filters = useRef<HTMLDivElement>(null);
   const failureId = search.get("failure");
   const pageLabel = filter.page ?? undefined;
 
   const narrow = { ...(kind ? { kind } : {}), ...(pageLabel ? { pageLabel } : {}) };
   const params = status === "open"
     ? { status: "open", ...narrow, limit: OPEN_LIMIT }
-    : { ...(status === "resolved" ? { status: "resolved" } : {}), ...narrow, limit: LIMIT, offset };
+    : { ...(status === "resolved" ? { status: "resolved" } : {}), ...narrow, limit, offset };
   const list = useNotificationIncidents(params);
   // Every open failure: the same read as «Ждут вас», for the line about what the filter hides.
   const everyOpen = useNotificationIncidents({ status: "open", limit: OPEN_LIMIT });
@@ -162,9 +165,14 @@ export function FailuresPage() {
   }, [search, setSearch]);
   // A filter's change goes back to the first page and closes the panel.
   const refilter = (patch: Record<string, string | null>) => change({ ...patch, offset: null, failure: null });
+  function changePage(next: number) {
+    change({ offset: next === 0 ? null : String(next), failure: null });
+    if (isHubBeta) filters.current?.scrollIntoView({ block: "start" });
+  }
 
   const ofapiOff = ofapi.status === "off";
   const items = list.data?.items ?? [];
+  const paginated = status !== "open" && Boolean(list.data && (list.data.total > limit || (isHubBeta && offset > 0)));
   const greyed = ofapiOff && status !== "resolved" ? items.filter((item) => item.status === "open" && isOfapiOffFailure(item)) : [];
   const main = items.filter((item) => !greyed.includes(item));
   const selected = failureId === null ? null : items.find((item) => String(item.id) === failureId) ?? null;
@@ -188,7 +196,7 @@ export function FailuresPage() {
       <OfapiUnknownNotice ofapi={ofapi} />
 
       <div className="space-y-3 hub-failure-controls">
-        <div className="table-toolbar sys-toolbar hub-filters">
+        <div className="table-toolbar sys-toolbar hub-filters" ref={filters}>
           <Segmented
             label="Какие сбои"
             value={status}
@@ -277,12 +285,12 @@ export function FailuresPage() {
               {status === "open" && list.data.total > OPEN_LIMIT && (
                 <p className="card-footer">Показаны первые {OPEN_LIMIT} из {list.data.total}.</p>
               )}
-              {status !== "open" && list.data.total > LIMIT && greyed.length === 0 && (
+              {paginated && greyed.length === 0 && (
                 <Pagination
                   offset={offset}
-                  limit={LIMIT}
+                  limit={limit}
                   total={list.data.total}
-                  onPageChange={(next) => change({ offset: next === 0 ? null : String(next), failure: null })}
+                  onPageChange={changePage}
                 />
               )}
             </section>
@@ -306,12 +314,12 @@ export function FailuresPage() {
               <FailureRows items={greyed} off onOpen={open} onClose={setClosing} closing={list.isError} />
             </details>
           )}
-          {status !== "open" && list.data.total > LIMIT && greyed.length > 0 && (
+          {paginated && greyed.length > 0 && (
             <Pagination
               offset={offset}
-              limit={LIMIT}
+              limit={limit}
               total={list.data.total}
-              onPageChange={(next) => change({ offset: next === 0 ? null : String(next), failure: null })}
+              onPageChange={changePage}
             />
           )}
         </>

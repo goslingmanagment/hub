@@ -13,18 +13,20 @@ import { cx } from "./cx.js";
  * imports the file beside its screen). They read the shared `--ui-*` tokens
  * and fall back to the console's `--color-*`.
  */
-export function Markdown({ source, headingLevel = 2, className }: {
+export function Markdown({ source, headingLevel = 2, className, stackTables = false }: {
   source: string;
   /** The tag a `#` heading gets: under a screen's own h1 that is h2, under a card's title h3. */
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
   className?: string;
+  /** Read a record at a time, retaining each column's label and original inline content. */
+  stackTables?: boolean;
 }) {
   const blocks = useMemo(() => parseMarkdown(source), [source]);
-  return <div className={cx("ui-md", className)}>{renderBlocks(blocks, headingLevel, false)}</div>;
+  return <div className={cx("ui-md", className)}>{renderBlocks(blocks, headingLevel, false, stackTables)}</div>;
 }
 
-function renderBlocks(blocks: readonly MdBlock[], headingLevel: number, tight: boolean): ReactNode {
-  return blocks.map((block, index) => <Fragment key={index}>{renderBlock(block, headingLevel, tight)}</Fragment>);
+function renderBlocks(blocks: readonly MdBlock[], headingLevel: number, tight: boolean, stackTables: boolean): ReactNode {
+  return blocks.map((block, index) => <Fragment key={index}>{renderBlock(block, headingLevel, tight, stackTables)}</Fragment>);
 }
 
 const ALIGN_CLASS: Readonly<Record<Exclude<MdAlign, null>, string>> = {
@@ -45,7 +47,7 @@ function cell(align: MdAlign, inline: readonly MdInline[]): string | undefined {
   return classes.filter(Boolean).join(" ");
 }
 
-function renderBlock(block: MdBlock, headingLevel: number, tight: boolean): ReactNode {
+function renderBlock(block: MdBlock, headingLevel: number, tight: boolean, stackTables: boolean): ReactNode {
   switch (block.kind) {
     case "heading": {
       const tag = `h${Math.min(6, headingLevel + block.level - 1)}`;
@@ -55,12 +57,26 @@ function renderBlock(block: MdBlock, headingLevel: number, tight: boolean): Reac
       // A tight list's item is its text, without a paragraph's space.
       return tight ? renderInline(block.inline) : <p>{renderInline(block.inline)}</p>;
     case "list": {
-      const items = block.items.map((item, index) => <li key={index}>{renderBlocks(item, headingLevel, block.tight)}</li>);
+      const items = block.items.map((item, index) => <li key={index}>{renderBlocks(item, headingLevel, block.tight, stackTables)}</li>);
       return block.ordered
         ? <ol start={block.start === 1 ? undefined : block.start}>{items}</ol>
         : <ul>{items}</ul>;
     }
     case "table":
+      if (stackTables && block.rows.length) return (
+        <div className="ui-md__records">
+          {block.rows.map((row, i) => (
+            <dl key={i}>
+              {row.map((inline, column) => (
+                <div key={column}>
+                  <dt>{renderInline(block.head[column] ?? [])}</dt>
+                  <dd>{renderInline(inline)}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+      );
       return (
         <div className="ui-md__table">
           <table>
@@ -80,7 +96,7 @@ function renderBlock(block: MdBlock, headingLevel: number, tight: boolean): Reac
     case "code":
       return <pre><code>{block.text}</code></pre>;
     case "quote":
-      return <blockquote>{renderBlocks(block.blocks, headingLevel, false)}</blockquote>;
+      return <blockquote>{renderBlocks(block.blocks, headingLevel, false, stackTables)}</blockquote>;
     case "rule":
       return <hr />;
   }

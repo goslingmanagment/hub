@@ -26,7 +26,7 @@ export function CollectionBlock({ page, collection, owner, compact = false }: { 
   const word = collection.word;
   const fresh = collection.kind === "working" && page.lastLightSyncAt ? formatUpdated(page.lastLightSyncAt) : null;
   return (
-    <section className={`card ${compact ? "summary-collection-compact" : ""}`} aria-labelledby="summary-collection-title">
+    <section id={isHubBeta && compact ? "summary-collection" : undefined} className={`card ${compact ? "summary-collection-compact" : ""}`} aria-labelledby="summary-collection-title">
       <div className={isHubBeta && compact ? "sr-only" : "card-header"}><h2 id="summary-collection-title" className="card-title">Вход и сбор</h2></div>
       <div className="card-body summary-collection">
         <div className="summary-collection-word">

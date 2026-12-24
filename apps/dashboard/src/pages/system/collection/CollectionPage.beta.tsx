@@ -1,6 +1,7 @@
+import { useListState } from "@/components/layout/ListHistory";
 import { Activity, CircleAlert, Layers, PauseCircle } from "lucide-react";
 import { Initials } from "@/components/ui/Initials";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { useSyncEnginePages, useSyncOverview } from "@/api/queries";
 import { usePageFilter } from "@/components/layout/usePageFilter";
@@ -140,7 +141,7 @@ function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
                   <span className="hub-person">
                     <Initials name={page.modelName || page.pageLabel} />
                     <span>
-                      <Link to={buildPageRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
+                      <Link to={telegram ? buildPageRoute(page.pageLabel) : collectionRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
                       <small className="hub-meta">
                         {owner}
                         <span className="sys-platform-inline"> · {platformName(page.platform)}</span>
@@ -177,7 +178,7 @@ export function CollectionPage() {
   const statusOf = useEngineStatusOf();
   const ofapi = useOfapi();
   const filter = usePageFilter();
-  const [cut, setCut] = useState<Cut>("all");
+  const [cut, setCut] = useListState<Cut>("cut", "all");
 
   const allRows = useMemo(() => {
     const now = Date.now();

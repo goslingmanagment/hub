@@ -5,7 +5,7 @@
 .hub-model .settings-link:hover { color: var(--ui-accent); }
 .hub-model .hub-meta { margin: 2px 0 0; }
 .hub-model .hub-meta button { color: inherit; }
-.hub-model .settings-pages-table { min-width: 680px; }
+.hub-model .settings-pages-table { min-width: 640px; }
 .hub-model .settings-pages-table td { vertical-align: middle; padding-block: 14px; }
 .hub-model .settings-workers { color: var(--ui-text-2); font-size: 13px; }
 .hub-model .settings-workers > span { white-space: normal; overflow-wrap: anywhere; }
@@ -27,9 +27,6 @@
 .pc-account .account-line { gap: 12px 26px; }
 .pc-account .account-line dd { font-weight: 580; }
 .pc-account .account-looks .kv dd { overflow-wrap: anywhere; }
-.pc-account :is(#pm-face-title, #account-changes-title) { scroll-margin-block: 38px; }
-.hub-change-nav { column-gap: 22px; }
-.hub-change-nav a:last-child { margin-left: auto; }
 .pc-account .pm-sets-head { flex-wrap: wrap; gap: 12px; }
 .pc-account .pm-sets-head .segmented { max-width: 100%; overflow-x: auto; }
 .login-closed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, .75fr); gap: 24px; max-width: 1020px; }

@@ -7,6 +7,7 @@ import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateTime, formatMomentAgo } from "@/lib/format";
 import { FillingProgress, applicationStatusWord } from "./ModelApplicationsPage.beta";
@@ -92,11 +93,9 @@ export function ModelApplicationPage() {
       ) : (
         <div className="application-reader">
           {groups.length > 1 && (
-            <nav aria-label="К ответам">
-              {groups.map((group, index) => (
-                <a key={group.section} href={`#application-section-${index}`}>{group.section} <span>{group.answers.length}</span></a>
-              ))}
-            </nav>
+            <SectionIndex rail label="К ответам" items={groups.map((group, index) => ({
+              id: `application-section-${index}`, label: group.section, count: group.answers.length,
+            }))} />
           )}
           <div className="stack">
             {groups.map((group, index) => (

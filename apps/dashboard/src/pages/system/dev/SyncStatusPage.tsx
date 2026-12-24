@@ -120,7 +120,7 @@ export function SyncStatusPage() {
             <StatusPanel title="У этого запуска нет событий" />
           ) : (
             <div className="table-wrap">
-              <table className="data-table data-table-dense">
+              <table className="data-table hub-records data-table-dense">
                 <thead>
                   <tr>
                     <th>Когда</th>
@@ -139,8 +139,8 @@ export function SyncStatusPage() {
                         <td className="muted whitespace-nowrap">{formatMomentAgo(event.emittedAt)}</td>
                         <td className="whitespace-nowrap">{syncStreamLabel(event.stream)}</td>
                         <td className="status-col"><SeverityBadge severity={displaySeverity} off={off} /></td>
-                        <td><span className="sys-code">{event.eventType}</span></td>
-                        <td className="muted">{event.message}</td>
+                        <td data-cell="wide"><span className="sys-code">{event.eventType}</span></td>
+                        <td data-cell="wide" className="muted">{event.message}</td>
                       </tr>
                     );
                   })}
@@ -162,7 +162,7 @@ export function SyncStatusPage() {
                 <div key={stream}>
                   <h3 className="sys-subtitle">{syncStreamLabel(stream)}</h3>
                   <div className="table-wrap mt-2">
-                    <table className="data-table data-table-dense">
+                    <table className="data-table hub-records data-table-dense">
                       <thead>
                         <tr>
                           <th>Попытка</th>
@@ -178,10 +178,10 @@ export function SyncStatusPage() {
                           <tr key={attempt.attemptId}>
                             <td className="tabular-nums">№ {attempt.attemptNumber}</td>
                             <td className="muted">{ATTEMPT_STATES[attempt.state] ?? attempt.state}</td>
-                            <td className="num muted">{attempt.httpStatus ?? "—"}</td>
-                            <td className="muted whitespace-nowrap">{formatDateTime(attempt.startedAt, { yearUnlessCurrent: true })}</td>
-                            <td className="num">{attempt.durationMs != null ? `${attempt.durationMs.toLocaleString("ru-RU")} мс` : "—"}</td>
-                            <td className="muted">{attempt.errorMessage ?? "—"}</td>
+                            <td data-field="HTTP" className="num muted">{attempt.httpStatus ?? "—"}</td>
+                            <td data-field="Начата" className="muted whitespace-nowrap">{formatDateTime(attempt.startedAt, { yearUnlessCurrent: true })}</td>
+                            <td data-field="Длительность" className="num">{attempt.durationMs != null ? `${attempt.durationMs.toLocaleString("ru-RU")} мс` : "—"}</td>
+                            <td data-field="Ошибка" data-cell="wide" className="muted">{attempt.errorMessage ?? "—"}</td>
                           </tr>
                         ))}
                       </tbody>

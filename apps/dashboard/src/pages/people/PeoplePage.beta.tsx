@@ -1,10 +1,11 @@
+import { useListState } from "@/components/layout/ListHistory";
 import { Initials } from "@/components/ui/Initials";
 import { Segmented } from "@/components/ui/Segmented";
 import { FindField } from "@/components/ui/FindField";
 import { ChevronDown, UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Badge, Button, Card, EmptyState, ErrorState, PageLabels, Person, Skeleton, Table, toast, type Column, type PersonStatus } from "@agency_hub_core/ui";
+import { Badge, Button, Card, EmptyState, ErrorState, PageLabels, Person, Skeleton, Table, toast, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { hubPersonPath } from "@agency_hub_core/contracts";
 import { lastSeenOf, liveLogins, slotSummary, unsettledNotes, type RegistryLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
@@ -32,8 +33,9 @@ export function PeoplePage() {
   const [revealed, setRevealed] = useState<RevealedLink | null>(null);
 
   const people = registry.data?.people ?? [];
-  const [cut, setCut] = useState<"team" | "invited" | "left" | "accounts">("team");
-  const [query, setQuery] = useState("");
+  const [cut, setCut] = useListState<"team" | "invited" | "left" | "accounts">("cut", "team");
+  const [query, setQuery] = useListState<string>("query", "");
+  const [sort, setSort] = useListState<SortState | null>("sort", null);
   const term = query.trim().toLowerCase();
   const matches = term ? people.filter((person) => [
     person.displayName, person.code, PERSON_ROLE_WORD[person.role], PERSON_STATE_WORD[person.state],
@@ -54,6 +56,11 @@ export function PeoplePage() {
   const accounts = agents.length + services.length + unlinked.length;
   const rows = cut === "invited" ? invited : cut === "team" ? team : [];
   const clear = () => { setQuery(""); setCut("team"); };
+  const elsewhere = term ? ([
+    { key: "team", label: "В команде", count: team.length },
+    { key: "left", label: "Ушли", count: left.length },
+    { key: "accounts", label: "Другие записи", count: accounts },
+  ] as const).filter((group) => group.key !== cut && group.count > 0) : [];
 
   return (
     <>
@@ -91,18 +98,33 @@ export function PeoplePage() {
                 { value: "accounts", label: "Другие записи", count: accounts },
               ]} />
             ) : <Skeleton width={260} />}
+            {(cut === "team" || cut === "invited") && (
+              <select className="select registry-sort" aria-label="Сортировка людей"
+                value={SORTS.findIndex((item) => item.sort?.key === sort?.key && item.sort?.direction === sort?.direction)}
+                onChange={(event) => setSort(SORTS[event.target.selectedIndex]!.sort)}>
+                {SORTS.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
+              </select>
+            )}
             <FindField label="Имя, роль, логин или страница" value={query} onChange={setQuery} />
           </div>
           {registry.data && (cut === "left" ? !left.length : cut === "accounts" ? !accounts : !rows.length) && (cut !== "team" || !!term) ? (
             <Card>
               <EmptyState title={term ? "Никого не нашли в этой группе" : "В этой группе пока пусто"}
-                action={<Button onClick={clear}>Ко всей команде</Button>} />
+                action={elsewhere.length ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {elsewhere.map((group) => (
+                      <Button key={group.key} onClick={() => setCut(group.key)}>{group.label} · {group.count}</Button>
+                    ))}
+                  </div>
+                ) : <Button onClick={clear}>Ко всей команде</Button>} />
             </Card>
           ) : cut === "team" || cut === "invited" ? (
             <Table
               label="Люди"
               className="registry-table"
               columns={COLUMNS}
+              sort={sort}
+              onLocalSortChange={setSort}
               rows={rows}
               rowKey={(person) => person.code}
               rowHref={(person) => hubPersonPath(person.code)}
@@ -134,7 +156,8 @@ export function PeoplePage() {
                         key={person.code}
                         person={person}
                         to={hubPersonPath(person.code, "logins")}
-                        hint={person.agentKeys.length === 0 ? "ключей нет" : person.agentKeys.map((key) => `${key.name}${key.state === "active" ? "" : ` (${key.state === "revoked" ? "отозван" : "истёк"})`}`).join(", ")}
+                        hint={person.agentKeys.length === 0 ? "Ключей нет" :
+                          `Активные ключи · ${person.agentKeys.filter((key) => key.state === "active").length} из ${person.agentKeys.length}`}
                       />
                     ))}
                   </div>
@@ -203,6 +226,14 @@ function loginsWords(person: RegistryPerson): string {
   const seen = lastSeenOf(person);
   return `${logins.map((login) => login.username).join(", ")} · ${seen ? `в сети ${whenWords(seen)}` : "входов не было"}`;
 }
+
+const SORTS: { label: string; sort: SortState | null }[] = [
+  { label: "По умолчанию", sort: null },
+  { label: "Имя от А до Я", sort: { key: "who", direction: "asc" } },
+  { label: "Имя от Я до А", sort: { key: "who", direction: "desc" } },
+  { label: "Сначала недавние входы", sort: { key: "logins", direction: "desc" } },
+  { label: "Сначала давние входы", sort: { key: "logins", direction: "asc" } },
+];
 
 const COLUMNS: Column<RegistryPerson>[] = [
   {

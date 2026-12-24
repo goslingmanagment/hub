@@ -64,7 +64,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
   const columns = showPage ? 5 : 4;
   return (
     <div className="table-wrap">
-      <table className="data-table sys-requests">
+      <table className="data-table hub-records sys-requests">
         <thead>
           <tr>
             {showPage && <th>Страница</th>}
@@ -88,14 +88,14 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                       <Link to={`/system/collection/${encodeURIComponent(request.pageLabel ?? "")}`} className="sys-row-link">{request.pageLabel ?? "—"}</Link>
                     </td>
                   )}
-                  <td>
+                  <td data-cell="wide">
                     {!showPage && (
                       <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={() => setOpen(isOpen ? null : request.ref)} />
                     )}
                     {historyDepthText(request.depth)}
                     <span className={`cell-second${showPage ? "" : " sys-indent"}`}>{historyRequesterText(request.requesterKind)}</span>
                   </td>
-                  <td className="sys-ready">
+                  <td data-field="Готово" data-cell="wide" className="sys-ready">
                     <span className="sys-ready-line">
                       <span
                         className={`sys-bar${live ? "" : " sys-bar-done"}`}
@@ -111,8 +111,8 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                     </span>
                     {counts && <span className="cell-second">{counts}</span>}
                   </td>
-                  <td className="muted">{live ? historyEtaText(request) : historyClosedText(request)}</td>
-                  <td className="sys-col-opened">
+                  <td data-field="Осталось" className="muted">{live ? historyEtaText(request) : historyClosedText(request)}</td>
+                  <td data-field="Подана" className="sys-col-opened">
                     <WhenCell at={request.createdAt} />
                     {live && (
                       <span className="cell-second whitespace-nowrap">

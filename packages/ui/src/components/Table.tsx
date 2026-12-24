@@ -102,6 +102,8 @@ export interface TableProps<Row> {
   rowClassName?: (row: Row) => string | undefined;
   /** Uncontrolled sorting from here; null: the rows' own order. */
   defaultSort?: SortState | null;
+  /** Observe or control the choice with `sort`, leaving comparison and null handling to the table. */
+  onLocalSortChange?: (sort: SortState) => void;
   /** Controlled sorting (the server sorts, or the address keeps it). */
   sort?: SortState | null;
   onSortChange?: (sort: SortState) => void;
@@ -337,6 +339,7 @@ export function Table<Row>({
   rowEmphasis,
   rowClassName,
   defaultSort = null,
+  onLocalSortChange,
   sort: controlledSort,
   onSortChange,
   loading = false,
@@ -573,6 +576,7 @@ export function Table<Row>({
       ? { key: column.key, direction: sort.direction === "asc" ? "desc" : "asc" }
       : { key: column.key, direction: first };
     if (onSortChange) onSortChange(next);
+    else onLocalSortChange?.(next);
     if (controlledSort === undefined) setOwnSort(next);
   }
 

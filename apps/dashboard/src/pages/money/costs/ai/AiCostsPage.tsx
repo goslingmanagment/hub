@@ -1,4 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_END_IDLE_MINUTES, CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "@agency_hub_core/contracts";
 import { useAdminAiSpend } from "@/api/adminAiSpend";
@@ -75,6 +76,12 @@ export function AiCostsPage() {
           fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
         />
       )}
+      {isHubBeta && data && <SectionIndex label="К разделу расходов" items={[
+        { id: "ai-wallet", label: "Счета" },
+        { id: "ai-period-title", label: "Расходы" },
+        { id: "ai-people-title", label: "По сотрудникам" },
+        ...(data.features.length ? [{ id: "ai-unit-title", label: "Цена результата" }] : []),
+      ]} />}
       <AiMoneyBlock />
       {data && <QueryNotice error={spend.isError} stale retry={spend.refetch} at={spend.dataUpdatedAt} />}
       {!data && spend.isError ? (

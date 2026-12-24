@@ -139,7 +139,7 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table">
+              <table className="data-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
@@ -153,11 +153,11 @@ export function ClientHealthPage() {
                   {model.contract.length === 0 && <EmptyRow columns={5}>Отчётов о проверке нет.</EmptyRow>}
                   {model.contract.map((row) => (
                     <tr key={row.key}>
-                      <td className="whitespace-nowrap font-medium">{row.version}</td>
-                      <td className={CELL_CODE}>{row.build}</td>
-                      <td className={CELL_NUMBER}>{row.reports}</td>
-                      <td className={CELL_NUMBER}>{row.failedReports}</td>
-                      <td className={`${CELL} sys-code-cell`}>{row.missing || "—"}</td>
+                      <td data-field="Расширение" className="whitespace-nowrap font-medium">{row.version}</td>
+                      <td data-field="ChatSpace" data-cell="wide" className={CELL_CODE}>{row.build}</td>
+                      <td data-field="Отчётов" className={CELL_NUMBER}>{row.reports}</td>
+                      <td data-field="С ошибкой" className={CELL_NUMBER}>{row.failedReports}</td>
+                      <td data-field="Что не найдено и в скольких отчётах" data-cell="wide" className={`${CELL} sys-code-cell`}>{row.missing || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -176,7 +176,7 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table">
+              <table className="data-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
@@ -200,17 +200,17 @@ export function ClientHealthPage() {
                       </tr>
                       {block.rows.map((row) => (
                         <tr key={row.key}>
-                          <td className="whitespace-nowrap font-medium">{row.version}</td>
-                          <td className={CELL_CODE}>{row.build}</td>
-                          <td className={CELL_NUMBER}>{row.count}</td>
+                          <td data-field="Расширение" className="whitespace-nowrap font-medium">{row.version}</td>
+                          <td data-field="ChatSpace" data-cell="wide" className={CELL_CODE}>{row.build}</td>
+                          <td data-field="Замеров" className={CELL_NUMBER}>{row.count}</td>
                           {row.suppressed ? (
                             <td colSpan={4} className={`${CELL_CODE} text-right`}>мало замеров</td>
                           ) : (
                             <>
-                              <td className={CELL_NUMBER}>{row.mean}</td>
-                              <td className={CELL_NUMBER}>{row.p50}</td>
-                              <td className={CELL_NUMBER}>{row.p95}</td>
-                              <td className={CELL_NUMBER}>{row.max}</td>
+                              <td data-field="Среднее" className={CELL_NUMBER}>{row.mean}</td>
+                              <td data-field="Медиана" className={CELL_NUMBER}>{row.p50}</td>
+                              <td data-field="95 из 100" className={CELL_NUMBER}>{row.p95}</td>
+                              <td data-field="Самый долгий" className={CELL_NUMBER}>{row.max}</td>
                             </>
                           )}
                         </tr>
@@ -233,7 +233,7 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table">
+              <table className="data-table hub-records">
                 <thead>
                   <tr>
                     <th>Событие</th>
@@ -246,8 +246,8 @@ export function ClientHealthPage() {
                   {counters.map((row) => (
                     <tr key={row.code}>
                       <td>{row.label ?? "—"}</td>
-                      <td className={CELL_CODE}>{row.code}</td>
-                      <td className={CELL_NUMBER}>{row.total}</td>
+                      <td data-field="Код" className={CELL_CODE}>{row.code}</td>
+                      <td data-field="Сколько раз" className={CELL_NUMBER}>{row.total}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -266,7 +266,7 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table">
+              <table className="data-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
@@ -279,10 +279,10 @@ export function ClientHealthPage() {
                   {model.footprint.length === 0 && <EmptyRow columns={4}>Данных о размере нет.</EmptyRow>}
                   {model.footprint.map((row) => (
                     <tr key={row.version}>
-                      <td className="whitespace-nowrap font-medium">{row.version}</td>
-                      <td className={CELL_NUMBER}>{row.caches}</td>
-                      <td className={CELL_NUMBER}>{row.logs}</td>
-                      <td className={CELL_NUMBER}>{row.domNodes}</td>
+                      <td data-field="Расширение" className="whitespace-nowrap font-medium">{row.version}</td>
+                      <td data-field="Сохранённые данные" className={CELL_NUMBER}>{row.caches}</td>
+                      <td data-field="Журналы" className={CELL_NUMBER}>{row.logs}</td>
+                      <td data-field="Элементов на странице" className={CELL_NUMBER}>{row.domNodes}</td>
                     </tr>
                   ))}
                 </tbody>

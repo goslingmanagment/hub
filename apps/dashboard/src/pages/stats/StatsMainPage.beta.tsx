@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 
 import { useCreatorStats } from "@/api/creator-stats";
 import {
@@ -82,6 +83,13 @@ export function StatsMainPage() {
         {(data) => (
           <div className="stats-stack">
             <ReachPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
+            <SectionIndex label="К графику" items={[
+              { id: "stats-reach", label: "Охват" },
+              { id: "stats-money", label: "Доход" },
+              { id: "stats-followers-card", label: "Подписчики" },
+              { id: "stats-engagement-card", label: "Вовлечённость" },
+              { id: "stats-hours-card", label: "Последние 72 часа" },
+            ]} />
             <MoneyStrip stats={data} pageLabel={pageLabel} periodKey={periodKey} check={check} />
             <div className="stats-grid">
               <FollowersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
