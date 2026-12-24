@@ -53,7 +53,8 @@ export const CLIENT_SDK_REGISTRY: readonly ClientSdkRegistryRow[] = [
       {
         "name": "chat-extension",
         "versions": [
-          "3.34.2"
+          "3.34.2",
+          "3.34.3"
         ]
       }
     ],
@@ -76,26 +77,41 @@ export const CLIENT_SDK_REGISTRY: readonly ClientSdkRegistryRow[] = [
     ],
     "fixture": "tests/fixtures/client-sdks/369343171089"
   },
+
   {
-    "bundleSha256": "d3c4f6edfb515b442afe3debd69f489f2613ca94fd9e49ab099d120f248cee95",
-    "contractHash": "ac14a9a531fda7468839989775ab4689a22d0c9d2e51d17e748c37872c5ad210",
-    "sourceCommit": "dc011183ee38e7d2304eb6b0fe0b87f5e0466262",
-    "vendorDistSha256": "5327f5e6117c061e09b5249b45eca895fc050a3dc507f6276fafdf98d3212c3b",
+    "bundleSha256": "d50a340bc2721857f892337325350df4aa1eabf92c36a86df1e3d127991e2bd0",
+    "contractHash": "8cf7d09fad4c03125944545a6200e93fbb6b3979443a9f6d82f5a258fba86867",
+    "sourceCommit": "921d2e055c51c5914e24cff170b43049d7514f96",
+    "vendorDistSha256": "b8a243c9d5d61c86617e4e65fb828d36cdd92a5e19b3ef49fcdeeeaedb882f03",
     "zodVersion": "4.6.5",
     "status": "released",
     "clients": [
       {
         "name": "chat-extension",
         "versions": [
-          "3.33.0",
-          "3.33.1",
-          "3.33.9",
-          "3.33.10"
+          "3.34.4"
         ]
       }
     ],
-    "operations": [],
-    "fixture": "tests/fixtures/client-sdks/d3c4f6edfb51"
+    "operations": [
+      "authIssueDeviceTokenWithPassword",
+      "authRevokeCurrentDeviceToken",
+      "clientAiUsageDaily",
+      "clientAudienceNew",
+      "clientBootstrap",
+      "clientConversationFeed",
+      "clientConversationRecaps",
+      "clientFanClaim",
+      "clientFanClaimStatus",
+      "clientFanProfileFromGeneration",
+      "clientSpenderAwaitingReply",
+      "clientSpenderStats",
+      "pageConversationProfile",
+      "pageSpenderAutoLists",
+      "spenderDetail",
+      "workboardRows"
+    ],
+    "fixture": "tests/fixtures/client-sdks/d50a340bc272"
   },
   // client-sdk-registry:end
 ];
