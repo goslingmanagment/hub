@@ -1,6 +1,9 @@
 import { addUtcDays, moscowDayOfMs, shiftReportDay } from "../time.ts";
 import { ownShiftsWindow, ownWindowHoldsDay } from "./own-window.ts";
-import { dayOfWork, netOf, ruledWork, saleKindOf, type CountedSale, type RuleFrom, type ShownSaleKind } from "./sale-credit.ts";
+import type { PeopleLogins } from "./people-logins.ts";
+import {
+  dayOfWork, homeCredit, netOf, ownMoneyShares, piecesByUser, ruledWork, saleKindOf, type CountedSale, type CreditedHome, type RuleFrom, type ShownSaleKind,
+} from "./sale-credit.ts";
 import { dayOfShift, perHour } from "./shift-money.ts";
 import { middleOfWork, type ComputedWork } from "./work.ts";
 
@@ -156,7 +159,38 @@ export function ownWindowHolds(rule: RuleFrom | null, work: ComputedWork, window
 }
 
 /**
- * The person's own shares with no work to hold them (`ruledCreditsOf`), by their report day: of the window's days
+ * What the rule credits one person (`homeCredit`): each of their ruled works (by any of `userIds`, their logins), the
+ * shares of the sales' homes that land there, each with its share of the net; and their shares with no work to hold them
+ * (`ownMoneyShares`), on the sale's day. `works` — every work of the read of each of their logins. Oldest first. Pure.
+ */
+export function ownCreditsOf<Sale extends CountedSale>(input: {
+  rule: RuleFrom;
+  userId: number;
+  userIds: ReadonlySet<number>;
+  works: ReadonlyArray<{ userId: number; work: ComputedWork }>;
+  sales: ReadonlyArray<{ sale: Sale; home: CreditedHome }>;
+  logins: PeopleLogins;
+}): { credits: Map<ComputedWork, Sale[]>; withoutShift: Array<{ day: string; sale: Sale }> } {
+  const { rule, logins } = input;
+  const pieces = piecesByUser(input.works.map((one) => ({ userId: one.userId, work: one.work })));
+  const person = logins.personOf(input.userId);
+  const credits = new Map<ComputedWork, Sale[]>();
+  const withoutShift: Array<{ day: string; sale: Sale }> = [];
+  for (const { sale, home } of input.sales) {
+    const credit = homeCredit({ home, sale, pieces, logins, counts: (piece) => ruledWork(rule, piece.work) });
+    for (const share of credit.shares) {
+      if (share.piece === null || !input.userIds.has(share.piece.userId)) continue;
+      credits.set(share.piece.work, [...(credits.get(share.piece.work) ?? []), { ...sale, netMills: share.mills }]);
+    }
+    for (const share of ownMoneyShares(rule, sale, credit)) if (share.person === person) withoutShift.push({ day: share.day, sale: { ...sale, netMills: share.mills } });
+  }
+  for (const list of credits.values()) list.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.transactionId - b.transactionId);
+  withoutShift.sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId);
+  return { credits, withoutShift };
+}
+
+/**
+ * The person's own shares with no work to hold them (`ownCreditsOf`), by their report day: of the window's days
  * (`firstDay`…`lastDay`) — `now`, of the days before it from `previousFirstDay` — `before`. A share of a night sale after
  * midnight that a report of the day before counts is that day's, though the sale is of the next one; a share a report of
  * a day after the window counts is that window's. `previousTo` — of the days before, only a sale before it (the window

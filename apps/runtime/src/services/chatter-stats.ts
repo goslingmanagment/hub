@@ -21,7 +21,7 @@ import {
   type ShiftSale,
 } from "@agency_hub_core/db";
 import {
-  composedGroupOf, oldSettlementOf, ownStatsOf, ownWindowHolds, statsWindow,
+  composedGroupOf, oldSettlementOf, ownCreditsOf, ownStatsOf, ownWindowHolds, statsWindow,
   type SaleHolder,
 } from "@agency_hub_core/shared";
 
@@ -43,10 +43,7 @@ import {
 import { readPeopleWorkBook, readPeopleWorkBookOfLogins } from "./shift-book.ts";
 import {
   RULED_SALES_LEAD_MS,
-  homeCredit,
   openWindowFrom,
-  ownMoneyShares,
-  piecesByUser,
   readPeopleLogins,
   readScreenHomes,
   readScreensRule,
@@ -370,10 +367,8 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
 }
 
 /**
- * What the rule credits one person (`homeCredit`): each of their ruled works (by any of `userIds`, their logins), the
- * shares of the homes of the sales on `pageIds` that land there, back by the PPV's wait before the read (`readFrom`),
- * each with its share of the net; and their shares with no work to hold them (`ownMoneyShares`), on the sale's day.
- * `work` — every work of the read of each of their logins, with its login.
+ * What the rule credits one person (`ownCreditsOf`) of the sales on `pageIds`, back by the PPV's wait before the read
+ * (`readFrom`). `work` — every work of the read of each of their logins, with its login.
  */
 async function ruledCreditsOf(db: Database, input: {
   rule: ScreensRule;
@@ -386,29 +381,18 @@ async function ruledCreditsOf(db: Database, input: {
   now: Date;
   logins: PeopleLogins;
 }): Promise<{ credits: Map<ComputedWork, ShiftSale[]>; withoutShift: Array<{ day: string; sale: ShiftSale }> }> {
-  const { rule, userId, logins, now } = input;
+  const { rule, now } = input;
   const from = Math.max(ruledSalesFrom(rule), input.readFrom.getTime() - RULED_SALES_LEAD_MS);
   const earlier = from < input.readFrom.getTime() ? await listShiftSales(db, { pageIds: input.pageIds, from: new Date(from), to: input.readFrom }) : [];
   const all = [...earlier, ...input.sales].filter((sale) => sale.occurredAt.getTime() >= from);
   const homes = await readScreenHomes(db, { sales: all, openFrom: openWindowFrom(now, input.work.map((one) => one.work)), now, live: rule.live });
-  const byId = new Map(all.map((sale) => [sale.transactionId, sale]));
-  const pieces = piecesByUser(input.work.map((one) => ({ userId: one.userId, work: one.work })));
-  const person = logins.personOf(userId);
-  const credits = new Map<ComputedWork, ShiftSale[]>();
-  const withoutShift: Array<{ day: string; sale: ShiftSale }> = [];
-  for (const [transactionId, home] of homes) {
-    const sale = byId.get(transactionId);
-    if (sale === undefined) continue;
-    const credit = homeCredit({ home, sale, pieces, logins, counts: (piece) => ruledWork(rule, piece.work) });
-    for (const share of credit.shares) {
-      if (share.piece === null || !input.userIds.has(share.piece.userId)) continue;
-      credits.set(share.piece.work, [...(credits.get(share.piece.work) ?? []), { ...sale, netMills: share.mills }]);
-    }
-    for (const share of ownMoneyShares(rule, sale, credit)) if (share.person === person) withoutShift.push({ day: share.day, sale: { ...sale, netMills: share.mills } });
-  }
-  for (const list of credits.values()) list.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.transactionId - b.transactionId);
-  withoutShift.sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId);
-  return { credits, withoutShift };
+  return ownCreditsOf({
+    rule, userId: input.userId, userIds: input.userIds, works: input.work, logins: input.logins,
+    sales: all.flatMap((sale) => {
+      const home = homes.get(sale.transactionId);
+      return home === undefined ? [] : [{ sale, home }];
+    }),
+  });
 }
 
 /**
@@ -430,16 +414,22 @@ export async function personStatsPages(
   return statsPagesOf({ assigned: input.assigned, worked, scope: input.scope, access: input.access });
 }
 
+interface OwnStatsAsk {
+  days: number;
+  until?: string | undefined;
+  now?: Date | undefined;
+}
+
 /**
  * The caller's own statistics, by every login of their person, on the pages they work now and the ones they worked in
  * the window; a page taken from them names no fan. Any cookie session.
  */
-export async function readAccountChatterStats(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStats> {
+export async function readAccountChatterStats(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStats> {
   return computeChatterStats(app.db, await accountStatsInput(app, principal, input));
 }
 
 /** The caller's own statistics without the PPV and reply comparisons (`computeChatterStatsCore`): the journal's. */
-export async function readAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsCore> {
+export async function readAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStatsCore> {
   return computeChatterStatsCore(app.db, await accountStatsInput(app, principal, input));
 }
 
@@ -467,15 +457,15 @@ export function accountStatsKey(principal: AuthPrincipal, input: ChatterStatsInp
  * whether the person's drafts and the ledger's reports beside it have changed or not. Who asks and which pages they have
  * is read anew every time; only the count behind that is kept.
  */
-export async function readKeptAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsCore> {
+export async function readKeptAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStatsCore> {
   const asked = await accountStatsInput(app, principal, input);
   return remembered(app, accountStatsKey(principal, asked), ACCOUNT_STATS_KEEP, () => computeChatterStatsCore(app.db, asked));
 }
 
 /** What the caller's own statistics read: every login of their person, their pages and the ones of the window. */
-async function accountStatsInput(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsInput> {
+async function accountStatsInput(app: AppContext, principal: AuthPrincipal, input: OwnStatsAsk): Promise<ChatterStatsInput> {
   requireSessionUser(principal);
-  const now = new Date();
+  const now = input.now ?? new Date();
   const assigned = principal.user.assignedPages.map((page) => ({ pageId: page.id, label: page.label, platform: page.platform }));
   const { userIds } = await loginsOfPersonOf(app.db, principal.user.id);
   const { pages, detail } = await personStatsPages(app, {

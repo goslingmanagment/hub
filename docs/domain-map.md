@@ -105,6 +105,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     to the builder as a part of its question, for the owner.
   - `guide` — a person's estimate of a week as the job left it, theirs and the owner's. How the week goes against it (`weeklyPace`)
     moves with every minute, so it is in no row: `packages/shared/src/wb/rules/weekly-pace.ts` counts it at the moment asked.
+  - A person's own journal (`accountShiftJournal`) and the shift going on (`accountCurrentShift`) have no kind: `own-stats-rows.ts`
+    counts the statistics of every login of theirs of `work`, `sale` and `shift`, and `own-shift-rows.ts` pairs each shift with its
+    reports (`ledgerReport`, `report`), the one pairing on both roads. Asked of the old read: a login of nobody, days before the
+    rule or before what the rows hold, and the journal also while the ledger's mirror stands still. Messages sent outside every
+    piece of work are in no row, so they are missing from the rows' count of how one's messages were written.
   - `shiftReportNotes` has no kind either: a day's note is made at the moment asked of the shifts' money and of the report's sum
     in `ledgerReport` (`rules/report-note.ts`). A day with a breakdown saved in the ledger is paired line by line by the platform's
     references, which no row has: Hub's own read answers it. Whose a report is the rows know by the registry's code, the old

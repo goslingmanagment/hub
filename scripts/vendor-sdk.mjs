@@ -104,10 +104,10 @@ writeFileSync(
 );
 
 // Workboard's rows on the wire: the answers' shapes and every file they reach. The kinds of questions are a contract's too,
-// and so are a shift's numbers, who waits in one going on, the window of a person's shifts, when a piece of work is over and
-// the topics a change is told by.
+// and so are a shift's numbers, who waits in one going on, a person's shifts with their reports and the window of them, when
+// a piece of work is over and the topics a change is told by.
 const wbFiles = new Set();
-for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/kinds/shiftLive.ts", "wb/own-window.ts", "wb/shift-live.ts", "wb/shift-numbers.ts", "wb/topics.ts", "wb/types.ts", "wb/work.ts"]; queue.length > 0;) {
+for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/kinds/shiftLive.ts", "wb/own-shift-rows.ts", "wb/own-window.ts", "wb/shift-live.ts", "wb/shift-numbers.ts", "wb/topics.ts", "wb/types.ts", "wb/work.ts"]; queue.length > 0;) {
   const file = queue.pop();
   if (wbFiles.has(file) || existsSync(join(staging, "src/shared", file))) continue;
   wbFiles.add(file);
@@ -117,7 +117,7 @@ for (const queue = ["wb/answers.ts", "wb/kinds/question.ts", "wb/kinds/shiftLive
     queue.push(join(dirname(file), next));
   }
 }
-appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/kinds/shiftLive";\nexport * from "./wb/own-window";\nexport * from "./wb/shift-live";\nexport * from "./wb/shift-numbers";\nexport * from "./wb/topics";\nexport * from "./wb/types";\nexport * from "./wb/work";\n');
+appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/kinds/question";\nexport * from "./wb/kinds/shiftLive";\nexport * from "./wb/own-shift-rows";\nexport * from "./wb/own-window";\nexport * from "./wb/shift-live";\nexport * from "./wb/shift-numbers";\nexport * from "./wb/topics";\nexport * from "./wb/types";\nexport * from "./wb/work";\n');
 
 const toShared = [["@agency_hub_core/shared", "../shared/index"]];
 // The contracts the SDK needs: everything the barrel reaches by relative imports, followed to the end. This used to
