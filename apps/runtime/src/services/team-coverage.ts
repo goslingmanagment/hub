@@ -7,6 +7,7 @@ import { type AuthPrincipal } from "./auth.ts";
 import { salesWindow, type SalesPeriod } from "./team-sales.ts";
 import { EMPTY_HOURS_STAT, GREETINGS_STAT, earlier, readTeamStat, type EmptyHoursDay, type GreetingsDay } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
+import { together } from "./together.ts";
 
 /**
  * Chat Memory week 6, «Покрытие» (docs/plans/2026-10-24-chat-memory/week-6.md
@@ -37,10 +38,13 @@ export async function readTeamEmptyHours(
   requireTeamReader(principal);
   const now = new Date();
   const { from, to: end } = salesWindow(input.query, now, TEAM_COVERAGE_MAX_DAYS);
-  const { rows, asOf } = await readTeamStat(app, EMPTY_HOURS_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
+  const [{ rows, asOf }, names, since] = await together(app.db, [
+    () => readTeamStat(app, EMPTY_HOURS_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal }),
+    () => readTeamStatNames(app.db),
+    () => listFirstShiftMinutes(app.db),
+  ]);
   const to = asOf < end ? asOf : end;
   const days = byPageOf<EmptyHoursDay>(rows);
-  const [names, since] = [await readTeamStatNames(app.db), await listFirstShiftMinutes(app.db)];
   // A page nobody has worked on in the extension is shown while fans write to it: nothing of it can be counted.
   const shown = [...names.pages.entries()].filter(([pageId]) => (input.pageScope === undefined || input.pageScope.includes(pageId))
     && (since.has(pageId) || (days.get(pageId) ?? []).some((day) => day.unknown.length > 0)));
@@ -89,8 +93,10 @@ export async function readTeamGreetings(
   requireTeamReader(principal);
   const now = new Date();
   const { from, to: end } = salesWindow(input.query, now, TEAM_COVERAGE_MAX_DAYS);
-  const { rows, asOf } = await readTeamStat(app, GREETINGS_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
-  const names = (await readTeamStatNames(app.db)).pages;
+  const [{ rows, asOf }, { pages: names }] = await together(app.db, [
+    () => readTeamStat(app, GREETINGS_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal }),
+    () => readTeamStatNames(app.db),
+  ]);
   const pages = [...byPageOf<GreetingsDay>(rows).entries()].map(([pageId, own]) => ({
     pageLabel: names.get(pageId)?.label ?? "",
     platform: names.get(pageId)?.platform ?? "",
