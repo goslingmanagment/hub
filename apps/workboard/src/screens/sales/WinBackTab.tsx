@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Button, Card, Drawer, EmptyState, LinkButton, Money, Notice, RateBar, Section, Skeleton, Switch, Table, TextInput, cx, toast, type Column } from "@agency_hub_core/ui";
@@ -13,19 +14,20 @@ import {
   MAX_DAYS,
   MIN_SAMPLE,
   NO_COUNTS,
+  keepShown,
   lastMaturedWindow,
   maturedWeek,
   readWindow,
   ripening,
   share,
-  useWinBackResults,
+  winBackQuery,
   winBackView,
   type Approach,
   type WinBackCounts,
   type WinBackLine,
 } from "./data";
 import { useSaveWinBackApproach, useWinBackApproaches } from "./winBackApproaches";
-import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
 
 /**
  * Возврат фанов: which approaches of the extension's «Вернуть» bring silent
@@ -383,7 +385,7 @@ export function WinBackTab() {
   const { isOwner } = useMe();
   const { by, open, setBy, setOpen } = useSalesParams();
   const window = readWindow(period, today, MAX_DAYS.winBack);
-  const query = useWinBackResults(window);
+  const query = useQuery({ ...winBackQuery(window), ...keepShown(window) });
   const approaches = useWinBackApproaches(isOwner);
   const list = approaches.data?.approaches;
   const view = useMemo(
@@ -394,7 +396,7 @@ export function WinBackTab() {
   const noneMatured7d = view !== null && view.all.sent > 0 && view.all.matured7d === 0;
   const maturedWindow = lastMaturedWindow(today);
   const sameRead = window.from === maturedWindow.from && window.to === maturedWindow.to;
-  const maturedRead = useWinBackResults(maturedWindow, noneMatured7d && !sameRead);
+  const maturedRead = useQuery(winBackQuery(maturedWindow, noneMatured7d && !query.isPlaceholderData && !sameRead));
   const matured = !noneMatured7d ? null
     : maturedRead.data ? maturedWeek(maturedRead.data.rows, today)
       : maturedRead.isPending && maturedRead.fetchStatus !== "idle" ? "loading" as const : null;
@@ -530,7 +532,7 @@ export function WinBackTab() {
   return (
     <>
       <SalesHeader read={query} />
-      <div className="wb-content">
+      <SalesContent kept={query.isPlaceholderData}>
         {page !== null && (
           <Notice
             title="Возврат фанов считается по всем страницам"
@@ -539,7 +541,7 @@ export function WinBackTab() {
             Hub пока не делит возврат по страницам: выбор {page} здесь не действует.
           </Notice>
         )}
-        <WindowNotice window={window} maxDays={MAX_DAYS.winBack} {...(label ? { shown: label } : {})} />
+        <WindowNotice window={window} maxDays={MAX_DAYS.winBack} {...(label && !query.isPlaceholderData ? { shown: label } : {})} />
         {body}
         <Folds>
           <HowItCounts>
@@ -566,7 +568,7 @@ export function WinBackTab() {
             </p>
           </HowItCounts>
         </Folds>
-      </div>
+      </SalesContent>
       {openLine && view && <LineDrawer line={openLine} onClose={() => setOpen(null)} windowLabel={label} />}
     </>
   );

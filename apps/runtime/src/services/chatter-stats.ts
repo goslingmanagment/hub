@@ -54,6 +54,7 @@ import {
 } from "./sale-rule-screens.ts";
 import { byDelayOf, byPriceOf, ppvCountsOf } from "./team-sales.ts";
 import { DELAY_BOUNDS, PPV_STAT, REPLIES_STAT, ppvCountOf, readTeamStat, repliesUntil, type PpvCount } from "./team-stat-days.ts";
+import { together } from "./together.ts";
 
 /**
  * A chatter's statistics: Workboard's «Мои смены» (`accountChatterStats`,
@@ -210,8 +211,7 @@ export async function readChatterRates(db: Database, input: ChatterStatsInput): 
 async function readKeptChatterRates(app: AppContext, input: ChatterStatsInput, signal: AbortSignal | undefined): Promise<Pick<ChatterStats, "ppv" | "replies">> {
   const { from, to } = statsWindow(input);
   const period = { from, to, now: input.now, scope: input.pages.map((page) => page.pageId), signal };
-  const ppvs = await readTeamStat(app, PPV_STAT, period);
-  const replies = await readTeamStat(app, REPLIES_STAT, period);
+  const [ppvs, replies] = await together(app.db, [() => readTeamStat(app, PPV_STAT, period), () => readTeamStat(app, REPLIES_STAT, period)]);
   return ratesOf(input, {
     ppvs: ppvs.rows.flatMap(({ pageId, doc }) => doc.map((row) => ({ pageId, ...row }))),
     replies: replies.rows.flatMap(({ pageId, doc }) => doc.map(([login, bucket, count, bought]) => ({ pageId, userId: login, bucket, replies: count, bought }))),

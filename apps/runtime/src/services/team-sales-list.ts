@@ -8,7 +8,7 @@ import {
   type TeamLedgerReportsResponse,
 } from "@agency_hub_core/contracts";
 import {
-  findHandinShift,
+  findHandinShifts,
   listActiveSaleDecisions,
   listCurrentReportsOfSales,
   listHandinNames,
@@ -17,7 +17,6 @@ import {
   listTeamSalesWithHomes,
   readPotsSwitch,
   type HandinSaleRow,
-  type HandinShift,
 } from "@agency_hub_core/db";
 import { moscowDayOf } from "@agency_hub_core/look";
 
@@ -28,6 +27,7 @@ import { BadRequestError } from "./errors.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
 import { homeLinkOf, hubReportLinkOf, postReportLinkOf, reportHoldingSale, reportsCountingByWord, type ChainSums } from "./sale-chain.ts";
 import { requireTeamReader } from "./teams.ts";
+import { together } from "./together.ts";
 
 /**
  * «Продажи → Список продаж» (products plan §2.3): every sale of the viewer's teams in a window, the newest first —
@@ -119,10 +119,12 @@ export async function readTeamSalesList(
   const now = options.now ?? new Date();
   const { query } = input;
   const window = windowOf(query);
-  const pages = await teamReadPages(app as AppContext, principal, { pageLabel: query.pageLabel, pageScope: input.pageScope });
+  const [pages, selves] = await together(db, [
+    () => teamReadPages(app as AppContext, principal, { pageLabel: query.pageLabel, pageScope: input.pageScope }),
+    () => listHandinPeopleOfUsers(db, [principal.user.id]),
+  ]);
   const owner = principal.user.role === "owner";
-  const self = (await listHandinPeopleOfUsers(db, [principal.user.id])).get(principal.user.id);
-  const viewer: ListViewer = { owner, logins: [...new Set([principal.user.id, ...(self?.userIds ?? [])])] };
+  const viewer: ListViewer = { owner, logins: [...new Set([principal.user.id, ...(selves.get(principal.user.id)?.userIds ?? [])])] };
 
   const { sales, counts } = await listTeamSalesWithHomes(db, {
     pageIds: pages, from: window.from, to: window.to, filter: query.home, userIds: viewer.logins,
@@ -130,23 +132,23 @@ export async function readTeamSalesList(
   });
   const shown = sales.slice(0, TEAM_SALES_LIST_PAGE);
   const saleIds = shown.map((sale) => sale.transactionId);
-  const [reports, claims, decisions] = [
-    await listCurrentReportsOfSales(db, saleIds),
-    (await listSaleClaims(db, { transactionIds: saleIds })).filter((claim) => claim.state !== "withdrawn"),
-    await listActiveSaleDecisions(db, saleIds),
-  ];
   const shareUsers = [...new Set(shown.flatMap((sale) => sale.home?.shares.map((share) => share.userId) ?? []))];
+  const shiftIds = [...new Set(shown.flatMap((sale) => sale.home?.shares.map((share) => share.shiftId) ?? []))].filter((id) => id !== null);
+  const [reports, claimed, decisions, people, shifts, { potsFrom }] = await together(db, [
+    () => listCurrentReportsOfSales(db, saleIds),
+    () => listSaleClaims(db, { transactionIds: saleIds }),
+    () => listActiveSaleDecisions(db, saleIds),
+    () => listHandinPeopleOfUsers(db, shareUsers),
+    () => findHandinShifts(db, shiftIds),
+    () => readPotsSwitch(db),
+  ]);
+  const claims = claimed.filter((claim) => claim.state !== "withdrawn");
   const names = await listHandinNames(db, [
     ...shareUsers,
     ...shown.flatMap((sale) => reportsCountingByWord(sale, reports).map((report) => report.userId)),
     ...claims.flatMap((claim) => [claim.claimantUserId, claim.sideUserId].filter((one): one is number => one !== null)),
     ...[...decisions.values()].flatMap((decision) => decision.shares.map((share) => share.userId)),
   ]);
-  const people = await listHandinPeopleOfUsers(db, shareUsers);
-  const shifts = new Map<number, HandinShift | null>();
-  for (const id of new Set(shown.flatMap((sale) => sale.home?.shares.map((share) => share.shiftId) ?? []))) {
-    if (id !== null) shifts.set(id, await findHandinShift(db, id));
-  }
 
   // Each row's report person: the viewer's own share first, else the first; their report date as the chain takes it.
   const reportPersonOf = (sale: HandinSaleRow) => {
@@ -173,8 +175,6 @@ export async function readTeamSalesList(
       ledger = error instanceof Error ? error : new Error(String(error));
     }
   }
-
-  const { potsFrom } = await readPotsSwitch(db);
 
   const out: TeamSalesListSale[] = shown.map((sale) => {
     const own = (sale.home?.shares ?? []).filter((share) => viewer.logins.includes(share.userId));

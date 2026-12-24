@@ -6,6 +6,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { AUTHORSHIP_STAT, readTeamStat, type AuthorshipDay } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
+import { together } from "./together.ts";
 
 /**
  * Chat Memory week 1 (docs/plans/2026-10-24-chat-memory/plan.md §1, «Доля без
@@ -27,8 +28,10 @@ export async function readTeamAuthorship(
   requireTeamReader(principal);
   const now = new Date();
   const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
-  const { rows, asOf } = await readTeamStat(app, AUTHORSHIP_STAT, { from, to: now, now, scope: input.pageScope, signal: input.signal });
-  const names = await readTeamStatNames(app.db);
+  const [{ rows, asOf }, names] = await together(app.db, [
+    () => readTeamStat(app, AUTHORSHIP_STAT, { from, to: now, now, scope: input.pageScope, signal: input.signal }),
+    () => readTeamStatNames(app.db),
+  ]);
 
   // The pages that had either: personal messages, or messages with an author. A deleted page is nobody's to look at any more.
   const pages = new Map<number, Array<AuthorshipDay & { day: string }>>();

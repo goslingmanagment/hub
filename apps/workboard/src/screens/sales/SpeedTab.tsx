@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useLocation } from "react-router";
 import { Button, Drawer, EmptyState, LinkButton, Mark, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
@@ -12,15 +13,16 @@ import {
   MIN_SAMPLE,
   REPLY_NORM_MINUTES,
   SLOW,
+  keepShown,
   readWindow,
   repliesIn,
+  salesRepliesQuery,
   share,
   speedView,
-  useSalesReplies,
   type ReplyCell,
   type ReplyLine,
 } from "./data";
-import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
 import { usePeopleIndex } from "@/shared/people";
 
 /**
@@ -193,7 +195,7 @@ export function SpeedTab() {
   const { page, setPage } = usePageFilter();
   const { by, open, setBy, setOpen } = useSalesParams();
   const window = readWindow(period, today, MAX_DAYS.sales);
-  const query = useSalesReplies(window);
+  const query = useQuery({ ...salesRepliesQuery(window), ...keepShown(window) });
   const people = usePeopleIndex();
   const { data } = query;
   const view = useMemo(() => (data ? speedView(data, page, people) : null), [data, page, people]);
@@ -201,7 +203,7 @@ export function SpeedTab() {
   const openLine = view ? [...view.pages, ...view.chatters].find((line) => line.key === open) ?? null : null;
   const label = view ? windowWords(view.from, view.to) : "";
   // The replies of the last 24 hours wait for their day: the line under the title says so only when they belong to the period.
-  const lastDayOut = view !== null && window.to === today;
+  const lastDayOut = view !== null && !query.isPlaceholderData && window.to === today;
 
   let body;
   if (window.beyond) {
@@ -262,8 +264,8 @@ export function SpeedTab() {
         {...(lastDayOut ? { meta: `Ответы ${label}: последние сутки ещё не считаются` } : {})}
         read={query}
       />
-      <div className="wb-content">
-        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label ? { shown: label } : {})} />
+      <SalesContent kept={query.isPlaceholderData}>
+        <WindowNotice window={window} maxDays={MAX_DAYS.sales} {...(label && !query.isPlaceholderData ? { shown: label } : {})} />
         {body}
         <Folds>
           <HowItCounts>
@@ -288,7 +290,7 @@ export function SpeedTab() {
             </p>
           </HowItCounts>
         </Folds>
-      </div>
+      </SalesContent>
       {openLine && view && <LineDrawer line={openLine} all={view.all} onClose={() => setOpen(null)} windowLabel={label} />}
     </>
   );

@@ -1,4 +1,4 @@
-import type { AccountCurrentShiftResponse, AccountShiftJournalResponse, ShiftReportNotesResponse } from "@agency_hub_core/contracts";
+import type { AccountCurrentShiftResponse, ShiftReportNotesResponse } from "@agency_hub_core/contracts";
 import { accountCurrentShiftBuilder, shiftReportNotesBuilder, type WbBuilder, type WbShiftReportNotesQuery } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { useOwnNumbers } from "@/shared/ownNumbers";
@@ -28,9 +28,6 @@ const ALL = {};
 const reportNotes: WbBuilder<WbShiftReportNotesQuery, ShiftReportNotesResponse | null> = shiftReportNotesBuilder;
 const currentShift: WbBuilder<Record<never, never>, AccountCurrentShiftResponse | null> = accountCurrentShiftBuilder;
 
-const journalBeside = (own: AccountShiftJournalResponse, asked: AccountShiftJournalResponse): AccountShiftJournalResponse =>
-  ({ ...own, stats: { ...own.stats, previous: asked.stats.previous }, previous: asked.previous });
-
 /**
  * The period's shifts and their reports, one read.
  * Hub not answering fails the read (the screen's error state); the ledger not answering is `reportsRead: false`.
@@ -41,7 +38,7 @@ export function useMyShifts(window: MyShiftsWindow) {
     queryKey: ["my-shifts", "period", query],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,
-  }, journalBeside);
+  });
 }
 
 /**

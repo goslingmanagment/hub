@@ -13,6 +13,7 @@ import { type AuthPrincipal } from "./auth.ts";
 import { BadRequestError } from "./errors.ts";
 import { PPV_STAT, REPLIES_STAT, readTeamStat, repliesUntil, type PpvCount } from "./team-stat-days.ts";
 import { requireTeamReader } from "./teams.ts";
+import { together } from "./together.ts";
 
 /**
  * Chat Memory week 6 «Продажи» (docs/plans/2026-10-24-chat-memory/week-6.md):
@@ -81,8 +82,10 @@ export async function readTeamSalesPpv(
   requireTeamReader(principal);
   const now = new Date();
   const { from, to: end } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
-  const { rows, asOf } = await readTeamStat(app, PPV_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
-  const names = await readTeamStatNames(app.db);
+  const [{ rows, asOf }, names] = await together(app.db, [
+    () => readTeamStat(app, PPV_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal }),
+    () => readTeamStatNames(app.db),
+  ]);
 
   const pages = new Map<number, PpvCount[]>();
   const chatters = new Map<number, PpvCount[]>();
@@ -141,9 +144,11 @@ export async function readTeamSalesReplies(
   requireTeamReader(principal);
   const now = new Date();
   const { from, to: end } = salesWindow(input.query, now, TEAM_SALES_MAX_DAYS);
-  const { rows, asOf } = await readTeamStat(app, REPLIES_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal });
+  const [{ rows, asOf }, names] = await together(app.db, [
+    () => readTeamStat(app, REPLIES_STAT, { from, to: end, now, scope: input.pageScope, signal: input.signal }),
+    () => readTeamStatNames(app.db),
+  ]);
   const to = repliesUntil(end, asOf);
-  const names = await readTeamStatNames(app.db);
 
   const pages = new Map<number, ReplyCount[]>();
   const chatters = new Map<number, ReplyCount[]>();

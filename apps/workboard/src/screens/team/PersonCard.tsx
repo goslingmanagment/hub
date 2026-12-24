@@ -16,7 +16,7 @@ import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
 import { usePersonCard, usePersonShifts, usePersonSold } from "./data.js";
-import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
+import { isNewcomerRow, liveLogins, useOwnerCard, useOwnerCardAhead, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
 import { WorkTab } from "./WorkTab.js";
@@ -52,9 +52,11 @@ export function PersonCard({ code }: { code: string }) {
   // newcomer's «Ввод», and a person the team's list does not have (or could not read).
   const needOwnerCard = isOwner && (asked === "schedule" || (bare && fromList !== null && worksElsewhere(fromList)) || list.isError || (fromList !== null && isNewcomerRow(fromList)) || (list.data !== undefined && fromList === null));
   const owner = useOwnerCard(code, needOwnerCard);
+  useOwnerCardAhead(code, isOwner && !needOwnerCard && fromList !== null);
   const fallbackSearch = carryParams(location.search).toString();
   const back = useBackTarget({ to: `/team${fallbackSearch ? `?${fallbackSearch}` : ""}`, label: "Команда" });
-  const person = owner.data?.person ?? fromList;
+  // Asked for ahead, it is no newer than the list.
+  const person = (needOwnerCard ? owner.data?.person : undefined) ?? fromList ?? owner.data?.person ?? null;
   // «Команда» is the team at work: agents and service records are Hub's (the registry), never here.
   const hidden = person !== null && person.kind !== "human";
   const first = useFirstTab(hidden ? null : person, bare);

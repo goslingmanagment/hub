@@ -1,5 +1,11 @@
 /* Что продаёт: the screen's own pieces. Values only from the design system's tokens. */
 @layer components {
+  /* The numbers of the days left, until the chosen ones' own come (SalesContent). */
+  .sales-kept {
+    opacity: 0.6;
+    transition: opacity var(--ui-fast);
+  }
+
   /* Money per message: a bar, the sum, a word for the best — fixed slots, so the bars of a column line up. */
   .ui-tooltip-anchor.sales-money-tip {
     display: flex;

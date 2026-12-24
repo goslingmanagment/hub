@@ -27,6 +27,7 @@ export type WbAccountShiftJournal = ReturnType<typeof ownJournalOf<OwnStats, WbO
  */
 export const accountShiftJournalBuilder: WbBuilder<WbAccountShiftJournalQuery, WbAccountShiftJournal | null> = {
   operation: "accountShiftJournal",
+  alone: true,
   build(rows, query, viewer, now) {
     const window = ownShiftsWindow({ days: query.days, until: query.until, now: now.getTime() });
     const posted = (days: { reportsFrom: string; reportsTo: string }) =>

@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { PeriodControl, Spinner, useFullWindow } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import type { PeriodSpec } from "@agency_hub_core/ui/period";
 import { productName } from "@agency_hub_core/ui/place";
 import { BackLink, type BackTarget } from "./links.js";
 import { PageFilter, PageFilterSlot } from "./PageFilter.js";
@@ -24,6 +25,8 @@ export interface ScreenHeaderProps {
   back?: BackTarget;
   /** Show the period control (most screens). */
   period?: boolean;
+  /** The pointer or the focus is on a period: the screen may ask for it before the press. */
+  onPeriodAhead?: (spec: PeriodSpec) => void;
   /** Show the page filter (or the screen's own one, Фаны's). */
   pageFilter?: boolean | ReactNode;
   /**
@@ -60,7 +63,7 @@ export interface ScreenHeaderProps {
  * screen has no filter (D15), so the period stands in one spot on every screen.
  * The bar sticks while the page scrolls; the dates stand under it.
  */
-export function ScreenHeader({ title, documentTitle, back, period = false, pageFilter = false, actions, meta, read, aside, tabs, fill = false }: ScreenHeaderProps) {
+export function ScreenHeader({ title, documentTitle, back, period = false, onPeriodAhead, pageFilter = false, actions, meta, read, aside, tabs, fill = false }: ScreenHeaderProps) {
   const { spec, period: resolved, today, setPeriod } = usePeriod();
   useFullWindow(fill);
   const name = documentTitle ?? (typeof title === "string" ? title : undefined);
@@ -89,7 +92,7 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
           </div>
           <div className="wb-header__controls">
             {pageFilter && actions}
-            {period && <PeriodControl value={spec} today={today} onChange={setPeriod} />}
+            {period && <PeriodControl value={spec} today={today} onChange={setPeriod} onAhead={onPeriodAhead} />}
             {/*
               The right end is the page filter's place, as wide as the closed filter on every screen (D15): the filter;
               on a screen without one, the screen's action; else empty. So the period never moves — not between

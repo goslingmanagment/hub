@@ -13,7 +13,8 @@
  * Writes (the owner's): `adminPersonUpdate` — working pages and a slot from a day; `adminPersonPayTermSet` — terms of a
  * model from a day. Each answer is the card after the write: it goes into the cache as is.
  */
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { teamLedgerPayoutsBuilder, teamRolesBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
@@ -43,14 +44,23 @@ const ALL = {};
 
 export const useTeamRoles = () => useAnswer(teamRolesBuilder, ALL);
 
+const ownerCardQuery = (code: string) => queryOptions({
+  queryKey: cardKey(code),
+  queryFn: ({ signal }) => kernel.adminPerson({ params: { code } }, { signal }),
+  staleTime: MINUTE,
+});
+
 /** The owner's card of one person (`adminPerson`): never enabled for anyone else. */
 export function useOwnerCard(code: string, enabled: boolean) {
-  return useQuery({
-    queryKey: cardKey(code),
-    queryFn: ({ signal }) => kernel.adminPerson({ params: { code } }, { signal }),
-    enabled: enabled && code !== "",
-    staleTime: MINUTE,
-  });
+  return useQuery({ ...ownerCardQuery(code), enabled: enabled && code !== "" });
+}
+
+/** The same, asked for beside a tab that shows nothing of it: «График и условия» has it by the click. */
+export function useOwnerCardAhead(code: string, wanted: boolean): void {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (wanted && code !== "") void client.prefetchQuery(ownerCardQuery(code));
+  }, [client, code, wanted]);
 }
 
 /**

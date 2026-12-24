@@ -8,6 +8,8 @@ import type { WbKindName, WbViewer } from "./types.ts";
 export interface WbBuilder<Query, Answer> {
   /** The operation of the contract it answers. */
   operation: string;
+  /** What it cannot tell beside the period before it, it may tell of the period alone: its question is a `PeriodAlone`. */
+  alone?: true;
   build(rows: WbRowSource, query: Query, viewer: WbViewer, now: Date): Answer;
 }
 

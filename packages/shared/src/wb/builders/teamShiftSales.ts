@@ -38,6 +38,7 @@ interface WbTeamShiftSales extends Omit<TeamShiftsMoney, "shifts"> {
  */
 export const teamShiftSalesBuilder: WbBuilder<WbTeamShiftSalesQuery, WbTeamShiftSales | null> = {
   operation: "teamShiftSales",
+  alone: true,
   build(rows, query, viewer, now) {
     const counted = teamMoneyFromRows(rows, query, viewer, now);
     if (counted === null) return null;

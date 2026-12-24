@@ -34,7 +34,6 @@ import { shiftReportNotesBuilder, teamChatterNumbersBuilder, teamShiftSalesBuild
 import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
 import { numbersWindow } from "@/shared/reads";
-import { withPrevious } from "@/shared/rows/compared";
 import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
@@ -396,9 +395,6 @@ export interface ShiftsParams {
   current: boolean;
 }
 
-const salesBeside = (own: SalesResponse, asked: SalesResponse): SalesResponse =>
-  ({ ...own, previous: asked.previous, chatters: withPrevious(own.chatters, asked.chatters, (one) => one.userId) });
-
 /**
  * The period: shifts with money and quality (`teamShiftSales`), then the rest of
  * their numbers — pace, PPV (`teamChatterNumbers`: the journal fills those
@@ -409,7 +405,7 @@ export function useShiftsPeriod({ window, period, page, current }: ShiftsParams)
   const sales = useAnswerOrAsk(salesBuilder, query, {
     queryKey: ["team", "shift-sales", query],
     queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
-  }, salesBeside);
+  });
   // The shifts whose middle falls in [from, to) are kept — the very shifts `teamShiftSales` puts on the window's days —
   // and a `to` still to come reads what no `to` does: without a page filter the numbers are the ones Команда reads
   // for the same period. A page's piece of a shift takes the numbers of the whole shift that overlaps it most

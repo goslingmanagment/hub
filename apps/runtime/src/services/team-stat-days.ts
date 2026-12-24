@@ -240,7 +240,7 @@ export interface TeamStatRow<Doc> { day: string; pageId: number; doc: Doc }
 
 /**
  * What a period [from, to) of the pages in `scope` (undefined — every page) is added up of, the oldest day first. The kept
- * days are taken as they are; those that are not kept are counted on the spot (`signal` — the request's). `asOf` — the
+ * days are taken as they are; those that are not kept, and no day between them, are counted on the spot (`signal` — the request's). `asOf` — the
  * moment the period's last day was counted at: what is «now» for the numbers.
  */
 export async function readTeamStat<Doc>(
@@ -251,12 +251,10 @@ export async function readTeamStat<Doc>(
   const [first, last] = [moscowDayOfMs(period.from.getTime()), moscowDayOfMs(Math.max(period.from.getTime(), period.to.getTime() - 1))];
   const days = new Map<string, TeamStatDay>((await listTeamStatDays(app.db, { stat: stat.key, from: first, to: last })).map((one) => [one.day, one]));
   const missing = daysOf(first, last).filter((day) => !dayStands(days.get(day), stat.revision, now));
-  if (missing.length > 0) {
-    const [since, until] = [missing[0]!, missing.at(-1)!];
-    const counted = await runAnalytics(app, `${since}..${until}`, { op: `teamStat:${stat.key}`, signal: period.signal, lane: "heavy", holdMs: ANALYTICS_HOLD_MS },
-      () => countDays(analyticsDbOf(app), stat, since, until, now));
-    for (const one of counted) days.set(one.day, one);
-  }
+  const counted = await Promise.all(spansOf(missing).map((span) =>
+    runAnalytics(app, `${span.first}..${span.last}`, { op: `teamStat:${stat.key}`, signal: period.signal, lane: "heavy", holdMs: ANALYTICS_HOLD_MS },
+      () => countDays(analyticsDbOf(app), stat, span.first, span.last, now))));
+  for (const one of counted.flat()) days.set(one.day, one);
   const scope = period.scope === undefined ? undefined : new Set(period.scope);
   const rows = daysOf(first, last).flatMap((day) => Object.entries(days.get(day)!.pages)
     .map(([pageId, doc]) => ({ day, pageId: Number(pageId), doc: doc as Doc }))

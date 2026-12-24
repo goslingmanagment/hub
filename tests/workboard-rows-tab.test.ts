@@ -414,6 +414,26 @@ describe("a tab that has nothing to go on with", () => {
     setRowsTab(null);
     expect(asked).not.toHaveBeenCalled();
   });
+
+  it("tells a period alone where the one before it cannot be told, and leaves Hub what no builder tells so", () => {
+    const client = new QueryClient();
+    client.setQueryData(["total"], { sum: 99, at: "" });
+    const compared: WbBuilder<{ from: string; to: string; alone?: true }, { sum: number; at: string } | null> = {
+      operation: "compared", alone: true, build: (rows, query, viewer, now) => (query.alone ? total.build(rows, query, viewer, now) : null),
+    };
+    const { alone: _alone, ...unaware } = compared;
+    const draw = (builder: typeof compared) => {
+      const Screen = () => {
+        const { data, hub } = useAnswerOrAsk(builder, { from: TODAY, to: TODAY }, { queryKey: ["total"], queryFn: () => Promise.resolve({ sum: 1, at: "" }), staleTime: Infinity });
+        return `${data?.sum ?? "none"} of ${hub === null ? "the rows" : "Hub"}`;
+      };
+      return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Screen)));
+    };
+    setRowsTab(start().tab);
+    expect([draw(compared), draw(unaware)]).toEqual(["12 of the rows", "99 of Hub"]);
+    setRowsTab(null);
+    expect(draw(compared)).toBe("99 of Hub");
+  });
 });
 
 describe("the connection", () => {

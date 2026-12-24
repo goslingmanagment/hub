@@ -202,8 +202,12 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     refused, the tab says so, goes on asking and shows «Повторить». A screen reads `useAnswer(builder, question)` in its
     `data.ts`: right to the moment and never of another period, so it has no query key, no timer and no «refresh».
     `useAnswerOrAsk(builder, question, query)` asks Hub where the rows tell nothing: a day before their first, the ledger's word
-    on the spot, and the frames of a released ChatGoose (protocol 2), which have no rows. What no row knows (a review, a conversation, the lists
+    on the spot, and the frames of a released ChatGoose (protocol 2), which have no rows. Before Hub a builder marked `alone` is
+    asked for the period with nothing beside it: thirty days open at once and are compared with nothing until the days before
+    them are the rule's too. What no row knows (a review, a conversation, the lists
     of «Фаны», «Обучение», settings) is an ordinary query; which change asks for it again is one table, `shared/rows/signals.ts`.
+    What is one press away may be asked for before it, one thing at a time and never in a hidden tab (`shared/quietly.ts`: the
+    screens' code, the other tabs and periods of «Продажи»).
     A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).

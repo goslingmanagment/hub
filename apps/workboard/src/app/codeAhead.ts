@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { matchRoutes, type LazyRouteFunction, type RouteObject } from "react-router";
 import type { MenuItem } from "@agency_hub_core/ui/screens";
-import { queryClient } from "@/shared/hub";
+import { quietly } from "@/shared/quietly";
 import { PRODUCT_BASE } from "./document.js";
 import { loadAhead } from "./lostChunk.js";
 
@@ -56,49 +56,14 @@ const BESIDE: Readonly<Record<string, readonly string[]>> = {
 export const reviewCode = async (): Promise<boolean> =>
   await codeAt(PRODUCT_BASE + REVIEW) && came(() => import("../screens/review/studio/Review.js"));
 
-/** Not on a connection paid for by the megabyte, nor on one so slow that the open screen needs all of it. */
-function roomAhead(): boolean {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; type?: string; effectiveType?: string } };
-  return connection === undefined
-    || (connection.saveData !== true && connection.type !== "cellular" && (connection.effectiveType ?? "4g") === "4g");
-}
-
 const FIRST_MS = 1500;
-const AGAIN_MS = 500;
 
-const whenIdle = (then: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(then, { timeout: 2000 }) : window.setTimeout(then, 200));
-const notIdle = (id: number) => (typeof cancelIdleCallback === "function" ? cancelIdleCallback(id) : window.clearTimeout(id));
-
-/**
- * The person's own menu and what is one press from it, one screen after another while the page has nothing else to do:
- * never beside a read, in a hidden tab or after a file that did not come.
- */
+/** The person's own menu and what is one press from it. */
 export function useCodeAhead(items: readonly MenuItem[]): void {
   const addresses = [...items.map((item) => item.to), ...items.flatMap((item) => (BESIDE[item.id] ?? []).map((path) => PRODUCT_BASE + path))].join(" ");
   useEffect(() => {
     // The dev server has a file per module.
     if (import.meta.env.DEV || addresses === "") return undefined;
-    const left = addresses.split(" ").map((to) => () => (to === PRODUCT_BASE + REVIEW ? reviewCode() : codeAt(to)));
-    let timer = 0;
-    let idle = 0;
-    let over = false;
-    const wait = (ms: number) => { timer = window.setTimeout(look, ms); };
-    const look = () => {
-      if (document.visibilityState !== "visible") document.addEventListener("visibilitychange", look, { once: true });
-      else if (queryClient.isFetching() > 0) wait(AGAIN_MS);
-      else idle = whenIdle(() => void next());
-    };
-    const next = async () => {
-      const load = left.shift();
-      if (load === undefined || !roomAhead()) return;
-      if (await load() && !over) look();
-    };
-    wait(FIRST_MS);
-    return () => {
-      over = true;
-      window.clearTimeout(timer);
-      notIdle(idle);
-      document.removeEventListener("visibilitychange", look);
-    };
+    return quietly(addresses.split(" ").map((to) => () => (to === PRODUCT_BASE + REVIEW ? reviewCode() : codeAt(to))), FIRST_MS);
   }, [addresses]);
 }

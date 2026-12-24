@@ -13,6 +13,7 @@ export interface WbTeamPersonShiftsQuery extends WbTeamPeriodQuery {
  */
 export const teamPersonShiftsBuilder: WbBuilder<WbTeamPersonShiftsQuery, PersonShifts | null> = {
   operation: "teamPersonShifts",
+  alone: true,
   build(rows, { userId, ...period }, viewer, now) {
     const rule = rows.one("dayPage", WB_MONEY_RULE_KEY)?.x;
     const login = rule?.is === "rule" ? rule.logins.find((one) => one.userId === userId) : undefined;
