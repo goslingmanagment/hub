@@ -72,13 +72,29 @@ export function creditedSales(rows: WbRowSource, rule: RuleFrom, workFrom: numbe
     .sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId);
 }
 
+/** A period asked of the rows. */
+export interface PeriodAlone {
+  /**
+   * Compared with nothing: the period before it may be of the days before the rule, which Hub alone counts, and this one is
+   * told without waiting for that. The tab's own question; no route takes it.
+   */
+  alone?: true | undefined;
+}
+
 /**
- * Whether the rows know how to count this: every piece of work is the rule's, and whose every login of the works and of the
- * shares is. Pure.
+ * Whether the rows may tell a period: with the one before it, both are of the rule's days; alone, it begins far enough after
+ * the first of them that no sale of it can be a shift's of before. Pure.
+ */
+export const periodByRule = (rule: RuleFrom, period: { from: number; previousFrom: number }, alone: true | undefined): boolean =>
+  moscowDayOfMs(alone ? period.from - RULED_SALES_LEAD_MS : period.previousFrom) >= rule.from;
+
+/**
+ * Whether the rows know how to count this: every piece of work (ended after `from`) is the rule's, and whose every login of
+ * the works and of the shares is. Pure.
  */
 export function countedByRule(
-  { rule, knows }: MoneyRule, works: readonly Pick<WorkOfRows, "userId" | "work">[], sales: readonly SaleOfRows[],
+  { rule, knows }: MoneyRule, works: readonly Pick<WorkOfRows, "userId" | "work">[], sales: readonly SaleOfRows[], from = -Infinity,
 ): boolean {
-  return works.every((one: { userId: number; work: ComputedWork }) => ruledWork(rule, one.work) && knows(one.userId))
+  return works.every((one: { userId: number; work: ComputedWork }) => (one.work.endedAt <= from || ruledWork(rule, one.work)) && knows(one.userId))
     && sales.every(({ home }) => home.shares.every((share) => knows(share.userId)));
 }

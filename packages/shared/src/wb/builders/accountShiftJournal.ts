@@ -3,6 +3,7 @@ import type { WbBuilder } from "../builder.ts";
 import { guideKeyOf, type WbGuideDoc } from "../kinds/guide.ts";
 import type { WbOwnLedgerReport } from "../kinds/ledgerReport.ts";
 import type { WbShiftReportItem } from "../kinds/report.ts";
+import type { PeriodAlone } from "../money-rows.ts";
 import { ownJournalOf } from "../own-shift-rows.ts";
 import { ownStatsFromRows } from "../own-stats-rows.ts";
 import type { OwnStats } from "../own-stats.ts";
@@ -10,7 +11,7 @@ import { ownShiftsWindow } from "../own-window.ts";
 import { accountReportsBuilder } from "./accountReports.ts";
 import { shiftReportsListBuilder } from "./shiftReportsList.ts";
 
-export interface WbAccountShiftJournalQuery {
+export interface WbAccountShiftJournalQuery extends PeriodAlone {
   days: number;
   until?: string | undefined;
 }
@@ -31,7 +32,7 @@ export const accountShiftJournalBuilder: WbBuilder<WbAccountShiftJournalQuery, W
     const posted = (days: { reportsFrom: string; reportsTo: string }) =>
       accountReportsBuilder.build(rows, { from: days.reportsFrom, to: days.reportsTo }, viewer, now);
     const stats = ownStatsFromRows(rows, query, viewer, now);
-    const [reports, reportsBefore] = [posted(window), posted(window.previous)];
+    const [reports, reportsBefore] = [posted(window), query.alone ? undefined : posted(window.previous)];
     if (stats === null || reports === null || reportsBefore === null) return null;
     // A person with no shift in the rows at all has no report either.
     const beside = { from: window.previous.reportsFrom, to: window.to };
@@ -41,7 +42,7 @@ export const accountShiftJournalBuilder: WbBuilder<WbAccountShiftJournalQuery, W
     return {
       ...ownJournalOf({
         stats, window, now, reports, hub: handed(window, window.to),
-        before: { reports: reportsBefore.reports, hub: handed(window.previous, window.previous.reportsTo) },
+        before: reportsBefore === undefined ? null : { reports: reportsBefore.reports, hub: handed(window.previous, window.previous.reportsTo) },
       }),
       ...(week === undefined ? {} : { weeklyGuide: guideOf(week) }),
     };

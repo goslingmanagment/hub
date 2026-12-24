@@ -38,6 +38,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { withPrevious } from "@/shared/rows/compared";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
@@ -207,6 +208,9 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 
 // ─────────────────────────────────────────────── «Люди»
 
+const summaryBeside = (own: PeopleSummaryAnswer, asked: PeopleSummaryAnswer): PeopleSummaryAnswer =>
+  ({ ...own, comparable: asked.comparable, people: withPrevious(own.people, asked.people, (one) => one.personId ?? `login:${one.userIds.join()}`) });
+
 /**
  * «Команда»'s numbers of everyone (`teamPeopleSummary`), one answer per window and page. Hub is asked for a period from
  * before the rows begin.
@@ -217,7 +221,7 @@ function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
   return useAnswerOrAsk(teamPeopleSummaryBuilder, query, {
     queryKey: ["people", "summary", query],
     queryFn: ({ signal }) => kernel.teamPeopleSummary({ query: query! }, { signal }),
-  });
+  }, summaryBeside);
 }
 
 /** What each login spent on the AI in the period, the owner's alone (`adminAiSpendLogins`). */
@@ -307,7 +311,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
   return {
     teamReplyMedianSeconds: data?.team.replyMedianSeconds ?? null,
     withQuality,
-    comparable: data === undefined || data.comparable,
+    comparable: data === undefined || summary.comparing || data.comparable,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     main,
     quality: main,
@@ -336,6 +340,8 @@ export interface PersonCard {
   missing: boolean;
   shifts: PersonShift[];
   visits: PersonVisit[];
+  /** The period before is not known yet: nothing is said of there being none. */
+  comparing: boolean;
   /** The first day Hub has the person's activity; before it the days are unknown, not empty. */
   knownSince: string | null;
   /** The sales of the shifts are read (the ribbon's beads). */
@@ -354,6 +360,8 @@ export interface PersonCard {
   refresh: () => void;
 }
 
+const cardBeside = (own: PersonShifts, asked: PersonShifts | null): PersonShifts => ({ ...own, previous: asked?.previous ?? null });
+
 /**
  * One login's «Работа» (`teamPersonShifts`): the card's numbers, shifts, sales, visits and its header's status. Hub is
  * asked for a period from before the rows begin, and for a login the rows do not tell this reader of.
@@ -367,7 +375,7 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
     staleTime: 30_000,
     // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
     retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
-  });
+  }, cardBeside);
 }
 
 /**
@@ -463,6 +471,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     missing,
     shifts,
     visits,
+    comparing: read.comparing,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     salesRead: main,
     nowKnown: data !== undefined || read.isError,

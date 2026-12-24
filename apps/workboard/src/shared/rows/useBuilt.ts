@@ -125,12 +125,20 @@ function ofRows<Answer>(built: Built<Answer>, asked: boolean, fresh: Fresh, tab:
 /**
  * `ofRows` — made of the rows. `kept` — their last word: they are gone, and Hub has not answered yet. `hub` — the read of Hub in
  * their place, for the screen's header: read again without success its answer stays, and `fresh` knows nothing of its age.
+ * `comparing` — the period is here, and what it is compared with is not yet (`Beside`).
  */
 export type AnsweredOrAsked<Answer> = Answered<Answer> & {
   ofRows: boolean;
   kept: boolean;
   hub: Pick<UseQueryResult<Answer>, "isRefetchError" | "dataUpdatedAt" | "isFetching" | "refetch"> | null;
+  comparing: boolean;
 };
+
+/**
+ * For a period the rows can tell and the one before it they cannot, its days being before the rule: it is made of the rows
+ * alone (`PeriodAlone`), at once, and what it is compared with is put beside it out of Hub's own answer once that comes.
+ */
+export type Beside<Answer, Asked extends Answer> = (own: NonNullable<Answer>, asked: Asked) => NonNullable<Answer>;
 
 /**
  * The same, where Hub is still asked (`ask`) for what the rows cannot tell: a period before their first day, a figure that is
@@ -139,11 +147,12 @@ export type AnsweredOrAsked<Answer> = Answered<Answer> & {
  */
 export function useAnswerOrAsk<Query, Answer, Asked extends Answer, Key extends QueryKey>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- what the question asks for before its `select` is its own matter
-  builder: WbBuilder<Query, Answer>, query: Query | null, ask: UseQueryOptions<any, Error, Asked, Key>,
+  builder: WbBuilder<Query, Answer>, query: Query | null, ask: UseQueryOptions<any, Error, Asked, Key>, beside?: Beside<Answer, Asked>,
 ): AnsweredOrAsked<NonNullable<Answer>> {
   const { tab, built, reading } = useRowsRead(builder, query);
   const asked = query !== null;
   const asks = asked && built.state === "absent";
+  const alone = useRowsRead(builder, asks && beside !== undefined ? { ...query, alone: true } : null);
   const key = query === null ? null : hashKey([query]);
   const last = useRef<{ key: string; value: Answer } | null>(null);
   useEffect(() => {
@@ -153,10 +162,16 @@ export function useAnswerOrAsk<Query, Answer, Asked extends Answer, Key extends 
   const read = useQuery(!asks ? { ...ask, enabled: false } : shown === null ? ask : { placeholderData: shown.value as never, ...ask });
   const fresh = useFresh(reading.kinds);
   const rows = useMemo(() => ofRows(built, asked, fresh, tab, reading), [built, asked, fresh, tab, reading]);
-  if (!asks) return { ...rows, ofRows: built.state === "here", kept: false, hub: null };
+  const compared = useMemo((): Built<Answer> => (alone.built.state !== "here" || read.data === undefined || beside === undefined ? alone.built
+    : { ...alone.built, value: beside(alone.built.value, read.data as Asked) }), [alone.built, read.data, beside]);
+  const aloneFresh = useFresh(alone.reading.kinds);
+  const aloneRows = useMemo(() => ofRows(compared, asked, aloneFresh, tab, alone.reading), [compared, asked, aloneFresh, tab, alone.reading]);
+  if (!asks) return { ...rows, ofRows: built.state === "here", kept: false, hub: null, comparing: false };
+  if (compared.state === "here") return { ...aloneRows, ofRows: true, kept: false, hub: null, comparing: read.data === undefined };
   const { data, error, isPending, isError, isFetching, isPlaceholderData, isRefetchError, dataUpdatedAt, refetch } = read;
   return {
     data, error, isPending, isError, isFetching, refetch, fresh, ofRows: false, kept: isPlaceholderData, hub: { isRefetchError, dataUpdatedAt, isFetching, refetch },
+    comparing: false,
   } as AnsweredOrAsked<NonNullable<Answer>>;
 }
 

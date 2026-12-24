@@ -29,11 +29,11 @@ const salesOf: typeof shiftJournal = {
   },
 };
 
-/** `until`: a period to compare with, never the one shown. */
+/** `until`: a period to compare with, never the one shown. Nothing here is compared by the answer itself, so it is asked for alone. */
 export function useTodayShifts(days = WEEK_DAYS, until?: string, enabled = true) {
   // The weekly guide is in the rolling answer alone, the one without `until`.
   const query = { days, ...(until && { until }) };
-  return useAnswerOrAsk(until ? salesOf : shiftJournal, enabled ? query : null, {
+  return useAnswerOrAsk(until ? salesOf : shiftJournal, enabled ? { ...query, alone: true } : null, {
     queryKey: ["today", "shifts", days, until ?? { today: moscowToday() }],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,

@@ -71,10 +71,25 @@ export async function sameShiftSales(app: AppContext, reader: HumanAuthPrincipal
   }, reader, asked, now);
 }
 
+/** A period told alone (`PeriodAlone`) is the same period: it only stands beside nothing. */
+async function sameAlone<Query extends object, Answer>(
+  app: AppContext, builder: WbBuilder<Query, Answer | null>, bare: (answer: Answer) => unknown, reader: HumanAuthPrincipal, asked: readonly Query[], now: Date,
+) {
+  await sameByBoth<Query, Answer>(app, {
+    builder: { ...builder, build: (rows, query, viewer, at) => builder.build(rows, { ...query, alone: true }, viewer, at) },
+    count: async (inApp, principal, query, at) => {
+      const viewer = await wbViewerOf(inApp, principal);
+      return (await inWbSnapshot(inApp.db, (tx) => buildFromRows(tx, builder, query, viewer, at)))!.value!;
+    },
+    weighed: bare,
+  }, reader, asked, now);
+}
+
 /** «Смены», «Отчёты» and the people of a period, to one reader. */
 export async function sameTeamPeriods(app: AppContext, reader: HumanAuthPrincipal, now: Date) {
   const periods = await periodsOf(app, reader, now);
   await sameShiftSales(app, reader, now, periods);
+  await sameAlone(app, teamShiftSalesBuilder, (answer) => ({ ...answer, previous: null, chatters: answer.chatters.map((one) => ({ ...one, previous: null })) }), reader, periods, now);
   await sameByBoth<WbTeamShiftReportsQuery, Awaited<ReturnType<typeof readTeamShiftReports>>>(app, {
     builder: teamShiftReportsBuilder,
     count: async (inApp, principal, query, at) => readTeamShiftReports(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) }, at),
@@ -122,6 +137,7 @@ export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincip
 
 export async function sameOwnShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, asked: readonly AccountShiftsQuery[]) {
   await sameByBoth(app, { builder: accountShiftJournalBuilder, count: readAccountShiftJournal }, reader, asked, now);
+  await sameAlone(app, accountShiftJournalBuilder, ({ stats, previous: _before, ...answer }) => ({ ...answer, stats: { ...stats, previous: null } }), reader, asked, now);
   await sameByBoth<Record<never, never>, Awaited<ReturnType<typeof readAccountCurrentShift>>>(app, {
     builder: accountCurrentShiftBuilder, count: (inApp, principal, _query, at) => readAccountCurrentShift(inApp, principal, at),
   }, reader, [{}], now);
