@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  collections, compare, elapsed, inRadar, markKey, millis, sortLabels, visible, whale,
+  collections, compare, elapsed, inRadar, marked, markKey, millis, sortLabels, visible, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 
@@ -117,7 +117,7 @@ describe("the queues of «Пульс»", () => {
   it.each([1, 2, 3])("hold the same fans in the same order as a filter per queue (rows %i)", (seed) => {
     const rows = rowsOf(400, seed);
     const marks: Marks = new Map(rows.filter((row) => row.member % 5 === 0).map((row) => [markKey(row), row.member % 2 ? "seen" : "later"] as [string, Mark]));
-    const now = plain(collections(rows, marks, asOf));
+    const now = plain(marked(collections(rows, asOf), marks));
     expect(now).toEqual(plain(originalCollections(rows, marks, asOf)));
     // Every queue is really tried.
     expect(now.filter(([, , members]) => (members as number[]).length === 0)).toEqual([]);
@@ -131,9 +131,9 @@ describe("the queues of «Пульс»", () => {
   it("does not reorder the rows it was given, and an empty page has every queue empty", () => {
     const rows = rowsOf(50, 9);
     const before = rows.map((row) => row.member);
-    collections(rows, new Map(), asOf);
+    collections(rows, asOf);
     expect(rows.map((row) => row.member)).toEqual(before);
-    expect(plain(collections([], new Map(), asOf))).toEqual(plain(originalCollections([], new Map(), asOf)));
+    expect(plain(collections([], asOf))).toEqual(plain(originalCollections([], new Map(), asOf)));
   });
 
   it("counts the time passed from the answer's own moment, also when the next answer comes", () => {

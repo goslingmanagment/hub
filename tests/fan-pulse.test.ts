@@ -4,7 +4,7 @@ import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
 import { peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { contactReport, contactTries } from "../apps/runtime/src/services/fan-pulse-report.ts";
-import { collections, compare, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
+import { collections, compare, marked, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
 import { calibratePulse, ME, pulseRow } from "./helpers/pulse-rule.ts";
 
@@ -54,7 +54,7 @@ describe("access evidence in reactivation", () => {
     const back = row(transcript);
     expect(back).toMatchObject({ account: "seen", shift: false, reconnect: false, author: "Agent", lastOut: iso(at(0.25)) });
     expect(back.access).toBeUndefined();
-    const lists = collections([unknown, absent, online, back, paid], new Map(), iso(now));
+    const lists = collections([unknown, absent, online, back, paid], iso(now));
     expect(lists.access.rows).toEqual([unknown, absent, paid]);
     expect(lists.all.rows).toEqual([back]);
     expect(lists.reconnect.rows).toEqual([]);
@@ -66,12 +66,12 @@ describe("access evidence in reactivation", () => {
     const quiet = row(regular, miss);
     expect(quiet).toMatchObject({ account: "unchecked", checkedAt: iso(at(6)), lane: "archive", shift: false, reconnect: false,
       access: { issue: "pageUnavailable", attemptedAt: iso(at(1)), signal: "online", publicCheckedAt: null } });
-    const list = collections([quiet], new Map(), iso(now));
+    const list = collections([quiet], iso(now));
     expect(list.other.rows).toEqual([quiet]);
     expect(list.access.rows).toEqual([]);
     const permission = { chatAllowed: true, chatPermissionAt: iso(at(2)) };
     for (const active of [row([fan(3)], miss), row(regular, { ...miss, lastPaid: new Date(at(4)) }), row(regular, { ...miss, ...permission })]) {
-      expect(collections([active], new Map(), iso(now)).access.rows).toEqual([active]);
+      expect(collections([active], iso(now)).access.rows).toEqual([active]);
       expect(active).toMatchObject({ shift: false, reconnect: false, reason: "access" });
     }
     const back = row([team(4), fan(0.1, "Back?")], { ...miss, accountProbeAt: iso(at(0.1)),
@@ -98,7 +98,7 @@ describe("access evidence in reactivation", () => {
     const answered = row(incoming, { ...seen, accountProbeAt: iso(at(0.05)), accountLookupAt: iso(at(0.05)) });
     expect(answered).toMatchObject({ lane: "answer", shift: true });
     expect(row(incoming, { ...seen, historyPaused: true })).toMatchObject({ reason: "history", reconnect: false });
-    expect(collections([noChat, closed, denied, answered], new Map(), iso(now)).channel.rows).toEqual([noChat, closed, denied]);
+    expect(collections([noChat, closed, denied, answered], iso(now)).channel.rows).toEqual([noChat, closed, denied]);
   });
 });
 
@@ -325,7 +325,7 @@ describe("fundraiser links are separate from personal dialogue", () => {
     const rows = [row(after, task), row([...after, fan(0.5)], task), row(after, { ...task, held: true }),
       row(after, { ...task, gross: gross(100) }), row(after, { ...task, unavailable: true }), row([...previous, campaign(0.05)])];
     const withCue = row([...regular, fan(6, "I'm on a short trip"), team(5.9), fan(5.5, "haha"), campaign(1)], task);
-    const group = collections([...rows, withCue], new Map(), iso(now)).afterGoal.rows;
+    const group = collections([...rows, withCue], iso(now)).afterGoal.rows;
     expect(group).toHaveLength(4);
     expect(segmentsFor("afterGoal").map(([, select]) => group.filter(select).length)).toEqual([4, 0, 0, 1, 3]);
     expect(rows.filter((r) => filtered(r, { ...initial, state: "fundraiser" }, new Map()))).toHaveLength(5);
@@ -381,7 +381,7 @@ describe("Returning from a pause", () => {
     expect(paused).toMatchObject({ lane: "wait", reason: "teamDate", reconnect: false, nextCheck: iso(due) });
     const returned = pulseRow(scheduled, talk(story), due);
     expect(returned).toMatchObject({ lane: "check", reason: "teamDate", shift: true, reconnect: false });
-    const groups = collections([returned], new Map([[markKey(paused), "later"]]), iso(due));
+    const groups = marked(collections([returned], iso(due)), new Map([[markKey(paused), "later"]]));
     expect(groups.planned.rows).toEqual([returned]);
     expect(groups.shift.rows).toEqual([returned]);
     const newQuestion = [...story, fan(0.1, "Can we talk now?")];
@@ -389,7 +389,7 @@ describe("Returning from a pause", () => {
     expect(urgent).toMatchObject({ lane: "answer", shift: true });
     const stillWaiting = pulseRow(scheduled, talk(newQuestion), due);
     expect(stillWaiting.lane).toBe("answer");
-    expect(collections([stillWaiting], new Map([[markKey(urgent), "seen"]]), iso(due)).shift.rows).toEqual([stillWaiting]);
+    expect(marked(collections([stillWaiting], iso(due)), new Map([[markKey(urgent), "seen"]])).shift.rows).toEqual([stillWaiting]);
     expect(pulseRow(scheduled, talk([...story, fan(0.1, "Do not message me again")]), due))
       .toMatchObject({ reason: "boundary", reconnect: false });
     expect(pulseRow({ ...scheduled, incomplete: true }, talk(story), due))
@@ -407,7 +407,7 @@ describe("Returning from a pause", () => {
     const due = Date.parse(paused.nextCheck!);
     const returned = pulseRow(modest, talk(events), due);
     expect(returned).toMatchObject({ shift: true, reconnect: false, cue: "game", reason: "followUp", topicAt: iso(at(6.98)) });
-    const groups = collections([returned], new Map([[markKey(paused), "later"]]), iso(due));
+    const groups = marked(collections([returned], iso(due)), new Map([[markKey(paused), "later"]]));
     expect(groups.reconnect.rows).toEqual([]);
     expect(groups.risk.rows).toEqual([returned]);
     expect(pulseRow(modest, talk(events), due + 2 * DAY)).toMatchObject({ reconnect: true, contact: { stage: "priority" } });
@@ -476,7 +476,7 @@ describe("Returning from a pause", () => {
     expect(pulseRow(account, talk(meal), now + 2 * DAY)).toMatchObject({ cue: "holidayMeal", reconnect: true });
     const asked = row([...meal, team(5.98, "What about you?")]);
     expect(asked.reconnect).toBe(false);
-    expect(collections([asked], new Map(), iso(now)).check.rows).toEqual([asked]);
+    expect(collections([asked], iso(now)).check.rows).toEqual([asked]);
     const lesson = [...regular, fan(6, "Can you teach me a phrase?"), team(5.99, "Sure, hola is hello")];
     expect(pulseRow(account, talk(lesson), now + 2 * DAY)).toMatchObject({ cue: "language", reconnect: true });
     expect(row([...lesson, team(5.98, "Ready for another phrase?")]).reconnect).toBe(false);
@@ -578,14 +578,14 @@ describe("Contact dates on a shared shift", () => {
     const fifth = at(7) + 5 * DAY;
     const early = atTime(fifth - 1);
     expect(early).toMatchObject({ shift: false, reconnect: false, nextCheck: iso(fifth), contact: { stage: "waiting", days: 4 } });
-    expect(collections([early], new Map(), iso(fifth - 1)).risk.rows).toHaveLength(0);
+    expect(collections([early], iso(fifth - 1)).risk.rows).toHaveLength(0);
     const watch = atTime(fifth);
     expect(watch).toMatchObject({ shift: true, needsAttention: false, signal: "soon", contact: { stage: "watch" } });
     expect(atTime(now - 1).version).toBe(watch.version);
     const high = atTime(now);
     expect(high).toMatchObject({ shift: true, needsAttention: true, signal: "fade", contact: { stage: "priority" } });
     expect(high.priority).toBeGreaterThan(watch.priority);
-    expect(collections([high], new Map([[markKey(watch), "seen"]]), iso(now)).shift.rows).toEqual([high]);
+    expect(marked(collections([high], iso(now)), new Map([[markKey(watch), "seen"]])).shift.rows).toEqual([high]);
     expect(atTime(now + 23 * DAY).contact).toMatchObject({ group: "active", days: 4, stage: "priority" });
   });
 
@@ -595,7 +595,7 @@ describe("Contact dates on a shared shift", () => {
     const paused = row(lines, { teamDate: { revision: 1, schedule: { day: "2026-04-04", purpose: "topic" } } });
     expect(paused).toMatchObject({ shift: false, reconnect: false, lastOut: iso(at(0.49)), author: "Agent", lastByMe: null,
       contact: { stage: "waiting", attempts: 1 }, nextCheck: iso(due) });
-    const lists = collections([paused], new Map(), iso(now));
+    const lists = collections([paused], iso(now));
     expect(lists.pause.rows).toEqual([paused]);
     expect([...lists.shift.rows, ...lists.risk.rows, ...lists.reconnect.rows, ...lists.soon.rows]).toHaveLength(0);
     expect(atTime(due - 1, lines).shift).toBe(false);
@@ -784,7 +784,7 @@ describe("Pulse baselines and coverage", () => {
   it("keeps all eligible rows filterable, including a whale outside the first thirty", () => {
     const rows = Array.from({ length: 43 }, (_, i) => row([...regular, team(6.99)], { member: i + 1, gross: gross(i === 42 ? 600 : 250) }));
     const marks = new Map<string, Mark>([[markKey(rows[0]!), "seen"], [markKey(rows[1]!), "later"]]);
-    const all = collections(rows, marks, iso(now));
+    const all = marked(collections(rows, iso(now)), marks);
     expect(all.shift.rows.length).toBe(41);
     expect(all.seen.rows.length).toBe(1);
     expect(all.later.rows.length).toBe(1);

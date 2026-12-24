@@ -244,7 +244,7 @@ export function compare(key: Sort, reverse = false) {
 }
 
 /** The queues of the page, from one walk over its rows (`rows` keeps its order in each; «На смену» goes by priority). */
-export function collections(rows: Row[], marks: Marks, asOf: string) {
+export function collections(rows: Row[], asOf: string) {
   const now = millis(asOf);
   const tipsFrom = now - 7 * 86_400_000;
   const due = now + 2 * 86_400_000;
@@ -295,9 +295,8 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     }
     g.all.rows.push(r);
     if (r.reason === "access") g.channel.rows.push(r);
-    const mark = marks.get(markKey(r));
     const radar = inRadar(r);
-    if (r.shift && !mark) g.shift.rows.push(r);
+    if (r.shift) g.shift.rows.push(r);
     if (r.reconnect) g.reconnect.rows.push(r);
     if (radar) g.risk.rows.push(r);
     if (r.lane === "answer" || r.lane === "return" || r.lane === "personal" || r.lane === "check") g[r.lane].rows.push(r);
@@ -320,10 +319,21 @@ export function collections(rows: Row[], marks: Marks, asOf: string) {
     if (r.lastTip && lastTip >= tipsFrom) g.tips.rows.push(r);
     if (r.queue) g.tasks.rows.push(r);
     if (r.queue?.mine) g.mine.rows.push(r);
-    if (mark === "later") g.later.rows.push(r);
-    if (mark === "seen") g.seen.rows.push(r);
   }
   g.shift.rows.sort(compare("priority"));
   return g;
 }
-export type Collection = keyof ReturnType<typeof collections>;
+export type Collections = ReturnType<typeof collections>;
+export type Collection = keyof Collections;
+
+/** The same queues with the marks of this tab: a marked fan leaves «На смену» for the group of the mark. */
+export function marked(groups: Collections, marks: Marks): Collections {
+  if (marks.size === 0) return groups;
+  const under = (mark: Mark) => ({ ...groups[mark], rows: groups.all.rows.filter((r) => marks.get(markKey(r)) === mark) });
+  return {
+    ...groups,
+    shift: { ...groups.shift, rows: groups.shift.rows.filter((r) => !marks.has(markKey(r))) },
+    later: under("later"),
+    seen: under("seen"),
+  };
+}
