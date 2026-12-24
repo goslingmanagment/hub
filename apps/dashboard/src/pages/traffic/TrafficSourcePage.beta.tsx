@@ -145,7 +145,7 @@ function LinksSection({ view, scope }: { view: SourcePageView; scope?: string })
       </div>
       {view.links.length === 0 ? <p className="tsrc-quiet">Ссылок нет</p> : (
         <div className="table-wrap">
-          <table className="data-table tsrc-links">
+          <table className="data-table tsrc-links hub-records">
             <thead>
               <tr>
                 <th scope="col">Ссылка</th>
@@ -161,11 +161,11 @@ function LinksSection({ view, scope }: { view: SourcePageView; scope?: string })
               {shown.map((link) => (
                 <tr key={link.key} className={link.quiet ? "tsrc-link-quiet" : undefined}>
                   <td><Link className="hub-drill" to={scopedTraffic(link.to, scope)}>{link.name}</Link></td>
-                  <td>{link.page}</td>
-                  <td>{link.state ?? "—"}</td>
-                  <td className="num">{link.clicks}</td>
-                  <td className="num">{link.fans}</td>
-                  <td className="num">{link.brought}</td>
+                  <td data-field="Страница">{link.page}</td>
+                  <td data-field="Состояние">{link.state ?? "—"}</td>
+                  <td data-field="Клики" className="num">{link.clicks}</td>
+                  <td data-field="Фаны" className="num">{link.fans}</td>
+                  <td data-field="Принесли" className="num">{link.brought}</td>
                 </tr>
               ))}
             </tbody>

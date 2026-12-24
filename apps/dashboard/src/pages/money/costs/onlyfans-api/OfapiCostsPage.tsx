@@ -287,7 +287,7 @@ export function OfapiCostsPage() {
   const budgets = limited.some((budget) => budget.stream === "all") ? limited.filter((budget) => budget.stream === "all") : limited.slice(0, 1);
 
   return (
-    <div className={isHubBeta ? "stack" : "space-y-6"}>
+    <div className={isHubBeta ? "stack ofc-costs" : "space-y-6"}>
       {header}
       {!isHubBeta && offNotice}
       {unknownNote}
@@ -329,7 +329,8 @@ export function OfapiCostsPage() {
       )}
 
       {isHubBeta && <SectionIndex label="К разделу расходов" items={[
-        { id: "ofc-balance", label: "Баланс" },
+        { id: "ofc-balance", label: "Сводка" },
+        ...(charts && !(chartsEmpty && off) ? [{ id: "ofc-balance-title", label: "Графики" }] : []),
         { id: "ofc-where-title", label: "Расход кредитов" },
         { id: "ofc-ledger-title", label: "Журнал операций" },
       ]} />}
@@ -412,7 +413,7 @@ export function OfapiCostsPage() {
       </section>
 
       {(!isHubBeta || !off || summary.today.total !== 0 || !!pendingToday?.eventCount) && (
-        <section className="card" aria-label="Учтено сегодня и дневной лимит">
+        <section className="card ofc-budget" aria-label="Учтено сегодня и дневной лимит">
           <div className="card-body ofc-today">
             <div>
               <p className="stat-label">Учтено сегодня, {humanDay(summary.today.day)}</p>
@@ -429,7 +430,11 @@ export function OfapiCostsPage() {
               ) : <p className="ofc-note">Сегодня пока ничего не потрачено.</p>}
               {pendingToday && pendingToday.eventCount > 0 && (
                 <p className="ofc-note">
-                  Ещё ≈ {credits(pendingToday.estimatedCredits)} за {fmtCredits(pendingToday.eventCount)} событий ещё не проведены: оценка добавится в журнал после завершения дня.
+                  {isHubBeta ? (
+                    <>За {fmtCredits(pendingToday.eventCount)} событий ожидается ещё ≈ {credits(pendingToday.estimatedCredits)}. Оценка появится в журнале после завершения дня.</>
+                  ) : (
+                    <>Ещё ≈ {credits(pendingToday.estimatedCredits)} за {fmtCredits(pendingToday.eventCount)} событий ещё не проведены: оценка добавится в журнал после завершения дня.</>
+                  )}
                 </p>
               )}
             </div>

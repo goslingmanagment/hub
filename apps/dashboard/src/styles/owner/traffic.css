@@ -78,6 +78,15 @@
 .tl-sheet .tl-week-sum { font-weight: 595; font-size: 14px; }
 .tl-sheet .tl-week-dates, .tl-sheet .tl-week-note, .tl-sheet .tsrc-flag { font-size: 12.5px; }
 .tl-sheet .tl-source-link { color: var(--ui-accent); }
+.tl-sheet .tsrc-links .hub-drill { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 767px) {
+  .tl-sheet .tsrc-links.hub-records > tbody > tr {
+    grid-template-columns: minmax(0,.86fr) minmax(0,.82fr) minmax(0,1.32fr); gap: 9px 10px;
+  }
+  .tl-sheet .tsrc-links td:nth-child(2) { grid-column: span 2; }
+  .tl-sheet .tsrc-links td:is(:nth-child(3), :nth-child(6)) { text-align: right; }
+  .tl-sheet .tsrc-links .hub-drill { display: block; padding-block: 4px; }
+}
 .hub-traffic-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 21px; }
 .hub-traffic-links .hub-drill { min-height: 36px; }
 .tl-week-controls {
