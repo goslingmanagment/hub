@@ -25,8 +25,8 @@ export interface WbWorkedLogin {
   userId: number;
   username: string;
   personId: number | null;
-  /** The ledger's code of the person too. */
-  personCode: string | null;
+  /** The ledger's code of the person too; absent in a row made before it was told. */
+  personCode?: string | null;
   /** As the registry has the person; null — a login of nobody. */
   displayName: string | null;
   /** The login's first minute Hub has; null — it never worked. */

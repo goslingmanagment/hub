@@ -11,7 +11,7 @@ const DEPTHS: Record<WbKindName, "whole" | "days" | "own" | "asked"> = {
   page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", customDetail: "whole", finding: "whole", pot: "whole",
-  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "own", reportNote: "days", sale: "days",
+  work: "days", shift: "days", shiftQuality: "days", dayPage: "days", report: "own", sale: "days",
   ledgerPay: "whole", ledgerReport: "days", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
   // Other rows are made of them; no screen shows them.
