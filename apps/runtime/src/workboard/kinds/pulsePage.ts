@@ -1,4 +1,4 @@
-import { FAN_PULSE_QUEUES, PULSE_STANDING, SPENDER_TIERS, spenderTierOf, type WbPulseContacts, type WbPulsePageDoc } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, SPENDER_TIERS, spenderTierOf, type WbPulseContacts, type WbPulsePageDoc } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import { pulsePausesBeside, pulsePaymentTests, sumPulseShares, type PulsePause } from "../../services/fan-pulse-calibration.ts";
@@ -79,24 +79,24 @@ function figuresOf(tallies: readonly PulseTally[], calibratedAt: number): PulseP
   const place = (one: PulseTally) => !one.service && !one.award && one.gross > 0;
   const skipped = (list: PulseTally[]) => list.flatMap((one, i) => (place(one) ? [] : [i + 1]));
   const [active, legacy] = [standing(false), standing(true)];
-  const [loaded, gone] = [active.slice(0, PULSE_STANDING), legacy.slice(0, PULSE_STANDING)];
-  const fans = [...loaded, ...gone].filter(place);
+  // Count every eligible fan before any queue is paginated, including the lowest spenders.
+  const fans = ordered.filter(place);
 
   const counts = FAN_PULSE_QUEUES.map(() => 0);
   const own = (queues: PulseReaders<number>) => queues.own.length > 0 || queues.beside !== null;
   for (const { queues } of fans) if (!own(queues)) add(counts, queues.base);
   const shared = fans.flatMap(({ share, peerWeeks }) => (share === null ? [] : [{ share, peerWeeks }]));
   return {
-    total: active.length, loaded: loaded.length, legacy: gone.filter(place).length, legacyTotal: legacy.length,
-    service: loaded.filter((one) => one.service).length, awards: loaded.filter((one) => !one.service && one.award).length,
-    zero: loaded.filter((one) => !one.service && !one.award && one.gross <= 0).length,
+    total: active.length, loaded: active.length, legacy: legacy.filter(place).length, legacyTotal: legacy.length,
+    service: active.filter((one) => one.service).length, awards: active.filter((one) => !one.service && one.award).length,
+    zero: active.filter((one) => !one.service && !one.award && one.gross <= 0).length,
     tiers: SPENDER_TIERS.map(({ name }) => {
-      const tier = loaded.filter((one) => spenderTierOf(one.gross) === name);
+      const tier = active.filter((one) => spenderTierOf(one.gross) === name);
       const total = tier.length;
       return { total, unavailable: total - tier.filter((one) => place(one) && one.seen).length };
     }),
     fans: fans.length, chats: fans.filter((one) => one.chat).length, visibleChats: fans.filter((one) => one.seen && one.chat).length,
-    skipped: { active: skipped(loaded), legacy: skipped(gone) },
+    skipped: { active: skipped(active), legacy: skipped(legacy) },
     counts, apart: fans.flatMap(({ queues }) => (own(queues) ? [queues] : [])),
     calibration: sumPulseShares(shared.map((one) => one.share), calibratedAt),
     pauses: shared.flatMap(({ share, peerWeeks }) => (share.pauses.length === 0 ? [] : [{ pauses: share.pauses, peerWeeks }])),

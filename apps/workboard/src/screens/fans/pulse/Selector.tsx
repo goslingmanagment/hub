@@ -15,31 +15,34 @@ import "./selector.css";
 function Ranking({ stats, label, close }: { stats: Figures; label: string; close: () => void }) {
   const { loaded, total, awards, service, zero, legacy, legacyTotal, fans: count, visibleChats: withChat, chats, tiers, asOf } = stats;
   const active = stats.counts.all ?? 0;
+  const spenders = count - legacy;
+  const deduction = (n: number) => n ? "−" + n : 0;
   return (
     <Modal title={"Сверка с рейтингом · " + label} onClose={close}>
       <div className="fp-inventory">
         <dl>
           <dt>В рейтинге Spenders</dt>
           <dd>{loaded === total ? total : loaded + " из " + total}</dd>
-          <dt>Служебные аккаунты</dt><dd>−{service}</dd>
-          <dt>Только призы</dt><dd>−{awards}</dd>
-          <dt>Без трат</dt><dd>−{zero}</dd>
-          <dt>Страница не видит профиль</dt><dd>−{count - legacy - active}</dd>
+          <dt>Служебные аккаунты</dt><dd>{deduction(service)}</dd>
+          <dt>Только призы</dt><dd>{deduction(awards)}</dd>
+          <dt>Без трат</dt><dd>{deduction(zero)}</dd>
+          <dt>Спендеров без архива</dt><dd>{spenders}</dd>
+          <dt>Вне доступа</dt><dd>{deduction(spenders - active)}</dd>
           <dt>Из них сверить доступ</dt><dd>{stats.counts.access ?? "—"}</dd>
           <dt>Видимых профилей</dt><dd>{active}</dd>
           <dt>Из них с чатом</dt><dd>{withChat}</dd>
+          <dt>Из них без чата</dt><dd>{active - withChat}</dd>
+          <dt>Чат недоступен у видимых профилей</dt><dd>{stats.counts.channel ?? "—"}</dd>
           <dt>В архиве отдельно</dt><dd>{legacyTotal > legacy ? legacy + " из " + legacyTotal : legacy}</dd>
-          <dt>Видимы без чата</dt><dd>{active - withChat}</dd>
-          <dt>Писать нельзя, включая тех, у кого нет чата</dt><dd>{stats.counts.channel ?? "—"}</dd>
           <dt>С чатом, включая архив</dt><dd>{chats}</dd>
-          <dt>Всего в Пульсе</dt><dd>{count}</dd>
+          <dt>Всего в реактивации, включая архив</dt><dd>{count}</dd>
         </dl>
         <table className="fp-tiers"><thead><tr><th>Группа</th><th>В рейтинге</th><th>Видны</th></tr></thead>
           <tbody>{tiers.map((tier, i) => <tr key={i}>
             <th>{SPENDER_TIERS[i]?.name === "Micro" ? "До $25" : SPENDER_TIERS[i]?.name}</th>
             <td>{tier.total}</td><td>{tier.total - tier.unavailable}</td></tr>)}</tbody>
         </table>
-        <p>Суммы до комиссии за всё время на этой странице. До 1 000 записей рейтинга и до 1 000 архивных.</p>
+        <p>Учитываем весь рейтинг страницы. Место зависит от трат до комиссии за всё время. Архив считаем отдельно.</p>
         <p>Данные Hub на {when(asOf)} МСК</p>
       </div>
     </Modal>

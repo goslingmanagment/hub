@@ -1,4 +1,4 @@
-import { PULSE_STANDING, sumMills } from "@agency_hub_core/shared";
+import { sumMills } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { chatPermissionAtSql, type FanAccountStateFacts } from "./fan-account-state.ts";
@@ -751,7 +751,7 @@ export type PulseHistoryItem = {
 const PAGE_SIZE = 70;
 type ChatLine = PulseHistoryItem & { member: number; conversation: string };
 
-/** Resolve the same ranked spender and current thread for reads and a shared review date. */
+/** Reads and shared review dates use the same spender and current thread regardless of rank. */
 function chosenChats(page: number, members: readonly number[], asOf: Date) {
   return sql`
       select f.id::int as member,t.platform_conversation_id as conversation,f.platform_user_id as ref,p.platform,
@@ -762,10 +762,6 @@ function chosenChats(page: number, members: readonly number[], asOf: Date) {
         left join lateral (select ${prizeColumns} from transactions where platform_account_id=p.id and fan_id=f.id and ${paidRows(asOf)}) pay on true
       where p.id=${page} and ${active} and s.gross_amount_mills>0 and not ${serviceAccount}
         and not ${onlyPrizes(sql`f.platform`, sql`s.gross_amount_mills`)}
-        and (select count(*) from fan_spend_lifetime o join fans g on g.id=o.fan_id and g.platform=p.platform
-          where o.platform_account_id=p.id and o.gross_amount_mills>=s.gross_amount_mills
-            and (g.deleted_detected_at is null)=(f.deleted_detected_at is null)
-            and (o.gross_amount_mills>s.gross_amount_mills or (g.platform_user_id,g.id)<(f.platform_user_id,f.id)))<${PULSE_STANDING}
   `;
 }
 
