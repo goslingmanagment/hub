@@ -64,7 +64,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     read the answers for the rows and for a live one alike, a period is added up in micro-dollars and rounded once (`packages/shared/src/wb/rules/ledger-pay.ts`).
     What Hub cannot read, or cannot add up to the ledger's own sum, leaves the row without its field. Then, for a day before
     the mirror's and while the mirror lags, the GET asks the ledger itself (`workboard/ledger-read.ts`). Never of the
-    rows: a payout's brief, a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
+    rows: a payout's brief (until the ledger has given it the panel shows the person's rows, said to be a copy, without a button),
+    a deduction's quote, whether a day is paid, one person's page for the owner, the month card.
   - «Реактивация» is four kinds of the lane `chat` (0511): `fanPulsePages`, `fanPulseList`, `fanPulsePreviews` are made of them.
     `pulse` — a fan of a page, one row for everybody: who they are, what `services/fan-pulse-rules.ts` decided, the chat's last
     line, and `tail` — another word whenever one of its last seventy lines came, changed or went: an open chat is read again by
@@ -151,6 +152,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - How long people wait for a screen: `cli workboard:speed --days 7`, by screen and by login, or `--by build`. A visible tab of
     the site tells it (`apps/workboard/src/app/speed.ts` → `workboardSpeed` → `workboard_speed`, 0518, 0550, kept 30 days): from opening
     the page or a press to a window without placeholders, or to the moment the person left (`left`) or a minute was over (`timeout`).
+  - A read of the site (GET) is asked for again for up to six seconds while a deploy has Hub away: a refused connection, or a
+    502, 503 or 504 that is nginx's and not Hub's own (`apps/workboard/src/shared/steady.ts`). What writes goes once; the rows and
+    their stream ask again at their own pace.
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with

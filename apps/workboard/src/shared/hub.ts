@@ -4,11 +4,12 @@ import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } fro
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/document";
+import { steady } from "./steady.js";
 
 /**
  * Workboard's Hub client and query cache: the generated SDK on the console's
  * cookie session, same origin. Every read and write of Workboard goes through
- * `kernel` (typed operations, answers checked against the contract).
+ * `kernel` (typed operations, answers checked against the contract). A read outlasts a deploy (`steady`).
  */
 
 /** The console's sign-in, on this host, with the way back here. Only a path: never another origin. */
@@ -41,7 +42,7 @@ const heard = (send: typeof fetch): typeof fetch => async (input, init) => {
   if (cursor !== null && parseWbCursor(cursor) !== null) await written(cursor as WbCursor, response.headers.has(WB_PENDING_HEADER));
   return response;
 };
-const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: heard(hubFetch) });
+const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: heard(steady(hubFetch)) });
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
 export const previewChatters = (signal?: AbortSignal) => sessionClient.workboardPreviewChatters({ signal });
@@ -68,7 +69,7 @@ export const streamOptions: KernelClientOptions = {
   onAuthError: (error) => { if (error.status === 401) goSignIn(); },
 };
 
-let current: KernelClient = previewId === null ? sessionClient : createClient(streamOptions);
+let current: KernelClient = previewId === null ? sessionClient : createClient({ ...streamOptions, fetch: steady(previewFetch) });
 
 /**
  * Workboard's one client. In the extension's frame (`setFrameClient`, products package R5: «Записать кастом» and
@@ -157,6 +158,7 @@ export const cacheConfig = (): QueryClientConfig => ({
   mutationCache: new MutationCache({ onError: (error, _variables, _context, mutation) => writeFailed(error, mutation.meta) }),
   defaultOptions: {
     queries: {
+      // Hub away for a moment is waited out below it, by the client.
       retry: false,
       staleTime: 30_000,
       // «←» from a long review finds its list as it was; what changed meanwhile is read again under it. The heaviest
