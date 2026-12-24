@@ -1,35 +1,49 @@
-import { Link } from "react-router";
-import { ArrowDownRight, ArrowUpRight, ArrowRight, UsersRound, UserRoundCheck } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
+import { ArrowRight, UsersRound, UserRoundCheck } from "lucide-react";
 import type { OverviewRevenueResponse } from "@agency_hub_core/contracts";
-import { formatSignedMills } from "@/lib/format";
+import { MoneyDelta } from "@/components/money/Delta";
+import { Stat } from "@/components/ui/StatGrid";
+import { ALL_PAGES_PARAM } from "@/lib/pageParam";
 import { scopedTraffic } from "@/lib/trafficNavigation";
 import { Initials } from "@/components/ui/Initials";
 import { FreeAudienceLink, PaidSubscribersLink } from "./PageSources";
 import type { OfapiStatus } from "@/lib/statusWords";
-import { buildPageRoute, buildPageCollectionRoute, buildPageSectionRoute } from "@/lib/navigation";
+import { buildPageCollectionRoute, buildPageSectionRoute } from "@/lib/navigation";
 import type { PeriodOption } from "@/stores/periodStore";
-import { biggestMovers, type PageRow } from "./presentation.js";
+import { biggestMovers, type PageRow, type RevenuePage } from "./presentation.js";
 
-/** Only show real changes. A day without a decline doesn't need a vacant tile. */
+/** Select the page below the agency chart without changing the remembered page filter. */
 export function Movers({ report, period }: { report: OverviewRevenueResponse; period: PeriodOption }) {
-  if (!report.comparison || period === "today") return null;
+  const [search] = useSearchParams();
   const { growth, decline } = biggestMovers(report.pages);
-  if (!growth && !decline) return null;
+
+  function mover(page: RevenuePage | undefined, full: string, short: string, empty: string) {
+    const label = <><span className="home-long">{full}</span><span className="home-short">{short}</span></>;
+    if (!report.comparison || !page) {
+      return <Stat label={label} value="—" meta={report.comparison ? empty : "Нет сравнения"} />;
+    }
+    const next = new URLSearchParams(search);
+    const chart = `page:${page.pageLabel}`;
+    next.set("period", period);
+    next.set("page", ALL_PAGES_PARAM);
+    next.set("chart", chart);
+    const available = page.status !== "deleted";
+    return (
+      <Stat
+        label={label}
+        value={<span className="summary-page" data-selected={search.get("chart") === chart}
+          title={available ? `Открыть график ${page.pageLabel}` : undefined}>{page.pageLabel}</span>}
+        meta={<MoneyDelta mills={page.deltaNetMills} pct={page.deltaPct} />}
+        {...(available ? { to: `?${next}#model-charts` } : {})}
+      />
+    );
+  }
+
   return (
-    <div className="home-movers">
-      {([growth, decline] as const).map((page, index) => {
-        if (!page || page.deltaNetMills == null) return null;
-        const Icon = index === 0 ? ArrowUpRight : ArrowDownRight;
-        const label = index === 0 ? "Самый большой рост" : "Самое большое снижение";
-        return (
-          <Link to={buildPageRoute(page.pageLabel, { period })} key={page.pageId} data-move={index} title={label}>
-            <Icon size={16} aria-hidden />
-            <span className="sr-only">{label}</span>
-            <span>{page.pageLabel}</span> <b>{formatSignedMills(page.deltaNetMills)}</b>
-          </Link>
-        );
-      })}
-    </div>
+    <>
+      {mover(growth, "Больше всего выросла", "Наибольший рост", "Роста нет")}
+      {mover(decline, "Больше всего снизилась", "Наибольший спад", "Снижения нет")}
+    </>
   );
 }
 

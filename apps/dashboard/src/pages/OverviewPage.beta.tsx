@@ -155,10 +155,11 @@ function AgencyChart({ report, period, backTo, pageLabel, returnFocus }: {
   returnFocus: string;
 }) {
   return (
-    <div id="overview-chart">
+    <div id="overview-chart" className="stack">
       <RevenueDailyCard
         scope="agency"
         primary
+        movers={<Movers report={report} period={period} />}
         title="Доход агентства"
         period={period}
         windowAt={report.windowAt}
@@ -282,7 +283,7 @@ export function OverviewPage() {
   const ready = Boolean(report);
   const anchor = location.hash.slice(1);
   const jump = ready && !returnFocus.startsWith("trend:") && ["overview-chart", "income-details", "model-charts"].includes(anchor);
-  useScrollToAnchor(anchor, jump);
+  useScrollToAnchor(anchor, jump, location.key);
   const expanded = pageLabel === null && breakdown === "pages" ? report?.pages.find((page) => page.pageLabel === state.row) : undefined;
   const expandedPageId = expanded?.pageId;
   // Browser Back can revisit an expanded row after its model was folded.
@@ -464,7 +465,6 @@ export function OverviewPage() {
           <section className="card home-breakdown" id="income-details">
             <div className="card-header">
               <h2 className="card-title">{breakdown === "kinds" ? "Виды дохода" : "Модели и страницы"}</h2>
-              {breakdown === "pages" && <Movers report={report} period={period} />}
               <Segmented label="Разбивка дохода" value={breakdown}
                 options={[{ value: "pages", label: "По страницам" }, { value: "kinds", label: "По видам" }]}
                 onChange={(value) => {
