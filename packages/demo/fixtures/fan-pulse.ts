@@ -21,10 +21,13 @@ function example(page: string, now: Date) {
     const member = i + 1;
     const lane = i > 85 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
     const old = i >= 20 && i % 10 === 3 && lane === "check";
-    const lag = old ? 24 * (90 + i) : lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
+    const overdue = i === 42;
+    const lag = old ? 24 * (90 + i) : overdue ? 40 * 24 : lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : lane === "hold" ? 240
       : i === 0 ? 146 : i === 2 ? 195 : 132 + 23 * (i % 16);
     const receipt = member === 27 || member === 37;
     const lastIn = i === 88 ? at(2) : at(lag), lastOut = at(receipt ? 36 : lane === "answer" ? lag + 8 : lane === "hold" ? 48 : lag - 2);
+    const lastPaid = old || overdue ? at(lag + 1) : at(235 + i);
+    const order = i === 39;
     const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [6, 9, 14, 16, 24].includes(i) ? at(15 + i) : null;
@@ -46,11 +49,11 @@ function example(page: string, now: Date) {
         attemptedAt: at(18), missingSince: (!of && i >= 88 || of && i === 89) ? at(96) : null, publicCheckedAt: !of && i >= 90 ? at(5) : null,
         signal: i === 88 ? "message" : i === 89 ? "online" : null, signalAt: i === 88 ? lastIn : i === 89 ? at(1) : null,
       } : undefined,
-      queue: lane === "check" && !old && !goal && !reminder ? {
+      queue: lane === "check" && !old && !goal && !reminder && !order ? {
         name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false,
         timing: { addedAt: at(240), notBefore: i % 3 ? at(-72) : null, endsAt: i % 3 ? at(-48) : null, paused: false },
       } : null,
-      lastIn, lastOut, author, lastPaid: old ? at(lag + 1) : at(235 + i), lastTip: null, stopAt: null,
+      lastIn, lastOut, author, lastPaid, lastTip: null, stopAt: null,
       lastTaskAt: goal, lastQuestion: asked ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
       daily: Array.from({ length: 14 }, (_, day) => (13 - day < Math.floor(lag / 24) ? 0 : (day * 7 + i) % 12)),
       gaps: [1, 2, 1, 3, 2, 2], median: 2, payMedian: 4, restarts: 5, answered: 3, attempts: lane === "answer" ? 0 : 1,
@@ -75,15 +78,15 @@ function example(page: string, now: Date) {
           fan: lag < 66 ? lastIn : null, team: lag < 66 ? lastOut : null, author: lag < 66 ? ["Лев", "Майя", "Павел"][i % 3]! : null },
       } : null,
       metrics: {
-        active28: old ? 0 : 7, days: 7, baseDays: 3, earlyDays: 2, careDays: 5, contactDays: 2,
+        active28: old || overdue ? 0 : 7, days: 7, baseDays: 3, earlyDays: 2, careDays: 5, contactDays: 2,
         upper: 2, regular: true, starts: [3, 2, 1], declining: false, usualReplyMinutes: 45,
         pendingSince: lane === "answer" ? lastIn : null, hour: 19, hourHits: 7, startDays: 10,
-        returnGapHours: 76, replyHours: 5, payDays: 4, payThreshold: 8, payDrop: false, lastPurchase: old ? at(lag + 1) : at(235 + i),
-        spend30Mills: old ? 0 : millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: old ? 0 : millsToNumber(millsFromDollars(16)),
+        returnGapHours: 76, replyHours: 5, payDays: 4, payThreshold: 8, payDrop: false, lastPurchase: lastPaid,
+        spend30Mills: old || overdue ? 0 : millsToNumber(millsFromDollars(7 + (i * 13) % 25)), prior30Mills: old ? 0 : millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
       reason: reminder ? "reminder" : similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "repeat"
-        : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
+        : order ? "order" : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
     };
   });
   for (const row of rows) {

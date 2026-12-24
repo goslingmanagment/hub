@@ -92,13 +92,14 @@ const changes = [
   ["Без личных реплик", (r: Row) => r.review?.checkpoint?.first === "quiet"],
   ["Есть пробел", (r: Row) => r.review?.checkpoint?.first === "ambiguous"],
 ] as const;
-const shift = [
+const shift = (now: number) => [
   ["Все", () => true],
   ["Сначала", (r: Row) => r.needsAttention],
   ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
   ["Приоритет 7+ д", (r: Row) => r.contact?.stage === "priority"],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
   ["Киты", whale],
+  ["Срок прошёл 30+ д назад", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now - 30 * 86_400_000],
 ] as const;
 const taskConflict = (r: Row, now: number) => ["conflict", "ended"].includes(pulseTaskState(r.queue?.timing, now));
 const paused = (now: number) => [
@@ -174,7 +175,7 @@ export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"
   if (view === "risk") return radar;
   if (view === "cohort" || view === "reviewed") return changes;
   if (view === "whaleRisk" || view === "whales") return decisions;
-  if (view === "shift") return shift;
+  if (view === "shift") return shift(now);
   if (view === "pause") return paused(now);
   if (view === "tasks" || view === "mine") return assignments(now);
   if (view === "check") return checks(page, now);

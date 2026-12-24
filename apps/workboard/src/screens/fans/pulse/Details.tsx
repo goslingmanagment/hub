@@ -262,6 +262,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
   const source = lineAt(weekend ? "us" : "fan", sourceAt);
   const trigger = resumeOn(r);
   const previous = lineAt("us", r.lastQuestion);
+  const context = !mask && r.hasChat && messages && <FanContext row={r} user={props.user} pageLabel={b.page.pageLabel} />;
   function moment(kind: "fan" | "us", at: string | null) {
     const line = lineAt(kind, at);
     return line ? <button className="fp-jump" onClick={() => open(line.id)} title="Показать в переписке">
@@ -318,6 +319,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       <Assignment {...props} />
     </section>}
+    {r.reason === "order" && context}
     {!mask && !newer && r.hasChat && r.account === "seen" && r.reason !== "access" && messages &&
       <TeamDate key={r.teamDate?.revision ?? 0} row={r} board={b} />}
     <div className="fp-summary-numbers">
@@ -344,7 +346,7 @@ function Summary(props: Context & Conversation & { open: (id: string) => void })
         : r.tipReplyAt ? " После чаевых команда ответила · " + when(r.tipReplyAt) + ". Сверьте, за что были чаевые."
           : r.partial || r.reason === "history" ? " Часть истории недоступна. Сверьте ответ в переписке." : " После чаевых личного ответа пока не видно."}</p>}
     {r.supportAt && <p>Взнос в сбор подтверждён · {when(r.supportAt)}</p>}
-    {!mask && r.hasChat && messages && <FanContext row={r} user={props.user} pageLabel={b.page.pageLabel} />}
+    {r.reason !== "order" && context}
     {r.review?.checkpoint && <Past {...props}/>}
     <strong>Оплаты и задания <small>МСК</small></strong>
     <dl>

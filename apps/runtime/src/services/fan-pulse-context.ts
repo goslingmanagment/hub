@@ -38,6 +38,22 @@ const words = (e: PulseEvent) => normalize(e[10] ?? "");
 const amountOrDuration = /(?:^|[.!?:,]\s*|\b(?:so|also|and|but|btw|hey|wondering|curious) )how (?:much|long)\b|\bhow (?:much|long) (?:is|are|do|does|did|would|will|can|for|until|till)\b/iu;
 const asks = (e: PulseEvent) => e[3] || prompt.test(words(e)) || amountOrDuration.test(words(e));
 
+// Disambiguate only after the fan comes back with words. Leave the rest of the line
+// and all other lines intact so a separate request to stop still wins.
+function boundaryWords(e: PulseEvent, lastWords: number) {
+  const text = words(e);
+  if (lastWords - e[0] < 12 * HOUR || /\b(?:never (?:text|message|contact|write|dm)|n?ever again|anymore|for good)\b/iu.test(text)) return text;
+  return text
+    .replace(/\b(?:she|he|they) (?:needed|had) to stop (?:texting|messaging|contacting) me\b/giu, " ")
+    .replace(/^(?:and|but|how come) you don'?t (?:text|message|dm) me\s*[?？]/iu, " ")
+    .replace(/^(?:then |you )?(?:better|should) stop (?:texting|messaging) and (?:go to (?:sleep|bed)|get some (?:sleep|rest))\b/iu, " ");
+}
+
+// A farewell is about this turn, not a standing request never to contact the person.
+const farewell = /\b(?:this (?:is|will be) (?:the )?last message you(?:'ll| will)? (?:ever )?(?:receive|get) from me|you (?:will never|won't) hear from me again)[\s\p{P}\p{S}\p{M}]*$/iu;
+const priceLimit = /\b(?:(?:do not|don'?t) have (?:the |that |a )?(?:type of |kind of )?budget for|nowhere near (?:doing (?:anything|that) in )?(?:that|this|your) (?:pay|price) range)\b/iu;
+const shortThanks = /^(?:ok(?:ay)? )?(?:thanks|thank you)(?: (?:love|dear|honey|sweetie))?$/iu;
+
 export function readContext(events: PulseEvent[], fallback: string[], incoming: number, outgoing: number, tip: number,
   now: number, saved: PulseAssessment) {
   const personal = events.filter((e) => e[1] === "in" || e[1] === "out");
@@ -49,17 +65,21 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
   const sent = personal.filter((e) => e[1] === "out" && e[0] > incoming);
   const last = fans.at(-1);
   const text = last?.[10] != null ? words(last) : normalize(fallback.at(-1) ?? "");
-  const fanLines = [...fallback, ...allIn.map(words)].filter(Boolean).map((s) => ({ kind: "fan" as const, text: s, tipText: "" }));
+  const lastWords = allIn.findLast((e) => /\p{L}/u.test(words(e).replace(/https?:\/\/\S+/giu, "")))?.[0] ?? 0;
+  const fanLines = [...fallback, ...allIn.map((e) => boundaryWords(e, lastWords))].filter(Boolean).map((s) => ({ kind: "fan" as const, text: s, tipText: "" }));
   const teamText = team.at(-1) ? words(team.at(-1)!) : "";
-  const open = !withdrawn.test(text) && (turn.some(asks) || (incoming > outgoing && /[?？]/u.test(text)));
+  const ended = withdrawn.test(text) || farewell.test(text);
+  const open = !ended && (turn.some(asks) || (incoming > outgoing && /[?？]/u.test(text)));
   // A sign-off can follow a question in the same turn. Preserve every opt-out and trust check.
   const lastLine = open ? text.replace(/\bgood ?night\b|спокойной ночи/giu, "") : text;
   const boundary = contactBoundary(fanLines, [{ kind: "fan", text: lastLine, tipText: "" }]);
   // Only point to the exact line that tripped the stop rule. A fallback excerpt has no reliable timestamp.
   const stop = boundary === "opt_out" ? allIn.findLast((event) =>
-    contactBoundary([{ kind: "fan", text: words(event), tipText: "" }], []) === "opt_out") : undefined;
-  const ending = close.test(text) && !open;
-  const tiny = !open && (!!text && (!plain(text) || reaction.test(plain(text))) || !!last?.[7] && /^https?:\/\/\S+$/iu.test(text));
+    contactBoundary([{ kind: "fan", text: boundaryWords(event, lastWords), tipText: "" }], []) === "opt_out") : undefined;
+  const ending = !open && (close.test(text) || /\bi(?:'m| am) off to bed\b/iu.test(text));
+  const simple = plain(text);
+  const tiny = !open && (!!text && (!simple || reaction.test(simple.replace(/ (?:lol|haha+)$/u, "")) || shortThanks.test(simple))
+    || !!last?.[7] && /^https?:\/\/\S+$/iu.test(text));
   const closed = ending || tiny;
   const questions = sent.filter(asks);
   const sessions = sent.filter(([at], i) => !i || at - sent[i - 1]![0] >= 6 * HOUR).length;
@@ -81,7 +101,7 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
     || (sameFan && slot.scope === "space");
   const pressure = turn.some((e) => escalates.test(words(e))) || (refusal && turn.length > 0 && !closed && !wantsSpace);
   const quoted = sent.some((e) => /(?:\$\s*\d|\d+\s*(?:\$|usd\b|dollars?\b))/iu.test(words(e)));
-  const budgetSince = fans.findLast((e) => (budget.test(words(e)) || quoted && /\btoo much\b/iu.test(words(e))) && e[0] >= now - 30 * DAY)?.[0];
+  const budgetSince = fans.findLast((e) => (budget.test(words(e)) || priceLimit.test(words(e)) || quoted && /\btoo much\b/iu.test(words(e))) && e[0] >= now - 30 * DAY)?.[0];
   const waiting = sent.some((e) => promise.test(words(e))) && outgoing > now - 21 * DAY;
   const attachment = turn.some((e) => e[8] || e[6] && !e[10]?.trim());
   const caution: FanPulseRow["caution"] = restricted ? "approval" : pressure ? "consent"
@@ -104,7 +124,7 @@ export function readContext(events: PulseEvent[], fallback: string[], incoming: 
     && /^https?:\/\/(?:www\.)?(?:klipy\.com|giphy\.com|tenor\.com)\//iu.test(teamText);
   const social = !open && !closed && (still && slot.kind === "social" || /(?:\blol\b|\bhaha+\b|😂|😅|😉|😁)/iu.test(text));
   return {
-    hardStop: boundary === "opt_out", stopAt: stop?.[0], sensitive: boundary === "end" && !ending || withdrawn.test(text), ending, tiny, social, open, closed,
+    hardStop: boundary === "opt_out", stopAt: stop?.[0], sensitive: boundary === "end" && !ending || ended, ending, tiny, social, open, closed,
     approaches, substantive,
     held, reader: still && slot.intent === "reader", caution, acknowledged: !!acknowledgedAt, acknowledgedAt, tipReplyAt,
     topic, topicAt: source?.[0] ?? 0,

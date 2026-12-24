@@ -134,6 +134,45 @@ describe("Pulse conversation decisions", () => {
     expect(row([fan(30, "I said ‘leave me alone’"), ...regular, ...active]).reason).toBe("boundary");
   });
 
+  it("does not turn a story, a question or a bedtime sign-off into a permanent refusal after the fan returns", () => {
+    const back = [team(3), fan(0.1, "Can we talk about yesterday?")];
+    for (const past of [
+      "He said he had to stop messaging me last winter. I never learned why.",
+      "But you don't message me? Is everything OK?",
+      "You should stop messaging and get some sleep!",
+    ]) {
+      expect(row([fan(4, past), ...back])).toMatchObject({ lane: "answer", stopAt: null });
+      expect(row([fan(4, past), team(3), fan(0.1, "🎁")]).reason).toBe("boundary");
+      expect(row([fan(0.2, past), fan(0.1, "Still there?")]).reason).toBe("boundary");
+      expect(row([fan(4, past + " Please don't DM me."), ...back])).toMatchObject({ reason: "boundary", stopAt: iso(at(4)) });
+      expect(row([fan(6, "Leave me alone."), fan(4, past), ...back])).toMatchObject({ reason: "boundary", stopAt: iso(at(6)) });
+    }
+    for (const refusal of ["Stop messaging me and go to sleep.", "Do not text me. Understood?", "Can you stop contacting me?",
+      "Better stop messaging and go to sleep. Never again.", "Can we agree and you don't text me?"]) {
+      expect(row([fan(4, refusal), ...back])).toMatchObject({ reason: "boundary", stopAt: iso(at(4)), reconnect: false });
+    }
+    expect(row([fan(4, "Stop messaging and get some sleep!")]).reason).toBe("boundary");
+  });
+
+  it("holds an explicit farewell until the fan writes again without inferring a permanent opt-out", () => {
+    const end = "That's enough. This is the last message you'll get from me.";
+    const last = [team(3), fan(1, end)];
+    expect(row(last)).toMatchObject({ reason: "boundary", shift: false, reconnect: false });
+    expect(row([team(1), fan(0.5, "I'm done. This will be the last message you get from me!")])).toMatchObject({ reason: "boundary", shift: false });
+    expect(row([...last, fan(0.1, "Are you there?")]).lane).toBe("answer");
+    expect(row([team(1), fan(0.1, "This is the last message you'll get from me tonight. When is the show?")]).lane).toBe("answer");
+  });
+
+  it("keeps a price limit out of direct outreach and short sign-offs out of the reply queue", () => {
+    for (const limit of ["I do not have the budget for that.", "I'm nowhere near that price range."]) {
+      expect(row([fan(9, limit), team(8, "Understood")])).toMatchObject({ caution: "budget", reconnect: false, shift: false });
+    }
+    for (const signoff of ["Thanks dear!", "Okay thanks", "I know haha", "I'm off to bed now, have a great night."]) {
+      expect(row([team(1), fan(0.1, signoff)]).lane).not.toBe("answer");
+      expect(row([team(1), fan(0.2, "When is dinner?"), fan(0.1, signoff)]).lane).toBe("answer");
+    }
+  });
+
   it("keeps a queue receipt, an actual send, a post and an unresolved return separate", () => {
     const lastTask = new Date(at(1));
     const confirmation = { at: at(1), by: "Agent", post: false };

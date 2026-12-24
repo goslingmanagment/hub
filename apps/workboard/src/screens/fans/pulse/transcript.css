@@ -57,6 +57,7 @@
 .fp-memory li { background: var(--ui-bg); border-radius: 9px; padding: 9px 12px; }
 .fp-memory a { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
 .fp-memory p { margin-top: 3px; white-space: pre-wrap; }
+.fp-memory .fp-order-alert { color: var(--ui-warn-text); }
 .fp-memory summary { font-size: 13px; font-weight: 500; }
 .fp-memory details[open] summary { margin-bottom: 8px; }
 /* Keep the hidden pane mounted so its scroll position and loaded archive survive tab changes. */
