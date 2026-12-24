@@ -59,6 +59,8 @@ export interface WbLaneOptions {
   ruleHashOf(kind: string): string;
   /** The lane `work` alone: which days' sales its marks ask for. */
   days?: SaleDays | undefined;
+  /** The lane `work` alone: what else hears of its marks, inside the step that takes them. */
+  beside?: ((db: WbRead, marks: readonly WbMark[], now: Date) => Promise<void>) | undefined;
   /** Some day is to be computed at once. */
   onDays?: (() => void) | undefined;
   onFatal(error: unknown): void;
@@ -157,6 +159,7 @@ export class WbLaneSteps {
     const slice = SLICE[lane];
     const marks = await readWbMarks(db, lane, BATCH, this.gathering(now));
     const days = await this.options.days?.take(db, marks, now) ?? false;
+    await this.options.beside?.(db, marks, now);
     const asked = marks.length < BATCH ? await readWbKeyMarks(db, lane, now, slice) : [];
     const due = marks.length < BATCH && asked.length < slice ? await listDueWbKeys(db, lane, now, slice) : [];
     if (marks.length + asked.length + due.length === 0) return { rev: null, more: false, tables: [], days };

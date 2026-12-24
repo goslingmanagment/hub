@@ -8,7 +8,8 @@ import { build } from "esbuild";
 
 // What each kind of row is computed by: a hash of kinds/<kind>.ts with everything it calls. The scheduler compares it
 // with the one the rows were computed by (`wb_kinds.rule_hash`) and computes the kind anew when they differ. `day` is the
-// sales of a day (workboard/days.ts): they have a table of their own, and one function that writes it.
+// sales of a day (workboard/days.ts), `review` the ready reviews of closed shifts (services/shift-review-ready.ts): they have
+// tables of their own, and one function each that computes them.
 //
 // Unused exports are left out (`sideEffects: false`): otherwise one import from @agency_hub_core/db would bring the whole
 // package, and any edit in it would recompute every row. Comments, paths and the names of local variables do not count.
@@ -72,12 +73,13 @@ async function ruleHash(file, name) {
   };
 }
 
-/** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`. */
+/** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`, and `review`. */
 export async function wbRuleHashes() {
   const files = (await readdir(kindsDir)).filter((name) => name.endsWith(".ts")).sort();
   return Object.fromEntries(await Promise.all([
     ...files.map(async (name) => [name.slice(0, -".ts".length), await ruleHash(path.join(kindsDir, name))]),
-    ruleHash(path.join(workspaceRoot, "apps/runtime/src/services/sale-homes.ts"), "refreshSaleHomesForDay").then((hash) => ["day", hash]),
+    ...Object.entries({ day: ["sale-homes.ts", "refreshSaleHomesForDay"], review: ["shift-review-ready.ts", "makeReview"] })
+      .map(async ([kind, [file, name]]) => [kind, await ruleHash(path.join(workspaceRoot, "apps/runtime/src/services", file), name)]),
   ]));
 }
 

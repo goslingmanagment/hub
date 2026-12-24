@@ -8,7 +8,8 @@ import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useMe } from "@/shared/useMe";
+import { prepareReview } from "@/shared/reviewRead";
+import { useMe, type Viewer } from "@/shared/useMe";
 import { reviewSummaryQuery, useShiftReview, useShiftsAround } from "./data.js";
 import { usePeopleIndex } from "@/shared/people";
 import { salesHint } from "./overview.js";
@@ -93,6 +94,9 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
 const FullReview = part(() => import("./studio/Review.js"));
 const ReviewPreview = part(() => import("./studio/Preview.js"));
 
+/** What a review opened from another screen is drawn with at once (routes.tsx). On a page just opened its outline comes first. */
+export const reviewParts = (_viewer: Viewer, opened?: URLSearchParams) => (opened === undefined ? [ReviewPreview] : []);
+
 export function ReviewScreen() {
   const { userId: rawUser, shiftStart } = useParams();
   const location = useLocation();
@@ -136,6 +140,11 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     ReviewPreview.load().catch(() => undefined);
     FullReview.load().catch(() => undefined);
   }, []);
+  // The shifts the arrows lead to, once this one is whole.
+  const { previousAt = null, nextAt = null } = query.data ?? {};
+  useEffect(() => {
+    for (const beside of [previousAt, nextAt]) if (beside !== null) prepareReview(userId, beside);
+  }, [userId, previousAt, nextAt]);
   const status = query.isError ? hubErrorStatus(query.error) : null;
   const denied = [400, 401, 403, 404].some((one) => one === status);
   const first = summary.data && !denied ? (

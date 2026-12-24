@@ -41,19 +41,20 @@ async function codeAt(to: string): Promise<boolean> {
   return route?.ahead === undefined || came(route.ahead);
 }
 
+/** A shift's review, any one's. */
+const REVIEW = "/shifts/1/1";
+
 /** No items of the menu, but one press from an item's screen: its other tabs, and what a row of it opens. */
 const BESIDE: Readonly<Record<string, readonly string[]>> = {
-  shifts: ["/shifts/team", "/shifts/reports", "/shifts/schedule", "/shifts/1/1"],
+  shifts: [REVIEW, "/shifts/team", "/shifts/reports", "/shifts/schedule"],
   team: ["/team/newcomers", "/team/1"],
   fans: ["/fans/subscribers", "/fans/1/fansly/1"],
   sales: ["/sales/speed", "/sales/list"],
 };
 
-/** What a shift's review draws first (screens/review/index.tsx). */
-const REVIEW = [
-  () => came(() => import("../screens/review/studio/Preview.js")),
-  () => came(() => import("../screens/review/studio/Review.js")),
-];
+/** A shift's review: the screen with what it opens with (routes.tsx), then the whole one. A link to a review asks for it, too. */
+export const reviewCode = async (): Promise<boolean> =>
+  await codeAt(PRODUCT_BASE + REVIEW) && came(() => import("../screens/review/studio/Review.js"));
 
 /** Not on a connection paid for by the megabyte, nor on one so slow that the open screen needs all of it. */
 function roomAhead(): boolean {
@@ -77,7 +78,7 @@ export function useCodeAhead(items: readonly MenuItem[]): void {
   useEffect(() => {
     // The dev server has a file per module.
     if (import.meta.env.DEV || addresses === "") return undefined;
-    const left = [...addresses.split(" ").map((to) => () => codeAt(to)), ...REVIEW];
+    const left = addresses.split(" ").map((to) => () => (to === PRODUCT_BASE + REVIEW ? reviewCode() : codeAt(to)));
     let timer = 0;
     let idle = 0;
     let over = false;

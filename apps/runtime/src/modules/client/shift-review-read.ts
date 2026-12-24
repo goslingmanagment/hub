@@ -1,18 +1,40 @@
-import type { TeamShiftReviewQuery, TeamShiftReviewResponse } from "@agency_hub_core/contracts";
+import type { TeamShiftReviewQuery, TeamShiftReviewResponse, TeamShiftReviewSummaryResponse } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../../bootstrap.ts";
 import type { AuthPrincipal } from "../../services/auth.ts";
-import { readTeamShiftReview } from "../../services/shift-review.ts";
+import { readReadyReview, readReadySummary } from "../../services/shift-review-ready.ts";
+import { readShiftReviewSummary, readTeamShiftReview } from "../../services/shift-review.ts";
 import { requireTeamReader } from "../../services/teams.ts";
 import { analyticsRead } from "../analytics-read.ts";
 
+type Asked = [app: AppContext, reply: Parameters<typeof analyticsRead>[1], principal: AuthPrincipal, query: TeamShiftReviewQuery];
+
 /**
- * The one review behind `teamShiftReview` and its three parts: asked at once by one reader, they share its computation.
- * The key is the shift alone: a part's own question (a chat, the words looked for) is answered from the review after it.
+ * A ready review is read on the statistics' own connections, a few at a time, and one nobody waits for any more is called
+ * off before its turn: a pointer going down a list of shifts asks for each of them.
  */
-export function sharedShiftReview(
-  app: AppContext, reply: Parameters<typeof analyticsRead>[1], principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery,
-): Promise<TeamShiftReviewResponse> {
+function ready<T>([app, reply, principal, { userId, at }]: Asked, op: string, read: (...asked: [AppContext, AuthPrincipal, TeamShiftReviewQuery]) => Promise<T>): Promise<T> {
+  requireTeamReader(principal);
+  return analyticsRead(app, reply, { op, lane: "fast", principal, query: { userId, at } }, (analyticsApp) => read(analyticsApp, principal, { userId, at }));
+}
+
+/** The review behind `teamShiftReview` and what is cut from it: the ready one while it stands, else computed. */
+export async function sharedShiftReview(...asked: Asked): Promise<TeamShiftReviewResponse> {
+  return await ready(asked, "readyShiftReview", readReadyReview) ?? computedShiftReview(...asked);
+}
+
+/** Its first screen, the same way. */
+export async function sharedShiftReviewSummary(...asked: Asked): Promise<TeamShiftReviewSummaryResponse> {
+  const [app, reply, principal, query] = asked;
+  return await ready(asked, "readyShiftReviewSummary", readReadySummary)
+    ?? readShiftReviewSummary(app, principal, query, { review: (one) => computedShiftReview(app, reply, principal, one) });
+}
+
+/**
+ * The review computed now: asked at once by one reader, the whole and its parts share the computation. The key is the
+ * shift alone: a part's own question (a chat, the words looked for) is answered from the review after it.
+ */
+function computedShiftReview(...[app, reply, principal, { userId, at }]: Asked): Promise<TeamShiftReviewResponse> {
   requireTeamReader(principal);
   return analyticsRead(app, reply, { op: "teamShiftReview", lane: "heavy", principal, query: { userId, at } },
     (analyticsApp) => readTeamShiftReview(analyticsApp, principal, { userId, at }, { holdTalk: true }));

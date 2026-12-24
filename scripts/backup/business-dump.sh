@@ -55,6 +55,8 @@ excluded=(
   # Per-frame decode bookkeeping of the Fansly websocket capture (0.3 GB), keyed by observation id.
   # Its pending and debt rows are unfinished work: they go to the second file.
   public.fansly_ws_decode_receipts
+  # Ready shift reviews (0.15 GB): copies of a computation, made anew by their job.
+  public.shift_reviews
   # pg-boss, the job queue (0.1 GB). A restored copy must not replay the backlog (sends, uploads);
   # the app re-creates its queues and schedules on start. pgboss.version is empty too: pg-boss of
   # the same version starts on it as is (it migrates only from a version it reads).

@@ -24,6 +24,7 @@ import {
   createDb,
   createPool,
   DomainEventTargetMonthsUnattachedError,
+  dropShiftReviews,
   findPageByLabel,
   findUserById,
   findUserByUsername,
@@ -85,6 +86,7 @@ import { registerSyncAlertsCommands } from "./sync/cli/alerts.ts";
 import { registerSyncChainCommands } from "./sync/cli/chain.ts";
 import { registerSaleRuleCommands } from "./services/sale-rule-cli.ts";
 import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
+import { registerShiftReviewsCommands } from "./services/shift-review-ready-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
 import { registerConnectivityCommands } from "./services/client-connectivity-cli.ts";
@@ -2935,7 +2937,10 @@ export function buildProgram() {
         const tables = await listWbTrackedTables(app.db);
         for (const table of tables) await switchWbTracking(app.db, table, state === "on");
         console.log(`${tables.length} tables: ${state}`);
-        if (state === "on") for (const { kind, keys } of await rebuildWorkboard(app, [])) console.log(`${kind}: ${keys} ${kind === WB_DAY_KIND ? "days" : "rows"} asked for`);
+        if (state === "off") return;
+        // What changed meanwhile left no mark: no ready review is known to be right.
+        await dropShiftReviews(app.db, { from: new Date(), keep: [] });
+        for (const { kind, keys } of await rebuildWorkboard(app, [])) console.log(`${kind}: ${keys} ${kind === WB_DAY_KIND ? "days" : "rows"} asked for`);
       } finally {
         await app.close();
       }
@@ -4390,6 +4395,8 @@ export function buildProgram() {
   registerSaleRuleCommands(program);
   // The stored shift numbers' shadow check (shift-numbers-cli.ts).
   registerShiftNumbersCommands(program);
+  // The ready shift reviews against the ones computed now (shift-review-ready-cli.ts).
+  registerShiftReviewsCommands(program);
   // Claims and agreements: the one-off carry-over of the ledger's decisions and questions, the pass (sale-claims-cli.ts).
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).

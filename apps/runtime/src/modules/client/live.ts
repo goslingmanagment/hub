@@ -13,12 +13,12 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
-import { readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary } from "../../services/shift-review.ts";
+import { readShiftReviewChat, readShiftReviewSearch } from "../../services/shift-review.ts";
 import { readNavAside } from "../../services/workboard-nav.ts";
 import { readWorkboardLive } from "../../workboard/live.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { sharedShiftReview } from "./shift-review-read.ts";
+import { sharedShiftReview, sharedShiftReviewSummary } from "./shift-review-read.ts";
 
 /**
  * Workboard's quick reads (contracts, routes-workboard-live.ts): «what changed» — one handler under two addresses, the
@@ -53,7 +53,7 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
     return fromRows(appContext, principal, workboardNavBuilder, await readNavAside(appContext, principal));
   });
 
-  /** The reader and the review the three parts are cut from (one computation for whatever is asked at once). */
+  /** The reader and the review a part is cut from (one computation for whatever is asked at once). */
   async function reviewer(request: FastifyRequest, reply: FastifyReply) {
     const principal = await requirePrincipal(request);
     return { principal, review: (query: TeamShiftReviewQuery) => sharedShiftReview(appContext, reply, principal, query) };
@@ -62,8 +62,8 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
   server.get("/api/v1/team/shift-review/summary", {
     schema: routeSchemas.teamShiftReviewSummary,
   }, async (request, reply): Promise<TeamShiftReviewSummaryResponse> => {
-    const { principal, review } = await reviewer(request, reply);
-    return readShiftReviewSummary(appContext, principal, request.query, { review });
+    const principal = await requirePrincipal(request);
+    return sharedShiftReviewSummary(appContext, reply, principal, request.query);
   });
 
   server.get("/api/v1/team/shift-review/chat", {

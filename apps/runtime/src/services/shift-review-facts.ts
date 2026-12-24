@@ -628,6 +628,35 @@ export function workedWindowsOf(
     .map((watch) => ({ pageId: watch.pageId, from: new Date(watch.from), to: new Date(watch.to === end ? end + 1 : watch.to) }));
 }
 
+/** The shift's place among everyone's work. Pure. */
+export function shiftPlaceOf(input: {
+  userId: number;
+  shift: ComputedWork;
+  pages: ReadonlyArray<{ id: number; label: string }>;
+  everyone: ReadonlyMap<number, Pick<PersonWork, "username" | "work">>;
+  /** The person's own (`registrySlotOccurrences`). */
+  slots: readonly SlotOccurrence[];
+  start: number;
+  end: number;
+}): {
+  /** The labels of the pages whose every fan's chat is the shift's (`pagesWithAllFans`), and the ids of those of `pages`. */
+  allFans: Set<string>;
+  workedPageIds: number[];
+  pageWatches: PageWatch[];
+  colleagueSpans: ClampedColleagueSpan[];
+  workedWindows: Array<{ pageId: number; from: Date; to: Date }>;
+} {
+  const { shift, pages, slots, start, end } = input;
+  const colleagues = piecesOf(input.everyone, "shift").filter((one) => one.userId !== input.userId);
+  const allFans = pagesWithAllFans(shift, colleagues, start, end);
+  const workedPageIds = pages.filter((page) => allFans.has(page.label)).map((page) => page.id);
+  const pageWatches = pageWatchesOf({ shift, pages, slots, colleagues, start, end });
+  return {
+    allFans, workedPageIds, pageWatches,
+    colleagueSpans: colleagueSpansOf({ pages, colleagues, start, end }), workedWindows: workedWindowsOf(pageWatches, workedPageIds, end),
+  };
+}
+
 /** Everyone's pieces of work of one kind, with whose each is. Pure. */
 export function piecesOf(people: ReadonlyMap<number, Pick<PersonWork, "username" | "work">>, kind: ComputedWork["kind"]): PersonPiece[] {
   return [...people].flatMap(([id, person]) => person.work

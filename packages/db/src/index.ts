@@ -315,6 +315,8 @@ export * from "./repositories/shift-report-board.ts";
 // Chat Memory week 4: the draft shift report (0311).
 export * from "./repositories/shift-reports.ts";
 export * from "./repositories/shift-review.ts";
+// The reviews of closed shifts kept ready (0517).
+export * from "./repositories/shift-reviews.ts";
 // Shifts as rows with a stable id (0379).
 export * from "./repositories/shift-rows.ts";
 export * from "./repositories/spender-stats.ts";
