@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { fanSourceBoardSchema } from "@agency_hub_core/contracts";
 import { reviewedLinks, sourceTemplateFingerprints, storeSourceAnalyses } from "@agency_hub_core/db";
-import { fanSourceListBuilder, type WbSourceBoard } from "@agency_hub_core/shared";
+import { fanSourceListBuilder, moscowDayOfMs, type WbSourceBoard } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
@@ -337,7 +337,9 @@ describe("the rows of sources", () => {
     expect((await memberOf("vera", 103))?.work).toMatchObject({ kind: "wait", reason: "recent", colleague: null });
     expect((await memberOf("anna", 103))?.work).toMatchObject({ kind: "wait", reason: "busy", colleague: "vera", hold: null });
     expect([(await memberOf("vera", 108))?.work.hold?.mine, (await memberOf("anna", 108))?.work.hold?.mine, (await memberOf("anna", 109))?.work.hold?.mine]).toEqual([true, false, true]);
-    expect([(await memberOf("vera", 103))?.mineToday, (await memberOf("anna", 103))?.mineToday, (await memberOf("lena", 103))?.today]).toEqual([true, false, true]);
+    // Vera wrote five minutes ago: in the first minutes of a Moscow day that was yesterday.
+    const today = moscowDayOfMs(bench.now.getTime() - 5 * MINUTE) === moscowDayOfMs(bench.now.getTime());
+    expect([(await memberOf("vera", 103))?.mineToday, (await memberOf("anna", 103))?.mineToday, (await memberOf("lena", 103))?.today]).toEqual([today, false, today]);
     expect((await board("anna"))?.view.revision).toBe(3);
     expect((await board("vera"))?.view).toEqual({ revision: 0, preferences: { stars: [], seen: {}, notes: {}, lists: [] } });
   });
