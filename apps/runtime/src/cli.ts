@@ -2949,14 +2949,16 @@ export function buildProgram() {
   program
     .command("workboard:speed")
     .description("How long people waited for Workboard's screens: from opening the page or a press to a window without placeholders, "
-      + "by screen and by login (p50, p95, how many). Reads only; the tabs' times are kept 30 days.")
+      + "by screen and by login, or by build (p50, p95, how many; how many left without waiting). Reads only; the tabs' times are kept 30 days.")
     .option("--days <n>", "of the last days", "7")
-    .action(async (options: { days: string }) => {
+    .option("--by <what>", "`screen` (and login) or `build`", "screen")
+    .action(async (options: { days: string; by: string }) => {
       const days = Number(options.days);
       if (!(days > 0)) throw new Error("--days is a number above zero");
+      if (options.by !== "screen" && options.by !== "build") throw new Error("--by is `screen` or `build`");
       const app = await createAppContext();
       try {
-        console.log(await workboardSpeed(app, days));
+        console.log(await workboardSpeed(app, days, options.by));
       } finally {
         await app.close();
       }

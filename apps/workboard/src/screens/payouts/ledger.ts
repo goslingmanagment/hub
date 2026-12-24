@@ -160,15 +160,17 @@ export function useLedgerPayouts(period: ResolvedPeriod) {
 
 /**
  * One person's payout brief from the ledger (L5 `payout prepare`), for the open panel only: the transfer, what
- * blocks it, and the chatter's message. Read-only; the owner sends the message himself.
+ * blocks it, and the chatter's message. Read-only; the owner sends the message himself. Money goes by it, so it is asked
+ * for at every opening: the one of the last opening is never shown.
  */
-export function usePayoutPrepare(slug: string | null) {
+export function usePayoutPrepare(slug: string) {
   const { isOwner } = useMe();
   return useQuery({
     queryKey: ["payouts", "ledger-prepare", slug] as const,
-    queryFn: ({ signal }) => kernel.teamLedgerPayoutPrepare({ query: { person: slug! } }, { signal }),
-    enabled: isOwner && slug !== null,
-    staleTime: 60_000,
+    queryFn: ({ signal }) => kernel.teamLedgerPayoutPrepare({ query: { person: slug } }, { signal }),
+    enabled: isOwner,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

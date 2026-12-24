@@ -12,10 +12,10 @@ import { Button, Money, Notice, Skeleton, Table, Tooltip, type Column } from "@a
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { useOwnerCard } from "@/screens/team/registry";
 import { ChargebackDecisionList } from "@/screens/waiting/ChargebackDecisionCard";
-import { PeopleMessageSend } from "@/shared/peopleMessages";
+import { PeopleMessageSend, usePeopleMessageRecipient } from "@/shared/peopleMessages";
 import { buildPayoutBriefModel, saleQuestionMatchHint, workboardPath } from "./briefModel";
 import { copyText } from "./copy";
-import { usePayoutPrepare } from "./ledger";
+import type { usePayoutPrepare } from "./ledger";
 
 /**
  * «Выплата» in a person's panel: the payout calculation the ledger gives (L5 `payout prepare`) — its lines, each a
@@ -24,6 +24,8 @@ import { usePayoutPrepare } from "./ledger";
  * blockers with inline owner decisions, AND Hub's open sale questions/disputes, shown even when the person's balance
  * is zero); and the person's message ready to copy with the suggested transfer in place of the ledger's placeholder.
  * Nothing is recorded or sent from here: the owner transfers, then sends the text himself.
+ * Until the ledger has answered, what its rows in this tab know stands here, said to be so and without a single button;
+ * while it is asked again, the text can be neither copied nor sent.
  */
 
 type Line = TeamLedgerPayoutPrepareResponse["lines"][number];
@@ -145,19 +147,21 @@ function PayoutSaleQuestions({
   );
 }
 
-export function PayoutBrief({ slug, name, owed, adjustments, fallback }: {
+export function PayoutBrief({ prepare, slug, name, owed, adjustments, owedDays }: {
+  prepare: ReturnType<typeof usePayoutPrepare>;
   slug: string;
   name: string;
   /** The ledger's list owes them something: where to transfer it is asked for together with the calculation. */
   owed: boolean;
   /** The period's manual postings with their memo (the person read), to name a «поправка» line. */
   adjustments: readonly Adjustment[];
-  /** What stands in when the ledger gives no calculation (no payout tab, or it did not answer). */
-  fallback?: ReactNode;
+  /** What is owed day by day, out of the rows: it stands until the calculation, and in its place when there is none. */
+  owedDays: ReactNode;
 }) {
-  const prepare = usePayoutPrepare(slug);
   const brief = prepare.data;
   const card = useOwnerCard(slug, owed || (brief !== undefined && brief.nothing === null && brief.amountMills > 0));
+  // To whom the text can be sent is asked for beside the calculation too.
+  usePeopleMessageRecipient("payout.text", { person: slug }, owed);
   const syncPending = brief?.chargebacks !== undefined && brief.chargebacks.ledgerRev < brief.chargebacks.hubRev;
 
   // Brief bounded auto-refresh only when a fresh decision is still propagating to Ledger.
@@ -172,9 +176,25 @@ export function PayoutBrief({ slug, name, owed, adjustments, fallback }: {
     return () => window.clearInterval(timer);
   }, [syncPending, prepare.refetch]);
 
-  if (prepare.isLoading) return <Skeleton width="100%" height={120} radius={8} />;
+  if (prepare.isLoading) {
+    return (
+      <section className="payouts-block">
+        <h3 className="payouts-block__title">Выплата</h3>
+        <p className="payouts-note" role="status">Ledger считает выплату. Пока здесь копия его данных в Hub.</p>
+        {owedDays}
+        {owed && <PayoutTo card={card} />}
+      </section>
+    );
+  }
   // No payout tab in the ledger (404) or the ledger did not answer: the panel's numbers above still stand.
-  if (prepare.isError || brief === undefined) return <>{fallback ?? null}</>;
+  if (prepare.isError || brief === undefined) {
+    return owedDays === null ? null : (
+      <section className="payouts-block">
+        <h3 className="payouts-block__title">Не выплачено</h3>
+        {owedDays}
+      </section>
+    );
+  }
 
   const model = buildPayoutBriefModel(brief);
   const columns: Column<Line>[] = [
@@ -268,7 +288,7 @@ export function PayoutBrief({ slug, name, owed, adjustments, fallback }: {
                 <Button
                   variant={model.hasBlockers ? "secondary" : "primary"}
                   icon={Copy}
-                  disabled={model.copyLocked}
+                  disabled={model.copyLocked || prepare.isFetching}
                   onClick={() => void copyText(model.message!, `Скопировано: сообщение ${name}`)}
                 >
                   {model.copyLocked ? "Синхронизация…" : "Скопировать"}
@@ -278,7 +298,7 @@ export function PayoutBrief({ slug, name, owed, adjustments, fallback }: {
                   chargeback line names a fan: nothing about a fan goes into a personal message, so it is copied by
                   hand only. */}
               {!model.copyLocked && !brief.lines.some((line) => line.kind === "deduction" || line.kind === "restore") && (
-                <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} />
+                <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} off={prepare.isFetching} />
               )}
             </div>
           </>

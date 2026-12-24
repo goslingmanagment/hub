@@ -22,11 +22,13 @@ const TONE: Readonly<Record<PeopleMessagePressResponse["state"], NoticeTone>> = 
   unknown: "danger",
 };
 
-export function PeopleMessageSendView({ recipient, press, onPress }: {
+export function PeopleMessageSendView({ recipient, press, off = false, onPress }: {
   /** `peopleMessageRecipient`'s answer; undefined while it comes (or not asked). */
   recipient: KernelOperationResponse<"peopleMessageRecipient"> | undefined;
   /** The press: not yet, going, answered, or no answer. */
   press: { state: "idle" | "pending" } | { state: "done"; answer: PeopleMessagePressResponse } | { state: "failed" };
+  /** What would be sent is not certain yet. */
+  off?: boolean;
   onPress: () => void;
 }) {
   if (recipient === undefined || !recipient.shown) return null;
@@ -42,7 +44,7 @@ export function PeopleMessageSendView({ recipient, press, onPress }: {
   }
   if (!recipient.sendable) return <p className="people-message-send__why">{recipient.why}</p>;
   return (
-    <Button icon={Send} disabled={press.state === "pending"} onClick={onPress}>
+    <Button icon={Send} disabled={off || press.state === "pending"} onClick={onPress}>
       {press.state === "pending" ? "Отправляем…" : recipient.label}
     </Button>
   );

@@ -148,9 +148,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     the `timer` columns of `wb_tracked` are read no other way) waits for the row's moment; name the fields it `feeds`, or the
     whole row does. Once a minute it adds the last two weeks' `sale` rows up against `dayPage` (a day that does not add up for a
     minute is a mistake of `sale`), compares the triggers with `wb_tracked` and restarts the process when a lane is silent. What a screen may say of all this: `wbHealth`.
-  - How long people wait for a screen: `cli workboard:speed --days 7`, by screen and by login. A visible tab of the site tells
-    it (`apps/workboard/src/app/speed.ts` → `workboardSpeed` → `workboard_speed`, 0518, kept 30 days): from opening the page or
-    a press to a window without placeholders.
+  - How long people wait for a screen: `cli workboard:speed --days 7`, by screen and by login, or `--by build`. A visible tab of
+    the site tells it (`apps/workboard/src/app/speed.ts` → `workboardSpeed` → `workboard_speed`, 0518, 0550, kept 30 days): from opening
+    the page or a press to a window without placeholders, or to the moment the person left (`left`) or a minute was over (`timeout`).
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with
