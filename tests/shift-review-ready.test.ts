@@ -81,7 +81,7 @@ describe("whose a ready review is", () => {
   });
 
   it("is nobody's but the owner's without a page, and nobody's at all when it was made in another way", async () => {
-    const kept = (made: object) => ({ userId: ME, startedAt: new Date(start), endedAt: new Date(at(180)), made: gzipSync(JSON.stringify(made)), summary: gzipSync("{}"), team: null, chats: null }) as KeptShiftReview;
+    const kept = (made: object) => ({ userId: ME, startedAt: new Date(start), endedAt: new Date(at(180)), made: gzipSync(JSON.stringify(made)), summary: gzipSync("{}"), team: null }) as KeptShiftReview;
     const given = (made: object, reader: "owner" | ReadonlySet<number>) => giveReview(null as unknown as Database, kept(made), { reader, at: start, now });
     const page = { id: 1, label: "one" };
     expect(await given({ making: 2, pages: [], salePageIds: [] }, new Set([1]))).toEqual({ moved: "pages" });
