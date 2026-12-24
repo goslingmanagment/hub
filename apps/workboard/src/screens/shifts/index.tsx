@@ -96,7 +96,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   let meta: ReactNode;
   // Before Hub counted: the empty state says it once, the header says nothing to compare.
   if (beforeCounting) meta = <span />;
-  else if (model && !model.comparable) {
+  else if (model && !model.comparable && !sales.comparing) {
     meta = <span>{model.knownSince ? `Сравнения нет: Hub считает смены с ${formatDay(model.knownSince)}` : "Сравнения нет"}</span>;
   } else if (spec.kind === "week" && period.current) meta = <span>Эта неделя · сравнение с {period.previousLabel} на это же время</span>;
   else meta = <span>Сравнение с {period.previousLabel}</span>;

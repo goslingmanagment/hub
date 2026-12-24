@@ -1,6 +1,7 @@
 import { diffBusinessDays, moscowDayOfMs } from "../time.ts";
 import { askedPages } from "./asked-pages.ts";
 import { TEAM_NOW_DAYS } from "./people-summary.ts";
+import type { PeriodAlone } from "./money-rows.ts";
 import type { PersonWindow } from "./person-shifts.ts";
 import type { WbRowSource } from "./rows.ts";
 import { shiftsWithNumbers } from "./shift-quality.ts";
@@ -11,7 +12,7 @@ import { workFromRows, workKeyOf, type ComputedWork } from "./work.ts";
 const DAY_MS = 86_400_000;
 
 /** A period of «Команда», its Moscow days both included. */
-export interface WbTeamPeriodQuery {
+export interface WbTeamPeriodQuery extends PeriodAlone {
   from: string;
   to: string;
   pageLabel?: string | undefined;
@@ -22,11 +23,11 @@ export interface WbTeamPeriodQuery {
  * `loadTeamWindow`). `numbersOf` — the logins whose shifts' numbers are wanted (absent — everyone's). Null — the rows do not
  * know (`teamMoneyFromRows`), or the period has not begun. Pure.
  */
-export function peopleWindowFromRows(rows: WbRowSource, { from, to, pageLabel }: WbTeamPeriodQuery, viewer: WbViewer, now: Date, numbersOf?: readonly number[]): PersonWindow | null {
+export function peopleWindowFromRows(rows: WbRowSource, { from, to, pageLabel, alone }: WbTeamPeriodQuery, viewer: WbViewer, now: Date, numbersOf?: readonly number[]): PersonWindow | null {
   const at = now.getTime();
   if (from > moscowDayOfMs(at)) return null;
   const pages = askedPages(rows, viewer, pageLabel);
-  const counted = teamMoneyFromRows(rows, { days: diffBusinessDays(from, to), until: to, pageLabel }, viewer, now);
+  const counted = teamMoneyFromRows(rows, { days: diffBusinessDays(from, to), until: to, pageLabel, alone }, viewer, now);
   if (counted === null || pages === undefined) return null;
   const { result, money, withoutShift, visits, outside, rule, window, read } = counted;
   const recent = new Map<number, { work: ComputedWork[] }>();

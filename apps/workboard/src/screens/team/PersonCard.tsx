@@ -15,7 +15,7 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
-import { usePersonCard, usePersonShifts, usePersonStats } from "./data.js";
+import { usePersonCard, usePersonShifts, usePersonSold } from "./data.js";
 import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, useTeamRoles, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
@@ -257,11 +257,11 @@ function WorkTabHost({ login, onRead }: { login: RegistryLogin } & TabProps) {
   return <WorkTab card={card} userId={login.userId} />;
 }
 
-/** «Продажи» of the person: their statistics alone (`usePersonStats`, the same read `SalesTab` takes), no card of shifts. */
+/** «Продажи» of the person (`usePersonSold`, the same read `SalesTab` takes), no card of shifts. */
 function SalesTabHost({ userId, userIds, name, onRead }: { userId: number; userIds: readonly number[]; name: string } & TabProps) {
   const { period } = usePeriod();
-  const { query, window } = usePersonStats(userId, period);
-  useTabRead(onRead, query);
+  const { read, window } = usePersonSold(userId, period);
+  useTabRead(onRead, read.hub);
   if (window === null) return <TooLong />;
   return <SalesTab userId={userId} userIds={userIds} name={name} />;
 }

@@ -33,11 +33,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { teamPeopleSummaryBuilder, teamPersonShiftsBuilder, type PaceCounts, type PersonShifts } from "@agency_hub_core/shared";
+import { teamPeopleSummaryBuilder, teamPersonSalesBuilder, teamPersonShiftsBuilder, type PaceCounts, type PersonShifts } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
+import { withPrevious } from "@/shared/rows/compared";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
@@ -45,6 +46,7 @@ import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, us
 import type { PeriodQuality as AveragedQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
 import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_core/ui/people/words";
+import { soldOf } from "./personSales.js";
 
 const MINUTE = 60_000;
 
@@ -207,6 +209,9 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 
 // ─────────────────────────────────────────────── «Люди»
 
+const summaryBeside = (own: PeopleSummaryAnswer, asked: PeopleSummaryAnswer): PeopleSummaryAnswer =>
+  ({ ...own, comparable: asked.comparable, people: withPrevious(own.people, asked.people, (one) => one.personId ?? `login:${one.userIds.join()}`) });
+
 /**
  * «Команда»'s numbers of everyone (`teamPeopleSummary`), one answer per window and page. Hub is asked for a period from
  * before the rows begin.
@@ -217,7 +222,7 @@ function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
   return useAnswerOrAsk(teamPeopleSummaryBuilder, query, {
     queryKey: ["people", "summary", query],
     queryFn: ({ signal }) => kernel.teamPeopleSummary({ query: query! }, { signal }),
-  });
+  }, summaryBeside);
 }
 
 /** What each login spent on the AI in the period, the owner's alone (`adminAiSpendLogins`). */
@@ -307,7 +312,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
   return {
     teamReplyMedianSeconds: data?.team.replyMedianSeconds ?? null,
     withQuality,
-    comparable: data === undefined || data.comparable,
+    comparable: data === undefined || summary.comparing || data.comparable,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     main,
     quality: main,
@@ -336,6 +341,8 @@ export interface PersonCard {
   missing: boolean;
   shifts: PersonShift[];
   visits: PersonVisit[];
+  /** The period before is not known yet: nothing is said of there being none. */
+  comparing: boolean;
   /** The first day Hub has the person's activity; before it the days are unknown, not empty. */
   knownSince: string | null;
   /** The sales of the shifts are read (the ribbon's beads). */
@@ -354,6 +361,8 @@ export interface PersonCard {
   refresh: () => void;
 }
 
+const cardBeside = (own: PersonShifts, asked: PersonShifts | null): PersonShifts => ({ ...own, previous: asked?.previous ?? null });
+
 /**
  * One login's «Работа» (`teamPersonShifts`): the card's numbers, shifts, sales, visits and its header's status. Hub is
  * asked for a period from before the rows begin, and for a login the rows do not tell this reader of.
@@ -367,31 +376,48 @@ export function usePersonShifts(userId: number, period: ResolvedPeriod, page: st
     staleTime: 30_000,
     // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
     retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
-  });
+  }, cardBeside);
 }
 
 /**
- * One person's statistics (`teamChatterStats`) of the period's own window, checked to be theirs: «Продажи». A new period
- * shows its own numbers only: never the period before's under the new one's name.
+ * What a person sold in the period («Продажи»), by every login of theirs: made of the rows, at once. The fans written to
+ * are Hub's (`teamChatterStats`) and come after; where the rows do not know the period, all of it is. A new period shows its
+ * own numbers only: never the period before's under the new one's name.
  */
-export function usePersonStats(userId: number, period: ResolvedPeriod) {
+export function usePersonSold(userId: number, period: ResolvedPeriod) {
   const window = salesWindow(period);
-  const query = useQuery({
+  const days = periodWindow(period);
+  const known = window !== null && days !== null && Number.isInteger(userId) && userId > 0;
+  const statistics = {
     queryKey: ["people", "stats", userId, window?.days ?? null, window?.until ?? null] as const,
-    queryFn: ({ signal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
-    enabled: window !== null && Number.isInteger(userId) && userId > 0,
+    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
     staleTime: MINUTE,
-  });
-  const answer = query.data?.stats ?? null;
+  };
   // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.
-  const stats = answer && answer.user.userId === userId ? answer : null;
+  const theirs = ({ stats }: KernelOperationResponse<"teamChatterStats">) => (stats?.user.userId === userId ? stats : null);
+  const read = useAnswerOrAsk(teamPersonSalesBuilder, known ? { userId, ...days, alone: true } : null, {
+    ...statistics,
+    select: (answer) => {
+      const stats = theirs(answer);
+      return stats === null ? null : soldOf(stats, period);
+    },
+  });
+  const fans = useQuery({
+    ...statistics, enabled: known,
+    select: (answer) => {
+      const totals = theirs(answer)?.totals;
+      return totals === undefined ? null : { written: totals.fansWritten, paid: totals.fansPaid };
+    },
+  });
   return {
-    query,
+    read,
     /** null — the period is longer than Hub reads. */
     window,
-    stats,
-    /** The answer came and is someone else's (or nobody's). */
-    stranger: query.data !== undefined && stats === null,
+    /** Null — not here, or Hub answered of someone else (nobody's shifts on the reader's pages). */
+    sold: read.data ?? null,
+    fans: fans.data ?? null,
+    /** The fans are still being counted: their place is kept. */
+    counting: fans.isPending,
   };
 }
 
@@ -463,6 +489,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     missing,
     shifts,
     visits,
+    comparing: read.comparing,
     knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
     salesRead: main,
     nowKnown: data !== undefined || read.isError,
@@ -489,7 +516,7 @@ export interface RateRow {
   netMills: number | null;
 }
 
-export { personSalesOf, type PersonSales } from "./personSales.js";
+export { personSalesOf } from "./personSales.js";
 
 // ─────────────────────────────────────────────── «Продажи → Цена, Скорость» of a person
 

@@ -1,9 +1,7 @@
 import type { WbBuilder } from "../builder.ts";
 import { WB_MONEY_RULE_KEY } from "../kinds/dayPage.ts";
 import { peopleWindowFromRows, type WbTeamPeriodQuery } from "../people-window.ts";
-import { personShiftsOf, seenInWindow, type PersonShifts } from "../person-shifts.ts";
-import type { WbRowSource } from "../rows.ts";
-import type { WbViewer } from "../types.ts";
+import { personShiftsOf, seenInWindow, seesLogin, type PersonShifts } from "../person-shifts.ts";
 
 export interface WbTeamPersonShiftsQuery extends WbTeamPeriodQuery {
   userId: number;
@@ -23,9 +21,3 @@ export const teamPersonShiftsBuilder: WbBuilder<WbTeamPersonShiftsQuery, PersonS
     return personShiftsOf(window, { userId, person: { userId, username: login.username, ...login.card } });
   },
 };
-
-/** Whom the reader sees whatever they did in the period: the owner everyone, anyone else themselves and the people of their teams. */
-function seesLogin(rows: WbRowSource, viewer: WbViewer, userId: number): boolean {
-  return viewer.owner || viewer.userId === userId
-    || rows.of("person").some(({ x }) => x.logins.some((login) => login.userId === userId && (login.state === "active" || login.state === "invited")));
-}

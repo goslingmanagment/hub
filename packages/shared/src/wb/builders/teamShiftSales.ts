@@ -1,6 +1,7 @@
 import { mondayOf, moscowDayOfMs } from "../../time.ts";
 import type { WbBuilder } from "../builder.ts";
 import { guideKeyOf } from "../kinds/guide.ts";
+import type { PeriodAlone } from "../money-rows.ts";
 import type { WbRowSource } from "../rows.ts";
 import { weeklyPaceOf, type PacePerson, type WeeklyPace } from "../rules/weekly-pace.ts";
 import type { OutsideMoney, TeamShiftsMoney, TeamShiftWithMoney } from "../shift-money.ts";
@@ -10,7 +11,7 @@ import { teamMoneyFromRows } from "../team-money.ts";
 import { workKeyOf } from "../work.ts";
 import { nameOrder } from "./teamPeople.ts";
 
-export interface WbTeamShiftSalesQuery {
+export interface WbTeamShiftSalesQuery extends PeriodAlone {
   days: number;
   until?: string | undefined;
   pageLabel?: string | undefined;

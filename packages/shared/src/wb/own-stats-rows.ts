@@ -1,6 +1,6 @@
 import { moscowDayOfMs } from "../time.ts";
 import type { WbShiftDoc } from "./kinds/shift.ts";
-import { creditedSales, moneyRuleOf, type SaleOfRows } from "./money-rows.ts";
+import { creditedSales, moneyRuleOf, periodByRule, type PeriodAlone, type SaleOfRows } from "./money-rows.ts";
 import { ownCreditsOf, ownStatsOf, statsWindow, type OwnStats, type WrittenBy } from "./own-stats.ts";
 import type { WbRowSource } from "./rows.ts";
 import { ruledWork } from "./sale-credit.ts";
@@ -15,7 +15,7 @@ const DAY_MS = 86_400_000;
  * Null — the rows do not know: the screens do not count by the rule, or a piece of the window or of the one before is of
  * the days before it. Pure.
  */
-export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until?: string | undefined }, viewer: WbViewer, now: Date): OwnStats | null {
+export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date): OwnStats | null {
   const { from, to, previousFrom } = statsWindow({ ...query, now });
   // A day more on each side, so a shift the window's edge cuts is whole.
   const read = { from: previousFrom.getTime() - DAY_MS, to: Math.min(now.getTime(), to.getTime() + DAY_MS) };
@@ -25,7 +25,8 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
   const logins = [viewer.userId, ...[...viewer.ownLogins].filter((login) => login !== viewer.userId).sort((a, b) => a - b)];
   const works = workFromRows(rows, { ...read, now: now.getTime(), pages: null, users: logins })
     .sort((a, b) => a.work.startedAt - b.work.startedAt || logins.indexOf(a.userId) - logins.indexOf(b.userId));
-  if (!works.every(({ work }) => ruledWork(rule, work))) return null;
+  if (query.alone && !periodByRule(rule, { from: from.getTime(), previousFrom: previousFrom.getTime() }, true)) return null;
+  if (!works.every(({ work }) => (query.alone && work.endedAt <= from.getTime()) || ruledWork(rule, work))) return null;
 
   const sales = creditedSales(rows, rule, read.from, read.to);
   const { credits, withoutShift } = ownCreditsOf({ rule, userId: viewer.userId, userIds: viewer.ownLogins, works, sales, logins: known.logins });
@@ -33,7 +34,7 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
   const own = pagesOfOwn(rows, { ...read, sales }, viewer, wrote);
   const firsts = logins.flatMap((login) => known.firstActivity.get(login) ?? []);
 
-  return ownStatsOf({
+  const stats = ownStatsOf({
     userId: viewer.userId, username: known.logins.usernameOf(viewer.userId), days: query.days, until: query.until, now, rule,
     activitySince: firsts.length === 0 ? null : new Date(Math.min(...firsts.map((first) => first.getTime()))),
     works: works.map(({ userId, work }) => ({ userId, work, sales: credits.get(work) ?? [] })),
@@ -52,6 +53,7 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
     },
     sent: sentIn([...wrote.values()], { from: moscowDayOfMs(from.getTime()), to: moscowDayOfMs(to.getTime() - 1) }, own.pages),
   });
+  return query.alone ? { ...stats, previous: null } : stats;
 }
 
 /** What the pieces of the window hold of the person's messages; one begun before it may run into it. */

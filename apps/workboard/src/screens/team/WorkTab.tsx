@@ -44,6 +44,7 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
       <Verdict
         work={work}
         shifts={card.shifts}
+        comparing={card.comparing}
         quality={person.quality}
         pending={person.qualityPending}
         failed={card.quality === "failed"}
@@ -74,9 +75,10 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
 }
 
 /** Pace covers the whole period. Reply and AI are averages over finished shifts. */
-function Verdict({ work, shifts, quality, pending: counting, failed, username }: {
+function Verdict({ work, shifts, comparing, quality, pending: counting, failed, username }: {
   work: PeriodWork;
   shifts: PersonCard["shifts"];
+  comparing: boolean;
   quality: PeriodQuality | null | undefined;
   /** Hub still counts a finished shift's numbers: «—», not a zero, with why. */
   pending: boolean;
@@ -97,7 +99,7 @@ function Verdict({ work, shifts, quality, pending: counting, failed, username }:
   const later = counting ? "Числа смен ещё считаются: появятся через несколько минут." : "";
   const pace = shiftPace(shiftPaceTotals(shifts.map((shift) => shift.numbers)));
   const within = quality && quality.replies > 0 ? quality.repliesWithinHour / quality.replies : null;
-  const against = work.previous === null ? `Сравнить не с чем: за ${period.previousLabel} у Hub нет всей работы ${username}.` : `Под числом изменение ${versus}.`;
+  const against = work.previous === null && !comparing ? `Сравнить не с чем: за ${period.previousLabel} у Hub нет всей работы ${username}.` : `Под числом изменение ${versus}.`;
   const allPages = page ? " По всей смене, на всех её страницах." : "";
   const tiles: Tile[] = [
     {

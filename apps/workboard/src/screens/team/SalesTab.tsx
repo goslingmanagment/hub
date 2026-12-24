@@ -2,9 +2,10 @@ import { Button, Card, EmptyState, ErrorState, Hint, RateBar, Skeleton } from "@
 import { formatCount, formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
+import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
-import { personSalesOf, usePersonRates, usePersonStats, type RateRow, type ReadState } from "./data.js";
+import { personSalesOf, usePersonRates, usePersonSold, type RateRow, type ReadState } from "./data.js";
 import { capitalized, DELAY_WORDS, periodWords, PRICE_WORDS, shareOf, shareText } from "@agency_hub_core/ui/people/words";
 
 /**
@@ -22,7 +23,7 @@ export function SalesTab({ userId, userIds, name }: {
 }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
-  const { query, window, stats, stranger } = usePersonStats(userId, period);
+  const { read, window, sold, fans, counting } = usePersonSold(userId, period);
   const rates = usePersonRates(userIds ?? [userId], period, today, page);
 
   if (window === null) {
@@ -32,9 +33,9 @@ export function SalesTab({ userId, userIds, name }: {
       </Card>
     );
   }
-  if (query.isPending) return <SalesSkeleton />;
-  if (query.isError) return <Card><ErrorState onRetry={() => void query.refetch()} retrying={query.isFetching} /></Card>;
-  if (stranger || !stats) {
+  if (read.isPending) return <SalesSkeleton />;
+  if (read.isError && sold === null) return <Card><ErrorState onRetry={() => void read.refetch()} retrying={read.isFetching} /></Card>;
+  if (sold === null) {
     return (
       <Card>
         <EmptyState title="Продаж не найдено">{capitalized(periodWords(period))} у {name} не было смен на ваших страницах.</EmptyState>
@@ -42,7 +43,7 @@ export function SalesTab({ userId, userIds, name }: {
     );
   }
 
-  const sales = personSalesOf(stats, period, page);
+  const sales = personSalesOf(sold, fans, page);
   const sent = (rates.byPrice ?? []).reduce((sum, row) => sum + row.base, 0);
   const replied = (rates.byDelay ?? []).reduce((sum, row) => sum + row.base, 0);
   if (sales.totalNetMills === 0 && rates.byPrice !== null && rates.byDelay !== null && sent === 0 && replied === 0) {
@@ -66,8 +67,8 @@ export function SalesTab({ userId, userIds, name }: {
       <Card
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
-          ? `В сменах периода писали ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, ${formatCount(sales.fans.paid)} из них ${ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")}. На каждой странице фан считается один раз за период.`
-          : undefined}
+          ? <Hint content="На каждой странице фан считается один раз за период.">Писали {formatCount(sales.fans.written)} {ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, {ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")} {formatCount(sales.fans.paid)}</Hint>
+          : counting && page === null && sold.shifts > 0 ? <SkeletonLine width={220} /> : undefined}
       >
         <TopFans sales={sales} />
       </Card>
