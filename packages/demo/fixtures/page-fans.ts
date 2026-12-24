@@ -854,10 +854,7 @@ export const pageFanHandlers: DemoHandlers = {
     const totals = all.reduce((sum, row) => ({ gross: sum.gross + row.window.grossAmountMills, net: sum.net + row.window.creatorNetAmountMills }), { gross: 0, net: 0 });
     const awaiting = queryBool(request, "awaitingReply") === true;
     const missed = queryBool(request, "accountLookupMissed") === true;
-    // As the server: these two are picked from every payer of the page, whatever the period.
-    const payers = !awaiting && !missed ? all : spenderRows(scope.pages, { ...window, fromDay: null, toDay: null }, request.now)
-      .map((row) => ({ ...row, window: metricsOf(windowTxs(row.page, row.item.fan, window, request.now), request.now) }));
-    const rows = payers
+    const rows = all
       .filter((row) => (!awaiting || awaitsReply(row.item)) && (!missed || pageMisses(row.page, row.item)))
       .filter((row) => fanMatches(row.item.fan, query))
       .map((row) => ({ ...row, retention: retentionOf(lastTxHours(row.page, row.item), row.lifetime.creatorNetAmountMills) }))
@@ -892,7 +889,7 @@ export const pageFanHandlers: DemoHandlers = {
         unattributedCreatorNetAmountMills: 0,
       },
       ...slice,
-      ...(payers === all ? {} : { payerTotal: payers.length }),
+      ...(awaiting || missed ? { payerTotal: spenderRows(scope.pages, { ...window, fromDay: null, toDay: null }, request.now).length } : {}),
       items: slice.items.map((row) => {
         const prev = previous ? metricsOf(windowTxs(row.page, row.item.fan, previous, request.now), request.now) : null;
         const dm = row.item.dm;
@@ -1022,9 +1019,12 @@ export const pageFanHandlers: DemoHandlers = {
     if (!found) return demoError(404, "not_found", "Фан не найден");
     const { page, item } = found;
     const window = spenderWindow(request);
-    const txs = fanTransactions(page, item.fan);
+    const txs = scope.pages.flatMap((one) => {
+      const there = findPageFan(one, item.fan.platformUserId);
+      return there ? fanTransactions(one, there.fan) : [];
+    });
     const today = isoDay(request.now);
-    const fromDay = window.fromDay ?? isoDay(hoursAgo(request.now, Math.max(item.fan.firstSeenDaysAgo * 24, txs.at(-1)?.hoursAgo ?? 0)));
+    const fromDay = window.fromDay ?? isoDay(hoursAgo(request.now, Math.max(item.fan.firstSeenDaysAgo * 24, ...txs.map((tx) => tx.hoursAgo))));
     const toDay = window.toDay ?? today;
     const span = Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / DAY_MS) + 1;
     const asked = queryString(request, "granularity") ?? "auto";

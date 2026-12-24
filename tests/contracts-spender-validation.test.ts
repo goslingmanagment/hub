@@ -37,6 +37,14 @@ describe("spender scope cross-field rules", () => {
     expect(issuePaths(result)).toContain("platform");
   });
 
+  it("picks who waits for an answer and whom the page does not see on one page only", () => {
+    for (const filter of ["awaitingReply", "accountLookupMissed"]) {
+      const wide = spenderListQuerySchema.safeParse({ scope: "agency", platform: "fansly", period: "7d", [filter]: "true" });
+      expect(issuePaths(wide)).toEqual([filter]);
+      expect(spenderListQuerySchema.safeParse({ scope: "page", pageLabel: "lana", period: "7d", [filter]: "true" }).success).toBe(true);
+    }
+  });
+
   it("enforces scope rules on fans search (lost by the old merge chain)", () => {
     const result = fansSearchQuerySchema.safeParse({ scope: "page", query: "buyer" });
     expect(result.success).toBe(false);

@@ -843,15 +843,12 @@ export async function getSpenderList(
   const { sortBy, sortDir } = normalizeSortBy(period, query.sortBy, query.sortDir);
   const now = new Date();
   const range = businessDateRangeOf(scope.platform, period, custom, now);
-  // Who waits for an answer and whom the page does not see are picked from every payer of the page, not from those who
-  // paid in the period: it then says only whose sums stand beside them.
-  const ofEveryPayer = query.awaitingReply === true || query.accountLookupMissed === true;
   const [asOf, ranked, diagnostics, payerTotal] = await Promise.all([
     resolveAsOf(app, scope),
     listRankedSpenders(app.db, {
       platform: scope.platform,
       pageIds: scope.pageIds,
-      period: period === "lifetime" || ofEveryPayer ? "lifetime" : "window",
+      period: period === "lifetime" ? "lifetime" : "window",
       ...range,
       ...(query.query === undefined ? {} : { query: query.query }),
       sortBy,
@@ -868,20 +865,20 @@ export async function getSpenderList(
       fromBusinessDate: range?.fromBusinessDate ?? null,
       toBusinessDateExclusive: range?.toBusinessDateExclusive ?? null,
     }),
-    ofEveryPayer ? countPagePayers(app.db, { platform: scope.platform, pageId: scope.pageIds[0]! }) : undefined,
+    query.awaitingReply || query.accountLookupMissed
+      ? countPagePayers(app.db, { platform: scope.platform, pageId: scope.pageIds[0]! })
+      : undefined,
   ]);
 
   const fanIds = ranked.items.map((item) => item.fanId);
   const comparisonRange = period === "lifetime"
     ? null
     : resolveComparisonRange(scope.platform, period, custom);
-  const [windowRows, comparisonRows, platformLifetimeRows, extrasOf] = await Promise.all([
-    ofEveryPayer && range ? getSpenderWindowMetrics(app.db, { pageIds: scope.pageIds, ...range, fanIds }) : [],
+  const [comparisonRows, platformLifetimeRows, extrasOf] = await Promise.all([
     comparisonRange ? getSpenderWindowMetrics(app.db, { pageIds: scope.pageIds, ...comparisonRange, fanIds }) : [],
     getSpenderLifetimeMetrics(app.db, { pageIds: scope.visiblePlatformPageIds, fanIds }),
     readSpenderExtras(app, { pageIds: scope.pageIds, fanIds, range }),
   ]);
-  const windowByFanId = new Map(windowRows.map((row) => [row.fanId, row]));
   const comparisonByFanId = new Map(comparisonRows.map((row) => [row.fanId, row]));
   const platformLifetimeByFanId = new Map(platformLifetimeRows.map((row) => [row.fanId, row]));
 
@@ -896,38 +893,35 @@ export async function getSpenderList(
       unattributedGrossAmountMills: millsToNumber(diagnostics.unattributedGrossAmountMills),
       unattributedCreatorNetAmountMills: millsToNumber(diagnostics.unattributedCreatorNetAmountMills),
     },
-    items: ranked.items.map((item) => {
-      const window = ofEveryPayer ? windowByFanId.get(item.fanId) : item;
-      return {
-        fan: serializeFan(item),
-        metrics: {
-          window: period === "lifetime" ? null : serializeWindowMetrics(window),
-          lifetime: serializeLifetimeMetrics(
-            {
-              grossAmountMills: item.lifetimeGrossAmountMills,
-              creatorNetAmountMills: item.lifetimeCreatorNetAmountMills,
-            },
-            platformLifetimeByFanId.get(item.fanId) ?? null,
-          ),
-          comparison: period === "lifetime"
-            ? null
-            : serializeComparison(window, comparisonByFanId.get(item.fanId)),
-        },
-        lifetimeLastTransactionAt: serializeTimestamp(item.lifetimeLastTransactionAt),
-        lastFanMessageAt: serializeTimestamp(item.conversationLastFanMessageAt),
-        conversation: serializeSpenderConversation(item),
-        lastTransaction: serializeSpenderLastTransaction(item),
-        retentionStatus: classifyRetention({
-          lifetimeLastTransactionAt: item.lifetimeLastTransactionAt,
-          lifetimeCreatorNetAmountMills: millsToNumber(item.lifetimeCreatorNetAmountMills),
-          now,
-        }),
-        accountLookupMissAt: serializeAccountLookupMiss(item),
-        // The page's account state (`fanAccountState`, 0374), from the same row: null on a multi-page list.
-        accountState: fanAccountState(item),
-        ...extrasOf(item.fanId),
-      };
-    }),
+    items: ranked.items.map((item) => ({
+      fan: serializeFan(item),
+      metrics: {
+        window: period === "lifetime" ? null : serializeWindowMetrics(item),
+        lifetime: serializeLifetimeMetrics(
+          {
+            grossAmountMills: item.lifetimeGrossAmountMills,
+            creatorNetAmountMills: item.lifetimeCreatorNetAmountMills,
+          },
+          platformLifetimeByFanId.get(item.fanId) ?? null,
+        ),
+        comparison: period === "lifetime"
+          ? null
+          : serializeComparison(item, comparisonByFanId.get(item.fanId)),
+      },
+      lifetimeLastTransactionAt: serializeTimestamp(item.lifetimeLastTransactionAt),
+      lastFanMessageAt: serializeTimestamp(item.conversationLastFanMessageAt),
+      conversation: serializeSpenderConversation(item),
+      lastTransaction: serializeSpenderLastTransaction(item),
+      retentionStatus: classifyRetention({
+        lifetimeLastTransactionAt: item.lifetimeLastTransactionAt,
+        lifetimeCreatorNetAmountMills: millsToNumber(item.lifetimeCreatorNetAmountMills),
+        now,
+      }),
+      accountLookupMissAt: serializeAccountLookupMiss(item),
+      // The page's account state (`fanAccountState`, 0374), from the same row: null on a multi-page list.
+      accountState: fanAccountState(item),
+      ...extrasOf(item.fanId),
+    })),
     limit: query.limit,
     offset: query.offset,
     total: ranked.total,

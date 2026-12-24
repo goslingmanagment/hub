@@ -1358,7 +1358,7 @@ export const spenderListResponseSchema = z.object({
   limit: z.number().int(),
   offset: z.number().int(),
   total: z.number().int(),
-  /** With `awaitingReply` or `accountLookupMissed`: every payer of the page, whom they were picked from. */
+  /** With `awaitingReply` or `accountLookupMissed`: every payer the page ever had, to say «N of them». */
   payerTotal: z.number().int().optional(),
 });
 
