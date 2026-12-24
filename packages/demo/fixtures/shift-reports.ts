@@ -2,7 +2,7 @@ import type { KernelOperationResponse, ShiftReportBody, ShiftReportLine } from "
 import { millsPercentOf, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
-import { DEMO_USERS, demoPage, demoUserByRole, type DemoUser } from "../world.ts";
+import { DEMO_CHATTERS, DEMO_USERS, demoPage, demoUserByRole, type DemoUser } from "../world.ts";
 import { DAY_MS, MINUTE_MS, chatterWorld, mskDay, type DemoSale, type DemoShift } from "./account-model.ts";
 import { demoBoardReport, demoBoardWrite, demoPreviewBoardOf, onDemoOwnBoard, type DemoOwnBoardPhase } from "./shift-report-board.ts";
 import { demoClaimedLines, demoLineId, demoLineOutcome, demoOffPlatformOf, demoOwnShare, demoReportClaims, demoShiftId, onDemoSettle } from "./sale-claims.ts";
@@ -241,7 +241,7 @@ function postOf(body: ShiftReportBody, shift: DemoShift, user: DemoUser): Report
 interface Found { shift: DemoShift; back: number; id: number; owner: DemoUser }
 
 function find(request: DemoRequest, id: number): Found | null {
-  for (const owner of DEMO_USERS.filter((user) => user.role === "chatter" && user.active)) {
+  for (const owner of DEMO_CHATTERS) {
     const shifts = shiftsOf(owner, request.now);
     const at = shifts.findIndex((shift) => shiftIdOf(shift, owner) === id);
     if (at >= 0) {
@@ -507,7 +507,7 @@ export const shiftReportHandlers: DemoHandlers = {
     const shifts = shiftsOf(owner, request.now).filter((shift) => {
       const day = mskDay(shift.start);
       return day >= from && day <= to;
-    });
+    }).reverse();
     return {
       enabled: true,
       enabledSince: new Date(since).toISOString(),

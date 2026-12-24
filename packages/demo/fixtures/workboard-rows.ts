@@ -1,12 +1,13 @@
 import type { KernelOperationResponse, WorkboardSnapshot } from "@agency_hub_core/contracts";
 import {
-  packViewer, parseWbNeed, WB_KIND_LANES, WbRowSet, wbNeedText, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState,
+  packViewer, parseWbNeed, unpackViewer, WB_KIND_LANES, wbBuild, WbRowSet, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { demoError, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
+import { teamRows } from "./rows-team.ts";
 import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { shellHandlers } from "./shell.ts";
@@ -42,6 +43,7 @@ const KINDS: DemoRows = {
   },
   ...waitingRows,
   ...fansRows,
+  ...teamRows,
 };
 /** What the page always comes with (Hub's snapshot of a screen without rows of its own). */
 const FRAME: readonly WbKindName[] = ["page", "person"];
@@ -54,11 +56,26 @@ const cursorNow = (): WbCursor => `c:${revision}.w:${revision}`;
 const changedAt = new Map<string, number>();
 const nameOf = ({ k, i }: Pick<WireRow, "k" | "i">) => `${k}:${i}`;
 
-function rowsOf(request: DemoRequest): WireRow[] {
-  return Object.entries(KINDS).flatMap(([kind, rows]) => rows(request).map((row) => {
-    const k = kind as WbKindName;
-    return { ...row, k, r: changedAt.get(nameOf({ k, i: row.i })) ?? 1 } as WireRow;
-  }));
+function rowsOf(request: DemoRequest, kinds = Object.keys(KINDS) as WbKindName[]): WireRow[] {
+  return kinds.flatMap((k) => KINDS[k]!(request).map((row) => ({ ...row, k, r: changedAt.get(nameOf({ k, i: row.i })) ?? 1 }) as WireRow));
+}
+
+/**
+ * An old answer made of the rows by the builder of the screens, for this reader: the two roads cannot say different things.
+ * `rows` it reads must not be made of that very answer.
+ */
+export function builtOf<Query, Answer>(builder: WbBuilder<Query, Answer>, request: DemoRequest, query: Query): Answer {
+  const set = new WbRowSet();
+  const loaded = new Set<WbKindName>();
+  const built = wbBuild(builder, {
+    read: (kind, where) => {
+      if (!loaded.has(kind)) set.load([{ kind }], KINDS[kind] === undefined ? [] : rowsOf(request, [kind]));
+      loaded.add(kind);
+      return set.read(kind, where);
+    },
+  }, query, unpackViewer(viewerOf(request)), request.now);
+  if (!built.ok) throw new Error(`demo: ${builder.operation} lacks rows`);
+  return built.value;
 }
 
 /** The open streams: whose, and how they are told. */

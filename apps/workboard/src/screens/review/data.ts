@@ -1,10 +1,14 @@
 import { infiniteQueryOptions, queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { ShiftReviewChatAsk } from "@agency_hub_core/contracts";
+import type { ShiftReportResponse, ShiftReviewChatAsk } from "@agency_hub_core/contracts";
+import { shiftReportBuilder, shiftReportsListBuilder, teamShiftsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { addDays } from "@agency_hub_core/ui/moscow";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
+import { reportKey } from "@/screens/report/reread";
 import { kernel } from "@/shared/hub";
 import { reviewKey } from "@/shared/reviewTarget";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { modelOf } from "./reviewIndex.js";
 export { shiftOf, type ReviewModel } from "./reviewIndex.js";
 
@@ -78,6 +82,8 @@ export function useShiftReview(userId: number, at: string, enabled = true) {
   return { query, model };
 }
 
+const DAY_MS = 24 * 3_600_000;
+
 /**
  * Shifts around this one, for «Другая смена»: the chatter's own and the others
  * that overlapped it. `teamShifts` reads at most a week: six days before the
@@ -85,12 +91,34 @@ export function useShiftReview(userId: number, at: string, enabled = true) {
  */
 export function useShiftsAround(startedAt: string, enabled: boolean) {
   const start = Date.parse(startedAt);
-  const from = new Date(start - 6 * 24 * 3_600_000).toISOString();
-  const to = new Date(Math.min(Date.now(), start + 24 * 3_600_000)).toISOString();
-  return useQuery({
+  // The end stands still, though it may be ahead of the clock: a question that moved with it would be another one at every drawing.
+  const query = { from: new Date(start - 6 * DAY_MS).toISOString(), to: new Date(start + DAY_MS).toISOString() };
+  return useAnswer(teamShiftsBuilder, enabled ? query : null, {
     queryKey: ["review", "around", startedAt] as const,
-    queryFn: ({ signal }) => kernel.teamShifts({ query: { from, to } }, { signal }),
-    enabled,
+    queryFn: ({ signal }) => kernel.teamShifts({ query }, { signal }),
     staleTime: 60_000,
+  });
+}
+
+/** The person's shifts of a Moscow day and the one before with their reports' state: this shift's row is among them. */
+export function useShiftReports(userId: number, day: string) {
+  const query = { userId, from: addDays(day, -1), to: day };
+  return useAnswer(shiftReportsListBuilder, query, {
+    queryKey: ["review", "report", userId, day] as const,
+    queryFn: ({ signal }) => kernel.shiftReportsList({ query }, { signal }),
+    staleTime: 60_000,
+  });
+}
+
+// What the rows do not say of a report (what the ledger has seen, the pages Hub receives nothing from) is the board's.
+const reportBuilder: WbBuilder<{ shiftId: number }, ShiftReportResponse | null> = shiftReportBuilder;
+
+/** One shift's report; null — there is none in Hub. */
+export function useShiftReport(shiftId: number | null) {
+  return useAnswer(reportBuilder, shiftId === null ? null : { shiftId }, {
+    // The board's own key (screens/report/data.ts): the board opens from here at once, and its writes show here.
+    queryKey: reportKey(shiftId ?? 0),
+    queryFn: ({ signal }) => kernel.shiftReport({ params: { shiftId: shiftId! } }, { signal }),
+    staleTime: 10_000,
   });
 }
