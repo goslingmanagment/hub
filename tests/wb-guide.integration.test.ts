@@ -222,8 +222,8 @@ describe("the week's pace and the people of a period out of the rows", () => {
     if (!testDb) return context.skip();
     const { users } = made;
     // Vera never worked and is in no team, Nora left.
-    await samePersonShifts(app, await reader("boss"), REPORTS_NOW, [users.anna, users.annaSecond, users.bella, users.cora, users.vera, users.nora]);
-    await samePersonShifts(app, await reader("lena"), REPORTS_NOW, [users.anna, users.bella, users.lena]);
+    expect(await samePersonShifts(app, await reader("boss"), REPORTS_NOW, [users.anna, users.annaSecond, users.bella, users.cora, users.vera, users.nora])).toBeGreaterThan(0);
+    expect(await samePersonShifts(app, await reader("lena"), REPORTS_NOW, [users.anna, users.bella, users.lena])).toBeGreaterThan(0);
     const week = { from: MONDAY, to: "2026-12-20" };
     for (const [login, userId] of [["lena", users.cora], ["lena", users.vera], ["anna", users.bella], ["boss", 999_999]] as const) {
       expect(await built(teamPersonShiftsBuilder, login, { ...week, userId }), `${login} ${userId}`).toBeNull();

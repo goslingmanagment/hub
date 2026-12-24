@@ -39,6 +39,7 @@ import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
+import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality } from "@/shared/metrics";
@@ -348,6 +349,8 @@ export interface PersonCard {
   tooLong: boolean;
   /** What is shown is read again. */
   refreshing: boolean;
+  /** The request itself, for the screen's header; null — the rows answered. */
+  read: HubRead | null;
   refresh: () => void;
 }
 
@@ -468,6 +471,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     quality: main,
     tooLong: periodWindow(period) === null,
     refreshing: data !== undefined && read.isFetching,
+    read: read.hub,
     refresh: () => void read.refetch(),
   };
 }

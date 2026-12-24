@@ -388,10 +388,10 @@ describe("a tab that has nothing to go on with", () => {
     client.setQueryData(["total"], { sum: 99, at: "" });
     const asked = vi.fn();
     const ask = { queryKey: ["total"], queryFn: async () => { asked(); return { sum: 1, at: "" }; }, staleTime: Infinity };
-    const draw = (read: () => { data: { sum: number } | undefined; isPending: boolean }) => {
+    const draw = (read: () => { data: { sum: number } | undefined; isPending: boolean; hub?: { isRefetchError: boolean } | null }) => {
       const Screen = () => {
-        const { data, isPending } = read();
-        return `${data?.sum ?? "none"} ${isPending}`;
+        const { data, isPending, hub } = read();
+        return `${data?.sum ?? "none"} ${isPending}${hub?.isRefetchError ? " old" : ""}`;
       };
       return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Screen)));
     };
@@ -408,6 +408,9 @@ describe("a tab that has nothing to go on with", () => {
     hub.rows[0]!.answer(answerOf({ absent: [days("2026-12-01", "2026-12-23")] }));
     await settle();
     expect([rows("2026-12-01"), orHub("2026-12-01")]).toEqual(["none false", "99 false"]);
+    // Read again without success, Hub's answer stays and is told to be old; what the rows answer is none of its business.
+    client.getQueryCache().find({ queryKey: ["total"] })!.setState({ status: "error", error: new Error("502") });
+    expect([orHub("2026-12-01"), orHub(TODAY)]).toEqual(["99 false old", "12 false"]);
     setRowsTab(null);
     expect(asked).not.toHaveBeenCalled();
   });

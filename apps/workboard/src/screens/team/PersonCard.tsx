@@ -59,7 +59,7 @@ export function PersonCard({ code }: { code: string }) {
   const hidden = person !== null && person.kind !== "human";
   const first = useFirstTab(hidden ? null : person, bare);
   const current = bare ? first : asked;
-  // «Продажи» are asked of Hub: the header says when their numbers are old.
+  // The open tab's own read of Hub: the header says when its numbers are old.
   const [tabRead, setTabRead] = useState<HubRead | null>(null);
 
   // A card not asked for is no answer to wait for: an unknown code is «Нет такого человека» once the list has come.
@@ -187,10 +187,11 @@ interface TabProps {
   onRead: (read: HubRead | null) => void;
 }
 
-/** «Продажи» give their read to the card's header while they are open. */
-function useTabRead(onRead: TabProps["onRead"], { isRefetchError, dataUpdatedAt, isFetching, refetch }: HubRead) {
+/** The tab gives its read of Hub to the card's header while it is open; null — it is made of the rows. */
+function useTabRead(onRead: TabProps["onRead"], read: HubRead | null) {
+  const { isRefetchError = false, dataUpdatedAt = 0, isFetching = false, refetch } = read ?? {};
   useEffect(() => {
-    onRead({ isRefetchError, dataUpdatedAt, isFetching, refetch });
+    onRead(refetch === undefined ? null : { isRefetchError, dataUpdatedAt, isFetching, refetch });
   }, [onRead, isRefetchError, dataUpdatedAt, isFetching, refetch]);
   useEffect(() => () => onRead(null), [onRead]);
 }
@@ -232,7 +233,7 @@ function Work({ person, tab, onRead }: { person: RegistryPerson; tab: "work" | "
         </div>
       )}
       {tab === "work"
-        ? <WorkTabHost key={login.userId} login={login} />
+        ? <WorkTabHost key={login.userId} login={login} onRead={onRead} />
         : <SalesTabHost key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} onRead={onRead} />}
     </>
   );
@@ -246,10 +247,11 @@ function TooLong() {
 }
 
 /** «Работа» of one login: the login's card (`usePersonCard`), its role and state from the registry. */
-function WorkTabHost({ login }: { login: RegistryLogin }) {
+function WorkTabHost({ login, onRead }: { login: RegistryLogin } & TabProps) {
   const { period } = usePeriod();
   const { page } = usePageFilter();
   const card = usePersonCard(login.userId, period, page, { username: login.username, role: login.role, state: login.state });
+  useTabRead(onRead, card.read);
   if (card.tooLong) return <TooLong />;
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
   return <WorkTab card={card} userId={login.userId} />;

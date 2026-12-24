@@ -24,8 +24,8 @@ import { wbViewerOf } from "../../apps/runtime/src/workboard/viewer.ts";
 interface Roads<Query, Answer> {
   builder: WbBuilder<Query, Answer | null>;
   count(app: AppContext, reader: HumanAuthPrincipal, query: Query, now: Date): Promise<Answer>;
-  /** Without what tells the two apart by design. */
-  weighed?(answer: Answer): unknown;
+  /** Without what tells the two apart by design; `counted` — the one counted on the spot, which may not have got to everything. */
+  weighed?(answer: Answer, counted: Answer): unknown;
 }
 
 type Period = Pick<WbTeamShiftSalesQuery, "days" | "until" | "pageLabel">;
@@ -42,7 +42,8 @@ export async function sameByBoth<Query, Answer>(app: AppContext, { builder, coun
     expect(built?.value ?? null, what).not.toBeNull();
     vi.useFakeTimers({ toFake: ["Date"], now });
     try {
-      expect(onTheWire(weighed(built!.value!)), what).toEqual(onTheWire(weighed(await count(app, reader, query, now))));
+      const counted = await count(app, reader, query, now);
+      expect(onTheWire(weighed(built!.value!, counted)), what).toEqual(onTheWire(weighed(counted, counted)));
     } finally {
       vi.useRealTimers();
     }
@@ -97,15 +98,26 @@ export async function samePeopleSummary(app: AppContext, reader: HumanAuthPrinci
   }, reader, asked, now);
 }
 
-/** The cards of these logins. */
-export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, users: readonly number[]) {
+/** The cards of these logins; how many shifts' numbers the count had to compare. */
+export async function samePersonShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, users: readonly number[]): Promise<number> {
   const periods = await daysOf(app, reader, now);
+  let numbers = 0;
   await sameByBoth(app, {
     builder: teamPersonShiftsBuilder,
-    count: async (inApp, principal, query) => readTeamPersonShifts(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) }),
-    // The count takes the numbers of two shifts anew, and says of the others that they wait for the job's table.
-    weighed: ({ quality: _period, ...card }) => ({ ...card, shifts: card.shifts.map(({ quality: _shift, ...shift }) => shift) }),
+    count: async (inApp, principal, query) => {
+      const card = await readTeamPersonShifts(inApp, principal, { query, pageScope: await teamPagesFor(inApp, principal) });
+      numbers += card.shifts.filter((shift) => shift.quality.value !== null).length;
+      return card;
+    },
+    // Where the numbers were taken from is not compared. The count takes those of two shifts anew, and says of the others,
+    // and of their period, that they wait for the job's table: the rows have them all.
+    weighed: ({ quality, shifts, ...card }, counted) => ({
+      ...card,
+      quality: counted.quality.status === "pending" ? "waits" : quality.value,
+      shifts: shifts.map((shift, at) => ({ ...shift, quality: counted.shifts[at]?.quality.status === "pending" ? "waits" : shift.quality.value })),
+    }),
   }, reader, users.flatMap((userId) => periods.map((period) => ({ userId, ...period }))), now);
+  return numbers;
 }
 
 export async function sameOwnShifts(app: AppContext, reader: HumanAuthPrincipal, now: Date, asked: readonly AccountShiftsQuery[]) {
