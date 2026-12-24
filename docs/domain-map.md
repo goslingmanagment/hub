@@ -92,8 +92,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`, since 09.11.2026: a closed one as the job
     stored it (`shift_numbers`, 0512), one going on counted from its messages once a minute, at its login's own second. The count is
     `shift-count.ts` (the facts of a review in `shift-review-facts.ts`) on both roads, what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
-    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`. `accountShiftLive` stays on the old read: it is
-    about chats — who waits this second, what the page's socket saw — and of no shift's row.
+    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
   - `shift` — what a person wrote in a piece of their own work, beside its row of `work`, for them alone: messages, those with a
     price, the fans written to and who of them bought, what the words were written with. `dayPage` — a row a page's day: how many
     sales it has and what they add up to in `transactions` themselves (the owner's), and one row, `rule`, of what the shifts'
@@ -103,7 +102,6 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     (the reports of a window); `money-rows.ts` and `team-money.ts` give them the rows. `teamShiftSales` and `teamShiftReports` are
     made so. Null — a day before the screens count by the rule (`sale_rule_switch`), a page not this reader's — is asked of the
     old read. The owner's plan of the week (`weeklyPace`) Hub adds to the answer on both roads.
-    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
   - A table that changes with every message and is read by a count once a minute is a `timed` input: its marks pass, the row
     follows by `due_at`. A kind whose row costs tenths of a second says how many a step may take (`atOnce`).
   - `report` — a shift and its report since the rule, kept as the facts (`readReportFacts`) every reader's report is made of

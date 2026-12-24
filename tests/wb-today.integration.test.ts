@@ -154,8 +154,9 @@ describe("«Сегодня» and «Новички» of the rows", () => {
     const [boss, lena, anna, bob] = [await today("boss"), await today("lena"), await today("anna"), await today("bob")];
     expect(lena.team!.teams.map((one) => [one.name, one.leadName, one.people, one.onShift.map((shift) => shift.name), one.absent.map((late) => late.name), one.noSchedule]))
       .toEqual([["Mia", "lena", 3, ["anna"], ["lena"], false]]);
-    // The swap of tomorrow is of its page alone: anna's hours on the other one stand.
-    expect(lena.team!.teams[0]!.schedule).toContainEqual({ userId: team.users.lena, name: "lena", day: team.day(-1), start: "10:00", end: "20:00" });
+    // The swap gives lena tomorrow's ten to eight, joined to her own hours when they meet.
+    const tomorrow = lena.team!.teams[0]!.schedule.filter((run) => run.userId === team.users.lena && run.day === team.day(-1));
+    expect(tomorrow.some((run) => run.start <= "10:00" && run.end >= "20:00"), JSON.stringify(tomorrow)).toBe(true);
     expect(lena.team!.reviews.map(({ name, startedAt, pages }) => ({ name, startedAt, pages }))).toEqual([{ name: "anna", startedAt: new Date(team.at(1, "06:00")).toISOString(), pages: ["mia-2"] }]);
     expect(boss.team!.teams.map((one) => one.name)).toEqual(["Ada", "Mia"]);
     expect([anna.team, bob.team]).toEqual([null, null]);
