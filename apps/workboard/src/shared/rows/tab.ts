@@ -67,7 +67,7 @@ export class RowsTab {
 
   constructor(private readonly host: RowsHost) {
     this.clock = { now: () => new Date(Date.now() + this.ahead), tick: 0 };
-    this.loader = new RowLoader({ ask: this.ask, store: this.store, onEpoch: () => void this.renew() });
+    this.loader = new RowLoader({ ask: this.ask, store: this.store, onOther: () => void this.renew() });
     this.answers = new RowAnswers(this.store, this.loader, this.clock, () => this.status.tell());
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
   }

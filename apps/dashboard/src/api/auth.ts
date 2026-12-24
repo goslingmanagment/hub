@@ -24,6 +24,10 @@ export function useLogout() {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: () => kernel.logout(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["auth"] }),
+    onSuccess: () => {
+      // Workboard's copy of its rows (its `rows/keep.ts`), where both are of one address: nobody is signed in to read it.
+      if ("caches" in window) void caches.delete("wb-rows").catch(() => undefined);
+      return qc.invalidateQueries({ queryKey: ["auth"] });
+    },
   });
 }

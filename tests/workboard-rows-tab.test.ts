@@ -258,6 +258,20 @@ describe("the stream into the rows", () => {
     expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:1.w:9", rights: "r2" });
   });
 
+  it("takes no part given for other rights beside the rows it has, though the stream has said nothing yet", async () => {
+    const hub = start(stateOf({ viewer: chatter(10, 11), sets: [days(TODAY)], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }] }));
+    const month = screen(hub, total, { from: "2026-12-01", to: TODAY });
+    await settle();
+    const less = { cursor: "c:1.w:9", rights: "r2", viewer: chatter(10) } as const;
+    hub.rows[0]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    // It is asked for once: everything comes anew, and this with it.
+    expect([month.sum, hub.rows.slice(1).map(({ args }) => args)]).toEqual([["waiting"], [{ tier: "1" }]]);
+    hub.rows[1]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect([month.sum.at(-1), hub.tab.store.base?.rights]).toEqual([5, "r2"]);
+  });
+
   it("keeps nothing of a reader whom Hub gives no rows any more", async () => {
     const hub = start();
     const today = screen(hub, total, { from: TODAY, to: TODAY });

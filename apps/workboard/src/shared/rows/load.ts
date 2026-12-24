@@ -39,8 +39,8 @@ interface Part {
 export interface LoaderOptions {
   ask: AskRows;
   store: RowStore;
-  /** An answer of revisions counted anew: everything has to be. */
-  onEpoch: () => void;
+  /** An answer of revisions counted anew, or to a reader with other rights than these rows were given for: everything has to be read anew. */
+  onOther: () => void;
 }
 
 export class RowLoader {
@@ -222,10 +222,10 @@ export class RowLoader {
 
   /** Into the memory as it was when this was asked for. */
   private take(answer: WbRowsAnswer, era: number): void {
-    const { store, onEpoch } = this.options;
+    const { store, onOther } = this.options;
     if (store.era !== era) throw new Outlived();
-    if (answer.epoch !== store.base?.epoch) {
-      onEpoch();
+    if (answer.epoch !== store.base?.epoch || answer.rights !== store.base.rights) {
+      onOther();
       throw new Outlived();
     }
     store.add(answer.sets, answer.rows);
@@ -283,7 +283,9 @@ export class RowLoader {
       } else if (part.holders === 0) {
         this.parts.delete(text);
       } else if (failure instanceof Outlived) {
-        this.enqueue(text, part);
+        if (store.era !== era) this.enqueue(text, part);
+        // Everything is being read anew (`onOther`), and brings this too: until then the same answer would come again.
+        else part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[0]);
       } else {
         part.state = "failed";
         part.error = errorOf(failure);
