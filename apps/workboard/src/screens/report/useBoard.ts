@@ -5,7 +5,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
 import { previewId } from "@/app/document";
-import { useMoneyOff } from "@/shared/rows/useBuilt";
+import { holdRows, useMoneyOff } from "@/shared/rows/useBuilt";
 import { useBoardWrite, type Write } from "./data";
 import { phaseConflictReport } from "./reread";
 import { stickOf } from "./floating";
@@ -237,6 +237,18 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const sendWrite = write.mutateAsync;
   const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null), local?: (reason: string | undefined) => boolean) =>
     runWith(sendWrite, one, done, local), [runWith, sendWrite]);
+  /**
+   * A write whose form is open over the board: on rows the board would move before the answer comes and the form closes, and
+   * the form would say what was just done as if it were still to do.
+   */
+  const runHeld = useCallback(async (...asked: Parameters<typeof run>) => {
+    const letGo = holdRows("report");
+    try {
+      return await run(...asked);
+    } finally {
+      letGo();
+    }
+  }, [run]);
 
   // ── the comment for the next shift: each field registers its save, the phase's presses wait for it ──
   const memoFlushes = useRef(new Set<() => Promise<boolean>>());
@@ -473,18 +485,18 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     const why = text.trim();
     if (!row || row.transactionId === null) return;
     if (ask.preview) {
-      if (await run({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line } }, choiceToast(board, row, ask.choice))) setAsk(null);
+      if (await runHeld({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line } }, choiceToast(board, row, ask.choice))) setAsk(null);
       return;
     }
     if (why === "") return;
     const question = ask.choice.question;
     if (question === null) {
-      if (await run({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line, note: why } }, choiceToast(board, row, ask.choice))) setAsk(null);
+      if (await runHeld({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line, note: why } }, choiceToast(board, row, ask.choice))) setAsk(null);
       return;
     }
     const asks = ask.choice.asks;
     const transactionId = row.transactionId;
-    const ok = await run({ op: "ask", transactionId, statement: question.statement, shareWithUserId: question.shareWithUserId, note: why },
+    const ok = await runHeld({ op: "ask", transactionId, statement: question.statement, shareWithUserId: question.shareWithUserId, note: why },
       asks?.to !== "colleague" ? `Вопрос ушёл ${deciderForms(board, row)?.dat ?? "владельцу"}`
         // A colleague with the board is told, not asked: the sale is written at once (owner, 2026-11-21), unless Hub
         // sent the word to the decider (their day is already paid, someone took the sale meanwhile): the row's own
@@ -672,9 +684,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       toast(report.posts.length > 1 ? `Пост ${post.modelName} скопирован: отправьте его в «Отчётность» отдельным сообщением` : "Пост скопирован, вставьте его в «Отчётность»");
       // Hub remembers the copy of this model's post, of the version it was (its own write: never the phase's press on
       // its way). A mark that failed is said apart: the text is copied all the same.
+      // On rows its answer says what the ledger has seen: the board waits for both.
+      const letGo = holdRows("report");
       sendCopied({ op: "postCopied", model: modelSlug, version }).catch(() => {
         toast("Пост скопирован, но Hub не отметил копию: нажмите «Скопировать пост» ещё раз");
-      });
+      }).finally(letGo);
     };
     const refused = () => toast("Не получилось скопировать: браузер не дал доступ к буферу");
     const here = () => void copyHere(text).then((done) => (done ? ok() : refused()));
@@ -722,13 +736,13 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     };
     let ok: boolean;
     if (isDraftWord(board, row, delta)) {
-      ok = await run({ op: "line", transactionId, body: delta === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
+      ok = await runHeld({ op: "line", transactionId, body: delta === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
         delta === 100 ? `Записано: продажа ${name?.gen ?? "коллеги"}` : `Записано пополам с ${name?.ins ?? "коллегой"}`, local);
     } else {
       const target = giveTarget(game, toUserId, delta);
       if (target === null) return "failed";
       const expectedLineHash = give?.lineHash === null ? lineHashOf(row) : give?.lineHash;
-      ok = await run({ op: "move", transactionId, expectedDecisionId: game.decisionId, expectedLineHash, shares: target.shares }, (answer) => {
+      ok = await runHeld({ op: "move", transactionId, expectedDecisionId: game.decisionId, expectedLineHash, shares: target.shares }, (answer) => {
         const fresh = boardOfAnswer(answer);
         const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
         const words = `Отдали ${name?.dat ?? "коллеге"} ${delta}%`;
@@ -783,7 +797,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const sendDispute = async (row: Row, note: string) => {
     if (row.transactionId === null) return false;
     const transactionId = row.transactionId;
-    const ok = await run({ op: "dispute", transactionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
+    const ok = await runHeld({ op: "dispute", transactionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
       const fresh = boardOfAnswer(answer);
       const words = fresh === null ? "" : allRows(fresh).find((one) => one.transactionId === transactionId)?.reasonWords ?? "";
       return words === "" ? "Спор открыт" : `Спор открыт: ${words}`;
@@ -798,7 +812,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const sendAppeal = async (row: Row, note: string) => {
     if (row.transactionId === null || row.game === undefined) return false;
     const transactionId = row.transactionId;
-    const ok = await run({ op: "appeal", transactionId, expectedDecisionId: row.game.decisionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
+    const ok = await runHeld({ op: "appeal", transactionId, expectedDecisionId: row.game.decisionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
       const fresh = boardOfAnswer(answer);
       const words = fresh === null ? "" : allRows(fresh).find((one) => one.transactionId === transactionId)?.reasonWords ?? "";
       return words === "" ? "Отправлено решающему" : `Отправлено: ${words}`;

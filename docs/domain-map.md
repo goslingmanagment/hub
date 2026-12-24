@@ -110,7 +110,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     `shiftReportsList` are made of it, and `teamShiftReports` of its `card` (`services/shift-report-card.ts`), cut to the pages of
     the reader's teams, wider than the pages a report is opened by; the moment and the person's other shifts are put in by
     `reportAt`, so no minute changes a row but a going shift's. Outside the rows: what the ledger says (the post seen, a gone report's day paid) and the pages whose
-    browser brings nothing now — `services/shift-report-live.ts` puts them into the answer on both roads. `contentHash`
+    browser brings nothing now — `services/shift-report-live.ts` puts them into the answer on both roads. A tab asks Hub for
+    them only when the `ledger…` and `sourceHealth` rows do not tell (`apps/workboard/src/screens/report/beside.ts`). `contentHash`
     (`packages/shared/src/wb/content-hash.ts`) is what a signature would be put under: no command about money asks for it yet.
   - The rows that only look around at a mark, and mostly stay as they were, are an input's `later`: computed once in some
     minutes for all the marks that led to them (`report-keys.ts`).
@@ -152,7 +153,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     topic (`packages/shared/src/wb/topics.ts`) is filled: its cursor is the lanes' (`workboard/live.ts`), and no print of the
     tables is taken. The api's memory of old answers is dropped by the stream too.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it
-    changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in. No handler does anything for it.
+    changed (`workboard/own-write.ts`, in the api's common hook) and names the cursor they are in; so does one refused with 409,
+    for what others changed meanwhile. No handler does anything for it.
   - The ledger's answers for the rows are `wb_ledger_raw` (0490), kept by the scheduler (`workboard/ledger-mirror.ts`): it
     holds the ledger's `GET /v1/state` and reads the doors again when anything was committed there; `ledger-doors.ts` says how
     they are cut into scopes that put any period together. Every body is of one moment, `readWbLedgerHealth` says of which.
@@ -168,7 +170,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     topics its kind has (`packages/shared/src/wb/topics.ts`). A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
-    `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step).
+    `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step),
+    or whose form is open over it («Отдать…» of a report's sale).
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
     calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 

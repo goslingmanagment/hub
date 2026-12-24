@@ -62,7 +62,7 @@ import {
 import { FanslySyncWorkQueuedError } from "../services/sync-engine-account.ts";
 import { isInternalRequest } from "./internal-request.ts";
 import { sendWorkboardDocument, sendWorkboardFrame } from "./workboard-document.ts";
-import { ownWriteDrops } from "./own-writes.ts";
+import { ownWriteDrops, refusedAsChanged } from "./own-writes.ts";
 import { isReadOnlyRequest, newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
 import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
 import { awaitOwnWrite } from "../workboard/own-write.ts";
@@ -317,12 +317,14 @@ export async function buildApiServer(appContext: AppContext) {
       if (drops === "all") appContext.memo?.bumpAll();
       else appContext.memo?.bump(drops);
       live.nudge();
+    }
+    if (drops !== "none" || refusedAsChanged({ method: request.method, statusCode: reply.statusCode })) {
       try {
         const own = await awaitOwnWrite(appContext, feed, request.auth, reply.elapsedTime);
         if (own !== null) reply.header(WB_CURSOR_HEADER, own.cursor);
         if (own?.pending) reply.header(WB_PENDING_HEADER, "1");
       } catch (err) {
-        // It is written, whatever is known of its rows.
+        // It is done, whatever is known of its rows.
         request.log.warn({ err }, "own write: its rows were not looked at");
       }
     }

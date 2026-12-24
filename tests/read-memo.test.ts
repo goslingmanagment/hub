@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Database } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { ownWriteDrops } from "../apps/runtime/src/api/own-writes.ts";
+import { ownWriteDrops, refusedAsChanged } from "../apps/runtime/src/api/own-writes.ts";
 import { beginAgentRequest } from "../apps/runtime/src/modules/agent-read/index.ts";
 import type { AgentAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import {
@@ -187,6 +187,11 @@ describe("a write of the api itself", () => {
     expect(answered("POST", "/api/v1/agent/team/sales", { readOnly: true })).toBe("none");
     expect(answered("POST", "/api/v1/team/shift-review/search")).toBe("none");
     for (const url of ["/api/v1/client/activity", "/api/v1/ai/features/reply"]) expect(answered("POST", url), url).toBe("none");
+  });
+
+  it("waits for the rows where it is refused because the thing has changed, and drops nothing", () => {
+    const waits = (method: string, statusCode: number) => refusedAsChanged({ method, statusCode });
+    expect([waits("POST", 409), waits("PUT", 409), waits("GET", 409), waits("POST", 400), waits("POST", 200)]).toEqual([true, true, false, false, false]);
   });
 
   it("drops what waits and the customs board alone when a reporter sends its routines or copies", () => {

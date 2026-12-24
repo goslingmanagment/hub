@@ -67,22 +67,21 @@ function ShiftBoard({ shiftId, host, light, transport, seed, find }: {
   return <ReportBoard report={report as ShiftReportResponse & { board: NonNullable<ShiftReportResponse["board"]> }} host={host} transport={transport} light={light} find={find === true} />;
 }
 
-/** No shift named: the person's own shift that needs them most (`shift-reports/current`). */
-function CurrentBoard({ host, light, transport }: { host: Host; light: number | null; transport: PortTransport | null }) {
-  const read = useCurrentReport(true);
+/** No shift named: the person's own shift that needs them most (`shift-reports/current`); `opened` — how many times the screen was. */
+function CurrentBoard({ host, light, transport, opened = 0 }: { host: Host; light: number | null; transport: PortTransport | null; opened?: number }) {
+  const { read, shiftId, seed } = useCurrentReport(opened);
   useEffect(() => {
-    if (transport && read.data && read.data.report === null) transport.post(frameState(null, null));
-  }, [transport, read.data]);
+    if (transport && read.data && shiftId === null) transport.post(frameState(null, null));
+  }, [transport, read.data, shiftId]);
   if (read.isPending) return <Gate waiting>Открываем отчёт…</Gate>;
   // As `ShiftBoard`: a read again that failed (a deploy's 502 when the frame opens) keeps the board and what is typed on it.
   const status = read.isError ? hubErrorStatus(read.error) : null;
   if (!read.data || status === 401 || status === 403 || status === 404) return <Failed error={read.error} host={host} retry={() => void read.refetch()} />;
-  const report = read.data.report;
   // In a tab, no shift to report: Workboard's own «Смены → Мои», in its frame, says so (no dark screen without a way out).
-  if (report === null && host === "tab") return <Navigate to={{ pathname: "/shifts/mine", search: "?noreport=1" }} replace />;
-  if (report === null) return <Gate><b>Смены для отчёта нет</b>Отчёт откроется здесь, когда начнётся смена.</Gate>;
+  if (shiftId === null && host === "tab") return <Navigate to={{ pathname: "/shifts/mine", search: "?noreport=1" }} replace />;
+  if (shiftId === null) return <Gate><b>Смены для отчёта нет</b>Отчёт откроется здесь, когда начнётся смена.</Gate>;
   // Another shift is current (the frame kept loaded overnight): its own board, nothing of the last one's carried over.
-  return <ShiftBoard key={report.shift.id} shiftId={report.shift.id} host={host} light={light} transport={transport} seed={report} />;
+  return <ShiftBoard key={shiftId} shiftId={shiftId} host={host} light={light} transport={transport} {...(seed === undefined ? {} : { seed })} />;
 }
 
 const numberOf = (value: string | null | undefined) => (value && /^\d{1,15}$/.test(value) ? Number(value) : null);
@@ -130,6 +129,7 @@ export function FrameReportScreen() {
   // nothing: neither the channel nor the board's timers.
   const queryClient = useQueryClient();
   const live = useRef<(FrameLive & { shown: () => void }) | null>(null);
+  const [opened, setOpened] = useState(0);
   useEffect(() => {
     if (kernel === null) return;
     const place = quietWhileFolded(watchFrameSeen);
@@ -150,6 +150,7 @@ export function FrameReportScreen() {
   useRereadOnShow(transport, useCallback(
     () => {
       live.current?.shown();
+      setOpened((times) => times + 1);
       void openedAgain(queryClient, shiftId, () => live.current?.check() ?? NOTHING_KNOWN());
     },
     [queryClient, shiftId],
@@ -161,7 +162,7 @@ export function FrameReportScreen() {
     <BoardKernel.Provider value={kernel}>
       <FrameCaps.Provider value={link.kind === "port" ? link.caps : NO_CAPS}>
         {shiftId === null
-          ? <CurrentBoard host="frame" light={null} transport={transport} />
+          ? <CurrentBoard host="frame" light={null} transport={transport} opened={opened} />
           : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
       </FrameCaps.Provider>
     </BoardKernel.Provider>

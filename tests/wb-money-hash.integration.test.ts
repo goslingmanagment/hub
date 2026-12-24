@@ -305,6 +305,8 @@ describe("the hash of what a press on money signs", () => {
       const refused = await server.inject({ method: "POST", url: `${url}/submit`, headers: { cookie }, payload: { expectedContentHash: "0".repeat(64) } });
       expect(refused.statusCode, refused.body).toBe(409);
       expect(refused.json()).toMatchObject({ reason: "report_changed", message: "Отчёт изменился, посмотрите ещё раз", report: { shift: { id: made.shifts.annaGoing }, board: { phase: "draft" } } });
+      // The tab redraws the board of its own rows: it is told from which place on they have what changed.
+      expect(refused.headers["x-wb-cursor"]).toEqual(expect.any(String));
     } finally {
       await server.close();
     }
