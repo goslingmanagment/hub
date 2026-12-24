@@ -225,6 +225,13 @@ describe("Pulse conversation decisions", () => {
     expect(row([...regular, team(4.99)], payment)).toMatchObject({ acknowledged: false, reason: "tip" });
     const events = [...regular, team(4.99, "Thank you for the support")];
     expect(row(events, payment).acknowledged).toBe(true);
+    // Informal spelling in a prompt, signed reply still counts, but not a prefix or an unrelated later turn.
+    for (const text of ["Thank youuuu so much!", "Thanksss 😊", "Thank uuu!", "Thankyouuu"]) {
+      const reply = team(4.999, text);
+      expect(row([...regular, reply], payment)).toMatchObject({ acknowledged: true, acknowledgedAt: iso(reply[0]) });
+    }
+    expect(row([...regular, team(4.999, "I'll thank your friend")], payment)).toMatchObject({ acknowledged: false, reason: "tip" });
+    expect(row([...regular, fan(4.99), team(4.9, "Thank youuu for explaining")], payment)).toMatchObject({ acknowledged: false, reason: "tip" });
     expect(row(events, { ...payment, payments: [[at(5), "tip", gross(15), true]] })).toMatchObject({ reason: "support", supportAt: iso(at(5)) });
     const newer = row([...events, line(at(1), "tip", "")], payment);
     expect(newer).toMatchObject({ acknowledged: false, lastPaid: iso(at(5)), lastTip: iso(at(1)), metrics: { lastTipMills: null } });
