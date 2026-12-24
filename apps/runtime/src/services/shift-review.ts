@@ -825,10 +825,14 @@ export async function computeShiftReview(
   const chatOfSale = (one: SettledSale) => (one.sale.fanId === null ? null : chatOfFan.get(`${one.sale.pageId}:${one.sale.fanId}`) ?? null);
   const listedRaw = sales.filter((one) => one.held || chatOfSale(one) !== null);
   // The facts of the PPVs bought after it, read beside the homes. A sale only the rule brings in is asked for when it is known.
+  const told = [...listedRaw.map((one) => one.sale), ...before.sales, ...purchases];
+  // One made between the two reads of a shift going on is weighed with the rest: unweighed, nobody would know whose it is,
+  // nor whether this reader may see it.
+  const allWeighed = going !== null && told.every((sale) => going.byId.has(sale.transactionId) || going.hidden.has(sale.transactionId));
   const [byRule, boughtFacts] = await Promise.all([
     ruled ? (async () => ruledReviewOf(app, {
       rule: rule!, userId: query.userId, shift, person, everyone, logins: logins!, listed: listedRaw,
-      weighed: going ?? await weighedOf([...around, ...listedRaw.map((one) => one.sale), ...before.sales, ...purchases]),
+      weighed: allWeighed ? going : await weighedOf([...around, ...told]),
     }))() : null,
     factsOf(purchases),
   ]);
