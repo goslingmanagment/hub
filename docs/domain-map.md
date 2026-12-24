@@ -29,8 +29,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
   - The first stage of `work` is the days of sales: `day-inputs.ts` says which days a mark of each table leads to, the lane
     asks for them, and `day-loop.ts` computes them beside it, a day at a time, by `refreshSaleHomesForDay` into `sale_homes`.
-    In shadow: the days are still queued by hand and the worker's passes go on; `wb_audit` says `missed_mark` when they knew
-    of a day the marks did not. A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
+    Nobody else asks for a day: the worker's hourly and nightly passes are the net, all there is while the switch is off, and
+    `wb_audit` says `missed_mark` of a day they had to change that no mark had asked for. `sale_home_refresh_due` is for a day
+    asked for by name (a migration, a hand in the database). A new input of the sale rule needs its table in `day-inputs.ts` (`tests/wb-days.integration.test.ts`
     fails without it) and its columns under `wb_track` (the loop reads as `wb_projector` up to the first write).
   - A rule has one home: a kind calls what the old read calls, from a pure module named in `kindServices` (`eslint.config.mjs`).
   - `person` — everyone of the registry, for their team; in their own row, `own`: «Начало» and the records of their teams.
@@ -191,7 +192,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
 
 | Thing | Written by | Know before you change it |
 |---|---|---|
-| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) calls `enqueueSaleHomeRefresh…` in the same transaction; the marks do the same within seconds (Workboard's rows above) and will take its place. Where a share lands is `landShare` (`packages/shared/src/wb/sale-credit.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
+| Whose a sale is | `sale-rule.ts` (the rule, pure) → `sale-homes.ts` → `sale_homes` | Computed nowhere else. Whoever changes an input (a decision, a schedule, a page, a pot) asks for nothing: the mark of the row they wrote has its days computed within seconds (`workboard/day-inputs.ts`, Workboard's rows above). Where a share lands is `landShare` (`packages/shared/src/wb/sale-credit.ts`), and which day a decision or a report gives it, `share-days.ts`, for screens and rows alike. The ledger reads `sale-homes-feed.ts` |
 | Claims, disputes, decisions | `sale-claims.ts`, `sale-decisions-door.ts` (said in chat), `sale-arbiter.ts` (Gengar's turn) → `sale_claims`, `sale_owner_decisions` | They are inputs of the rule, never a way around it. A person's «Моя» counts at once until disputed. A decision the owner or a team lead made in Workboard is not changed through the bot's door |
 | What a shift is | `chatter-work.ts` (the rule, pure), read by `chatter-shifts.ts`; rows with a stable id in `shifts` by `shift-rows.ts` | `shift-book.ts` keeps old closed shifts for long reads. Whoever changes a fact of an old shift (a late send, a hand-in, the schedule, logins, pages) calls `markShiftBookDirtyDays…` |
 | A shift's report | `shift-handins.ts`, `shift-report-draft.ts`, `shift-report-board.ts`, read by `shift-report-read.ts` → `shift_handins` | A handed-in version never changes; the newest is the report. Sums only through `reportSums`. A person hands in with the right `submits_shift` |

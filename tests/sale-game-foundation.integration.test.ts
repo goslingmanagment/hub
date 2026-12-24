@@ -18,6 +18,7 @@ import { settleGoneShifts, syncCheckMatters } from "../apps/runtime/src/services
 import { SALE_RULE } from "../apps/runtime/src/services/sale-rule.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { forgetSaleDays, saleDaysAsked } from "./helpers/sale-days.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // The sale game's foundation (PR-H1): a share that comes lands in the person's going or next shift of the sale's model,
@@ -306,14 +307,14 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     expect(await changesOf(decision2)).toBeGreaterThan(beforeCancel);
   });
 
-  it("binds a waiting share when the shift rows open a shift of its model, unbinds it when the shift's pages leave the model, and queues waiting PPV days", async (context) => {
+  it("binds a waiting share when the shift rows open a shift of its model, unbinds it when the shift's pages leave the model, and asks for the days whose PPV waits", async (context) => {
     if (!testDb) return context.skip();
     const now = new Date();
     const sale = await insertSale("mia-1", 9_000, new Date(now.getTime() - 6 * DAY_MS));
     await decide(sale, [{ userId: users.bella!, percent: 100 }]);
     expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: null, owner: false }]);
     const waitingPpv = await insertSale("mia-2", 3_000, new Date(now.getTime() - 2 * DAY_MS), "waiting");
-    await q("delete from sale_home_refresh_due");
+    await forgetSaleDays(testDb.pool);
     const landing = async (tx: Database, changed: { shiftIds: number[]; userIds: number[] }) => {
       await landPendingDeliveries(tx, { userIds: changed.userIds, ...(await landingPagesOf(tx)), onlyShiftIds: changed.shiftIds });
     };
@@ -326,7 +327,7 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     const opened = Number((await q("select id from shifts where user_id = $1 and started_at = $2", [users.bella, startedAt.toISOString()])).rows[0].id);
     expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: opened, owner: false }]);
     const waitingDay = moscowDayOfMs(now.getTime() - 2 * DAY_MS);
-    expect((await q("select to_char(day, 'YYYY-MM-DD') as day from sale_home_refresh_due order by day")).rows.map((row) => row.day)).toContain(waitingDay);
+    expect(await saleDaysAsked(testDb)).toContain(waitingDay);
     expect(waitingPpv).toBeGreaterThan(0);
 
     // Its pages change to another model's: the share no longer lands there.

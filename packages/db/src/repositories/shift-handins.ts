@@ -3,7 +3,6 @@ import { sql, type SQL } from "drizzle-orm";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
 import { STANDING_SALE, sendBeforeSale } from "./sale-facts-cut.ts";
-import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
 import { markShiftBookDirtyDaysOfShifts } from "./shift-book.ts";
 import type { Database } from "../client.ts";
 
@@ -606,13 +605,6 @@ export async function insertHandinVersion(
   // What the version did not take of the pending deliveries bound to this shift waits unbound: a handed-in report is
   // closed, the share lands in the person's next open shift (runtime sale-landing.ts); the feed hears of it (0452).
   await unbindPendingDeliveriesOfShifts(db, [input.handin.shiftId]);
-  await enqueueSaleHomeRefreshForHandin(db, {
-    shiftId: input.handin.shiftId,
-    reportDate: input.reportDate,
-    transactionIds: input.lines.flatMap((line) => (line.transactionId === null ? [] : [line.transactionId])),
-    handinId: input.handin.id,
-    previousVersion: input.handin.currentVersion,
-  });
   return versionOf(result.rows[0]!);
 }
 

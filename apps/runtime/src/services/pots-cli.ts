@@ -8,7 +8,7 @@ import { setPotsFromSwitch } from "./pots.ts";
 /**
  * Workboard pots CLI (H11):
  *  - `pots:from [YYYY-MM-DD] [--off] [--by <who>]` — show or set `pots_switch.pots_from`.
- *    Enabling enqueues affected Moscow days >= `pots_from` into `sale_home_refresh_due`.
+ *    Enabling has every Moscow day >= `pots_from` computed again by the row's mark (workboard/day-inputs.ts).
  *    `--off` is refused once any non-reversed Hub distribution exists.
  */
 

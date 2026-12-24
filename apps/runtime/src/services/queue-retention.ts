@@ -125,7 +125,7 @@ export const QUEUE_RETENTION_SETTINGS: readonly QueueRetentionSetting[] = [
   { queue: "team.shift-rows", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   // Hourly; each tick recomputes this week's and last week's sale homes anew (sale-homes.ts).
   { queue: "team.sale-homes", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
-  // Every 5 minutes; drains `sale_home_refresh_due` days enqueued by sale-rule input writers (sale-homes.ts).
+  // Every 5 minutes; drains `sale_home_refresh_due`, the days asked for by name (sale-homes.ts).
   { queue: "team.sale-homes.due", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   // Every 5 minutes; each tick reads Hub's schedules and the ledger anew and judges every routine and copy (system-state-tick.ts).
   { queue: "system.state", retentionClass: "heartbeat-cron", retentionSeconds: HEARTBEAT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },

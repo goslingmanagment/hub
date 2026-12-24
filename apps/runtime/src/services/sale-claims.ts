@@ -2370,7 +2370,7 @@ export async function cancelSaleDecisionApplied(
     for (const claim of agreed) await updateSaleClaim(txDb, claim.id, { state: "agreed", decisionId: null, closedAt: claim.answeredAt }, now);
     let again: DerivedClaim[] = [];
     if (unruled) {
-      // Reports need the new home in this transaction. Pot writers may be waiting for our due row.
+      // Reports need the new home in this transaction. The pots wait for the commit: whoever edits one may hold them.
       if (day !== null) await refreshSaleHomesForDay(txDb, day, clock, { deferPots: true });
       made.push(...await reportsBackToDraft(txDb, {
         transactionId: saleId, holds: (line) => line.settled === "owner",
@@ -2386,7 +2386,7 @@ export async function cancelSaleDecisionApplied(
     }
     return unruled ? day : null;
   });
-  // The due generation stays queued until the post-commit refresh succeeds.
+  // Should it fail, the decision's own mark has asked for the day (workboard/day-inputs.ts).
   if (saleDay !== null) await refreshHomeOf(app, new Date(`${saleDay}T00:00:00+03:00`), clock);
   await afterPaid(app, made, now);
   await runSaleClaims(app, now).catch((error: unknown) => {

@@ -14,8 +14,6 @@ import {
   closeMatter,
   closePotRow,
   countActivePotDistributions,
-  enqueueSaleHomeRefreshDays,
-  enqueueSaleHomeRefreshForPages,
   findPotByCode,
   findPotById,
   findPotDistributionById,
@@ -281,7 +279,6 @@ export async function setPotsFromSwitch(
         throw new ConflictError("До выбранной даты уже есть проведённые раздачи", { reason: "distributions_exist" });
       }
       await setPotsSwitch(tx, { potsFrom: input.potsFrom, setBy: input.setBy, at: input.at });
-      await enqueueSaleHomeRefreshForPages(tx, { pageIds: null, fromDay: input.potsFrom });
     }
     return readPotsSwitch(tx);
   });
@@ -465,10 +462,6 @@ export async function createPot(
       autoPost: body.autoPost,
       createdByUserId: principal.user.id,
     }, now);
-    if (potsFrom !== null) {
-      const fromDay = body.opensOn > potsFrom ? body.opensOn : potsFrom;
-      await enqueueSaleHomeRefreshForPages(tx, { pageIds, fromDay });
-    }
     await recordOwnerWrite(tx, principal.user.id, operator, "pot.created", {
       potId: row.id, code: row.code, modelSlug: model.modelSlug,
       pageLabels: model.pages.filter((page) => pageIds.includes(page.id)).map((page) => page.label),
@@ -546,13 +539,6 @@ export async function updatePotService(
       formula: nextFormula,
       autoPost: nextAutoPost,
     }, now))!;
-
-    if (potsFrom !== null) {
-      const affectedPages = [...new Set([...current.pageIds, ...nextPageIds])];
-      const earliestOpen = current.opensOn < nextOpensOn ? current.opensOn : nextOpensOn;
-      const fromDay = earliestOpen > potsFrom ? earliestOpen : potsFrom;
-      await enqueueSaleHomeRefreshForPages(tx, { pageIds: affectedPages, fromDay });
-    }
     await recordOwnerWrite(tx, principal.user.id, operator, "pot.updated", { potId: row.id, code: row.code });
     return row;
   });
@@ -581,10 +567,6 @@ export async function closePot(
       throw new ConflictError("Общак уже закрыт", { reason: "already_closed" });
     }
     const row = (await findPotById(tx, potId))!;
-    const { potsFrom } = await readPotsSwitch(tx);
-    if (potsFrom !== null) {
-      await enqueueSaleHomeRefreshForPages(tx, { pageIds: row.pageIds, fromDay: potsFrom });
-    }
     await recordOwnerWrite(tx, principal.user.id, operator, "pot.closed", { potId: row.id, code: row.code });
     return row;
   });
@@ -614,7 +596,6 @@ export async function createPagePots(
     if (body.opensOn !== undefined) validateOpeningDay(body.opensOn, potsFrom);
     const existing = await listPots(tx);
     const usedCodes = new Set(existing.map((p) => p.code));
-    const affectedPageIds: number[] = [];
 
     for (const model of catalog) {
       for (const page of model.pages) {
@@ -654,14 +635,9 @@ export async function createPagePots(
           createdByUserId: principal.user.id,
         }, now);
         createdRows.push(inserted);
-        affectedPageIds.push(page.id);
       }
     }
 
-    if (potsFrom !== null && affectedPageIds.length > 0) {
-      const fromDay = createdRows.map((pot) => pot.opensOn).sort()[0]!;
-      await enqueueSaleHomeRefreshForPages(tx, { pageIds: affectedPageIds, fromDay });
-    }
     await recordOwnerWrite(tx, principal.user.id, operator, "pot.create_page_pots", {
       potIds: createdRows.map((row) => row.id), skippedPageLabels,
     });
@@ -1258,9 +1234,7 @@ export async function reconcilePotsOfDay(
     }
     if (cancelIds.length > 0) {
       await cancelReversalDeductions(tx, { ids: cancelIds, reason: "sale_left_pot", at: now });
-      const released = await releasePotChargeAbsorptions(tx, { deductionIds: cancelIds, reason: "sale_left_pot", at: now });
-      const otherDays = released.donorSaleDays.filter((d) => d !== day);
-      if (otherDays.length > 0) await enqueueSaleHomeRefreshDays(tx, otherDays);
+      await releasePotChargeAbsorptions(tx, { deductionIds: cancelIds, reason: "sale_left_pot", at: now });
     }
   }
 

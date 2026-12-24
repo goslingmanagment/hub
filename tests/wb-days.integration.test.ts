@@ -227,15 +227,13 @@ describe("the days of sales by their marks", () => {
     const readable = (await q<{ name: string }>(
       "select distinct table_name as name from information_schema.column_privileges where grantee = 'wb_projector' and privilege_type = 'SELECT' order by 1")).map((row) => row.name);
     const inputs = DAY_INPUTS.map((input) => input.table);
-    // The day's own tables, written by the refresh and by those who ask for it by hand.
-    const own = ["sale_homes", "sale_home_refresh_due"];
+    // The day's own table, which the refresh writes.
+    const own = ["sale_homes"];
     expect(await refusedWithout(readable.filter((table) => !inputs.includes(table) && !own.includes(table)))).toEqual([]);
 
     const read: string[] = [];
     for (const table of inputs) read.push(...await refusedWithout([table]));
     expect(inputs.filter((table) => !read.includes(table)).sort()).toEqual([
-      // Told with the sale's figures: only a day queued by hand is explained by it.
-      "onlyfans_feed_money_claims",
       // Read after the homes are written, as the application: how the day's pots are settled.
       "payment_reversals", "person_working_page_periods", "person_working_periods", "pot_auto_post_holds", "pot_distributions", "reversal_deductions",
     ]);
@@ -260,9 +258,6 @@ describe("the days of sales by their marks", () => {
         { write: () => sale("2026-10-20 12:00") },
       ],
       creator_post_tips: [{ write: () => postTip("tip-2", "post-1", "2026-12-19 12:00"), now: ["2026-12-19"] }],
-      onlyfans_feed_money_claims: [{
-        write: () => q("insert into onlyfans_feed_money_claims (platform_account_id, feed_key, sighting, transaction_row_id) values ($1, 'key', 'ws', $2)", [id.onlyfans, id.ofPpv]), now: ["2026-12-20"],
-      }],
       page_dm_messages: [{ write: () => q("update page_dm_messages set purchased_at = $1", [msk("2026-12-20 12:31")]), now: ["2026-12-20"] }],
       message_media_offers: [{ write: () => q("update message_media_offers set bundle_ref = 'offer-1'"), now: ["2026-12-20"] }],
       fans: [
@@ -397,6 +392,7 @@ describe("the days of sales by their marks", () => {
       pot_charge_absorptions: [{
         write: () => q("insert into pot_charge_absorptions (deduction_id, pot_id, donor_transaction_id, donor_sale_day, base_mills) values ($1, $2, $3, '2026-12-21', 10)", [deduction, id.pot, id.postTip]), now: ["2026-12-21"],
       }],
+      sale_home_refresh_due: [{ write: () => q("insert into sale_home_refresh_due (day) values ('2026-12-19')"), now: ["2026-12-19"] }],
     };
     expect(Object.keys(cases).sort()).toEqual(DAY_INPUTS.map((input) => input.table).sort());
 
@@ -445,6 +441,14 @@ describe("the days of sales by their marks", () => {
     await drain(lane);
     await computeAll();
     expect(await homeOf(moved)).toBeUndefined();
+    // One asked for by name is computed once: the row its refresh takes away asks for nothing.
+    await drain(lane);
+    await q("insert into sale_home_refresh_due (day) values ('2026-12-15')");
+    await drain(lane);
+    expect((await computeAll()).map((step) => step.day)).toEqual(["2026-12-15"]);
+    expect(await q("select day from sale_home_refresh_due")).toEqual([]);
+    await drain(lane);
+    expect((await asked()).now).toEqual([]);
 
     // Every day: the same homes the rule gives, read as an auditor reads (no write, no clock in the SQL).
     for (const day of DAYS) {
@@ -557,16 +561,6 @@ describe("the days of sales by their marks", () => {
     await unmarked("2026-12-21 13:00");
     await pass();
     expect(await audit()).toEqual([{ kind: "day", key: "2026-12-21", what: "missed_mark", detail: "the hourly pass: 1 written, 0 retracted" }]);
-
-    // Queued by hand: named by a mark of its own write, or by nobody half a minute later.
-    await q("delete from wb_audit");
-    await q("insert into sale_home_refresh_due (day, generation, queued_at) values ('2026-12-19', 1, now()), ('2026-12-20', 1, now())");
-    await sale("2026-12-20 13:24");
-    await drain(lane);
-    expect(await audit()).toEqual([]);
-    NOW = later(1);
-    await lane.step();
-    expect(await audit()).toEqual([{ kind: "day", key: "2026-12-19", what: "missed_mark", detail: "queued by hand, named by no mark" }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("asks for every day when it starts or computes otherwise, and for nothing while switched off", async () => {

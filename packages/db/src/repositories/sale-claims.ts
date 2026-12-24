@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import { STANDING_SALE } from "./sale-facts-cut.ts";
-import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 import type { HandinVersionLine, HandinVersionOffPlatform, HandinVersionPage } from "./shift-handins.ts";
 
@@ -362,39 +361,21 @@ export async function insertSaleClaim(db: Database, input: SaleClaimInsert, at: 
   // A dispute of the board names no report of the claimant (0452 `sale_claims_report_check`): never one by mistake.
   if (input.origin === "move" && input.claimantHandinId !== null) input = { ...input, claimantHandinId: null, claimantVersion: null };
   const result = await db.execute<Row>(sql`
-    with inserted as (
-      insert into sale_claims (transaction_id, page_id, kind, claimant_user_id, claimant_handin_id, claimant_version, statement,
-        share_with_user_id, claimant_note, claimed_at, side_user_id, side_shift_id, state, escalated_at, escalated_why, ledger_question_id,
-        question, who_text, ledger_ref, needs_link, decision_id, closed_at, answer, answer_note, answered_at, created_at, updated_at,
-        asked_of, source_link, asked_by_agent_key_id, origin, arbiter_until)
-      values (${input.transactionId}, ${input.pageId}, ${input.kind}, ${input.claimantUserId}, ${input.claimantHandinId}, ${input.claimantVersion},
-        ${input.statement}, ${input.shareWithUserId}, ${input.claimantNote}, ${input.claimedAt.toISOString()}::timestamptz, ${input.sideUserId},
-        ${input.sideShiftId}, ${input.state}, ${input.escalatedAt?.toISOString() ?? null}::timestamptz, ${input.escalatedWhy ?? null},
-        ${input.ledgerQuestionId ?? null}, ${input.question ?? null}, ${input.whoText ?? null},
-        ${input.ledgerRef == null ? null : JSON.stringify(input.ledgerRef)}::jsonb, ${input.transactionId === null}, ${input.decisionId ?? null},
-        ${input.closedAt?.toISOString() ?? null}::timestamptz, ${input.answer ?? null}, ${input.answerNote ?? null},
-        ${input.answeredAt?.toISOString() ?? null}::timestamptz, ${at.toISOString()}::timestamptz, ${at.toISOString()}::timestamptz,
-        ${input.askedOf ?? null}, ${input.sourceLink ?? null}, ${input.askedByAgentKeyId ?? null}, ${input.origin ?? "version"},
-        ${input.arbiterUntil?.toISOString() ?? null}::timestamptz)
-      on conflict do nothing
-      returning id, transaction_id
-    ), queued as (
-      insert into sale_home_refresh_due (day, generation, queued_at)
-      select d.day, 1, statement_timestamp()
-      from (
-        select (t.occurred_at at time zone 'Europe/Moscow')::date as day
-        from inserted i join transactions t on t.id = i.transaction_id
-        union
-        select (h.occurred_at at time zone 'Europe/Moscow')::date as day
-        from inserted i join sale_homes h on h.transaction_id = i.transaction_id
-      ) d
-      where d.day >= ${SALE_RULE_SINCE_DAY}::date
-      order by d.day
-      on conflict (day) do update set
-        generation = sale_home_refresh_due.generation + 1,
-        queued_at = clock_timestamp()
-    )
-    select id from inserted`);
+    insert into sale_claims (transaction_id, page_id, kind, claimant_user_id, claimant_handin_id, claimant_version, statement,
+      share_with_user_id, claimant_note, claimed_at, side_user_id, side_shift_id, state, escalated_at, escalated_why, ledger_question_id,
+      question, who_text, ledger_ref, needs_link, decision_id, closed_at, answer, answer_note, answered_at, created_at, updated_at,
+      asked_of, source_link, asked_by_agent_key_id, origin, arbiter_until)
+    values (${input.transactionId}, ${input.pageId}, ${input.kind}, ${input.claimantUserId}, ${input.claimantHandinId}, ${input.claimantVersion},
+      ${input.statement}, ${input.shareWithUserId}, ${input.claimantNote}, ${input.claimedAt.toISOString()}::timestamptz, ${input.sideUserId},
+      ${input.sideShiftId}, ${input.state}, ${input.escalatedAt?.toISOString() ?? null}::timestamptz, ${input.escalatedWhy ?? null},
+      ${input.ledgerQuestionId ?? null}, ${input.question ?? null}, ${input.whoText ?? null},
+      ${input.ledgerRef == null ? null : JSON.stringify(input.ledgerRef)}::jsonb, ${input.transactionId === null}, ${input.decisionId ?? null},
+      ${input.closedAt?.toISOString() ?? null}::timestamptz, ${input.answer ?? null}, ${input.answerNote ?? null},
+      ${input.answeredAt?.toISOString() ?? null}::timestamptz, ${at.toISOString()}::timestamptz, ${at.toISOString()}::timestamptz,
+      ${input.askedOf ?? null}, ${input.sourceLink ?? null}, ${input.askedByAgentKeyId ?? null}, ${input.origin ?? "version"},
+      ${input.arbiterUntil?.toISOString() ?? null}::timestamptz)
+    on conflict do nothing
+    returning id`);
   const id = result.rows[0]?.id;
   if (id === undefined) return null;
   return findSaleClaim(db, num(id));
@@ -450,32 +431,8 @@ export async function updateSaleClaim(
   const only = options.ifState === undefined ? sql``
     : typeof options.ifState === "string" ? sql` and state = ${options.ifState}`
       : sql` and state = any(${sql.param([...options.ifState])}::text[])`;
-  const affectsRule = patch.state !== undefined || patch.statement !== undefined || patch.shareWithUserId !== undefined || patch.transactionId !== undefined;
-  if (!affectsRule) {
-    const result = await db.execute<Row>(sql`update sale_claims set ${sql.join(sets, sql`, `)} where id = ${id}${only}`);
-    return (result.rowCount ?? 0) > 0;
-  }
-  const result = await db.execute<Row>(sql`
-    with updated as (
-      update sale_claims set ${sql.join(sets, sql`, `)} where id = ${id}${only} returning id, transaction_id
-    ), queued as (
-      insert into sale_home_refresh_due (day, generation, queued_at)
-      select d.day, 1, statement_timestamp()
-      from (
-        select (t.occurred_at at time zone 'Europe/Moscow')::date as day
-        from updated u join transactions t on t.id = u.transaction_id
-        union
-        select (h.occurred_at at time zone 'Europe/Moscow')::date as day
-        from updated u join sale_homes h on h.transaction_id = u.transaction_id
-      ) d
-      where d.day >= ${SALE_RULE_SINCE_DAY}::date
-      order by d.day
-      on conflict (day) do update set
-        generation = sale_home_refresh_due.generation + 1,
-        queued_at = clock_timestamp()
-    )
-    select id from updated`);
-  return result.rows.length > 0;
+  const result = await db.execute<Row>(sql`update sale_claims set ${sql.join(sets, sql`, `)} where id = ${id}${only}`);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -521,33 +478,14 @@ export async function reopenSaleClaim(
       answer = null, answer_note = null, answered_at = null, answered_by_user_id = null, answered_by_agent_key_id = null,
       answer_door = null, answer_ref = null,`;
   const result = await db.execute<Row>(sql`
-    with reopened as (
-      update sale_claims set page_id = ${input.pageId}, kind = ${input.kind}, claimant_version = ${input.claimantVersion},
-        statement = ${input.statement}, share_with_user_id = ${input.shareWithUserId}, claimant_note = ${input.claimantNote},
-        claimed_at = ${input.claimedAt.toISOString()}::timestamptz, side_shift_id = ${input.sideShiftId}, state = ${input.state},
-        escalated_at = ${input.escalatedAt?.toISOString() ?? null}::timestamptz, escalated_why = ${input.escalatedWhy},${answer}
-        decision_id = null, closed_at = null, silence_at = null,
-        created_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
-      where id = ${id} and state = 'withdrawn' and kind in ('claim', 'double')
-      returning id, transaction_id
-    ), queued as (
-      insert into sale_home_refresh_due (day, generation, queued_at)
-      select d.day, 1, statement_timestamp()
-      from (
-        select (t.occurred_at at time zone 'Europe/Moscow')::date as day
-        from reopened r join transactions t on t.id = r.transaction_id
-        union
-        select (h.occurred_at at time zone 'Europe/Moscow')::date as day
-        from reopened r join sale_homes h on h.transaction_id = r.transaction_id
-      ) d
-      where d.day >= ${SALE_RULE_SINCE_DAY}::date
-      order by d.day
-      on conflict (day) do update set
-        generation = sale_home_refresh_due.generation + 1,
-        queued_at = clock_timestamp()
-    )
-    select id from reopened`);
-  return result.rows.length > 0;
+    update sale_claims set page_id = ${input.pageId}, kind = ${input.kind}, claimant_version = ${input.claimantVersion},
+      statement = ${input.statement}, share_with_user_id = ${input.shareWithUserId}, claimant_note = ${input.claimantNote},
+      claimed_at = ${input.claimedAt.toISOString()}::timestamptz, side_shift_id = ${input.sideShiftId}, state = ${input.state},
+      escalated_at = ${input.escalatedAt?.toISOString() ?? null}::timestamptz, escalated_why = ${input.escalatedWhy},${answer}
+      decision_id = null, closed_at = null, silence_at = null,
+      created_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
+    where id = ${id} and state = 'withdrawn' and kind in ('claim', 'double')`);
+  return (result.rowCount ?? 0) > 0;
 }
 
 // ── The owner's decisions ────────────────────────────────────────────────────
@@ -791,20 +729,7 @@ export async function bindSaleDelivery(db: Database, input: { decisionId: number
     update sale_decision_deliveries set shift_id = ${input.shiftId}, report_date = null
     where decision_id = ${input.decisionId} and recipient_user_id = ${input.recipientUserId} and state = 'pending'
       and shift_id is distinct from ${input.shiftId}::bigint`);
-  const moved = (result.rowCount ?? 0) > 0;
-  if (moved) await enqueueDeliveredSaleDays(db, [input.decisionId]);
-  return moved;
-}
-
-/**
- * The Moscow days of the sales of the decisions named, queued for `sale_homes` (a delivered share's day is its
- * delivery's: it moved). In day order, in the writer's transaction.
- */
-async function enqueueDeliveredSaleDays(db: Database, decisionIds: readonly number[]): Promise<void> {
-  if (decisionIds.length === 0) return;
-  const result = await db.execute<Row>(sql`
-    select distinct transaction_id from sale_owner_decisions where id = any(${ids(decisionIds)}) and transaction_id is not null`);
-  await enqueueSaleHomeRefreshForSales(db, result.rows.map((row) => num(row.transaction_id)));
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -817,9 +742,7 @@ export async function unbindPendingDeliveriesOfShifts(db: Database, shiftIds: re
     update sale_decision_deliveries set shift_id = null, report_date = null
     where state = 'pending' and shift_id = any(${ids(shiftIds)})
     returning decision_id`);
-  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
-  await enqueueDeliveredSaleDays(db, decisions);
-  return decisions;
+  return [...new Set(result.rows.map((row) => num(row.decision_id)))];
 }
 
 /** A merged report's applied deliveries follow it to the shift that remains. The decisions touched. */
@@ -828,9 +751,7 @@ export async function moveAppliedDeliveries(db: Database, input: { from: number;
     update sale_decision_deliveries set shift_id = ${input.to}
     where state = 'applied' and shift_id = ${input.from}
     returning decision_id`);
-  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
-  await enqueueDeliveredSaleDays(db, decisions);
-  return decisions;
+  return [...new Set(result.rows.map((row) => num(row.decision_id)))];
 }
 
 /** A cancelled shift's applied deliveries wait again (pending, unbound): its report counts nothing now. The decisions touched. */
@@ -839,9 +760,7 @@ export async function reopenAppliedDeliveriesOfShift(db: Database, shiftId: numb
     update sale_decision_deliveries set state = 'pending', shift_id = null, report_date = null
     where state = 'applied' and shift_id = ${shiftId}
     returning decision_id`);
-  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
-  await enqueueDeliveredSaleDays(db, decisions);
-  return decisions;
+  return [...new Set(result.rows.map((row) => num(row.decision_id)))];
 }
 
 /** A pending delivery handed to the owner from now (the recipient left, or it waited over a week); false — already, or not pending. */
@@ -905,15 +824,12 @@ export async function updateReportDeliveries(db: Database, input: {
         select 1 from person_logins a join person_logins b using (person_id)
         where a.user_id = x.recipient_user_id and b.user_id = ${input.userId}))
     returning x.decision_id, x.recipient_user_id, d.transaction_id`);
-  // The feed hears of each by the deliveries' trigger (0452); `sale_homes` dates a delivered share by its delivery (an
-  // applied one is a line of the version being made, whose writer queues its days).
-  const rows = result.rows.map((row) => ({
+  // The feed hears of each by the deliveries' trigger (0452).
+  return result.rows.map((row) => ({
     decisionId: num(row.decision_id),
     recipientUserId: num(row.recipient_user_id),
     transactionId: num(row.transaction_id),
   }));
-  if (input.state !== "applied") await enqueueSaleHomeRefreshForSales(db, rows.map((row) => row.transactionId));
-  return rows;
 }
 
 /** Reverts a recipient's declined delivery on this open shift back to pending when they clear «не моё» in draft. */
@@ -931,13 +847,11 @@ export async function reopenReportDeliveries(db: Database, input: {
         select 1 from person_logins a join person_logins b using (person_id)
         where a.user_id = x.recipient_user_id and b.user_id = ${input.userId}))
     returning x.decision_id, x.recipient_user_id, d.transaction_id`);
-  const rows = result.rows.map((row) => ({
+  return result.rows.map((row) => ({
     decisionId: num(row.decision_id),
     recipientUserId: num(row.recipient_user_id),
     transactionId: num(row.transaction_id),
   }));
-  await enqueueSaleHomeRefreshForSales(db, rows.map((row) => row.transactionId));
-  return rows;
 }
 
 export interface SaleDecisionInsert {
@@ -998,7 +912,6 @@ export async function insertSaleDecision(db: Database, input: SaleDecisionInsert
       ${input.replacesDecisionId ?? null}::bigint, ${input.announcedAt?.toISOString() ?? null}::timestamptz)
     returning id`);
   const found = await listSaleDecisions(db, { ids: [num(result.rows[0]!.id)] });
-  if (input.transactionId !== null) await enqueueSaleHomeRefreshForSales(db, [input.transactionId]);
   return found[0] ?? null;
 }
 
@@ -1022,28 +935,16 @@ export async function announceSaleDecision(db: Database, input: { id: number; at
 export async function supersedeSaleDecision(db: Database, input: { id: number; at: Date }): Promise<boolean> {
   const result = await db.execute<Row>(sql`
     update sale_owner_decisions set state = 'superseded', superseded_at = ${input.at.toISOString()}::timestamptz
-    where id = ${input.id} and state = 'active'
-    returning transaction_id`);
-  const updated = (result.rowCount ?? 0) > 0;
-  if (updated) {
-    const txId = nullableNum(result.rows[0]?.transaction_id);
-    if (txId !== null) await enqueueSaleHomeRefreshForSales(db, [txId]);
-  }
-  return updated;
+    where id = ${input.id} and state = 'active'`);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /** Cancels a decision with why; false — already cancelled or superseded. */
 export async function cancelSaleDecision(db: Database, input: { id: number; note: string; at: Date }): Promise<boolean> {
   const result = await db.execute<Row>(sql`
     update sale_owner_decisions set state = 'cancelled', cancelled_at = ${input.at.toISOString()}::timestamptz, cancel_note = ${input.note}
-    where id = ${input.id} and state = 'active'
-    returning transaction_id`);
-  const updated = (result.rowCount ?? 0) > 0;
-  if (updated) {
-    const txId = nullableNum(result.rows[0]?.transaction_id);
-    if (txId !== null) await enqueueSaleHomeRefreshForSales(db, [txId]);
-  }
-  return updated;
+    where id = ${input.id} and state = 'active'`);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -1078,9 +979,7 @@ export async function linkSaleDecision(db: Database, input: { id: number; transa
   const result = await db.execute(sql`
     update sale_owner_decisions set transaction_id = ${input.transactionId}, page_id = ${input.pageId}, needs_link = false
     where id = ${input.id} and needs_link and state = 'active'`);
-  const linked = (result.rowCount ?? 0) > 0;
-  if (linked) await enqueueSaleHomeRefreshForSales(db, [input.transactionId]);
-  return linked;
+  return (result.rowCount ?? 0) > 0;
 }
 
 // ── «Мимо площадки»: the owner's word ────────────────────────────────────────

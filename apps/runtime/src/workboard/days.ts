@@ -18,9 +18,8 @@ import { wbRuleHash } from "./rule-hashes.ts";
  * transaction that deletes them: nothing asked for is lost, and the lane waits for no day. The days are computed by a
  * loop of their own (day-loop.ts), each in the refresh's own transaction under its own locks.
  *
- * IN SHADOW. The writers still queue days by hand (`sale_home_refresh_due`) and the worker's passes still compute them.
- * `wb_audit` hears of every day they knew of and the marks did not (`missed_mark`): a week without one, and the hand-made
- * queue can go.
+ * NOBODY ELSE ASKS. A writer of an input says nothing of days: its row's mark does. The worker's hourly and nightly passes
+ * are the net, and `wb_audit` hears of a day they had to change that no mark had asked for (`missed_mark`).
  */
 
 /** As `wb_kinds` and `wb_audit` know the days. */
@@ -35,8 +34,6 @@ const WAITS: Record<Exclude<DayWait, "now">, { from: number; until: number }> = 
 /** A table whose days cannot be told asks for all of them, this often at most. */
 const LOST = { from: 5_000, until: 10 * 60_000 };
 
-/** A day queued by hand is missed when no mark named it this long before, nor this long after the lane heard of it. */
-const NAMED_WITHIN_MS = 30_000;
 /** More marks than this, and nobody can say in passing which days they name. */
 const PASSING_MARKS = 2_000;
 
@@ -69,10 +66,6 @@ export class SaleDays {
   /** The tables its marks come from: none of them waits for others to gather, the day does. */
   readonly tables: readonly string[] = DAY_INPUTS.map((input) => input.table);
   private readonly failing = new Map<string, string>();
-  /** When each day was last named by a mark, a minute of activity aside: it names today whatever happens. */
-  private readonly named = new Map<string, number>();
-  /** Days queued by hand that no mark has named yet: when they were, and since when the lane knows. */
-  private readonly queued = new Map<string, { at: number; seen: number }>();
 
   constructor(private readonly options: SaleDaysOptions) {}
 
@@ -87,7 +80,6 @@ export class SaleDays {
     await rememberWbFormula(db, { kind: WB_DAY_KIND, lane: "work", schema: SCHEMA, ruleHash: this.options.ruleHash });
     const days = saleDays(null, null, now);
     await markWbDays(db, days.map((day) => ({ day, at: now })));
-    this.name(days, now.getTime());
     return days.length;
   }
 
@@ -102,15 +94,9 @@ export class SaleDays {
         this.failing.delete(table);
         for (const day of days.now) atOnce.add(day);
         for (const wait of ["soon", "texts"] as const) for (const day of days[wait]) later.push({ day, ...WAITS[wait] });
-        if (table !== "chatter_activity_minutes") {
-          const latest = Math.max(...own.map((mark) => mark.markedAt.getTime()));
-          this.name([...days.now, ...days.soon, ...days.texts], latest);
-        }
       } catch (error) {
         if (!isRowsFault(error)) throw error;
-        const all = saleDays(null, null, now);
-        for (const day of all) later.push({ day, ...LOST });
-        this.name(all, at);
+        for (const day of saleDays(null, null, now)) later.push({ day, ...LOST });
         await this.journal(db, table, error);
       }
     }
@@ -123,26 +109,7 @@ export class SaleDays {
       asked.push({ day, at: new Date(at + until) });
     }
     await markWbDays(db, asked);
-    await this.compareQueue(db, marks, at);
     return atOnce.size > 0;
-  }
-
-  private name(days: readonly string[], at: number): void {
-    for (const day of days) this.named.set(day, Math.max(at, this.named.get(day) ?? 0));
-  }
-
-  /** The days queued by hand against the days the marks named. The marks of one write may come in two steps. */
-  private async compareQueue(db: WbRead, marks: readonly WbMark[], now: number): Promise<void> {
-    for (const mark of marks) {
-      if (mark.src === "sale_home_refresh_due" && (mark.op === "I" || mark.op === "U") && mark.ref !== null) this.queued.set(mark.ref, { at: mark.markedAt.getTime(), seen: now });
-    }
-    for (const [day, { at, seen }] of this.queued) {
-      if ((this.named.get(day) ?? -Infinity) >= at - NAMED_WITHIN_MS) this.queued.delete(day);
-      else if (now - seen >= NAMED_WITHIN_MS) {
-        this.queued.delete(day);
-        await recordWbAudit(db, [{ kind: WB_DAY_KIND, key: day, what: "missed_mark", detail: "queued by hand, named by no mark" }]);
-      }
-    }
   }
 
   /** Once for each table and reason. */
@@ -182,7 +149,7 @@ export async function saleDaysToCompute(db: WbRead, now: Date): Promise<Readonly
  * A pass of the worker wrote other homes for a day: did a mark ask for it? Called in the refresh's transaction, after its
  * homes and before its pots, the day's lock held: the mark of whatever the refresh has just read is either here or was
  * answered by a refresh before this one. Nobody can tell while the marks are thrown away or the days are of another
- * build. A failure here is the shadow's alone: the refresh goes on.
+ * build. A failure here is the journal's alone: the refresh goes on.
  */
 export async function noteUnaskedDay(
   db: Database,

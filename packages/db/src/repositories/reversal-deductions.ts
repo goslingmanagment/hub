@@ -530,10 +530,7 @@ export async function insertPotChargeAbsorption(
   return mapAbsorption(result.rows[0]!);
 }
 
-/**
- * Releases matching active `pot_charge_absorptions` rows and returns the distinct sorted `donor_sale_day`s
- * so callers can enqueue them into `sale_home_refresh_due`.
- */
+/** Releases the matching active `pot_charge_absorptions` rows; how many. */
 export async function releasePotChargeAbsorptions(
   db: Database,
   input: {
@@ -544,21 +541,21 @@ export async function releasePotChargeAbsorptions(
     reason: PotChargeAbsorptionReleaseReason;
     at: Date;
   },
-): Promise<{ count: number; donorSaleDays: string[] }> {
+): Promise<number> {
   const conds: ReturnType<typeof sql>[] = [sql`released_at is null`];
   let constrained = false;
   if (input.ids !== undefined) {
-    if (input.ids.length === 0) return { count: 0, donorSaleDays: [] };
+    if (input.ids.length === 0) return 0;
     conds.push(sql`id = any(${ids(input.ids)})`);
     constrained = true;
   }
   if (input.deductionIds !== undefined) {
-    if (input.deductionIds.length === 0) return { count: 0, donorSaleDays: [] };
+    if (input.deductionIds.length === 0) return 0;
     conds.push(sql`deduction_id = any(${ids(input.deductionIds)})`);
     constrained = true;
   }
   if (input.donorTransactionIds !== undefined) {
-    if (input.donorTransactionIds.length === 0) return { count: 0, donorSaleDays: [] };
+    if (input.donorTransactionIds.length === 0) return 0;
     conds.push(sql`donor_transaction_id = any(${ids(input.donorTransactionIds)})`);
     constrained = true;
   }
@@ -566,16 +563,14 @@ export async function releasePotChargeAbsorptions(
     conds.push(sql`pot_id = ${input.potId}`);
     constrained = true;
   }
-  if (!constrained) return { count: 0, donorSaleDays: [] };
+  if (!constrained) return 0;
 
-  const result = await db.execute<{ donor_sale_day: string }>(sql`
+  const result = await db.execute(sql`
     update pot_charge_absorptions
     set released_at = ${input.at.toISOString()}::timestamptz,
         released_reason = ${input.reason}
-    where ${sql.join(conds, sql` and `)}
-    returning to_char(donor_sale_day, 'YYYY-MM-DD') as donor_sale_day`);
-  const days = [...new Set(result.rows.map((row) => String(row.donor_sale_day)))].sort();
-  return { count: result.rows.length, donorSaleDays: days };
+    where ${sql.join(conds, sql` and `)}`);
+  return result.rowCount ?? 0;
 }
 
 export async function listActivePotChargeAbsorptionsForDay(

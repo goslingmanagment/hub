@@ -11,7 +11,6 @@ import type {
 } from "@agency_hub_core/contracts";
 import {
   cancelReversalDeductions,
-  enqueueSaleHomeRefreshDays,
   insertPaymentReversalEvent,
   insertPotChargeAbsorption,
   insertReversalDeduction,
@@ -20,7 +19,6 @@ import {
   listPotSaleHomesSince,
   listPots,
   listReversalDeductions,
-  listSaleHomesForPotCheck,
   lockPaymentReversalsByIds,
   lockSaleSettlements,
   lockWorkboardPots,
@@ -468,8 +466,6 @@ export async function decideReversalsAs(
 
     let changed = false;
     const touchedPotIds = new Set<number>();
-    const releasedDonorDays = new Set<string>();
-    const decidedPotSaleTxIds = new Set<number>();
     let pots: PotRow[] | null = null;
 
     for (const item of body.decisions) {
@@ -532,18 +528,16 @@ export async function decideReversalsAs(
       }
 
       changed = true;
-      if (evaluated.targets.some((t) => t.target === "pot")) decidedPotSaleTxIds.add(evaluated.event.transactionId);
       if (toCancel.length > 0) {
         const cancelIds = toCancel.map((row) => row.id);
         await cancelReversalDeductions(tx, { ids: cancelIds, reason: "redecided", at: now });
         const cancelledPotIds = toCancel.filter((row) => row.target === "pot").map((row) => row.id);
         if (cancelledPotIds.length > 0) {
-          const released = await releasePotChargeAbsorptions(tx, {
+          await releasePotChargeAbsorptions(tx, {
             deductionIds: cancelledPotIds,
             reason: "superseded",
             at: now,
           });
-          for (const day of released.donorSaleDays) releasedDonorDays.add(day);
           for (const row of toCancel) {
             if (row.potId !== null) touchedPotIds.add(row.potId);
           }
@@ -585,14 +579,6 @@ export async function decideReversalsAs(
       });
     }
 
-    if (decidedPotSaleTxIds.size > 0) {
-      // The decided pot sale leaves its hold: its own day is refreshed so an auto-post pot posts it promptly.
-      const homes = await listSaleHomesForPotCheck(tx, [...decidedPotSaleTxIds]);
-      for (const home of homes.values()) releasedDonorDays.add(home.day);
-    }
-    if (releasedDonorDays.size > 0) {
-      await enqueueSaleHomeRefreshDays(tx, [...releasedDonorDays]);
-    }
     if (touchedPotIds.size > 0) {
       await absorbPotChargesWithin(tx, { potIds: [...touchedPotIds], now });
     }
@@ -631,7 +617,7 @@ export async function decideReversalsAs(
 
 /**
  * DB-only TX2: cancels active `reversal_deductions` whose `payment_reversals` row is now `voided` or `merged`,
- * releases their `pot_charge_absorptions`, and enqueues freed `donor_sale_day`s for pot reconciliation.
+ * and releases their `pot_charge_absorptions`: the rows' marks bring the freed donors' days to their pots again.
  * Runs under `lockSaleSettlements -> lockWorkboardPots`, strictly outside `withOfapiSpendTransactionPageLock`.
  */
 export async function reconcileReversalDeductionsTx(
@@ -655,21 +641,13 @@ export async function reconcileReversalDeductionsTx(
     const cancelledMerged = await cancelReversalDeductions(tx, { ids: mergedIds, reason: "reversal_merged", at: now });
 
     let releasedAbsorptions = 0;
-    const donorDays = new Set<string>();
     const voidedPotIds = current.filter((row) => row.reversalState === "voided" && row.target === "pot").map((row) => row.id);
     const mergedPotIds = current.filter((row) => row.reversalState === "merged" && row.target === "pot").map((row) => row.id);
     if (voidedPotIds.length > 0) {
-      const rel = await releasePotChargeAbsorptions(tx, { deductionIds: voidedPotIds, reason: "voided", at: now });
-      releasedAbsorptions += rel.count;
-      for (const day of rel.donorSaleDays) donorDays.add(day);
+      releasedAbsorptions += await releasePotChargeAbsorptions(tx, { deductionIds: voidedPotIds, reason: "voided", at: now });
     }
     if (mergedPotIds.length > 0) {
-      const rel = await releasePotChargeAbsorptions(tx, { deductionIds: mergedPotIds, reason: "superseded", at: now });
-      releasedAbsorptions += rel.count;
-      for (const day of rel.donorSaleDays) donorDays.add(day);
-    }
-    if (donorDays.size > 0) {
-      await enqueueSaleHomeRefreshDays(tx, [...donorDays]);
+      releasedAbsorptions += await releasePotChargeAbsorptions(tx, { deductionIds: mergedPotIds, reason: "superseded", at: now });
     }
     return { cancelled: cancelledVoided.length + cancelledMerged.length, releasedAbsorptions };
   });

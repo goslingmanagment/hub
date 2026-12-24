@@ -15,6 +15,7 @@ import {
   upsertCaptureCoverage,
   upsertFans,
 } from "@agency_hub_core/db";
+import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -25,6 +26,7 @@ import { runOfapiPendingReconcile } from "../apps/runtime/src/services/ofapi-pen
 import { runMessageArchiveProjection } from "../apps/runtime/src/services/projections/message-archive.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { forgetSaleDays, saleDaysAsked } from "./helpers/sale-days.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // onlyfans-feed-v1: what a chatter's ChatSpace already received, as a route.
@@ -528,11 +530,10 @@ describe("the OnlyFans feed route", () => {
     const one = tip();
     const two = tip();
     expect(await serverOk([one, two])).toMatchObject({ taken: 2 });
-    await testDb!.pool.query("delete from sale_home_refresh_due");
+    await forgetSaleDays(testDb!.pool);
     // The ledger lists both under its own ids, with their nets: each claims one row, none is added.
     expect(await serverOk([ledger({ amountNet: 4.1 }), ledger({ amountNet: 4.1 })])).toMatchObject({ taken: 2 });
-    const due = await testDb!.pool.query("select 1 from sale_home_refresh_due where day = ($1::timestamptz at time zone 'Europe/Moscow')::date", [one.observedAt]);
-    expect(due.rowCount).toBe(1);
+    expect(await saleDaysAsked(testDb!)).toContain(moscowDayOfMs(Date.parse(one.observedAt)));
     let rows = await money();
     expect(rows.map((row) => [row.source, row.gross, row.net])).toEqual([
       ["chatspace:ws", "5000", "4100"],
