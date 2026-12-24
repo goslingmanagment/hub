@@ -79,7 +79,7 @@ export function useBuilt<Query, Answer>(builder: WbBuilder<Query, Answer>, query
 
 /** What the screens take of a read (`useQuery`'s own words). */
 type Fields = "data" | "error" | "status" | "fetchStatus" | "isPending" | "isLoading" | "isFetching" | "isSuccess" | "isError"
-  | "isRefetchError" | "isPlaceholderData" | "isPaused" | "dataUpdatedAt" | "refetch";
+  | "isRefetchError" | "isPlaceholderData" | "isPaused" | "dataUpdatedAt" | "errorUpdateCount" | "refetch";
 /** Case by case, so that «it is not pending and not an error» still says there is data. */
 type Read<Result, Answer> = Result extends unknown
   ? Omit<Pick<Result, Fields & keyof Result>, "refetch"> & { refetch: (options?: { cancelRefetch?: boolean }) => Promise<{ data: Answer | undefined }> } : never;
@@ -89,7 +89,7 @@ export type Answered<Answer> = Read<UseQueryResult<Answer>, Answer> & { fresh: F
 
 const FIELDS = [
   "data", "error", "status", "fetchStatus", "isPending", "isLoading", "isFetching", "isSuccess", "isError", "isRefetchError",
-  "isPlaceholderData", "isPaused", "dataUpdatedAt", "refetch",
+  "isPlaceholderData", "isPaused", "dataUpdatedAt", "errorUpdateCount", "refetch",
 ] as const satisfies readonly Fields[];
 
 /**
@@ -133,6 +133,7 @@ function ofRows(built: Exclude<Built<unknown>, { state: "absent" }>, fresh: Fres
     status: here ? "success" : failed ? "error" : "pending", fetchStatus: asking ? "fetching" : "idle",
     isPending: built.state === "waiting", isLoading: built.state === "waiting", isFetching: asking,
     isSuccess: here, isError: failed, isRefetchError: false, isPlaceholderData: false, isPaused: false, dataUpdatedAt: 0,
+    errorUpdateCount: failed ? 1 : 0,
     // After a write: the rows have it already.
     refetch: async () => {
       tab.retry();

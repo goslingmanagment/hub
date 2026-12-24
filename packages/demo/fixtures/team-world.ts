@@ -543,6 +543,12 @@ export function workedPages(shift: DemoShift): string[] {
   return shift.pages.filter((page) => page.messages >= 10).map((page) => page.pageLabel);
 }
 
+/** Hub's transaction type of a demo sale's kind. */
+export const TRANSACTION_TYPE: Readonly<Record<SaleKind, string>> = { ppv: "message_purchase", tip: "tip", subscription: "subscription", post: "post_purchase" };
+
+/** The screens count by the rule «чья продажа» from this many days back (`ruleFrom`): before anything the demo tells of. */
+export const DEMO_RULE_FROM_DAYS = 365;
+
 /** What a chatter's report credits for a sale: «моё» the net (or their own amount), «делим» half, «не моё» nothing. */
 export function creditedOf(sale: DemoSale): number {
   if (sale.mark === "not_mine") return 0;

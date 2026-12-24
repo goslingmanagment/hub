@@ -9,6 +9,7 @@ import { DEMO_MODELS, DEMO_PAGES } from "../world.ts";
 import { fansRows } from "./rows-fans.ts";
 import { moneyRows } from "./rows-money.ts";
 import { boardRows, reportRows } from "./rows-report.ts";
+import { shiftsRows } from "./rows-shifts.ts";
 import { teamRows } from "./rows-team.ts";
 import { readerOf, waitingRows } from "./rows-waiting.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
@@ -45,6 +46,7 @@ const KINDS: DemoRows = {
   },
   ...waitingRows,
   ...fansRows,
+  ...shiftsRows,
   ...teamRows,
   ...reportRows,
   ...moneyRows,

@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { teamChatterNumbersBuilder, teamShiftReportsBuilder, type WbBuilder, type WbTeamShiftReportsQuery } from "@agency_hub_core/shared";
 import { moscowDayEnd, moscowDayStart } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import { chatterNumbersQuery, numbersWindow } from "@/shared/reads";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";
 
@@ -22,6 +23,7 @@ export * from "./model.js";
 const MINUTE = 60_000;
 
 export type ReportsAnswer = KernelOperationResponse<"teamShiftReports">;
+const reports: WbBuilder<WbTeamShiftReportsQuery, ReportsAnswer | null> = teamShiftReportsBuilder;
 type NumbersAnswer = KernelOperationResponse<"teamChatterNumbers">;
 /** One shift's numbers (`numbersFor`): the same object while the answer says the same of it. */
 export type ShiftNumbersAnswer = NumbersAnswer["chatters"][number]["shifts"][number];
@@ -53,7 +55,7 @@ export function useTeamShiftReports({ window, page, person, current, only, keepP
     ...(only === undefined ? {} : { only }),
   };
   const queryKey = ["shift-reports", query] as const;
-  return useQuery({
+  return useAnswer(reports, query, {
     queryKey,
     ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, scope) } : {}),
     queryFn: ({ signal }) => kernel.teamShiftReports({ query }, { signal }),
@@ -69,8 +71,9 @@ export function useTeamShiftReports({ window, page, person, current, only, keepP
 export function useReportNumbers(period: ResolvedPeriod, window: ShiftsWindow, person: number | null, current: boolean) {
   const poll = useLivePollInterval(5 * MINUTE);
   const span = numbersWindow(period) ?? { from: moscowDayStart(window.from), to: moscowDayEnd(window.to) };
-  const query = chatterNumbersQuery({ ...span, ...(person === null ? {} : { userId: person }) });
-  return useQuery({
+  const asked = { ...span, ...(person === null ? {} : { userId: person }) };
+  const query = chatterNumbersQuery(asked);
+  return useAnswer(teamChatterNumbersBuilder, asked, {
     ...query,
     placeholderData: keepPreviousPeriod(query.queryKey, scope),
     staleTime: 5 * MINUTE,

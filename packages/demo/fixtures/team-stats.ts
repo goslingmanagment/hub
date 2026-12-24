@@ -3,10 +3,11 @@
  * built from the same simulated shifts as every other «Команда» screen.
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { teamShiftSalesBuilder, type WbBuilder, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
 import { shiftPayDay } from "@agency_hub_core/ui/shiftWhen";
 
-import { intBetween, pick, rng, type DemoRequest } from "../core.ts";
-import { DEMO_CHATTERS, demoFanProfile, demoFans, demoPage, type DemoFan, type DemoUser } from "../world.ts";
+import type { DemoRequest } from "../core.ts";
+import { DEMO_CHATTERS, demoFanProfile, demoPage, type DemoFan, type DemoUser } from "../world.ts";
 import {
   DAY,
   addDays,
@@ -23,6 +24,7 @@ import {
   type DemoSale,
   type DemoShift,
 } from "./team-world.ts";
+import { builtOf } from "./workboard-rows.ts";
 
 type Response = KernelOperationResponse<"teamChatterStats">;
 type Stats = NonNullable<Response["stats"]>;
@@ -32,9 +34,6 @@ function fanNameOf(fan: DemoFan): string | null {
   const profile = demoFanProfile(fan);
   return profile.displayName ?? profile.username;
 }
-
-/** The screens count by the rule from this many days back (`ruleFrom`); the days' notes begin there too (shift-report-notes.ts). */
-export const DEMO_RULE_FROM_DAYS = 14;
 
 /** The day a shift belongs to: its report day, the payout sheet's day (one rule, @agency_hub_core/ui/shiftWhen). */
 function dateOf(shift: Pick<DemoShift, "startedAt" | "endedAt">): string {
@@ -319,183 +318,10 @@ export function teamChatterStats(request: DemoRequest, scope: readonly string[],
 }
 
 type ShiftSalesResponse = KernelOperationResponse<"teamShiftSales">;
-type ShiftMoneyTotals = NonNullable<ShiftSalesResponse["previous"]>;
+const shiftSalesBuilder: WbBuilder<WbTeamShiftSalesQuery, ShiftSalesResponse | null> = teamShiftSalesBuilder;
 
-/** «Команда → Смены»: everyone's shifts of the window with their money, and the window before (`teamShiftSales`). */
-export function teamShiftSales(request: DemoRequest, scope: readonly string[], days: number, until: string | undefined): ShiftSalesResponse {
-  const now = request.now;
-  const world = teamWorld(now);
-  // As the server: the window ends on `until` (today by default, never leaving today out), the one before is cut at the same point.
-  const today = mskDay(now.getTime());
-  const latest = addDays(today, days - 1);
-  const asked = until ?? today;
-  const lastDay = asked > latest ? latest : asked;
-  const dayList = Array.from({ length: days }, (_, index) => addDays(lastDay, index - (days - 1)));
-  const firstDay = dayList[0]!;
-  const prevFirstDay = addDays(firstDay, -days);
-  const previousFrom = mskMidnightOf(prevFirstDay);
-  const to = Math.min(now.getTime(), mskMidnightOf(addDays(lastDay, 1)));
-  const middle = (shift: DemoShift) => shift.startedAt + (shift.endedAt - shift.startedAt) / 2;
-  const touches = (shift: DemoShift) => shift.pages.some((page) => page.messages > 0 && scope.includes(page.pageLabel));
-  const current = world.shifts.filter((shift) => touches(shift) && dateOf(shift) >= firstDay && dateOf(shift) <= lastDay);
-  const before = world.shifts.filter((shift) => touches(shift) && dateOf(shift) >= prevFirstDay && dateOf(shift) < firstDay && middle(shift) < to - days * DAY);
-  const shifts = [...current, ...before];
-  const totals = (list: readonly DemoShift[]): ShiftMoneyTotals => periodTotals(list, scope);
-  // The team counts a sale once, though two shifts hold it.
-  const teamOf = (list: readonly DemoShift[]) => {
-    const seen = new Map<string, { netMills: number; date: string }>();
-    for (const shift of [...list].sort((left, right) => left.startedAt - right.startedAt)) {
-      for (const sale of salesIn(shift, scope)) if (!seen.has(sale.ref)) seen.set(sale.ref, { netMills: sale.netMills, date: dateOf(shift) });
-    }
-    const workedMinutes = list.reduce((sum, shift) => sum + shift.workedMinutes, 0);
-    const salesNetMills = [...seen.values()].reduce((sum, sale) => sum + sale.netMills, 0);
-    return {
-      totals: { shifts: list.length, workedMinutes, salesNetMills, sales: seen.size, perHourMills: workedMinutes === 0 ? null : Math.round(salesNetMills / (workedMinutes / 60)) },
-      byDay: (date: string) => [...seen.values()].filter((sale) => sale.date === date).reduce((sum, sale) => sum + sale.netMills, 0),
-    };
-  };
-  const dailyOf = (list: readonly DemoShift[], salesOfDay: (date: string, ofDay: readonly DemoShift[]) => number) => dayList.map((date) => {
-    const ofDay = list.filter((shift) => dateOf(shift) === date);
-    return { date, salesNetMills: salesOfDay(date, ofDay), shifts: ofDay.length, workedMinutes: ofDay.reduce((sum, shift) => sum + shift.workedMinutes, 0) };
-  });
-  const firsts = [...world.activitySince.values()].filter(Number.isFinite);
-  const knownSince = firsts.length === 0 ? null : Math.min(...firsts);
-  const covered = (first: number | null | undefined) => first !== null && first !== undefined && Number.isFinite(first) && first <= previousFrom;
-  const team = teamOf(current);
-
-  const chatters = DEMO_CHATTERS
-    .filter((user) => shifts.some((shift) => shift.user.id === user.id))
-    .map((user) => {
-      const mine = current.filter((shift) => shift.user.id === user.id);
-      return {
-        userId: user.id,
-        username: user.username,
-        ...totals(mine),
-        overlapNetMills: mine.reduce((sum, shift) => sum + net(salesIn(shift, scope).filter((sale) => sale.overlap)), 0),
-        previous: covered(world.activitySince.get(user.id)) ? totals(before.filter((shift) => shift.user.id === user.id)) : null,
-        daily: dailyOf(mine, (_, ofDay) => ofDay.reduce((sum, shift) => sum + net(salesIn(shift, scope)), 0)),
-      };
-    })
-    .sort((left, right) => right.salesNetMills - left.salesNetMills || left.username.localeCompare(right.username));
-
-  // The one rule's screens (`ruleFrom`): a sale the owner gave a chatter who had no shift that day — «вне смен» by name,
-  // and in the chatter's row on the sale's day, never in a shift's (sale-rule-screens.ts `homeCredit`).
-  const decided = decidedWithoutShift(current, dayList, scope, to);
-  if (decided !== null) {
-    const row = chatters.find((chatter) => chatter.userId === decided.user.id);
-    if (row !== undefined) {
-      row.salesNetMills += decided.sale.netMills;
-      row.sales += 1;
-      // As the server's `perHour`: whole mills an hour.
-      row.perHourMills = row.workedMinutes === 0 ? null : Number((BigInt(row.salesNetMills) * 60n) / BigInt(row.workedMinutes));
-      const day = row.daily.find((one) => one.date === decided.day);
-      if (day !== undefined) day.salesNetMills += decided.sale.netMills;
-    }
-  }
-
-  return {
-    from: isoAt(mskMidnightOf(firstDay)),
-    to: isoAt(to),
-    knownSince: knownSince === null ? null : isoAt(knownSince),
-    team: { ...team.totals, daily: dailyOf(current, (date) => team.byDay(date)) },
-    previous: covered(knownSince) ? teamOf(before).totals : null,
-    chatters,
-    shifts: [...current].sort((left, right) => right.startedAt - left.startedAt).map((shift) => {
-      const sales = salesIn(shift, scope);
-      const pages = shift.pages
-        .filter((page) => scope.includes(page.pageLabel))
-        .map((page) => ({ pageLabel: page.pageLabel, activeMinutes: page.activeMinutes, messages: page.messages }))
-        .sort((left, right) => right.messages - left.messages);
-      return {
-        userId: shift.user.id,
-        username: shift.user.username,
-        startedAt: isoAt(shift.startedAt),
-        endedAt: isoAt(shift.endedAt),
-        ongoing: shift.ongoing,
-        workedMinutes: shift.workedMinutes,
-        pauses: shift.pauses.map((pause) => ({ from: isoAt(pause.from), to: isoAt(pause.to) })),
-        lastInputAt: isoAt(shift.lastInputAt),
-        lastBeatAt: isoAt(shift.lastBeatAt),
-        pages,
-        authoredMessages: pages.reduce((sum, page) => sum + page.messages, 0),
-        date: dateOf(shift),
-        salesNetMills: net(sales),
-        overlapNetMills: net(sales.filter((sale) => sale.overlap)),
-        sales: sales.length,
-      };
-    }),
-    outside: outsideOf(world, scope, dayList, to, decided === null ? [] : [decided.sale]),
-    // The demo agency counts by the one rule «чья продажа» from a fortnight ago, as Hub does since its switch.
-    ruleFrom: addDays(today, -DEMO_RULE_FROM_DAYS),
-    serverNow: now.toISOString(),
-  };
-}
-
-type OutsideSale = ShiftSalesResponse["outside"]["sales"][number];
-
-/** The latest day before today the owner gave a sale to a chatter who worked the window but not that day; null — none. */
-function decidedWithoutShift(current: readonly DemoShift[], dayList: readonly string[], scope: readonly string[], to: number) {
-  const pageLabel = scope[0];
-  const fan = pageLabel === undefined ? undefined : demoFans(pageLabel)[0];
-  if (pageLabel === undefined || fan === undefined) return null;
-  const worked = DEMO_CHATTERS.filter((one) => current.some((shift) => shift.user.id === one.id));
-  const days = dayList.filter((one) => mskMidnightOf(one) + 16 * 3_600_000 < to).slice(0, -1).reverse();
-  const found = days.flatMap((day) => {
-    const user = worked.find((one) => !current.some((shift) => shift.user.id === one.id && dateOf(shift) === day));
-    return user === undefined ? [] : [{ day, user }];
-  })[0];
-  if (found === undefined) return null;
-  const { day, user } = found;
-  const sale: OutsideSale = {
-    at: isoAt(mskMidnightOf(day) + 15 * 3_600_000 + 30 * 60_000), pageLabel, fanName: fanNameOf(fan), kind: "ppv", netMills: 45_000, visitBy: user.name, home: "person",
-  };
-  return { user, day, sale };
-}
-
-/**
- * The sales no shift held: the look-ins' and, between shifts, a renewal or a PPV bought at night or before a shift
- * starts — nobody's. By the sale's day and page, as the server.
- */
-function outsideOf(
-  world: ReturnType<typeof teamWorld>, scope: readonly string[], dayList: readonly string[], to: number, decided: readonly OutsideSale[],
-): ShiftSalesResponse["outside"] {
-  type Sale = OutsideSale;
-  const sales: Sale[] = world.visits
-    .flatMap((visit) => visit.sales.map((sale) => ({ sale, by: visit.user.username })))
-    .filter(({ sale }) => scope.includes(sale.pageLabel) && dayList.includes(mskDay(sale.at)) && sale.at < to)
-    .map(({ sale, by }): Sale => ({ at: isoAt(sale.at), pageLabel: sale.pageLabel, fanName: fanNameOf(sale.fan), kind: sale.kind, netMills: sale.netMills, visitBy: by, home: "visit" }));
-  sales.push(...decided);
-  for (const day of dayList) {
-    const random = rng(`outside:${day}`);
-    for (let index = intBetween(random, 0, 3); index > 0; index -= 1) {
-      const pageLabel = pick(random, scope);
-      const fans = demoFans(pageLabel);
-      const at = mskMidnightOf(day) + intBetween(random, 2, 10) * 3_600_000 + intBetween(random, 0, 59) * 60_000;
-      if (fans.length === 0 || at >= to) continue;
-      const kind = pick(random, ["ppv", "subscription", "tip"] as const);
-      sales.push({ at: isoAt(at), pageLabel, fanName: fanNameOf(pick(random, fans)), kind, netMills: pick(random, [8_000, 12_000, 19_200, 31_200, 40_000]), visitBy: null, home: "nobody" });
-    }
-  }
-  sales.sort((left, right) => left.at.localeCompare(right.at));
-  const sumOf = (list: readonly Sale[], home: Sale["home"]) => list.filter((sale) => sale.home === home).reduce((sum, sale) => sum + sale.netMills, 0);
-  const of = (list: readonly Sale[]) => ({
-    visitsNetMills: sumOf(list, "visit"),
-    nobodyNetMills: sumOf(list, "nobody"),
-    personNetMills: sumOf(list, "person"),
-    potNetMills: 0,
-    waitingNetMills: 0,
-    decideNetMills: 0,
-  });
-  const total = (one: ReturnType<typeof of>) => one.visitsNetMills + one.nobodyNetMills + one.personNetMills;
-  const labels = [...new Set(sales.map((sale) => sale.pageLabel))];
-  return {
-    ...of(sales),
-    daily: dayList.map((date) => ({ date, ...of(sales.filter((sale) => mskDay(Date.parse(sale.at)) === date)) })),
-    pages: labels.map((pageLabel) => ({ pageLabel, ...of(sales.filter((sale) => sale.pageLabel === pageLabel)) }))
-      .sort((left, right) => total(right) - total(left)),
-    sales,
-  };
-}
+/** «Команда → Смены»: everyone's shifts of the window with their money, and the window before (`teamShiftSales`), of the rows; null — a day before the rule. */
+export const teamShiftSales = (request: DemoRequest, query: WbTeamShiftSalesQuery) => builtOf(shiftSalesBuilder, request, query);
 
 function mskMidnightOf(day: string): number {
   return Date.parse(`${day}T00:00:00Z`) - 3 * 3_600_000;
@@ -547,9 +373,18 @@ function aiSpendOf(userId: number, shifts: number): number {
   return shifts === 0 ? 0 : shifts * (1_200_000 + (userId % 7) * 180_000);
 }
 
+/** The window of «Команда»'s reads: `days` ending on `until`, on one page or on every page of the viewer's (`labels`). */
+export interface TeamPeriod {
+  days: number;
+  until: string;
+  pageLabel: string | undefined;
+  labels: readonly string[];
+}
+
 /** The window both reads cut, as «Смены» answers it, and each login's world shifts of it. */
-function windowOf(request: DemoRequest, scope: readonly string[], days: number, until: string) {
-  const sales = teamShiftSales(request, scope, days, until);
+function windowOf(request: DemoRequest, { days, until, pageLabel }: TeamPeriod) {
+  const sales = teamShiftSales(request, { days, until, pageLabel });
+  if (sales === null) return null;
   const world = teamWorld(request.now);
   const worldShift = (userId: number, startedAt: string) => world.shifts.find((shift) => shift.user.id === userId && isoAt(shift.startedAt) === startedAt);
   const firstDay = sales.team.daily[0]?.date ?? until;
@@ -566,12 +401,13 @@ function windowOf(request: DemoRequest, scope: readonly string[], days: number, 
 
 /** A card's «Работа» of one login (`teamPersonShifts`); null — no such chatter (Hub's 404). */
 export function teamPersonShifts(
-  request: DemoRequest, scope: readonly string[], viewerScope: readonly string[], days: number, until: string, userId: number,
-  numbersOf: (shift: DemoShift) => DemoShiftNumbers,
+  request: DemoRequest, period: TeamPeriod, viewerScope: readonly string[], userId: number, numbersOf: (shift: DemoShift) => DemoShiftNumbers,
 ): PersonShiftsResponse | null {
   const user = DEMO_CHATTERS.find((one) => one.id === userId);
-  if (user === undefined) return null;
-  const { sales, world, worldShift, meta } = windowOf(request, scope, days, until);
+  const window = windowOf(request, period);
+  if (user === undefined || window === null) return null;
+  const scope = period.labels;
+  const { sales, world, worldShift, meta } = window;
   const row = sales.chatters.find((one) => one.userId === userId);
   const shifts = sales.shifts.filter((shift) => shift.userId === userId).map((shift) => {
     const of = worldShift(userId, shift.startedAt);
@@ -632,9 +468,11 @@ export function teamPersonShifts(
 
 /** «Команда»'s list (`teamPeopleSummary`): every chatter of the window, one line a person (one login each in the demo). */
 export function teamPeopleSummary(
-  request: DemoRequest, scope: readonly string[], days: number, until: string, numbersOf: (shift: DemoShift) => DemoShiftNumbers,
-): PeopleSummaryResponse {
-  const { sales, world, worldShift, meta } = windowOf(request, scope, days, until);
+  request: DemoRequest, period: TeamPeriod, numbersOf: (shift: DemoShift) => DemoShiftNumbers,
+): PeopleSummaryResponse | null {
+  const window = windowOf(request, period);
+  if (window === null) return null;
+  const { sales, world, worldShift, meta } = window;
   const people: PeopleSummaryResponse["people"] = sales.chatters.map((row) => {
     const mine = sales.shifts.filter((shift) => shift.userId === row.userId);
     const shiftSalesNetMills = mine.reduce((sum, shift) => sum + shift.salesNetMills, 0);
