@@ -20,7 +20,8 @@ export function fanIdentity(r: Row, mask: boolean) {
   const username = r.handle?.trim().replace(/^@/, "");
   const name = r.alias || username || r.name;
   const handle = username && username.toLowerCase() !== name.replace(/^@/, "").toLowerCase() ? username : null;
-  return { name, handle, label: handle ? `${name} (${handle})` : name, initial: Array.from(name)[0]?.toLocaleUpperCase() || "?" };
+  const initial = name.match(/[\p{L}\p{N}]/u)?.[0].toLocaleUpperCase() ?? Array.from(name)[0] ?? "?";
+  return { name, handle, label: handle ? `${name} (${handle})` : name, initial };
 }
 
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
