@@ -1,10 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, IconButton } from "@agency_hub_core/ui";
 import { addDays, mondayOf } from "@agency_hub_core/ui/moscow";
-import { prefetchCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
 import { CF_EASE, prefersReducedMotion } from "./facts-motion";
 import { OrderList, type CardView } from "./facts-row";
@@ -15,7 +13,6 @@ import { fanName, monthTitle, todayOf, toneOf, weekDay, WEEKDAYS } from "./facts
 export function CalendarView({ orders, view, canMove, animateEnter = false }: {
   orders: readonly CustomBoardOrder[]; view: CardView; canMove: boolean; animateEnter?: boolean;
 }) {
-  const qc = useQueryClient();
   const today = todayOf(view.now);
   const [offset, setOffset] = useState(0);
   const [drag, setDrag] = useState<CustomBoardOrder | null>(null);
@@ -102,7 +99,6 @@ export function CalendarView({ orders, view, canMove, animateEnter = false }: {
                       event.dataTransfer.setData("text/plain", order.code);
                       setDrag(order);
                     }}
-                    onPointerDown={(event) => { if (!open && event.button === 0) prefetchCustomOrder(qc, order.code); }}
                     onClick={() => view.toggle(order.code)}
                   >
                     <b>{fanName(order)}</b>

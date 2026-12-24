@@ -1,6 +1,5 @@
 import { useSearchParams } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
-import { Keep } from "@/shared/Keep";
 import { leadOnly } from "@/shared/leadOnly";
 import { part, PartPlace } from "@/shared/part";
 import { useMe, type Viewer } from "@/shared/useMe";
@@ -38,27 +37,27 @@ export function TodayScreen() {
   const days = params.get("personal") === "30" ? 30 : 7;
   return (
     <>
-      <Keep name={`today/head${team ? "" : "/mine"}`}>
+      <div className="today-head">
         <PartPlace fallback={<div className="wb-today-intro"><Skeleton height={team ? 63 : 38} radius={8} /></div>}>
           <HomeHeader team={team} both={both} />
         </PartPlace>
-      </Keep>
+      </div>
       <div className="wb-content today">
         {!team && <PersonalWork days={days} />}
-        <Keep name={team ? "today/sales" : "today/numbers"}>
+        <div className="wb-block">
           {/* A first visit knows no height: the board under the sales waits below the window, where they will put it. */}
           <PartPlace fallback={<Skeleton height={team ? "100vh" : 560} radius={16} />}>
             {team ? <TeamSales home /> : <Personal days={days} />}
           </PartPlace>
-        </Keep>
+        </div>
         {team && (
-          <Keep name="today/team">
+          <div className="wb-block">
             <PartPlace fallback={<Skeleton height={560} radius={12} />}>
               <TeamToday />
             </PartPlace>
-          </Keep>
+          </div>
         )}
-        {team && <Keep name="today/own"><OwnToday /></Keep>}
+        {team && <div className="wb-block"><OwnToday /></div>}
       </div>
     </>
   );

@@ -1,10 +1,19 @@
 import { useEffect, type ReactNode } from "react";
-import { PeriodControl, useFullWindow } from "@agency_hub_core/ui";
+import { RotateCw } from "lucide-react";
+import { PeriodControl, Spinner, useFullWindow } from "@agency_hub_core/ui";
+import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { productName } from "@agency_hub_core/ui/place";
-import { Freshness } from "./Freshness.js";
 import { BackLink, type BackTarget } from "./links.js";
 import { PageFilter, PageFilterSlot } from "./PageFilter.js";
 import { usePeriod } from "./usePeriod.js";
+
+/** A read asked of Hub on the spot (TanStack's): what is made of the rows tells its age in the bar over the screen (RowsNote). */
+export interface HubRead {
+  isRefetchError: boolean;
+  dataUpdatedAt: number;
+  isFetching: boolean;
+  refetch: () => unknown;
+}
 
 export interface ScreenHeaderProps {
   /** h1: the screen's name («Смены»), or the object itself on a deep screen («alex.k»). Never «Команда». */
@@ -27,15 +36,13 @@ export interface ScreenHeaderProps {
   actions?: ReactNode;
   /**
    * Under the title, left: one sentence of purpose, or facts of a deep screen. Defaults to the period's dates;
-   * `null`: no line under the title (unless «Обновлено …» stands there, or will: `updatedAt`).
+   * `null`: no line under the title.
    */
   meta?: ReactNode;
-  /** `dataUpdatedAt` of the screen's main read; 0 while it is read for the first time: the line's place is there already. */
-  updatedAt?: number;
-  onRefresh?: () => void;
-  refreshing?: boolean;
-  /** The screen's last read again failed: «Не обновилось: данные на 23:41». */
-  stale?: boolean;
+  /** The screen's main read, when it is Hub's: read again without success, the line says «Не обновилось: данные на 23:41». */
+  read?: HubRead | undefined;
+  /** That line's right end: what else is to be said of the data (how old Hub's copy of a list of «Фаны» is). */
+  aside?: ReactNode;
   /** Below the header line, still above the content: tabs of the screen. */
   tabs?: ReactNode;
   /**
@@ -51,9 +58,9 @@ export interface ScreenHeaderProps {
  * the page filter's place on the right. That place is as wide as the closed
  * filter everywhere and holds the filter, or the screen's one action when the
  * screen has no filter (D15), so the period stands in one spot on every screen.
- * The bar sticks while the page scrolls; the dates and «Обновлено …» stand under it.
+ * The bar sticks while the page scrolls; the dates stand under it.
  */
-export function ScreenHeader({ title, documentTitle, back, period = false, pageFilter = false, actions, meta, updatedAt, onRefresh, refreshing, stale = false, tabs, fill = false }: ScreenHeaderProps) {
+export function ScreenHeader({ title, documentTitle, back, period = false, pageFilter = false, actions, meta, read, aside, tabs, fill = false }: ScreenHeaderProps) {
   const { spec, period: resolved, today, setPeriod } = usePeriod();
   useFullWindow(fill);
   const name = documentTitle ?? (typeof title === "string" ? title : undefined);
@@ -70,6 +77,7 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
   ) : null;
   // What stands under the title: the screen's own line, else the dates; `null` from the screen is no line at all.
   const under = meta === undefined ? dates : meta;
+  const old = read?.isRefetchError === true ? read : null;
 
   return (
     <>
@@ -97,10 +105,16 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
           </div>
         </div>
       </header>
-      {(under !== null || updatedAt !== undefined) && (
+      {(under !== null || old !== null || aside !== undefined) && (
         <div className="wb-meta">
           <div className="wb-meta__left">{under}</div>
-          <Freshness updatedAt={updatedAt} {...(onRefresh ? { onRefresh } : {})} refreshing={refreshing ?? false} stale={stale} />
+          {old !== null && (
+            <button type="button" className="wb-fresh wb-fresh--old" onClick={() => void old.refetch()} disabled={old.isFetching} title="Hub не ответил. Попробовать сейчас">
+              {old.isFetching ? <Spinner /> : <RotateCw size={14} strokeWidth={1.75} aria-hidden />}
+              Не обновилось: данные на {formatTimeOfDay(old.dataUpdatedAt)}
+            </button>
+          )}
+          {aside}
         </div>
       )}
       {tabs !== undefined && <div className="wb-tabs">{tabs}</div>}

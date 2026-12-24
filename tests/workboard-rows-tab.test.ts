@@ -11,11 +11,11 @@ import type { Built, Reading } from "../apps/workboard/src/shared/rows/answers.t
 import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
 import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
 import type { RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
-import { rereadObjects, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
+import { createRereader, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
 import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
 import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
-import { setRowsTab, useAnswer } from "../apps/workboard/src/shared/rows/useBuilt.ts";
-import { QueryClient, QueryClientProvider } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+import { setRowsTab, useAnswer, useAnswerOrAsk } from "../apps/workboard/src/shared/rows/useBuilt.ts";
+import { QueryClient, QueryClientProvider, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // Workboard's rows in a tab, driven by Hub's frames: nothing is lost, nothing old comes back, no number of a part of the rows
 // is shown, and the screen never goes empty while the rows are asked for anew.
@@ -65,7 +65,7 @@ function open(first: WbRowsState | null) {
   const polls = line<{ at: FeedAt; wait: number }, readonly WbEvent[]>();
   const speak: ((event: WbEvent) => void)[] = [];
   const page = { hidden: false, back: new Set<() => void>(), away: new Set<() => void>() };
-  const seen = { off: [] as (string | undefined)[], out: 0, links: [] as LinkState[], changes: [] as (readonly WireChange[] | "all")[] };
+  const seen = { otherBuilds: [] as string[], nothing: 0, out: 0, links: [] as LinkState[], changes: [] as (readonly WireChange[] | "all")[] };
   const listen = (to: Set<() => void>) => (one: () => void) => {
     to.add(one);
     return () => { to.delete(one); };
@@ -81,8 +81,8 @@ function open(first: WbRowsState | null) {
       poll: (at, wait) => polls.ask({ at, wait }),
     },
     page: { hidden: () => page.hidden, onReturn: listen(page.back), onHidden: listen(page.away) },
-    onChanges: (changes) => seen.changes.push(changes), onLink: (state) => seen.links.push(state), onOff: (build) => seen.off.push(build),
-    onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); },
+    onChanges: (changes) => seen.changes.push(changes), onLink: (state) => seen.links.push(state), onOtherBuild: (build) => seen.otherBuilds.push(build),
+    onNothing: () => { seen.nothing += 1; }, onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); },
   });
   tab.start(first);
   return {
@@ -277,7 +277,7 @@ describe("what is loaded beside the stream", () => {
     expect(asked()).toBe(2);
   });
 
-  it("leaves to the old read what the rows do not have, what they do not tell, and a builder that failed", async () => {
+  it("has no answer of what the rows do not have, what they do not tell, and of a builder that failed", async () => {
     const hub = start();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const old = screen(hub, total, { from: "2024-01-01", to: "2024-01-01" });
@@ -330,66 +330,85 @@ describe("what is loaded beside the stream", () => {
   });
 });
 
-describe("the way back to the old reads", () => {
+describe("a tab that has nothing to go on with", () => {
   it.each([
-    ["the stream is refused", (hub: Opened) => hub.streams[0]!.fail(refusal(404)), undefined],
-    ["the rows are refused", async (hub: Opened) => {
-      await settle(200);
-      hub.rows[0]!.fail(refusal(404));
-    }, undefined],
-    ["Hub's rows are of another shape", (hub: Opened) => hub.say({ t: "hello", epoch: "e", cursor: "c:1.w:1", build: "b", schema: 2, now: new Date().toISOString(), health: HEALTHY }), "b"],
-    ["this code does not read them any more", (hub: Opened) => hub.say({ t: "upgrade", build: "b", compatible: false }), "b"],
-  ])("is taken when %s", async (_name, happen, build) => {
+    ["Hub's rows are of another shape", { t: "hello", epoch: "e", cursor: "c:1.w:1", build: "b", schema: 2, now: "2026-12-24T09:00:20Z", health: HEALTHY }],
+    ["this code does not read them any more", { t: "upgrade", build: "b", compatible: false }],
+  ] satisfies [string, WbEvent][])("keeps what it shows and asks nothing more when %s", async (_name, event) => {
     const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
     await settle();
-    await happen(hub);
+    hub.say(event);
     await settle(60 * SECOND);
-    expect(hub.seen.off).toEqual([build]);
-    expect(hub.streams).toHaveLength(1);
+    expect(hub.seen.otherBuilds).toEqual(["b"]);
+    expect([hub.streams.length, hub.rows.length]).toEqual([1, 0]);
+    expect(today.sum).toEqual([12]);
+    expect(hub.tab.status.stands).toBe(true);
   });
 
-  it("is not taken for a new build that reads the same rows, nor for a Hub that does not answer", async () => {
+  it("goes on through a new build that reads the same rows, and a Hub that refuses them or does not answer", async () => {
     const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
     await settle();
     hub.say({ t: "upgrade", build: "b", compatible: true });
-    hub.streams[0]!.fail(refusal(502));
+    hub.streams[0]!.fail(refusal(404));
     await settle(200);
     hub.rows[0]!.fail(refusal(503));
+    await settle();
+    expect(hub.tab.status.stands).toBe(true);
     await settle(60 * SECOND);
-    expect(hub.seen.off).toEqual([]);
+    expect(hub.seen.otherBuilds).toEqual([]);
+    expect(hub.streams.length).toBeGreaterThan(1);
+    expect(hub.rows.length).toBeGreaterThan(1);
+    expect(new Set(today.sum)).toEqual(new Set([12]));
   });
 
-  it("is taken at once when a page without rows asks for them and there are none", async () => {
+  it("opened without its rows and refused them, says so, and «Повторить» asks at once", async () => {
     const hub = start(null);
     const today = screen(hub, total, { from: TODAY, to: TODAY });
     await settle();
-    expect(today.sum).toEqual(["waiting"]);
     hub.rows[0]!.fail(refusal(404));
     await settle();
-    expect(hub.seen.off).toEqual([undefined]);
-    expect(hub.streams).toHaveLength(0);
+    expect(today.sum).toEqual(["waiting", "failed"]);
+    // Not «there is no such thing»: the refusal is of the rows.
+    expect(today.now).toMatchObject({ asking: false, error: { message: "Hub gives no rows" } });
+    expect([hub.seen.nothing, hub.streams.length]).toEqual([1, 0]);
+    hub.tab.retry();
+    await settle();
+    expect(hub.rows).toHaveLength(2);
+    expect(today.now).toMatchObject({ state: "failed", asking: true });
+    hub.rows[1]!.answer(answerOf({ sets: [days(TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect(today.sum.at(-1)).toBe(5);
+    expect(hub.streams).toHaveLength(1);
   });
 
-  it("is what a screen's one hook hides: the same words of an answer, whichever way it came", async () => {
+  it("gives a screen no number of a part of the period, and Hub's own where the screen asks it", async () => {
     const client = new QueryClient();
-    client.setQueryData(["old", "total"], { sum: 99, at: "" });
+    client.setQueryData(["total"], { sum: 99, at: "" });
     const asked = vi.fn();
-    const old = { queryKey: ["old", "total"], queryFn: async () => { asked(); return { sum: 1, at: "" }; }, staleTime: Infinity };
-    const draw = (from: string) => {
+    const ask = { queryKey: ["total"], queryFn: async () => { asked(); return { sum: 1, at: "" }; }, staleTime: Infinity };
+    const draw = (read: () => { data: { sum: number } | undefined; isPending: boolean }) => {
       const Screen = () => {
-        const { data, isPending, isPlaceholderData, dataUpdatedAt } = useAnswer(total, { from, to: TODAY }, old);
-        return `${data?.sum ?? "none"} ${isPending} ${isPlaceholderData} ${dataUpdatedAt > 0}`;
+        const { data, isPending } = read();
+        return `${data?.sum ?? "none"} ${isPending}`;
       };
       return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Screen)));
     };
-    expect(draw(TODAY)).toBe("99 false false true");
+    const rows = (from: string) => draw(() => useAnswer(total, { from, to: TODAY }));
+    const orHub = (from: string) => draw(() => useAnswerOrAsk(total, { from, to: TODAY }, ask));
+    // The extension's frame of version 2.
+    expect(orHub(TODAY)).toBe("99 false");
     const hub = start();
     setRowsTab(hub.tab);
-    expect(draw(TODAY)).toBe("12 false false false");
-    // Not all of the period: not the number of another time, nor of a part.
-    expect(draw("2026-12-01")).toBe("none true false false");
+    expect([rows(TODAY), orHub(TODAY)]).toEqual(["12 false", "12 false"]);
+    expect([rows("2026-12-01"), orHub("2026-12-01")]).toEqual(["none true", "none true"]);
+    screen(hub, total, { from: "2026-12-01", to: TODAY });
+    await settle();
+    hub.rows[0]!.answer(answerOf({ absent: [days("2026-12-01", "2026-12-23")] }));
+    await settle();
+    expect([rows("2026-12-01"), orHub("2026-12-01")]).toEqual(["none false", "99 false"]);
     setRowsTab(null);
-    expect(draw("2026-12-01")).toBe("99 false false true");
     expect(asked).not.toHaveBeenCalled();
   });
 });
@@ -402,7 +421,7 @@ describe("the connection", () => {
     await settle(3 * SECOND);
     hub.beat();
     await settle(9 * SECOND);
-    expect(hub.tab.status.offline).toBe(false);
+    expect(hub.tab.status.stands).toBe(false);
     await settle(SECOND);
     expect(hub.tab.status.of(new Set())).toEqual({ state: "offline", asOf: NOW + 3 * SECOND });
     expect(freshWords(hub.tab.status.of(new Set()))).toBe(word("down", "09:00:23"));
@@ -424,7 +443,7 @@ describe("the connection", () => {
       hub.polls.at(-1)!.answer([]);
       await settle(3 * SECOND);
     }
-    expect(hub.tab.status.offline).toBe(false);
+    expect(hub.tab.status.stands).toBe(false);
     expect(Date.now() - NOW).toBeGreaterThan(600 * SECOND);
     expect(Date.now() - NOW).toBeLessThan(620 * SECOND);
   });
@@ -596,10 +615,10 @@ describe("the person's own write", () => {
     setRowsTab(hub.tab);
     let again: () => Promise<{ data: { sum: number } | undefined }> = async () => ({ data: undefined });
     const Screen = () => {
-      again = useAnswer(total, TODAYS, { queryKey: ["old", "total"], queryFn: async () => ({ sum: 1, at: "" }) }).refetch;
+      again = useAnswer(total, TODAYS).refetch;
       return "";
     };
-    renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Screen)));
+    renderToStaticMarkup(createElement(Screen));
     await settle();
     hub.frame("c:1.w:1", "c:1.w:2", gone("b", 2));
     expect((await again()).data?.sum).toBe(5);
@@ -627,18 +646,93 @@ describe("the reads that are not made of rows", () => {
     expect(topicsOf([])).toEqual([]);
   });
 
-  it("ask again for the changed shift's review alone, once a minute", async () => {
-    const client = new QueryClient();
-    const at = "2026-12-24T07:00:00.000Z";
-    const mine = ["review", "shift", 7, at];
-    const other = ["review", "shift", 8, at];
-    for (const key of [mine, other]) client.setQueryData(key, "read", { updatedAt: NOW - 30 * SECOND });
-    const changed: WireChange[] = [{ k: "shift", i: `7:${Date.parse(at) + 12_345}`, r: 2, del: 1 }];
-    const stale = () => [mine, other].map((key) => client.getQueryState(key)?.isInvalidated);
-    rereadObjects(client, changed);
-    expect(stale()).toEqual([false, false]);
-    await settle(30 * SECOND);
-    rereadObjects(client, changed);
-    expect(stale()).toEqual([true, false]);
+  describe("ask again", () => {
+    let client: QueryClient;
+    let stops: Array<() => void>;
+    beforeEach(() => {
+      client = new QueryClient();
+      stops = [];
+    });
+    afterEach(() => {
+      stops.forEach((stop) => stop());
+      client.clear();
+    });
+    /** A read a screen holds open: how many times it was asked again. */
+    async function read(queryKey: readonly unknown[], answer: () => unknown = () => "data") {
+      const asked = vi.fn(async () => answer());
+      stops.push(new QueryObserver(client, { queryKey, queryFn: asked, staleTime: Infinity, retry: false }).subscribe(() => {}));
+      await settle();
+      asked.mockClear();
+      return asked;
+    }
+    const custom: WireChange = { k: "custom", i: "1", r: 2, del: 1 };
+    const counts = (...reads: ReturnType<typeof vi.fn>[]) => reads.map((one) => one.mock.calls.length);
+
+    it("by the longest beginning that fits, a closed one when it is next opened", async () => {
+      const notes = await read(["my-shifts", "report-notes", {}]);
+      const period = await read(["my-shifts", "period", {}]);
+      const other = await read(["learn", "pages"]);
+      client.setQueryData(["customOrder", "K-1"], "closed");
+      await settle(30 * SECOND);
+      createRereader(client, { hidden: () => false }).hear([sale("a", 1), custom]);
+      await settle();
+      expect(counts(notes, period, other)).toEqual([0, 1, 0]);
+      expect(client.getQueryState(["customOrder", "K-1"])?.isInvalidated).toBe(true);
+    });
+
+    it("at its pace where Hub's answer is dear, and the change is not lost", async () => {
+      const notes = await read(["shifts", "report-notes", {}]);
+      const { hear } = createRereader(client, { hidden: () => false });
+      hear([sale("a", 1)]);
+      await settle(59 * SECOND);
+      hear([]);
+      expect(counts(notes)).toEqual([0]);
+      await settle(SECOND);
+      hear([]);
+      hear([]);
+      await settle();
+      expect(counts(notes)).toEqual([1]);
+    });
+
+    it("once more after a read on its way, which is not cut short", async () => {
+      let end = () => {};
+      let slow = false;
+      const orders = await read(["customOrders", "all"], () => (slow ? new Promise<string>((resolve) => { end = () => resolve("data"); }) : "data"));
+      slow = true;
+      void client.invalidateQueries({ queryKey: ["customOrders"] });
+      await settle();
+      const { hear } = createRereader(client, { hidden: () => false });
+      hear([custom]);
+      await settle();
+      expect(counts(orders)).toEqual([1]);
+      end();
+      await settle();
+      hear([]);
+      await settle();
+      expect(counts(orders)).toEqual([2]);
+    });
+
+    it("nothing in a hidden tab until it is seen", async () => {
+      let hidden = true;
+      const orders = await read(["customOrders", "all"]);
+      const { hear } = createRereader(client, { hidden: () => hidden });
+      hear("all");
+      await settle();
+      expect(counts(orders)).toEqual([0]);
+      hidden = false;
+      hear([]);
+      await settle();
+      expect(counts(orders)).toEqual([1]);
+    });
+
+    it("for the changed shift's review alone", async () => {
+      const at = "2026-12-24T07:00:00.000Z";
+      const mine = await read(["review", "shift", 7, at]);
+      const other = await read(["review", "shift", 8, at]);
+      await settle(60 * SECOND);
+      createRereader(client, { hidden: () => false }).hear([{ k: "shift", i: `7:${Date.parse(at) + 12_345}`, r: 2, del: 1 }]);
+      await settle();
+      expect(counts(mine, other)).toEqual([1, 0]);
+    });
   });
 });

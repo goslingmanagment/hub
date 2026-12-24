@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type {
   PotChargeItem,
   PotDistributionItem,
@@ -70,7 +70,6 @@ interface PotDetailDrawerProps {
 }
 
 export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawerProps) {
-  const queryClient = useQueryClient();
   const [search, setParam] = useSearchParam();
   const requestedDay = search.get("day") ?? "";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay) ? requestedDay : moscowToday();
@@ -183,26 +182,19 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       setPostConfirm(false);
       setPreview(null);
       setExcludedTxIds(new Set());
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot", currentPot.id] });
       toast.success("Раздача проведена");
     },
     onError: (err) => {
       setPostConfirm(false);
-      if (hubErrorStatus(err) === 409) {
-        setPreview(null);
-        void queryClient.invalidateQueries({ queryKey: ["pot", currentPot.id] });
-      }
+      if (hubErrorStatus(err) === 409) setPreview(null);
       setComposerError(err instanceof Error ? err.message : "Не удалось провести раздачу");
     },
   });
 
   const closeMutation = useMutation({
     mutationFn: ({ id }: PotSummary) => kernel.potClose({ params: { potId: id } }),
-    onSuccess: (_answer, { id, name }) => {
+    onSuccess: (_answer, { name }) => {
       setClosing(null);
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot", id] });
       toast.success(`Общак «${name}» закрыт`);
     },
   });
@@ -221,8 +213,6 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       setReverseTarget(null);
       setReverseReason("");
       setReverseError(null);
-      void queryClient.invalidateQueries({ queryKey: ["pots"] });
-      void queryClient.invalidateQueries({ queryKey: ["pot", currentPot.id] });
       toast.success("Раздача сторнирована, база вернулась в остаток");
     },
     onError: (err) => {
@@ -352,7 +342,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
             <ErrorState onRetry={() => void detailQuery.refetch()} retrying={detailQuery.isFetching} />
           )}
 
-          {detailQuery.isLoading && <Skeleton height={160} />}
+          {detailQuery.isPending && <Skeleton height={160} />}
 
           {detail && (
             <>

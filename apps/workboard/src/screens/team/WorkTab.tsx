@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "@agency_hub_core/contracts";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, Money, Section, Skeleton, Tooltip, readDelta } from "@agency_hub_core/ui";
-import { formatDayRange, formatDuration, formatMills, formatPercent } from "@agency_hub_core/ui/format";
+import { formatDuration, formatMills, formatPercent } from "@agency_hub_core/ui/format";
 import { addDays } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { hubHref } from "@/shared/links";
@@ -13,8 +13,6 @@ import { useMe } from "@/shared/useMe";
 import { type PeriodQuality, type PeriodWork, type PersonCard } from "./data.js";
 import { ShiftRibbon } from "./ShiftRibbon.js";
 import { ShiftTable } from "./ShiftTable.js";
-import { shiftsWindow } from "@/shared/shiftsWindow";
-import { StaleArea } from "@/shared/StaleArea";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { SlowFailed } from "./SlowFailed.js";
 import { capitalized, dayWords, periodWords, versusTitle } from "@agency_hub_core/ui/people/words";
@@ -30,8 +28,7 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
   const { isOwner } = useMe();
   const person = card.person;
   const work = person?.work ?? null;
-  // The days of the numbers on screen: the period before's while the one picked loads.
-  const { from, to } = card.kept ?? period;
+  const { from, to } = period;
 
   const days = useMemo(() => {
     const list: string[] = [];
@@ -42,36 +39,33 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
     return list;
   }, [from, to, today, card.knownSince]);
   const unknownBefore = card.knownSince !== null && card.knownSince > from && card.knownSince <= to ? dayWords(card.knownSince) : null;
-  const asked = shiftsWindow(period);
 
   if (card.main === "loading" || !person || !work) return <WorkSkeleton card={card} userId={userId} canOpen={isOwner} />;
   if (work.shifts === 0) return <NoShifts card={card} />;
 
   return (
     <>
-      <StaleArea stale={card.kept} next={formatDayRange(asked.from, asked.to)} layout="stack">
-        {card.quality === "failed" && <SlowFailed onRetry={card.retryQuality} />}
-        <Verdict work={work} quality={person.quality} pending={person.qualityPending} failed={card.quality === "failed"} username={person.username} />
-        <Section title="Смены по часам" description="Время московское.">
-          <Card>
-            <ShiftRibbon
-              userId={userId}
-              backLabel={person.username}
-              shifts={card.shifts}
-              visits={card.visits}
-              days={days}
-              unknownBefore={unknownBefore}
-              salesRead={card.salesRead}
-              today={today}
-              canOpen={isOwner}
-            />
-          </Card>
-        </Section>
-        <Section title="Смены" {...(isOwner ? { description: "Числа каждой смены те же, что в её разборе." } : {})}>
-          <ShiftTable card={card} userId={userId} canOpen={isOwner} />
-          <Below card={card} />
-        </Section>
-      </StaleArea>
+      {card.quality === "failed" && <SlowFailed onRetry={card.refresh} />}
+      <Verdict work={work} quality={person.quality} pending={person.qualityPending} failed={card.quality === "failed"} username={person.username} />
+      <Section title="Смены по часам" description="Время московское.">
+        <Card>
+          <ShiftRibbon
+            userId={userId}
+            backLabel={person.username}
+            shifts={card.shifts}
+            visits={card.visits}
+            days={days}
+            unknownBefore={unknownBefore}
+            salesRead={card.salesRead}
+            today={today}
+            canOpen={isOwner}
+          />
+        </Card>
+      </Section>
+      <Section title="Смены" {...(isOwner ? { description: "Числа каждой смены те же, что в её разборе." } : {})}>
+        <ShiftTable card={card} userId={userId} canOpen={isOwner} />
+        <Below card={card} />
+      </Section>
       <HowItCounts />
     </>
   );

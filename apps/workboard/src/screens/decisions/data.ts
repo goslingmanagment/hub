@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { useMutation, useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQueries, type UseQueryResult } from "@tanstack/react-query";
 import type { ClientSendCustodyListItem, ClientSendCustodyResolveBody, KernelOperationResponse } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 import { dropLateMatters } from "../waiting/answered";
@@ -67,29 +67,12 @@ export function useFanNames(fans: readonly FanRefOnPage[]): (fan: FanRefOnPage) 
 
 // ── writes ───────────────────────────────────────────────────────────────────
 
-/**
- * What a resolve changes: the held sends — not the fans' names
- * (`["decisions","fan",…]`) or the ledger's questions, which a write here
- * never changes (Р10: no N `pageFanCard` reads after every decision).
- */
-function isQueueKey(query: { queryKey: readonly unknown[] }): boolean {
-  const [area, kind] = query.queryKey;
-  return area === "decisions" && kind !== "fan" && kind !== "sale-questions";
-}
-
-/**
- * A held send's resolve: the console's request (`clientSendCustodyResolve`).
- * Settled, not only succeeded: after a refusal the row may be gone, after a
- * lost answer the resolve may be recorded — the held sends are read again.
- */
+/** A held send's resolve: the console's request (`clientSendCustodyResolve`). */
 export function useResolveHeldSend() {
-  const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (input: { pageLabel: string; attemptId: string; body: ClientSendCustodyResolveBody }) =>
       kernel.clientSendCustodyResolve({ params: { pageLabel: input.pageLabel, attemptId: input.attemptId }, body: input.body }),
-    // Its line goes at once. The matters are not read again here: Hub takes the send off them in its next pass, a minute later.
-    onSuccess: (_answer, { attemptId }) => dropLateMatters(qc, (matter) => matter.kind === "send.held" && heldAttemptOf(matter) === attemptId),
-    onSettled: () => qc.invalidateQueries({ predicate: isQueueKey }),
+    onSuccess: (_answer, { attemptId }) => dropLateMatters((matter) => matter.kind === "send.held" && heldAttemptOf(matter) === attemptId),
   });
 }

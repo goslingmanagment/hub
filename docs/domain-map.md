@@ -180,16 +180,20 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - By hand: `cli workboard:rebuild [kinds…]` (`day` — every day's sales); `cli workboard:track off` when the marks slow the
     writers, `on` computes all anew.
   - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory alone: the page's
-    `#wb-snapshot`, one stream of changes, the rest loaded beside it. A screen reads `useAnswer(builder, question, old query)` in
-    its `data.ts`: no snapshot, or a 404 of `rows`, and the old query answers. A read not made of rows hears of a change by the
-    topics its kind has (`packages/shared/src/wb/topics.ts`). A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
+    `#wb-snapshot` (a page without one asks at once), one stream of changes, the rest loaded beside it. There is no other way:
+    refused, the tab says so, goes on asking and shows «Повторить». A screen reads `useAnswer(builder, question)` in its
+    `data.ts`: right to the moment and never of another period, so it has no query key, no timer and no «refresh».
+    `useAnswerOrAsk(builder, question, query)` asks Hub where the rows tell nothing: a day before their first, the ledger's word
+    on the spot, and the frames of a released ChatGoose (protocol 2), which have no rows. What no row knows (a review, a conversation, the lists
+    of «Фаны», «Обучение», settings) is an ordinary query; which change asks for it again is one table, `shared/rows/signals.ts`.
+    A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
     `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step),
     or whose form is open over it («Отдать…» of a report's sale).
   - ChatGoose shows «Отчёт», «Кастомы» and its two forms over the site in one document, `/workboard/frame/host`
     (`apps/workboard/src/host`, protocol 3; the extension opens it where Hub has `workboard-host-frame-v1`, else a frame per screen,
-    protocol 2). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
+    protocol 2: `shared/frameLive.ts` and `shared/framePoll.ts` are for them alone, and go with the last of them). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
     same component as in its own frame, with a channel, a cache and an address of its own; one that is not shown keeps what is
     typed and asks nothing. The rows come over the same port from the one stream of the extension (`shared/rows/framed.ts`); a
     kind a screen of it begins to read is added to `narrowNeeds`, or that read asks Hub. To see it: `/workboard/__report/host` of the demo.

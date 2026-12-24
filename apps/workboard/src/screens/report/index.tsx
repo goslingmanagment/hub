@@ -5,16 +5,15 @@ import { useScreenShown } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
 import { frameClient, kernel as sessionKernel } from "@/shared/hub";
-import { setLiveActive } from "@/shared/live";
+import { followTopics, quietWhileFolded, startFrameLive, type FrameLive } from "@/shared/frameLive";
+import { setFrameTold } from "@/shared/framePoll";
 import { RowsNote } from "@/shared/rows/RowsNote";
-import { onTopics } from "@/shared/rows/start";
+import { onChanges, topicsOf } from "@/shared/rows/signals";
 import { useRowsTab } from "@/shared/rows/useBuilt";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
-import { followTopics, quietWhileFolded, startFrameLive, type FrameLive } from "./frameLive";
 import { frameState } from "./model";
 import { openedAgain, rereadMissed, rereadOnChange } from "./reread";
-import { useTabLive } from "./tabLive";
 import type { PortTransport } from "./transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
@@ -98,7 +97,6 @@ export function ReportScreen() {
   useEffect(() => {
     document.title = TITLE;
   }, []);
-  useTabLive(shiftId);
   return (
     <BoardKernel.Provider value={sessionKernel}>
       {params.shiftId !== undefined && shiftId === null
@@ -140,13 +138,13 @@ export function FrameReportScreen() {
   useEffect(() => {
     seen.current = onScreen;
     // The channel of the board is no news to the screen shown instead of it.
-    if (hosted && !rows && !onScreen) setLiveActive(false);
+    if (hosted && !rows && !onScreen) setFrameTold(false);
   }, [hosted, rows, onScreen]);
   useEffect(() => {
     if (kernel === null) return;
     const place = hosted ? { seen: () => seen.current, shown: () => undefined, stop: () => undefined } : quietWhileFolded(watchFrameSeen);
     if (rows) {
-      const channel = followTopics({ hear: onTopics, seen: place.seen, onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics) });
+      const channel = followTopics({ hear: (told) => onChanges((changes) => told(topicsOf(changes))), seen: place.seen, onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics) });
       live.current = { ...channel, shown: place.shown };
       return () => {
         live.current = null;
@@ -158,7 +156,7 @@ export function FrameReportScreen() {
       seen: place.seen,
       onReady: (askedAt) => rereadMissed(queryClient, shiftId, askedAt),
       onChanged: (topics) => rereadOnChange(queryClient, shiftId, topics),
-      onActive: setLiveActive,
+      onActive: setFrameTold,
     });
     live.current = { ...channel, shown: place.shown };
     return () => {

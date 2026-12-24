@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Clock3, Eye, EyeOff, Folder, ListChecks, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Star, MousePointer2, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
@@ -35,7 +34,6 @@ function SyncClock({ label, at, sync, asOf }: {
 }
 
 const boardHere: WbBuilder<{ binding: number }, FanSourceBoard | null> = fanSourceListBuilder;
-const automatic = { retry: false, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 
 export function ReactivationScreen({ modes, privacy }: {
   modes?: ReactNode;
@@ -44,16 +42,12 @@ export function ReactivationScreen({ modes, privacy }: {
   const { user, canReactivate: allowed } = useMe();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const links = useSourceLinks(user?.id, allowed, true);
+  const links = useSourceLinks(allowed);
   const sources = links.data?.sources ?? [];
   const source = params.has("source") ? sources.find((s) => String(s.binding) === params.get("source")) : sources[0];
   const binding = source?.binding;
-  const queryKey = useMemo(() => ["fanSourceList", user?.id, binding] as const, [user?.id, binding]);
   const open = allowed && !accessLost(links.error) ? binding : undefined;
-  const board = useAnswer(boardHere, open === undefined ? null : { binding: open }, {
-    ...automatic, queryKey, queryFn: ({ signal }) => kernel.fanSourceList({ params: { binding: String(binding) } }, { signal }),
-    enabled: open !== undefined, refetchInterval: 30_000,
-  });
+  const board = useAnswer(boardHere, open === undefined ? null : { binding: open });
   const refresh = () => {
     if (!allowed) return;
     void links.refetch();
@@ -62,7 +56,7 @@ export function ReactivationScreen({ modes, privacy }: {
       void client.invalidateQueries({ queryKey: ["fanSourceHistory", user?.id, binding] });
     }
   };
-  const error = links.isError || board.isError || links.isPaused || board.isPaused;
+  const error = links.isError || board.isError;
   const unavailable = accessLost(links.error) || accessLost(board.error);
   const data = allowed && !unavailable ? board.data : undefined;
   const [ownMask, setMask] = useState(false);
@@ -73,8 +67,7 @@ export function ReactivationScreen({ modes, privacy }: {
         <b>{data.source.title}</b><span>Сверка</span>
         <SyncClock label="Подписчики" at={data.walkedAt} sync={data.roster} asOf={data.asOf} />
         <SyncClock label="Чаты" at={data.dialogs.at} sync={data.dialogs} asOf={data.asOf} /> МСК
-      </span> : null}
-      updatedAt={data && board.dataUpdatedAt ? Date.parse(data.asOf) : 0} stale={error} refreshing={board.isFetching || links.isFetching} onRefresh={refresh}
+      </span> : "\u00a0"}
       actions={<div className="sf-head-actions">
         {!unavailable && sources.length > 1 && <select aria-label="Источник" value={binding} onChange={(e) => setParams({ source: e.target.value })}>
           {sources.map((s) => <option key={s.binding} value={s.binding}>{s.title}</option>)}</select>}
@@ -87,7 +80,7 @@ export function ReactivationScreen({ modes, privacy }: {
             : "Нет доступных источников"}</div>
         : error && !data ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>
         : !data || !user ? <div className="sf-empty">Загружаем список…</div>
-        : <Workspace key={`${user.id}:${binding}`} queryKey={queryKey} board={data} user={user.id} offline={error} mask={mask} refresh={refresh} />}
+        : <Workspace key={`${user.id}:${binding}`} board={data} user={user.id} mask={mask} refresh={refresh} />}
     </div>
   </>;
 }
@@ -173,25 +166,16 @@ const Rows = memo(function Rows({ rows, selected, ticked, stars, seen, covered: 
 }, (drawn, next) => next.covered || (Object.keys(next) as (keyof RowsProps)[]).every((key) => key === "covered" || drawn[key] === next[key]));
 
 type Editing = { ids: number[]; mode: "list" | "note"; text: string; initial?: string };
-type Props = { board: FanSourceBoard; user: number; offline: boolean; queryKey: readonly unknown[]; mask: boolean; refresh: () => void };
-function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
+type Props = { board: FanSourceBoard; user: number; mask: boolean; refresh: () => void };
+function Workspace({ board, user, mask, refresh }: Props) {
   const { rows, source, view } = board;
   const asOf = useMinute(board.asOf);
   const prefs = view.preferences;
-  const client = useQueryClient();
   const [list, setList] = useState("queue");
   const [topic, setTopic] = useState<QueueGroup>("");
-  const { take, working } = useTurn(source.binding, queryKey);
+  const { take, working } = useTurn(source.binding);
   const pending = useMutation({
     mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
-    onSuccess: async (saved) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<FanSourceBoard>(queryKey, (old) => old && old.view.revision < saved.revision ? { ...old, view: saved } : old);
-    },
-    onError: (error) => {
-      if (hubErrorStatus(error) === 409 || accessLost(error)) void client.invalidateQueries({ queryKey });
-    },
-    retry: false,
   });
   const [selected, select] = useState<number | null>(null);
   const [picked, pick] = useState<number[]>([]);
@@ -230,7 +214,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
       && (!q || [shortId(r), ...(mask ? [] : [r.name, r.ref, r.handle, r.sender ?? "", r.lastSender ?? ""])].some((s) => s.toLowerCase().replace("–", "-").includes(q))))
       .sort(compareRows(order, mask));
   }, [checked, current, find, mask, order, rows, skip, topic]);
-  // Who the card was last of. On rows a command is seen in the list before its answer: until it comes the card stays theirs.
+  // Who the card was last of. A command is seen in the list before its answer: until it comes the card stays theirs.
   const cursor = useRef<{ id: number; pos: number; next?: number; previous?: number } | null>(null);
   const match = visible.find((r) => r.id === selected);
   const focused = reading ? rows.find((r) => r.id === member)
@@ -250,7 +234,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     return visible.find((r) => r.id === (delta > 0 ? c.next : c.previous))
       ?? (delta > 0 ? visible[c.pos] ?? visible[0] : visible[c.pos - 1]);
   }
-  const stale = offline || (reading && !!chatVersion && chatVersion !== row?.version);
+  const stale = reading && !!chatVersion && chatVersion !== row?.version;
   const locked = previewId !== null || working || stale || !!row?.archiveBehind || (reading && !chatVersion);
   const active = useMemo(() => picked.filter((id) => visible.some((r) => r.id === id)), [picked, visible]);
   async function save(preferences: Prefs) {
@@ -489,7 +473,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
           {canChat(row) && !mask && <button disabled={locked || !board.chatReady} className="sf-primary" onClick={() => launch(row)}>ChatSpace<ArrowUpRight /></button>}
           <button onClick={() => step(1)} disabled={!neighbour(1)}>Дальше</button>
         </div>
-        <Reader key={row.id} user={user} binding={source.binding} boardKey={queryKey} row={row} target={target} mask={mask}
+        <Reader key={row.id} user={user} binding={source.binding} row={row} target={target} mask={mask}
           close={closeReader} onVersion={setChatVersion} refresh={reload} />
       </> : <div className="sf-footer"><span>В списке <b>{visible.length}</b></span><span>Писали сегодня <b>{visible.filter((r) => r.today).length}</b></span>
         <span>С оплатой <b>{visible.filter((r) => r.payments).length}</b></span><b className="sf-profit">{total(visible)}</b></div>}

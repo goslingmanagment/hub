@@ -4,13 +4,11 @@ import { Link, useSearchParams } from "react-router";
 import { Button, Spinner } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
-import { Freshness } from "@/shared/Freshness";
 import { useSectionPath } from "@/shared/links";
 import { perHourMills } from "@/shared/metrics";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { NO_NORMS } from "@/shared/shiftNorms";
 import { shiftsWindow } from "@/shared/shiftsWindow";
-import type { PeriodDays } from "@/shared/stalePeriod";
 import type { UsePeriod } from "@/shared/usePeriod";
 import { TodaySales } from "@/studio/TodaySales";
 import { SalesFilters } from "@/studio/SalesFilters";
@@ -111,11 +109,6 @@ export default function StudioSales({
   quality,
   retry,
   busy,
-  updated,
-  refresh,
-  refreshing,
-  stale,
-  before,
   empty,
 }: {
   model?: ShiftsModel;
@@ -128,20 +121,12 @@ export default function StudioSales({
   quality: "loading" | "ready" | "failed";
   retry: () => void;
   busy: boolean;
-  updated: number;
-  refresh: () => void;
-  refreshing: boolean;
-  stale: boolean;
-  /** `model` is still of the period before: its days (shared/stalePeriod.ts). */
-  before: PeriodDays | null;
   empty?: ReactNode;
 }) {
   const [query, setQuery] = useSearchParams();
   const { spec, period: dates, today } = period;
-  const asked = shiftsWindow(dates);
-  const range = model?.window ?? asked;
-  // The control says and steps from the period picked, also while the rows are of the one before.
-  const filters = <SalesFilters spec={spec} range={before ? asked : range} today={today} change={change} />;
+  const range = shiftsWindow(dates);
+  const filters = <SalesFilters spec={spec} range={range} today={today} change={change} />;
   function change(spec: PeriodSpec, row = "", parent = false) {
     const next = withPeriod(query, spec);
     for (const k of ["salesRow", "salesDay", "salesFrom", "salesTo", "salesShift", "salesMetric", "above", "all", "journalRows"]) next.delete(k);
@@ -163,11 +148,7 @@ export default function StudioSales({
   const columns = useMemo(() => model?.columns.map(salesColumn) ?? [], [model?.columns]);
   const parentFrom = query.get("salesFrom");
   const parentTo = query.get("salesTo");
-  const previous = before
-    ? "Сравнение с предыдущим периодом"
-    : dates.current && now
-      ? "Сравнение с " + dates.previousLabel + " до " + formatTimeOfDay(now) + " МСК"
-      : "Сравнение с " + dates.previousLabel;
+  const previous = "Сравнение с " + dates.previousLabel + (dates.current && now ? " до " + formatTimeOfDay(now) + " МСК" : "");
   return (
     <div className="wb-studio">
       <TodaySales
@@ -181,10 +162,8 @@ export default function StudioSales({
         empty={empty}
         waiting={!model && !empty}
         previous={previous}
-        stale={before}
-        next={span(asked.from, asked.to)}
-        offTotal={mine || !model || before ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
-        explanation={model && !before && <SaleDetails outside={model.outside} mine={mine} />}
+        offTotal={mine || !model ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
+        explanation={model && <SaleDetails outside={model.outside} mine={mine} />}
         filters={home ? filters : <span className="dailyFilters">{span(range.from, range.to)}</span>}
         openDays={(range, key) => change({ kind: "range", ...range }, key, true)}
         notice={
@@ -208,7 +187,6 @@ export default function StudioSales({
             </span>
           ) : null
         }
-        freshness={home && <Freshness updatedAt={updated} stale={stale} onRefresh={refresh} refreshing={refreshing} />}
       />
     </div>
   );

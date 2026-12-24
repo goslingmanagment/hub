@@ -5,7 +5,6 @@ import { toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
-import { useLivePollInterval } from "@/shared/live";
 import { homeKeyOf } from "@/shared/nav";
 import { legacyHome } from "./legacyHome";
 
@@ -21,7 +20,6 @@ function readLocal(id: number) {
 }
 
 export function usePreferences(id: number) {
-  const poll = useLivePollInterval(60_000);
   const client = useQueryClient();
   const [trial, setTrial] = useState<WorkboardHomePreferences | null>(null);
   const read = useQuery({
@@ -32,7 +30,6 @@ export function usePreferences(id: number) {
       return view;
     },
     refetchOnWindowFocus: "always",
-    refetchInterval: preview ? 30_000 : poll,
   });
   const revision = read.data?.revision;
   const legacy = useMemo(() => !preview && revision === 0 ? readLocal(id) : undefined, [id, revision]);

@@ -48,19 +48,6 @@
         window.__wbFrame = early;
       })()
     </script>
-    <!--
-      Hub may send this page with the first answers of its screen inside (`workboardBoot`, the runtime's
-      api/workboard-document.ts), each a call of `__wb` at the end of the body; src/shared/bootFetch.ts takes them from here.
-    -->
-    <script>
-      window.__wb = function (url, status, body) {
-        window.__wb.got[url] = { status: status, body: body, at: Date.now() };
-        window.dispatchEvent(new Event("wb:boot"));
-        // The streamed script can hold a second copy of a whole journal until the tab closes.
-        document.currentScript?.remove();
-      };
-      window.__wb.got = {};
-    </script>
     <title>Workboard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- The app's own Inter (src/app/fonts): Russian and digits are on every screen; the wider subsets load when met. -->

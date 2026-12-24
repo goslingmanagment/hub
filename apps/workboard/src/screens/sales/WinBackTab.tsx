@@ -529,15 +529,7 @@ export function WinBackTab() {
 
   return (
     <>
-      <SalesHeader
-        updatedAt={query.dataUpdatedAt}
-        stale={query.isRefetchError}
-        onRefresh={() => {
-          void query.refetch();
-          if (isOwner) void approaches.refetch();
-        }}
-        refreshing={query.isFetching}
-      />
+      <SalesHeader read={query} />
       <div className="wb-content">
         {page !== null && (
           <Notice

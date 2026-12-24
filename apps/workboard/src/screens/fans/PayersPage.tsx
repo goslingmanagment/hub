@@ -134,7 +134,7 @@ export function PayersPage() {
       .filter((row) => lower === "" || [row.fan.username, row.fan.displayName, row.fan.pageAlias, row.fan.platformUserId].some((part) => part?.toLowerCase().includes(lower)));
   }, [awaiting, payers.data, query, retention]);
 
-  // Another filter, order, period or place of the list: the rows of the answer before stay, pale, until its own come.
+  // Another filter, order or place of the list: the rows of the answer before stay, pale, until its own come.
   const waiting = !awaiting && listQuery.isPlaceholderData;
   const items: Row[] = awaiting ? (awaitingRows ?? []).slice(offset, offset + LIMIT) : listQuery.data?.items ?? [];
   const total = awaiting ? awaitingRows?.length ?? 0 : listQuery.data?.total ?? 0;
@@ -179,13 +179,13 @@ export function PayersPage() {
   const countLine = awaiting
     ? `${formatCount(total)} из ${formatCount(payers.data?.total ?? 0)} ${ruPlural(payers.data?.total ?? 0, "платящего", "платящих", "платящих")}`
     : [fansWord(total), filterNote(retention)].filter(Boolean).join(" · ");
-  const shown = useKept({ awaiting, period: periodKey, lifetime, countLine }, waiting);
+  const shown = useKept({ awaiting, countLine }, waiting);
   const window = listQuery.data?.period;
   const asOf = awaiting ? null : listQuery.data?.period.asOf ?? null;
 
   const header = (
     <PageHeader
-      window={!awaiting && !shown.lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
+      window={!awaiting && !lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
         ? formatDayRange(window.fromBusinessDate, window.toBusinessDateInclusive)
         : undefined}
       fresh={asOf ? { at: asOf, onRefresh: () => void listQuery.refetch(), refreshing: listQuery.isFetching && !listQuery.isLoading } : undefined}
@@ -308,7 +308,7 @@ export function PayersPage() {
               <col className="fan-payers-rank" />
               <col />
               {showPages && <col className="fan-payers-pages" />}
-              {!shown.lifetime && <col className="fan-payers-window" />}
+              {!lifetime && <col className="fan-payers-window" />}
               <col className="fan-payers-lifetime" />
               {showSubscription && <col className="fan-payers-subscription" />}
               <col className="fan-payers-last" />
@@ -319,8 +319,8 @@ export function PayersPage() {
                 <th scope="col" className="num fan-rank">#</th>
                 <th scope="col">Фан</th>
                 {showPages && <th scope="col">Страницы</th>}
-                {!shown.lifetime && <SortHeader label={periodColumn(shown.period)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
-                <SortHeader label="За всё время" sortKey={shown.lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={shown.lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
+                {!lifetime && <SortHeader label={periodColumn(periodKey)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
+                <SortHeader label="За всё время" sortKey={lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
                 {showSubscription && <th scope="col">Подписка</th>}
                 <SortHeader label="Последняя покупка" sortKey="lastTransactionAt" sortBy={sortBy} dir={sortDir} enabled={sortable} align="left" onSort={(key, dir) => update({ sortBy: key, dir: dir === "desc" ? null : dir })} />
                 <th scope="col" className="fan-menu-col"><span className="sr-only">Действия со строкой</span></th>
@@ -393,7 +393,7 @@ export function PayersPage() {
         <p>«Ждут ответа» — фан написал последним. Массовая рассылка здесь считается ответом, поэтому в расширении у чаттера такой фан может быть в очереди, а здесь нет.</p>
         <p>«Обновлено» — когда Hub в последний раз получил все деньги этих страниц.</p>
       </Disclosure>
-      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={shown.period} owner={role === "owner"} onClose={closePanel} />}
+      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={periodKey} owner={role === "owner"} onClose={closePanel} />}
     </div>
   );
 }

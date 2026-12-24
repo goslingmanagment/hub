@@ -1,11 +1,10 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type { AccountStartResponse } from "@agency_hub_core/contracts";
 import { accountStartBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { previewId } from "@/app/document";
 import { kernel } from "./hub.js";
-import { useLivePollInterval } from "./live.js";
 import type { WorkboardNav } from "./nav.js";
-import { useAnswer } from "./rows/useBuilt.js";
+import { useAnswerOrAsk } from "./rows/useBuilt.js";
 import { homePath, useMe, type Role } from "./useMe.js";
 
 /**
@@ -27,31 +26,21 @@ export function boardHome(role: Role | null, nav: Pick<WorkboardNav, "data" | "i
   return role === "chatter" && nav.data?.newcomer === true ? START_PATH : homePath(role);
 }
 
-const start: WbBuilder<Record<never, never>, AccountStartResponse | null> = accountStartBuilder;
+/**
+ * Where the person is paid is in no row: a session that is told the words (`words`) asks Hub, as Hub itself reads it for them
+ * (modules/people). The rest are told of them only that they are written.
+ */
+const start: WbBuilder<{ words: boolean }, AccountStartResponse | null> = {
+  ...accountStartBuilder,
+  build: (rows, { words }, viewer, now) => (words ? null : accountStartBuilder.build(rows, {}, viewer, now)),
+};
 const startQuery = queryOptions({
   queryKey: START_KEY,
   queryFn: ({ signal }) => kernel.accountStart({ signal }),
   staleTime: 30_000,
 });
-const ALL = {};
 
-/**
- * Where the person is paid is in no row: a session that is told the words asks Hub, as Hub itself reads it for them
- * (modules/people). The rest are told of them only that they are written.
- */
 export function useAccountStart() {
   const { narrow } = useMe();
-  const toldWords = !narrow && previewId === null;
-  const poll = useLivePollInterval(60_000);
-  // A step closes when Hub sees it: the screen reads again while it is open.
-  const asked = { ...startQuery, refetchInterval: (query: { state: { data?: AccountStartResponse } }) => (startOpen(query.state.data) ? poll : false) };
-  const ofRows = useAnswer(start, toldWords ? null : ALL, asked);
-  const ofHub = useQuery({ ...asked, enabled: toldWords });
-  return toldWords ? ofHub : ofRows;
-}
-
-/** «Начало» is in the menu and is the home: a newcomer with a step still open. */
-export function startOpen(data: AccountStartResponse | undefined): boolean {
-  const start = data?.start;
-  return start !== null && start !== undefined && start.newcomer && start.done < start.total;
+  return useAnswerOrAsk(start, { words: !narrow && previewId === null }, startQuery);
 }

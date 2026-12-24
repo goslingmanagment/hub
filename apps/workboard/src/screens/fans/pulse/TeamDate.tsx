@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
 import { toast } from "sonner";
-import type { FanPulseDate, FanPulseList } from "@agency_hub_core/contracts";
+import type { FanPulseDate } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
 import { day } from "../sources/model.js";
-import { pageKey } from "./pageData.js";
+import type { PulseBoard } from "./pageData.js";
 import type { Row } from "./model.js";
 
 type Schedule = NonNullable<FanPulseDate["schedule"]>;
@@ -18,9 +18,8 @@ const labels = {
 } satisfies Record<Schedule["purpose"], string>;
 
 /** The shared check is independent of the two marks in the current tab. */
-export function TeamDate({ row, user, board }: { row: Row; user: number; board: FanPulseList }) {
+export function TeamDate({ row, board }: { row: Row; board: PulseBoard }) {
   const { pageLabel } = board.page;
-  const client = useQueryClient();
   const current = row.teamDate?.schedule;
   // The input is a Moscow calendar day, regardless of the browser's time zone.
   const tomorrow = new Date(Date.parse(board.asOf) + (24 + 3) * 3_600_000).toISOString().slice(0, 10);
@@ -40,10 +39,6 @@ export function TeamDate({ row, user, board }: { row: Row; user: number; board: 
     onError: (error) => toast.error(hubErrorStatus(error) === 409
       ? "Дата или чат уже изменились. Сверьте новое состояние."
       : hubErrorStatus(error) === 400 ? "Выберите будущий день по Москве." : "Не удалось подтвердить изменение даты. Проверьте очередь."),
-    onSettled: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: pageKey(user, pageLabel) }),
-        client.invalidateQueries({ queryKey: ["fanPulsePages", user] })]);
-    },
   });
   const busy = save.isPending;
   return <section className="fp-date">

@@ -1,26 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { shiftReviewCounts } from "@agency_hub_core/contracts";
+import { teamChatterNumbersBuilder } from "@agency_hub_core/shared";
 import { reviewWaits } from "@agency_hub_core/ui/shiftReview";
 
-import type { DemoRequest } from "../packages/demo/core.ts";
-import { teamHandlers } from "../packages/demo/fixtures/team.ts";
 import { reviewOf, shiftReviewNumbers } from "../packages/demo/fixtures/team-review.ts";
 import { MIN, teamWorld } from "../packages/demo/fixtures/team-world.ts";
+import { builtOf } from "../packages/demo/fixtures/workboard-rows.ts";
 
-// The demo's shift numbers (packages/demo/fixtures/team.ts): one shift says one set of numbers on its card and in a
+// The demo's shift numbers (packages/demo/fixtures/rows-shifts.ts): one shift says one set of numbers on its card and in a
 // period of that shift alone, and its numbers follow its review across the late purchase of its PPV.
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 
-function request(query: Record<string, string>): DemoRequest {
-  return { params: {}, query, body: null, now: NOW, role: "owner" };
-}
-
-type Answer = Exclude<ReturnType<NonNullable<typeof teamHandlers.teamChatterNumbers>>, { statusCode: number }> & {
-  chatters: Array<{ userId: number; week: Record<string, unknown>; shifts: Array<{ startedAt: string; endedAt: string; numbers: Record<string, unknown> }> }>;
-};
-
-const read = (query: Record<string, string>) => teamHandlers.teamChatterNumbers!(request(query)) as unknown as Answer;
+const read = (query: { from: string; to: string; userId?: number }) =>
+  builtOf(teamChatterNumbersBuilder, { params: {}, query: {}, body: null, now: NOW, role: "owner" }, query);
 
 describe("demo shift numbers", () => {
   it("says the same numbers on a shift's card and in a period of that shift alone", () => {
@@ -30,9 +23,9 @@ describe("demo shift numbers", () => {
     for (const { userId, shift } of shifts) {
       // The window holds the middle of its work alone (as Hub's reads place a shift).
       const middle = Math.floor((Date.parse(shift.startedAt) + Date.parse(shift.endedAt) - 1) / 2);
-      const alone = read({ from: new Date(middle).toISOString(), to: new Date(middle + 1).toISOString(), userId: String(userId) });
+      const alone = read({ from: new Date(middle).toISOString(), to: new Date(middle + 1).toISOString(), userId });
       expect(alone.chatters).toHaveLength(1);
-      const period = alone.chatters[0]!.week;
+      const period: Record<string, unknown> = { ...alone.chatters[0]!.week };
       for (const [key, value] of Object.entries(shift.numbers)) {
         // A period's reply median and fans left waiting are the average of its shifts': whole numbers of one.
         const expected = key === "replyMedianSeconds" && typeof value === "number" ? Math.round(value)

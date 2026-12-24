@@ -6,8 +6,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath, useRowBackState } from "@/shared/links";
-import { usePrefetch } from "@/shared/prefetch";
-import { reviewTarget } from "@/shared/reviewTarget";
+import { reviewAhead } from "@/shared/reviewRead";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, UNANSWERED_NOW_LABEL } from "@/shared/metrics";
 import { usePageFilter } from "@/shared/usePageFilter";
 import type { PersonCard, PersonShift } from "./data.js";
@@ -34,7 +33,6 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
   const { page } = usePageFilter();
   const backLabel = card.person?.username ?? "Человек";
   const rowState = useRowBackState(backLabel);
-  const prefetch = usePrefetch();
   const numbersFailed = card.quality === "failed";
 
   const whens = useMemo(() => new Map(card.shifts.map((row) => [row.startedAt, shiftWhen(row)])), [card.shifts]);
@@ -168,10 +166,10 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
       columns={columns}
       rows={card.shifts}
       rowKey={(row) => row.startedAt}
-      {...(canOpen ? { rowHref: (row: PersonShift) => shiftPath(userId, row.startedAt, location.search), rowState, rowIntent: (row: PersonShift) => prefetch(reviewTarget(userId, row.startedAt)) } : {})}
+      {...(canOpen ? { rowHref: (row: PersonShift) => shiftPath(userId, row.startedAt, location.search), rowState, rowIntent: (row: PersonShift) => reviewAhead(userId, row.startedAt) } : {})}
       defaultSort={{ key: "when", direction: "desc" }}
       loading={card.main === "loading"}
-      refreshing={card.refreshing && card.kept === null}
+      refreshing={card.read.isFetching && card.main === "ready"}
       skeletonRows={5}
     />
   );

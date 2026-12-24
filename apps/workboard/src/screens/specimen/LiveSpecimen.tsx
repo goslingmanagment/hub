@@ -72,11 +72,11 @@ export const LIVE_STALE: LiveShift = {
   stalePages: [{ pageLabel: "mia-2", lagMinutes: 25 }],
 };
 
-const STATES: Array<{ title: string; shift: LiveShift; asOf?: string }> = [
+const STATES: Array<{ title: string; shift: LiveShift }> = [
   { title: "Кто ждёт", shift: LIVE_FULL },
   { title: "Никто не ждёт", shift: LIVE_EMPTY },
   { title: "Написал снова, ждёт меньше 20 минут", shift: LIVE_CAME_BACK },
-  { title: "Данные страницы опаздывают, опрос не ответил", shift: LIVE_STALE, asOf: "14:32" },
+  { title: "Данные страницы опаздывают", shift: LIVE_STALE },
 ];
 
 export function LiveSpecimenSection() {
@@ -88,9 +88,9 @@ export function LiveSpecimenSection() {
       <div className="grid gap-4 xl:grid-cols-2">
         {STATES.map((state) => (
           <Card key={state.title} title={state.title}>
-            <ShiftLiveView shift={state.shift} asOf={state.asOf ?? null} />
+            <ShiftLiveView shift={state.shift} />
             <div className="mt-4 border-t border-line-soft pt-3">
-              <ShiftLiveView shift={state.shift} asOf={state.asOf ?? null} compact />
+              <ShiftLiveView shift={state.shift} compact />
             </div>
           </Card>
         ))}

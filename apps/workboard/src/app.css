@@ -396,28 +396,23 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: var(--ui-text-3);
-    font-size: var(--ui-fs-14);
-    line-height: var(--ui-lh-14);
-    white-space: nowrap;
-  }
-
-  .wb-fresh--stale {
-    color: var(--ui-warn-text);
-  }
-
-  .wb-fresh--button {
     margin: -4px -8px;
     padding: 4px 8px;
     border: 0;
     border-radius: var(--ui-radius-sm);
     background: transparent;
+    color: var(--ui-text-3);
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
     transition: background-color var(--ui-fast), color var(--ui-fast);
   }
 
-  .wb-fresh--button:hover {
+  .wb-fresh--old {
+    color: var(--ui-warn-text);
+  }
+
+  .wb-fresh:hover {
     background: var(--ui-hover);
     color: var(--ui-text);
   }

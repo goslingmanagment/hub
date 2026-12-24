@@ -1,12 +1,15 @@
-import { Fragment, useCallback, useMemo, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { RotateCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Skeleton, Tabs } from "@agency_hub_core/ui";
+import { Skeleton, Spinner, Tabs } from "@agency_hub_core/ui";
 import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
+import { useHalfMinute } from "@agency_hub_core/ui/components/ticker";
 import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofapiStatus";
 import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
+import { formatAgo, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
 import { fanPagesQuery } from "@/shared/reads";
 import { kernel } from "@/shared/hub";
@@ -84,11 +87,30 @@ export function FansTabs() {
   return <Tabs label="Фаны" items={FAN_TABS.map((tab) => ({ to: { pathname: tab.to, search: query }, label: tab.label, end: tab.to === "/fans" }))} />;
 }
 
+/** How old Hub's own copy of a list is. The words are the button; «Обновляем…» answers a press alone. */
 export interface PageFreshness {
   at: string;
-  onRefresh?: () => void;
-  refreshing?: boolean;
-  frozen?: boolean;
+  onRefresh: () => void;
+  refreshing: boolean;
+}
+
+function CopyAge({ at, onRefresh, refreshing }: PageFreshness) {
+  const now = useHalfMinute(true);
+  const [pressed, setPressed] = useState(false);
+  // The read the press began, or joined, is over.
+  useEffect(() => (refreshing ? () => setPressed(false) : undefined), [refreshing]);
+  const busy = pressed && refreshing;
+  const taken = Date.parse(at);
+  const press = () => {
+    setPressed(true);
+    onRefresh();
+  };
+  return (
+    <button type="button" className="wb-fresh" onClick={press} disabled={busy} title="Обновить сейчас">
+      {busy ? <Spinner /> : <RotateCw size={14} strokeWidth={1.75} aria-hidden />}
+      {busy ? "Обновляем…" : `Обновлено в ${formatTimeOfDay(taken)}, ${formatAgo(taken, Math.max(now, taken))}`}
+    </button>
+  );
 }
 
 /** Each branch renders one header. Removing a temporary second header after scroll restoration moves the list. */
@@ -125,7 +147,7 @@ export function PageHeader({ title, description, actions, window, fresh, back }:
       actions={<>{actions}{screen?.period ? <PeriodControl /> : null}</>}
       pageFilter={filter}
       {...(meta !== undefined ? { meta } : {})}
-      {...(fresh ? { updatedAt: Date.parse(fresh.at), refreshing: fresh.refreshing ?? false, ...(fresh.onRefresh ? { onRefresh: fresh.onRefresh } : {}) } : {})}
+      {...(fresh ? { aside: <CopyAge {...fresh} /> } : {})}
       {...(card || screen?.id === "fans-by-spend-list" ? {} : { tabs: <FansTabs /> })}
       {...(backTarget ? { back: backTarget } : {})}
     />

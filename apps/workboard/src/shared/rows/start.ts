@@ -1,16 +1,15 @@
 import { streamWorkboard } from "@kernel/sdk";
-import type { WorkboardLiveTopic, WorkboardSnapshot } from "@agency_hub_core/contracts";
-import type { WireChange } from "@agency_hub_core/shared";
+import type { WorkboardSnapshot } from "@agency_hub_core/contracts";
 import { frameDocument, previewId } from "@/app/document";
 import { goSignIn, kernel, onWritten, queryClient, streamOptions } from "../hub.js";
-import { setLiveActive, setStaleBuild } from "../live.js";
 import { homeKeyOf, NAV_KEY } from "../nav.js";
+import { setNewBuild } from "../newBuild.js";
 import { ME_KEY } from "../useMe.js";
 import { takeSnapshot } from "./boot.js";
 import type { FeedPage, FeedPort } from "./feed.js";
-import { rereadObjects, topicsOf } from "./signals.js";
+import { createRereader } from "./signals.js";
 import { RowsTab } from "./tab.js";
-import { rowsTab, setRowsTab } from "./useBuilt.js";
+import { setRowsTab } from "./useBuilt.js";
 
 /** Workboard's rows on Hub's client: started once, before the first drawing (main.tsx). */
 
@@ -33,18 +32,6 @@ const page: FeedPage = {
   onHidden: (gone) => listen(document, "visibilitychange", () => { if (page.hidden()) gone(); }),
 };
 
-const topicListeners = new Set<(topics: readonly WorkboardLiveTopic[]) => void>();
-/** What changed, for the reads that ask Hub on the spot; none — a word of Hub with nothing in it. */
-export function onTopics(listener: (topics: readonly WorkboardLiveTopic[]) => void): () => void {
-  topicListeners.add(listener);
-  return () => { topicListeners.delete(listener); };
-}
-
-export function tellTopics(changes: readonly WireChange[] | "all"): void {
-  const topics = topicsOf(changes);
-  for (const listener of [...topicListeners]) listener(topics);
-}
-
 /** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
 const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
 
@@ -52,8 +39,8 @@ const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnima
 export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav">;
 
 /**
- * The page's rows into this tab; a page without them (null) reads as it always did. The extension's frame of every screen
- * gets its own from the port (framed.ts).
+ * The rows into this tab: the page's, or asked for at once when it came without them (null). The extension's frame of every
+ * screen gets its own from the port (framed.ts), the frames of version 2 have none.
  */
 export function startRows(): WholePage | null {
   if (frameDocument) return null;
@@ -62,26 +49,20 @@ export function startRows(): WholePage | null {
     goSignIn();
     return null;
   }
-  // «Глазами чаттера» has rows of its own: the page's are the owner's. Whether there are any only Hub says.
-  if (snapshot === null && previewId === null) return null;
+  const rereader = createRereader(queryClient, { hidden: page.hidden });
   const tab = new RowsTab({
     ask: (query) => kernel.workboardRows({ query }), port, page, onceDrawn,
-    onChanges(changes) {
-      tellTopics(changes);
-      if (changes !== "all") rereadObjects(queryClient, changes);
-    },
-    onLink: (state) => setLiveActive(state !== "down"),
-    onOff(build) {
-      setLiveActive(false);
-      if (build !== undefined) setStaleBuild(build);
-      setRowsTab(null);
-    },
+    onChanges: rereader.hear,
+    onOtherBuild: setNewBuild,
     onSignedOut() {
       if (previewId === null) goSignIn();
       else void queryClient.invalidateQueries({ queryKey: ME_KEY });
     },
   });
-  onWritten(async (cursor, pending) => { if (rowsTab() === tab) await tab.wrote(cursor, pending); });
+  // What changed while the tab was hidden is asked for at once, before the stream's next word.
+  page.onReturn(() => rereader.hear([]));
+  onWritten((cursor, pending) => tab.wrote(cursor, pending));
+  // «Глазами чаттера» has rows of its own: the page's are the owner's.
   const whole = previewId === null ? snapshot : null;
   if (whole !== null) {
     queryClient.setQueryData(ME_KEY, whole.me);

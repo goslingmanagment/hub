@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { personNameForms, type OffPlatformPendingResponse, type SaleDisputeResponse, type ShiftReportLineFacts } from "@agency_hub_core/contracts";
 import { Badge, Button, ErrorState, Fan, Modal, Money, Notice, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
@@ -10,7 +10,6 @@ import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
 import { useMe } from "@/shared/useMe";
-import { dropMatters } from "./answered";
 import { useNobodySales, useOffPlatform, useUnlinkedDecisions } from "./data";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
@@ -33,16 +32,6 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
 };
 const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind;
 const plural = (count: number, one: string, few: string, many: string) => `${count} ${ruPlural(count, one, few, many)}`;
-
-function useDone(onClose: () => void) {
-  const queryClient = useQueryClient();
-  return (answered: Parameters<typeof dropMatters>[1]) => {
-    dropMatters(queryClient, answered);
-    void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    void queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
-    onClose();
-  };
-}
 
 /** The facts the rule read of the sale, in words (the same facts the person's «почему» shows). */
 function FactsList({ facts }: { facts: ShiftReportLineFacts }) {
@@ -82,7 +71,6 @@ function SaleLine({ sale }: { sale: NonNullable<SaleDisputeResponse["sale"]> }) 
 
 /** The owner's dispute of a sale: both statements, the facts, the four answers with what each gives. */
 export function DisputeModal({ transactionId, claimId, onClose }: { transactionId: number | null; claimId: number | null; onClose: () => void }) {
-  const done = useDone(onClose);
   const { narrow } = useMe();
   const read = useQuery({
     queryKey: ["sale-claims", "dispute", transactionId, claimId],
@@ -140,9 +128,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       toast.success(answer.versions.length > 0
         ? `Решение записано: ${plural(answer.versions.length, "отчёт получил", "отчёта получили", "отчётов получили")} новую версию`
         : "Решение записано");
-      const saleId = transactionId ?? read.data?.sale?.transactionId ?? null;
-      done(({ kind, evidence, object }) => (kind === "sale.dispute" || kind === "sale.pot_offer")
-        && ((saleId !== null && evidence.transactionId === saleId) || (claimId !== null && object?.id === String(claimId))));
+      onClose();
     },
   });
   // A decision is given once: recorded, its buttons stay off for as long as the window takes to close.
@@ -414,11 +400,9 @@ function OffPlatformLine({ report, line, onDone }: { report: PendingReport; line
 
 /** A report's «мимо площадки»: each line confirmed on a page of the report (it enters its sum) or rejected. */
 export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClose: () => void }) {
-  const queryClient = useQueryClient();
   const read = useOffPlatform(shiftId);
   const report = read.data?.reports[0];
   const refresh = async () => {
-    void queryClient.invalidateQueries({ queryKey: ["matters"] });
     const answer = await read.refetch();
     if ((answer.data?.reports.length ?? 0) === 0) onClose();
   };
@@ -442,15 +426,9 @@ export function OffPlatformModal({ shiftId, onClose }: { shiftId: number; onClos
 }
 
 /** All open nobody sales (owner-only, H8): live solo-page suggestion, «Отдать <имя>», pick another person, «Оставить», and «Ждёт отчёта». */
-export function NobodyModal({ week, onClose }: { week?: string | undefined; onClose: () => void }) {
-  const queryClient = useQueryClient();
+export function NobodyModal({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<Record<number, number>>({});
-  const read = useNobodySales(week);
-  // Ends when the list is read again (its key is under the claims'): until then the decided sale is still in it, the buttons off.
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["matters"] });
-    return queryClient.invalidateQueries({ queryKey: ["sale-claims"] });
-  };
+  const read = useNobodySales();
   const give = useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (input: { transactionId: number; userId: number; name: string }) =>
@@ -459,7 +437,6 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       if (reason === "already_decided" || reason === "not_nobody") {
         toast.error("Эта продажа уже решена: список обновлён");
-        void refresh();
       } else {
         writeFailed(error);
       }
@@ -472,7 +449,6 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
             ? `Отдано ${vars.name}: добавлено в открытый черновик`
             : `Отдано ${vars.name}: ждёт следующего отчёта`,
       );
-      return refresh();
     },
   });
   const keep = useMutation({
@@ -483,17 +459,13 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       if (reason === "already_decided") {
         toast.error("Часть продаж уже решена: список обновлён");
-        void refresh();
       } else {
         writeFailed(error);
       }
     },
     onSuccess: (answer, vars) => {
       toast.success(`Оставлены ничьими: ${answer.kept}`);
-      const reread = refresh();
-      if (!vars.all) return reread;
-      onClose();
-      return undefined;
+      if (vars.all) onClose();
     },
   });
   const data = read.data;
@@ -628,16 +600,10 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
 
 /** Decisions carried over from the ledger whose sale its text did not name: each with the sales it may be. */
 export function UnlinkedModal({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient();
   const read = useUnlinkedDecisions();
   const link = useMutation({
     mutationFn: (input: { decisionId: number; transactionId: number }) => kernel.saleDecisionLink({ params: { decisionId: input.decisionId }, body: { transactionId: input.transactionId } }),
-    onSuccess: () => {
-      toast.success("Привязано: решение встало на продажу");
-      void queryClient.invalidateQueries({ queryKey: ["matters"] });
-      // The answer lasts until the list is read again: the tied decision is still in it, its buttons off.
-      return read.refetch();
-    },
+    onSuccess: () => { toast.success("Привязано: решение встало на продажу"); },
   });
   const off = useMoneyOff() || link.isPending;
   return (

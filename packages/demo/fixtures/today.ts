@@ -2,13 +2,13 @@
  * Workboard «Сегодня» and the person's paired shifts (products package W) in the demo, made of the rows (rows-home.ts,
  * rows-shifts.ts). `hub-demo-scenario`: `today-first` — a team lead's first days (the card «Первый день»); `today-noteam` — a team
  * lead with no team yet; `today-empty` — nothing anywhere (every empty state); `chatter-lead` — the chatter leads «Mia
- * Hart» (shell.ts). «Сейчас» of the shift going on (`accountShiftLive`): who waits now, by default; `shift-live-empty` —
+ * Hart» (shell.ts). «Сейчас» of the shift going on (the kind `shiftLive`): who waits now, by default; `shift-live-empty` —
  * nobody; `shift-live-stale` — a page whose data is late.
  */
 import {
   DEFAULT_HOME_PREFERENCES, workboardHomeViewSchema, type KernelOperationResponse, type WorkboardHomeView,
 } from "@agency_hub_core/contracts";
-import { accountCurrentShiftBuilder, accountShiftJournalBuilder, accountShiftLiveBuilder, teamNewcomersBuilder, workboardTodayBuilder } from "@agency_hub_core/shared";
+import { accountShiftJournalBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { demoUserByRole } from "../world.ts";
@@ -47,11 +47,7 @@ export const todayHandlers: DemoHandlers = {
     return saved;
   },
   accountShifts,
-  teamNewcomers: (request) => builtOf(teamNewcomersBuilder, request, {}) ?? demoError(403, "Forbidden", "«Новички» are the team lead's"),
   accountShiftJournal: (request) => builtOf(accountShiftJournalBuilder, request, journalAsked(request)) ?? demoError(503, "Service Unavailable", "The demo keeps no day so far back"),
-  accountCurrentShift: (request) => builtOf(accountCurrentShiftBuilder, request, {})!,
-  accountShiftLive: (request) => builtOf(accountShiftLiveBuilder, request, {})!,
-  workboardToday: (request) => builtOf(workboardTodayBuilder, request, {}),
   // The demo has one personal home per role.
   workboardPreviewChatters: () => {
     const { id, name, username, pages } = demoUserByRole("chatter");

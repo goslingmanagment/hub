@@ -43,7 +43,7 @@ function startBeforeThePageEnds(): PluginOption {
 /**
  * Vite's manifest names a chunk by its module only when the chunk is that module's alone; a screen whose chunk holds
  * another's code too (the report, the review, «Ждут вас») would have no name. Its name is added, so Hub finds every
- * screen's chunk by its file (packages/shared/src/workboard-boot.ts).
+ * screen's chunk by its file (the runtime's api/workboard-document.ts).
  */
 function nameEveryScreen(): PluginOption {
   return {

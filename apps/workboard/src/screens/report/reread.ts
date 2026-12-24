@@ -126,17 +126,6 @@ export function rereadOnChange(queryClient: QueryClient, shiftId: number | null,
   if (movesBoard(shownReport(queryClient, shiftId).report, topics)) void rereadAfterWrites(queryClient, shiftId, false);
 }
 
-/**
- * A Workboard tab seen again: what changed while it was hidden (`topics`) is read as at any change, and a board older
- * than a minute is read whatever the channel said. The shift on screen stays the one it is.
- */
-export function rereadOnReturn(queryClient: QueryClient, shiftId: number | null, topics: readonly WorkboardLiveTopic[]): void {
-  const { report, readAt } = shownReport(queryClient, shiftId);
-  // An old board with a write on its way: the write answers with the board, only a change is still to be read.
-  if (report === undefined || Date.now() - readAt < SHOW_KEEPS_MS || queryClient.isMutating() > 0) return rereadOnChange(queryClient, shiftId, topics);
-  void queryClient.invalidateQueries({ queryKey: reportKey(report.shift.id), exact: true });
-}
-
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Everything the screen reads of a board without asking whether it is there. */

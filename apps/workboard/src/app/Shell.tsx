@@ -7,16 +7,15 @@ import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/scre
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { forgetMenu, navWaiting, useMenuHolds, useWorkboardNav } from "@/shared/nav";
+import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { useNewBuild } from "@/shared/newBuild";
 import { boardHome } from "@/shared/start";
 import { RowsNote } from "@/shared/rows/RowsNote";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
-import { useLiveBridge } from "./useLiveBridge.js";
-import { useNavPrefetch } from "./navPrefetch.js";
-import { useScreensAhead } from "./screenCode.js";
+import { useCodeAhead } from "./codeAhead.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
 import { PRODUCT_BASE, previewId, routerBase } from "./document.js";
@@ -87,12 +86,11 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   // The menu's one read: «Начало» is listed while a newcomer has a step open (the address still opens it), «Обучение» while
   // the viewer has a page there, «Возврат фанов» while they have a source or a page of «Пульс».
   const nav = useWorkboardNav();
-  const holds = useMenuHolds(nav);
-  const reactivation = me.canReactivate && (!!holds?.sources || !!holds?.pulsePages);
+  const reactivation = me.canReactivate && (!!nav.data?.sources || !!nav.data?.pulsePages);
   // «Деньги»: the owner's always; anyone else's only while their right «видит свои деньги» is on.
   const money = me.isOwner || me.ownMoney;
-  const newcomer = holds?.newcomer === true;
-  const learn = holds?.learn === true;
+  const newcomer = nav.data?.newcomer === true;
+  const learn = nav.data?.learn === true;
   const menu = useMemo(() => role === null ? { upper: [], lower: [] }
     : productMenu("workboard", role, { newcomer, leads: me.leadsTeam, reactivation, money, learn }),
   [role, newcomer, me.leadsTeam, reactivation, money, learn]);
@@ -102,8 +100,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
   const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
-  const intentOf = useNavPrefetch(own, role !== null && role !== "chatter", lit);
-  useScreensAhead([...menu.upper, ...menu.lower]);
+  useCodeAhead([...menu.upper, ...menu.lower]);
   if (!user || role === null) return null;
   const preview = previewId !== null;
   return (
@@ -123,7 +120,6 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         menu={menu}
         current={lit}
         hrefOf={hrefOf}
-        intentOf={intentOf}
         counts={{ waiting }}
         account={preview ? null : { name: nav.data?.ownName ?? user.username, role, signOut, onAccount: () => navigate("/account") }}
         searchOpen={searchOpen}
@@ -141,7 +137,6 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
 function signOut() {
   void kernel.logout().catch(() => undefined).finally(() => {
     queryClient.clear();
-    forgetMenu();
     window.location.assign(`${signInHref(import.meta.env.BASE_URL)}&${NO_SILENT_SIGNIN.param}=${NO_SILENT_SIGNIN.value}`);
   });
 }
@@ -157,7 +152,7 @@ export function Shell() {
   // «←» comes back to the same place of the page; a new screen opens at its top (D16).
   useScrollMemory();
   const screenKey = useScreenKey();
-  useLiveBridge(screenKey);
+  useNewBuild(screenKey);
   const main = (
     <main className="wb-main">
       <RestoredPeriod.Provider value={restored}>

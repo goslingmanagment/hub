@@ -6,9 +6,6 @@ import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
 import { previewId } from "@/app/document";
 import type { TeamNorms } from "@/shared/shiftNorms";
-import { Keep } from "@/shared/Keep";
-import { StaleArea } from "@/shared/StaleArea";
-import type { PeriodDays } from "@/shared/stalePeriod";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
 import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
 import { PersonOverview } from "./PersonOverview";
@@ -34,13 +31,9 @@ type Props = {
   notice?: ReactNode;
   empty?: ReactNode;
   status?: ReactNode;
-  freshness?: ReactNode;
   full?: boolean;
   /** No rows yet: the table and the journal keep their places. */
   waiting?: boolean;
-  /** The rows are still of the period before (`range` is theirs); `next` — the one loading, in words. */
-  stale?: PeriodDays | null;
-  next?: string;
 };
 
 export function TodaySales({
@@ -59,11 +52,8 @@ export function TodaySales({
   notice,
   empty,
   status,
-  freshness,
   full = false,
   waiting = false,
-  stale = null,
-  next = "",
 }: Props) {
   const me = !!personal;
   const location = useLocation();
@@ -193,12 +183,9 @@ export function TodaySales({
   const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick: onPick, preview };
   const rollup = !!team;
   const sold = rows.some((r) => present(r.total));
-  // The height to keep is of the whole table and the whole journal: not of an empty period's words, nor of a part picked.
-  const kept = me ? "sales/mine" : full ? "sales/shifts" : "sales/today";
-  const part = !!caption || ["all", "above", "journalRows"].some((key) => search.has(key));
   return (
     <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales" tabIndex={-1}>
-      {!stale && preview && person && row && !date && (
+      {preview && person && row && !date && (
         <PersonOverview
           key={person + from + to}
           row={row}
@@ -257,8 +244,6 @@ export function TodaySales({
         {!collapsed && (
           <>
             {notice}
-            <StaleArea stale={stale} next={next}>
-            <Keep name={kept + (waiting || sold ? "/table" : "/none")} waiting={waiting}>
             {waiting ? <Skeleton className="dailyWaits" width="auto" height={442} radius={16} /> : sold ? (
               <>
                 <SalesTable {...table} />
@@ -270,7 +255,6 @@ export function TodaySales({
             {sold && (
               <footer>
                 <span>{rows.some((r) => r.previous) ? prevLabel : "Сравнение за этот период недоступно"}</span>
-                {freshness}
                 {me && !!offTotal ? (
                   <button className="all" onClick={() => setExplain(true)}>
                     В итоге учтены {money(offTotal)} вне смен <ChevronRight size={14} />
@@ -285,35 +269,29 @@ export function TodaySales({
                 )}
               </footer>
             )}
-            </Keep>
-            </StaleArea>
           </>
         )}
       </section>
       {!collapsed && (waiting || journal.length > 0) && (
-        <Keep name={kept + (waiting || !part ? "/journal" : "/part")} waiting={waiting}>
-        {waiting ? (
+        waiting ? (
           <section className="dailyJournal card dailyJournalWaits" aria-label="Журнал смен" aria-busy>
             <header><h2>Журнал смен</h2></header>
           </section>
         ) : (
-        <StaleArea stale={stale} quiet>
-        <HomeJournal
-          items={matches}
-          caption={caption}
-          note={note}
-          page={page}
-          reset={clear}
-          search={search}
-          update={update}
-          open={onVisit}
-          personal={me}
-          status={status}
-          usual={usual}
-        />
-        </StaleArea>
-        )}
-        </Keep>
+          <HomeJournal
+            items={matches}
+            caption={caption}
+            note={note}
+            page={page}
+            reset={clear}
+            search={search}
+            update={update}
+            open={onVisit}
+            personal={me}
+            status={status}
+            usual={usual}
+          />
+        )
       )}
       {explain && explanation && (
         <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>

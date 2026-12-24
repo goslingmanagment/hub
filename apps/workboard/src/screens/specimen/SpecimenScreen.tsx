@@ -331,8 +331,6 @@ export function SpecimenScreen() {
         period
         pageFilter
         actions={<Button variant="primary" icon={UserPlus} onClick={() => setModal("form")}>Пригласить</Button>}
-        updatedAt={Date.now() - 4 * 60_000}
-        onRefresh={() => toast.success("Обновлено: 6 чаттеров, 22 смены.")}
       />
       <div className="wb-content">
         <Notice title="Это образец дизайн-системы Workboard" action={<LinkButton size="sm" to="/shifts">К сменам</LinkButton>}>

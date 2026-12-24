@@ -17,20 +17,19 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { FanPulseCounts, FanPulseList, FanPulsePages } from "@agency_hub_core/contracts";
+import type { FanPulsePages } from "@agency_hub_core/contracts";
 import { carryParams } from "@/shared/links";
 import { part } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { usePulseScreenPages, useSourceLinks } from "@/shared/reactivation";
+import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
-import type { Figures } from "./figures.js";
-import { historiesKey, usePulseDesk, type PulseDesk } from "./pageData.js";
-import { hasBookmarks, useBookmarks, useMask } from "./bookmarks.js";
+import { historiesKey, usePulseDesk, type PulseBoard } from "./pageData.js";
+import { useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
 import { Details } from "./Details.js";
 import { Roster, type Column } from "./Roster.js";
-import { accessLost, clock, when } from "../sources/model.js";
+import { accessLost, when } from "../sources/model.js";
 import {
   collections,
   compare,
@@ -75,27 +74,27 @@ function Modes({ sources }: { sources: boolean }) {
 export function PulseScreen() {
   const { user, canReactivate } = useMe();
   const [params, setParams] = useSearchParams();
-  const { pages, counted, refresh: readAgain } = usePulseScreenPages(user?.id, canReactivate, params);
-  const links = useSourceLinks(user?.id, canReactivate);
+  const pages = usePulsePages(canReactivate);
+  const links = useSourceLinks(canReactivate);
   const privacy = useMask();
   const overview = useOverview();
-  const directory = pages.isError || pages.isPaused ? [] : (pages.data?.pages ?? []);
-  const hasSources = !!links.data?.sources.length && !links.isError;
+  const directory = pages.data?.pages ?? [];
+  const hasSources = !!links.data?.sources.length;
   const requested = params.has("pulsePage") || params.has("pulseModel");
   const source = params.has("source") || params.get("mode") === "sources" ||
-    (!requested && pages.isSuccess && !pages.isPaused && !directory.length && hasSources);
+    (!requested && pages.data !== undefined && !directory.length && hasSources);
   if (!canReactivate || !user) return <Sources />;
   if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
   const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
   const refresh = () => {
-    readAgain();
+    void pages.refetch();
     void links.refetch();
   };
   if (!params.has("pulsePage") && directory.length) {
     return (
       <PageSelector
         key={user.id}
-        read={counted}
+        busy={pages.isFetching}
         pages={directory}
         last={lastPages.get(user.id)}
         queue={requestedQueue(params)}
@@ -116,7 +115,7 @@ export function PulseScreen() {
           <div className="fp-blank" role="status">
             {pages.isPending
               ? "Проверяем доступ…"
-              : pages.isError || pages.isPaused
+              : pages.isError
                 ? "Не удалось загрузить страницы"
                 : directory.length
                   ? "Эта страница недоступна"
@@ -135,7 +134,6 @@ export function PulseScreen() {
       key={user.id}
       params={params}
       page={page}
-      known={counted.data?.pages.find((p) => p.pageLabel === page.pageLabel)?.counts}
       pages={directory}
       user={user.id}
       hasSources={hasSources}
@@ -157,7 +155,6 @@ function MaskControl({ mask, toggle }: { mask: boolean; toggle: () => void }) {
 function Page({
   params,
   page,
-  known,
   pages,
   user,
   hasSources,
@@ -167,8 +164,6 @@ function Page({
 }: {
   params: URLSearchParams;
   page: FanPulsePages["pages"][number];
-  /** The people in each queue as the directory last had them. */
-  known: FanPulseCounts | undefined;
   pages: FanPulsePages["pages"];
   user: number;
   hasSources: boolean;
@@ -178,19 +173,19 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const desk = usePulseDesk(user, pageLabel, known, queue);
+  const desk = usePulseDesk(pageLabel, page.counts, queue);
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
   }, [page.account, pageLabel]);
   const denied = accessLost(desk.error);
-  const { board: data, figures, readAt } = desk;
+  const { view, board: data, figures } = desk;
   useEffect(() => {
     if (data) lastPages.set(user, pageLabel);
   }, [user, pageLabel, data]);
   const refresh = () => {
     reload();
-    desk.refetch();
+    void desk.refetch();
   };
   return (
     <div className="wb-content fp-content">
@@ -198,14 +193,13 @@ function Page({
         <div className="fp-identity">
           <PageIdentity page={page} pages={pages} queue={queue} />
           {figures && <Coverage key={pageLabel} board={figures} page={pageLabel} />}
-          {readAt && <small title={"Данные Hub на " + when(readAt) + " МСК"}>{clock(readAt)} МСК</small>}
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
           {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} user={user} mask={mask} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button
-            title={readAt ? "Данные Hub на " + when(readAt) + " МСК" : "Обновить"}
+            title="Обновить"
             aria-label="Обновить данные"
             disabled={desk.fetching}
             onClick={refresh}
@@ -216,7 +210,7 @@ function Page({
       </header>
       <div className="fp-desk">
         {data && figures ? (
-          <Board key={pageLabel} params={params} desk={desk} board={data} figures={figures} mask={mask} user={user} />
+          <Board key={pageLabel} params={params} view={view} board={data} mask={mask} user={user} />
         ) : (
           <div className="fp-blank" role="status">
             {desk.pending ? (
@@ -261,28 +255,20 @@ const requestedQueue = (params: URLSearchParams) => options.find((opt) => params
 const defaultSort = (view: Collection): Sort =>
   view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" || view === "pause" ? "due" : "priority";
 
-function Board({ params, desk, board, figures, mask, user }: {
-  params: URLSearchParams; desk: PulseDesk; board: FanPulseList; figures: Figures; mask: boolean; user: number;
+function Board({ params, view, board, mask, user }: {
+  params: URLSearchParams; view: Collection; board: PulseBoard; mask: boolean; user: number;
 }) {
   const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
   const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
-  const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows, desk.whole);
+  const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows);
   const [query, setQuery] = useState("");
   const [lastRead, setLastRead] = useState<number>();
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
-  const { view, whole, complete, switching } = desk;
-  // Hub's figures while a part of the page is here; the marks of this tab are the browser's own.
-  const { done, marked } = useMemo(() => {
-    const shifts = (rows: Row[]) => rows.reduce((n, r) => r.shift ? n + 1 : n, 0);
-    const done = shifts(groups.seen.rows);
-    return { done, marked: done + shifts(groups.later.rows) };
-  }, [groups]);
-  const size = (name: Collection) => {
-    if (whole || name === "later" || name === "seen") return groups[name].rows.length;
-    return Math.max(0, (figures.counts[name] ?? 0) - (name === "shift" ? marked : 0));
-  };
+  // The marks of this tab are the browser's own.
+  const done = useMemo(() => groups.seen.rows.reduce((n, r) => r.shift ? n + 1 : n, 0), [groups]);
+  const size = (name: Collection) => groups[name].rows.length;
   const [order, setOrder] = useState<{ view: Collection; sort: Sort; reverse?: boolean }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
   const reverse = order?.view === view && !!order.reverse;
@@ -308,11 +294,10 @@ function Board({ params, desk, board, figures, mask, user }: {
     [found, filters, hasFilters, marks],
   );
   const rows = useMemo(() => {
-    if (switching) return [];
     // The shift collection is already ordered by priority. Filtering keeps that order.
     if (view === "shift" && sort === "priority" && !reverse) return cut ? pool.filter(cut) : pool;
     return (cut ? pool.filter(cut) : [...pool]).sort(compare(sort, reverse));
-  }, [pool, cut, view, sort, reverse, switching]);
+  }, [pool, cut, view, sort, reverse]);
   const { receipts, verified, uncertain } = useMemo(() => {
     const counts = { receipts: 0, verified: 0, uncertain: 0 };
     if (view !== "whaleRisk" && view !== "sent") return counts;
@@ -326,42 +311,24 @@ function Board({ params, desk, board, figures, mask, user }: {
     return counts;
   }, [view, found, filters, marks, cut]);
   const asked = params.get("member");
-  // What the browser looks for among everyone: it is not to be found in the first part of a queue alone.
-  const looking = !switching && !whole && (view === "seen" || view === "later"
-    || (!!asked && !board.rows.some((r) => String(r.member) === asked)) || !!key
-    || (!complete && (narrowed || sort !== "priority" || view === "whaleRisk" || view === "sent")) || hasBookmarks(user, board.page.pageLabel));
-  const { needEveryone } = desk;
   // Nothing of a fan's conversation outlives the desk.
   const client = useQueryClient();
   const { pageLabel } = board.page;
   useEffect(() => () => client.removeQueries({ queryKey: historiesKey(user, pageLabel) }), [client, user, pageLabel]);
-  useEffect(() => {
-    if (looking) needEveryone();
-  }, [looking]);
-  const searching = !whole && looking && !desk.everyoneFailed;
-  const partialResult = !complete && !switching && (narrowed || sort !== "priority" || view === "seen" || view === "later");
   // Only an explicit member opens the reader. The last row is a return point, never a request for its history.
   const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
   const row = asked ? rows[index] : undefined;
-  // The reader nears the end of the part: the next one comes before it is asked for.
-  const nearEnd = !!row && !narrowed && desk.hasMore && index >= rows.length - 3;
-  const { more: readOn } = desk;
-  useEffect(() => {
-    if (nearEnd) readOn();
-  }, [nearEnd, rows.length]);
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
   const elsewhere = useMemo(() => {
-    if (!key || !whole) return [];
+    if (!key) return [];
     const shown = new Set(rows);
     // These three disjoint groups cover the authorised roster, including profiles no longer visible to the page.
     return (["all", "other", "archive"] as const).flatMap((name) => {
       const count = groups[name].rows.filter((r) => !shown.has(r) && matches(r, key, mask)).length;
       return count ? [{ name, count }] : [];
     });
-  }, [key, whole, rows, groups, mask]);
+  }, [key, rows, groups, mask]);
   const frozen = view === "reviewed" || view === "cohort";
-  // While another queue is read, the people on the desk stay, pale and out of reach: the list does not collapse.
-  const settled = useRef<{ rows: Row[]; shownTo: number; frozen: boolean }>(undefined);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
@@ -422,16 +389,8 @@ function Board({ params, desk, board, figures, mask, user }: {
   function step(delta: 1 | -1) {
     const selected = rows[index + delta];
     if (selected) update(view, selected.member, true);
-    else if (delta > 0) desk.more();
   }
-  // Of the queue as it is asked for: with nothing narrowed Hub knows how many follow the part shown.
-  const total = narrowed || whole ? rows.length : Math.max(rows.length, size(view));
   const shownTo = Math.max(limit, index + 1);
-  useLayoutEffect(() => {
-    if (!switching) settled.current = { rows, shownTo, frozen };
-  });
-  const held = switching && settled.current?.rows.length ? settled.current : undefined;
-  const shown = held ?? { rows, shownTo, frozen };
   return (
     <>
       <nav className="fp-groups" aria-label="Группы спендеров">
@@ -479,9 +438,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         <div className="fp-top">
           <div className="fp-band">
             <h2>
-              {groups[view].label} <small aria-live="polite">
-                {partialResult ? searching ? "Сверяем весь список…" : "Загружена часть · " + rows.length : total}
-              </small>
+              {groups[view].label} <small aria-live="polite">{rows.length}</small>
             </h2>
             {view === "shift" && (
               <div className="fp-progress">
@@ -520,8 +477,7 @@ function Board({ params, desk, board, figures, mask, user }: {
                 </button>
               )}
             </label>
-            <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found}
-              complete={whole || complete} onOpen={() => { if (!complete) needEveryone(); }} />
+            <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found} />
             <span className="fp-sort" title="Сортировка" data-active={sort !== defaultSort(view) || undefined}>
               <ArrowDownWideNarrow size={17} />
               <select aria-label="Сортировка" value={reverse ? "reverse" : sort} onChange={(e) => {
@@ -566,11 +522,7 @@ function Board({ params, desk, board, figures, mask, user }: {
           {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
           В списке сохранены и те, кто уже вышел из риска.
         </div>}
-        {desk.everyoneFailed && looking && <div className="fp-moved" role="status">
-          Не удалось просмотреть всю страницу. Показана только часть списка.
-          <button onClick={desk.refetch}>Повторить</button>
-        </div>}
-        {asked && !row && !switching && !searching && (!desk.everyoneFailed || missing) && <div className="fp-moved" role="status">
+        {asked && !row && <div className="fp-moved" role="status">
           {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
           {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
             Открыть {shortName(missing, mask)}</button>}
@@ -582,15 +534,13 @@ function Board({ params, desk, board, figures, mask, user }: {
             {groups[name].label} · {count}</button>)}
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
-        <Segments view={view} segments={segments} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
-        {held && <p className="ui-sr-only" role="status">Загружаем список…</p>}
-        <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held || searching}>
-          {shown.rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching || !!held}
-            rows={shown.rows.slice(0, shown.shownTo)} asOf={board.asOf} frozen={shown.frozen}
+        <Segments view={view} segments={segments} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
+        <div ref={list} className="fp-list">
+          {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
+            rows={rows.slice(0, shownTo)} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
-          {!shown.rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
-          {!rows.length && !switching && !searching && !(desk.everyoneFailed && looking) && (
+          {!rows.length && (
             <div className="fp-blank">
               {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
               {narrowed ? (
@@ -600,14 +550,9 @@ function Board({ params, desk, board, figures, mask, user }: {
               )}
             </div>
           )}
-          {(shownTo < rows.length || (!partialResult && desk.hasMore && rows.length > 0)) && (
-            <button className="fp-earlier" disabled={shownTo >= rows.length && desk.loadingMore} onClick={() => {
-              setLimit(shownTo + 60);
-              if (shownTo + 60 > rows.length) desk.more();
-            }}>
-              {shownTo >= rows.length && desk.loadingMore ? "Загружаем…"
-                : shownTo >= rows.length && desk.moreFailed ? "Не загрузилось. Повторить"
-                  : "Показать ещё" + (narrowed && !whole ? "" : " · " + (total - Math.min(shownTo, rows.length)))}
+          {shownTo < rows.length && (
+            <button className="fp-earlier" onClick={() => setLimit(shownTo + 60)}>
+              Показать ещё · {rows.length - shownTo}
             </button>
           )}
         </div>
@@ -621,8 +566,7 @@ function Board({ params, desk, board, figures, mask, user }: {
         setMark={(value) => mark(row, value)}
         index={index}
         ahead={rows[index + 1]}
-        count={total}
-        partialResult={partialResult}
+        count={rows.length}
         close={() => update(view, undefined, true)}
         step={step}
       />}

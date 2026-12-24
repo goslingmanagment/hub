@@ -20,28 +20,23 @@
  *   - `shiftReportNotes` { days, until?, pageLabel? } — what stands between a day's shifts and the report it is paid by,
  *     per person and day, for the note under a day's last shift alone (shared/reportNotes.ts); an error is no line,
  *     never a state.
- * Query keys start with "shifts", except the shared reads of src/shared/reads.ts. Polls only while the tab is visible
- * (queryClient's default): a minute for «now» and a current period, never for a closed one.
+ * Each is made of the rows of this tab but `teamAuthorship`; of a period before the rows begin Hub is asked. The keys of what
+ * is asked of Hub start with "shifts", the shifts' own with "team", "shift-sales".
  */
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
-import { shiftReportNotesBuilder, teamChatterNumbersBuilder, teamShiftSalesBuilder, type WbBuilder, type WbShiftReportNotesQuery, type WbTeamChatterNumbers, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
+import { shiftReportNotesBuilder, teamChatterNumbersBuilder, teamShiftSalesBuilder, type WbBuilder, type WbShiftReportNotesQuery, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
 import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
-import { useLivePollInterval } from "@/shared/live";
-import { answerTarget } from "@/shared/prefetch";
-import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { numbersWindow } from "@/shared/reads";
+import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
-import { daysOfSeries, keepPreviousPeriod } from "@/shared/stalePeriod";
-export { periodAnswers } from "./periodAnswers.js";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
 type SalesShift = SalesResponse["shifts"][number];
@@ -51,7 +46,8 @@ type AuthorshipResponse = KernelOperationResponse<"teamAuthorship">;
 
 const salesBuilder: WbBuilder<WbTeamShiftSalesQuery, SalesResponse | null> = teamShiftSalesBuilder;
 const notesBuilder: WbBuilder<WbShiftReportNotesQuery, KernelOperationResponse<"shiftReportNotes"> | null> = shiftReportNotesBuilder;
-/** The question of `shiftSalesQuery`, and of the shifts of now: each shift with its quality. */
+const numbersBuilder: WbBuilder<{ from: string; to?: string | undefined }, NumbersResponse> = teamChatterNumbersBuilder;
+/** One question for every screen: each shift with its quality. */
 const withNumbers = (params: Omit<WbTeamShiftSalesQuery, "with">): WbTeamShiftSalesQuery => ({ ...params, with: "numbers" });
 
 const MINUTE = 60_000;
@@ -392,72 +388,39 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
 
 export interface ShiftsParams {
   window: ShiftsWindow;
-  /** The period the window is of: without a page filter its numbers are Команда's entry (`numbersWindow`). */
+  /** The period the window is of: without a page filter its numbers are Команда's (`numbersWindow`). */
   period: ResolvedPeriod;
   page: string | null;
-  /** The period is still going: its numbers move. */
+  /** The period is still going. */
   current: boolean;
-  /** Keep the period before while another one loads: only for a screen that reads the answers through `periodAnswers`. */
-  keepPrevious?: boolean;
 }
 
 /**
  * The period: shifts with money and quality (`teamShiftSales`), then the rest of
- * their numbers — pace, PPV (`teamChatterNumbers`, slower: the journal fills
- * those columns when it answers).
+ * their numbers — pace, PPV (`teamChatterNumbers`: the journal fills those
+ * columns when they are here).
  */
-export function useShiftsPeriod({ window, period, page, current, keepPrevious = false }: ShiftsParams) {
-  const salesPoll = useLivePollInterval(MINUTE);
-  const numbersPoll = useLivePollInterval(5 * MINUTE);
-  const params = shiftParams(window, page);
-  const salesQuery = shiftSalesQuery(params);
-  const sales = useAnswer(salesBuilder, withNumbers(params), {
-    ...salesQuery,
-    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(salesQuery.queryKey, salesScope) } : {}),
-    refetchInterval: current ? salesPoll : false,
+export function useShiftsPeriod({ window, period, page, current }: ShiftsParams) {
+  const query = withNumbers(shiftParams(window, page));
+  const sales = useAnswerOrAsk(salesBuilder, query, {
+    queryKey: ["team", "shift-sales", query],
+    queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
   });
-  // Hub keeps the shifts whose middle falls in [from, to) — the very shifts `teamShiftSales` puts on the window's days —
-  // and a `to` still to come reads what no `to` does: without a page filter the numbers are the entry Команда reads
+  // The shifts whose middle falls in [from, to) are kept — the very shifts `teamShiftSales` puts on the window's days —
+  // and a `to` still to come reads what no `to` does: without a page filter the numbers are the ones Команда reads
   // for the same period. A page's piece of a shift takes the numbers of the whole shift that overlaps it most
   // (`numbersFor`), whose middle may lie before the first day (a night shift begun the evening before): with a page
-  // filter the numbers start 12 h early. A period longer than Hub reads (Команда has no entry for it) is clipped to
+  // filter the numbers start 12 h early. A period longer than Hub reads (Команда has none for it) is clipped to
   // SHIFTS_MAX_DAYS and asks here too; a window that long starts at its first midnight.
   const shared = page === null ? numbersWindow(period) : null;
   const lead = window.days < SHIFTS_MAX_DAYS ? 12 * HOUR : 0;
-  const numbersFrom = new Date(Date.parse(moscowDayStart(window.from)) - lead).toISOString();
-  const numbersTo = current ? undefined : moscowDayEnd(window.to);
-  const numbersAsked = shared ?? (numbersTo === undefined ? { from: numbersFrom } : { from: numbersFrom, to: numbersTo });
-  const numbersQuery = shared === null ? {
-      queryKey: ["shifts", "numbers", numbersFrom, numbersTo ?? "now"],
-      queryFn: ({ signal }: { signal: AbortSignal }) => kernel.teamChatterNumbers({ query: numbersAsked }, { signal }),
-    } : chatterNumbersQuery(shared);
-  const numbers = useAnswer<typeof numbersAsked, WbTeamChatterNumbers, NumbersResponse, readonly unknown[]>(teamChatterNumbersBuilder, numbersAsked, {
-    ...numbersQuery,
-    // The whole team's numbers, whatever page: `periodAnswers` takes them only for the days they hold.
-    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(numbersQuery.queryKey, () => []) } : {}),
-    staleTime: 5 * MINUTE,
-    refetchInterval: current ? numbersPoll : false,
-  });
+  const from = new Date(Date.parse(moscowDayStart(window.from)) - lead).toISOString();
+  const numbers = useAnswer(numbersBuilder, shared ?? (current ? { from } : { from, to: moscowDayEnd(window.to) }));
   return { sales, numbers };
 }
 
-/** «Смены» under the pointer. */
-export function shiftSalesTarget(window: ShiftsWindow, page: string | null) {
-  const params = shiftParams(window, page);
-  return answerTarget(salesBuilder, withNumbers(params), shiftSalesQuery(params));
-}
-
 /** The last seven days of every page with how the week goes against each guide: «Ориентиры недели» of the owner. */
-export function useWeekSales(day: MoscowDay) {
-  const params = { days: 7, until: day };
-  return useAnswer(salesBuilder, withNumbers(params), { ...shiftSalesQuery(params), staleTime: MINUTE, refetchInterval: useLivePollInterval(MINUTE) });
-}
-
-/** A read of shifts without its dates: its page. */
-const salesScope = (key: readonly unknown[]) => {
-  const query = key.at(-1) as { pageLabel?: string } | undefined;
-  return [query?.pageLabel ?? null];
-};
+export const useWeekSales = (day: MoscowDay) => useAnswer(salesBuilder, withNumbers({ days: 7, until: day }));
 
 /**
  * What stands between the period's shifts and the reports they are paid by (`shiftReportNotes`): one request for the
@@ -467,51 +430,30 @@ const salesScope = (key: readonly unknown[]) => {
  */
 export function useShiftNotes(window: ShiftsWindow, page: string | null, enabled: boolean) {
   const params = shiftParams(window, page);
-  const query = useAnswer(notesBuilder, enabled ? params : null, {
-    queryKey: ["shifts", "report-notes", params] as const,
+  const read = useAnswerOrAsk(notesBuilder, enabled ? params : null, {
+    queryKey: ["shifts", "report-notes", params],
     queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
     staleTime: MINUTE,
-    retry: false,
   });
-  return enabled && query.data !== undefined ? query.data.notes : null;
-}
-
-/** The period's answer holds the last two days: the period's own, or the one before it still on screen (`keepPrevious`). */
-function holdsNow(sales: { data: SalesResponse | undefined; isPlaceholderData: boolean }, today: MoscowDay): boolean {
-  if (sales.data === undefined || !sales.isPlaceholderData) return true;
-  const days = daysOfSeries(sales.data.team.daily);
-  return days !== null && days.from <= addDays(today, -1) && days.to >= today;
+  return read.data?.notes ?? null;
 }
 
 /**
  * «Сейчас на смене», independent of the period: the shifts of the last two
  * Moscow days with their money (a night shift belongs to the day holding most
  * of it) and how many fans wait for each running one. `held` — the period's own
- * read of the same page: when its days hold both, it is the answer, no second one. Nothing here is of the period, so a
- * period switch takes nothing off the screen: who was on shift a moment ago stays until the next answer.
+ * read of the same page: when its days hold both, it is the answer, no second one.
  */
 export function useNowOnShift(page: string | null, held?: { sales: ReturnType<typeof useShiftsPeriod>["sales"]; window: ShiftsWindow }) {
   const today = moscowToday();
-  const shared = held !== undefined && held.window.to >= today && held.window.from <= addDays(today, -1) && !(held.sales.isError && !held.sales.data);
-  const query = { days: 2, ...(page === null ? {} : { pageLabel: page }), with: "numbers" as const };
-  const own = useAnswer(salesBuilder, shared ? null : query, {
-    queryKey: ["shifts", "now", query] as const,
-    queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
-    refetchInterval: useLivePollInterval(MINUTE),
-  });
-  const sales = shared ? { data: holdsNow(held.sales, today) ? held.sales.data : undefined, isError: held.sales.isError } : own;
-  const known = useRef<{ page: string | null; sales: SalesResponse } | null>(null);
-  if (sales.data !== undefined) known.current = { page, sales: sales.data };
-  const shown = sales.data ?? (!sales.isError && known.current?.page === page ? known.current.sales : undefined);
+  const shared = held !== undefined && held.window.to >= today && held.window.from <= addDays(today, -1) && !held.sales.isError;
+  const own = useAnswer(salesBuilder, shared ? null : withNumbers({ days: 2, ...(page === null ? {} : { pageLabel: page }) }));
+  const sales = shared ? held.sales : own;
+  const shown = sales.data;
   const running = shown?.shifts.filter((shift) => shift.ongoing) ?? [];
   const earliest = running.reduce<string | null>((first, shift) => (first === null || shift.startedAt < first ? shift.startedAt : first), null);
   // The shifts come with the number; asked apart only when one of them lacks it.
-  const lacking = earliest === null || salesHoldQuality({ shifts: running }) ? null : { from: earliest };
-  const waiting = useAnswer(teamChatterNumbersBuilder, lacking, {
-    queryKey: ["shifts", "now-numbers", earliest] as const,
-    queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: { from: earliest! } }, { signal }),
-    refetchInterval: useLivePollInterval(2 * MINUTE),
-  });
+  const waiting = useAnswer(numbersBuilder, earliest === null || salesHoldQuality({ shifts: running }) ? null : { from: earliest });
 
   let state: NowState | undefined;
   if (shown) {
@@ -578,13 +520,11 @@ export function aboveGoal(counts: { inShift: number; inShiftAuthored: number }):
  * screen shows it only while the period goes on, with its own dates.
  */
 export function useAuthorship(days: number, page: string | null, enabled: boolean) {
-  const poll = useLivePollInterval(5 * MINUTE);
   const query = useQuery({
     queryKey: ["shifts", "authorship", days, moscowToday()] as const,
     queryFn: ({ signal }) => kernel.teamAuthorship({ query: { days } }, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
-    refetchInterval: enabled ? poll : false,
   });
   let state: AuthorshipState | undefined;
   if (query.data) {

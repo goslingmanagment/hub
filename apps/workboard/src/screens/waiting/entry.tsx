@@ -55,14 +55,10 @@ function OwnWaiting() {
       <ScreenHeader
         title="Ждут вас"
         actions={previewId === null && <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
-        meta={only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
-        updatedAt={list.dataUpdatedAt}
-        stale={list.isRefetchError}
-        onRefresh={() => void list.refetch()}
-        refreshing={list.isFetching}
+        meta={only ? <Link className="wt-link" to="/waiting">Все дела</Link> : " "}
       />
       <div className="wb-content wt-content">
-        {list.isLoading ? (
+        {list.isPending ? (
           <LoadingLines />
         ) : list.isError && !list.data ? (
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />

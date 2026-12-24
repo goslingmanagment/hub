@@ -7,13 +7,11 @@ import type { Part } from "@/shared/part";
 import type { WholePage } from "@/shared/rows/start";
 import { CHATTER, TEAM, knownViewer, useMe, viewerComing, viewerOf, type Viewer } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
+import { keepCode } from "./codeAhead.js";
 import { loadAhead } from "./lostChunk.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
-import { keepCode, withReads } from "./screenCode.js";
 import { FrameOutline, ScreenFallback, Shell } from "./Shell.js";
-
-import { readWaitingAhead } from "../screens/waiting/ahead.js";
 import { TeamWaiting } from "../screens/waiting/team.js";
 import { frameDocument, previewId, routerBase } from "./document.js";
 import { PreviewBar } from "./Preview.js";
@@ -47,11 +45,10 @@ async function withParts<T>(Component: T, parts: (viewer: Viewer, opened?: URLSe
   return { Component };
 }
 
-/** «Ждут вас»: the team's code behind the entry, and the reads, go beside the entry and not one after another. */
-function openWaitingAhead(viewer: Viewer | null) {
-  if (viewer?.role == null || ![...TEAM, ...CHATTER].includes(viewer.role)) return;
-  if (viewer.leadsTeam) void TeamWaiting.load();
-  readWaitingAhead(viewer);
+/** «Ждут вас»: the team's code behind the entry goes beside it and not after it. */
+function waitingCode() {
+  void viewerComing().then((viewer) => (viewer?.leadsTeam ? loadAhead(TeamWaiting.load) : null));
+  return import("../screens/waiting/entry.js").then((m) => withParts(m.WaitingEntry, m.waitingParts));
 }
 
 /**
@@ -160,10 +157,7 @@ const everyoneScreens: RouteObject[] = [
   { path: "today", lazy: () => import("../screens/today/index.js").then((m) => withParts(m.TodayScreen, m.todayParts)) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's
   // list behind the lead boundary (screens/waiting/entry.tsx), anyone else their own.
-  { path: "waiting", lazy: withReads(
-    () => import("../screens/waiting/entry.js").then((m) => withParts(m.WaitingEntry, m.waitingParts)),
-    () => void viewerComing().then(openWaitingAhead),
-  ) },
+  { path: "waiting", lazy: waitingCode },
   // «Смены» and «Разбор смены» (products package T): the team's, a chatter's too — Hub cuts every read to the viewer's
   // teams (services/teams.ts); a chatter reaches them from «Смены» → «Команда».
   // One «Смены» (products package W): a chatter's «Мои» (their shifts with their reports; `/my/shifts` leads here) and

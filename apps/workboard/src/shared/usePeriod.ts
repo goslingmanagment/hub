@@ -59,14 +59,6 @@ function readRemembered(): string | null {
   }
 }
 
-/**
- * The period a screen opens with at an address: the one it names, else the tab's remembered one, else this week — what
- * `useRestoredPeriod` and `usePeriod` come to, for a read made before the screen is there.
- */
-export function periodOfAddress(search: URLSearchParams, today: string): PeriodSpec {
-  return parsePeriod(hasPeriodParams(search) ? search : new URLSearchParams(readRemembered() ?? ""), today);
-}
-
 function remember(params: string): void {
   try {
     window.sessionStorage.setItem(MEMORY_KEY, params);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /** The browser as the frame's code meets it, there before TanStack loads: without a window it runs no timer at all. */
 const page = vi.hoisted(() => {
-  const window = Object.assign(new EventTarget(), { innerWidth: 400, innerHeight: 700 });
+  const window = Object.assign(new EventTarget(), { innerWidth: 400, innerHeight: 700, location: { pathname: "/workboard/frame/report" } });
   const seen = { tell: (_onScreen: boolean) => {} };
   Object.assign(globalThis, {
     window,
@@ -21,7 +21,7 @@ const page = vi.hoisted(() => {
 // Workboard's client, which the frame's module can point at the extension's port: not used here.
 vi.mock("../apps/workboard/src/shared/hub.ts", () => ({ setFrameClient: () => {} }));
 
-import { quietWhileFolded } from "../apps/workboard/src/screens/report/frameLive.ts";
+import { quietWhileFolded } from "../apps/workboard/src/shared/frameLive.ts";
 import { focusManager, QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 interface Place { seen: () => boolean; shown: () => void; stop: () => void }

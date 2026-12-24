@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, isChatTeamRole } from "@agency_hub_core/contracts";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark, Money, Notice, PageLabels, Person, Skeleton, Table, Tooltip, readDelta, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange, formatDuration } from "@agency_hub_core/ui/format";
+import { formatDay, formatDuration } from "@agency_hub_core/ui/format";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
 import { leadOnly } from "@/shared/leadOnly";
@@ -11,8 +11,6 @@ import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
 import { PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { shiftsWindow } from "@/shared/shiftsWindow";
-import { StaleArea } from "@/shared/StaleArea";
 import { TeamTabs } from "./TeamTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
@@ -84,8 +82,7 @@ export function TeamScreen() {
   const known = numbers.main === "ready";
   const sorted = useMemo(() => sortedRows(rows, columns, sort, known), [rows, columns, sort, known]);
   const firstOff = known ? sorted.find(isQuiet) : undefined;
-  const noShifts = known && numbers.kept === null && rows.length > 0 && rows.every(isQuiet);
-  const asked = shiftsWindow(period);
+  const noShifts = known && rows.length > 0 && rows.every(isQuiet);
 
   return (
     <>
@@ -95,13 +92,6 @@ export function TeamScreen() {
         period
         pageFilter
         meta={numbers.comparable ? undefined : <NothingToCompare knownSince={numbers.knownSince} />}
-        updatedAt={registry.dataUpdatedAt && numbers.updatedAt ? Math.min(registry.dataUpdatedAt, numbers.updatedAt) : registry.dataUpdatedAt || numbers.updatedAt}
-        stale={numbers.stale || registry.isRefetchError}
-        onRefresh={() => {
-          numbers.refresh();
-          void registry.refetch();
-        }}
-        refreshing={numbers.refreshing || registry.isFetching}
       />
       <div className="wb-content">
         {registry.isError && !registry.data ? (
@@ -116,7 +106,7 @@ export function TeamScreen() {
             {numbers.main === "failed" && (
               <Notice tone="warning" role="alert" action={<Button size="sm" onClick={numbers.refresh}>Повторить</Button>}>Числа периода не пришли. Это не ноль: Hub их не прислал.</Notice>
             )}
-            {numbers.quality === "failed" && <SlowFailed onRetry={numbers.retryQuality} />}
+            {numbers.quality === "failed" && <SlowFailed onRetry={numbers.refresh} />}
             <div className="registry-toolbar">
               <span className="registry-toolbar__counts">
                 {registry.data ? <TeamCounts working={rows.length + others.length} left={left.length} /> : <Skeleton width={200} />}
@@ -127,34 +117,31 @@ export function TeamScreen() {
                 </a>
               )}
             </div>
-            <StaleArea stale={numbers.kept} next={formatDayRange(asked.from, asked.to)}>
-              <Table
-                label="Команда за период"
-                className="people-table registry-table"
-                columns={columns}
-                rows={sorted}
-                rowKey={(row) => row.person.code}
-                rowHref={(row) => personCodePath(row.person.code, location.search)}
-                rowState={rowState}
-                {...(known ? { rowQuiet: isQuiet } : {})}
-                // The spare width goes to «Человек» (its second line uses it), not shared out between the numbers.
-                fit={false}
-                rowClassName={(row) => (row === firstOff && row !== sorted[0] ? "people-row--off" : undefined)}
-                sort={sort}
-                onSortChange={setSort}
-                align="first-line"
-                loading={registry.data === undefined}
-                refreshing={numbers.refreshing && numbers.kept === null}
-                skeletonRows={8}
-                skeletonLines={2}
-                empty={(
-                  <EmptyState title={page ? `На ${page} никто не работает` : "В команде пока никого"}>
-                    {page ? "Ни у кого это не рабочая страница, и смен на ней за период не было."
-                      : isOwner ? "Людей приглашают в Hub, в «Людях»: человек получит ссылку и сам придумает пароль." : "Здесь будут люди ваших команд."}
-                  </EmptyState>
-                )}
-              />
-            </StaleArea>
+            <Table
+              label="Команда за период"
+              className="people-table registry-table"
+              columns={columns}
+              rows={sorted}
+              rowKey={(row) => row.person.code}
+              rowHref={(row) => personCodePath(row.person.code, location.search)}
+              rowState={rowState}
+              {...(known ? { rowQuiet: isQuiet } : {})}
+              // The spare width goes to «Человек» (its second line uses it), not shared out between the numbers.
+              fit={false}
+              rowClassName={(row) => (row === firstOff && row !== sorted[0] ? "people-row--off" : undefined)}
+              sort={sort}
+              onSortChange={setSort}
+              align="first-line"
+              loading={registry.data === undefined}
+              skeletonRows={8}
+              skeletonLines={2}
+              empty={(
+                <EmptyState title={page ? `На ${page} никто не работает` : "В команде пока никого"}>
+                  {page ? "Ни у кого это не рабочая страница, и смен на ней за период не было."
+                    : isOwner ? "Людей приглашают в Hub, в «Людях»: человек получит ссылку и сам придумает пароль." : "Здесь будут люди ваших команд."}
+                </EmptyState>
+              )}
+            />
             {noShifts && <p className="people-note">{capitalized(periodWords(period))} смен не было.</p>}
             {others.length > 0 && (
               <Disclosure summary="Остальные" hint={String(others.length)} size="md">

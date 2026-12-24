@@ -21,7 +21,6 @@ import { addDays, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReply";
 import { kernel } from "@/shared/hub";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
-import { keepPreviousPeriod } from "@/shared/stalePeriod";
 import { salesWindowQuery, type ReadWindow } from "./window.js";
 
 export { MAX_DAYS, readWindow, type ReadWindow } from "./window.js";
@@ -192,17 +191,8 @@ export function priceView(data: PpvResponse, page: string | null, people: People
   return { from: data.from, to: data.to, all, pages, chatters, firstPpv };
 }
 
-export function salesPpvQuery(window: ReadWindow) {
-  return salesWindowQuery("ppv", window, (query, signal) => kernel.teamSalesPpv({ query }, { signal }));
-}
-
-/** A window's read without its days: which read it is. A window beyond Hub's reach (`null`) keeps nothing. */
-export const salesScope = (key: readonly unknown[]) => (key[2] === null ? null : [key[0], key[1]]);
-
-/** `keepPrevious`: only for a tab that shows the period before under its own dates (`shownPeriod`, `StaleArea`). */
-export function useSalesPpv(window: ReadWindow, keepPrevious = false) {
-  const query = salesPpvQuery(window);
-  return useQuery({ ...query, ...(keepPrevious ? { placeholderData: keepPreviousPeriod(query.queryKey, salesScope) } : {}) });
+export function useSalesPpv(window: ReadWindow) {
+  return useQuery(salesWindowQuery("ppv", window, (query, signal) => kernel.teamSalesPpv({ query }, { signal })));
 }
 
 // --------------------------------------------------------------------- Speed
@@ -291,9 +281,8 @@ export function speedView(data: RepliesResponse, page: string | null, people: Pe
   return { from: data.from, to: data.to, all: { key: "all", kind: "page", name: page ?? "Все страницы", userId: null, total: sumReplies(byDelay), byDelay }, pages, chatters };
 }
 
-export function useSalesReplies(window: ReadWindow, keepPrevious = false) {
-  const query = salesWindowQuery("replies", window, (query, signal) => kernel.teamSalesReplies({ query }, { signal }));
-  return useQuery({ ...query, ...(keepPrevious ? { placeholderData: keepPreviousPeriod(query.queryKey, salesScope) } : {}) });
+export function useSalesReplies(window: ReadWindow) {
+  return useQuery(salesWindowQuery("replies", window, (query, signal) => kernel.teamSalesReplies({ query }, { signal })));
 }
 
 // ------------------------------------------------------------------ Win-back

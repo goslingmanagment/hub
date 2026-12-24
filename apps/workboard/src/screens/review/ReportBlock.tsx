@@ -10,7 +10,7 @@ import { useBackState } from "@/shared/links";
 import { shiftJournal } from "@/shared/reads";
 import { ReportBody } from "@/shared/ReportBody";
 import { checkWords } from "@/shared/reportChecks";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { useMe } from "@/shared/useMe";
 import { reportStepOf } from "@/screens/my-shifts/model";
 import { useShiftReport, useShiftReports } from "./data.js";
@@ -243,7 +243,7 @@ function HubReport({ report, label }: { report: Report; label: string }) {
 function OldWayReport({ userId, self, start, end, startedAt }: { userId: number; self: boolean; start: number; end: number; startedAt: string }) {
   const until = moscowDayOf(end);
   const query = { days: 3, until };
-  const read = useAnswer(shiftJournal, query, {
+  const read = useAnswerOrAsk(shiftJournal, query, {
     queryKey: ["review", "own-report", until],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,

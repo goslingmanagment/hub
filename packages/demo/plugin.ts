@@ -42,7 +42,7 @@ const ROLE_COOKIE = "hub-demo-role";
 const NARROW_COOKIE = "hub-demo-narrow";
 /** A screen's other demo state (`hub-demo-scenario=healthy`): set by hand or by a screenshot tool. */
 const SCENARIO_COOKIE = "hub-demo-scenario";
-/** Workboard made of rows, beside any role and scenario (`hub-demo-rows=1`, fixtures/workboard-rows.ts). */
+/** What is the matter with Workboard's rows, beside any role and scenario (`hub-demo-rows=behind`, fixtures/workboard-rows.ts). */
 const ROWS_COOKIE = "hub-demo-rows";
 const ROLES: readonly DemoRole[] = ["owner", "team_lead", "chatter"];
 
@@ -155,7 +155,7 @@ export interface DemoApiOptions {
    * visitor there, as in production, and gets a choice of role instead of a 404.
    */
   signInPage?: boolean;
-  /** Send the page with Workboard's rows inside, as Hub does, when the cookie asks for them (fixtures/workboard-rows.ts). */
+  /** Send the page with Workboard's rows inside, as Hub does (fixtures/workboard-rows.ts). */
   rows?: boolean;
 }
 
@@ -168,7 +168,6 @@ async function pageWithRows(server: ViteDevServer, request: IncomingMessage, pat
     params: {}, query: {}, body: null, now: new Date(), role, narrow, scenario: readCookie(request, SCENARIO_COOKIE), rows: readCookie(request, ROWS_COOKIE),
     cookie: (name) => readCookie(request, name),
   });
-  if (snapshot === null) return null;
   const html = await server.transformIndexHtml(path, await readFile(join(server.config.root, "index.html"), "utf8"));
   const script = `<script type="application/json" id="${WORKBOARD_SNAPSHOT_ID}">${JSON.stringify(snapshot).replaceAll("<", "\\u003c")}</script>`;
   return html.replace(/<body[^>]*>/, (body) => body + script);
@@ -389,7 +388,7 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
             } else {
               const { answer, cursor } = fixtures.workboardWrite(demoRequest, () => handler(demoRequest));
               result = answer;
-              if (cursor !== undefined) response.setHeader(WB_CURSOR_HEADER, cursor);
+              response.setHeader(WB_CURSOR_HEADER, cursor);
             }
           } catch (error) {
             server.config.logger.error(`[demo] ${route.key} упал: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);

@@ -115,14 +115,9 @@
 .fp-roster a[data-metric="shift"] b { background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 650; }
 .fp-count[data-metric="answer"] b { color: var(--ui-good-text); }
 .fp-count[data-metric="whaleRisk"] b { color: var(--wb-purple); }
-.fp-roster .fp-count, .fp-row-status { position: relative; }
+.fp-roster .fp-count { position: relative; }
 .fp-roster :is(a,button).fp-count:hover b { color: var(--wb-on-accent); background: var(--ui-accent-fill); }
 .fp-ranking svg { display: inline; vertical-align: middle; color: currentColor; }
-.fp-row-status {
-  grid-column: 2/-2; display: flex; gap: 7px; align-items: center; justify-content: center;
-  color: var(--ui-accent); padding-inline: 20px; font-size: 13px;
-}
-.fp-roster-row div.fp-row-status { pointer-events: none; }
 
 @container workspace (max-width: 1120px) {
   .fp-roster { --model-col: 14%; --cell-pad: 14px; }
@@ -155,7 +150,6 @@
   .fp-open .fp-enter { right: 6px; }
   .fp-roster .fp-count b { min-width: 36px; padding-inline: 5px; }
   .fp-roster .fp-count { width: 100%; }
-  .fp-row-status { padding-inline: 9px; }
 }
 .fp-roster[data-size="medium"] .fp-roster-grid {
   grid-template-columns: minmax(125px, 2fr) 1fr 1fr 1fr 1.3fr 1.05fr 22px;

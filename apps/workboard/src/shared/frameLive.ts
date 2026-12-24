@@ -1,13 +1,21 @@
 import { focusManager } from "@tanstack/react-query";
 import type { WorkboardLiveQuery, WorkboardLiveResponse, WorkboardLiveTopic } from "@agency_hub_core/contracts";
-import { isLiveUnsupported, LIVE_MAX_FAILURES, liveErrorStatus } from "../../shared/live.js";
+import { statusOf } from "./rows/feed.js";
 
 /**
- * The live channel of the extension's «Отчёт». The released extension counts a request of three seconds as a slow Hub,
- * so the frame never waits for a change: it asks what changed every four seconds, always `wait=0`, and only while it is
- * seen (the extension folds the frame to nothing and keeps it loaded). A Hub without the door, or with it switched off,
- * is asked once: the board's own timers do the rest.
+ * How «Отчёт» in the extension's own frame hears of a change. The released ChatGoose (frames of version 2) has no rows to
+ * give it, so it asks a channel what changed. That ChatGoose counts a request of three seconds as a slow Hub, so the frame
+ * never waits for a change: it asks every four seconds, always `wait=0`, and only while it is seen (the extension folds the
+ * frame to nothing and keeps it loaded). A Hub without the door is asked once: the board's timers do the rest (framePoll.ts).
+ * The one frame of every screen (src/host) hears of a change from the rows' stream (`followTopics`).
+ *
+ * Once nobody is left on version 2, everything here but `followTopics` goes.
  */
+
+/** Hub answers these when there is no channel for the caller; a retry in a second changes nothing. */
+const UNSUPPORTED: readonly (number | null)[] = [400, 401, 403, 404];
+/** This many failures in a row: the timers again. */
+const MAX_FAILURES = 3;
 
 export const FRAME_LIVE_EVERY_MS = 4_000;
 /** After failures in a row (a deploy). */
@@ -71,9 +79,8 @@ export function startFrameLive({ ask, seen, onReady, onChanged, onActive }: {
     } catch (error) {
       if (over) return null;
       failures += 1;
-      const status = liveErrorStatus(error);
-      if (isLiveUnsupported(status) || status === 401) stop();
-      else if (failures >= LIVE_MAX_FAILURES) onActive(false);
+      if (UNSUPPORTED.includes(statusOf(error))) stop();
+      else if (failures >= MAX_FAILURES) onActive(false);
       return null;
     }
   }
@@ -85,7 +92,7 @@ export function startFrameLive({ ask, seen, onReady, onChanged, onActive }: {
 
   function plan() {
     clearTimeout(timer);
-    if (!over) timer = setTimeout(() => void turn(), failures >= LIVE_MAX_FAILURES ? FRAME_LIVE_SLOW_MS : FRAME_LIVE_EVERY_MS);
+    if (!over) timer = setTimeout(() => void turn(), failures >= MAX_FAILURES ? FRAME_LIVE_SLOW_MS : FRAME_LIVE_EVERY_MS);
   }
 
   async function turn() {

@@ -10,6 +10,4 @@ export interface LinkIntent {
   onFocus: () => void;
   onBlur: (event: FocusEvent) => void;
   onClickCapture: () => void;
-  /** The press going down, a tenth of a second before the click. */
-  onPointerDown?: () => void;
 }

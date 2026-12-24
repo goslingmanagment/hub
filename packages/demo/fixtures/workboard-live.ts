@@ -8,12 +8,12 @@ import { mattersHandlers } from "./matters.ts";
 import { personStartHandlers } from "./person-start.ts";
 import { DEMO_RULE_FROM_DAYS, addDays, mskDay } from "./team-world.ts";
 
-type Live = KernelOperationResponse<"workboardLive">;
+type Live = KernelOperationResponse<"shiftReportLive">;
 
 /** One topic's hash moves once in this many seconds, the next one's after it: an open screen is seen re-reading. */
 const LIVE_STEP_SECONDS = 30;
 
-/** Answered at once, whatever `wait` says: the demo's server holds no request. */
+/** What the report's frame of a released ChatGoose asks. Answered at once, whatever `wait` says: the demo's server holds no request. */
 function live(request: DemoRequest): Live | ReturnType<typeof demoError> {
   if (request.scenario === "live-off") return demoError(404, "Not Found", "Not found");
   const step = Math.floor(request.now.getTime() / 1000 / LIVE_STEP_SECONDS);
@@ -48,4 +48,4 @@ function workboardNav(request: DemoRequest): KernelOperationResponse<"workboardN
   };
 }
 
-export const workboardLiveHandlers: DemoHandlers = { workboardLive: live, shiftReportLive: live, workboardNav };
+export const workboardLiveHandlers: DemoHandlers = { shiftReportLive: live, workboardNav };

@@ -35,7 +35,7 @@ export const hubFetch: typeof fetch = (input, init) => {
   return globalThis.fetch(input, init);
 };
 
-/** `fetch`: an app's own around `hubFetch` (Workboard's takes the answers its page came with). */
+/** `fetch`: an app's own around `hubFetch` (Workboard's hears of its own writes). */
 export function createHubClient(options: { onSessionExpired: () => void; fetch?: typeof fetch }): KernelClient {
   return createClient({
     baseUrl: "",

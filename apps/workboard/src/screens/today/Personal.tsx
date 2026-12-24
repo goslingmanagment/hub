@@ -13,9 +13,7 @@ import {
 } from "lucide-react";
 import { ErrorState, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
 import { formatDayRange } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
-import { StaleArea } from "@/shared/StaleArea";
-import { daysOfSeries, shownPeriod } from "@/shared/stalePeriod";
+import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { useMe } from "@/shared/useMe";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { shiftPath, useBackState } from "@/shared/links";
@@ -36,18 +34,11 @@ function range(daily: Point[]) {
   return daily.length > 0 ? formatDayRange(daily[0]!.date, daily.at(-1)!.date) : "";
 }
 
-/**
- * `keepPrevious`: while other days load, the days before stay (`stale` — theirs, from the answer). The two reads come at
- * different times: the numbers are taken only when they begin on the very day the sales do.
- */
-function useFigures(days: Days, until?: string, quality = true, keepPrevious = false) {
-  const sales = useTodayShifts(days, until, keepPrevious);
-  const numbers = useTodayNumbers(days, until, true, quality, keepPrevious);
-  const { shown: answer, stale } = shownPeriod(sales, (data) => daysOfSeries(data.stats.daily));
-  const mixed = sales.isPlaceholderData || numbers.isPlaceholderData;
-  const reading = !mixed || (numbers.data && moscowDayOf(numbers.data.from) === answer?.stats.daily[0]?.date) ? numbers.data : undefined;
-  const period = useMemo(() => answer && asPeriod(answer.stats, reading), [answer, reading]);
-  return { sales, numbers, answer, reading, stale, period };
+function useFigures(days: Days, until?: string, quality = true) {
+  const sales = useTodayShifts(days, until);
+  const numbers = useTodayNumbers(days, until, true, quality);
+  const period = useMemo(() => sales.data && asPeriod(sales.data.stats, numbers.data), [sales.data, numbers.data]);
+  return { sales, numbers, period };
 }
 
 /** The automatic guide follows Hub's Moscow week. Personal goals keep their rolling seven days. */
@@ -89,14 +80,13 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   const metric = keys.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
   const selected = query.get("dayOfShift") ?? "";
   const today = moscowToday();
-  const current = useFigures(days, undefined, true, true);
-  const compared = useFigures(days, addDays(today, -days), true, true);
-  const stats = current.answer?.stats;
+  const current = useFigures(days);
+  // The days right before the days shown.
+  const compared = useFigures(days, addDays(today, -days));
+  const stats = current.sales.data?.stats;
   const now = current.period;
-  // The days compared with are those right before the days shown, whichever of the two came first.
-  const previous = now && now.daily.length > 0 && compared.period?.daily.at(-1)?.date === addDays(now.daily[0]!.date, -1) ? compared : null;
-  const before = previous?.period;
-  const numbers = current.reading;
+  const before = compared.period;
+  const numbers = current.numbers.data;
   const update = (key: string, value: string) =>
     change(
       (current) => {
@@ -177,7 +167,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
               </div>
             }
           />
-          <StaleArea stale={current.stale} next={`последние ${days} дней`}>{chart}</StaleArea>
+          {chart}
           {home.read.isError ? (
             <button type="button" className="wb-p-note" onClick={() => void home.read.refetch()}>
               Настройки не обновились. Повторить
@@ -189,7 +179,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
           )}
         </section>
         {prefs.showGoal && (known ? <Weekly home={home} /> : <Skeleton height={280} radius={16} />)}
-        {known && details !== undefined && <StaleArea stale={current.stale} quiet layout="grid">{details}</StaleArea>}
+        {known && details}
       </div>
       {settings && <Preferences home={home} close={() => configure(false)} />}
     </div>
@@ -306,7 +296,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
         <Tooltip content={metrics[metric].hint}>
           <span tabIndex={0}>Как считаем</span>
         </Tooltip>
-        {current.numbers.isPending || (current.numbers.isPlaceholderData && !numbers) ? (
+        {current.numbers.isPending ? (
           <span className="row gap8" role="status">
             <Spinner /> Загружаем статистику чатов…
           </span>
@@ -324,7 +314,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
       <div className="personalwide" id="my-days">
         <MyDays
           stats={stats}
-          previous={previous?.answer?.stats}
+          previous={compared.sales.data?.stats}
           numbers={numbers}
           today={today}
           folding={{

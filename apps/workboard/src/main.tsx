@@ -7,7 +7,6 @@ import { reloadOnLostChunk } from "./app/lostChunk.js";
 import { markMenuFolded, menuFolded } from "./app/menuFold.js";
 import { createWorkboardRouter } from "./app/routes.js";
 import { queryClient } from "./shared/hub.js";
-import { watchJournalPaint } from "./shared/journalPaint.js";
 import { startRows } from "./shared/rows/start.js";
 import { viewerComing } from "./shared/useMe.js";
 import "./app.css";
@@ -26,7 +25,6 @@ else {
   // Start the gate alongside the lazy route. The extension's frames and demo boards have no website session.
   if (!frameDocument && !window.location.pathname.slice(routerBase.length).startsWith("/__")) void viewerComing();
   const router = createWorkboardRouter(page);
-  if (!frameDocument && previewId === null) watchJournalPaint(router);
   const draw = () => createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

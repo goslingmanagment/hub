@@ -23,7 +23,7 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
   const { back } = useBackState("Сегодня");
   const home = useToday();
   // Their own shift is named only in the header of their own numbers.
-  const journal = useTodayShifts(WEEK_DAYS, undefined, false, !leadsTeam);
+  const journal = useTodayShifts(WEEK_DAYS, undefined, !leadsTeam);
   const teams = home.data?.team?.teams;
   const live = new Set(teams?.flatMap((one) => one.onShift.map((shift) => shift.userId))).size;
   const current = journal.data && todayShiftsOf(rowsOf(journal.data.rows)).row?.shift;

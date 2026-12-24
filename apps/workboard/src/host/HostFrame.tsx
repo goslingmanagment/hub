@@ -10,14 +10,14 @@ import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { keepFrameKey, loadAhead } from "@/app/lostChunk";
 import { Gate, HostedLink, type FrameLink } from "@/shared/frame";
 import { frameClient, onWritten, showFrameClient } from "@/shared/hub";
-import { reloadForBuild, setLiveActive } from "@/shared/live";
+import { setFrameTold } from "@/shared/framePoll";
+import { nothingTyped, reloadForBuild } from "@/shared/newBuild";
 import { part, PartPlace, type Part } from "@/shared/part";
 import type { FeedPage } from "@/shared/rows/feed";
 import { followFramedRows } from "@/shared/rows/framed";
 import { RowsNote } from "@/shared/rows/RowsNote";
-import { tellTopics } from "@/shared/rows/start";
+import { tellChanges } from "@/shared/rows/signals";
 import { rowsTab, setRowsTab } from "@/shared/rows/useBuilt";
-import { nothingTyped } from "@/shared/typed";
 import { acceptPort, HOST_PROTOCOL_VERSION, PORT_WAIT_MS, takeFrameKey } from "../screens/report/transport.js";
 import { screenCache } from "./cache.js";
 import { HOST_SCREENS, type HostScreen } from "./port.js";
@@ -197,10 +197,10 @@ function follow(port: MessagePort, caps: ReadonlySet<string>): Screens<Made> {
     page, post: screens.post, schema: schemaOfPage(),
     put(tab) {
       setRowsTab(tab);
-      if (tab === null) setLiveActive(false);
+      if (tab === null) setFrameTold(false);
     },
-    onChanges: tellTopics,
-    onLink: (state) => setLiveActive(state !== "down"),
+    onChanges: tellChanges,
+    onLink: (state) => setFrameTold(state !== "down"),
     onSignedOut: () => screens.forget(),
     onOtherBuild(build) {
       newBuild = build;

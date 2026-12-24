@@ -2,7 +2,7 @@ import { WORKBOARD_SNAPSHOT_ID, type WorkboardSnapshot } from "@agency_hub_core/
 
 /**
  * The rows the page came with, taken once, before the first drawing. The script leaves the document with them: a second copy
- * of everything would stay there until the tab closes. Null — a page without rows, whose screens ask as they always did.
+ * of everything would stay there until the tab closes. Null — a page without rows: the tab asks for them itself.
  */
 export function takeSnapshot(page: Pick<Document, "getElementById"> = document): WorkboardSnapshot | null {
   const script = page.getElementById(WORKBOARD_SNAPSHOT_ID);

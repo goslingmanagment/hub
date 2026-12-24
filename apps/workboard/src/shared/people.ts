@@ -1,15 +1,12 @@
 import { useMemo } from "react";
 import type { TeamPeopleResponse } from "@agency_hub_core/contracts";
 import { teamPeopleBuilder, type WbBuilder } from "@agency_hub_core/shared";
-import { LOGINS_ONLY, peopleIndex, teamPeopleQuery, type PeopleIndex } from "@agency_hub_core/ui/people";
-import { kernel } from "./hub.js";
-import { answerTarget } from "./prefetch.js";
+import { LOGINS_ONLY, peopleIndex, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { useAnswer } from "./rows/useBuilt.js";
 import { useMe } from "./useMe.js";
 
 // What Hub «Люди» alone shows of a person is empty in the rows, and no screen here reads it.
 const registry: WbBuilder<Record<never, never>, TeamPeopleResponse> = teamPeopleBuilder;
-const registryQuery = teamPeopleQuery(kernel);
 const ALL = {};
 
 /**
@@ -17,11 +14,8 @@ const ALL = {};
  * owner with everyone, anyone else with the people of their teams (products package T).
  */
 export function useTeamPeople(options: { enabled?: boolean } = {}) {
-  return useAnswer(registry, options.enabled === false ? null : ALL, registryQuery);
+  return useAnswer(registry, options.enabled === false ? null : ALL);
 }
-
-/** «Команда» under the pointer. */
-export const teamPeopleTarget = answerTarget(registry, ALL, registryQuery);
 
 /**
  * Who a login is on this screen (packages/ui/src/people.ts): the registry's

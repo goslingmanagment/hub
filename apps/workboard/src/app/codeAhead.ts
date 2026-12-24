@@ -7,16 +7,12 @@ import { loadAhead } from "./lostChunk.js";
 
 /**
  * The code of the screens, at hand before the click: a deploy renames most of the app's files, so every screen is opened
- * «for the first time» several times a day, and the click waited for it. Code alone, never a read of Hub. A file that did
- * not come is nobody's loss yet: the screen asks for it itself when it is opened.
+ * «for the first time» several times a day. The rows are here already: with its code a screen opens without waiting for
+ * anything. A file that did not come is nobody's loss yet: the screen asks for it itself when it is opened.
  */
 
-type Code = Awaited<ReturnType<LazyRouteFunction<RouteObject>>>;
-/** `reads`: what opening the screen asks of Hub beside its code. The code fetched ahead asks nothing. */
-type Load = (() => Promise<Code>) & { reads?: () => void };
+type Load = LazyRouteFunction<RouteObject>;
 type KeptRoute = RouteObject & { ahead?: () => Promise<unknown> };
-
-export const withReads = (load: () => Promise<Code>, reads: () => void): Load => Object.assign(load, { reads });
 
 const screens: KeptRoute[] = [];
 
@@ -28,13 +24,9 @@ export function keepCode(routes: readonly RouteObject[]): RouteObject[] {
   const kept = routes.map((route): KeptRoute => {
     if (typeof route.lazy !== "function") return route;
     const load: Load = route.lazy;
-    let here: Code | null = null;
+    let here: Awaited<ReturnType<Load>> | null = null;
     const ahead = () => load().then((code) => (here = code));
-    const open = () => {
-      load.reads?.();
-      return here === null ? ahead() : Promise.resolve(here);
-    };
-    return { ...route, lazy: open, ahead } as KeptRoute;
+    return { ...route, lazy: () => (here === null ? ahead() : Promise.resolve(here)), ahead } as KeptRoute;
   });
   screens.push(...kept);
   return kept;
@@ -43,8 +35,8 @@ export function keepCode(routes: readonly RouteObject[]): RouteObject[] {
 /** True: it came. */
 const came = async (load: () => Promise<unknown>) => await loadAhead(load) !== null;
 
-/** Loads the code of the screen at an address of Workboard; false: a file did not come. */
-export async function fetchScreen(to: string): Promise<boolean> {
+/** The code of the screen at an address of Workboard. */
+async function codeAt(to: string): Promise<boolean> {
   const route = matchRoutes(screens, to.slice(PRODUCT_BASE.length))?.at(-1)?.route;
   return route?.ahead === undefined || came(route.ahead);
 }
@@ -78,15 +70,14 @@ const notIdle = (id: number) => (typeof cancelIdleCallback === "function" ? canc
 
 /**
  * The person's own menu and what is one press from it, one screen after another while the page has nothing else to do:
- * from the moment the first screen's numbers are in, never beside a read, in a hidden tab or after a file that did not
- * come.
+ * never beside a read, in a hidden tab or after a file that did not come.
  */
-export function useScreensAhead(items: readonly MenuItem[]): void {
+export function useCodeAhead(items: readonly MenuItem[]): void {
   const addresses = [...items.map((item) => item.to), ...items.flatMap((item) => (BESIDE[item.id] ?? []).map((path) => PRODUCT_BASE + path))].join(" ");
   useEffect(() => {
     // The dev server has a file per module.
     if (import.meta.env.DEV || addresses === "") return undefined;
-    const left = [...addresses.split(" ").map((to) => () => fetchScreen(to)), ...REVIEW];
+    const left = [...addresses.split(" ").map((to) => () => codeAt(to)), ...REVIEW];
     let timer = 0;
     let idle = 0;
     let over = false;

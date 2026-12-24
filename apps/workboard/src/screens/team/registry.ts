@@ -11,16 +11,15 @@
  *   - `teamLedgerPayouts` { today } — the owner's: only the ledger's word on which terms price the days.
  *
  * Writes (the owner's): `adminPersonUpdate` — working pages and a slot from a day; `adminPersonPayTermSet` — terms of a
- * model from a day. Each answer is the card after the write: it goes into the cache as is, and the list is read again.
+ * model from a day. Each answer is the card after the write: it goes into the cache as is.
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { teamLedgerPayoutsBuilder, teamRolesBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
-import { PEOPLE_REGISTRY_KEY } from "@agency_hub_core/ui/people";
-import type { OwnerCard, RegistryPerson, TeamPeople } from "@agency_hub_core/ui/people/registry";
+import type { OwnerCard, RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { kernel } from "@/shared/hub";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 
 export {
   lastSeenOf, liveLogins, onPagesOf, personOfLogin, refusal, slotSummary, unsettledNotes,
@@ -28,7 +27,6 @@ export {
 } from "@agency_hub_core/ui/people/registry";
 
 const MINUTE = 60_000;
-export const REGISTRY_KEY = PEOPLE_REGISTRY_KEY;
 const cardKey = (code: string) => ["people", "person", code] as const;
 
 export { useTeamPeople } from "./teamPeople";
@@ -41,12 +39,9 @@ export function isNewcomerRow(person: Pick<RegistryPerson, "kind" | "role" | "st
   return person.kind === "human" && person.role === "chatter" && (person.state === "invited" || person.state === "set_up");
 }
 
-export const TEAM_ROLES_KEY = ["team", "roles"] as const;
 const ALL = {};
 
-export function useTeamRoles() {
-  return useAnswer(teamRolesBuilder, ALL, { queryKey: TEAM_ROLES_KEY, queryFn: ({ signal }) => kernel.teamRoles({ signal }) });
-}
+export const useTeamRoles = () => useAnswer(teamRolesBuilder, ALL);
 
 /** The owner's card of one person (`adminPerson`): never enabled for anyone else. */
 export function useOwnerCard(code: string, enabled: boolean) {
@@ -66,7 +61,7 @@ export function useOwnerCard(code: string, enabled: boolean) {
 export function useTermsHubFrom(enabled: boolean): string | null | undefined {
   const today = moscowToday();
   const window = { from: today, to: today };
-  const query = useAnswer(teamLedgerPayoutsBuilder, enabled ? window : null, {
+  const query = useAnswerOrAsk(teamLedgerPayoutsBuilder, enabled ? window : null, {
     queryKey: ["people", "terms-hub-from", today],
     queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: window }, { signal }),
     staleTime: 10 * MINUTE,
@@ -75,22 +70,15 @@ export function useTermsHubFrom(enabled: boolean): string | null | undefined {
   return query.data?.termsHubFrom;
 }
 
-/** The card the write answered with goes into the cache; the list is read again. */
-function settle(qc: QueryClient, card: OwnerCard) {
-  qc.setQueryData(cardKey(card.person.code), card);
-  qc.setQueryData<TeamPeople>(REGISTRY_KEY, (list) => list && {
-    ...list,
-    people: list.people.map((one) => (one.id === card.person.id ? card.person : one)),
-  });
-  return qc.invalidateQueries({ queryKey: REGISTRY_KEY, exact: true });
-}
+/** The card the write answered with goes into the cache. */
+const settle = (qc: QueryClient, card: OwnerCard) => qc.setQueryData(cardKey(card.person.code), card);
 
 export function useUpdatePerson(code: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (body: AdminPersonUpdateBody) => kernel.adminPersonUpdate({ params: { code }, body }),
-    onSuccess: (card) => settle(qc, card),
+    onSuccess: (card) => { settle(qc, card); },
   });
 }
 
@@ -100,7 +88,7 @@ export function useSetPayTerm(code: string) {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (body: AdminPersonPayTermBody) => kernel.adminPersonPayTermSet({ params: { code }, body }),
-    onSuccess: (card) => settle(qc, card),
+    onSuccess: (card) => { settle(qc, card); },
   });
 }
 
