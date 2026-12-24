@@ -144,7 +144,7 @@ export class RowsTab {
     switch (event.t) {
       case "hello":
         this.hear(event);
-        // That these rows are not to be gone on from is Hub's next word, and why: what is taken goes at once, the rest stays till renewed.
+        // That these rows are not to be gone on from is Hub's next word.
         return event.schema === this.schema ? undefined : this.outdate(event.build);
       case "rows":
         if (this.store.apply(event) === "gap") return void this.renew();
@@ -162,7 +162,7 @@ export class RowsTab {
         this.stop();
         return this.host.onSignedOut();
       case "resync":
-        return event.why === "rights" ? this.forget() : void this.renew();
+        return void this.renew();
       case "upgrade":
         return event.compatible ? undefined : this.outdate(event.build);
       case "bye":
@@ -225,7 +225,11 @@ export class RowsTab {
     return stop;
   }
 
-  /** Every row anew. What is on the screen stays until the new ones take its place, and is said to be «обновляется». */
+  /**
+   * Every row anew. What is on the screen stays until the new ones take its place, and is said to be «обновляется»: what a
+   * person types there is not lost to a page or a colleague more. What they may no longer see goes with the first answer
+   * (`RowLoader.anew`): a tab that was away is told only that its rights are others.
+   */
   private async renew(): Promise<void> {
     if (this.renewing || this.stopped) return;
     this.renewing = true;
@@ -249,9 +253,9 @@ export class RowsTab {
   }
 
   /**
-   * The reader's rights are others. A row of several pages or people (whose each login is, a shift, a pot) says more than they
-   * may know now, and nobody can tell which of the rows here do: all of them go within this very call, and the tab begins as
-   * one that came with nothing.
+   * Something is taken from the reader. A row of several pages or people (whose each login is, a shift, a pot) says more than
+   * they may know now, and nobody can tell which of the rows here do: all of them go within this very call, and the tab begins
+   * as one that came with nothing.
    */
   private forget(): void {
     this.loader.stop();

@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  customOrdersBoardBuilder, parseWbNeed, shiftReportCurrentBuilder, wbBuild, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  customOrdersBoardBuilder, parseWbNeed, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
   type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { narrowNeeds, tierNeeds } from "../apps/runtime/src/workboard/depths.ts";
-import { wbLostBetween, wbRightsOf } from "../apps/runtime/src/workboard/reader.ts";
+import { wbRightsOf } from "../apps/runtime/src/workboard/reader.ts";
 import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
 
 // What the stream of Workboard's rows says to whom, and how the parts are named; the door itself is wb-stream.integration.
@@ -78,6 +78,9 @@ describe("what a reader lost", () => {
     expect(wbLostBetween(viewer({ cardLogins: new Set([2, 5]) }), viewer({ cardLogins: new Set([2]) }))).toEqual([{ users: [5] }]);
     expect(wbLostBetween(viewer({ cardLogins: new Set([2, 5]) }), viewer())).toEqual(everything);
     expect(wbLostBetween(viewer(), viewer({ personId: null }))).toEqual(everything);
+    expect(wbLostBetween(viewer(), null)).toEqual(everything);
+    // One of the two teams they led: the page is still theirs to read, whom they lead there is not.
+    expect(wbLostBetween(viewer({ ledPages: new Set([10, 11]) }), viewer({ ledPages: new Set([10]) }))).toEqual([{ pages: [11] }]);
   });
 
   it("changes the print of the rights, and so does a kind that is served now", () => {

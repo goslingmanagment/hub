@@ -185,6 +185,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
     row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told so
     (`revoke`), forgets every row they hold, for a row of several pages or people is named by none of them, and asks for the rows anew.
+    Whoever has more keeps the screen, and what they type there, until the new rows are here. A tab that was away compares its
+    rights with the first answer's itself (`wbLostBetween`, `packages/shared/src/wb/viewer.ts`, the one rule of what is a loss).
   - «What changed» for whoever does not listen to the stream (`workboardLive`, the released ChatGoose's `shiftReportLive`) is
     `workboard/live.ts`: the topics (`packages/shared/src/wb/topics.ts`) of the rows that changed for this reader since their cursor.
   - Whoever writes from Workboard sees their own write: the answer of every successful write waits up to 300 ms for the rows it

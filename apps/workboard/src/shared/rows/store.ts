@@ -31,6 +31,8 @@ export class RowStore {
   private at: RowsBase | null = null;
   /** Another memory altogether, or another reader's rights: whatever was built before is old. */
   era = 0;
+  /** How many times something was taken from the reader: an answer made before the last one is never shown again, by anybody. */
+  taken = 0;
 
   constructor(
     /** From which day on somebody looks at the kind now: «» — at all of it. */
@@ -80,6 +82,7 @@ export class RowStore {
   drop(): void {
     this.rows = new WbRowSet();
     this.at = null;
+    this.taken += 1;
     this.turn();
   }
 

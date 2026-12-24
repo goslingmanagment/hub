@@ -1,6 +1,6 @@
 import { readWbChanges, type Database, type WbChangedRow } from "@agency_hub_core/db";
 import {
-  parseWbCursor, visible, wbCursorOf, type WbCursor, type WbEvent, type WbKindName, type WbLane, type WbNeed, type WbResyncWhy, type WireChange,
+  parseWbCursor, visible, wbCursorOf, wbLostBetween, type WbCursor, type WbEvent, type WbKindName, type WbLane, type WbNeed, type WbResyncWhy, type WireChange,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -9,7 +9,7 @@ import { ServiceUnavailableError } from "../services/errors.ts";
 import { startPgListener, type PgListener } from "../services/pg-listen.ts";
 import { workboardQueues } from "./health.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment, type WbRevs } from "./moment.ts";
-import { wbLostBetween, wbRightsOf, type WbReader } from "./reader.ts";
+import { wbRightsOf, type WbReader } from "./reader.ts";
 import { WB_KINDS } from "./registry.ts";
 import { inWbSnapshot } from "./rows-read.ts";
 import { wireOf } from "./wire.ts";
@@ -350,10 +350,10 @@ export class WorkboardFeed {
 
   private judge(listener: Listener, now: Awaited<ReturnType<WbListenerAsk["check"]>>): void {
     if (now === "signed_out") return this.last(listener, { t: "revoke", what: "all" });
-    if (now === "refused") return this.last(listener, resync("rights"));
     const before = listener.ask.reader.viewer;
-    if (wbRightsOf(before, []) === wbRightsOf(now.viewer, [])) return;
-    for (const what of wbLostBetween(before, now.viewer)) this.tell(listener, { t: "revoke", what });
+    const after = now === "refused" ? null : now.viewer;
+    if (after !== null && wbRightsOf(before, []) === wbRightsOf(after, [])) return;
+    for (const what of wbLostBetween(before, after)) this.tell(listener, { t: "revoke", what });
     this.last(listener, resync("rights"));
   }
 }
