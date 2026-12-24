@@ -21,6 +21,11 @@ describe("the infrastructure digest of a release", () => {
     expect(infrastructureFingerprint(config({ networks: shared, api: { networks: { default: null, "agency-internal": {} } } }))).toBe(before);
   });
 
+  it("stays when the api gets its stand-in for a deploy", () => {
+    const { services, ...rest } = config();
+    expect(infrastructureFingerprint({ ...rest, services: { ...services, "api-standby": { profiles: ["deploy"] } } })).toBe(before);
+  });
+
   it("moves when PostgreSQL joins it, when the stack makes a network itself, and when PostgreSQL changes", () => {
     expect(infrastructureFingerprint(config({ networks: shared, postgres: { networks: { default: null, "agency-internal": null } } }))).not.toBe(before);
     const joined = infrastructureFingerprint(config({ postgres: { networks: { default: null, "agency-internal": null } } }));

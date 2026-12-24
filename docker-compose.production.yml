@@ -31,7 +31,7 @@ services:
       retries: 12
       start_period: 10s
 
-  api:
+  api: &api
     # On SIGTERM the api drains Workboard's waiting tabs, stops its watchdog,
     # heartbeat and monitor (bounded at 5 s each, side by side) and closes the
     # server once the requests under way have answered.
@@ -42,7 +42,7 @@ services:
     restart: unless-stopped
     env_file:
       - .env.production
-    environment:
+    environment: &api-environment
       # E7/D8-N1 (W3): every naive Date parse must stay UTC even if a future
       # base image ships a local timezone.
       TZ: UTC
@@ -92,6 +92,25 @@ services:
       # Probed every second until the first pass, so a deploy (and Compose's
       # depends_on) sees a healthy container at once, not an interval later.
       start_interval: 1s
+
+  # Up only while a deploy replaces `api` (scripts/deploy-production.sh starts
+  # it, points nginx at it and removes it): the new image, so nobody meets a
+  # 502. Not in pb-control: a page's browser lets in the api by its one address,
+  # so for those seconds a page's login form and screen are away, as in any
+  # restart. A migration that met a busy table gets its next tries by
+  # `on-failure`.
+  api-standby:
+    <<: *api
+    profiles: ["deploy"]
+    restart: "on-failure:5"
+    environment:
+      <<: *api-environment
+      API_STANDBY: "1"
+    ports:
+      - "127.0.0.1:3001:3000"
+    networks:
+      default: {}
+      agency-internal: {}
 
   # Stage 25: cron registration + firing live in the scheduler role
   # (leader-elected via a session advisory lock). One active instance is

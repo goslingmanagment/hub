@@ -551,6 +551,9 @@ EOF
 cleanup_deploy() {
   local exit_status=$?
 
+  retire_api_standby 60 \
+    || log "WARNING: the api on port 3000 does not answer; its stand-in on port 3001 stays and answers for it (${NGINX_UPSTREAM_FILE})"
+
   if [[ -n "${REMOTE_DIST_CONTEXT_DIR:-}" ]]; then
     remove_remote_dist_context || log "Unable to remove remote dist context ${REMOTE_DIST_CONTEXT_DIR}"
   fi
@@ -820,6 +823,70 @@ restore_remote_release_files() {
   ROLLBACK_RELEASE_FILES_RESTORED=1
 }
 
+# A deploy without a second of 502. Before the api is replaced, the candidate is started beside it on port 3001 (service
+# api-standby, docker-compose.production.yml) and nginx is pointed there; then the api is replaced, nginx is pointed back
+# and the stand-in stops. nginx is moved, not left to notice: Docker's proxy on port 3000 takes a connection even when the
+# container behind it is away, so a request that is not a GET would be lost.
+#
+# The stand-in migrates the database first, while the running api still answers, so it is started only when every
+# migration this deploy brings leaves the running image working: the header each of them has for the rollback says exactly
+# that. In every other case the deploy goes without it, with 2-3 seconds of 502.
+migrations_let_both_images_run() {
+  local file
+  for file in "${ROOT_DIR}"/packages/db/migrations/*.sql; do
+    file="${file##*/}"
+    grep -Fxq "$file" "$SCHEMA_BEFORE_FILE" || is_rollback_compatible_migration "$file" || return 1
+  done
+}
+
+STANDBY_IDS="docker ps -aq --filter label=com.docker.compose.service=api-standby"
+# Made by agency-site/deploy/server-nginx.sh, which leaves it alone once it is there.
+NGINX_UPSTREAM_FILE="/etc/nginx/conf.d/04-agency-hub-api.conf"
+API_ANSWERS="curl -sf --max-time 5 -o /dev/null http://127.0.0.1"
+
+# The old nginx processes finish what they carry and take nothing new: a second is more than they need to stop listening.
+point_nginx_at() {
+  run_remote "set -euo pipefail; f=${NGINX_UPSTREAM_FILE}; grep -q ':$1;' \$f && exit 0; cp \$f \$f.before; sed -i -E 's/(server 127\.0\.0\.1:)[0-9]+;/\1$1;/' \$f; if ! nginx -t -q || ! systemctl reload nginx; then mv \$f.before \$f; exit 1; fi; rm \$f.before; sleep 1"
+}
+
+start_api_standby() {
+  if [[ "$RECREATE_SCOPE" != "apps" ]]; then
+    log "No stand-in for the api: PostgreSQL itself is recreated"
+    return 0
+  fi
+  if ! migrations_let_both_images_run; then
+    log "No stand-in for the api: a migration of this deploy has no rollback-compatible header"
+    return 0
+  fi
+  if ! run_remote "test -f ${NGINX_UPSTREAM_FILE}"; then
+    log "No stand-in for the api: nginx has no ${NGINX_UPSTREAM_FILE}"
+    return 0
+  fi
+  local started=$SECONDS
+  API_STANDBY_STARTED=1
+  # One left by a deploy that was cut off may be the api people are on.
+  retire_api_standby 5 || return 1
+  API_STANDBY_STARTED=1
+  run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED} && RUNTIME_IMAGE=$(printf '%q' "$IMAGE_CANDIDATE_TAG") docker compose --profile deploy --env-file .env.production -f docker-compose.production.yml up -d --no-deps --force-recreate --no-build api-standby" \
+    || return 1
+  # Healthy, or given up (`on-failure:5`), or too long.
+  run_remote "end=\$((SECONDS + ${API_HEALTH_MAX_WAIT_SECONDS})); while (( SECONDS < end )); do id=\$(${STANDBY_IDS} | head -n 1); state=\$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \"\$id\" 2>/dev/null) || state=gone; case \"\$state\" in 'running healthy') exit 0 ;; exited*|dead*|gone) break ;; esac; sleep 1; done; docker logs --tail 40 \"\$id\"; exit 1" \
+    || return 1
+  point_nginx_at 3001 || return 1
+  log "The api's stand-in answers for it duration_seconds=$((SECONDS - started))"
+}
+
+# Back to the api itself, once it answers within so many seconds. Until it does the stand-in stays: it is the only one
+# that answers. By the label, not by the release files: a rollback has put the previous ones back by then.
+retire_api_standby() {
+  [[ "${API_STANDBY_STARTED:-0}" == "1" ]] || return 0
+  run_remote "end=\$((SECONDS + $1)); until ${API_ANSWERS}:3000/api/v1/health; do (( SECONDS < end )) || exit 1; sleep 1; done" \
+    || return 1
+  point_nginx_at 3000 || return 1
+  run_remote "ids=\$(${STANDBY_IDS}); [[ -z \"\$ids\" ]] || { docker stop -t 45 \$ids && docker rm \$ids; } >/dev/null" || return 1
+  API_STANDBY_STARTED=0
+}
+
 is_rollback_compatible_migration() {
   local migration="$1"
 
@@ -970,6 +1037,7 @@ rollback_remote_stack() {
       log "Rollback command failed"
       return 0
     }
+  retire_api_standby 120 || log "WARNING: the rolled-back api does not answer on port 3000; the stand-in stays"
 
   if wait_for_api_health "$HEALTH_FILE"; then
     log "Rollback health check passed"
@@ -1946,6 +2014,8 @@ log "Recreating the remote production stack"
 verify_remote_no_capture_rewrite_in_flight \
   || fail_after_release_sync "A capture rewrite run is in flight on ${REMOTE}; recreating the containers now would kill it mid-walk"
 verify_remote_infrastructure_unchanged "$REMOTE_COMPOSE" || fail_after_release_sync "PostgreSQL/infrastructure changed during deploy; refusing app-only promotion"
+start_api_standby \
+  || fail_after_release_sync "The new api did not start beside the running one; production goes on as it was"
 run_remote "set -euo pipefail; docker tag $(printf '%q' "$IMAGE_CANDIDATE_TAG") $(printf '%q' "$IMAGE_TAG")" \
   || fail_after_release_sync "Unable to promote candidate image tag after validation"
 archive_before_stack_recreate
@@ -1958,6 +2028,8 @@ if ! run_remote "set -euo pipefail; cd ${REMOTE_APP_DIR_ESCAPED} && ${REMOTE_COM
   ROLLBACK_COMPOSE_RECREATE_FAILED=1
   fail "docker compose failed while recreating the production stack"
 fi
+# What is checked from here on is the api itself.
+retire_api_standby 60 || fail "The new api does not answer on port 3000"
 finish_phase recreate
 start_phase service-health
 

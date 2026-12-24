@@ -27,16 +27,20 @@ export async function runApiRuntime() {
       host: appContext.config.apiHost,
       port: appContext.config.apiPort,
     }, "API server started");
-    // Advertise as live only once the server is actually accepting connections.
-    heartbeat = startRuntimeHeartbeat(appContext, "api", { pools: { main: appContext.pool, analytics: appContext.analyticsPool } });
-    // W5.2 (A53): the api is the deadman for the scheduler + sampler — the
-    // one long-lived process independent of both — and delivers the pages
-    // itself while either is down. The whole context: Telegram egress needs it.
-    watchdog = startOpsWatchdog(appContext);
-    // Plan §2.5/§10: the alerts of the send guard — a closed page, and any two
-    // sends of a page closer than the pause setting (the journal, every
-    // source, behind a durable cursor). One api runs it.
-    sendGuardMonitor = startFanslySendGuardMonitor(appContext);
+    // The one that answers for seconds while a deploy replaces the api (docker-compose.production.yml, api-standby) does
+    // nothing but answer: what one api alone may do stays with the other.
+    if (process.env.API_STANDBY !== "1") {
+      // Advertise as live only once the server is actually accepting connections.
+      heartbeat = startRuntimeHeartbeat(appContext, "api", { pools: { main: appContext.pool, analytics: appContext.analyticsPool } });
+      // W5.2 (A53): the api is the deadman for the scheduler + sampler — the
+      // one long-lived process independent of both — and delivers the pages
+      // itself while either is down. The whole context: Telegram egress needs it.
+      watchdog = startOpsWatchdog(appContext);
+      // Plan §2.5/§10: the alerts of the send guard — a closed page, and any two
+      // sends of a page closer than the pause setting (the journal, every
+      // source, behind a durable cursor). One api runs it.
+      sendGuardMonitor = startFanslySendGuardMonitor(appContext);
+    }
   } catch (error) {
     clearInterval(keepAlive);
     await sendGuardMonitor?.stop().catch(() => undefined);
