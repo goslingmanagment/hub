@@ -38,6 +38,12 @@
 .fp-inventory p { font-size: 13px; color: var(--ui-text-3); line-height: 1.5; }
 
 .wb-main > .wb-content.fp-directory { height: auto; min-height: 0; padding-block: 26px; gap: 20px; }
+.fp-unassigned {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px;
+  background: var(--wb-wash); border-radius: 10px; padding: 10px 14px; font-size: 13px;
+}
+.fp-unassigned a { color: var(--ui-accent); font-weight: 550; text-underline-offset: 3px; }
+.fp-unassigned a:last-child { margin-inline-start: auto; }
 .fp-directory .fp-heading h1 {
   display: flex; align-items: center; gap: 12px; font-size: clamp(26px, 2.2vw, 34px);
   letter-spacing: -.04em; font-weight: 645; line-height: 1.25;

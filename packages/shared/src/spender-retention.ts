@@ -12,6 +12,17 @@ export function pulseAccessPending(row: { account: string; access?: { signal: st
     && (row.access?.signal === "message" || row.access?.signal === "payment" || row.access?.signal === "permission");
 }
 
+/** A pending task can be unavailable even while its campaign is listed as active. This does not release it. */
+export function pulseTaskState(timing: { notBefore: string | null; endsAt: string | null; paused: boolean } | undefined, now: number) {
+  if (!timing) return "ready";
+  const end = timing.endsAt ? Date.parse(timing.endsAt) : Infinity;
+  const start = timing.notBefore ? Date.parse(timing.notBefore) : -Infinity;
+  if (end <= now) return "ended";
+  if (start >= end) return "conflict";
+  if (timing.paused) return "paused";
+  return start > now ? "deferred" : "ready";
+}
+
 export const SPENDER_RETENTION_STATUSES = [
   "all",
   "active",

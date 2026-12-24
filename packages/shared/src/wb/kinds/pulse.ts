@@ -42,13 +42,17 @@ export interface WbPulseFan {
   grossMills: number; version: string; subscribed: boolean; seenAt: string | null; hasChat: boolean; partial: boolean;
   account: "seen" | "blocked" | "deleted" | "unchecked" | "unknown" | "legacy"; checkedAt: string | null;
   historyPaused?: boolean | undefined;
+  stopAt?: string | null | undefined;
   access?: {
     issue: "never" | "omitted" | "missing" | "publicOnly" | "notFound" | "blocked" | "deleted"
       | "closed" | "restricted" | "permission" | "noChat" | "hidden" | "unavailable";
     attemptedAt: string | null; missingSince: string | null; publicCheckedAt: string | null;
     signal: "message" | "payment" | "online" | "permission" | null; signalAt: string | null;
   } | undefined;
-  queue: { name: string; mine: boolean; by: string | null; leased: boolean } | null;
+  queue: {
+    name: string; mine: boolean; by: string | null; leased: boolean;
+    timing?: { addedAt: string; notBefore: string | null; endsAt: string | null; paused: boolean } | undefined;
+  } | null;
   lastIn: string | null; lastOut: string | null; author: string | null; lastPaid: string | null;
   contact?: WbPulseContact | undefined; otherContact?: WbPulseOtherContact | undefined;
   lastTip: string | null; lastTaskAt: string | null; lastQuestion: string | null; recentReturn: boolean;

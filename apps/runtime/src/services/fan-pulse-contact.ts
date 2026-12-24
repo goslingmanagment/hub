@@ -1,6 +1,6 @@
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 import type { PulseEvent } from "@agency_hub_core/db";
-import { DAY, dayIndex, HOUR, ms } from "./fan-pulse-metrics.ts";
+import { DAY, dayIndex, HOUR } from "./fan-pulse-metrics.ts";
 
 type Contact = NonNullable<FanPulseRow["contact"]>;
 
@@ -10,14 +10,14 @@ type Contact = NonNullable<FanPulseRow["contact"]>;
  * Calendar days describe activity. Waiting periods are full 24-hour intervals.
  */
 export function contactClock(inputs: readonly number[], incoming: number, sent: readonly PulseEvent[],
-  firstPaid: number, peer: FanPulseRow["otherContact"], earlier: number) {
+  firstPaid: number, peerAt: number, earlier: number) {
   const days = new Set(inputs.filter((t) => dayIndex(t) >= dayIndex(incoming) - 13).map(dayIndex)).size;
   // A run of messages is one attempt, from the end of the run. A quick reply in
   // the conversation is not a restart. A new fan turn has already cleared `sent`.
   const times = sent.map(([at]) => at);
   if (earlier > incoming) times.push(earlier);
-  if (peer && ms(peer.at) > incoming) {
-    times.push(ms(peer.at));
+  if (peerAt > incoming) {
+    times.push(peerAt);
     times.sort((a, b) => a - b);
   }
   let attempts = 0, last = incoming;

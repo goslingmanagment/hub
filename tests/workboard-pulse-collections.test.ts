@@ -9,6 +9,10 @@ import {
 function originalCompare(key: Sort) {
   return (a: Row, b: Row) => {
     if (key === "gap" && a.lastIn !== b.lastIn) return (millis(a.lastIn) || Infinity) - (millis(b.lastIn) || Infinity);
+    if (key === "team") {
+      const last = (r: Row) => millis(r.otherContact?.at ?? r.lastOut) || Infinity;
+      if (last(a) !== last(b)) return last(a) - last(b);
+    }
     if (key === "rank" && a.rank !== b.rank) return (a.rank ?? Infinity) - (b.rank ?? Infinity);
     if (key === "seen") return millis(b.seenAt) - millis(a.seenAt);
     if (key === "tip") return millis(b.lastTip) - millis(a.lastTip);

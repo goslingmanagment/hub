@@ -14,7 +14,7 @@ export const visible = (r: Row) => r.account === "seen";
 export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymentWatch(r) || r.signal === "soon");
 export const shortName = (r: Row, mask: boolean) => mask ? "Фан " + (r.rank ? "№" + r.rank : "· архив") : r.name;
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
-interface Times { lastIn: number; seenAt: number; lastTip: number; lastPaid: number; nextCheck: number; lastByMe: number }
+interface Times { lastIn: number; team: number; seenAt: number; lastTip: number; lastPaid: number; nextCheck: number; lastByMe: number }
 // A row's moments in numbers, parsed once per row of an answer: sorting and grouping read them many times over.
 const parsed = new WeakMap<Row, Times>();
 function timesOf(r: Row): Times {
@@ -22,6 +22,7 @@ function timesOf(r: Row): Times {
   if (!times) {
     times = {
       lastIn: millis(r.lastIn), seenAt: millis(r.seenAt), lastTip: millis(r.lastTip),
+      team: millis(r.otherContact?.at ?? r.lastOut),
       lastPaid: millis(r.lastPaid), nextCheck: millis(r.nextCheck), lastByMe: millis(r.lastByMe),
     };
     parsed.set(r, times);
@@ -51,11 +52,11 @@ export const lanes = {
 export const reasons: Record<Row["reason"], string> = {
   access: "Нет подтверждённого доступа к диалогу. Не начинать контакт.",
   history: "В архиве есть пробел или ещё не дошли сообщения. Сверить последние реплики.",
-  boundary: "В последних репликах есть просьба о паузе или завершение диалога. Не писать следом.",
+  boundary: "Возможная просьба остановить общение. Сверьте контекст. До проверки не пишите.",
   unknown: "Проверьте автора, вложение или ссылку в последнем обмене. До сверки не писать.",
   queued: "Есть активное задание. Сначала проверить, кому оно назначено и что уже сделано.",
   dispatch: "В очереди есть недавняя отметка или незавершённая отправка. Сверить её с чатом, не дублировать.",
-  hold: "Диалог уже взят в работу или отложен. Дождаться освобождения.",
+  hold: "Действует пауза команды. Дождитесь следующей проверки или новой реплики фана.",
   order: "Есть незакрытый кастом или вопрос по нему. Сверить статус заказа.",
   chargeback: "Есть возврат или оспоренный платёж. Сначала проверить его статус.",
   elsewhere: "На другой доступной странице есть недавняя активность или задание. Сверить действия команды.",
@@ -137,7 +138,7 @@ export function resumeOn(r: Row) {
   if (!onPause(r) || r.nextCheck) return null;
   switch (r.reason) {
     case "queued": return "После задания";
-    case "hold": return "Когда чат освободится";
+    case "hold": return "Пауза команды";
     case "dispatch": return "После сверки отправки";
     case "confirmed": case "post": return "После проверки отправки";
     case "paused": case "boundary": return "До снятия ограничения";
@@ -211,6 +212,7 @@ export function elapsed(asOf: string, value: string | null) {
 
 export const sortLabels = {
   priority: "По приоритету", rank: "Место в Spenders", gross: "За всё время", gap: "Дольше молчат",
+  team: "Команда давно не писала",
   active: "Дни общения", spend30: "Траты за 30 дней", due: "Ближайшая проверка", author: "Писал я",
   last: "Недавно писали", seen: "Недавно заходили", paid: "Последние оплаты", tip: "Последние чаевые",
 };
@@ -219,6 +221,11 @@ export function compare(key: Sort, reverse = false) {
   const direction = reverse ? -1 : 1;
   return (a: Row, b: Row) => {
     if (key === "gap" && a.lastIn !== b.lastIn) return (timesOf(a).lastIn || Infinity) - (timesOf(b).lastIn || Infinity);
+    if (key === "team") {
+      const first = timesOf(a).team, second = timesOf(b).team;
+      // Unknown is not proof of a long silence. Keep it last in either direction.
+      if (first !== second) return !first ? 1 : !second ? -1 : direction * (first - second);
+    }
     if (key === "rank" && a.rank !== b.rank) return (a.rank ?? Infinity) - (b.rank ?? Infinity);
     if (key === "seen") {
       const first = timesOf(a).seenAt, second = timesOf(b).seenAt;

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars } from "@agency_hub_core/shared";
+import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
 import { calibratePulse, peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { contactReport } from "../apps/runtime/src/services/fan-pulse-report.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
-import { collections, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
-import { confirmed, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
+import { collections, compare, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
+import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
 
 const now = Date.parse("2026-04-04T13:00:00Z");
 const at = (days: number) => now - days * DAY;
@@ -459,6 +459,70 @@ describe("Contact dates on a shared shift", () => {
   const events = [10, 9, 8, 7].map((n) => fan(n, "Thanks"));
   const atTime = (time: number, lines = events, changes: Partial<PulseAccount> = {}) =>
     pulseRow({ ...account, ...changes }, talk(lines), time);
+
+  it("uses a restricted page only to pause a second approach, never to disclose who, when, the interval or the page", () => {
+    const sent = at(2);
+    const hidden = { teamSentAt: sent };
+    const paused = row(events, hidden);
+    expect(paused).toMatchObject({ lane: "hold", reason: "hold", shift: false, reconnect: false, nextCheck: null });
+    expect(paused.otherContact).toBeUndefined();
+    expect(paused.contact).toBeUndefined();
+    expect(paused).not.toHaveProperty("teamSentAt");
+    const schedule = { day: "2026-04-04", purpose: "topic" as const };
+    expect(row(events, { ...hidden, teamDate: { revision: 1, schedule } })).toMatchObject({ shift: false, nextCheck: null });
+    expect(row(events, { ...hidden, teamDate: { revision: 2, schedule: { ...schedule, purpose: "promise" } } }))
+      .toMatchObject({ shift: true, lane: "check", reconnect: false });
+    const visible = row(events, { ...hidden, otherContact: { pageLabel: "secondary", author: "Team", at: iso(sent) } });
+    expect(visible).toMatchObject({ contact: { stage: "waiting", attempts: 1 }, nextCheck: iso(sent + 7 * DAY) });
+    expect(atTime(sent + 7 * DAY - 1, events, hidden).shift).toBe(false);
+    expect(atTime(sent + 7 * DAY, events, hidden).shift).toBe(true);
+    expect(row([...events, fan(0, "Are you here?")], hidden).lane).toBe("answer");
+    expect(row(events, { ...hidden, custom: true })).toMatchObject({ shift: true, reason: "order" });
+    const old = row([...events, team(6)]);
+    expect([paused, visible, old].sort(compare("team"))).toEqual([old, visible, paused]);
+    expect([paused, visible, old].sort(compare("team", true))).toEqual([visible, old, paused]);
+  });
+
+  it("won't surface deferred tasks as ready at the end of their campaign, but a new question still matters", () => {
+    const timing = { addedAt: iso(at(5)), notBefore: iso(at(-1)), endsAt: iso(at(-1)), paused: false };
+    const queue = { mine: true, by: "Team", name: "Check", leased: false, timing };
+    expect(pulseTaskState(timing, now)).toBe("conflict");
+    expect(pulseTaskState(timing, at(-1))).toBe("ended");
+    expect(row(events, { queue })).toMatchObject({ reason: "queued", shift: false, reconnect: false });
+    expect(row([...events, fan(0, "Are you here?")], { queue })).toMatchObject({ reason: "queued", shift: true });
+    const later = { ...queue, timing: { ...timing, endsAt: null } };
+    expect(atTime(at(-1) - 1, events, { queue: later }).shift).toBe(false);
+    expect(atTime(at(-1), events, { queue: later }).shift).toBe(true);
+    expect(row(events, { queue: { ...later, timing: { ...later.timing, notBefore: null, paused: true } } }).shift).toBe(false);
+  });
+
+  it("schedules a manual check after a declined subject and preserves actual stops, space and the exact signal", () => {
+    const refused = [...events, team(6.99, "I cannot do that")];
+    expect(atTime(at(2), refused)).toMatchObject({ shift: false, nextCheck: iso(at(1.99)) });
+    expect(row(refused)).toMatchObject({ lane: "check", reason: "withdrawn", shift: true, reconnect: false });
+    expect(row([...refused, campaign(2)])).toMatchObject({ lane: "hold", reason: "withdrawn", shift: false, nextCheck: iso(at(-5)) });
+    const stop = fan(11, "Please stop messaging me");
+    expect(row([stop, ...refused])).toMatchObject({ reason: "boundary", stopAt: iso(at(11)), nextCheck: null, shift: false });
+    expect(row([stop, ...refused], { teamDate: { revision: 1, schedule: { day: "2026-04-04", purpose: "topic" } } }))
+      .toMatchObject({ reason: "boundary", nextCheck: null, shift: false });
+    expect(row([...refused, fan(6, "I need some space")])).toMatchObject({ reason: "space", shift: false, nextCheck: null });
+  });
+
+  it("keeps a past campaign review in the old base, with one optional day in each sixty and no shift reminder", () => {
+    const old = row([fan(120, "Thanks"), team(119.99), campaign(10)]);
+    expect(old).toMatchObject({ shift: false, reason: "fundraiser", reconnect: false, contact: { stage: "backlog" } });
+    const deferred = row([fan(120, "Thanks"), team(119.99), campaign(2)]);
+    expect(deferred).toMatchObject({ shift: false, nextCheck: iso(at(-5)) });
+    expect(deferred.contact).toBeUndefined();
+    const midnight = Date.parse("2026-03-30T21:00:00Z");
+    const days = Array.from({ length: 60 }, (_, i) => midnight + i * DAY);
+    for (const member of [1, 2, 1024, 987654]) {
+      const selected = days.filter((t) => dailyBacklog("sample", t)({ ...old, member }));
+      expect(selected).toHaveLength(1);
+      expect(dailyBacklog("sample", selected[0]! + DAY - 1)({ ...old, member })).toBe(true);
+      expect(dailyBacklog("sample", selected[0]!)({ ...deferred, member })).toBe(false);
+    }
+  });
 
   it("uses full days, keeps the pre-pause activity and brings a read row back at the higher priority", () => {
     const fifth = at(7) + 5 * DAY;

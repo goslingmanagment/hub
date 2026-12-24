@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, Clock3, Paperclip } from "lucide-react";
 import { FAN_PULSE_PREVIEW_BATCH, type FanPulsePreview } from "@agency_hub_core/contracts";
+import { pulseTaskState } from "@agency_hub_core/shared";
 import { day, usd, when } from "../sources/model.js";
 import { useMinute } from "../useMinute.js";
 import {
@@ -10,7 +11,7 @@ import {
 import { useLastLines } from "./pageData.js";
 import "./roster.css";
 
-export type Column = "gross" | "spend30" | "last" | "seen";
+export type Column = "gross" | "spend30" | "last" | "seen" | "team";
 type Props = {
   user: number;
   pageLabel: string;
@@ -69,7 +70,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   const name = shortName(r, mask);
   const canRead = !mask && r.hasChat;
   const team = teamContact(r, mask);
-  const sent = team.at ? elapsed(asOf, team.at) : "Нет личных";
+  const sent = team.at ? elapsed(asOf, team.at) : r.reason === "history" || r.partial || r.historyPaused ? "Нет данных" : "Нет личных";
   const teamTitle = !team.at ? sent : [team.name, team.page, when(team.at) + " МСК"].filter(Boolean).join(" · ");
   const status = frozen && r.review?.checkpoint ? ({
     fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных",
@@ -77,6 +78,8 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   const cue = !mask && r.cue && cues[r.cue];
   const contact = !frozen && !changed ? r.contact : undefined;
   const label = changed ? "Сверить чат" : action(r);
+  const task = r.reason === "queued" && r.queue?.timing;
+  const taskState = task && pulseTaskState(task, Date.parse(asOf));
   const timing = contact && (contact.stage === "waiting" ? "До " + when(r.nextCheck)
     : contact.stage === "backlog" ? "90+ д без реплик и оплат"
     : r.reason === "history" ? "История неполная"
@@ -85,6 +88,11 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   const context = changed ? "Есть изменения" : frozen ? status
     : r.access?.signal ? accessSignal[r.access.signal] + " · " + elapsed(asOf, r.access.signalAt)
     : r.access ? r.access.attemptedAt ? "Запрос · " + elapsed(asOf, r.access.attemptedAt) : "Нет запроса"
+    : taskState === "conflict" ? "Перенос за срок" : taskState === "ended" ? "Срок истёк"
+    : taskState === "paused" ? "Очередь на паузе"
+    : task && taskState === "deferred" ? "С " + when(task.notBefore)
+    : task && !r.shift ? "В задании · " + elapsed(asOf, task.addedAt)
+    : r.stopAt ? "Сверить · " + when(r.stopAt)
     : timing ? timing : r.reminder ? when(r.reminder.due)
     : r.teamDate?.schedule ? "Команда · " + day(r.teamDate.schedule.day)
     : onPause(r) ? resumeOn(r) ?? when(r.nextCheck)
@@ -193,7 +201,7 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
   }), [rows]);
   function heading(column: Column, label: string) {
     const active = sort === column || (column === "last" && sort === "gap");
-    const ascending = reverse || sort === "gap";
+    const ascending = sort === "team" ? !reverse : reverse || sort === "gap";
     const Icon = active ? ascending ? ArrowUp : ArrowDown : ArrowUpDown;
     return <th scope="col" className={"fp-" + column} aria-sort={active ? ascending ? "ascending" : "descending" : undefined}>
       <button onClick={() => sortBy(column)} title={sortLabels[column === "last" && sort === "last" ? "gap" : column]}>{label}<Icon size={13} aria-hidden /></button>
@@ -216,7 +224,7 @@ export function Roster({ rows, picked, sort, reverse, sortBy, open, mark, ...pro
       {heading("spend30", "За 30 дней")}
       {heading("last", "Писал фан")}
       <th scope="col" className="fp-activity" title="Входящие за 14 дней">14 дней</th>
-      <th scope="col" className="fp-team" title="Последнее личное сообщение команды. Время по Москве">Команда</th>
+      {heading("team", "Команда")}
       {heading("seen", "Был в сети")}
       <th scope="col" className="fp-action">{props.frozen ? "После среза" : "Статус"}</th>
       <th scope="col" className="fp-quick"><span>Отметки</span></th>

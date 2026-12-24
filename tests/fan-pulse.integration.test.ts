@@ -210,6 +210,7 @@ it("gives a page in parts and counts as its list has it, an old task on the rows
   }
   expect(reasons[0]).toEqual(["elsewhere"]);
   expect(reasons[1]).not.toContain("elsewhere");
+  expect(told[1]!.rows.every((r) => !r.shift && !r.reconnect && !r.otherContact && !("teamSentAt" in r))).toBe(true);
   await expect(readFanPulsePaged(app, page, viewers[1]!, { limit: 3, cursor: (await readFanPulsePaged(app, page, viewers[0]!, { limit: 3 })).next! }))
     .rejects.toMatchObject({ reason: "cursor_invalid" });
 }, INTEGRATION_TEST_TIMEOUT_MS);
