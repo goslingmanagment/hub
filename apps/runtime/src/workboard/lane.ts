@@ -136,7 +136,7 @@ export class WbLaneSteps {
     const keys = [...new Set([...await kind.allKeys(db, now), ...await listStoredWbKeys(db, kind.kind)])];
     await startWbRebuild(db, { lane: this.lane, kind: kind.kind, schema: kind.schema, ruleHash: this.options.ruleHashOf(kind.kind), keys, at: now });
     // With no key to compute no step would come to say it is whole, and «there are none» would never be an answer.
-    if (keys.length === 0) await finishWbRebuilds(db, this.lane, [kind], now);
+    if (keys.length === 0) await finishWbRebuilds(db, this.lane, [wholeWith(kind)], now);
     return keys.length;
   }
 
@@ -184,7 +184,7 @@ export class WbLaneSteps {
       }
     }
     await deleteWbMarks(db, [...marks, ...asked]);
-    const whole = await finishWbRebuilds(db, lane, this.kinds.filter((kind) => asked.some((one) => one.kind === kind.kind)), now);
+    const whole = await finishWbRebuilds(db, lane, this.kinds.map(wholeWith).filter((kind) => asked.some((one) => one.kind === kind.kind || kind.below.includes(one.kind))), now);
     await recordWbAudit(db, whole.map((kind) => ({ kind, what: "rebuild" })));
     if (changes.length > 0) await publishWbRev(db, { lane, rev, at: now });
     return {
@@ -283,6 +283,8 @@ export class WbLaneSteps {
     this.options.logger.error({ err: error, kind: entry.kind, key: entry.key }, "A row of Workboard could not be computed");
   }
 }
+
+const wholeWith = ({ kind, since, inputs }: WbKind) => ({ kind, since, below: inputs.flatMap<string>((input) => input.rows ?? []) });
 
 const oldestOf = (moments: Iterable<Date | undefined>): Date | undefined =>
   [...moments].reduce((oldest, one) => (oldest === undefined || (one !== undefined && one < oldest) ? one : oldest), undefined);

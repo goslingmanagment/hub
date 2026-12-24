@@ -9,6 +9,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { ReportBody } from "@/shared/ReportBody";
 import { ReportNoteLine } from "@/shared/ReportNote";
+import { reportAhead } from "@/shared/rows/ahead";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import { KIND_SHORT, reportStepOf, type MyShiftRow, type ReportStep, type StatsShift } from "./model";
@@ -242,7 +243,7 @@ export const ShiftCard = memo(function ShiftCard({ row, userId, numbers, maxSale
   // The shift's own login (a person's other login's shift opens under that login), else the one asked.
   const login = shift?.userId ?? userId;
   const page = shift !== null && login !== null ? shiftPath(login, shift.startedAt, search) : null;
-  const board = row.hub === null ? null : `/report/${row.hub.shiftId}`;
+  const board = row.hub === null ? null : { to: `/report/${row.hub.shiftId}`, ...reportAhead(row.hub.shiftId) };
   // A post in «Отчётность» (the old way) opens in place, as the journal's row did.
   const inPlace = row.hub === null && row.report !== null;
 
@@ -284,10 +285,10 @@ export const ShiftCard = memo(function ShiftCard({ row, userId, numbers, maxSale
           )}
           {board !== null && step.action !== null && (
             <Tooltip content={step.note ?? ""} align="end">
-              <LinkButton to={board} state={back} variant="primary" size="md">{step.action}</LinkButton>
+              <LinkButton {...board} state={back} variant="primary" size="md">{step.action}</LinkButton>
             </Tooltip>
           )}
-          {board !== null && step.action === null && <LinkButton to={board} state={back} variant="ghost" size="md">Открыть отчёт</LinkButton>}
+          {board !== null && step.action === null && <LinkButton {...board} state={back} variant="ghost" size="md">Открыть отчёт</LinkButton>}
         </>
       )}
       report={inPlace && open && row.report !== null ? <ReportBody report={row.report} /> : null}

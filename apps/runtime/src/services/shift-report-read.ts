@@ -11,6 +11,7 @@ import {
   listHandinVersions,
   listOffPlatform,
   type Database,
+  type CandidateRow,
   type HandinPerson,
   type HandinRow,
   type HandinSaleFan,
@@ -20,7 +21,7 @@ import {
   type HandinVersionOffPlatform,
   type HandinVersionRow,
 } from "@agency_hub_core/db";
-import type { WbReportStill, WbShiftReportItem } from "@agency_hub_core/shared";
+import type { WbReportStill } from "@agency_hub_core/shared";
 
 import { readPeopleWork } from "./chatter-shifts.ts";
 import { reportSums } from "./sale-claim-rules.ts";
@@ -268,19 +269,6 @@ export function reportFor(facts: ReportFacts, reader: ReportReader): ReportForRe
   };
 }
 
-/** The line of a person's list of shifts for the reader, with their draft's sum for the person themself; null — the shift is gone. */
-export function listItemFor(facts: ReportFacts, reader: ReportReader, draftTotalMills: number | null): WbShiftReportItem | null {
-  const { subject, catalog, handin } = facts;
-  if (isGone(subject)) return null;
-  const version = facts.versions.at(-1) ?? null;
-  const own = reader.access === "own";
-  return {
-    ...shiftListItemOf(subject.shift, handin, version, subject.person, reader.cutTo),
-    ...postsOfList(subject, handin, version, catalog, facts.postCopies.map((copy) => copy.modelSlug), own),
-    draftTotalMills: own && handin?.state !== "submitted" ? draftTotalMills : null,
-  };
-}
-
 /** What the person's presses on this report sign now, whole and by the sale. `lines` — what its board stands on; null — it has none. */
 export function pressHashesOf(facts: ReportFacts, lines: readonly HandinVersionLine[] | null): { contentHash: string; lineHashes: Record<string, string> } {
   const signed = lines ?? facts.draft ?? [];
@@ -290,6 +278,20 @@ export function pressHashesOf(facts: ReportFacts, lines: readonly HandinVersionL
     lineHashes: Object.fromEntries(signed.flatMap((line) => (line.transactionId === null ? [] : [[String(line.transactionId), lineHashOf(line)]]))),
   };
 }
+
+// ── What the lists of shifts read of a report ────────────────────────────────
+
+export type ListedPerson = Pick<HandinPerson, "submitsShiftSince">;
+export type ListedHandin = Pick<HandinRow, "state" | "phase" | "reportDate" | "comment" | "modelComments" | "postCopiedAt">;
+export type ListedLine = Pick<HandinVersionLine, "transactionId" | "pageLabel" | "occurredAt" | "amountMills" | "kind" | "group" | "statement"> & {
+  rule: Pick<HandinVersionLine["rule"], "home">;
+};
+export interface ListedReport extends Pick<HandinVersionRow, "totalMills" | "pages"> {
+  lines: readonly ListedLine[];
+}
+export type ListedVersion = ListedReport & Pick<HandinVersionRow, "version" | "submittedAt" | "door">;
+export type ListedCandidate = ListedReport
+  & Pick<CandidateRow, "number" | "madeAt" | "door" | "confirmedVersion" | "hubCheck" | "gengarAnsweredAt" | "gengarClean" | "expectedReviewerPersonId">;
 
 // ── Views ────────────────────────────────────────────────────────────────────
 
@@ -346,8 +348,8 @@ export function offPlatformWire(row: HandinVersionOffPlatform) {
  * uncut, and the sums made of exactly that. The one projection of rights the body, its totals, the versions' history
  * and the list of shifts read (review R2-c). `cutTo` null — the whole report.
  */
-function projectionOf(input: {
-  lines: readonly HandinVersionLine[];
+function projectionOf<Line extends ListedLine>(input: {
+  lines: readonly Line[];
   offPlatform: readonly HandinVersionOffPlatform[];
   shiftPages: readonly string[];
   cutTo: Set<string> | null;
@@ -366,14 +368,14 @@ function projectionOf(input: {
  * pages; cut — its projection's (`projectionOf`). The total `shiftReportsList` and the version history show, and every
  * report of «Смены → Отчёты» (team-shift-reports.ts).
  */
-export function reportSeenBy(report: Pick<HandinVersionRow, "totalMills" | "pages" | "lines" | "offPlatform">, cutTo: Set<string> | null) {
+export function reportSeenBy(report: ListedReport, cutTo: Set<string> | null) {
   if (cutTo === null) return { totalMills: report.totalMills, pages: report.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), lines: report.lines, cut: false };
-  const seen = projectionOf({ lines: report.lines, offPlatform: report.offPlatform, shiftPages: report.pages.map((page) => page.pageLabel), cutTo });
+  const seen = projectionOf({ lines: report.lines, offPlatform: [], shiftPages: report.pages.map((page) => page.pageLabel), cutTo });
   return { totalMills: seen.sums.totalMills, pages: seen.sums.pages, lines: seen.lines, cut: seen.cut };
 }
 
 /** A version's total as the reader may see it: the stored one whole, else its projection's. */
-function versionTotalFor(version: HandinVersionRow, cutTo: Set<string> | null): number {
+function versionTotalFor(version: ListedReport, cutTo: Set<string> | null): number {
   return reportSeenBy(version, cutTo).totalMills;
 }
 
@@ -509,14 +511,14 @@ export function shiftWireOf(subject: Subject, handin: HandinRow | null, names: R
  * How many of a version's posts (one per model, `postPagesOf`) are copied, of how many. A report copied before the copy
  * of each model was kept (0427: none kept, the report's own mark set) counts every post copied. Pure.
  */
-function postsCopiedOf(version: HandinVersionRow, shift: HandinShift, catalog: PageCatalog, copied: readonly string[], copiedBefore: boolean): { copied: number; total: number } {
+function postsCopiedOf(version: ListedReport, shift: HandinShift, catalog: PageCatalog, copied: readonly string[], copiedBefore: boolean): { copied: number; total: number } {
   const models = modelsOfPages(catalog, postPagesOf(version, { shift }).map((page) => page.pageLabel)).map((model) => model.slug);
   return { copied: copied.length === 0 && copiedBefore ? models.length : models.filter((slug) => copied.includes(slug)).length, total: models.length };
 }
 
 /** An own counted report of the board in a list: each model's post copied or not; a shift of two models is copied when both are. Pure. */
 export function postsOfList(
-  { shift, person }: Pick<Subject, "shift" | "person">, handin: HandinRow | null, version: HandinVersionRow | null, catalog: PageCatalog, copied: readonly string[], own: boolean,
+  { shift, person }: { shift: HandinShift; person: ListedPerson | null }, handin: ListedHandin | null, version: ListedVersion | null, catalog: PageCatalog, copied: readonly string[], own: boolean,
 ) {
   const posts = own && handin !== null && version !== null && boardOn({ person, shift }) && phaseOf(handin) === "counted"
     ? postsCopiedOf(version, shift, catalog, copied, handin.postCopiedAt !== null) : null;
@@ -524,7 +526,7 @@ export function postsOfList(
 }
 
 /** A shift of a list with its stored report: the newest version's number and total (cut to the reader's pages). Pure. */
-export function shiftListItemOf(shift: HandinShift, handin: HandinRow | null, version: HandinVersionRow | null, person: HandinPerson | null, cutTo: Set<string> | null) {
+export function shiftListItemOf(shift: HandinShift, handin: ListedHandin | null, version: ListedVersion | null, person: ListedPerson | null, cutTo: Set<string> | null) {
   return {
     // The board's phase, read as the board reads it (shift-report-board-view.ts): «Мои смены» names the next step by it.
     phase: boardOn({ person, shift }) ? phaseOf(handin) : null,

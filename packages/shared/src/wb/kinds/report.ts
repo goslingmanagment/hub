@@ -456,37 +456,45 @@ export interface WbReportCard {
  *
  * Whose shift it is reads their own (`access: "own"`); the owner, whoever leads a team on its pages and a colleague of
  * those pages read theirs, cut to the pages they were given.
+ *
+ * It is up to a hundred kilobytes, so it is read by its key alone: every list of shifts is made of their cards.
  */
 export type WbReportDoc =
   /** The shift was merged into `to`, whose report is its report. */
   | { is: "joined"; to: number }
-  /** On none of the pages this reader was given: a report they may not open. A list of the person's shifts tells of their right all the same. */
-  | (WbReportPerson & { is: "closed"; card: WbReportCard | null })
+  /** On none of the pages this reader was given: a report they may not open. */
+  | { is: "closed" }
   | WbReportOpenDoc;
+
+export interface WbReportOpenDoc extends WbReportStill, WbReportPerson {
+  is: "report";
+  /** The person's own reading alone: what «Сдать смену» or «Подтверждаю» signs now (`reportContentHash`), whole and by the sale. */
+  own: { contentHash: string; lineHashes: Record<string, string> } | null;
+}
 
 export interface WbReportPerson {
   /** Every login of the shift's person: whose rows are «their other shifts». */
-  userIds: number[];
+  userIds: readonly number[];
   /** Since when the person hands their shifts in themselves; null — they do not. */
   enabledSince: string | null;
 }
 
-export interface WbReportOpenDoc extends WbReportStill, WbReportPerson {
-  is: "report";
-  /** The line of a list of shifts; null — the shift is gone, no list has it. `draftTotalMills` is the draft's, whatever the list shows. */
-  item: WbShiftReportItem | null;
-  /** Null — the shift is gone, or on none of the pages of the reader's teams. */
+/**
+ * What the lists say of a shift and its report: a row beside the report's own, under the same key and in the same place.
+ * A shift merged into another has none: no list tells of it. One that is gone tells of its person's right alone, and so
+ * does one on none of the reader's pages.
+ */
+export interface WbReportCardDoc extends WbReportPerson {
+  /** The line of a list of the person's shifts. `draftTotalMills` is the draft's, whatever the list shows. */
+  item: (WbShiftReportItem & { userId: number }) | null;
+  /** The shift among the reports of the reader's teams. */
   card: WbReportCard | null;
   /** Its comments as whoever works the pages of the shift after them reads them; no field — it has none. Empty — it says nothing of their pages' models. */
-  handover?: { pages: string[]; text: string };
+  handover?: { name: string; pages: string[]; text: string };
   /** The person's own reading alone. */
   own: {
-    /** Null — the shift is gone. */
-    shift: WbOwnShift | null;
+    shift: WbOwnShift;
     /** Shares that wait for a next shift of theirs; right in the row of their newest shift only. */
     arriving: { count: number; mills: number } | null;
-    /** What «Сдать смену» or «Подтверждаю» signs now (`reportContentHash`), whole and by the sale. */
-    contentHash: string;
-    lineHashes: Record<string, string>;
   } | null;
 }

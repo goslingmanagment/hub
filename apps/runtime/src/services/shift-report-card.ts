@@ -1,5 +1,5 @@
 import { CHATTER_SALE_KINDS, type ChatterSaleKind } from "@agency_hub_core/contracts";
-import type { CandidateRow, HandinPerson, HandinRow, HandinSaleFan, HandinShift, HandinVersionLine, HandinVersionRow } from "@agency_hub_core/db";
+import type { HandinSaleFan, HandinShift } from "@agency_hub_core/db";
 import type { WbReportCard } from "@agency_hub_core/shared";
 
 import { saleKindOf } from "./sale-kinds.ts";
@@ -7,19 +7,19 @@ import { modelComment } from "./shift-handin-rules.ts";
 import { boardOn, phaseOf } from "./shift-report-board-view.ts";
 import { pageModelOf, reportDateOf, shiftPageLabels, type PageCatalog } from "./shift-report-draft.ts";
 import { checkEndsAt, gengarState } from "./shift-report-phases.ts";
-import { reportSeenBy } from "./shift-report-read.ts";
+import { reportSeenBy, type ListedCandidate, type ListedHandin, type ListedLine, type ListedPerson, type ListedVersion } from "./shift-report-read.ts";
 
 /** What a shift's card in the team's lists is made of, whoever reads it. */
 export interface ReportCardFacts {
   shift: HandinShift;
-  person: HandinPerson | null;
+  person: ListedPerson | null;
   personName: string;
   /** Every login of the person. */
   userIds: readonly number[];
-  handin: HandinRow | null;
+  handin: ListedHandin | null;
   /** The newest version, the newest hand-in on the board. */
-  version: HandinVersionRow | null;
-  candidate: CandidateRow | null;
+  version: ListedVersion | null;
+  candidate: ListedCandidate | null;
   /** The edits Gengar proposed to that hand-in. */
   ownerChanges: number;
   fans: ReadonlyMap<number, Pick<HandinSaleFan, "name">>;
@@ -69,11 +69,11 @@ export function reportCardOf(facts: ReportCardFacts, { own, cutTo }: { own: bool
 /** A stored line's kind as the screens name it: the rule's word (`ppv`, `post`…) or Hub's canonical type. */
 const kindOfLine = (kind: string): ChatterSaleKind => ((CHATTER_SALE_KINDS as readonly string[]).includes(kind) ? kind as ChatterSaleKind : saleKindOf(kind));
 
-const saleOf = (line: HandinVersionLine, fans: ReportCardFacts["fans"]) => (line.transactionId === null || line.pageLabel === null || line.occurredAt === null || line.amountMills <= 0 ? [] : [{
+const saleOf = (line: ListedLine, fans: ReportCardFacts["fans"]) => (line.transactionId === null || line.pageLabel === null || line.occurredAt === null || line.amountMills <= 0 ? [] : [{
   at: line.occurredAt, netMills: line.amountMills, kind: kindOfLine(line.kind), pageLabel: line.pageLabel, fanName: fans.get(line.transactionId)?.name ?? null,
 }]);
 
-function checkOf(candidate: CandidateRow, proposals: number, visible: (label: string) => boolean): NonNullable<WbReportCard["check"]> {
+function checkOf(candidate: ListedCandidate, proposals: number, visible: (label: string) => boolean): NonNullable<WbReportCard["check"]> {
   // As at the hand-in, by the reviewer recorded there over every page of the shift: how long Gengar reads is the moment's.
   const gengar = gengarState({
     reviewed: candidate.expectedReviewerPersonId !== null, answeredAt: candidate.gengarAnsweredAt, clean: candidate.gengarClean, handedInAt: candidate.madeAt, now: candidate.madeAt,

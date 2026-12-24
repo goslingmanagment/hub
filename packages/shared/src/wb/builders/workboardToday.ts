@@ -32,7 +32,7 @@ export const workboardTodayBuilder: WbBuilder<Record<never, never>, WbWorkboardT
   }),
 };
 
-/** The leader's teams of it alone («График»): the rest takes the colleagues' reports, by far its heaviest rows. */
+/** The leader's teams of it alone («График»): the rest takes the cards of the colleagues' reports, by far its heaviest rows. */
 export const teamsTodayBuilder: WbBuilder<Record<never, never>, Pick<WbWorkboardToday, "team">> = {
   operation: "workboardToday (the teams)",
   build: (rows, _query, viewer, now) => ({ team: teamPart(rows, viewer, now.getTime()) }),
@@ -43,16 +43,13 @@ function handoverOf(rows: WbRowSource, viewer: WbViewer, now: number): WbWorkboa
   if (viewer.assignedPages === null || viewer.assignedPages.size === 0) return [];
   // A report is of the day before the shift ended at the earliest.
   const days = { from: moscowDayOfMs(now - HANDOVER_MS - DAY_MS), to: moscowDayOfMs(now + DAY_MS) };
-  return rows.of("report", { days }).flatMap(({ x }) => {
-    if (x.is !== "report" || x.handover === undefined) return [];
-    const { shift } = x.report;
-    return Date.parse(shift.endedAt) < now - HANDOVER_MS || viewer.ownLogins.has(shift.userId) ? [] : [{ shift, handover: x.handover }];
-  })
-    .sort((a, b) => b.shift.endedAt.localeCompare(a.shift.endedAt) || b.shift.id - a.shift.id)
+  return rows.of("reportCard", { days })
+    .flatMap(({ x: { item, handover } }) => (item === null || handover === undefined || Date.parse(item.endedAt) < now - HANDOVER_MS || viewer.ownLogins.has(item.userId) ? [] : [{ item, handover }]))
+    .sort((a, b) => b.item.endedAt.localeCompare(a.item.endedAt) || b.item.shiftId - a.item.shiftId)
     .slice(0, HANDOVERS)
     .filter(({ handover }) => handover.text !== "")
-    .map(({ shift, handover }) => ({
-      shiftId: shift.id, person: { userId: shift.userId, name: shift.personName }, pages: handover.pages, endedAt: shift.endedAt, comment: handover.text,
+    .map(({ item, handover }) => ({
+      shiftId: item.shiftId, person: { userId: item.userId, name: handover.name }, pages: handover.pages, endedAt: item.endedAt, comment: handover.text,
     }));
 }
 

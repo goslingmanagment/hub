@@ -18,6 +18,7 @@ import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { moneyTaskKind } from "../apps/runtime/src/workboard/kinds/moneyTask.ts";
 import { potKind } from "../apps/runtime/src/workboard/kinds/pot.ts";
 import { reportKind } from "../apps/runtime/src/workboard/kinds/report.ts";
+import { reportCardKind } from "../apps/runtime/src/workboard/kinds/reportCard.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -83,7 +84,7 @@ describe("the hash of what a press on money signs", () => {
     twin = await sale(made.sales.waitsForReport, "twin", { at: "2026-12-19T10:00:00Z" });
     await refreshSaleHomes(app.db, { from: new Date("2026-12-19T00:00:00+03:00"), to: new Date("2026-12-20T00:00:00+03:00"), now: REPORTS_NOW });
     await q("insert into shift_handins (shift_id, user_id, person_id, report_date, comment) values ($1, $2, $3, '2026-12-19', '')", [made.shifts.annaDraft, made.users.annaSecond, made.people.anna]);
-    bench = new RowsBench(testDb.pool, [reportKind, potKind, moneyTaskKind]);
+    bench = new RowsBench(testDb.pool, [reportKind, reportCardKind, potKind, moneyTaskKind]);
     bench.now = REPORTS_NOW;
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);

@@ -228,7 +228,7 @@ export interface ReportAccess {
 }
 
 /** How a person may see the subject: own, the owner's, a reader on shared pages (cut to them), or not at all (null). `pageIds` — the pages their login was given. Pure. */
-export function personAccess(reader: { userId: number; role: string; pageIds: Iterable<number> }, subject: Pick<Subject, "shift" | "userIds">, catalog: Pick<PageCatalog, "labelOf">): ReportAccess | null {
+export function personAccess(reader: { userId: number; role: string; pageIds: Iterable<number> }, subject: Pick<Subject, "shift"> & { userIds: readonly number[] }, catalog: Pick<PageCatalog, "labelOf">): ReportAccess | null {
   if (subject.userIds.includes(reader.userId)) return { access: "own", cutTo: null, draftPreview: false };
   if (reader.role === "owner") return { access: "read", cutTo: null, draftPreview: true };
   const mine = new Set([...reader.pageIds].flatMap((id) => catalog.labelOf.get(id) ?? []));
@@ -931,7 +931,9 @@ export { versionReportDate };
  * A version's posts and their copies include the shift's own pages and those where something is counted.
  * A page named only for a «Рядом» line that counts nothing (`reportSums`) is excluded. Pure.
  */
-export function postPagesOf(version: Pick<HandinVersionRow, "pages" | "lines">, subject: Pick<Subject, "shift">): HandinVersionRow["pages"] {
+export function postPagesOf(
+  version: Pick<HandinVersionRow, "pages"> & { lines: readonly Pick<HandinVersionLine, "pageLabel" | "group">[] }, subject: Pick<Subject, "shift">,
+): HandinVersionRow["pages"] {
   const held = new Set(subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel));
   const counted = new Set(version.lines.flatMap((line) => (line.pageLabel !== null && line.group === "mine" ? [line.pageLabel] : [])));
   return version.pages.filter((page) => page.amountMills !== 0 || held.has(page.pageLabel) || counted.has(page.pageLabel));

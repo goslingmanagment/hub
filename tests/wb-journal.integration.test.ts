@@ -26,7 +26,7 @@ import { RowsBench } from "./helpers/workboard-rows.ts";
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const PASSWORD = "a password of the tests";
-const KINDS = ["page", "person", "work", "sale", "report", "shift", "dayPage", "guide", "ledgerPay", "ledgerReport"];
+const KINDS = ["page", "person", "work", "sale", "report", "reportCard", "shift", "dayPage", "guide", "ledgerPay", "ledgerReport"];
 const RULE = { screensFrom: "2026-11-09", setBy: "tests", at: REPORTS_NOW };
 const MONDAY = "2026-12-14";
 

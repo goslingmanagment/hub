@@ -64,7 +64,7 @@ const PER_FAN: Pace = { whole: DAY_MS };
 
 /** How often every kind is gone through. */
 export const WB_PACES: Record<WbKindName, Pace> = {
-  work: CALENDAR, sale: CALENDAR, shift: CALENDAR, shiftQuality: CALENDAR, dayPage: CALENDAR, report: CALENDAR, pot: CALENDAR,
+  work: CALENDAR, sale: CALENDAR, shift: CALENDAR, shiftQuality: CALENDAR, dayPage: CALENDAR, report: CALENDAR, reportCard: CALENDAR, pot: CALENDAR,
   moneyTask: CALENDAR, ledgerPay: CALENDAR, ledgerReport: CALENDAR, ledgerQuestion: CALENDAR, guide: CALENDAR,
   page: STATE, person: STATE, team: STATE, shiftLive: STATE, custom: STATE, customBoard: STATE, customDetail: STATE, finding: STATE,
   matter: STATE, matterCheck: STATE, waitingOrders: STATE, question: STATE, heldSend: STATE,

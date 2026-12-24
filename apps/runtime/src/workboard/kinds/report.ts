@@ -7,7 +7,7 @@ import type { WbRead } from "../read.ts";
 import { reportInputs, reportKeys, REPORTS_SINCE } from "../report-keys.ts";
 
 /** What is stored: the facts for every reader, cut for one in `forViewer`; or the shift this one was merged into. */
-type StoredReport = { row: Packed<ReportRow> } | { to: number };
+export type StoredReport = { row: Packed<ReportRow> } | { to: number };
 
 /**
  * A shift and its report. The rule of it is services/shift-report-read.ts's: the row keeps the facts that module reads,

@@ -109,32 +109,35 @@ describe("the parts", () => {
     expect(tierNeeds(viewer(), new Map([["sale", serving("2026-12-24")]]), NOW)).toEqual([{ kind: "sale", days: { from: "2026-12-24", to: "9999-12-31" } }]);
   });
 
-  it("of what weighs hold the week and the one before it, and of a colleague's reports the last days", () => {
+  it("of what weighs hold the week and the one before it, of a colleague's reports the cards of the last days, and of nobody's a whole one", () => {
     const of = (kind: WbKindName, one: WbViewer) => {
       const set = new WbRowSet();
       set.load(tierNeeds(one, new Map([[kind, serving("2000-01-01")]]), NOW), []);
       return (from: string, users?: number[]) => set.read(kind, { days: { from, to: "2026-12-31" }, ...(users && { users }) }) !== null;
     };
-    const reports = of("report", viewer());
-    expect([reports("2026-12-23"), reports("2026-12-22")]).toEqual([true, false]);
-    expect([reports("2026-12-10", [2, 3]), reports("2026-12-09", [2, 3]), reports("2026-12-22", [4])]).toEqual([true, false, false]);
-    const led = of("report", viewer({ ledPages: new Set([10]) }));
-    expect([led("2026-12-10"), led("2026-12-09")]).toEqual([true, false]);
+    const cards = of("reportCard", viewer());
+    expect([cards("2026-12-23"), cards("2026-12-22")]).toEqual([true, false]);
+    expect([cards("2026-11-25", [2, 3]), cards("2026-11-24", [2, 3]), cards("2026-12-22", [4])]).toEqual([true, false, false]);
+    const led = of("reportCard", viewer({ ledPages: new Set([10]) }));
+    expect([led("2026-10-17"), led("2026-10-16")]).toEqual([true, false]);
+    expect(tierNeeds(viewer({ owner: true }), kinds, NOW).filter(({ kind }) => kind === "report" || kind === "customDetail")).toEqual([]);
     const quality = of("shiftQuality", viewer());
     expect([quality("2026-12-10"), quality("2026-12-09"), quality("2026-11-25", [2, 3])]).toEqual([true, false, true]);
   });
 
   it("beside a chat are what the frame's screens are made of, and no other kind", () => {
     const needs = narrowNeeds(viewer(), NOW);
-    expect(needs.map(({ kind }) => kind)).toEqual(["page", "sourceHealth", "customBoard", "custom", "finding", "report", "ledgerPay", "ledgerReport"]);
+    expect(needs.map(({ kind }) => kind)).toEqual(["page", "sourceHealth", "customBoard", "custom", "finding", "reportCard", "report", "ledgerPay", "ledgerReport"]);
     // «Отчёт» opens the shift that waits for them, whenever in the week it was.
     const startedAt = "2026-12-18T15:00:00Z";
+    const theirs = { userIds: [2, 3], enabledSince: "2026-11-01T00:00:00Z" };
     const report = {
-      is: "report", userIds: [2, 3], enabledSince: "2026-11-01T00:00:00Z", postDay: "2026-12-18", silentAt: null, takeable: [], ownBefore: [],
-      report: { shift: { id: 9, startedAt }, view: null, board: null }, own: { shift: { shiftId: 9, startedAt, ongoing: false, phase: "confirm" }, arriving: null },
+      is: "report", ...theirs, postDay: "2026-12-18", silentAt: null, takeable: [], ownBefore: [],
+      report: { shift: { id: 9, startedAt }, view: null, board: null }, own: { contentHash: null, lineHashes: {} },
     };
+    const card = { ...theirs, item: null, card: null, own: { shift: { shiftId: 9, startedAt, ongoing: false, phase: "confirm" }, arriving: null } };
     const reports = new WbRowSet();
-    reports.load(needs, [{ k: "report", i: "9", r: 1, u: 3, d: "2026-12-18", x: report } as unknown as WireRow]);
+    reports.load(needs, [["report", report], ["reportCard", card]].map(([k, x]) => ({ k, i: "9", r: 1, u: 3, d: "2026-12-18", x }) as unknown as WireRow));
     expect(wbBuild(shiftReportCurrentBuilder, reports, {}, viewer(), NOW)).toMatchObject({ ok: true, value: { report: { shift: { id: 9 } } } });
     const board = { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } } as WireRow;
     const set = new WbRowSet();

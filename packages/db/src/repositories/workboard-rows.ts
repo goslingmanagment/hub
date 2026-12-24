@@ -219,8 +219,13 @@ const WB_FROM_THE_START = "2000-01-01";
  * Of these kinds, the ones whose last asked row is done: they are whole again. A row that fails and is put off holds none.
  * Every row was computed of its data just now, so this is the moment the kind is surely right for (`verified_at`), unless
  * some row failed; whether its marks reach every row by the new formula, the pass that begins here finds out.
+ *
+ * `below` — the kinds whose rows it is made of: while one of them is filled for the first time, this one is not whole either,
+ * or the part of it that is there would be shown for all of it.
  */
-export async function finishWbRebuilds(db: Database, lane: WbLane, kinds: readonly { kind: string; since?: string | undefined }[], now: Date): Promise<string[]> {
+export async function finishWbRebuilds(
+  db: Database, lane: WbLane, kinds: readonly { kind: string; since?: string | undefined; below?: readonly string[] | undefined }[], now: Date,
+): Promise<string[]> {
   if (kinds.length === 0) return [];
   const result = await db.execute<{ kind: string }>(sql`
     update wb_kinds k set rebuilding = false, filled_from = f.since::date,
@@ -228,11 +233,13 @@ export async function finishWbRebuilds(db: Database, lane: WbLane, kinds: readon
              select 1 from wb_dirty d where d.lane = ${lane} and d.src = ${WB_KEY_MARK} and d.ref = k.kind
            ) then k.verified_at else ${iso(now)}::timestamptz end,
            pass_started_at = ${iso(now)}::timestamptz, pass_cursor = ''
-      from unnest(${sql.param(kinds.map((one) => one.kind))}::text[], ${sql.param(kinds.map((one) => one.since ?? WB_FROM_THE_START))}::text[]) as f(kind, since)
+      from unnest(${sql.param(kinds.map((one) => one.kind))}::text[], ${sql.param(kinds.map((one) => one.since ?? WB_FROM_THE_START))}::text[],
+             ${sql.param(kinds.map((one) => (one.below ?? []).join()))}::text[]) as f(kind, since, below)
      where k.rebuilding and k.kind = f.kind
        and not exists (
          select 1 from wb_dirty d
-          where d.lane = ${lane} and d.src = ${WB_KEY_MARK} and d.ref = k.kind and d.marked_at <= ${iso(now)}::timestamptz)
+          where d.lane = ${lane} and d.src = ${WB_KEY_MARK} and d.marked_at <= ${iso(now)}::timestamptz
+            and (d.ref = k.kind or (d.ref = any(string_to_array(f.below, ',')) and exists (select 1 from wb_kinds b where b.kind = d.ref and b.filled_from is null))))
      returning k.kind`);
   return result.rows.map((row) => row.kind);
 }
