@@ -42,6 +42,7 @@ import { byNewest, customTeamLeadsOf, mayResolveCustomFinding, type WbCustomBoar
 
 import { demoError, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, DEMO_MODELS, DEMO_USERS, demoFanProfile, demoFans, demoUserByRole } from "../world.ts";
+import { findPageFan } from "./page-world.ts";
 import { DAY, HOUR, isoAt, mskDay, rng } from "./team-world.ts";
 
 interface DemoOrder {
@@ -446,6 +447,7 @@ function detail(request: DemoRequest, order: DemoOrder): CustomOrderDetailRespon
   const viewer = viewerOf(request);
   const wired = wire(order, now);
   const fanRef = order.fanRef;
+  const page = DEMO_DATA_PAGES.find((one) => one.label === order.page);
   const open = ["recorded", "paid", "at_model", "partly", "shot", "revision"].includes(order.state);
   return {
     order: wired,
@@ -454,6 +456,7 @@ function detail(request: DemoRequest, order: DemoOrder): CustomOrderDetailRespon
       fan: wired.fan === null ? null : { platform: wired.fan.platform, fanRef: wired.fan.fanRef, username: wired.fan.username },
     }),
     sourceText: order.origin === "import" ? renderCardText({ id: order.id, card: order.card, deadlineOn: order.deadlineOn, createdAt: new Date(order.createdAt), buyer: order.buyer, fan: null }).replace(/ K-\d+/u, "") : null,
+    conversationRef: page && fanRef !== null ? findPageFan(page, fanRef)?.dm?.conversationId ?? null : null,
     messages: order.messages,
     payments: order.payments.map((payment) => ({ transactionRef: payment.ref, kind: payment.kind, grossMills: payment.gross, netMills: Math.round(payment.gross * 0.8), at: isoAt(payment.at), note: payment.note })),
     paymentSuggestions: fanRef !== null && order.state !== "cancelled" && order.payments.length < 2

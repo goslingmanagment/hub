@@ -36,6 +36,7 @@ import {
   readCreatorStatsOverview,
   readFanslyMassMessages,
   readFanslyPageProfile,
+  readFanslyPageAutomations,
   readFanslyPagePromo,
   readFanslyPageSettings,
 } from "@agency_hub_core/db";
@@ -355,8 +356,11 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
     const page = await resolveOwnerPage(request);
     const { list, limit, offset } = request.query;
     const lists = list === "all" ? (["live", "scheduled", "deleted"] as const) : ([list] as const);
-    const read = await readFanslyMassMessages(appContext.db, { pageId: page.id, lists, limit, offset });
-    return { page: { label: page.label, platform: page.platform }, ...read };
+    const [read, automations] = await Promise.all([
+      readFanslyMassMessages(appContext.db, { pageId: page.id, lists, limit, offset }),
+      readFanslyPageAutomations(appContext.db, page.id),
+    ]);
+    return { page: { label: page.label, platform: page.platform }, ...read, automations };
   });
 
   // Fansly's 2026-10 statistics (0292): the dashboard's "Статистика" page.

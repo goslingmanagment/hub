@@ -102,7 +102,7 @@ describe("the rows of customs", () => {
         "agents.*", "leads.check[]", "leads.shoot[]", "name", "nightlyAt", ...under("pages[]", "active", "check", "id", "label", "model", "modelId", "shoot"), "readerAt",
       ],
       customDetail: [
-        ...under("card", "duration", "task"), "cardText", "deliverySuggestions[]", ...under("deliverySuggestions[]", "at", "mediaCount", "messageRef", "priceMills"),
+        ...under("card", "duration", "task"), "cardText", "conversationRef", "deliverySuggestions[]", ...under("deliverySuggestions[]", "at", "mediaCount", "messageRef", "priceMills"),
         "history[]", ...under("history[]", "actor", "agentKeyId", "at", "changes.reason", "changes.transactionId", "door", "event", "id", "onBehalfOf"),
         "messages[]", ...under("messages[]", "at", "author", "complete", "doneAt", "eventRef", "excerpt", "kind", "ordinal", "part", "retractedAt", "telegramRef"),
         ...["paymentSuggestions[]", "payments[]"].flatMap((list) => [list, ...under(list, "at", "grossMills", "kind", "netMills", "note", "transactionRef")]), "sourceText",

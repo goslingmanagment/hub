@@ -342,7 +342,7 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
           }
           const preview = request.headers["x-workboard-preview"];
           if (preview !== undefined || route.key === "workboardPreviewChatters") {
-            if (role !== "owner" || anon || (method !== "GET" && route.key !== "spenderBatch")) {
+            if (role !== "owner" || anon || method !== "GET") {
               send(response, 403, { error: "forbidden", message: "Только просмотр для владельца", statusCode: 403 });
               return;
             }

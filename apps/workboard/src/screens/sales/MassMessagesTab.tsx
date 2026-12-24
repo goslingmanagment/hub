@@ -9,8 +9,8 @@ import { useMe } from "@/shared/useMe";
 import { SalesHeader } from "./parts";
 import { useState } from "react";
 import { useRoutePageLabel } from "@/screens/fans/frame";
-import type { PagePromoResponse } from "@agency_hub_core/contracts";
-import { usePageMassMessages, usePagePromo, type MassMessageList } from "@/screens/sales/massMessagesData";
+import type { PageMassMessagesResponse } from "@agency_hub_core/contracts";
+import { usePageMassMessages, type MassMessageList } from "@/screens/sales/massMessagesData";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
@@ -82,8 +82,8 @@ function TextCell({ text }: { text: string | null }) {
   );
 }
 
-function Automations({ query }: { query: ReturnType<typeof usePagePromo> }) {
-  const active = (query.data?.automations ?? []).filter((item) => item.missingSince === null);
+function Automations({ items }: { items: PageMassMessagesResponse["automations"] }) {
+  const active = (items ?? []).filter((item) => item.missingSince === null);
   return (
     <section className="card" aria-labelledby="mass-auto-title">
       <div className="card-header">
@@ -92,16 +92,14 @@ function Automations({ query }: { query: ReturnType<typeof usePagePromo> }) {
           <p className="card-description">Что страница пишет сама: на подписку, фоллов, продление, чаевые.</p>
         </div>
       </div>
-      {!query.data ? (
-        query.isError ? <div className="card-body"><NoAnswerPanel retry={query.refetch} /></div> : <TableSkeleton rows={3} columns={4} />
-      ) : active.length === 0 ? (
+      {!items ? <TableSkeleton rows={3} columns={4} /> : active.length === 0 ? (
         <div className="card-body"><p className="fan-muted-line">Автосообщений нет.</p></div>
       ) : (
         <div className="table-wrap">
           <table className="data-table fan-table">
             <thead><tr><th scope="col">Когда</th><th scope="col">Задержка</th><th scope="col">Пауза</th><th scope="col">Текст</th></tr></thead>
             <tbody>
-              {active.map((item: PagePromoResponse["automations"][number]) => (
+              {active.map((item) => (
                 <tr key={item.automationRef}>
                   <td>
                     <div>{item.triggerType === null ? "—" : TRIGGERS[item.triggerType] ?? "Другое событие"}</div>
@@ -132,7 +130,6 @@ export function MassMessagesPage() {
   const list: MassMessageList = LISTS.some((item) => item.value === raw) ? raw as MassMessageList : "all";
   const offset = listOffset(search.get("offset"));
   const query = usePageMassMessages(label, list, LIMIT, offset);
-  const promo = usePagePromo(label);
   const data = query.data;
 
   return (
@@ -210,7 +207,7 @@ export function MassMessagesPage() {
           </section>
         </>
       )}
-      <Automations query={promo} />
+      {(data || !query.isError) && <Automations items={data?.automations} />}
     </div>
   );
 }

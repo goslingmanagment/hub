@@ -5,24 +5,28 @@ import { normalizeDmMessageText } from "@agency_hub_core/shared";
 import { Skeleton } from "@agency_hub_core/ui";
 import { buildMessagesUrl } from "@agency_hub_core/ui/console/platformUrls";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/ui/format";
-import { usePageConversationPreview } from "@/screens/fans/data";
-import { useFanRow, useFollowerChat } from "@/screens/fans/fan-card/useFanRow";
+import { usePageConversationPreview, usePageFanDetail } from "@/screens/fans/data";
 import { Collapse } from "./facts-motion";
 
 type Fan = NonNullable<CustomBoardOrder["fan"]>;
 
-/** Only mounted for an expanded row, never in the extension's frame. The quote and recent messages have different dates. */
-export function FanChatLink({ fan, page, preview = false, after }: { fan: Fan; page: string; preview?: boolean; after?: string | null | undefined }) {
+/**
+ * Only mounted for an expanded row, never in the extension's frame. The quote and recent messages have different dates.
+ * `chat` — the number of his chat, when what is expanded says it (an order does); without it his card is asked, except on
+ * OnlyFans: a chat there has its fan's number.
+ */
+export function FanChatLink({ fan, page, chat: said, preview = false, after }: {
+  fan: Fan; page: string; chat?: string | null | undefined; preview?: boolean; after?: string | null | undefined;
+}) {
   const { platform, fanRef } = fan;
-  const row = useFanRow({ pageLabel: page, platform, platformUserId: fanRef });
-  const follower = useFollowerChat(page, fanRef, platform === "fansly" && row.isSuccess && row.data === null);
-  const id = row.data?.conversation.platformConversationId ?? follower.data?.dm.platformConversationId
-    ?? (platform === "onlyfans" && row.isSuccess ? fanRef : null);
+  const asked = said === undefined && platform !== "onlyfans";
+  const detail = usePageFanDetail(page, asked ? fanRef : "");
+  const id = asked ? detail.data?.conversationRef ?? null : said ?? (platform === "onlyfans" ? fanRef : null);
   const chat = usePageConversationPreview(page, preview ? id : null, { limit: 6 });
   const messages = chat.data?.messages.filter((message) => !after || Date.parse(message.createdAt) > Date.parse(after));
   const url = platform === "fansly" || platform === "onlyfans" ? buildMessagesUrl(platform, id) : null;
   const card = `/fans/${encodeURIComponent(page)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
-  const resolving = row.isLoading || follower.isLoading;
+  const resolving = detail.isLoading;
   const showPreview = Boolean(!resolving && preview && id && !(after && messages?.length === 0));
   if (!preview && resolving) return <Skeleton width={112} height={18} />;
   return (

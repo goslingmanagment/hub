@@ -252,7 +252,7 @@ export function OrderBody({ detail, viewerOwner, framed = inExtensionFrame(), in
           {card.price && <li>В карточке · {card.price}</li>}
           {card.urgency && <li>Срочность · {card.urgency}</li>}
           {card.deadlineNote && <li>Срок · {card.deadlineNote}</li>}
-          {!framed && order.fan && order.pageLabel && <li><FanChatLink fan={order.fan} page={order.pageLabel} /></li>}
+          {!framed && order.fan && order.pageLabel && <li><FanChatLink fan={order.fan} page={order.pageLabel} chat={detail.conversationRef} /></li>}
         </ul>
       </div>
       <div className="cf-foot">

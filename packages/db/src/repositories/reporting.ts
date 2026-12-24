@@ -416,6 +416,37 @@ export async function getRevenueBreakdownForScope(
   }));
 }
 
+const expiresWithin = (days: number) => {
+  const now = new Date();
+  return and(gte(pageSubscriptions.endsAt, now), lt(pageSubscriptions.endsAt, new Date(now.getTime() + days * 86_400_000)))!;
+};
+const startedWithin = (hours: number) => gte(pageSubscriptions.sourceCreatedAt, new Date(Date.now() - hours * 60 * 60 * 1000));
+const paidFor = (paid: boolean) => paid ? gt(pageSubscriptions.priceMills, 0n) : eq(pageSubscriptions.priceMills, 0n);
+
+/** How many current subscriptions `listSubscribersForPage` lists under each filter of the screen, in one reading. */
+export async function countSubscribersForPage(db: Database, pageId: number) {
+  const where = (condition: SQL) => sql<number>`(count(*) filter (where ${condition}))::int`;
+  const [row] = await db.select({
+    all: sql<number>`count(*)::int`,
+    paid: where(paidFor(true)),
+    free: where(paidFor(false)),
+    expiring: where(expiresWithin(7)),
+    started: where(startedWithin(24)),
+    notRenewing: where(eq(pageSubscriptions.autoRenew, false)),
+  }).from(pageSubscriptions)
+    .innerJoin(fans, eq(fans.id, pageSubscriptions.fanId))
+    .innerJoin(fanPages, and(
+      eq(fanPages.platformAccountId, pageSubscriptions.platformAccountId),
+      eq(fanPages.fanId, pageSubscriptions.fanId),
+    ))
+    .where(and(
+      eq(pageSubscriptions.platformAccountId, pageId),
+      eq(pageSubscriptions.isCurrent, true),
+      sql`${fans.deletedDetectedAt} is null`,
+    ));
+  return row!;
+}
+
 export async function listSubscribersForPage(
   db: Database,
   input: {
@@ -462,25 +493,10 @@ export async function listSubscribersForPage(
     }
   }
 
-  if (input.expiringWithinDays != null) {
-    const now = new Date();
-    const cutoff = new Date(now.getTime() + input.expiringWithinDays * 86_400_000);
-    conditions.push(gte(pageSubscriptions.endsAt, now));
-    conditions.push(lt(pageSubscriptions.endsAt, cutoff));
-  }
-
-  if (input.startedWithinHours != null) {
-    const cutoff = new Date(Date.now() - input.startedWithinHours * 60 * 60 * 1000);
-    conditions.push(gte(pageSubscriptions.sourceCreatedAt, cutoff));
-  }
-
-  if (input.autoRenew != null) {
-    conditions.push(eq(pageSubscriptions.autoRenew, input.autoRenew));
-  }
-
-  if (input.paid != null) {
-    conditions.push(input.paid ? gt(pageSubscriptions.priceMills, 0n) : eq(pageSubscriptions.priceMills, 0n));
-  }
+  if (input.expiringWithinDays != null) conditions.push(expiresWithin(input.expiringWithinDays));
+  if (input.startedWithinHours != null) conditions.push(startedWithin(input.startedWithinHours));
+  if (input.autoRenew != null) conditions.push(eq(pageSubscriptions.autoRenew, input.autoRenew));
+  if (input.paid != null) conditions.push(paidFor(input.paid));
 
   const clauses = and(...conditions);
   const rows = await db.select({
@@ -640,10 +656,14 @@ export async function listFollowersForPage(
     clauses.push(sql`${fanPages.isSubscriber} = ${input.subscriber}`);
   }
 
-  if (input.dmStatus === "none") {
-    clauses.push(sql`dm.platform_conversation_id is null`);
-  } else if (input.dmStatus === "has_dm") {
-    clauses.push(sql`dm.platform_conversation_id is not null`);
+  if (input.dmStatus != null) {
+    const hasDm = sql`exists (
+      select 1 from ${pageDmConversations} c
+      where c.platform_account_id = ${pageFollows.platformAccountId}
+        and c.fan_id = ${pageFollows.fanId}
+        and c.is_visible = true
+    )`;
+    clauses.push(input.dmStatus === "has_dm" ? hasDm : sql`not ${hasDm}`);
   }
 
   if (input.activeWithinMinutes != null) {
@@ -653,9 +673,16 @@ export async function listFollowersForPage(
 
   const activeNowCutoff = new Date(Date.now() - 30 * 60 * 1000);
   const recentlyActiveCutoff = new Date(Date.now() - 120 * 60 * 1000);
-  const whereClause = sql.join(clauses, sql` and `);
-  const rows = await db.execute<{
-    total: number;
+  // Everything the filters and the order read is here: the page of the list is cut first, and what is looked up beside a
+  // fan (his chat, his money) is looked up for the fans of that page alone.
+  const matching = sql`
+    from ${pageFollows}
+    inner join ${fans} on ${fans.id} = ${pageFollows.fanId}
+    inner join ${fanPages}
+      on ${fanPages.platformAccountId} = ${pageFollows.platformAccountId}
+     and ${fanPages.fanId} = ${pageFollows.fanId}
+    where ${sql.join(clauses, sql` and `)}`;
+  const listed = db.execute<{
     platformUserId: string;
     pageAlias: string | null;
     username: string | null;
@@ -678,8 +705,14 @@ export async function listFollowersForPage(
     externalPresenceAt: Date | null;
     externalPresenceObservedAt: Date | null;
   }>(sql`
-    select count(*) over()::int as "total",
-           ${fans.platformUserId} as "platformUserId",
+    with listed as materialized (
+      select ${pageFollows.id} as follow_id
+      ${matching}
+      order by ${pageFollows.followedAt} desc, ${pageFollows.id} desc
+      limit ${input.limit}
+      offset ${input.offset}
+    )
+    select ${fans.platformUserId} as "platformUserId",
            ${fanPages.pageAlias} as "pageAlias",
            ${fans.username} as "username",
            ${fans.displayName} as "displayName",
@@ -704,7 +737,8 @@ export async function listFollowersForPage(
            end as "presenceStatus",
            ${fanPages.externalPresenceAt} as "externalPresenceAt",
            ${fanPages.externalPresenceObservedAt} as "externalPresenceObservedAt"
-    from ${pageFollows}
+    from listed
+    inner join ${pageFollows} on ${pageFollows.id} = listed.follow_id
     inner join ${fans} on ${fans.id} = ${pageFollows.fanId}
     inner join ${fanPages}
       on ${fanPages.platformAccountId} = ${pageFollows.platformAccountId}
@@ -726,16 +760,14 @@ export async function listFollowersForPage(
       order by c.last_message_at desc nulls last, c.id desc
       limit 1
     ) dm on true
-    where ${whereClause}
     order by ${pageFollows.followedAt} desc, ${pageFollows.id} desc
-    limit ${input.limit}
-    offset ${input.offset}
   `);
+  const [items, counted] = await Promise.all([
+    listed,
+    db.execute<{ total: number }>(sql`select count(*)::int as "total" ${matching}`),
+  ]);
 
-  return {
-    total: rows.rows[0]?.total ?? 0,
-    items: rows.rows.map(({ total: _total, ...item }) => item),
-  };
+  return { total: counted.rows[0]?.total ?? 0, items: items.rows };
 }
 
 export async function listDeletedFansForPage(
@@ -826,6 +858,8 @@ export async function findFanOnPage(db: Database, pageId: number, platformUserId
     subscriptionExpiresAt: fanPages.subscriptionExpiresAt,
     autoRenew: fanPages.autoRenew,
     autoRenewOffDetectedAt: fanPages.autoRenewOffDetectedAt,
+    accountProbeAt: fanPages.accountProbeAt,
+    accountProbeResolved: fanPages.accountProbeResolved,
     lastTransactionAt: spenderLifetimePage.lastTransactionAt,
   }).from(fanPages)
     .innerJoin(fans, eq(fans.id, fanPages.fanId))

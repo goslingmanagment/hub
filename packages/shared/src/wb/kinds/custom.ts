@@ -121,6 +121,8 @@ export interface WbCustomDetailDoc {
   };
   cardText: string;
   sourceText: string | null;
+  /** The fan's chat on the order's page; null — not known. */
+  conversationRef: string | null;
   messages: {
     telegramRef: string | null;
     eventRef: string | null;

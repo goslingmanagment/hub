@@ -295,6 +295,55 @@ function onePerFan(rows: SpenderRow[], window: Window, now: Date): SpenderRow[] 
   });
 }
 
+/** What a payer's row says beside its sums: the period's money by type and his subscription; over several pages, his pages instead. */
+function spenderExtras(pages: readonly DemoPage[], row: SpenderRow, window: Window, now: Date) {
+  const { page, item } = row;
+  const sub = item.subscription;
+  const breakdown = { typeBreakdown: typeBreakdown(windowTxs(page, item.fan, window, now)) };
+  if (pages.length > 1) {
+    return {
+      ...breakdown,
+      subscription: null,
+      pages: pages.flatMap((one) => {
+        const there = findPageFan(one, item.fan.platformUserId);
+        return there ? [{ pageLabel: one.label, creatorNetAmountMills: metricsOf(fanTransactions(one, there.fan), now).creatorNetAmountMills }] : [];
+      }).sort((left, right) => right.creatorNetAmountMills - left.creatorNetAmountMills),
+    };
+  }
+  return {
+    ...breakdown,
+    subscription: sub
+      ? {
+        status: sub.endsInHours > 0 ? "active" as const : "expired" as const,
+        expiresAt: iso(new Date(now.getTime() + sub.endsInHours * 3_600_000)),
+        autoRenew: sub.autoRenew,
+        autoRenewOffDetectedAt: sub.autoRenewOffDaysAgo != null ? iso(daysAgo(now, sub.autoRenewOffDaysAgo, 9)) : null,
+      }
+      : { status: "never" as const, expiresAt: null, autoRenew: null, autoRenewOffDetectedAt: null },
+  };
+}
+
+/** The fan wrote last (hours ago: the smaller is the later). */
+function awaitsReply({ dm }: PageFan): boolean {
+  const fan = dm?.lastFanMessageHoursAgo ?? null;
+  const model = dm?.lastModelMessageHoursAgo ?? null;
+  return fan !== null && (model === null || fan < model);
+}
+
+/** The newest purchase as the payers' list and the fan's card say it. */
+function newestPurchase(page: DemoPage, item: PageFan, now: Date) {
+  const newest = fanTransactions(page, item.fan)[0];
+  return newest
+    ? {
+      canonicalType: newest.type,
+      transactionState: newest.pending ? "pending" as const : "posted" as const,
+      grossAmountMills: newest.grossMills,
+      creatorNetAmountMills: newest.netMills,
+      occurredAt: iso(hoursAgo(now, newest.hoursAgo)),
+    }
+    : null;
+}
+
 /** A few payers of every page the page no longer sees, some of them with money. */
 function pageMisses(page: DemoPage, item: PageFan): boolean {
   if (!item.core || item.fan.totalSpent <= 0) return false;
@@ -564,8 +613,9 @@ export const pageFanHandlers: DemoHandlers = {
     const started = queryString(request, "startedWithinHours");
     const autoRenew = queryBool(request, "autoRenew");
     const paid = queryBool(request, "paid");
-    const rows = pagePopulation(page)
-      .filter((item) => item.subscription !== null)
+    const subscribed = pagePopulation(page).filter((item) => item.subscription !== null);
+    const count = (matches: (sub: NonNullable<PageFan["subscription"]>) => boolean) => subscribed.filter((item) => matches(item.subscription!)).length;
+    const rows = subscribed
       .filter((item) => fanMatches(item.fan, query))
       .filter((item) => expiring === undefined || item.subscription!.endsInHours <= Number(expiring) * 24)
       .filter((item) => started === undefined || item.subscription!.startedHoursAgo <= Number(started))
@@ -574,7 +624,19 @@ export const pageFanHandlers: DemoHandlers = {
       // As the server: the subscription that ends first comes first.
       .sort((left, right) => left.subscription!.endsInHours - right.subscription!.endsInHours);
     const slice = paginate(request, rows, SUBSCRIBERS_LIMIT_FALLBACK);
-    return { page: assignedPage(page, request.now), ...slice, items: slice.items.map((item) => subscriberItem(page, item, request.now)) };
+    return {
+      page: assignedPage(page, request.now),
+      ...slice,
+      items: slice.items.map((item) => subscriberItem(page, item, request.now)),
+      counts: {
+        all: subscribed.length,
+        paid: count((sub) => sub.paid),
+        free: count((sub) => !sub.paid),
+        expiring: count((sub) => sub.endsInHours <= 7 * 24),
+        started: count((sub) => sub.startedHoursAgo <= 24),
+        notRenewing: count((sub) => !sub.autoRenew),
+      },
+    };
   },
 
   pageFollowers: (request) => {
@@ -790,7 +852,13 @@ export const pageFanHandlers: DemoHandlers = {
     const sortDir = queryString(request, "sortDir") === "asc" ? 1 : -1;
     const all = scope.kind === "page" ? spenderRows(scope.pages, window, request.now) : onePerFan(spenderRows(scope.pages, window, request.now), window, request.now);
     const totals = all.reduce((sum, row) => ({ gross: sum.gross + row.window.grossAmountMills, net: sum.net + row.window.creatorNetAmountMills }), { gross: 0, net: 0 });
-    const rows = all
+    const awaiting = queryBool(request, "awaitingReply") === true;
+    const missed = queryBool(request, "accountLookupMissed") === true;
+    // As the server: these two are picked from every payer of the page, whatever the period.
+    const payers = !awaiting && !missed ? all : spenderRows(scope.pages, { ...window, fromDay: null, toDay: null }, request.now)
+      .map((row) => ({ ...row, window: metricsOf(windowTxs(row.page, row.item.fan, window, request.now), request.now) }));
+    const rows = payers
+      .filter((row) => (!awaiting || awaitsReply(row.item)) && (!missed || pageMisses(row.page, row.item)))
       .filter((row) => fanMatches(row.item.fan, query))
       .map((row) => ({ ...row, retention: retentionOf(lastTxHours(row.page, row.item), row.lifetime.creatorNetAmountMills) }))
       .filter((row) => retention === "all" || row.retention === retention);
@@ -824,9 +892,8 @@ export const pageFanHandlers: DemoHandlers = {
         unattributedCreatorNetAmountMills: 0,
       },
       ...slice,
+      ...(payers === all ? {} : { payerTotal: payers.length }),
       items: slice.items.map((row) => {
-        const txs = fanTransactions(row.page, row.item.fan);
-        const newest = txs[0];
         const prev = previous ? metricsOf(windowTxs(row.page, row.item.fan, previous, request.now), request.now) : null;
         const dm = row.item.dm;
         return {
@@ -854,19 +921,12 @@ export const pageFanHandlers: DemoHandlers = {
             messageCoverageStatus: dm ? (dm.storedMessageCount > 1500 ? "partial_window" as const : "complete" as const) : "pending_backfill" as const,
             messageBackfillComplete: dm !== null,
           },
-          lastTransaction: newest
-            ? {
-              canonicalType: newest.type,
-              transactionState: newest.pending ? "pending" as const : "posted" as const,
-              grossAmountMills: newest.grossMills,
-              creatorNetAmountMills: newest.netMills,
-              occurredAt: iso(hoursAgo(request.now, newest.hoursAgo)),
-            }
-            : null,
+          lastTransaction: newestPurchase(row.page, row.item, request.now),
           retentionStatus: row.retention,
           // A page answers for itself: over several pages the server says nothing.
           accountLookupMissAt: scope.kind === "page" && pageMisses(row.page, row.item) ? pageMissAt(row.item, request.now) : null,
           accountState: scope.kind === "page" ? pageAccountState(row.page, row.item, request.now) : null,
+          ...spenderExtras(scope.pages, row, window, request.now),
         };
       }),
     };
@@ -955,80 +1015,6 @@ export const pageFanHandlers: DemoHandlers = {
     };
   },
 
-  // A read over POST (the fans travel in the body): «Топ фанов» asks for its
-  // rows' subscriptions and lifetime figures in one batch.
-  spenderBatch: (request) => {
-    const body = (request.body ?? {}) as Record<string, unknown>;
-    const asked = Array.isArray(body.fans) ? body.fans as { platform?: unknown; platformUserId?: unknown }[] : [];
-    const query: Record<string, string> = {};
-    for (const [key, value] of Object.entries(body)) {
-      if (key !== "fans" && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) query[key] = String(value);
-    }
-    const pseudo: DemoRequest = {
-      ...request,
-      query,
-      params: typeof body.pageLabel === "string" ? { ...request.params, pageLabel: body.pageLabel } : request.params,
-    };
-    const scope = scopeOf(pseudo);
-    if (isReply(scope)) return scope;
-    const window = spenderWindow(pseudo);
-    const previous = previousWindow(window);
-    return {
-      scope: scopeShape(scope),
-      period: spenderPeriodShape(window, request.now),
-      items: asked.map((wanted) => {
-        const requestedFan = {
-          platform: (wanted.platform === "onlyfans" || wanted.platform === "fansly" ? wanted.platform : scope.platform),
-          platformUserId: String(wanted.platformUserId ?? ""),
-        };
-        const found = findFanInScope(scope, requestedFan.platformUserId);
-        if (!found) {
-          return { requestedFan, found: false, fan: null, metrics: null, typeBreakdown: null, lifetimeLastTransactionAt: null, subscription: null };
-        }
-        const { page, item } = found;
-        const inside = windowTxs(page, item.fan, window, request.now);
-        const current = metricsOf(inside, request.now);
-        const lifetime = metricsOf(fanTransactions(page, item.fan), request.now);
-        const sub = item.subscription;
-        // Wider than one page: no one subscription, the fan's pages instead (as the server).
-        const wide = scope.pages.length > 1;
-        const wideFields = !wide ? {} : {
-          subscription: null,
-          pages: scope.pages.flatMap((one) => {
-            const there = findPageFan(one, requestedFan.platformUserId);
-            return there ? [{ pageLabel: one.label, creatorNetAmountMills: metricsOf(fanTransactions(one, there.fan), request.now).creatorNetAmountMills }] : [];
-          }).sort((left, right) => right.creatorNetAmountMills - left.creatorNetAmountMills),
-        };
-        return {
-          requestedFan,
-          found: true,
-          fan: fanIdentity(page, item, request.now),
-          metrics: {
-            window: current,
-            lifetime: {
-              scopeGrossAmountMills: lifetime.grossAmountMills,
-              scopeCreatorNetAmountMills: lifetime.creatorNetAmountMills,
-              platformGrossAmountMills: lifetime.grossAmountMills,
-              platformCreatorNetAmountMills: lifetime.creatorNetAmountMills,
-            },
-            comparison: comparisonOf(current, previous ? metricsOf(windowTxs(page, item.fan, previous, request.now), request.now) : null),
-          },
-          typeBreakdown: typeBreakdown(inside),
-          lifetimeLastTransactionAt: lifetime.lastTransactionAt,
-          subscription: sub
-            ? {
-                status: sub.endsInHours > 0 ? "active" as const : "expired" as const,
-                expiresAt: iso(new Date(request.now.getTime() + sub.endsInHours * 3_600_000)),
-                autoRenew: sub.autoRenew,
-                autoRenewOffDetectedAt: sub.autoRenewOffDaysAgo != null ? iso(daysAgo(request.now, sub.autoRenewOffDaysAgo, 9)) : null,
-              }
-            : { status: "never" as const, expiresAt: null, autoRenew: null, autoRenewOffDetectedAt: null },
-          ...wideFields,
-        };
-      }),
-    };
-  },
-
   spenderSeries: (request) => {
     const scope = scopeOf(request);
     if (isReply(scope)) return scope;
@@ -1093,6 +1079,9 @@ export const pageFanHandlers: DemoHandlers = {
           : [],
       },
       flags: fanFlags(page, item, request.now),
+      conversationRef: item.dm?.conversationId ?? null,
+      accountLookupMissAt: pageMisses(page, item) ? pageMissAt(item, request.now) : null,
+      lastTransaction: newestPurchase(page, item, request.now),
       chargebackRisk: demoChargebackRisk(page, item.fan.platformUserId, request.now),
     };
   },

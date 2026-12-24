@@ -1218,7 +1218,9 @@ type PreviewStoreInput = {
  * confirmed-only preview) or, as the live union's REST arm (`union`), newest
  * first and without the messages a socket deletion tombstones. From
  * page_dm_messages, or from the conversation's stored message_archive rows
- * in the same order (dm-archive-store.ts). */
+ * in the same order (dm-archive-store.ts): beside the one thread, not joined
+ * to it, so the newest are the head of the conversation's index
+ * (message_archive_account_conv_recent_idx), not a sort of the whole chat. */
 async function readPreviewMessages(
   db: Database,
   input: PreviewStoreInput,
@@ -1226,13 +1228,15 @@ async function readPreviewMessages(
 ): Promise<PageConversationPreviewMessageRow[]> {
   const result = input.store === "message_archive"
     ? await db.execute<PreviewStoreRow>(sql`
-      select platform_message_id as "platformMessageId",
-             sender_platform_user_id as "senderPlatformUserId",
-             sender_role as "senderRole",
-             created_at as "createdAt",
-             content as "content",
-             tip_amount_mills as "tipAmountMills"
-      from (
+      select newest.platform_message_id as "platformMessageId",
+             newest.sender_platform_user_id as "senderPlatformUserId",
+             newest.sender_role as "senderRole",
+             newest.created_at as "createdAt",
+             newest.content as "content",
+             newest.tip_amount_mills as "tipAmountMills"
+      from page_dm_threads t
+      join pages p on p.id = t.platform_account_id
+      cross join lateral (
         select ma.message_ref as platform_message_id,
                case when ma.is_sent_by_me then p.external_page_id
                     else coalesce(ma.fan_native_id, t.partner_platform_user_id) end as sender_platform_user_id,
@@ -1241,16 +1245,19 @@ async function readPreviewMessages(
                ma.text_plain as content,
                ma.tip_amount_mills::text as tip_amount_mills,
                ma.id
-        from ${archiveThreadRowsFromSql(input.conversation.id)}
-          and t.platform_account_id = ${input.platformAccountId}
+        from message_archive ma
+        where ma.account_id = t.platform_account_id
+          and ma.platform = p.platform::text
+          and ma.conversation_ref = t.platform_conversation_id
           and ${archiveStoredMessageSql("ma")}${union === undefined ? sql`` : sql`
           and ${union.notTombstoned(sql`ma.message_ref`)}`}
-        order by ma.occurred_at desc, ma.message_ref desc, ma.id desc
+        order by ma.occurred_at desc nulls last, ma.message_ref desc, ma.id desc
         limit ${input.limit}
       ) newest
+      where t.id = ${input.conversation.id} and t.platform_account_id = ${input.platformAccountId}
       ${union === undefined
-        ? sql`order by created_at asc, platform_message_id asc`
-        : sql`order by created_at desc, platform_message_id desc, id desc`}
+        ? sql`order by newest.created_at asc, newest.platform_message_id asc`
+        : sql`order by newest.created_at desc, newest.platform_message_id desc, newest.id desc`}
     `)
     : await db.execute<PreviewStoreRow>(sql`
       select platform_message_id as "platformMessageId",

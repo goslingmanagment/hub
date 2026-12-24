@@ -7,8 +7,8 @@ import {
   SPENDER_RETENTION_INACTIVE_DAYS,
   type SpenderRetentionStatus,
 } from "@agency_hub_core/shared";
-import type { SpenderBatchBody, SpenderListResponse } from "@agency_hub_core/contracts";
-import { useSpenderBatch, useSpenders } from "@/screens/fans/data";
+import type { SpenderListResponse } from "@agency_hub_core/contracts";
+import { useSpenders } from "@/screens/fans/data";
 import { useDashboardShell } from "@/screens/fans/frame";
 import { usePageFilter } from "@/screens/fans/frame";
 import { Select } from "@agency_hub_core/ui";
@@ -19,10 +19,8 @@ import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/screens/fans/frame";
 import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { changeDirection, formatCount, formatDateTime, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
@@ -31,10 +29,10 @@ import { PLATFORM_DISPLAY_NAME, resolveExternalLink, type ExternalLinkPlatform }
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { AwaitingNote, FanCell, GoneMark, TierMark } from "./FanCell.js";
-import { awaitingWords, fanName, isAwaitingReply, lastPurchaseKind, periodColumn, periodPhrase, spenderPeriodOf, subscriptionWords, type SubscriptionState } from "./fanWords.js";
+import { awaitingWords, fanName, lastPurchaseKind, periodColumn, periodPhrase, spenderPeriodOf, subscriptionWords, type SubscriptionState } from "./fanWords.js";
 import { EmptyRow, FeedNote, ListBody, ListPages, PastTheEnd, useKept, useListParams, useViewerOfapi } from "./listParts.js";
+import { fanAhead } from "./fanAhead.js";
 import { FanPanel, panelKind, type PanelFan } from "./panels/FanPanel.js";
-import { useAllPayers, type PayerRow } from "./useAllPayers.js";
 
 const LIMIT = 50;
 
@@ -65,12 +63,6 @@ function filterNote(filter: SpenderRetentionStatus): string | null {
     case "needs_reactivation": return `ценные, не покупали больше ${SPENDER_RETENTION_INACTIVE_DAYS} дней, им ещё можно написать`;
     default: return null;
   }
-}
-
-interface BatchItem {
-  subscription: SubscriptionState | null;
-  pages: ReadonlyArray<{ pageLabel: string; creatorNetAmountMills: number }> | null;
-  typeBreakdown: ReadonlyArray<{ canonicalType: string; creatorNetAmountMills: number }> | null;
 }
 
 /**
@@ -118,50 +110,18 @@ export function PayersPage() {
     period: spenderPeriod,
     limit: LIMIT,
     offset,
-    sortBy,
-    sortDir,
+    // «Ждут ответа» has one order: the most money first.
+    sortBy: awaiting ? "lifetimeCreatorNetAmountMills" : sortBy,
+    sortDir: awaiting ? "desc" : sortDir,
     ...(query ? { query } : {}),
     retentionStatus: retention,
-  }, { enabled: !awaiting });
-  const payers = useAllPayers(pageLabel ?? "", { enabled: awaiting });
-
-  const awaitingRows = useMemo(() => {
-    if (!awaiting || !payers.data) return null;
-    const lower = query.trim().toLowerCase();
-    return payers.data.items
-      .filter((row) => isAwaitingReply(row.conversation))
-      .filter((row) => retention === "all" || row.retentionStatus === retention)
-      .filter((row) => lower === "" || [row.fan.username, row.fan.displayName, row.fan.pageAlias, row.fan.platformUserId].some((part) => part?.toLowerCase().includes(lower)));
-  }, [awaiting, payers.data, query, retention]);
+    ...(awaiting ? { awaitingReply: true } : {}),
+  });
 
   // Another filter, order or place of the list: the rows of the answer before stay, pale, until its own come.
-  const waiting = !awaiting && listQuery.isPlaceholderData;
-  const items: Row[] = awaiting ? (awaitingRows ?? []).slice(offset, offset + LIMIT) : listQuery.data?.items ?? [];
-  const total = awaiting ? awaitingRows?.length ?? 0 : listQuery.data?.total ?? 0;
-
-  const batchBody: SpenderBatchBody | null = useMemo(() => {
-    if (waiting || items.length === 0) return null;
-    return {
-      scope: pageLabel ? "page" : "agency",
-      ...(pageLabel ? { pageLabel } : { platform }),
-      period: spenderPeriod,
-      fans: items.map((item) => ({ platform, platformUserId: item.fan.platformUserId })),
-    } as SpenderBatchBody;
-  }, [items, pageLabel, platform, spenderPeriod, waiting]);
-  const batch = useSpenderBatch(batchBody);
-  const batchByFan = useMemo(() => {
-    const map = new Map<string, BatchItem>();
-    for (const item of batch.data?.items ?? []) {
-      if (!item.found) continue;
-      map.set(item.requestedFan.platformUserId, {
-        subscription: item.subscription,
-        pages: item.pages ?? null,
-        typeBreakdown: item.typeBreakdown,
-      });
-    }
-    return map;
-  }, [batch.data]);
-  const batchSettled = batch.data !== undefined || batch.isError;
+  const waiting = listQuery.isPlaceholderData;
+  const items: Row[] = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? 0;
 
   const backTo = `${location.pathname}${location.search}`;
   const cardOf = useCallback((row: Row) => {
@@ -175,17 +135,16 @@ export function PayersPage() {
   const openPanel = (row: Row, kind: "chat" | "operations" | "trend") => update({ fan: row.fan.platformUserId, show: kind }, { keepPosition: true });
   const closePanel = useCallback(() => update({ fan: null, show: null }, { keepPosition: true }), [update]);
 
-  const status = awaiting ? payers : listQuery;
-  const countLine = awaiting
-    ? `${formatCount(total)} из ${formatCount(payers.data?.total ?? 0)} ${ruPlural(payers.data?.total ?? 0, "платящего", "платящих", "платящих")}`
-    : [fansWord(total), filterNote(retention)].filter(Boolean).join(" · ");
-  const shown = useKept({ awaiting, countLine }, waiting);
+  const payerTotal = listQuery.data?.payerTotal ?? 0;
+  const countLine = useKept(awaiting
+    ? `${formatCount(total)} из ${formatCount(payerTotal)} ${ruPlural(payerTotal, "платящего", "платящих", "платящих")}`
+    : [fansWord(total), filterNote(retention)].filter(Boolean).join(" · "), waiting);
   const window = listQuery.data?.period;
-  const asOf = awaiting ? null : listQuery.data?.period.asOf ?? null;
+  const asOf = window?.asOf ?? null;
 
   const header = (
     <PageHeader
-      window={!awaiting && !lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
+      window={!lifetime && window?.fromBusinessDate && window.toBusinessDateInclusive
         ? formatDayRange(window.fromBusinessDate, window.toBusinessDateInclusive)
         : undefined}
       fresh={asOf ? { at: asOf, onRefresh: () => void listQuery.refetch(), refreshing: listQuery.isFetching && !listQuery.isLoading } : undefined}
@@ -227,14 +186,12 @@ export function PayersPage() {
     </div>
   );
 
-  // Nor do the rows of «Ждут ответа» stand in for the list's: they are of another read.
-  const firstLoad = status.data === undefined || (waiting && shown.awaiting);
-  if (firstLoad) {
+  if (listQuery.data === undefined) {
     return (
       <div className="fan-screen">
         {header}
         {toolbar}
-        {status.isError ? <NoAnswerPanel retry={status.refetch} /> : <TableSkeleton rows={10} columns={7} />}
+        {listQuery.isError ? <NoAnswerPanel retry={listQuery.refetch} /> : <TableSkeleton rows={10} columns={7} />}
       </div>
     );
   }
@@ -273,7 +230,6 @@ export function PayersPage() {
   const panelRow = shownFan ? items.find((row) => row.fan.platformUserId === shownFan) ?? null : null;
   const panelFan: PanelFan | null = panelRow && shownKind ? (() => {
     const card = cardOf(panelRow);
-    const item = batchByFan.get(panelRow.fan.platformUserId);
     return {
       platformUserId: panelRow.fan.platformUserId,
       name: fanName(panelRow.fan, pageLabel ? "page" : "global").label,
@@ -285,7 +241,7 @@ export function PayersPage() {
       windowMills: panelRow.metrics.window?.creatorNetAmountMills ?? null,
       windowCount: panelRow.metrics.window?.transactionCount ?? null,
       lifetimeMills: panelRow.metrics.lifetime.scopeCreatorNetAmountMills,
-      breakdown: item?.typeBreakdown ?? null,
+      breakdown: panelRow.typeBreakdown ?? null,
     };
   })() : null;
 
@@ -293,16 +249,10 @@ export function PayersPage() {
     <div className="fan-screen">
       {header}
       {toolbar}
-      <QueryNotice error={status.isError} stale retry={status.refetch} at={status.dataUpdatedAt} />
-      {batch.isError && items.length > 0 && (
-        <Notice tone="warning" action={<button type="button" className="btn btn-sm" onClick={() => void batch.refetch()}>Повторить</button>}>
-          Подписки и разбивка не пришли. Суммы показаны.
-        </Notice>
-      )}
-      {awaiting && payers.data?.capped && <p className="table-toolbar-note">Показаны первые {formatCount(payers.data.items.length)} платящих.</p>}
-      <p className="fan-count">{shown.countLine}</p>
+      <QueryNotice error={listQuery.isError} stale retry={listQuery.refetch} at={listQuery.dataUpdatedAt} />
+      <p className="fan-count">{countLine}</p>
       <section className="card" aria-label="Платящие">
-        <div className={`table-wrap ${status.isFetching && !status.isLoading ? "is-refreshing" : ""}`}>
+        <div className={`table-wrap ${listQuery.isFetching && !listQuery.isLoading ? "is-refreshing" : ""}`}>
           <table className="data-table data-table-sticky fan-table fan-payers">
             <colgroup>
               <col className="fan-payers-rank" />
@@ -331,12 +281,12 @@ export function PayersPage() {
               {items.map((row, index) => {
                 const name = fanName(row.fan, pageLabel ? "page" : "global");
                 const card = cardOf(row);
-                const item = batchByFan.get(row.fan.platformUserId);
                 const conversationId = row.conversation.platformConversationId;
                 return (
                   <tr
                     key={row.fan.platformUserId}
                     className={`cursor-pointer ${shownFan === row.fan.platformUserId ? "is-selected" : ""}`}
+                    {...(pageLabel ? fanAhead(pageLabel, platform, row.fan.platformUserId, periodKey) : {})}
                     onClick={(event) => {
                       if (!isPlainRowClick(event)) return;
                       navigate(card.to, { state: card.state });
@@ -353,7 +303,7 @@ export function PayersPage() {
                         note={awaitingWords(row.conversation) ? <AwaitingNote words={awaitingWords(row.conversation)} /> : null}
                       />
                     </td>
-                    {showPages && <td><PagesCell pages={item?.pages ?? null} settled={batchSettled} platform={platform} platformUserId={row.fan.platformUserId} backTo={backTo} period={periodKey} /></td>}
+                    {showPages && <td><PagesCell pages={row.pages ?? []} platform={platform} platformUserId={row.fan.platformUserId} backTo={backTo} period={periodKey} /></td>}
                     {showWindow && (
                       <td className="num">
                         <div>{row.metrics.window ? formatMills(row.metrics.window.creatorNetAmountMills) : "—"}</div>
@@ -366,7 +316,7 @@ export function PayersPage() {
                       </td>
                     )}
                     <td className="num">{formatMills(row.metrics.lifetime.scopeCreatorNetAmountMills)}</td>
-                    {showSubscription && <td className="fan-subscription"><SubscriptionCell state={item?.subscription ?? null} settled={batchSettled} failed={batch.isError} /></td>}
+                    {showSubscription && <td className="fan-subscription"><SubscriptionCell state={row.subscription ?? null} /></td>}
                     <td><LastPurchase row={row} /></td>
                     <td className="fan-menu-col">
                       <RowMenu label={`Действия: ${name.label}`} items={menuItems(row, {
@@ -420,9 +370,8 @@ function SortHeader({ label, sortKey, sortBy, dir, enabled, align = "right", onS
   );
 }
 
-function SubscriptionCell({ state, settled, failed }: { state: SubscriptionState | null; settled: boolean; failed: boolean }) {
-  if (!settled) return <Skeleton width={96} />;
-  if (failed || state === null) return <span className="text-text-muted">—</span>;
+function SubscriptionCell({ state }: { state: SubscriptionState | null }) {
+  if (state === null) return <span className="text-text-muted">—</span>;
   const words = subscriptionWords(state);
   return (
     <div>
@@ -447,16 +396,14 @@ function LastPurchase({ row }: { row: Row }) {
 }
 
 /** Up to three pages, the most money first, each opening the fan there; then «+2». */
-function PagesCell({ pages, settled, platform, platformUserId, backTo, period }: {
-  pages: BatchItem["pages"];
-  settled: boolean;
+function PagesCell({ pages, platform, platformUserId, backTo, period }: {
+  pages: NonNullable<Row["pages"]>;
   platform: string;
   platformUserId: string;
   backTo: string;
   period: string;
 }) {
-  if (!settled) return <Skeleton width={120} />;
-  if (!pages || pages.length === 0) return <span className="text-text-muted">—</span>;
+  if (pages.length === 0) return <span className="text-text-muted">—</span>;
   const shown = pages.slice(0, 3);
   const rest = pages.length - shown.length;
   return (
@@ -483,7 +430,7 @@ async function copyLink(url: string, kind: "chat" | "profile") {
   }
 }
 
-function menuItems(row: PayerRow, input: {
+function menuItems(row: Row, input: {
   pageLabel: string | null;
   platform: string;
   open: () => void;

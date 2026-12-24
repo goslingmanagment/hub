@@ -1,8 +1,7 @@
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
 import { useMe } from "@/shared/useMe";
-import { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { usePageDeletedFans } from "@/screens/fans/data";
+import { usePageDeletedFans, useSpenders } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
@@ -13,10 +12,10 @@ import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { fanAhead } from "./fanAhead.js";
 import { FanCell } from "./FanCell.js";
 import { fanName, lastPurchaseKind } from "./fanWords.js";
 import { EmptyRow, ListBody, ListPages, PastTheEnd, useListParams, useViewerOfapi } from "./listParts.js";
-import { useAllPayers } from "./useAllPayers.js";
 
 const LIMIT = 50;
 
@@ -44,8 +43,9 @@ export function GonePage() {
   const offset = listOffset(search.get("offset"));
   const deleted = usePageDeletedFans(pageLabel, { limit: LIMIT, offset }, { enabled: pageLabel.length > 0 && reason === "deleted" });
   const deletedCount = usePageDeletedFans(pageLabel, { limit: 1 }, { enabled: pageLabel.length > 0 });
-  const payers = useAllPayers(pageLabel, { enabled: reason === "hidden" });
-  const hidden = useMemo(() => payers.data?.items.filter((row) => row.accountLookupMissAt !== null) ?? null, [payers.data]);
+  const hidden = useSpenders({
+    scope: "page", pageLabel, period: "lifetime", limit: LIMIT, offset, sortBy: "lifetimeCreatorNetAmountMills", sortDir: "desc", accountLookupMissed: true,
+  }, { enabled: pageLabel.length > 0 && reason === "hidden" });
 
   return (
     <div className="fan-screen">
@@ -56,13 +56,13 @@ export function GonePage() {
           onChange={(next) => update({ reason: next === "deleted" ? null : next })}
           options={[
             { value: "deleted", label: "Удалили аккаунт", count: deletedCount.data === undefined ? undefined : formatCount(deletedCount.data.total) },
-            { value: "hidden", label: "Не видны странице", count: hidden === null ? undefined : formatCount(hidden.length) },
+            { value: "hidden", label: "Не видны странице", count: hidden.data === undefined ? undefined : formatCount(hidden.data.total) },
           ]}
         />
       </div>
       {reason === "deleted"
         ? <DeletedList pageLabel={pageLabel} offset={offset} query={deleted} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />
-        : <HiddenList pageLabel={pageLabel} platform={platform} offset={offset} query={payers} rows={hidden} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
+        : <HiddenList pageLabel={pageLabel} platform={platform} offset={offset} query={hidden} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
     </div>
   );
 }
@@ -124,19 +124,18 @@ function DeletedList({ pageLabel, offset, query, onOffset }: {
   );
 }
 
-function HiddenList({ pageLabel, platform, offset, query, rows, onOffset }: {
+function HiddenList({ pageLabel, platform, offset, query, onOffset }: {
   pageLabel: string;
   platform: string;
   offset: number;
-  query: ReturnType<typeof useAllPayers>;
-  rows: NonNullable<ReturnType<typeof useAllPayers>["data"]>["items"] | null;
+  query: ReturnType<typeof useSpenders>;
   onOffset: (offset: number) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { ofapi } = useViewerOfapi();
-  if (!rows) return query.isError ? <NoAnswerPanel retry={query.refetch} /> : <TableSkeleton rows={8} columns={4} />;
-  const shown = rows.slice(offset, offset + LIMIT);
+  if (!query.data) return query.isError ? <NoAnswerPanel retry={query.refetch} /> : <TableSkeleton rows={8} columns={4} />;
+  const { items, total } = query.data;
   const here = `${location.pathname}${location.search}`;
   return (
     <>
@@ -145,11 +144,10 @@ function HiddenList({ pageLabel, platform, offset, query, rows, onOffset }: {
         <p className="fan-count">
           Страница больше не видит аккаунт: скорее всего, фан заблокировал страницу или удалил аккаунт. Показаны только фаны с покупками.
           {platform === "onlyfans" && ofapi === "off" && " Проверка шла через OnlyFans API: по 1 ноября."}
-          {query.data?.capped && ` Проверены первые ${formatCount(query.data.items.length)} платящих.`}
         </p>
       </div>
       <section className="card" aria-label="Не видны странице">
-        <div className="table-wrap">
+        <div className={`table-wrap ${query.isPlaceholderData ? "is-refreshing" : ""}`}>
           <table className="data-table data-table-sticky fan-table">
             <thead>
               <tr>
@@ -159,16 +157,16 @@ function HiddenList({ pageLabel, platform, offset, query, rows, onOffset }: {
                 <th scope="col">Проверено</th>
               </tr>
             </thead>
-            <tbody>
-              {shown.length === 0 && (offset > 0
+            <ListBody waiting={query.isPlaceholderData}>
+              {items.length === 0 && (offset > 0
                 ? <PastTheEnd colSpan={4} onBack={() => onOffset(0)} />
                 : <EmptyRow colSpan={4} title={`Страница ${pageLabel} видит всех своих платящих.`} />)}
-              {shown.map((row) => {
+              {items.map((row) => {
                 const name = fanName(row.fan);
                 const nav = buildFanProfileNavigation(pageLabel, platform, row.fan.platformUserId, here, name.label);
                 const last = row.lastTransaction;
                 return (
-                  <tr key={row.fan.platformUserId} className="cursor-pointer" onClick={(event) => { if (isPlainRowClick(event)) navigate(nav.to, { state: nav.state }); }}>
+                  <tr key={row.fan.platformUserId} className="cursor-pointer" {...fanAhead(pageLabel, platform, row.fan.platformUserId)} onClick={(event) => { if (isPlainRowClick(event)) navigate(nav.to, { state: nav.state }); }}>
                     <td><FanCell name={name.label} to={nav.to} state={nav.state} handle={name.handle} /></td>
                     <td className="num">{formatMills(row.metrics.lifetime.scopeCreatorNetAmountMills)}</td>
                     <td>
@@ -183,10 +181,10 @@ function HiddenList({ pageLabel, platform, offset, query, rows, onOffset }: {
                   </tr>
                 );
               })}
-            </tbody>
+            </ListBody>
           </table>
         </div>
-        {rows.length > 0 && <ListPages offset={offset} limit={LIMIT} total={rows.length} onOffset={onOffset} />}
+        {total > 0 && <ListPages offset={offset} limit={LIMIT} total={total} onOffset={onOffset} />}
       </section>
     </>
   );

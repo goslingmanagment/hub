@@ -1,6 +1,4 @@
-import { useEffect } from "react";
 import { hashKey, mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import type { SpenderBatchBody, SpenderBatchResponse } from "@agency_hub_core/contracts";
 
 import { kernel } from "@/shared/hub";
 
@@ -43,14 +41,12 @@ interface PageSubscribersParams {
   paid?: boolean | undefined;
 }
 
-export const pageSubscribersKey = (pageLabel: string, params: PageSubscribersParams) => ["pageSubscribers", pageLabel, params] as const;
-
 export function usePageSubscribers(
   pageLabel: string,
   params: PageSubscribersParams = {},
   options: QueryOptions & { suppressGlobalError?: boolean } = {},
 ) {
-  const queryKey = pageSubscribersKey(pageLabel, params);
+  const queryKey = ["pageSubscribers", pageLabel, params] as const;
   return useQuery({
     queryKey,
     placeholderData: rowsBefore(queryKey, pageScope),
@@ -244,6 +240,8 @@ export function useSpenders(params: {
   sortDir?: string;
   query?: string;
   retentionStatus?: string;
+  awaitingReply?: boolean;
+  accountLookupMissed?: boolean;
 }, options: QueryOptions = {}) {
   const queryKey = ["spenders", params] as const;
   return useQuery({
@@ -275,7 +273,7 @@ export function useSpenderDetail(platform: string, platformUserId: string, param
 export function useSpenderSeries(
   platform: string,
   platformUserId: string,
-  params: { scope: string; pageLabel?: string; period: string; granularity?: string },
+  params: { scope: string; pageLabel?: string; platform?: string; period: string; granularity?: string },
   options: QueryOptions = {},
 ) {
   return useQuery({
@@ -287,38 +285,6 @@ export function useSpenderSeries(
       }, { signal }),
     enabled: (options.enabled ?? true) && !!platformUserId,
   });
-}
-
-export function useSpenderBatch(body: SpenderBatchBody | null) {
-  const qc = useQueryClient();
-  const requestFingerprint = body !== null && body.fans.length > 0
-    ? JSON.stringify(body)
-    : null;
-  const queryKey = ["spenderBatch", requestFingerprint] as const;
-  const query = useQuery({
-    queryKey,
-    queryFn: () => kernel.spenderBatch({ body: body! }),
-    enabled: false,
-    retry: false,
-  });
-
-  useEffect(() => {
-    if (requestFingerprint === null) {
-      return;
-    }
-
-    if (qc.getQueryState<SpenderBatchResponse>(queryKey)?.fetchStatus === "fetching") {
-      return;
-    }
-
-    if (qc.getQueryData<SpenderBatchResponse>(queryKey) !== undefined) {
-      return;
-    }
-
-    void query.refetch();
-  }, [qc, query.refetch, requestFingerprint]);
-
-  return query;
 }
 
 export function usePageConversationPreview(

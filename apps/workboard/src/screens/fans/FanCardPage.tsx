@@ -25,7 +25,7 @@ import { FanChat, FanDossier, FanMemory, FanOperations, FanOtherPages } from "./
 import { FanMoneyBreakdown, FanMoneyTiles, useFanMoney } from "./fan-card/FanMoney.js";
 import { FanWorkedWith } from "./fan-card/FanWorkedWith.js";
 import { FanNotes } from "./fan-card/FanNotes.js";
-import { useFanRow, useFollowerChat } from "./fan-card/useFanRow.js";
+import { useListRow } from "./fan-card/useListRow.js";
 import { useListParams } from "./listParts.js";
 
 function hasRememberedReturn(state: unknown): boolean {
@@ -78,13 +78,11 @@ export function FanCardPage() {
   usePrefetchQuery(pageFanDetailQuery(pageLabel, platformUserId));
   const detail = usePageFanDetail(pageLabel, platformUserId);
   const money = useFanMoney(platform, platformUserId, pageLabel, period);
-  const row = useFanRow({ pageLabel, platform, platformUserId });
-  const needsFollower = platform === "fansly" && row.isSuccess && row.data === null;
-  const follower = useFollowerChat(pageLabel, platformUserId, needsFollower);
-  const conversationId = row.data?.conversation.platformConversationId
-    ?? follower.data?.dm.platformConversationId
-    ?? (platform === "onlyfans" && row.isSuccess ? platformUserId : null);
-  const rowSettled = row.isSuccess && (!needsFollower || follower.isSuccess || follower.isError);
+  const row = useListRow(pageLabel, platformUserId);
+  // On OnlyFans a chat has its fan's number.
+  const conversationId = platform === "onlyfans"
+    ? platformUserId
+    : (detail.data ? detail.data.conversationRef : row?.conversation.platformConversationId) ?? null;
 
   const site = PLATFORM_DISPLAY_NAME[platform as ExternalLinkPlatform] ?? PLATFORM_WORD[platform as "fansly"] ?? platform;
   const here = `${location.pathname}${location.search}`;
@@ -119,20 +117,22 @@ export function FanCardPage() {
       </div>
     );
   }
-  const name = fan && fanName(fan);
-  const username = fan ? fan.username : row.data?.fan.username ?? null;
+  const known = fan ?? row?.fan;
+  const name = known && fanName(known);
+  const username = known?.username ?? null;
   const modelName = page?.modelName ?? catalogPage?.modelName;
   const link = resolveExternalLink(platform as ExternalLinkPlatform, { username, platformConversationId: conversationId });
   const profileLink = resolveExternalLink(platform as ExternalLinkPlatform, { username });
   const linkWords = link?.kind === "chat" ? `Открыть чат на ${site}` : `Открыть профиль на ${site}`;
-  const tier = money.lifetimeQuery.data ? tierOf(money.lifetimeQuery.data.metrics.lifetime.scopeGrossAmountMills) : null;
+  const lifetime = money.lifetimeQuery.data ?? row;
+  const tier = lifetime ? tierOf(lifetime.metrics.lifetime.scopeGrossAmountMills) : null;
   const facts = page === undefined ? [] : [
     page.isSubscriber ? (page.subscriptionExpiresAt ? `Подписан до ${formatDate(page.subscriptionExpiresAt)}` : "Подписан") : null,
     page.isSubscriber && page.autoRenew === false ? `без автопродления${page.autoRenewOffDetectedAt ? ` с ${formatDate(page.autoRenewOffDetectedAt)}` : ""}` : null,
     page.isSubscriber && page.subscriberSince ? `Подписан с ${formatDate(page.subscriberSince)}` : null,
     page.isFollower && page.followerSince ? `Фолловит с ${formatDate(page.followerSince)}` : null,
   ].filter((value): value is string => value !== null);
-  const miss = row.data?.accountLookupMissAt ?? null;
+  const miss = (detail.data ?? row)?.accountLookupMissAt ?? null;
   const factsComing = page === undefined || (facts.length === 0 && miss === null && money.lifetimeQuery.isPending);
 
   return (
@@ -186,7 +186,7 @@ export function FanCardPage() {
         </p>
       )}
 
-      <FanMoneyTiles money={money} pageLabel={pageLabel} platformName={site} period={period} row={row.data} lastTransactionAt={page?.lastTransactionAt ?? null} waiting={page === undefined} />
+      <FanMoneyTiles money={money} pageLabel={pageLabel} platformName={site} period={period} row={row} last={(detail.data ?? row)?.lastTransaction ?? null} lastTransactionAt={page?.lastTransactionAt ?? null} waiting={page === undefined} />
 
       <div className="fan-card-grid">
         <div className="fan-card-main">
@@ -195,7 +195,7 @@ export function FanCardPage() {
             pageLabel={pageLabel}
             platform={catalogPage?.platform ?? platform}
             conversationId={conversationId}
-            rowState={{ isError: row.isError, settled: rowSettled || row.isError, refetch: row.refetch }}
+            waiting={conversationId === null && detail.data === undefined}
             owner={owner}
           />
         </div>

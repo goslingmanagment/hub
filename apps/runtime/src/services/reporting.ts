@@ -15,6 +15,7 @@ import type {
   SubscriberListResponse,
 } from "@agency_hub_core/contracts";
 import {
+  countSubscribersForPage,
   findFanOnPage,
   findPageSummaryByLabel,
   findPlatformFan,
@@ -24,6 +25,7 @@ import {
   getRevenueBreakdownForScope,
   getRevenuePageTotals,
   listFollowersForPage,
+  readFanChatAndPurchase,
   listFanPageContexts,
   listDeletedFansForPage,
   listSubscribersForPage,
@@ -762,16 +764,19 @@ export async function getPageSubscribersReport(
   input: SubscriberListQuery,
 ): Promise<SubscriberListResponse> {
   const page = await getPageSummary(app, pageLabel);
-  const rows = await listSubscribersForPage(app.db, {
-    pageId: page.id,
-    limit: input.limit,
-    offset: input.offset,
-    ...(input.query === undefined ? {} : { query: input.query }),
-    ...(input.expiringWithinDays === undefined ? {} : { expiringWithinDays: input.expiringWithinDays }),
-    ...(input.startedWithinHours === undefined ? {} : { startedWithinHours: input.startedWithinHours }),
-    ...(input.autoRenew === undefined ? {} : { autoRenew: input.autoRenew }),
-    ...(input.paid === undefined ? {} : { paid: input.paid }),
-  });
+  const [rows, counts] = await Promise.all([
+    listSubscribersForPage(app.db, {
+      pageId: page.id,
+      limit: input.limit,
+      offset: input.offset,
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.expiringWithinDays === undefined ? {} : { expiringWithinDays: input.expiringWithinDays }),
+      ...(input.startedWithinHours === undefined ? {} : { startedWithinHours: input.startedWithinHours }),
+      ...(input.autoRenew === undefined ? {} : { autoRenew: input.autoRenew }),
+      ...(input.paid === undefined ? {} : { paid: input.paid }),
+    }),
+    countSubscribersForPage(app.db, page.id),
+  ]);
 
   return {
     page: serializePage(page),
@@ -792,6 +797,7 @@ export async function getPageSubscribersReport(
     limit: input.limit,
     offset: input.offset,
     total: rows.total,
+    counts,
   };
 }
 
@@ -907,7 +913,7 @@ export async function getPageFanDetailReport(
     throw new NotFoundError(`Fan "${platformUserId}" not found on page "${pageLabel}"`);
   }
 
-  const [notes, summaries, flags, platformTotalSpendMills] = await Promise.all([
+  const [notes, summaries, flags, platformTotalSpendMills, { conversationRef, purchase }] = await Promise.all([
     listFanNotesForPages(app.db, fan.fanId, [page.id]),
     listFanSummariesForPages(app.db, fan.fanId, [page.id]),
     listFanFlags(app.db, fan.fanId),
@@ -916,6 +922,7 @@ export async function getPageFanDetailReport(
       platform: fan.platform,
       ...(pageIds === undefined ? {} : { pageIds: pageIds }),
     }),
+    readFanChatAndPurchase(app.db, { pageId: page.id, fanId: fan.fanId }),
   ]);
 
   return {
@@ -961,6 +968,15 @@ export async function getPageFanDetailReport(
       createdAt: serializeTimestamp(row.createdAt)!,
       createdByUserId: row.createdByUserId,
     })),
+    conversationRef,
+    accountLookupMissAt: fan.accountProbeResolved === false ? serializeTimestamp(fan.accountProbeAt) : null,
+    lastTransaction: purchase && {
+      canonicalType: purchase.canonicalType,
+      transactionState: purchase.transactionState,
+      grossAmountMills: millsToNumber(purchase.grossAmountMills),
+      creatorNetAmountMills: millsToNumber(purchase.creatorNetAmountMills),
+      occurredAt: serializeTimestamp(purchase.occurredAt)!,
+    },
   };
 }
 

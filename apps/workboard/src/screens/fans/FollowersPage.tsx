@@ -12,6 +12,7 @@ import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { fanAhead } from "./fanAhead.js";
 import { FanCell } from "./FanCell.js";
 import { fanName, isNewWithinDay, subscriptionWords } from "./fanWords.js";
 import { EmptyRow, ListBody, ListGate, ListPages, PastTheEnd, useKept, useListParams } from "./listParts.js";
@@ -102,7 +103,7 @@ export function FollowersPage() {
                   });
                   const dm = follower.dm;
                   return (
-                    <tr key={follower.platformUserId} className="cursor-pointer" onClick={(event) => { if (isPlainRowClick(event)) navigate(nav.to, { state: nav.state }); }}>
+                    <tr key={follower.platformUserId} className="cursor-pointer" {...fanAhead(pageLabel, list.data!.page.platform, follower.platformUserId)} onClick={(event) => { if (isPlainRowClick(event)) navigate(nav.to, { state: nav.state }); }}>
                       <td>
                         <FanCell name={name.label} to={nav.to} state={nav.state} handle={name.handle} marks={fresh ? <span className="badge">Новый</span> : null} />
                       </td>

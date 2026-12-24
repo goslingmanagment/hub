@@ -538,6 +538,8 @@ export const customOrderDetailResponseSchema = z.object({
   cardText: z.string(),
   /** The card's whole text as it was posted in Telegram, when the order came from a posted card. */
   sourceText: z.string().nullable(),
+  /** The fan's chat on the order's page; null — not known. Optional: a server before it omits the key. */
+  conversationRef: z.string().nullable().optional(),
   /** The order's messages in the models' groups: deliveries, revision requests, notes. */
   messages: z.array(customOrderMessageSchema),
   payments: z.array(customOrderPaymentSchema),

@@ -687,6 +687,14 @@ export interface SpenderAutoListBucketInput {
   maxAmountMillsExclusive: bigint | null;
 }
 
+/** How many fans' sums fall into each bucket: one reading of the fans, not one per bucket. */
+function bucketCountColumns(buckets: readonly SpenderAutoListBucketInput[], grossAmountMills: SQLWrapper) {
+  const amount = sql`greatest(coalesce(${grossAmountMills}, 0::bigint), 0::bigint)`;
+  return Object.fromEntries(buckets.map((bucket) => [bucket.key, sql<number>`(count(*) filter (where ${amount} >= ${bucket.minAmountMills}${
+    bucket.maxAmountMillsExclusive === null ? sql`` : sql` and ${amount} < ${bucket.maxAmountMillsExclusive}`
+  }))::int`]));
+}
+
 export async function countPageFansByLifetimeGrossBuckets(
   db: Database,
   input: {
@@ -694,34 +702,18 @@ export async function countPageFansByLifetimeGrossBuckets(
     buckets: readonly SpenderAutoListBucketInput[];
   },
 ) {
-  const amountSql = sql<bigint>`greatest(coalesce(${spenderLifetimePage.grossAmountMills}, 0::bigint), 0::bigint)::bigint`;
-
-  return Promise.all(input.buckets.map(async (bucket) => {
-    const clauses = [
+  const [row] = await db.select(bucketCountColumns(input.buckets, spenderLifetimePage.grossAmountMills)).from(fanPages)
+    .innerJoin(fans, eq(fans.id, fanPages.fanId))
+    .leftJoin(spenderLifetimePage, and(
+      eq(spenderLifetimePage.platformAccountId, fanPages.platformAccountId),
+      eq(spenderLifetimePage.fanId, fanPages.fanId),
+    ))
+    .where(and(
       eq(fanPages.platformAccountId, input.pageId),
       sql`${fans.deletedDetectedAt} is null`,
-      sql`${amountSql} >= ${bucket.minAmountMills}`,
-    ];
+    ));
 
-    if (bucket.maxAmountMillsExclusive !== null) {
-      clauses.push(sql`${amountSql} < ${bucket.maxAmountMillsExclusive}`);
-    }
-
-    const [row] = await db.select({
-      entryCount: sql<number>`count(*)::int`,
-    }).from(fanPages)
-      .innerJoin(fans, eq(fans.id, fanPages.fanId))
-      .leftJoin(spenderLifetimePage, and(
-        eq(spenderLifetimePage.platformAccountId, fanPages.platformAccountId),
-        eq(spenderLifetimePage.fanId, fanPages.fanId),
-      ))
-      .where(and(...clauses));
-
-    return {
-      key: bucket.key,
-      entryCount: row?.entryCount ?? 0,
-    };
-  }));
+  return input.buckets.map(({ key }) => ({ key, entryCount: row?.[key] ?? 0 }));
 }
 
 export async function countPageFansByWindowGrossBuckets(
@@ -733,44 +725,30 @@ export async function countPageFansByWindowGrossBuckets(
     buckets: readonly SpenderAutoListBucketInput[];
   },
 ) {
-  return Promise.all(input.buckets.map(async (bucket) => {
-    const windowMetrics = db.select({
-      fanId: spenderDailyFacts.fanId,
-      grossAmountMills: sql<bigint>`coalesce(sum(${spenderDailyFacts.grossAmountMills}), 0)::bigint`.as("gross_amount_mills"),
-    }).from(spenderDailyFacts)
-      .where(and(
-        eq(spenderDailyFacts.platformAccountId, input.pageId),
-        gte(spenderDailyFacts.businessDate, input.fromBusinessDate),
-        lt(spenderDailyFacts.businessDate, input.toBusinessDateExclusive),
-      ))
-      .groupBy(spenderDailyFacts.fanId)
-      .as("auto_list_window_metrics");
-    const amountSql = sql<bigint>`greatest(coalesce(${qualifiedSubqueryColumn<bigint>("auto_list_window_metrics", "gross_amount_mills")}, 0::bigint), 0::bigint)::bigint`;
-    const clauses = [
+  const windowMetrics = db.select({
+    fanId: spenderDailyFacts.fanId,
+    grossAmountMills: sql<bigint>`coalesce(sum(${spenderDailyFacts.grossAmountMills}), 0)::bigint`.as("gross_amount_mills"),
+  }).from(spenderDailyFacts)
+    .where(and(
+      eq(spenderDailyFacts.platformAccountId, input.pageId),
+      gte(spenderDailyFacts.businessDate, input.fromBusinessDate),
+      lt(spenderDailyFacts.businessDate, input.toBusinessDateExclusive),
+    ))
+    .groupBy(spenderDailyFacts.fanId)
+    .as("auto_list_window_metrics");
+
+  const [row] = await db.select(bucketCountColumns(
+    input.buckets,
+    qualifiedSubqueryColumn<bigint>("auto_list_window_metrics", "gross_amount_mills"),
+  )).from(windowMetrics)
+    .innerJoin(fanPages, and(
       eq(fanPages.platformAccountId, input.pageId),
-      sql`${fans.deletedDetectedAt} is null`,
-      sql`${amountSql} >= ${bucket.minAmountMills}`,
-    ];
+      eq(fanPages.fanId, windowMetrics.fanId),
+    ))
+    .innerJoin(fans, eq(fans.id, windowMetrics.fanId))
+    .where(sql`${fans.deletedDetectedAt} is null`);
 
-    if (bucket.maxAmountMillsExclusive !== null) {
-      clauses.push(sql`${amountSql} < ${bucket.maxAmountMillsExclusive}`);
-    }
-
-    const [row] = await db.select({
-      entryCount: sql<number>`count(*)::int`,
-    }).from(windowMetrics)
-      .innerJoin(fanPages, and(
-        eq(fanPages.platformAccountId, input.pageId),
-        eq(fanPages.fanId, windowMetrics.fanId),
-      ))
-      .innerJoin(fans, eq(fans.id, windowMetrics.fanId))
-      .where(and(...clauses));
-
-    return {
-      key: bucket.key,
-      entryCount: row?.entryCount ?? 0,
-    };
-  }));
+  return input.buckets.map(({ key }) => ({ key, entryCount: row?.[key] ?? 0 }));
 }
 
 export interface PageSpenderAutoListFanRow {
@@ -1243,6 +1221,87 @@ async function resolvePagedTotal(
   return loadTotal();
 }
 
+/** The order in which one of the fan's chats with the page is «his chat»: the newest first. */
+const newestChatFirst = [
+  sql`${pageDmConversations.lastMessageAt} desc nulls last`,
+  desc(pageDmConversations.platformConversationId),
+];
+
+/** The fan's newest purchase on the pages. */
+function newestPurchaseOf(db: Database, fanId: SQLWrapper, pageIds: number[]) {
+  return db.select({
+    canonicalType: transactions.canonicalType,
+    transactionState: settledTransactionState().as("transaction_state"),
+    grossAmountMills: transactions.grossAmountMills,
+    creatorNetAmountMills: transactions.creatorNetAmountMills,
+    occurredAt: transactions.occurredAt,
+  }).from(transactions)
+    .where(and(
+      eq(transactions.fanId, fanId),
+      inArray(transactions.platformAccountId, pageIds),
+      eq(transactions.isActive, true),
+      inArray(
+        transactions.canonicalType,
+        spenderAnalyticsTransactionTypes as Array<typeof transactions.$inferSelect.canonicalType>,
+      ),
+    ))
+    .orderBy(desc(transactions.occurredAt), desc(transactions.id))
+    .limit(1);
+}
+
+/** One fan's newest visible chat with the page and his newest purchase there, as his row of the payers' list says them. */
+export async function readFanChatAndPurchase(db: Database, input: { pageId: number; fanId: number }) {
+  const [[chat], [purchase]] = await Promise.all([
+    db.select({ conversationRef: pageDmConversations.platformConversationId }).from(pageDmConversations)
+      .where(and(
+        eq(pageDmConversations.fanId, input.fanId),
+        eq(pageDmConversations.platformAccountId, input.pageId),
+        eq(pageDmConversations.isVisible, true),
+      ))
+      .orderBy(...newestChatFirst)
+      .limit(1),
+    newestPurchaseOf(db, sql`${input.fanId}`, [input.pageId]),
+  ]);
+  return { conversationRef: chat?.conversationRef ?? null, purchase: purchase ?? null };
+}
+
+/** The fan wrote last in his newest visible chat with the page. A mass message counts as an answer. */
+function awaitingReplySql(db: Database, fanId: SQLWrapper, pageIds: number[]): SQL {
+  const wroteLast = db.select({
+    awaiting: sql<boolean>`${pageDmConversations.lastFanMessageAt} is not null
+      and (${pageDmConversations.lastModelMessageAt} is null
+           or ${pageDmConversations.lastFanMessageAt} > ${pageDmConversations.lastModelMessageAt})`,
+  }).from(pageDmConversations)
+    .where(and(
+      eq(pageDmConversations.fanId, fanId),
+      inArray(pageDmConversations.platformAccountId, pageIds),
+      eq(pageDmConversations.isVisible, true),
+    ))
+    .orderBy(...newestChatFirst)
+    .limit(1);
+  return sql`(${wroteLast})`;
+}
+
+/** The page's latest account answer did not return the fan (`accountLookupMissAt`). */
+function accountLookupMissedSql(fanId: SQLWrapper, pageIds: number[]): SQL {
+  // Its own alias, as in `unreachableInScopeSql`.
+  return sql`exists (
+    select 1 from page_fans missed
+    where missed.fan_id = ${fanId} and missed.platform_account_id in ${pageIds}
+      and missed.account_probe_resolved is false and missed.account_probe_at is not null
+  )`;
+}
+
+/** Every payer of the page: the total of `listRankedSpenders` over the lifetime, nothing filtered. */
+export async function countPagePayers(db: Database, input: { platform: Platform; pageId: number }) {
+  const [row] = await db.select({
+    total: sql<number>`count(*)::int`,
+  }).from(spenderLifetimePage)
+    .innerJoin(fans, eq(fans.id, spenderLifetimePage.fanId))
+    .where(and(eq(spenderLifetimePage.platformAccountId, input.pageId), buildSpenderQueryClause(undefined, { platform: input.platform, pageIds: [input.pageId] })));
+  return row?.total ?? 0;
+}
+
 export async function listRankedSpenders(
   db: Database,
   input: {
@@ -1257,6 +1316,8 @@ export async function listRankedSpenders(
     limit: number;
     offset: number;
     retentionStatus?: SpenderRetentionStatus;
+    awaitingReply?: boolean;
+    accountLookupMissed?: boolean;
     now?: Date;
   },
 ) {
@@ -1292,7 +1353,12 @@ export async function listRankedSpenders(
     now,
     { fanId: fans.id, pageIds: input.pageIds },
   );
-  const whereClause = retentionClause ? and(baseQueryClause, retentionClause)! : baseQueryClause;
+  const whereClause = and(
+    baseQueryClause,
+    retentionClause,
+    input.awaitingReply ? awaitingReplySql(db, fans.id, input.pageIds) : undefined,
+    input.accountLookupMissed ? accountLookupMissedSql(fans.id, input.pageIds) : undefined,
+  )!;
   const singlePageId = input.pageIds.length === 1 ? input.pageIds[0]! : null;
 
   // The ranking runs over the metrics and `fans` only: filter, sort and cut the
@@ -1485,31 +1551,10 @@ export async function listRankedSpenders(
       inArray(pageDmConversations.platformAccountId, input.pageIds),
       eq(pageDmConversations.isVisible, true),
     ))
-    .orderBy(
-      sql`${pageDmConversations.lastMessageAt} desc nulls last`,
-      desc(pageDmConversations.platformConversationId),
-    )
+    .orderBy(...newestChatFirst)
     .limit(1)
     .as("primary_conversations");
-  const latestTransaction = db.select({
-    canonicalType: transactions.canonicalType,
-    transactionState: settledTransactionState().as("transaction_state"),
-    grossAmountMills: transactions.grossAmountMills,
-    creatorNetAmountMills: transactions.creatorNetAmountMills,
-    occurredAt: transactions.occurredAt,
-  }).from(transactions)
-    .where(and(
-      eq(transactions.fanId, ranked.fanId),
-      inArray(transactions.platformAccountId, input.pageIds),
-      eq(transactions.isActive, true),
-      inArray(
-        transactions.canonicalType,
-        spenderAnalyticsTransactionTypes as Array<typeof transactions.$inferSelect.canonicalType>,
-      ),
-    ))
-    .orderBy(desc(transactions.occurredAt), desc(transactions.id))
-    .limit(1)
-    .as("latest_transactions");
+  const latestTransaction = newestPurchaseOf(db, ranked.fanId, input.pageIds).as("latest_transactions");
 
   const rows = await db.select({
     total: ranked.total,

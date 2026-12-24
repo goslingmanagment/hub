@@ -16,6 +16,7 @@ import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
+import { fanAhead } from "./fanAhead.js";
 import { FanCell, GoneMark } from "./FanCell.js";
 import { fanName, periodColumn, spenderPeriodOf } from "./fanWords.js";
 import { EmptyRow, ListBody, ListPages, PastTheEnd, useListParams } from "./listParts.js";
@@ -129,7 +130,7 @@ export function BySpendListPage() {
                 const nav = buildFanProfileNavigation(pageLabel, data.page.platform, item.fan.platformUserId, here, name.label);
                 const to = `${nav.to}?${new URLSearchParams({ period: key })}`;
                 return (
-                  <tr key={item.fan.platformUserId} className="cursor-pointer" onClick={(event) => { if (isPlainRowClick(event)) navigate(to, { state: nav.state }); }}>
+                  <tr key={item.fan.platformUserId} className="cursor-pointer" {...fanAhead(pageLabel, data.page.platform, item.fan.platformUserId, key)} onClick={(event) => { if (isPlainRowClick(event)) navigate(to, { state: nav.state }); }}>
                     <td><FanCell name={name.label} to={to} state={nav.state} handle={name.handle} marks={<GoneMark missAt={item.accountLookupMissAt} />} /></td>
                     <td>
                       {item.subscriptionStatus === "active"
