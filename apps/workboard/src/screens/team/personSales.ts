@@ -22,9 +22,11 @@ export interface PersonSales {
   pages: { pageLabel: string; platform: string | null; netMills: number; sales: number }[];
   /**
    * The fans written to in the period's shifts and, of them, who paid before a shift's end, a fan once a page over the
-   * period, on every page of the reader's. null — no shift in the period, or a page picked.
+   * period, on every page of the reader's. null — no shift in the period, a page picked, or not counted yet.
    */
   fans: { written: number; paid: number } | null;
+  /** The numbers of the period's shifts are not all counted yet: «считаются», never a part of the fans. */
+  fansPending: boolean;
 }
 
 const KIND_ORDER: readonly SaleKind[] = ["ppv", "tip", "subscription", "post"];
@@ -72,12 +74,14 @@ export function personSalesOf(sold: TeamPersonSales, page: string | null): Perso
     pages.set(sale.pageLabel, one);
   }
 
+  const ofFans = page === null && sold.shifts > 0;
   return {
     byKind,
     totalNetMills,
     topFans,
     restFans,
     pages: [...pages.values()].sort((a, b) => b.netMills - a.netMills),
-    fans: page !== null || sold.shifts === 0 ? null : sold.fans,
+    fans: ofFans ? sold.fans : null,
+    fansPending: ofFans && sold.fans === null,
   };
 }

@@ -165,7 +165,7 @@ function viewerOf(request: DemoRequest) {
   return packViewer({
     userId: user.id, role: user.role, ownLogins: new Set([user.id]), personId: readerOf(request)?.id ?? null, owner, pages, assignedPages: owner ? null : assigned,
     // A chatter who leads the customs sees every page's (wb-customs.ts).
-    chatPages: pages, customsPages: request.cookie?.("hub-demo-customs-as") === "lead" ? null : pages, reportUsers: new Set([user.id]), ledPages: led, sourceBindings: owner ? null : new Set(),
+    chatPages: pages, customsPages: request.cookie?.("hub-demo-customs-as") === "lead" ? null : pages, reportUsers: new Set([user.id]), ledPages: led, cardLogins: new Set(), sourceBindings: owner ? null : new Set(),
     teamPages, teamLogins: new Set(DEMO_CHATTERS.filter((chatter) => chatter.pages.some((label) => teamPages.has(pageIdOf(label)))).map(({ id }) => id)), relatedPages: new Map(),
   });
 }

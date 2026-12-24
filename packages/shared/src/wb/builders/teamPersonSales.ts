@@ -11,8 +11,11 @@ export interface TeamPersonSales {
   /** Their shifts of the period. */
   shifts: number;
   sales: Array<Omit<ShownSale, "at"> & { platform: string | null }>;
-  /** The fans written to in those shifts and, of them, who paid before a shift's end: a fan once a page over the period. */
-  fans: { written: number; paid: number };
+  /**
+   * The fans written to in those shifts and, of them, who paid before a shift's end: a fan once a page over the period.
+   * Null — the numbers of one of the shifts are not counted yet.
+   */
+  fans: { written: number; paid: number } | null;
 }
 
 /**
@@ -35,7 +38,7 @@ export const teamPersonSalesBuilder: WbBuilder<Omit<WbTeamPeriodQuery, "pageLabe
     const once = (pick: (row: (typeof counted)[number]) => readonly string[]) => new Set(counted.flatMap(pick)).size;
     return {
       shifts: shifts.length,
-      fans: { written: once((row) => row.writtenFans), paid: once((row) => row.paidFans) },
+      fans: counted.length < shifts.length ? null : { written: once((row) => row.writtenFans), paid: once((row) => row.paidFans) },
       sales: sales.map((sale) => {
         const { at: _at, ...shown } = shownSaleOf(sale);
         return { ...shown, platform: platforms.get(sale.pageLabel) ?? null };

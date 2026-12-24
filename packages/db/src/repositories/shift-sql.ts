@@ -51,6 +51,16 @@ export function seenMessageSql(alias: string, unseenSeconds: number): SQL {
 }
 
 /**
+ * The chatter's send (client_send_attributions `send`, with its row of message_archive `message`, left-joined) went to a fan
+ * who could see it (`seenMessageSql`), not to another page of ours (`notOwnAccountChatSql`). A fan is written to by such a
+ * message alone, wherever that is counted: a shift's numbers, a person's statistics, Workboard's rows of kind `shift`.
+ */
+export function wroteToFanSql(send: string, message: string, unseenSeconds: number): SQL {
+  return sql`(${seenMessageSql(message, unseenSeconds)}
+    and ${notOwnAccountChatSql({ pageId: `${send}.page_id`, platform: `${send}.platform`, conv: `${send}.conversation_ref`, fan: `${send}.fan_ref` })})`;
+}
+
+/**
  * The files of the page's message_archive row aliased `alias` as one key: their platform ids, sorted; '' — none, or not
  * the page's. Two sends of one file set carry one key (a Fansly or OnlyFans media id is the file's, not the message's).
  */

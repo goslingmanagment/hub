@@ -50,14 +50,14 @@ export const dayPageKind: WbKind<WbDaySum | StoredRule, null> = {
   forViewer({ doc }, viewer): WbDayPageDoc {
     if (doc.is === "day") return doc;
     const seen = new Set(doc.logins.flatMap(({ userId, pages }) =>
-      (viewer.pages === null || viewer.ownLogins.has(userId) || viewer.reportUsers.has(userId) || pages.some((page) => viewer.pages!.has(page)) ? [userId] : [])));
+      (viewer.pages === null || viewer.ownLogins.has(userId) || viewer.reportUsers.has(userId) || viewer.cardLogins.has(userId) || pages.some((page) => viewer.pages!.has(page)) ? [userId] : [])));
     // A share is its person's under any login of theirs.
     const people = new Set(doc.logins.flatMap(({ userId, personId }) => (personId !== null && seen.has(userId) ? [personId] : [])));
-    const leads = viewer.owner || viewer.ledPages.size > 0;
+    const opens = viewer.owner || viewer.cardLogins.size > 0;
     return {
       ...doc,
       logins: doc.logins.filter(({ userId, personId }) => seen.has(userId) || (personId !== null && people.has(personId)))
-        .map(({ pages: _pages, card, ...login }) => ({ ...login, ...(leads && card !== undefined && seen.has(login.userId) ? { card: cardSeen(card, viewer) } : {}) })),
+        .map(({ pages: _pages, card, ...login }) => ({ ...login, ...(opens && card !== undefined && seen.has(login.userId) ? { card: cardSeen(card, viewer) } : {}) })),
     };
   },
 };

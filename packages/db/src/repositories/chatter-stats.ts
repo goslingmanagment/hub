@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { wroteToFanSql } from "./shift-sql.ts";
 
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 
@@ -49,18 +50,21 @@ export interface AuthoredSendRow {
   priced: boolean;
   /** How the text was written (0305); null — a client older than the field. */
   composedWith: string | null;
+  /** To a fan who could see it (`wroteToFanSql`): the fan is written to. */
+  written: boolean;
 }
 
 /** The person's own messages (by any of `userIds`, their logins) on the pages in [from, to) (client_send_attributions), oldest first. */
 export async function listAuthoredSends(
   db: Database,
-  input: { userIds: readonly number[]; pageIds: readonly number[]; from: Date; to: Date },
+  input: { userIds: readonly number[]; pageIds: readonly number[]; from: Date; to: Date; deletedUnseenSeconds: number },
 ): Promise<AuthoredSendRow[]> {
   if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
   const result = await db.execute<{
-    user_id: string | number; page_id: string | number; fan_ref: string; observed_at: Date | string; priced: boolean; composed_with: string | null;
+    user_id: string | number; page_id: string | number; fan_ref: string; observed_at: Date | string; priced: boolean; composed_with: string | null; written: boolean;
   }>(sql`
-    select a.user_id, a.page_id, a.fan_ref, a.observed_at, a.priced or coalesce(m.price_mills, 0) > 0 as priced, a.composed_with
+    select a.user_id, a.page_id, a.fan_ref, a.observed_at, a.priced or coalesce(m.price_mills, 0) > 0 as priced, a.composed_with,
+      ${wroteToFanSql("a", "m", input.deletedUnseenSeconds)} as written
     from client_send_attributions a
     left join message_archive m on m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
     where a.user_id = any(${ids(input.userIds)}) and a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
@@ -73,6 +77,7 @@ export async function listAuthoredSends(
     at: new Date(row.observed_at),
     priced: row.priced,
     composedWith: row.composed_with,
+    written: row.written,
   }));
 }
 

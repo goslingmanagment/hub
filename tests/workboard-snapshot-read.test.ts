@@ -33,7 +33,7 @@ const { readSnapshotRows } = await import("../apps/runtime/src/workboard/snapsho
 
 const viewer: WbViewer = {
   userId: 1, role: "owner", owner: true, personId: null, ownLogins: new Set([1]), pages: null, assignedPages: null, chatPages: null, customsPages: null, reportUsers: new Set(),
-  ledPages: new Set(), sourceBindings: null, teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
+  ledPages: new Set(), cardLogins: new Set(), sourceBindings: null, teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
 };
 const app = { db: { transaction: (run: (tx: object) => unknown) => run({}) } } as never;
 /** «Кастомы»: `customBoard`, `custom` and `finding` after what every screen has, and the menu behind them. */

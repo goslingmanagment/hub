@@ -12,7 +12,7 @@ const keys = (set: WbRowSet, where: Omit<WbNeed, "kind"> = {}) => set.read("sale
 
 const VIEWER: WbViewer = {
   userId: 2, role: "chatter", ownLogins: new Set([2, 3]), personId: 20, owner: false, pages: new Set([10, 11]), assignedPages: new Set([10]),
-  chatPages: new Set([10]), customsPages: null, reportUsers: new Set([2]), ledPages: new Set(), sourceBindings: new Set(),
+  chatPages: new Set([10]), customsPages: null, reportUsers: new Set([2]), ledPages: new Set(), cardLogins: new Set(), sourceBindings: new Set(),
   teamPages: new Set([10, 11]), teamLogins: new Set([2, 3]), relatedPages: new Map([[10, new Set([11, 10])]]),
 };
 
@@ -73,16 +73,6 @@ describe("WbRowSet", () => {
     const frame: WireChange[] = [row("a", "again", { r: 9 }), { k: "sale", i: "a", r: 9, del: 1 }];
     set.apply(frame);
     expect(set.read("sale")!.map((one) => one.x)).toEqual(["again"]);
-  });
-
-  it("drops what a reader may no longer have", () => {
-    const set = new WbRowSet();
-    set.load([{ kind: "sale" }], [row("a", 1, { p: 10 }), row("b", 2, { p: 11 }), row("c", 3)]);
-    set.drop({ pages: [10] });
-    expect(keys(set)).toEqual(["b", "c"]);
-    set.drop({ kinds: ["sale"] });
-    expect(keys(set)).toBeNull();
-    expect(set.size).toBe(0);
   });
 });
 

@@ -144,9 +144,8 @@ export class RowsTab {
     switch (event.t) {
       case "hello":
         this.hear(event);
-        if (event.schema !== this.schema) return this.outdate(event.build);
-        if (event.epoch !== this.store.base?.epoch || event.cursor !== this.store.base.cursor) return void this.renew();
-        return;
+        // That these rows are not to be gone on from is Hub's next word.
+        return event.schema === this.schema ? undefined : this.outdate(event.build);
       case "rows":
         if (this.store.apply(event) === "gap") return void this.renew();
         this.status.setReached(event.cursor);
@@ -158,8 +157,8 @@ export class RowsTab {
         this.status.setBehind(event.dirtyMs);
         return this.host.onChanges([]);
       case "revoke":
-        this.store.drop(event.what);
-        if (event.what !== "all") return this.host.onChanges("all");
+        if (event.what !== "all") return this.forget();
+        this.store.drop();
         this.stop();
         return this.host.onSignedOut();
       case "resync":
@@ -226,7 +225,11 @@ export class RowsTab {
     return stop;
   }
 
-  /** Every row anew. What is on the screen stays until the new ones take its place, and is said to be «обновляется». */
+  /**
+   * Every row anew. What is on the screen stays until the new ones take its place, and is said to be «обновляется»: what a
+   * person types there is not lost to a page or a colleague more. What they may no longer see goes with the first answer
+   * (`RowLoader.anew`): a tab that was away is told only that its rights are others.
+   */
   private async renew(): Promise<void> {
     if (this.renewing || this.stopped) return;
     this.renewing = true;
@@ -247,6 +250,21 @@ export class RowsTab {
     this.status.setAnew(false);
     this.setReady();
     this.host.onChanges("all");
+  }
+
+  /**
+   * Something is taken from the reader. A row of several pages or people (whose each login is, a shift, a pot) says more than
+   * they may know now, and nobody can tell which of the rows here do: all of them go within this very call, and the tab begins
+   * as one that came with nothing.
+   */
+  private forget(): void {
+    this.loader.stop();
+    this.ready = new Promise((resolve) => { this.setReady = resolve; });
+    this.feed?.restart();
+    this.store.drop();
+    this.host.onChanges("all");
+    // Once more when the rows are here: what changed before their cursor nobody has told the other reads.
+    void this.fill().then(() => { if (!this.stopped) this.host.onChanges("all"); });
   }
 
   private outdate(build: string): void {

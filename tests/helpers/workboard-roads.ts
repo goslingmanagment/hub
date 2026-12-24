@@ -148,8 +148,7 @@ async function samePersonSales(app: AppContext, reader: HumanAuthPrincipal, now:
       const { stats } = await readTeamChatterStats(inApp, principal, { query: { days, until: to, userId }, pageScope: await teamPagesFor(inApp, principal) });
       return stats?.user.userId === userId ? soldOf(stats, { from, to }) : { shifts: 0, sales: [], fans: { written: 0, paid: 0 } };
     },
-    // The fans are the shifts' numbers', which leave out what no fan saw.
-    weighed: ({ shifts, sales }) => ({ shifts, sales: sales.map((sale) => JSON.stringify([sale.pageLabel, sale.platform, sale.fanName, sale.kind, sale.netMills])).sort() }),
+    weighed: ({ shifts, sales, fans }) => ({ shifts, fans, sales: sales.map((sale) => JSON.stringify([sale.pageLabel, sale.platform, sale.fanName, sale.kind, sale.netMills])).sort() }),
   }, reader, users.flatMap((userId) => asked.map(({ from, to }) => ({ userId, from, to, alone: true as const }))), now);
 }
 

@@ -1,4 +1,4 @@
-import { WbRowSet, wbNeedQueries, wbNeedText, type WbNeed, type WbRowsAnswer, type WbSnapshotRest, type WbViewer } from "@agency_hub_core/shared";
+import { WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, type WbNeed, type WbRowsAnswer, type WbSnapshotRest, type WbViewer } from "@agency_hub_core/shared";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
 /**
@@ -154,18 +154,24 @@ export class RowLoader {
 
   /**
    * Everything anew, beside what is on the screen: that changes in one step, once whatever the open screens are made of is
-   * here too. `missing` — what they lack of the new rows. An answer that fails fails it all, and nothing is changed.
+   * here too. `missing` — what they lack of the new rows. An answer that fails fails it all, and nothing is changed. But a
+   * reader who has less than the rows here were given for sees none of those a moment longer: the first answer takes their place.
    */
   async anew(missing: (rows: WbRowSet, viewer: WbViewer) => readonly WbNeed[]): Promise<void> {
+    const { store } = this.options;
     const walk = ++this.walk;
     const rows = new WbRowSet();
     const first: { base?: RowsBase } = {};
     const asked = new Map<string, WbNeed>();
     const take = async (query: RowsQuery) => {
       for await (const answer of this.portions(query)) {
-        first.base ??= baseOf(answer);
-        if (answer.epoch !== first.base.epoch) throw new Outlived();
+        const base = first.base ??= baseOf(answer);
+        if (answer.epoch !== base.epoch) throw new Outlived();
         rows.load(answer.sets, answer.rows);
+        if (store.base !== null && wbLostBetween(store.base.viewer, base.viewer).length > 0) {
+          store.drop();
+          store.replace(base, rows);
+        }
       }
     };
     await take({ tier: "1" });
@@ -182,7 +188,7 @@ export class RowLoader {
       if (!isWhole(rows, need)) this.parts.set(text, { need, holders: 0, state: "absent", error: null, attempts: 0 });
     }
     this.version += 1;
-    this.options.store.replace(base, rows);
+    store.replace(base, rows);
   }
 
   stop(): void {

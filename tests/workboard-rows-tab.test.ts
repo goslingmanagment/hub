@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  packViewer, WB_KIND_LANES, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
+  packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -24,7 +24,7 @@ const SECOND = 1_000;
 const NOW = Date.parse("2026-12-24T09:00:20Z");
 const VIEWER: WbViewer = {
   userId: 1, role: "owner", ownLogins: new Set([1]), personId: null, owner: true, pages: null, assignedPages: null, chatPages: null, customsPages: null,
-  reportUsers: new Set([1]), ledPages: new Set(), sourceBindings: null, teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
+  reportUsers: new Set([1]), ledPages: new Set(), cardLogins: new Set(), sourceBindings: null, teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
 };
 const HEALTHY: WbRowsState["health"] = { unverified: [], rebuilding: [], ledger: { ok: true, asOf: null } };
 
@@ -196,15 +196,84 @@ describe("the stream into the rows", () => {
     expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:9.w:9", epoch: "e2" });
   });
 
-  it("forgets what is taken away within the very frame that says so", async () => {
-    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }] }));
+  /** The row of what the shifts' money is counted by: of no page and no person, with a card of each login. */
+  const rule = (...cards: number[]) => ({ k: "dayPage", i: WB_MONEY_RULE_KEY, r: 1, x: { is: "rule", logins: cards.map((userId) => ({ userId, card: {} })) } } as unknown as WireRow);
+  const cards: WbBuilder<Record<never, never>, { sum: number }> = {
+    operation: "cards", build: (rows) => ({ sum: (rows.one("dayPage", WB_MONEY_RULE_KEY)!.x as WbMoneyRule).logins.length }),
+  };
+
+  /** A chatter's rights over these pages. */
+  const chatter = (...pages: number[]) => packViewer({ ...VIEWER, role: "chatter", owner: false, pages: new Set(pages), assignedPages: new Set(pages), chatPages: new Set(), customsPages: new Set(pages), sourceBindings: new Set() });
+
+  it("forgets every row within the very frame when the stream takes something away, a row of no page too", async () => {
+    const hub = start(stateOf({ sets: [days(TODAY), { kind: "dayPage" }], rows: [sale("a", 5), rule(2, 3)] }));
+    const [today, team] = [screen(hub, total, { from: TODAY, to: TODAY }), screen(hub, cards, {})];
+    await settle();
+    hub.say({ t: "revoke", what: { users: [3] } });
+    hub.say({ t: "revoke", what: { pages: [11] } });
+    hub.say({ t: "resync", why: "rights" });
+    expect([hub.tab.store.size, hub.tab.store.taken, today.sum, team.sum]).toEqual([0, 1, [5, "waiting"], [2, "waiting"]]);
+    expect(hub.seen.changes).toEqual(["all"]);
+    await settle();
+    // One question for all of it, and no stream until there is a place to go on from.
+    expect([hub.rows.map(({ args }) => args), hub.streams.length]).toEqual([[{ tier: "1" }], 1]);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:9", rights: "r2", sets: [days(TODAY), { kind: "dayPage" }], rows: [sale("a", 5), rule(2)] }));
+    await settle();
+    expect([today.sum.at(-1), team.sum.at(-1)]).toEqual([5, 1]);
+    expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:1.w:9", rights: "r2" });
+    expect(hub.seen.changes).toEqual(["all", "all"]);
+  });
+
+  it("keeps the screen, and what is typed there, when the reader has a page more", async () => {
+    const hub = start(stateOf({ viewer: chatter(10), sets: [days(TODAY)], rows: [sale("a", 5)] }));
     const today = screen(hub, total, { from: TODAY, to: TODAY });
     await settle();
-    hub.say({ t: "revoke", what: { pages: [11] } });
-    expect(today.sum).toEqual([12, 5]);
+    hub.say({ t: "resync", why: "rights" });
+    await settle();
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:9", rights: "r2", viewer: chatter(10, 11), more: "rest" }));
+    await settle();
+    expect(today.sum).toEqual([5]);
+    hub.rows[1]!.answer(answerOf({ cursor: "c:1.w:9", rights: "r2", viewer: chatter(10, 11), sets: [days(TODAY)], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }] }));
+    await settle();
+    expect([today.sum, hub.tab.store.taken]).toEqual([[5, 12], 0]);
+    expect(hub.streams.at(-1)!.args.at).toMatchObject({ rights: "r2" });
+  });
+
+  it.each(["rights", "epoch"] as const)("a tab that was away and has a page less shows nothing of the old rows from the first answer on (%s)", async (why) => {
+    const hub = start(stateOf({ viewer: chatter(10, 11), sets: [days(TODAY), { kind: "dayPage" }], rows: [sale("a", 5), { ...sale("b", 7), p: 11 }, rule(2, 3)] }));
+    const [today, team] = [screen(hub, total, { from: TODAY, to: TODAY }), screen(hub, cards, {})];
+    await settle();
+    hub.say({ t: "hello", epoch: "e2", cursor: "c:1.w:9", build: "a", schema: 1, now: new Date().toISOString(), health: HEALTHY });
+    hub.say({ t: "resync", why });
+    await settle();
+    const less = { cursor: "c:1.w:9", epoch: "e2", rights: "r2", viewer: chatter(10) } as const;
+    hub.rows[0]!.answer(answerOf({ ...less, sets: [days(TODAY)], rows: [sale("a", 5)], more: "rest" }));
+    await settle();
+    // What has come is shown; the rest is waited for, not shown as it was.
+    expect([today.sum.at(-1), team.sum.at(-1), hub.tab.store.taken]).toEqual([5, "waiting", 1]);
+    hub.rows.find(({ args }) => args.more === "rest")!.answer(answerOf({ ...less, sets: [{ kind: "dayPage" }], rows: [rule(2)] }));
+    await settle();
+    expect([today.sum.at(-1), team.sum.at(-1), hub.tab.store.taken]).toEqual([5, 1, 1]);
+    expect(hub.streams.at(-1)!.args.at).toMatchObject({ cursor: "c:1.w:9", rights: "r2" });
+  });
+
+  it("keeps nothing of a reader whom Hub gives no rows any more", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "revoke", what: { kinds: ["sale"] } });
+    await settle();
+    hub.rows[0]!.fail(refusal(403));
+    await settle();
+    expect(today.sum).toEqual([12, "waiting", "failed"]);
+  });
+
+  it("forgets everything and asks nothing more when the sign-in is no more", async () => {
+    const hub = start();
+    await settle();
     hub.say({ t: "revoke", what: "all" });
-    expect(hub.tab.store.size).toBe(0);
-    expect(hub.seen.out).toBe(1);
+    await settle(60 * SECOND);
+    expect([hub.tab.store.size, hub.seen.out, hub.rows.length, hub.streams.length]).toEqual([0, 1, 0, 1]);
     expect(hub.streams[0]!.args.signal.aborted).toBe(true);
   });
 
@@ -251,12 +320,15 @@ describe("what is loaded beside the stream", () => {
     const week = screen(hub, total, { from: "2026-12-23", to: TODAY });
     await settle();
     hub.say({ t: "revoke", what: { pages: [11] } });
+    hub.rows[1]!.answer(answerOf({ sets: [days(TODAY)], rows: [sale("a", 5), sale("b", 7)] }));
+    await settle();
     hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)], rows: [{ ...sale("theirs", 900, "2026-12-23"), p: 11 }] }));
     await settle();
-    expect(week.sum).toEqual(["waiting"]);
-    hub.rows[1]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)] }));
+    expect(new Set(week.sum)).toEqual(new Set(["waiting"]));
+    expect(hub.rows[2]!.args).toEqual(hub.rows[0]!.args);
+    hub.rows[2]!.answer(answerOf({ sets: [days("2026-12-23", TODAY)] }));
     await settle();
-    expect(week.sum).toEqual(["waiting", 12]);
+    expect(week.sum.at(-1)).toBe(12);
   });
 
   it("says what failed, tries again while somebody waits, and no longer than that", async () => {
@@ -608,7 +680,7 @@ describe("the person's own write", () => {
     expect(today.sum).toEqual([13, 8]);
     hub.tab.answers.hold("sale");
     hub.say({ t: "revoke", what: { pages: [11] } });
-    expect(today.sum).toEqual([13, 8, 7]);
+    expect(today.sum).toEqual([13, 8, "waiting"]);
   });
 
   it("takes off the screen the row Hub is late to take off: its next word stands, and none brings the row back", async () => {
@@ -628,6 +700,7 @@ describe("the person's own write", () => {
 
     const taken = await hidden();
     taken.hub.say({ t: "revoke", what: { pages: [11] } });
+    taken.hub.rows.at(-1)!.answer(answerOf({ sets: [{ kind: "sale" }], rows: [sale("c", 1)] }));
     await settle(60 * SECOND);
     // What was taken from the reader meanwhile is not given back.
     expect(taken.today.sum.at(-1)).toBe(1);

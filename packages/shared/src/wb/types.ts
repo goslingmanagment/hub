@@ -62,6 +62,8 @@ export interface WbViewer {
   reportUsers: ReadonlySet<number>;
   /** The pages of the teams they lead. */
   ledPages: ReadonlySet<number>;
+  /** Whose card they open whatever the period: everybody of the teams they read, and themselves. Empty — «Команда» is not open to them; the owner opens every one. */
+  cardLogins: ReadonlySet<number>;
   /** Null — every traffic source. */
   sourceBindings: ReadonlySet<number> | null;
   /** The team their own numbers stand beside: its pages and the logins of whoever works them. Empty — they are in none. */
@@ -129,16 +131,19 @@ export type WbEvent =
   | { t: "state"; health: WbHealth }
   /** Every five seconds. `cursor` is the reader's own. `dirtyMs` — how far the rows of a lane may be behind the data. */
   | { t: "beat"; cursor: WbCursor; now: string; dirtyMs: Record<WbLane, number> }
-  /** Rows to forget at once. `all` — the sign-in is no more. */
+  /** Something is taken from the reader: forget the rows at once. `all` — the sign-in is no more. */
   | { t: "revoke"; what: "all" | WbRevoked }
-  /** Ask for the rows anew and put them in place of these; then the stream from their cursor. */
+  /**
+   * Ask for the rows anew and put them in place of these; then the stream from their cursor. `rights` without a `revoke` — they
+   * have more now, or were away and Hub does not know what they had: the answer's `viewer` says whether that is less.
+   */
   | { t: "resync"; why: WbResyncWhy }
   /** The page's code is of another build. Not compatible: it does not read this Hub's rows. */
   | { t: "upgrade"; build: string; compatible: boolean }
   /** Hub restarts, or has no room for one more reader. */
   | { t: "bye"; retryMs: number };
 
-/** What a reader has lost: `WbRowSet.drop`. */
+/** What a reader has lost. A tab forgets every row it has: one of several pages is named by none of them. */
 export type WbRevoked = { pages: number[] } | { users: number[] } | { kinds: WbKindName[] };
 
 export type WbResyncWhy =

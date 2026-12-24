@@ -220,12 +220,18 @@ describe("the week's pace and the people of a period out of the rows", () => {
 
   it("make a card of each login as it is counted on the spot, for whoever leads, and leave to Hub whom the reader may not see", async (context) => {
     if (!testDb) return context.skip();
-    const { users } = made;
+    const { users, people } = made;
     // Vera never worked and is in no team, Nora left.
     expect(await samePersonShifts(app, await reader("boss"), REPORTS_NOW, [users.anna, users.annaSecond, users.bella, users.cora, users.vera, users.nora])).toBeGreaterThan(0);
     expect(await samePersonShifts(app, await reader("lena"), REPORTS_NOW, [users.anna, users.bella, users.lena])).toBeGreaterThan(0);
+    // Dora leads nobody and is given «видит команду».
+    await q("insert into team_roles (person_id, model_id, kind) select $1, id, 'view' from models where slug = 'mia'", [people.dora]);
+    await bench.settle();
+    expect(await samePersonShifts(app, await reader("dora"), REPORTS_NOW, [users.anna, users.bella, users.dora])).toBeGreaterThan(0);
+    await q("delete from team_roles where person_id = $1", [people.dora]);
+    await bench.settle();
     const week = { from: MONDAY, to: "2026-12-20" };
-    for (const [login, userId] of [["lena", users.cora], ["lena", users.vera], ["anna", users.bella], ["boss", 999_999]] as const) {
+    for (const [login, userId] of [["lena", users.cora], ["lena", users.vera], ["anna", users.bella], ["dora", users.anna], ["boss", 999_999]] as const) {
       expect(await built(teamPersonShiftsBuilder, login, { ...week, userId }), `${login} ${userId}`).toBeNull();
     }
     const card = (await built(teamPersonShiftsBuilder, "lena", { ...week, userId: users.anna }))!;

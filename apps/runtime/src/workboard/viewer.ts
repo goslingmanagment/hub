@@ -5,7 +5,7 @@ import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
 import { customLeads } from "../services/custom-orders/index.ts";
 import { reactivationAccess } from "../services/fan-sources.ts";
-import { chatTeamOf, ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, teamsOfPerson } from "../services/teams.ts";
+import { chatTeamOf, colleaguesOf, ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, teamsOfPerson } from "../services/teams.ts";
 
 /**
  * Who reads Workboard's rows: every right the rows and the builders ask about, by the services' own rules (teams.ts,
@@ -20,7 +20,8 @@ export async function wbViewerOf(app: AppContext, principal: HumanAuthPrincipal)
   const owner = role === "owner";
   const personId = personOfLogin(facts, userId);
   const ledPages = new Set(led);
-  const customs = pagesOfModels(facts, teamsOfPerson(facts, personId).customs);
+  const teams = teamsOfPerson(facts, personId);
+  const customs = pagesOfModels(facts, teams.customs);
   const team = personId === null ? { pages: [], people: [] } : chatTeamOf(facts, personId);
   /** A closed one too: the shifts worked under it are the person's. */
   const loginsOf = (people: readonly number[]) => logins.filter((login) => people.includes(login.personId)).map((login) => login.userId);
@@ -37,6 +38,7 @@ export async function wbViewerOf(app: AppContext, principal: HumanAuthPrincipal)
     customsPages: owner || leads.some((lead) => lead.userId === userId) ? null : new Set([...reads ?? [], ...customs]),
     reportUsers: new Set([userId, ...loginsOfLed(facts, ledPages, personId)]),
     ledPages,
+    cardLogins: new Set(!owner && (role === "team_lead" || teams.lead.length > 0 || teams.view.length > 0) ? [userId, ...loginsOfPeople(facts, colleaguesOf(facts, teams))] : []),
     ownLogins: new Set([userId, ...personId === null ? [] : loginsOf([personId])]),
     assignedPages: owner ? null : new Set(principal.assignedPageIds),
     chatPages: chats.pages,
@@ -54,8 +56,11 @@ export async function wbViewerOf(app: AppContext, principal: HumanAuthPrincipal)
 function loginsOfLed(facts: TeamFacts, ledPages: ReadonlySet<number>, personId: number | null): number[] {
   const people = new Set(facts.working.filter((row) => ledPages.has(row.pageId)).map((row) => row.personId));
   if (personId !== null) people.add(personId);
-  return facts.logins.filter((login) => people.has(login.personId)).map((login) => login.userId);
+  return loginsOfPeople(facts, people);
 }
+
+const loginsOfPeople = (facts: TeamFacts, people: ReadonlySet<number>) =>
+  facts.logins.filter((login) => people.has(login.personId)).map((login) => login.userId);
 
 /** The conversations of «Реактивации»: whole pages, and single reviewed sources. A device token opens none. */
 async function chatsOf(app: AppContext, principal: HumanAuthPrincipal): Promise<{ pages: ReadonlySet<number> | null; bindings: ReadonlySet<number> | null }> {

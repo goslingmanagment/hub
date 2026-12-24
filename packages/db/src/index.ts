@@ -319,6 +319,8 @@ export * from "./repositories/shift-review.ts";
 export * from "./repositories/shift-reviews.ts";
 // Shifts as rows with a stable id (0379).
 export * from "./repositories/shift-rows.ts";
+// Which of a chatter's messages write to a fan.
+export { wroteToFanSql } from "./repositories/shift-sql.ts";
 export * from "./repositories/spender-stats.ts";
 export * from "./repositories/spenders.ts";
 export * from "./repositories/storage-census.ts";

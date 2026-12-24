@@ -269,7 +269,7 @@ describe("the reads of a screen", () => {
 describe("Workboard's rows over the port", () => {
   const VIEWER: WbViewer = {
     userId: 2, role: "chatter", ownLogins: new Set([2]), personId: null, owner: false, pages: null, assignedPages: new Set(), chatPages: null, customsPages: null,
-    reportUsers: new Set([2]), ledPages: new Set(), sourceBindings: new Set(), teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
+    reportUsers: new Set([2]), ledPages: new Set(), cardLogins: new Set(), sourceBindings: new Set(), teamPages: new Set(), teamLogins: new Set(), relatedPages: new Map(),
   };
   const sale = (i: string, sum: number, r = 1): WireRow => ({ k: "sale", i, r, d: "2026-12-24", p: 10, x: sum } as unknown as WireRow);
   const total: WbBuilder<Record<never, never>, number> = {
@@ -376,6 +376,20 @@ describe("Workboard's rows over the port", () => {
     hear(event({ t: "resync", why: "epoch" } as WbEvent));
     await settle(1_000);
     hear(snapshotOf([sale("a", 6)], { epoch: "f" }));
+    await settle(10_000);
+    expect([sum(), resyncs()]).toEqual([6, 0]);
+  });
+
+  it("some of which are taken from the person are forgotten whole, until the extension brings what is left", async () => {
+    const { hear, sum, resyncs } = follow();
+    hear(snapshotOf([sale("a", 5), sale("b", 7)]));
+    await settle();
+    hear(event({ t: "revoke", what: { users: [3] } }));
+    hear(event({ t: "resync", why: "rights" }));
+    await settle(1_000);
+    expect(sum()).toBe("waiting");
+    hear(snapshotOf([sale("a", 5)], { cursor: "c:1.w:2", rights: "r2" }));
+    hear(change("c:1.w:2", "c:1.w:3", sale("c", 1, 3)));
     await settle(10_000);
     expect([sum(), resyncs()]).toEqual([6, 0]);
   });

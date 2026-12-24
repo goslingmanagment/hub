@@ -135,7 +135,8 @@ export type AnsweredOrAsked<Answer> = Answered<Answer> & {
 /**
  * The same, where Hub is still asked (`ask`) for what the rows cannot tell: a period before their first day, a figure that is
  * the ledger's live word, and every read of the extension's frames, which may have no rows at all. The rows gone while the
- * frame is open (another build, no permission any more), what it shows stays until Hub has answered.
+ * frame is open (another build, no permission any more), what it shows stays until Hub has answered, a refusal too; but not
+ * what was made before something was taken from the reader.
  *
  * A period the rows can tell and the one before it they cannot, its days being before the rule, is told alone (`PeriodAlone`),
  * compared with nothing: Hub counts it anew for seconds.
@@ -150,12 +151,17 @@ export function useAnswerOrAsk<Query, Answer, Asked extends Answer, Key extends 
   const asked = query !== null;
   const asks = asked && built.state === "absent";
   const key = query === null ? null : hashKey([query]);
-  const last = useRef<{ key: string; value: Answer } | null>(null);
+  const last = useRef<{ key: string; value: Answer; tab: RowsTab; taken: number } | null>(null);
+  // Read with the answer: by the time the effect runs something may be taken already.
+  const taken = tab?.store.taken ?? 0;
   useEffect(() => {
-    if (built.state === "here" && key !== null) last.current = { key, value: built.value };
-  }, [built, key]);
-  const shown = asks && ask.select === undefined && last.current?.key === key ? last.current : null;
+    if (built.state === "here" && key !== null && tab !== null) last.current = { key, value: built.value, tab, taken };
+  }, [built, key, tab, taken]);
+  const kept = last.current;
+  const shown = asks && ask.select === undefined && kept?.key === key && kept.tab.store.taken === kept.taken ? kept : null;
   const read = useQuery(!asks ? { ...ask, enabled: false } : shown === null ? ask : { placeholderData: shown.value as never, ...ask });
+  const refused = asks && read.isError;
+  useEffect(() => { if (refused) last.current = null; }, [refused]);
   const fresh = useFresh(reading.kinds);
   const rows = useMemo(() => ofRows(built, asked, fresh, tab, reading), [built, asked, fresh, tab, reading]);
   if (!asks) return { ...rows, ofRows: built.state === "here", kept: false, hub: null };

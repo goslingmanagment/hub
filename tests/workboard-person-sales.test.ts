@@ -31,4 +31,11 @@ describe("what a person sold in a period", () => {
     expect(personSalesOf(sold, "alfa-1").fans).toBeNull();
     expect(personSalesOf({ ...sold, shifts: 0 }, null).fans).toBeNull();
   });
+
+  it("does not take a shift whose numbers are not counted for one that wrote to nobody", () => {
+    const sold = { ...soldOf(stats, period), fans: null };
+    expect(personSalesOf(sold, null)).toMatchObject({ fans: null, fansPending: true, totalNetMills: 10_500 });
+    // Nothing is waited for where no fans are told of.
+    expect([personSalesOf(sold, "alfa-1").fansPending, personSalesOf({ ...sold, shifts: 0 }, null).fansPending]).toEqual([false, false]);
+  });
 });

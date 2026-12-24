@@ -1,6 +1,7 @@
 import {
   CHATTER_STATS_MAX_DAYS,
   MASS_SEND_MIN_CHATS,
+  SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
   type ChatterStats,
   type ShiftReviewSaleOrigin,
   type TeamChatterStatsQuery,
@@ -294,7 +295,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
     heldSales.length === 0 && creditedSales.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
       : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
-    listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
+    listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS }),
   ]);
   const othersOf = new Map<number, number[]>();
   const usernames = new Map<number, string>();
@@ -379,7 +380,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
     platformOf: new Map(input.pages.map((page) => [page.label, page.platform])),
     wroteIn: (work, login) => {
       const own = sends.filter((send) => send.userId === login && send.at.getTime() >= work.startedAt && send.at.getTime() < work.endedAt);
-      return { messages: own.length, ppvSent: own.filter((send) => send.priced).length, ...fansOf(work, own, salesByFan) };
+      return { messages: own.length, ppvSent: own.filter((send) => send.priced).length, ...fansOf(work, own.filter((send) => send.written), salesByFan) };
     },
     sent: composed,
   });

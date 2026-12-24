@@ -1,16 +1,15 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { notOwnAccountChatSql, seenMessageSql } from "./shift-sql.ts";
+import { wroteToFanSql } from "./shift-sql.ts";
 
 // The fans of one chatter's shift for «Смены» (Chat Memory week 5, 0305/0306,
 // docs/plans/2026-10-24-chat-memory/week-5.md §1): whom the chatter wrote to,
 // and who of them paid. Only messages with this chatter as their author
-// (client_send_attributions) count, and only ones the fan could see (a message
-// deleted within `deletedUnseenSeconds` of being sent nobody saw). A chat with
-// another page of ours is no fan's (`notOwnAccountChatSql`). The shift's other
-// numbers — messages, replies, the fans left without an answer, PPV — are the
-// review's (apps/runtime services/chatter-numbers.ts). Database only.
+// (client_send_attributions) count, and only ones to a fan who could see them
+// (`wroteToFanSql`). The shift's other numbers — messages, replies, the fans
+// left without an answer, PPV — are the review's (apps/runtime
+// services/chatter-numbers.ts). Database only.
 
 export interface ShiftFansRow {
   /** The fans the chatter wrote to, as `<page id>:<fan ref>` (a week counts each once). */
@@ -74,8 +73,7 @@ async function readSends(
       group by 1, 2
     ) paid on paid.page_id = a.page_id and paid.fan_ref = a.fan_ref`;
   const flags = deletedUnseenSeconds === undefined ? sql`` : sql`,
-      a.fan_ref is not null and ${seenMessageSql("m", deletedUnseenSeconds)}
-        and ${notOwnAccountChatSql({ pageId: "a.page_id", platform: "a.platform", conv: "a.conversation_ref", fan: "a.fan_ref" })} as written,
+      ${wroteToFanSql("a", "m", deletedUnseenSeconds)} as written,
       paid.last_at >= a.observed_at as paid`;
   const result = await db.execute<{
     page_id: string | number; platform: string; ref: string; conversation_ref: string | null; fan_ref: string; composed_with: string | null;

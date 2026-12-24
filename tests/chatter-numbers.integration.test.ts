@@ -5,6 +5,7 @@ import { createFanslyPage, createModel, listShiftReviewMessages, upsertTransacti
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { numbersOf, readJobNumbers, readShiftNumbers, teamShiftJobs } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { computeChatterStatsCore } from "../apps/runtime/src/services/chatter-stats.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -397,12 +398,23 @@ describe("the numbers of a chatter's shift", () => {
     await q(`insert into client_send_attributions (platform, page_id, platform_message_id, conversation_ref, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
              values ('fansly', $1, '9940000005', '8910000003', '7990000003', $2, 'fansly-extension', false, false, $3, 'hand')`, [mine, petya, minute(140)]);
     await archive(mine, "8910000003", "9940000006", true, 145, "7990000003");
+    // kept-1: a message taken back within a minute, the only one to its fan.
+    await archive(mine, "8910000004", "9940000007", false, 130);
+    await q("update message_archive set deleted_at = occurred_at + interval '20 seconds' where account_id = $1 and message_ref = '9940000007'", [mine]);
+    await q(`insert into client_send_attributions (platform, page_id, platform_message_id, conversation_ref, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+             values ('fansly', $1, '9940000007', '8910000004', '7910000005', $2, 'fansly-extension', false, false, $3, 'hand')`, [mine, petya, minute(130)]);
 
     const { jobs, openings } = await teamShiftJobs(app, { from: minute(-1), to: new Date(), now: new Date() });
     const job = jobs.find((one) => one.userId === petya)!;
     const numbers = numbersOf([{ row: await readJobNumbers(app.db, job, openings), workedMinutes: job.shift.workedMinutes }]);
-    // Two fans of kept-1 and one of kept-2 written to; our own page is none.
+    // Two fans of kept-1 and one of kept-2 written to; our own page is none, nor is who never saw the message.
     expect(numbers).toMatchObject({ messages: 1, replies: 1, replyMedianSeconds: 300, waitingAtEnd: 1, fansWritten: 3 });
+    // His statistics count the same fans.
+    const stats = await computeChatterStatsCore(app.db, {
+      userId: petya, username: "petya", days: 2, now: new Date(), rule: null,
+      pages: [{ pageId: mine, label: "kept-1", platform: "fansly" }, { pageId: kept, label: "kept-2", platform: "fansly" }],
+    });
+    expect(stats.totals).toMatchObject({ shifts: 1, fansWritten: 3, fansPaid: 0 });
     const review = await listShiftReviewMessages(app.db, {
       userId: petya, pageIds: [mine], workedPageIds: [mine], from: minute(0), to: minute(180), horizonHours: 72, burstMinChats: 5,
       deletedUnseenSeconds: 60, broadcastOwnWords: 4,
