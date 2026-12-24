@@ -54,6 +54,7 @@ const kindServices = [
   "fan-pulse-metrics.ts",
   "fan-pulse-read.ts",
   "fan-pulse-reminder.ts",
+  "fan-pulse-report.ts",
   "fan-pulse-review.ts",
   "fan-pulse-rules.ts",
   "fan-source-review.ts",
@@ -224,16 +225,16 @@ export default tseslint.config(
     },
   },
   {
-    // Whoever writes money or decides whose a sale is reads the database, never the api's memory of the screens
-    // (services/read-memo.ts): an answer a few seconds old would be written as the truth.
+    // Whoever writes money or decides whose a sale is reads the source tables, never Workboard's rows of them:
+    // an answer a few seconds old would be written as the truth.
     files: ["shift-report-board", "sale-claims", "sale-decisions-door", "pots", "reversal-deductions", "sale-homes"]
       .map((name) => `apps/runtime/src/services/${name}.ts`),
     rules: {
       "no-restricted-imports": ["error", {
         paths: coreRestrictedPaths,
         patterns: [moduleDoorPattern, {
-          group: ["**/read-memo.ts", "**/homes-now.ts"],
-          message: "A money write never reads the api's memory: compute from the database.",
+          group: ["**/workboard/rows-read.ts", "**/workboard/ledger-read.ts"],
+          message: "A money write never reads Workboard's rows: compute from the source tables.",
         }],
       }],
     },
@@ -284,7 +285,7 @@ export default tseslint.config(
       "no-restricted-syntax": ["error", ...coreSyntaxRestrictions, rawMillsRestriction, ...clockRestrictions],
       "no-restricted-imports": ["error", {
         paths: coreRestrictedPaths,
-        patterns: [moduleDoorPattern, { group: ["**/read-memo.ts", "**/effective-config.ts"], message: "A kind's rule keeps nothing between reads and has no switches." }],
+        patterns: [moduleDoorPattern, { group: ["**/effective-config.ts"], message: "A kind's rule has no switches." }],
       }],
     },
   }]),

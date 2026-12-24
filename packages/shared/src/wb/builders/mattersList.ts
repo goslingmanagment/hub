@@ -49,7 +49,7 @@ export const matterChecksOf = (rows: WbRowSource, viewer: WbViewer) =>
 
 export const inWaitingView = (query: WaitingQuery) => (one: { row: WireRow<"matter"> }) => query.view !== "inbox" || one.row.x.kind !== CUSTOM_FINDING_KIND;
 
-/** The open list as Workboard asks for it; the console's own list (closed ones, one kind, one page) is the old read's. */
+/** The open list as Workboard asks for it; the console's own list (closed ones, one kind, one page) is read of the tables (services/matters.ts). */
 export const mattersListBuilder: WbBuilder<WaitingQuery & { limit: number }, WbMattersList> = {
   operation: "mattersList",
   build(rows, query, viewer, now) {

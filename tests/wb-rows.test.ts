@@ -5,6 +5,7 @@ import { narrowed, parseWbCursor, probeDue, sortedAudience, visible, wbCanonical
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import type { WbComputed, WbInput, WbKind } from "../apps/runtime/src/workboard/kind.ts";
 import { timeCheckedClient, timeInSql, WbTimeInSqlError } from "../apps/runtime/src/workboard/read.ts";
+import { waitsForRows } from "../apps/runtime/src/workboard/own-write.ts";
 import { assertComputed, wbRegistry } from "../apps/runtime/src/workboard/registry.ts";
 
 // Workboard's rows, the pure half: who sees one, when it changes by itself, what tells one content from another, what the
@@ -223,4 +224,12 @@ describe("the list of kinds", () => {
     expect(() => assertComputed(byTimer, ["a", "b"], [row("a", new Date(0)), row("b")])).toThrow("its row b has no dueAt");
     expect(() => assertComputed(byTimer, ["a"], [row("a", new Date(0))])).not.toThrow();
   });
+});
+
+it("the answer of a write waits for the rows, and one that says the thing changed; a read never does", () => {
+  const answers: [string, number, string][] = [
+    ["POST", 200, "/api/v1/shift-reports/7/submit"], ["PATCH", 204, "/api/v1/pots/3"], ["POST", 409, "/api/v1/shift-reports/7/submit"],
+    ["POST", 403, "/api/v1/pots"], ["GET", 200, "/api/v1/pots"], ["HEAD", 200, "/workboard/"], ["POST", 200, "/api/v1/team/shift-review/search?x=1"],
+  ];
+  expect(answers.map(([method, statusCode, url]) => waitsForRows({ method, statusCode, url }))).toEqual([true, true, true, false, false, false, false]);
 });

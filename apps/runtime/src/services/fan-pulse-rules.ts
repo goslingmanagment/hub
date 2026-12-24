@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
 import { fanAccountState, type PulseAccount, type PulseEvent, type PulseMember, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseAccessAt, pulsePriority, pulseTaskState, SPENDER_TIERS } from "@agency_hub_core/shared";
+import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseTaskState, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
 import { findPulseCue } from "./fan-pulse-cues.ts";
 import { contactClock, contactStatus, type ContactClock } from "./fan-pulse-contact.ts";
@@ -289,12 +289,6 @@ export interface PulseReader { elsewhere: boolean; otherContact: PulseAccount["o
 /** A row but for what the clock says of it from minute to minute (`pulsePriority`). */
 export type PulseScored = Omit<FanPulseRow, "priority"> & { score: number };
 
-export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: number): FanPulseRow {
-  const { score, ...row } = pulseReading(a, talk, now)({ elsewhere: a.elsewhere, otherContact: a.otherContact, mine: !!a.queue?.mine, own: new Set() });
-  const access = pulseAccessAt(row.access, row.seenAt, now);
-  return { ...row, access, priority: pulsePriority({ score, ...row, access }, row.seenAt, now) };
-}
-
 /** The chat read at `now`, once for everybody; what it gives makes the row of each reader. */
 export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: number): (reader: PulseReader) => PulseScored {
   const events = (talk?.events ?? []).filter(([at]) => at <= now);
@@ -404,7 +398,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
   return ({ elsewhere, otherContact: sibling, mine, own }: PulseReader): PulseScored => {
     const queue = account.queue && { ...account.queue, mine };
     const a = { ...account, queue, elsewhere };
-    const theirs = (e: PulseEvent) => (typeof e[9] === "number" ? own.has(e[9]) : e[9] === true);
+    const theirs = (e: PulseEvent) => typeof e[9] === "number" && own.has(e[9]);
     const byMe = sent.findLast(theirs);
     // Keep the last known attempt on a sibling page in the sequence even if
     // someone here wrote again later. Display only the most recent sender.

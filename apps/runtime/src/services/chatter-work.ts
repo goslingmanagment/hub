@@ -23,8 +23,8 @@ import { runReads } from "./together.ts";
  * shift and a look-in are, from the active minutes of the chat extension and the
  * messages the person sent. Pure (`workOfMinutes`), always from everything the
  * person did, so a view of some pages never changes what a shift is. Whatever
- * reads it live (chatter-shifts.ts), keeps it (shift-book.ts, Workboard's rows
- * of kind `work`) or checks it computes it here:
+ * reads it live (chatter-shifts.ts) or keeps it (Workboard's rows of kind
+ * `work`) computes it here:
  *
  * - A stretch runs from the first active minute until
  *   CHATTER_SHIFT_END_IDLE_MINUTES with no activity. The extension closing or

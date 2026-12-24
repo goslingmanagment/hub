@@ -170,7 +170,7 @@ export function spendWindow(hours: number, microUsd: number) {
   };
 }
 
-export interface ShiftWindow {
+interface ShiftWindow {
   userId: number;
   username: string;
   startedAt: number;

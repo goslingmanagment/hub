@@ -1,15 +1,13 @@
 import type {
   AgentSaleClaimsResponse,
-  OffPlatformPendingResponse,
   SaleClaim,
   SaleDecisionsUnlinkedResponse,
   SaleDisputeResponse,
-  SaleNobodyResponse,
   ShiftReportClaim,
   ShiftReportLineFacts,
 } from "@agency_hub_core/contracts";
 import { personNameForms, SALE_NOBODY_KEEP_MAX } from "@agency_hub_core/contracts";
-import { decisionAsked, formatUsdFromMills, moscowDayOfMs as moscowDay, saleNobodyOf } from "@agency_hub_core/shared";
+import { decisionAsked, formatUsdFromMills, moscowDayOfMs as moscowDay } from "@agency_hub_core/shared";
 import {
   listHandinMarks,
   listOpenPotOffers,
@@ -78,7 +76,7 @@ import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
 import {
-  decisionsToLink, nobodySales, openNobodySales, pendingOffPlatformReports, saleRecipients, unlinkedDecisions, waitingDecisions,
+  decisionsToLink, openNobodySales, unlinkedDecisions,
 } from "./owner-money-tasks.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
@@ -104,7 +102,6 @@ import { POT_OBSHAK, SALE_HOME_REASON_TEXT, SALE_RULE, splitShares, validateShar
 import { draftHoldersOf, keepHoldersInDraft, landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
 import { saleFinalized } from "./sale-moves.ts";
 import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
-import { soloPageSuggestions } from "./page-workers.ts";
 import { deciderOf, modelOfPageId, personOfLogin, personsOfLogins, teamFactsFor, type Decider } from "./teams.ts";
 import { dayWords } from "./shift-handin-rules.ts";
 import { POT_OFFER_KIND } from "./shift-handin-check.ts";
@@ -2397,13 +2394,6 @@ export async function cancelSaleDecisionApplied(
 
 // ── «Мимо площадки» ──────────────────────────────────────────────────────────
 
-/** `offPlatformPending`: the reports with «мимо площадки» waiting for the owner. */
-export async function readOffPlatformPending(app: ClaimsApp, principal: HumanAuthPrincipal, query: { shiftId?: number | undefined }, now: Date = new Date()): Promise<OffPlatformPendingResponse> {
-  requireOwnerSession(principal);
-  const reports = [...(await pendingOffPlatformReports(app.db)).values()];
-  return { reports: reports.filter((report) => query.shiftId === undefined || report.shiftId === query.shiftId), serverNow: now.toISOString() };
-}
-
 /**
  * `offPlatformDecide`: the owner's «Подтвердить» (the amount counts on a page of the report) or «Отклонить». The report
  * gets a new version made by the system with the line's state; the person never hands it in again for it.
@@ -2468,23 +2458,6 @@ export async function decideOffPlatformLine(
 }
 
 // ── Open nobody sales ────────────────────────────────────────────────────────
-
-export async function readSaleNobody(
-  app: ClaimsApp,
-  principal: HumanAuthPrincipal,
-  _query: { week?: string | undefined } = {},
-  now: Date = new Date(),
-): Promise<SaleNobodyResponse> {
-  requireOwnerSession(principal);
-  const open = await openNobodySales(app.db);
-  const [sales, recipients, waiting] = await Promise.all([
-    // The sale day's sole worker, by the register and the schedule as they are now.
-    soloPageSuggestions(app.db, open).then((suggested) => nobodySales(app.db, open, suggested)),
-    saleRecipients(app.db),
-    waitingDecisions(app.db),
-  ]);
-  return saleNobodyOf(sales, recipients, waiting, now);
-}
 
 /**
  * `saleNobodyGive`: owner gives an open nobody/decide sale to a recipient («Отдать <имя>», H8).

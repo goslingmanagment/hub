@@ -7,29 +7,15 @@ import { listPersonLoginsOf, type Database } from "@agency_hub_core/db";
  * of its own.
  */
 
-export interface LoginGroup {
+interface PersonLogins {
   /** The registry's person; null — a login of nobody. */
   personId: number | null;
-  /** The logins of the group among those asked, ascending. */
+  /** Ascending. */
   userIds: number[];
 }
 
-/** The asked logins grouped by person, in the order of each group's first login asked. */
-export async function groupLoginsByPerson(db: Database, userIds: readonly number[]): Promise<LoginGroup[]> {
-  const personOf = new Map((await listPersonLoginsOf(db, userIds)).map((row) => [row.userId, row.personId]));
-  const groups = new Map<string, LoginGroup>();
-  for (const userId of userIds) {
-    const personId = personOf.get(userId) ?? null;
-    const key = personId === null ? `login:${userId}` : `person:${personId}`;
-    const group = groups.get(key) ?? { personId, userIds: [] };
-    if (!group.userIds.includes(userId)) group.userIds.push(userId);
-    groups.set(key, group);
-  }
-  return [...groups.values()].map((group) => ({ ...group, userIds: [...group.userIds].sort((a, b) => a - b) }));
-}
-
 /** Every login of the person behind this one (the login alone when it is nobody's), ascending. */
-export async function loginsOfPersonOf(db: Database, userId: number): Promise<LoginGroup> {
+export async function loginsOfPersonOf(db: Database, userId: number): Promise<PersonLogins> {
   const [own] = await listPersonLoginsOf(db, [userId]);
   if (own === undefined) return { personId: null, userIds: [userId] };
   const all = await listPersonLoginsOf(db);

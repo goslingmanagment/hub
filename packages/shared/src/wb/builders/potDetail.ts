@@ -17,7 +17,7 @@ export interface WbPotDetail {
 
 /**
  * One pot of the owner's «Общаки», with its participants on `day` (today, when none is asked). Null — the rows do not say:
- * there is no such pot, or nothing can be posted for that day. The old read answers both.
+ * there is no such pot, or nothing can be posted for that day. The tables answer both.
  */
 export const potDetailBuilder: WbBuilder<{ potId: number; day?: string | undefined }, WbPotDetail | null> = {
   operation: "potDetail",

@@ -1,16 +1,10 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { teamQuestionsBuilder, teamSwapsBuilder, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { teamQuestionsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamQuestions.ts";
-import { teamSwapsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamSwaps.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -18,7 +12,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
-import { WAITING_LOGINS, WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
+import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
 
 // The rows of questions to whoever decides. Who decides is the rule's NOW, not whom it was asked of; whoever covers a swap
 // reads it; a team reads of a swap of its pages what «График» shows, and not a word of the question.
@@ -88,22 +82,6 @@ describe("the rows of questions", () => {
     await testDb?.stop();
   });
 
-  it("say what the old reads say, to each reader", async (context) => {
-    if (!testDb) return context.skip();
-    expect(await bench.failed()).toEqual([]);
-    const boss = await teams.reader("boss");
-    // Mira cannot sign in yet.
-    const readers = await Promise.all(WAITING_LOGINS.filter((login) => login !== "boss" && login !== "mira").map((login) => teams.reader(login)));
-    for (const reader of [boss, ...readers, await previewPrincipal(app, boss, teams.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: bench.now }), [teamQuestionsCheck, teamSwapsCheck]);
-      expect(reports.map(({ operation, asked: questions, unanswered, differs, errors }) => ({ operation, questions, unanswered, differs: [...differs], errors })), reader.user.username).toEqual([
-        // The list, and each question by its number: another person's is «no such question» on both sides.
-        { operation: "teamQuestions", questions: 1 + Object.keys(asked).length, unanswered: 0, differs: [], errors: [] },
-        { operation: "teamSwaps", questions: 1, unanswered: 0, differs: [], errors: [] },
-      ]);
-    }
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
     const swap = ["swap", ...["absent.code", "absent.name", "approved", "cover.code", "cover.name", "date", "end", "pageIds[]", "pages[]", "revoked", "start"].map((path) => `swap.${path}`)];
@@ -161,9 +139,8 @@ describe("the rows of questions", () => {
     }
   });
 
-  it("answers the old addresses from the rows, and says «no such question» of another person's", async (context) => {
+  it("answers the addresses from the rows, and says «no such question» of another person's", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

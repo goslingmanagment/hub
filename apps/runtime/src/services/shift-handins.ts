@@ -185,7 +185,7 @@ async function readerOf(db: Database, actor: HandinActor, subject: Subject, cata
  * looks every 3 s, and a write on the board does it for its own report before it answers with this read. Hub's tables
  * alone: what the ledger and the pages' browsers add is `readSubject`'s.
  */
-export async function readReportAt(app: HandinApp, actor: HandinActor, subject: Subject, now: Date): Promise<{ report: ShiftReportResponse; catalog: PageCatalog; reader: ReportReader; facts: ReportFacts }> {
+async function readReportAt(app: HandinApp, actor: HandinActor, subject: Subject, now: Date): Promise<{ report: ShiftReportResponse; catalog: PageCatalog; reader: ReportReader; facts: ReportFacts }> {
   const { db } = app;
   const catalog = await pageCatalog(db);
   const reader = await readerOf(db, actor, subject, catalog);

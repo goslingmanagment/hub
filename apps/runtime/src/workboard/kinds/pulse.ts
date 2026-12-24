@@ -9,6 +9,7 @@ import { FAN_PULSE_QUEUES, millsToNumber, probeDue, pulsePreviewText, pulseQueue
 import { peerWeekBounds, pulseShare, type PulseShare } from "../../services/fan-pulse-calibration.ts";
 import { DAY, HOUR, midnightOf } from "../../services/fan-pulse-metrics.ts";
 import { readTalks } from "../../services/fan-pulse-read.ts";
+import { contactTries, type ContactTry } from "../../services/fan-pulse-report.ts";
 import { isPulseFan, pulseReading, type PulseScored } from "../../services/fan-pulse-rules.ts";
 import type { WbComputed, WbKind, WbTableInput } from "../kind.ts";
 import { byPage } from "../page-keys.ts";
@@ -29,6 +30,8 @@ export interface PulseTally {
   queues: PulseReaders<number>;
   /** Their part of the page's calibration, as of the last Moscow midnight, and the weeks they were active on other pages. */
   share: PulseShare | null;
+  /** The team's words to them after a silence, as of the same midnight; null — the chat is not known well enough. */
+  contacts: ContactTry[] | null;
   peerWeeks: PulseFacts["peerWeeks"];
 }
 
@@ -56,7 +59,7 @@ const byThread = (table: string): WbTableInput => ({ table, keysOf: async (marks
 
 /**
  * The fans of «Пульс», a row a fan of a page: who they are, what is known of their chat, what the rule decided
- * (services/fan-pulse-rules.ts, the same for the old reads) and the chat's last line. A message leads to the one row of
+ * (services/fan-pulse-rules.ts) and the chat's last line. A message leads to the one row of
  * its chat, and to the same fan's on the model's other pages.
  *
  * A Fansly message is there from the socket on, before the archive has it; an OnlyFans one comes with the archive.
@@ -126,7 +129,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const spenders = members.filter(isPulseFan);
   const mailings = spenders.length === 0 ? [] : await modelBursts(db, page);
   const facts = new Map((await pulseFacts(db, page, read, {
-    others: null, weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member), presence: false,
+    weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member),
     bursts: mailings.filter((one) => one.page !== page),
   })).map((one) => [one.member, one]));
   const chats = spenders.flatMap(({ member, ref, legacy }) => {
@@ -137,7 +140,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   if (spenders[0]?.platform === "fansly") read.live = await readDmLiveAhead(db, page, { conversations: chats.map((chat) => chat.conversation) });
   const bursts = mailings.filter((one) => one.page === page);
   const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read);
-  const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), undefined, read))
+  const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))
     .map(({ member, ...task }) => [member, task]));
   const lines = new Map((await pulseLastLines(db, page, spenders[0]?.platform ?? "", chats, bursts, read)).map((line) => [line.member, line]));
 
@@ -227,13 +230,14 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   const { member, facts, chat, last } = one;
   const { fan, patch, queues } = fanAnswersAt(one, around, now.getTime());
   const midnight = midnightOf(now.getTime());
+  const account = accountAt(one, now.getTime(), chat ?? null, around.live);
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
       fan: { ...fan, last }, patch,
       tally: {
         ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
-        share: pulseShare(accountAt(one, now.getTime(), chat ?? null, around.live), chat, midnight), peerWeeks: facts.peerWeeks,
+        share: pulseShare(account, chat, midnight), contacts: contactTries(account, chat, fan, midnight), peerWeeks: facts.peerWeeks,
       },
     },
     ownerDoc: null,
@@ -274,7 +278,7 @@ function placeOnly(page: number, member: PulseMember, now: Date): WbComputed<Pul
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
       fan: null, patch: { base: {}, own: [], beside: null },
-      tally: { ...placeOf(member), chat: false, seen: false, queues: { base: 0, own: [], beside: null }, share: null, peerWeeks: [] },
+      tally: { ...placeOf(member), chat: false, seen: false, queues: { base: 0, own: [], beside: null }, share: null, contacts: null, peerWeeks: [] },
     },
     ownerDoc: null, audience: {}, dueAt: new Date(midnightOf(now.getTime()) + DAY),
   };

@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { cancelSaleDecision, setConfigOverride } from "@agency_hub_core/db";
+import { cancelSaleDecision } from "@agency_hub_core/db";
 import { potDetailBuilder, reversalDeductionsQueueBuilder, shiftReportBuilder, type WbBuilder } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -15,10 +14,6 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { moveShiftReportSale } from "../apps/runtime/src/services/sale-moves.ts";
 import { confirmShiftReport, handInShiftReport, type SeenReport } from "../apps/runtime/src/services/shift-report-board.ts";
 import { readShiftReport, type HandinPersonActor } from "../apps/runtime/src/services/shift-handins.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { potDetailCheck } from "../apps/runtime/src/services/workboard-compare/rows/potDetail.ts";
-import { reversalDeductionsQueueCheck } from "../apps/runtime/src/services/workboard-compare/rows/reversalDeductionsQueue.ts";
-import { shiftReportCheck } from "../apps/runtime/src/services/workboard-compare/rows/shiftReport.ts";
 import { runReportDeadlines } from "../apps/runtime/src/workboard/deadlines.ts";
 import { moneyTaskKind } from "../apps/runtime/src/workboard/kinds/moneyTask.ts";
 import { potKind } from "../apps/runtime/src/workboard/kinds/pot.ts";
@@ -97,14 +92,9 @@ describe("the hash of what a press on money signs", () => {
     await testDb?.stop();
   });
 
-  it("is in the rows what it is of the tables, for every report, pot and chargeback, and in one's own report alone", async (context) => {
+  it("is in one's own report alone", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
-    for (const login of ["boss", "lena", "anna", "bella", "cora"] as const) {
-      const checks = await runRowsChecks(await rowsAskOf(app, await reader(login), { days: 6, now: REPORTS_NOW }), [shiftReportCheck, potDetailCheck, reversalDeductionsQueueCheck]);
-      expect(checks.map(({ differs, known, errors }) => ({ differs: [...differs], known: [...known], errors })), login).toEqual(checks.map(() => ({ differs: [], known: [], errors: [] })));
-      expect(checks.map(({ asked }) => asked > 0), login).toEqual([true, login === "boss", login === "boss"]);
-    }
     const [own, boss] = [await report("anna", made.shifts.annaGoing), await report("boss", made.shifts.annaGoing)];
     expect(own.contentHash).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.keys(own.lineHashes!)).toContain(String(made.sales.given));
@@ -292,7 +282,6 @@ describe("the hash of what a press on money signs", () => {
     if (!testDb) return context.skip();
     await bench.settle();
     expect(await readShiftReport(app, actor("anna"), made.shifts.annaGoing)).not.toHaveProperty("contentHash");
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

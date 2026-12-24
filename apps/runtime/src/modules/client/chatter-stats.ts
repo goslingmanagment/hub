@@ -13,12 +13,11 @@ import { teamPeopleSummaryBuilder, teamShiftReportsBuilder, teamShiftSalesBuilde
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
-import { screenKeep, watchedKeep } from "../../services/read-memo.ts";
 import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
-import { readTeamShiftReports, readsOwnDrafts } from "../../services/team-shift-reports.ts";
+import { readTeamShiftReports } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales, withWeeklyPace } from "../../services/team-shift-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
-import { fromRows } from "../../workboard/rows-read.ts";
+import { fromRowsOr } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead, analyticsReadShared } from "../analytics-read.ts";
 
@@ -59,15 +58,13 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
   }, async (request, reply): Promise<TeamShiftSalesResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    // A page that is not this reader's, or days before the rule: the old read answers.
-    const built = await fromRows(appContext, principal, teamShiftSalesBuilder, request.query, () => Promise.resolve(null));
-    if (built !== null) return built;
-    const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, {
-      op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
-      // The numbers of a shift change with what it sends too.
-      keep: screenKeep("sales", "shifts", "report", "people", ...(request.query.with === "numbers" ? ["sent" as const] : [])),
-    }, async (app) => withWeeklyPace(app, principal, request.query, await readTeamShiftSales(app, principal, { query: request.query, pageScope })));
+    // Counted of the days before the rule, and refused there: a page that is not this reader's.
+    return fromRowsOr<typeof request.query, TeamShiftSalesResponse>(appContext, principal, teamShiftSalesBuilder, request.query, async () => {
+      const pageScope = await teamPagesFor(appContext, principal);
+      return analyticsRead(appContext, reply, {
+        op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
+      }, async (app) => withWeeklyPace(app, principal, request.query, await readTeamShiftSales(app, principal, { query: request.query, pageScope })));
+    });
   });
 
   server.get("/api/v1/team/person-shifts", {
@@ -84,11 +81,10 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
   }, async (request, reply): Promise<TeamPeopleSummaryResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    // As with the shifts' money: what the rows do not know the old read answers, and says what is wrong with the question.
-    const built = await fromRows(appContext, principal, teamPeopleSummaryBuilder, request.query, () => Promise.resolve(null));
-    if (built !== null) return built;
-    const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsReadShared(reply, (signal) => readTeamPeopleSummary(appContext, principal, { query: request.query, pageScope, signal }));
+    return fromRowsOr(appContext, principal, teamPeopleSummaryBuilder, request.query, async () => {
+      const pageScope = await teamPagesFor(appContext, principal);
+      return analyticsReadShared(reply, (signal) => readTeamPeopleSummary(appContext, principal, { query: request.query, pageScope, signal }));
+    });
   });
 
   server.get("/api/v1/team/shift-reports", {
@@ -96,15 +92,11 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
   }, async (request, reply): Promise<TeamShiftReportsResponse> => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    // As `teamShiftSales`: what the rows do not know the old read answers.
-    const built = await fromRows(appContext, principal, teamShiftReportsBuilder, request.query, () => Promise.resolve(null));
-    if (built !== null) return built;
-    const pageScope = await teamPagesFor(appContext, principal);
-    // The cards show the reader's own drafts, which change under their hands: such an answer is never kept.
-    const drafts = request.query.only !== "totals" && await readsOwnDrafts(appContext.db, principal);
-    return analyticsRead(appContext, reply, {
-      op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
-      ...(drafts ? {} : { keep: watchedKeep(5 * 60_000, "sales", "shifts", "report", "people") }),
-    }, (app) => readTeamShiftReports(app, principal, { query: request.query, pageScope }));
+    return fromRowsOr<typeof request.query, TeamShiftReportsResponse>(appContext, principal, teamShiftReportsBuilder, request.query, async () => {
+      const pageScope = await teamPagesFor(appContext, principal);
+      return analyticsRead(appContext, reply, {
+        op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
+      }, (app) => readTeamShiftReports(app, principal, { query: request.query, pageScope }));
+    });
   });
 }

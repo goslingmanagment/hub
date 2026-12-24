@@ -100,7 +100,7 @@ export async function listShiftReviewMessages(
      */
     texts?: "all" | "authorless" | "mine";
     /**
-     * A going shift's read (services/shift-live.ts): the fans' messages the page's socket saw that the archive does not
+     * A going shift's read (services/shift-live-facts.ts): the fans' messages the page's socket saw that the archive does not
      * hold yet (Fansly's `dm_live_messages`, incoming, not deleted, not refused by its check), as the archive's would be
      * read. Off by default: a closed shift's numbers read the archive alone.
      */

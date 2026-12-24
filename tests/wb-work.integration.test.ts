@@ -1,17 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { workKeyOf, type WbViewer, type WireRow } from "@agency_hub_core/shared";
+import { workFromRows, workKeyOf, type ComputedWork, type WbBuilder, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { fillShiftBook } from "../apps/runtime/src/services/shift-book-check.ts";
+import { readPeopleWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { teamShiftsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShifts.ts";
-import { workCheck } from "../apps/runtime/src/services/workboard-compare/rows/work.ts";
+import { teamPagesFor } from "../apps/runtime/src/services/teams.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { pageKind } from "../apps/runtime/src/workboard/kinds/page.ts";
 import { workKind } from "../apps/runtime/src/workboard/kinds/work.ts";
+import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -19,7 +18,7 @@ import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WorkFixture } from "./helpers/workboard-work.ts";
 
-// The rows of a person's work. They are what the shift book keeps and the old reads compute; a change made late moves the
+// The rows of a person's work. They are what the minutes come to when they are read on the spot; a change made late moves the
 // piece it is of, and no key of a piece that is no more stays; the clock alone writes nothing.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -41,6 +40,13 @@ const piecesOf = async (name: keyof WorkFixture["users"], from: number) => (awai
   .filter((row) => row.u === team.users[name] && Date.parse(row.x.startedAt) >= from)
   .map((row) => [(Date.parse(row.x.startedAt) - from) / MINUTE, row.x.kind, row.x.endedAt === null ? null : (Date.parse(row.x.endedAt) - from) / MINUTE])
   .sort((left, right) => Number(left[0]) - Number(right[0]));
+
+const DAY_MS = 86_400_000;
+interface Piece { userId: number; username: string; work: ComputedWork }
+/** A piece in words the order of its pages says nothing of. What it would come to closed now is the person's own to see. */
+const wordsOf = ({ userId, username, work: { ifClosedNow: _own, ...work } }: Piece) =>
+  ({ userId, username, ...work, pages: Object.fromEntries(work.pages), messages: Object.fromEntries(work.messages), salesSince: Object.fromEntries(work.salesSince) });
+const ordered = (pieces: Piece[]) => pieces.sort((left, right) => left.userId - right.userId || left.work.startedAt - right.work.startedAt).map(wordsOf);
 
 describe("the rows of work", () => {
   beforeAll(async () => {
@@ -66,16 +72,24 @@ describe("the rows of work", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the shift book and the old read say, to each reader", async (context) => {
+  it("say what the minutes come to, to each reader", async (context) => {
     if (!testDb) return context.skip();
-    await syncShiftRowsSince(app.db, { from: new Date(team.now - 2 * 86_400_000), now: bench.now });
-    await fillShiftBook(app, { from: team.day(8), now: bench.now });
+    await syncShiftRowsSince(app.db, { from: new Date(team.now - 2 * DAY_MS), now: bench.now });
     await bench.settle();
     const boss = await reader("boss");
     for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("bob"), await previewPrincipal(app, boss, team.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 8, now: bench.now }), [workCheck, teamShiftsCheck]);
-      expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-        .toEqual(["work", "teamShifts"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
+      const window = { from: team.at(7, "00:00"), to: bench.now.getTime() };
+      const pieces: WbBuilder<typeof window, Piece[]> = {
+        operation: "work",
+        build: (rows, asked, viewer, now) => workFromRows(rows, { ...asked, now: now.getTime(), pages: viewer.pages }).filter(({ work }) => work.startedAt >= asked.from),
+      };
+      const viewer = await wbViewerOf(app, principal);
+      const built = await inWbSnapshot(app.db, (tx) => buildFromRows(tx, pieces, window, viewer, bench.now));
+      // A day more before it: a piece the window's start cuts is not the one compared.
+      const people = await readPeopleWork(app.db, { from: new Date(window.from - DAY_MS), to: new Date(window.to), now: bench.now, pages: await teamPagesFor(app, principal) ?? "all" });
+      const counted = [...people].flatMap(([userId, { username, work }]) => work.flatMap((one) => (one.startedAt >= window.from ? [{ userId, username, work: one }] : [])));
+      expect(counted.length, principal.user.username).toBeGreaterThan(0);
+      expect(ordered(built!.value), principal.user.username).toEqual(ordered(counted));
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

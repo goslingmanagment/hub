@@ -1,19 +1,16 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { shiftReportBuilder, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { reportOfTables } from "../apps/runtime/src/services/workboard-compare/rows/reports.ts";
-import { shiftReportCheck } from "../apps/runtime/src/services/workboard-compare/rows/shiftReport.ts";
-import { shiftReportCurrentCheck } from "../apps/runtime/src/services/workboard-compare/rows/shiftReportCurrent.ts";
-import { shiftReportsListCheck } from "../apps/runtime/src/services/workboard-compare/rows/shiftReportsList.ts";
+import { ForbiddenError, NotFoundError } from "../apps/runtime/src/services/errors.ts";
+import { readShiftReport } from "../apps/runtime/src/services/shift-handins.ts";
+import { handinActorOf } from "../apps/runtime/src/services/shift-report-draft.ts";
+import { withLivePartsOf } from "../apps/runtime/src/services/shift-report-live.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
 import { reportKind } from "../apps/runtime/src/workboard/kinds/report.ts";
@@ -35,6 +32,8 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 const TOUCH_TIMEOUT_MS = 420_000;
 const PASSWORD = "a password of the tests";
 const DAY_MS = 86_400_000;
+
+const onTheWire = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer));
 
 type Login = keyof ReportsFixture["users"];
 const LOGINS: readonly Login[] = ["boss", "lena", "anna", "annaSecond", "bella", "cora", "vera", "dora"];
@@ -66,7 +65,7 @@ const joined = (reports: readonly TouchReport[]) => {
   return { missed: all("missed"), unseeded: all("unseeded"), unlisted: all("unlisted"), idle: all("idle"), broken: all("broken") };
 };
 
-/** What a reader has of the reports, by the names of its parts: what lies in them is the old answer's, and compared with it. */
+/** What a reader has of the reports, by the names of its parts: what lies in them is compared with the report a press is answered with. */
 const partsOf = async (login: Login) => [...new Set(wirePaths(await rowsOf(login)).map((path) => path.split(".").slice(0, 2).join(".").replaceAll("[]", "")))].sort();
 
 describe("the rows of reports", () => {
@@ -83,22 +82,24 @@ describe("the rows of reports", () => {
     await testDb?.stop();
   });
 
-  it("say what the old reads say, to each reader", async (context) => {
+  it("are the report a press on the board is answered with, to each reader", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
     const boss = await reader("boss");
     const readers = await Promise.all(LOGINS.map(reader));
     for (const one of [...readers, await previewPrincipal(app, boss, made.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 6, now: REPORTS_NOW }), [shiftReportCheck, shiftReportCurrentCheck, shiftReportsListCheck]);
-      const name = `${one.user.username} ${one.previewOwnerId ?? ""}`;
-      expect(reports.map(({ operation, differs, known, errors }) => ({ operation, differs: [...differs], known: [...known], errors })), name).toEqual(
-        ["shiftReport", "shiftReportCurrent", "shiftReportsList"].map((operation) => ({ operation, differs: [], known: [], errors: [] })));
-      expect(reports.map(({ asked }) => asked > 0), name).toEqual([true, true, one.user.username !== "dora"]);
-      expect(reports.slice(1).map(({ unanswered }) => unanswered), name).toEqual([0, 0]);
-      // What the rows do not answer is what this reader may not open, and nothing else.
-      const [opened, answered] = await Promise.all([(shiftId: number) => reportOfTables(app, one, shiftId, REPORTS_NOW), (shiftId: number) => reportFor(one, shiftId)]
-        .map(async (read) => (await Promise.all(Object.values(made.shifts).map(async (shiftId) => (await read(shiftId))?.access ?? null)))));
-      expect(answered, name).toEqual(opened);
+      const actor = handinActorOf(one);
+      for (const [name, shiftId] of Object.entries(made.shifts)) {
+        // What the rows do not answer is what this reader may not open, and nothing else.
+        const answered = await readShiftReport(app, actor, shiftId, REPORTS_NOW).catch((error: unknown) => {
+          if (error instanceof NotFoundError || error instanceof ForbiddenError) return null;
+          throw error;
+        });
+        const report = await reportFor(one, shiftId);
+        // What its person's presses are checked by is in the rows alone.
+        const { contentHash: _content, lineHashes: _lines, ...shown } = report === null ? {} as Record<string, unknown> : { ...await withLivePartsOf(app, actor, report, REPORTS_NOW) } as Record<string, unknown>;
+        expect(report === null ? null : onTheWire(shown), `${one.user.username} ${one.previewOwnerId ?? ""} ${name}`).toEqual(onTheWire(answered));
+      }
     }
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -199,9 +200,8 @@ describe("the rows of reports", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("answer the old addresses, and leave to them what is not this reader's", async (context) => {
+  it("answer the addresses, which tell what is not there from what is not this reader's", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {

@@ -28,7 +28,7 @@ export interface TeamMoney {
 }
 
 /**
- * The team's money of the window and of the one before it, on the pages asked, by the rule the old read counts by
+ * The team's money of the window and of the one before it, on the pages asked, by the rule the tables are counted by
  * (apps/runtime team-shift-sales.ts). Null — the rows do not know: the page is not this reader's, the days begin before the
  * rule, or a share is of somebody this reader has never met. Pure.
  */

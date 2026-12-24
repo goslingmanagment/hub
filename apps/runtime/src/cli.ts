@@ -84,13 +84,10 @@ import { buildFanslySendGuardReport } from "./services/fansly-send-guard/report.
 import { registerSyncAlertsCommands } from "./sync/cli/alerts.ts";
 import { registerSyncChainCommands } from "./sync/cli/chain.ts";
 import { registerSaleRuleCommands } from "./services/sale-rule-cli.ts";
-import { registerShiftBookCommands } from "./services/shift-book-check.ts";
 import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
 import { registerConnectivityCommands } from "./services/client-connectivity-cli.ts";
-import { registerWorkboardCompareCommand } from "./services/workboard-compare/index.ts";
-import { registerRowsCompareCommand } from "./services/workboard-compare/rows.ts";
 import { registerPotsCommands } from "./services/pots-cli.ts";
 import { registerSyncChatsCommands } from "./sync/cli/chats.ts";
 import { registerSyncCheckCommands } from "./sync/cli/checks.ts";
@@ -2928,8 +2925,8 @@ export function buildProgram() {
 
   program
     .command("workboard:track")
-    .description("Switch the marks that tracked tables leave for Workboard's rows: `off` when they slow the writers or an old "
-      + "image runs without a reader (the setting `workboardRows` goes to off first), `on` computes every row anew.")
+    .description("Switch the marks that tracked tables leave for Workboard's rows: `off` when they slow the writers (the screens "
+      + "then stand as they are, but for what goes by time), `on` computes every row anew.")
     .argument("<on|off>")
     .action(async (state: string) => {
       if (state !== "on" && state !== "off") throw new Error("Say `on` or `off`");
@@ -4393,12 +4390,6 @@ export function buildProgram() {
   registerSaleRuleCommands(program);
   // The stored shift numbers' shadow check (shift-numbers-cli.ts).
   registerShiftNumbersCommands(program);
-  // The shift book: the owner's fill of its old days and its check against the live count (shift-book-check.ts).
-  registerShiftBookCommands(program);
-  // Temporary: Workboard's rewritten reads against their old selves, read-only (workboard-compare/).
-  registerWorkboardCompareCommand(program);
-  // The same reads made of Workboard's rows: what stands between the shadow and the screens.
-  registerRowsCompareCommand(program);
   // Claims and agreements: the one-off carry-over of the ledger's decisions and questions, the pass (sale-claims-cli.ts).
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).

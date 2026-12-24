@@ -92,7 +92,7 @@ export interface WbKind<Doc = unknown, OwnerDoc = unknown> {
   stage: WbStage;
   /** Raised when the shape of the wire changes. */
   schema: number;
-  /** The first Moscow day `allKeys` names keys of; not given — there is no such day. An older one is not asked of the rows. */
+  /** The first Moscow day `allKeys` names keys of; not given — there is no such day. There is nothing of an older one. */
   since?: string;
   inputs: readonly WbInput[];
   /** How many of its rows a step computes: a row that costs tenths of a second leaves the lane to the others. Not given — two hundred. */

@@ -2,9 +2,7 @@ import {
   CHATTER_SHIFTS_MAX_WINDOW_DAYS,
   type ClientActivityBody,
   type ClientActivityResponse,
-  type TeamShift,
   type TeamShiftsQuery,
-  type TeamShiftsResponse,
 } from "@agency_hub_core/contracts";
 import {
   countAuthoredSendsByMinute,
@@ -28,7 +26,6 @@ import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { breakEndsStretch, readWorkAround, workOfMinutes, type ActivityMinute, type SentMinute, type WorkAround } from "./chatter-work.ts";
 import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
-import { requireTeamReader } from "./teams.ts";
 import { runReads } from "./together.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 
@@ -135,7 +132,7 @@ export interface PersonWork {
   inputMinutes?: readonly number[];
 }
 
-export interface PeopleWorkQuery {
+interface PeopleWorkQuery {
   from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
 }
 
@@ -181,51 +178,38 @@ export async function preparePeopleWork(
 
 /**
  * Everyone's whole work of a read — every page, not cut to any pages, the owner's sales not taken out — and what its
- * views are cut with. Read live from the minutes (`readWholeWork`) or, for the team's long reads, from the shift
- * book with the live count where the book is not sure (shift-book.ts): the views (`cutWholeWork`) are the same.
+ * views are cut with (`cutWholeWork`).
  */
-export interface WholeWork {
+interface WholeWork {
   /** By login, in ascending order (the order of the minutes' read). */
-  people: Map<number, WorkPerson>;
+  people: Map<number, KnownPerson>;
   /** Each login's pieces, oldest first. */
   whole: Map<number, ComputedWork[]>;
   owners: ReadonlySet<number>;
   /** The labels of the pages of `scope` the read's minutes name (`peopleOfMinutes`); with `userId`, that login's minutes alone. */
-  labelsOf(scope: ReadonlySet<number>, userId?: number): Promise<Set<string>>;
-}
-
-/** A login of a read: its name, the pages of its minutes, and (read live) its sends and active minutes. */
-export interface WorkPerson {
-  username: string;
-  pageIds: Map<string, number>;
-  sent?: readonly SentMinute[] | undefined;
-  inputMinutes?: readonly number[] | undefined;
+  labelsOf(scope: ReadonlySet<number>, userId?: number): Set<string>;
 }
 
 /**
  * Everyone's whole work in [from, to) (of `userIds` only, when given) from the minutes and messages: each login's
  * `workOfMinutes` over everything they did.
  */
-export async function readWholeWork(
+async function readWholeWork(
   db: Database,
   input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
-  /** Read already, for several windows (the shift book's live reads). */
-  around?: WorkAround,
 ): Promise<WholeWork> {
-  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db), around);
+  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db));
   const { people } = peopleOfMinutes(loaded.minutes, loaded.sends, null);
   const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
   const whole = new Map<number, ComputedWork[]>();
-  const persons = new Map<number, WorkPerson>();
   for (const [userId, known] of people) {
     whole.set(userId, workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId)));
-    persons.set(userId, workPersonOf(known));
   }
   return {
-    people: persons,
+    people,
     whole,
     owners: loaded.owners,
-    labelsOf: async (scope, userId) => {
+    labelsOf: (scope, userId) => {
       const labels = new Set<string>();
       for (const minute of loaded.minutes) {
         if (scope.has(minute.pageId) && (userId === undefined || minute.userId === userId)) labels.add(minute.pageLabel);
@@ -239,65 +223,44 @@ export async function readWholeWork(
  * A view of the whole work: each login's pieces cut to `labels` (`workOnPages`; null — uncut), then the owner's logins'
  * sales taken out (`personWorkOf`, as `preparePeopleWork` does). Pure.
  */
-export function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null): Map<number, PersonWork> {
+function cutWholeWork(whole: WholeWork, labels: ReadonlySet<string> | null): Map<number, PersonWork> {
   const out = new Map<number, PersonWork>();
   for (const [userId, person] of whole.people) {
     const all = whole.whole.get(userId) ?? [];
-    const entry = entryOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
+    const entry = personWorkOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
     if (entry !== null) out.set(userId, entry);
   }
   return out;
 }
 
 /** `readPeopleWork`'s view of a whole read: its pages. */
-export async function peopleWorkOfWhole(whole: WholeWork, pages: "all" | readonly number[]): Promise<Map<number, PersonWork>> {
-  return cutWholeWork(whole, pages === "all" ? null : await whole.labelsOf(new Set(pages)));
+function peopleWorkOfWhole(whole: WholeWork, pages: "all" | readonly number[]): Map<number, PersonWork> {
+  return cutWholeWork(whole, pages === "all" ? null : whole.labelsOf(new Set(pages)));
 }
 
 /**
  * `readPeopleWork`'s view of some logins of a whole read, each asked alone (`userId`), in the order of `userIds`: named
  * pages are the ones that login's own minutes name.
  */
-export async function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Promise<Map<number, PersonWork>> {
+function loginsWorkOfWhole(whole: WholeWork, input: { userIds: readonly number[]; pages: "all" | readonly number[] }): Map<number, PersonWork> {
   const out = new Map<number, PersonWork>();
   for (const userId of input.userIds) {
     const person = whole.people.get(userId);
     if (person === undefined) continue;
-    const labels = input.pages === "all" ? null : await whole.labelsOf(new Set(input.pages), userId);
+    const labels = input.pages === "all" ? null : whole.labelsOf(new Set(input.pages), userId);
     const all = whole.whole.get(userId) ?? [];
-    const entry = entryOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
+    const entry = personWorkOf(person, labels === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), whole.owners.has(userId));
     if (entry !== null) out.set(userId, entry);
   }
   return out;
 }
 
-/** `readPeopleWorkViews`' views of a whole read. */
-export async function viewsOfWhole(
-  whole: WholeWork,
-  scope: "all" | readonly number[],
-): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork> }> {
-  return { everyone: cutWholeWork(whole, null), scoped: await peopleWorkOfWhole(whole, scope) };
-}
-
-/** `readPeopleWorkScopes`' views of a whole read. */
-export async function scopesOfWhole(
-  whole: WholeWork,
-  scopes: ReadonlyArray<"all" | readonly number[]>,
-): Promise<{ scoped: Array<Map<number, PersonWork>>; everyone: Map<number, PersonWork> }> {
-  return { scoped: await Promise.all(scopes.map((pages) => peopleWorkOfWhole(whole, pages))), everyone: cutWholeWork(whole, null) };
-}
-
-/**
- * Two views of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
- * `scoped` — cut to `scope` as `readPeopleWork` with those pages cuts it, and `everyone` — every page (their colleagues:
- * `teamShiftJobs`). A piece is cut to the pages (`workOnPages`) before the owner's logins' sales are taken from it, as
- * `preparePeopleWork` does.
- */
-export async function readPeopleWorkViews(
+/** `readPeopleWork` of each of `userIds` alone, from one read of them all, in their order. */
+export async function readPeopleWorkOfLogins(
   db: Database,
-  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[] },
-): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork> }> {
-  return viewsOfWhole(await readWholeWork(db, input), input.scope);
+  input: { from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userIds: readonly number[] },
+): Promise<Map<number, PersonWork>> {
+  return input.userIds.length === 0 ? new Map() : loginsWorkOfWhole(await readWholeWork(db, input), input);
 }
 
 /**
@@ -310,7 +273,8 @@ export async function readPeopleWorkScopes(
   db: Database,
   input: { from: Date; to: Date; now: Date; scopes: ReadonlyArray<"all" | readonly number[]> },
 ): Promise<{ scoped: Array<Map<number, PersonWork>>; everyone: Map<number, PersonWork> }> {
-  return scopesOfWhole(await readWholeWork(db, input), input.scopes);
+  const whole = await readWholeWork(db, input);
+  return { scoped: input.scopes.map((pages) => peopleWorkOfWhole(whole, pages)), everyone: cutWholeWork(whole, null) };
 }
 
 interface KnownPerson {
@@ -325,9 +289,8 @@ async function loadPeopleActivity(
   db: Database,
   input: { from: Date; to: Date; userId?: number | undefined; userIds?: readonly number[] | undefined },
   inTurn: boolean,
-  known?: WorkAround,
 ) {
-  const around = known ?? await readWorkAround(db, inTurn);
+  const around = await readWorkAround(db, inTurn);
   const read = {
     from: input.from, to: input.to, pages: "all" as const,
     ...(input.userId === undefined ? {} : { userId: input.userId }), ...(input.userIds === undefined ? {} : { userIds: input.userIds }),
@@ -362,32 +325,17 @@ function peopleOfMinutes(
   return { people, labels };
 }
 
-/** A live read's login as its views name it: its sends and active minutes beside its name and pages. Pure. */
-function workPersonOf(known: KnownPerson): WorkPerson {
-  return {
-    username: known.username,
-    pageIds: known.pageIds,
-    sent: known.sent,
-    inputMinutes: known.minutes.flatMap((minute) => (minute.input ? [minute.at] : [])),
-  };
-}
-
-/** A person's entry of a read, its pieces already cut to the read's pages; null — none left. Pure. */
+/** A login's entry of a read, its pieces already cut to the read's pages; null — none left. Pure. */
 function personWorkOf(known: KnownPerson, cut: ComputedWork[], owner: boolean): PersonWork | null {
-  return entryOf(workPersonOf(known), cut, owner);
-}
-
-/** A login's entry of a view, its pieces already cut to the view's pages; null — none left. Pure. */
-function entryOf(person: WorkPerson, cut: ComputedWork[], owner: boolean): PersonWork | null {
   // The owner is not a chatter: their work stays work, but holds no sale (owner, 2026-11-12).
   const work = owner ? cut.map((one) => ({ ...one, salesSince: new Map<string, number>() })) : cut;
   if (work.length === 0) return null;
   return {
-    username: person.username,
-    pageIds: person.pageIds,
+    username: known.username,
+    pageIds: known.pageIds,
     work,
-    ...(person.sent === undefined ? {} : { sent: person.sent }),
-    ...(person.inputMinutes === undefined ? {} : { inputMinutes: person.inputMinutes }),
+    sent: known.sent,
+    inputMinutes: known.minutes.flatMap((minute) => (minute.input ? [minute.at] : [])),
   };
 }
 
@@ -417,33 +365,4 @@ export async function teamReadPages(
   const allowed = input.pageScope === undefined ? canAccessPage(principal, page.id) : input.pageScope.includes(page.id);
   if (!allowed) throw new ForbiddenError("Page access denied");
   return [page.id];
-}
-
-export async function listTeamShifts(
-  app: AppContext,
-  principal: AuthPrincipal,
-  input: { query: TeamShiftsQuery; pageScope: readonly number[] | undefined },
-  now: Date = new Date(),
-): Promise<TeamShiftsResponse> {
-  // A cookie session of the owner or a team lead; a chatter and every device token are refused.
-  // A cookie session of any role, cut to the viewer's teams by the caller (`teamPagesFor`, services/teams.ts).
-  requireTeamReader(principal);
-  const { from, to } = teamShiftsWindow(input.query, now);
-
-  const pages = await teamReadPages(app, principal, { pageLabel: input.query.pageLabel, pageScope: input.pageScope });
-
-  // A day more on each side, so a shift the window only touches is whole.
-  const people = await readPeopleWork(app.db, {
-    from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now, pages,
-  });
-
-  const shifts: TeamShift[] = [];
-  for (const [userId, person] of people) {
-    for (const shift of person.work) {
-      if (shift.kind !== "shift" || shift.startedAt >= to.getTime() || shift.endedAt <= from.getTime()) continue;
-      shifts.push(teamShiftOf(userId, person.username, shift));
-    }
-  }
-  shifts.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  return { from: from.toISOString(), to: to.toISOString(), shifts, serverNow: now.toISOString() };
 }

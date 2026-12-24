@@ -1,5 +1,4 @@
 import { finishWbDay, listWbDayMarks, recordWbAudit, type WbDayMark } from "@agency_hub_core/db";
-import type { WorkboardRowsMode } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { refreshSaleHomesForDay } from "../services/sale-homes.ts";
@@ -112,7 +111,7 @@ export interface WbDaysRunner {
   stop(): Promise<void>;
 }
 
-export function startWbDays(options: WbDayStepsOptions & { mode(): Promise<WorkboardRowsMode> }): WbDaysRunner {
+export function startWbDays(options: WbDayStepsOptions): WbDaysRunner {
   const { logger } = options.app;
   const steps = new WbDaySteps(options);
   let stopped = false;
@@ -137,7 +136,7 @@ export function startWbDays(options: WbDayStepsOptions & { mode(): Promise<Workb
       woken = false;
       try {
         const began = Date.now();
-        const step = await options.mode() === "off" ? null : await steps.step();
+        const step = await steps.step();
         failures = 0;
         await pause(step === null ? POLL_MS : step.old ? Date.now() - began : 0);
       } catch (error) {

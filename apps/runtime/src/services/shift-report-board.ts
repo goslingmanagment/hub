@@ -3,7 +3,6 @@ import type {
   AgentShiftReportChecksResponse,
   ShiftReportAskBody,
   ShiftReportConfirmResponse,
-  ShiftReportCurrentResponse,
   ShiftReportPhase,
   ShiftReportResponse,
 } from "@agency_hub_core/contracts";
@@ -77,7 +76,7 @@ import { currentShiftOf, otherShiftsOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { runReportDeadlines } from "../workboard/deadlines.ts";
-import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
+import type { AgentAuthPrincipal } from "./auth.ts";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
 import { reportSums } from "./sale-claim-rules.ts";
@@ -96,7 +95,6 @@ import {
   contentHashOf,
   draftFacts,
   draftLines,
-  handinActorOf,
   handinFor,
   ledgerDayPaid,
   offPlatformOfRows,
@@ -1271,7 +1269,7 @@ async function syncBoardMatters(app: Pick<AppContext, "db" | "logger">, now: Dat
  * The person's own shift that needs them most: the running one, else the newest not counted, else the newest (of the
  * last week, begun after the right was granted). Null — none.
  */
-export async function readCurrentShift(app: Pick<AppContext, "db">, userId: number, now: Date): Promise<{ shiftId: number; handin: HandinRow | null; othersWaiting: boolean } | null> {
+async function readCurrentShift(app: Pick<AppContext, "db">, userId: number, now: Date): Promise<{ shiftId: number; handin: HandinRow | null; othersWaiting: boolean } | null> {
   const person = (await listHandinPeopleOfUsers(app.db, [userId])).get(userId) ?? null;
   const since = person?.submitsShiftSince ?? null;
   if (since === null) return null;
@@ -1284,15 +1282,6 @@ export async function readCurrentShift(app: Pick<AppContext, "db">, userId: numb
   }
   // Another closed shift of theirs still waits for its hand-in, «Подтверждаю» or a fix: the board names it, the dot lights.
   return { shiftId: pick.shiftId, handin: handins.get(pick.shiftId) ?? null, othersWaiting: otherShiftsOf(shifts, pick.shiftId).some((one) => !one.ongoing) };
-}
-
-/** `shiftReportCurrent`: the board of the person's shift that needs them most. */
-export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<ShiftReportCurrentResponse> {
-  const actor = handinActorOf(principal);
-  const current = await readCurrentShift(app, actor.userId, now);
-  if (current === null) return { report: null, phase: null, serverNow: now.toISOString() };
-  const report = await readShiftReport(app, actor, current.shiftId, now);
-  return { report, phase: report.board?.phase ?? null, serverNow: now.toISOString() };
 }
 
 /**
@@ -1320,4 +1309,3 @@ export async function pulseReport(app: Pick<AppContext, "db">, userId: number, n
 function warn(app: Pick<AppContext, "logger">, error: unknown, what: string) {
   app.logger.warn({ err: error instanceof Error ? error.message : String(error) }, `shift report board: ${what} failed; the next pass will`);
 }
-

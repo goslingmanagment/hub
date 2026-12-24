@@ -16,7 +16,6 @@ import {
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
-import { SALES_KEEP } from "../kept.ts";
 
 /**
  * Chat Memory week 3: win back — the extension's list and pick, the team's
@@ -46,7 +45,7 @@ export function registerClientWinBackRoutes(server: ApiServer, ctx: ApiModuleCon
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamWinBackResults", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+    return analyticsRead(appContext, reply, { op: "teamWinBackResults", lane: "heavy", principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamWinBackResults(app, principal, { query: request.query, pageScope }));
   });
 

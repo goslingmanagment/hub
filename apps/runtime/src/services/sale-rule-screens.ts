@@ -1,17 +1,16 @@
 import {
-  listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleHomes,
-  readSaleRuleSwitch,
+  SALE_FACTS_FIX_FROM, listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleHomes,
+  listShiftRows, readSaleRuleSwitch,
   type Database, type SaleHomeRow, type ShiftSale,
 } from "@agency_hub_core/db";
 import type { CreditedHome } from "@agency_hub_core/shared";
 
 import { moscowDayOf } from "./chatter-shifts.ts";
-import { computeHomesNow, homesMemoryServes, homesOfDays, type HomesNow } from "./homes-now.ts";
-import { computeSaleHomes, registrySlots } from "./sale-homes.ts";
+import { computeSaleHomes, registrySlots, saleHomeRowOf, workPiecesOf } from "./sale-homes.ts";
 import { SALE_HOME_KINDS, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeKind } from "./sale-rule.ts";
 import {
   LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, readShareDeliveries, reportDateOfSale, shareDayOf, shareDeliveryKey,
-  type CountedLine, type ShareHolding,
+  type CountedLine, type PeopleLogins, type ShareHolding,
 } from "./share-days.ts";
 
 export {
@@ -37,8 +36,7 @@ export {
  * THE HOMES. `sale_homes` as the hourly job wrote it, and the open window computed now with the same function
  * and facts (`computeSaleHomes`): the sales since the earliest of today's Moscow midnight and the start of any
  * work going on, a PPV still waiting for its sender, and any sale the job has not written yet. So the running
- * shift never lags the job's hour, and a closed day reads what the job stored. On the api the computed ones go through
- * its memory, a Moscow day at a time (homes-now.ts).
+ * shift never lags the job's hour, and a closed day reads what the job stored.
  *
  * THE CREDIT. Whom and what a home credits is `homeCredit`, for every screen alike: a share is its PERSON's (the people
  * registry), on the work of theirs that holds it by any of their logins; a share no work of theirs counts is the
@@ -145,6 +143,23 @@ async function withShareDays(
   }
 }
 
+/** A sale's home computed now, and where `sale_homes` would hold its shares. */
+interface HomeNow {
+  home: ScreenHome;
+  occurredAt: number;
+  /** By share, as `home` lists them; null — not read (a sale before the cut of the fixed facts). */
+  holding: readonly ShareHolding[] | null;
+}
+
+interface HomesNow {
+  homes: ReadonlyMap<number, HomeNow>;
+  /** Every sale the computation covered: its reports were read. */
+  coveredIds: ReadonlySet<number>;
+  /** The report lines counting each covered sale, by the reports this computation read. */
+  counted: ReadonlyMap<number, readonly CountedLine[]>;
+  logins: PeopleLogins | undefined;
+}
+
 const KINDS: ReadonlySet<string> = new Set(SALE_HOME_KINDS);
 
 function storedHome(row: Pick<SaleHomeRow, "transactionId" | "home" | "reason" | "shares">): ScreenHome {
@@ -179,6 +194,42 @@ export function openWindowFrom(now: Date, works: Iterable<{ startedAt: number; o
   return from;
 }
 
+/** The homes of the sales in [from, to) computed now; `only` — of these alone (the rest of the window is still covered). */
+async function computeHomesNow(db: Database, input: { from: Date; to: Date; now: Date; only: ReadonlySet<number> }): Promise<HomesNow> {
+  const computed = await computeSaleHomes(db, { from: input.from, to: input.to, now: input.now, slots: registrySlots(db) });
+  const { answer } = computed;
+  // The shift rows holding the shares of a sale from the cut of the fixed facts, as the hourly job names them
+  // (`saleHomeRowOf`): what tells a share counted in its own shift's report from a «долёт» into another's.
+  const fixedFrom = Date.parse(`${SALE_FACTS_FIX_FROM}T00:00:00+03:00`);
+  const fixed = (sale: { occurredAt: string }) => Date.parse(sale.occurredAt) >= fixedFrom;
+  const asked = (sale: { transactionRef: string }) => input.only.has(Number(sale.transactionRef));
+  const shiftRows = answer.sales.some((sale) => asked(sale) && fixed(sale))
+    ? await listShiftRows(db, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) })
+    : null;
+  const pieces = shiftRows === null ? null : workPiecesOf(answer.works);
+  const homes = new Map<number, HomeNow>();
+  answer.sales.forEach((sale, at) => {
+    if (!asked(sale)) return;
+    const home = computed.homes[at]!;
+    const id = Number(sale.transactionRef);
+    const row = shiftRows === null || pieces === null || !fixed(sale) ? null : saleHomeRowOf({
+      sale, home, pageId: computed.pageIds.get(sale.pageLabel) ?? 0, pieces, logins: computed.logins, shiftRows, rule: SALE_RULE,
+    });
+    homes.set(id, {
+      home: {
+        transactionId: id, kind: home.kind, reason: home.reason,
+        shares: home.shares.map((share) => ({ userId: share.userId, workRef: share.workRef, mills: share.mills })),
+      },
+      occurredAt: Date.parse(sale.occurredAt),
+      holding: row === null ? null : row.shares.map((share) => ({ shiftId: share.shiftId, daySource: share.daySource })),
+    });
+  });
+  const coveredIds = new Set(answer.sales.map((sale) => Number(sale.transactionRef)));
+  // A report counts sales of other days too: this computation's reading of them is not whole, only its own sales'.
+  const counted = new Map([...countedLinesOf(computed.reports)].filter(([id]) => coveredIds.has(id)));
+  return { homes, coveredIds, counted, logins: computed.logins };
+}
+
 /**
  * The homes of `sales` (theirs alone, whatever else the window has): stored, and computed now from where
  * `salesToCompute` says (the whole of them on a live stand).
@@ -211,29 +262,15 @@ export async function readScreenHomes(
     await withShareDays(db, homes, facts);
     return homes;
   }
-  // Through the api's memory, by Moscow days: the days with a sale to compute, whole. Else one window from the first.
-  const { openFrom, now } = input;
-  let computed: HomesNow;
-  if (!input.live && await homesMemoryServes(db, now)) {
-    const dayOf = (sale: Pick<ShiftSale, "occurredAt">) => moscowDayOf(sale.occurredAt.getTime());
-    const unsettled = new Set(input.sales.filter((sale) => salesToCompute({ sales: [sale], stored: homes, openFrom, live: false }) !== null).map(dayOf));
-    computed = await homesOfDays(db, { sales: input.sales.filter((sale) => unsettled.has(dayOf(sale))), openFrom, now });
-  } else {
-    computed = await computeHomesNow(db, { from: new Date(from), to: new Date(Math.max(now.getTime(), last + 1)), now, only: wanted });
-  }
+  const computed = await computeHomesNow(db, {
+    from: new Date(from), to: new Date(Math.max(input.now.getTime(), last + 1)), now: input.now, only: wanted,
+  });
   for (const [id, one] of computed.homes) {
     homes.set(id, one.home);
     facts.set(id, one);
   }
   // The computation read the reports of every sale of its window: only a stored home's sale outside it is read again.
   await withShareDays(db, homes, facts, computed);
-  return homes;
-}
-
-/** The homes of one computation as the screens show them, each share on its day: what a stored row of the same sales says. */
-export async function screenHomesOf(db: Database, computed: HomesNow): Promise<Map<number, ScreenHome>> {
-  const homes = new Map([...computed.homes].map(([id, one]) => [id, one.home]));
-  await withShareDays(db, homes, computed.homes, computed);
   return homes;
 }
 
@@ -250,15 +287,6 @@ export async function hiddenTeamSales(db: Database, sales: readonly ShiftSale[],
       group.push(row.transactionId);
       missing.set(day, group);
     }
-  }
-  if (missing.size > 0 && await homesMemoryServes(db, now)) {
-    const wanted = new Set([...missing.values()].flat());
-    const live = await homesOfDays(db, { sales: sales.filter((sale) => wanted.has(sale.transactionId)), openFrom: openWindowFrom(now, []), now });
-    for (const id of wanted) {
-      const home = live.homes.get(id)?.home;
-      if (home === undefined || isTeamHiddenSaleHome(home.kind)) hidden.add(id);
-    }
-    return hidden;
   }
   for (const [day, group] of missing) {
     const live = await computeSaleHomes(db, { from: new Date(day), to: new Date(day + DAY_MS), now, slots: registrySlots(db) });

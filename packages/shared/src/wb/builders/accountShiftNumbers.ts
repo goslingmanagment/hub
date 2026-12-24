@@ -14,7 +14,7 @@ export interface WbAccountShiftNumbersQuery {
   groupBy?: "day" | undefined;
 }
 
-export interface WbAccountShiftNumbers {
+interface WbAccountShiftNumbers {
   daily?: Array<{ date: string; numbers: ShownShiftNumbers; quality: PeriodQuality }> | undefined;
   from: string;
   to: string;
@@ -31,7 +31,7 @@ export interface WbAccountShiftNumbers {
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** The person's shifts, the period's and, asked for, each day's (`dayOf`) numbers. A going shift is in no average: its marks still move. Pure. */
-export function ownNumbersOf(
+function ownNumbersOf(
   own: readonly Pick<NumberedShift, "userId" | "work" | "row">[], dayOf: ((work: ComputedWork) => string) | null,
 ): Pick<WbAccountShiftNumbers, "daily" | "period" | "shifts"> {
   const shifts = own.map((one) => {

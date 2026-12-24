@@ -5,7 +5,6 @@ import type { Database } from "@agency_hub_core/db";
 import { analyticsDbOf, type AppContext } from "../bootstrap.ts";
 import { ServiceUnavailableError } from "./errors.ts";
 import { ReadAbortedError, joinFlight, type FlightStart } from "./read-flight.ts";
-import { remembered, type MemoKeep } from "./read-memo.ts";
 import { noteQueueWait } from "./server-timing.ts";
 import type { AuthPrincipal } from "./auth.ts";
 
@@ -19,8 +18,7 @@ import type { AuthPrincipal } from "./auth.ts";
  * sales, the reports), and `heavy` — the long reads (30 days of replies, empty hours, authorship), the default. A
  * twelve-second read of the replies never holds up «Смены».
  *
- * A read may be kept in the api's memory (`keep`, services/read-memo.ts): the memory is asked BEFORE the queue, so an
- * answer from it waits for nothing, and only a computation takes a turn.
+ * An answer of days gone by may be held for minutes (`holdMs`): asked again within them, it waits for nothing.
  *
  * `runAnalytics` is the one door: the caller's rights and pages are checked BEFORE it (on `app.db`), so a refused
  * request never waits for a turn and the key names an answer the caller may see. Identical reads at once are one read
@@ -45,6 +43,11 @@ export const ANALYTICS_FAST_QUEUE_TIMEOUT_MS = 5_000;
 export const ANALYTICS_FAST_MAX_DAYS = 35;
 /** A read slower than this (its wait included) is logged. */
 export const ANALYTICS_SLOW_MS = 1_000;
+
+/** How long «Продажи» holds an answer: a period's conversion moves by the hour, and counting it takes seconds. */
+export const ANALYTICS_HOLD_MS = 3 * 60_000;
+/** Answers held at once, the oldest given up first. */
+const HELD_MAX = 64;
 
 /** The lane of a read of the shifts and their sales over `days`. */
 export function laneOfDays(days: number): AnalyticsLane {
@@ -156,9 +159,29 @@ export function analyticsBudgetOf(db: Database, lane: AnalyticsLane = "heavy"): 
   return lanes[lane];
 }
 
+const heldAnswers = new WeakMap<Database, Map<string, { until: number; value: unknown }>>();
+
+/** What is held under this key now; undefined — nothing. */
+export function heldAnswer(db: Database, key: string): unknown {
+  const held = heldAnswers.get(db)?.get(key);
+  return held === undefined || held.until <= Date.now() ? undefined : held.value;
+}
+
+/** Holds a finished answer for `ms`, whatever changes meanwhile: never what a person decides by, nor a sum they are paid. */
+export function holdAnswer(db: Database, key: string, ms: number, value: unknown): void {
+  let answers = heldAnswers.get(db);
+  if (answers === undefined) heldAnswers.set(db, answers = new Map());
+  answers.delete(key);
+  answers.set(key, { until: Date.now() + ms, value });
+  for (const oldest of answers.keys()) {
+    if (answers.size <= HELD_MAX) break;
+    answers.delete(oldest);
+  }
+}
+
 const insideRead = new AsyncLocalStorage<string>();
 
-export type AnalyticsApp = Pick<AppContext, "db" | "analyticsDb" | "analyticsPool" | "pool" | "logger" | "memo">;
+export type AnalyticsApp = Pick<AppContext, "db" | "analyticsDb" | "analyticsPool" | "pool" | "logger">;
 
 /** The app as the reads see it: `db` is the analytics pool's (read-only on the api). */
 export function analyticsAppOf<A extends Pick<AppContext, "db" | "analyticsDb">>(app: A): A {
@@ -172,12 +195,12 @@ export interface AnalyticsOptions {
   signal?: AbortSignal | undefined;
   /** Whose turns it waits for; default — `heavy`. */
   lane?: AnalyticsLane | undefined;
-  /** Kept in the api's memory under the same key (services/read-memo.ts). Never with a null key. */
-  keep?: MemoKeep | undefined;
+  /** The answer is held this long under its key. Never with a null key. */
+  holdMs?: number | undefined;
 }
 
 /**
- * One heavy read through the budget. `key` — what the answer depends on (`analyticsKey`), null — never shared nor kept.
+ * One heavy read through the budget. `key` — what the answer depends on (`analyticsKey`), null — never shared nor held.
  * `load` runs at most once per flight, after its turn.
  */
 export async function runAnalytics<T>(
@@ -191,39 +214,34 @@ export async function runAnalytics<T>(
     throw new Error(`runAnalytics(${opts.op}) inside runAnalytics(${outer}): a read never waits for a second turn`);
   }
   const db = analyticsDbOf(app);
+  const flightKey = key === null ? null : `${opts.op}\u0000${key}`;
+  const held = flightKey === null || opts.holdMs === undefined ? undefined : heldAnswer(db, flightKey);
+  if (held !== undefined) return held as T;
   const budget = analyticsBudgetOf(db, opts.lane);
   const askedAt = Date.now();
   let queueWaitMs = 0;
   let ranMs = 0;
-  let ran = false;
   let joined = false;
   const run = async (start: Pick<FlightStart, "begun"> & { signal: AbortSignal | undefined }): Promise<T> => {
     const release = await budget.acquire(start.signal);
     start.begun();
-    ran = true;
     const startedAt = Date.now();
     queueWaitMs = startedAt - askedAt;
     noteQueueWait(queueWaitMs);
     try {
-      return await insideRead.run(opts.op, load);
+      const value = await insideRead.run(opts.op, load);
+      if (flightKey !== null && opts.holdMs !== undefined) holdAnswer(db, flightKey, opts.holdMs, value);
+      return value;
     } finally {
       ranMs = Date.now() - startedAt;
       release();
     }
   };
-  const flightKey = `${opts.op}\u0000${key}`;
-  const inFlight = (): Promise<T> => {
-    if (key === null) return run({ signal: opts.signal, begun: () => undefined });
+  try {
+    if (flightKey === null) return await run({ signal: opts.signal, begun: () => undefined });
     const flight = joinFlight(db, flightKey, opts.signal, run);
     joined = flight.joined;
-    return flight.promise;
-  };
-  try {
-    if (key === null || opts.keep === undefined) return await inFlight();
-    // The memory first, the queue after it: a computation (behind a given answer too) takes a turn as any read does.
-    const value = await remembered(app, flightKey, { ...opts.keep, signal: opts.signal, bypass: inFlight }, run);
-    joined ||= !ran;
-    return value;
+    return await flight.promise;
   } finally {
     const totalMs = Date.now() - askedAt;
     if (totalMs >= ANALYTICS_SLOW_MS) {
@@ -245,7 +263,7 @@ export async function runAnalytics<T>(
  * password, a device token's profile) and the pages the person is given. An agent key by its id. Two callers
  * of the same key get the same answer.
  */
-export function principalKeyOf(principal: AuthPrincipal): string {
+function principalKeyOf(principal: AuthPrincipal): string {
   if (principal.kind === "agent") return `agent:${principal.agentKeyId}:${[...principal.pageIds].sort((a, b) => a - b).join(",")}`;
   if (principal.kind === "owner_agent") return `owner-agent:${principal.agentKeyId}:${principal.actsAsUserId}`;
   return [

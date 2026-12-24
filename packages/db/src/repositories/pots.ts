@@ -549,39 +549,6 @@ export interface OwnPotLineRow {
   formulaKind: PotFormulaKind;
 }
 
-/**
- * A person's own lines (`lines[].personCode`) of the non-reversed distributions whose day is in `[from, to]`, oldest
- * first.
- */
-export async function listOwnPotLines(
-  db: Database,
-  input: { personCode: string; from: string; to: string },
-): Promise<OwnPotLineRow[]> {
-  const result = await db.execute<Row>(sql`
-    select d.id as distribution_id, d.pot_id, p.code as pot_code, p.name as pot_name, p.page_ids as pot_page_ids,
-      to_char(d.day, 'YYYY-MM-DD') as day, (line ->> 'baseMills')::bigint as base_mills, d.base_mills as distribution_base_mills,
-      jsonb_array_length(d.lines) as split_count, d.formula ->> 'kind' as formula_kind
-    from pot_distributions d
-    join pots p on p.id = d.pot_id
-    cross join lateral jsonb_array_elements(d.lines) as line
-    where d.reversed_at is null
-      and d.day >= ${input.from}::date and d.day <= ${input.to}::date
-      and line ->> 'personCode' = ${input.personCode}
-    order by d.day asc, d.id asc`);
-  return result.rows.map((row) => ({
-    distributionId: num(row.distribution_id),
-    potId: num(row.pot_id),
-    potCode: String(row.pot_code),
-    potName: String(row.pot_name),
-    potPageIds: numArray(row.pot_page_ids),
-    day: String(row.day),
-    baseMills: num(row.base_mills),
-    distributionBaseMills: num(row.distribution_base_mills),
-    splitCount: num(row.split_count),
-    formulaKind: String(row.formula_kind) as PotFormulaKind,
-  }));
-}
-
 // ── Eligible `sale_homes` reads & day-reconciliation reads ───────────────────
 
 export interface PotSaleHomeRow {

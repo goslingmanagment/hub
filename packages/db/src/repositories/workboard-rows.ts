@@ -276,15 +276,6 @@ export async function markWbRowFailed(db: Database, kind: string, key: string, a
      where kind = ${kind} and key = ${key} and not deleted`);
 }
 
-/**
- * The rows are switched off: the marks are thrown away as they come, and every kind forgets its formula, so the first
- * step after the switch computes everything anew, and nobody is answered from the rows until that is done.
- */
-export async function idleWbLane(db: Database, lane: WbLane): Promise<void> {
-  await db.execute(sql`delete from wb_dirty where lane = ${lane}`);
-  await db.execute(sql`update wb_kinds set rule_hash = '', verified = false, filled_from = null where lane = ${lane} and (rule_hash <> '' or verified)`);
-}
-
 /** The rows of the lane whose time came, the most overdue first. */
 export async function listDueWbKeys(db: Database, lane: WbLane, now: Date, limit: number): Promise<{ kind: string; key: string }[]> {
   const result = await db.execute<{ kind: string; key: string }>(sql`

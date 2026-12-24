@@ -22,7 +22,6 @@ import {
   ensureClientSendArchiveSweepSchedule,
 } from "./client-send-custody-archive.ts";
 import { ensureSaleHomesQueue, ensureSaleHomesSchedule } from "./sale-homes.ts";
-import { ensureShiftBookQueue, ensureShiftBookSchedule } from "./shift-book-check.ts";
 import { ensureShiftRowsQueue, ensureShiftRowsSchedule } from "./shift-rows.ts";
 import { ensureShiftNumbersQueue, ensureShiftNumbersSchedule } from "./shift-numbers.ts";
 import { ensureSystemStateQueue, ensureSystemStateSchedule } from "./system-state-tick.ts";
@@ -137,7 +136,6 @@ export async function ensureAllQueues(
   await ensureCustomChecksQueue(boss, createdQueues);
   await ensureShiftRowsQueue(boss, createdQueues);
   await ensureShiftNumbersQueue(boss, createdQueues);
-  await ensureShiftBookQueue(boss, createdQueues);
   await ensureSaleHomesQueue(boss, createdQueues);
   await ensureSystemStateQueue(boss, createdQueues);
   await ensurePeopleStartQueue(boss, createdQueues);
@@ -210,7 +208,6 @@ export async function registerAllSchedules(
     ensureCustomChecksSchedule(boss),
     ensureShiftRowsSchedule(boss),
     ensureShiftNumbersSchedule(boss),
-    ensureShiftBookSchedule(boss),
     ensureSaleHomesSchedule(boss),
     ensureSystemStateSchedule(boss),
     ensurePeopleStartSchedule(boss),

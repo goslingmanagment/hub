@@ -2,19 +2,19 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   beginWbPass, distrustWbRows, doubtWbKind, endWbPass, listAskedWbKeys, listUnevenWbDays, listWbRowContents, listWbRowDays, listWbTrackDrift,
-  markWbKeys, moveWbPass, readWbKinds, readWbMarks, readWbState, recordWbDrift, recordWbMismatches, settleAllWbMistakes, settleRecoveredWbDays,
+  markWbKeys, moveWbPass, readWbKinds, readWbMarks, readWbState, recordWbDrift, recordWbMismatches, settleRecoveredWbDays,
   settleRecoveredWbRows,
   type WbKindState, type WbRowContent,
 } from "@agency_hub_core/db";
-import { moscowDayOfMs, type WbKindName, type WbLane, type WorkboardRowsMode } from "@agency_hub_core/shared";
+import { moscowDayOfMs, type WbKindName, type WbLane } from "@agency_hub_core/shared";
 import type { Pool } from "pg";
 
 import type { AppContext } from "../bootstrap.ts";
-import { differingPaths } from "../services/workboard-compare/paths.ts";
 import { sayWorkboardMistakes } from "../services/workboard-matters.ts";
 import { WB_CATALOG } from "../services/workboard-words.ts";
 import { wbContentHash } from "./content-hash.ts";
 import { WB_DAY_KIND } from "./days.ts";
+import { differingPaths } from "./differing-paths.ts";
 import { inSavepoint, isRowsFault } from "./faults.ts";
 import { isFilled, workboardQueues } from "./health.ts";
 import { readsByTimer, type WbComputed, type WbKind } from "./kind.ts";
@@ -94,7 +94,6 @@ export interface WbAuditOptions {
   pool: Pool;
   kinds: readonly WbKind[];
   ruleHashOf(kind: string): string;
-  mode(): Promise<WorkboardRowsMode>;
   /** A row was asked for. */
   wake(lane: WbLane): void;
   onFatal(error: unknown): void;
@@ -127,12 +126,12 @@ export class WbAuditor {
   /** When this process ended a kind's last whole pass, and began its last one of the recent days. */
   private readonly wholeEnded = new Map<string, number>();
   private readonly recentBegan = new Map<string, number>();
-  private onSince: number | null = null;
+  private began: number | null = null;
   /** The days whose sales did not add up a minute ago. */
   private uneven: ReadonlySet<string> = new Set();
 
   /** `pause` false — it was cut short, the process stops. */
-  constructor(private readonly options: Omit<WbAuditOptions, "mode">, private readonly pause: (ms: number) => Promise<boolean>) {
+  constructor(private readonly options: WbAuditOptions, private readonly pause: (ms: number) => Promise<boolean>) {
     this.now = options.now ?? (() => new Date());
   }
 
@@ -313,30 +312,25 @@ export class WbAuditor {
   }
 
   /** What is asked once a minute: the tables' triggers and rights, the lanes' lives, what of the mistakes the owner is to hear. */
-  async minute(mode: WorkboardRowsMode): Promise<void> {
+  async minute(): Promise<void> {
     const { app, kinds } = this.options;
     const now = this.now();
-    if (mode === "off") {
-      this.onSince = null;
-      await settleAllWbMistakes(app.db);
-    } else {
-      this.onSince ??= now.getTime();
-      const state = await readWbState(app.db);
-      for (const lane of new Set(kinds.map((kind) => kind.lane))) {
-        if (now.getTime() - Math.max(state[lane].beatAt.getTime(), this.onSince) > LANE_SILENT_MS) {
-          this.options.onFatal(new Error(`The lane ${lane} of Workboard's rows has been silent since ${state[lane].beatAt.toISOString()}`));
-          return;
-        }
+    this.began ??= now.getTime();
+    const state = await readWbState(app.db);
+    for (const lane of new Set(kinds.map((kind) => kind.lane))) {
+      if (now.getTime() - Math.max(state[lane].beatAt.getTime(), this.began) > LANE_SILENT_MS) {
+        this.options.onFatal(new Error(`The lane ${lane} of Workboard's rows has been silent since ${state[lane].beatAt.toISOString()}`));
+        return;
       }
-      const drift = await listWbTrackDrift(app.db);
-      await recordWbDrift(app.db, WB_CATALOG, drift.map(({ table, column, what }) => `${column === null ? table : `${table}.${column}`}: ${what}`));
-      // A column the role cannot read is in no row; one whose changes nobody hears of may be.
-      const deaf = new Set(drift.flatMap(({ table, what }) => (what === "trigger" || what === "granted" ? [table] : [])));
-      for (const kind of kinds) if (kind.inputs.some((input) => input.table !== undefined && deaf.has(input.table))) await doubtWbKind(app.db, kind.kind, now);
-      await settleRecoveredWbRows(app.db, kinds.map((kind) => kind.kind));
-      await settleRecoveredWbDays(app.db, WB_DAY_KIND, now);
-      await this.addUp(now);
     }
+    const drift = await listWbTrackDrift(app.db);
+    await recordWbDrift(app.db, WB_CATALOG, drift.map(({ table, column, what }) => `${column === null ? table : `${table}.${column}`}: ${what}`));
+    // A column the role cannot read is in no row; one whose changes nobody hears of may be.
+    const deaf = new Set(drift.flatMap(({ table, what }) => (what === "trigger" || what === "granted" ? [table] : [])));
+    for (const kind of kinds) if (kind.inputs.some((input) => input.table !== undefined && deaf.has(input.table))) await doubtWbKind(app.db, kind.kind, now);
+    await settleRecoveredWbRows(app.db, kinds.map((kind) => kind.kind));
+    await settleRecoveredWbDays(app.db, WB_DAY_KIND, now);
+    await this.addUp(now);
     await sayWorkboardMistakes(app, now);
   }
 
@@ -418,12 +412,11 @@ export function startWbAudit(options: WbAuditOptions): { stop(): Promise<void> }
   };
   const running = Promise.all([
     loop("a portion", async () => {
-      if (await options.mode() === "off") return IDLE_MS;
       const worked = await auditor.portion();
       return worked === null ? IDLE_MS : worked * REST;
     }),
     loop("its minute", async () => {
-      await auditor.minute(await options.mode());
+      await auditor.minute();
       return MINUTE_MS;
     }),
   ]);

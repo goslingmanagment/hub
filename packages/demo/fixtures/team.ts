@@ -470,7 +470,7 @@ export const teamHandlers: DemoHandlers = {
     return builtOf(teamChatterNumbersBuilder, request, { from: isoAt(from), to: isoAt(to), ...(Number.isNaN(userId) ? {} : { userId }) });
   },
 
-  // «Мои смены»: the chatter's own numbers and the team's average beside them, as Hub answers (account-shift-numbers.ts).
+  // «Мои смены»: the chatter's own numbers and the team's average beside them, as Hub answers (`accountShiftNumbers`).
   accountShiftNumbers: (request) => {
     const refused = numbersAskedWrong(request);
     if (refused !== null) return refused;

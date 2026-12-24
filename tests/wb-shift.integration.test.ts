@@ -1,18 +1,13 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import { teamShiftSalesBuilder, WB_MONEY_RULE_KEY, workKeyOf, type WbKindName, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { teamShiftReportsCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShiftReports.ts";
-import { teamShiftSalesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShiftSales.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WbAuditor } from "../apps/runtime/src/workboard/audit.ts";
 import { wbContentHash } from "../apps/runtime/src/workboard/content-hash.ts";
@@ -34,9 +29,10 @@ import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
+import { sameTeamPeriods } from "./helpers/workboard-roads.ts";
 
 // The shifts' money out of the rows: whose a sale is counted as, what is left outside every shift and what a report hands
-// in are the old reads' to the mill, for the owner, a lead of some of the pages and a chatter, who has nobody else's work
+// in are the plain count's to the mill, for the owner, a lead of some of the pages and a chatter, who has nobody else's work
 // and no sum of a page. The day's own count of its sales tells of one the rows lost.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
@@ -145,14 +141,12 @@ describe("the shifts' money out of the rows", () => {
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("is what the old reads count, to each reader", async (context) => {
+  it("is what is counted on the spot, to each reader", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
     const boss = await reader("boss");
     for (const one of [...await Promise.all(LOGINS.map(reader)), await previewPrincipal(app, boss, made.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 9, now: REPORTS_NOW }), [teamShiftSalesCheck, teamShiftReportsCheck]);
-      expect(reports.map(({ operation, asked, differs, unanswered, errors }) => ({ operation, asked: asked > 10, differs: [...differs], unanswered, errors })), `${one.user.username} ${one.previewOwnerId ?? ""}`)
-        .toEqual(["teamShiftSales", "teamShiftReports"].map((operation) => ({ operation, asked: true, differs: [], unanswered: 0, errors: [] })));
+      await sameTeamPeriods(app, one, REPORTS_NOW);
     }
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -214,7 +208,7 @@ describe("the shifts' money out of the rows", () => {
     const minute = async () => {
       now = new Date(now.getTime() + MINUTE);
       await q("update wb_state set beat_at = $1", [now]);
-      await auditor.minute("shadow");
+      await auditor.minute();
       return q("select kind, key, paths from wb_audit where what = 'mismatch' and resolved_at is null");
     };
     const verified = async () => (await q<{ verified: boolean }>("select verified from wb_kinds where kind = 'sale'"))[0]!.verified;
@@ -237,9 +231,8 @@ describe("the shifts' money out of the rows", () => {
     expect([await minute(), await minute()]).toEqual([[], []]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("answers the old addresses, and leaves to them what the rows do not know", async (context) => {
+  it("answers the addresses, and leaves to the plain count what the rows do not know", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     try {
@@ -249,7 +242,7 @@ describe("the shifts' money out of the rows", () => {
       // The rows say otherwise than the tables: whoever answers, it is the rows.
       await q("update wb_rows set doc = jsonb_set(doc, '{ruleFrom}', '\"2026-11-10\"') where kind = 'dayPage' and key = $1", [WB_MONEY_RULE_KEY]);
       expect((await get("/shift-sales?days=1&until=2026-12-18")).json().ruleFrom).toBe("2026-11-10");
-      // The day before that one is not counted by the rule: the old read's.
+      // The day before that one is not counted by the rule: the plain count's.
       expect((await get("/shift-sales?days=1&until=2026-11-10")).json().ruleFrom).toBe("2026-10-15");
       expect((await get("/shift-reports?days=9&until=2026-12-20")).statusCode).toBe(200);
       expect((await get("/shift-reports?days=9&until=2026-12-20&only=totals")).json()).toMatchObject({ reports: [], totals: { shifts: expect.any(Number) } });

@@ -1,3 +1,6 @@
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
+
 import {
   MASS_SEND_MIN_CHATS,
   SHIFT_REVIEW_AI_LOOKBACK_MINUTES,
@@ -57,7 +60,7 @@ import { oldShiftCounts, saleKindOf, saleOriginOf, settleSale } from "./chatter-
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
 import { autoOpenings, normalizedText } from "./automated-texts.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
-import { keptPacked, type Keep } from "./fan-pulse.ts";
+import { heldAnswer, holdAnswer } from "./analytics-budget.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
   RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, piecesByUser, readPeopleLogins, readScreenHomes, readScreensRule, ruledWork,
@@ -399,7 +402,7 @@ export async function readTeamShiftReview(
   app: AppContext,
   principal: AuthPrincipal,
   query: TeamShiftReviewQuery,
-  options: ShiftReviewKeep = {},
+  options: ShiftReviewRead = {},
 ): Promise<TeamShiftReviewResponse> {
   requireTeamReader(principal);
   if (principal.user.role === "owner") return (await computeShiftReview(app, query, options)).review;
@@ -451,12 +454,22 @@ interface ShiftTalk {
   deleted: number;
 }
 
-export interface ShiftReviewKeep {
-  /**
-   * Where a memory plugs in: a closed shift's talk under `review:closed:…`, for about ten minutes, packed. Absent, or a
-   * shift still going — everything is read. No sale, home or fan's sum is ever in it.
-   */
-  keep?: Keep | undefined;
+interface ShiftReviewRead {
+  /** A closed shift's talk may be the one of up to ten minutes ago (`heldTalk`): the parts of a review are asked one by one. */
+  holdTalk?: boolean | undefined;
+}
+
+const HOLD_TALK_MS = 10 * 60_000;
+const pack = promisify(gzip);
+const unpack = promisify(gunzip);
+
+/** A closed shift's talk, held packed: several times smaller. No sale, home or fan's sum is ever in it. */
+async function heldTalk(app: Pick<AppContext, "db">, key: string, read: () => Promise<ShiftTalk>): Promise<ShiftTalk> {
+  const held = heldAnswer(app.db, key) as Buffer | undefined;
+  if (held !== undefined) return JSON.parse((await unpack(held)).toString("utf8")) as ShiftTalk;
+  const talk = await read();
+  holdAnswer(app.db, key, HOLD_TALK_MS, await pack(JSON.stringify(talk), { level: 1 }));
+  return talk;
 }
 
 interface ShiftTalkInput {
@@ -640,7 +653,7 @@ async function readShiftTalk(app: AppContext, input: ShiftTalkInput & {
 export async function computeShiftReview(
   app: AppContext,
   query: TeamShiftReviewQuery,
-  options: { grantedPageIds?: readonly number[]; hideNobody?: boolean } & ShiftReviewKeep = {},
+  options: { grantedPageIds?: readonly number[]; hideNobody?: boolean } & ShiftReviewRead = {},
 ): Promise<{ review: TeamShiftReviewResponse; pagesLeftOut: string[]; pagesRead: number }> {
   const now = new Date();
   const at = Date.parse(query.at);
@@ -710,7 +723,7 @@ export async function computeShiftReview(
   const workedWindows = workedWindowsOf(pageWatches, workedPageIds, end);
   const labelOf = new Map(pages.map((page) => [page.id, page.label]));
 
-  // What was written in the shift, apart from its money: over a closed shift it may come from a memory.
+  // What was written in the shift, apart from its money: of a closed shift it may be a held one.
   let fansJustRead: ShiftReviewFanRow[] | null = null;
   const readTalk = async () => {
     const { talk, fans } = await readShiftTalk(app, {
@@ -719,8 +732,8 @@ export async function computeShiftReview(
     fansJustRead = fans;
     return talk;
   };
-  const talkRead = options.keep === undefined || shift.ongoing
-    ? readTalk() : keptPacked(options.keep, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk);
+  const talkRead = options.holdTalk !== true || shift.ongoing
+    ? readTalk() : heldTalk(app, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk);
   const [talk, sales, before] = await Promise.all([
     talkRead,
     shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
@@ -887,7 +900,7 @@ function firstInShift(chat: ShiftReviewChat): number {
 // shift-review-parts.ts and works nothing out itself, so a part can neither say another number than the whole nor show
 // what the whole would not.
 
-export interface ShiftReviewPart extends ShiftReviewKeep {
+export interface ShiftReviewPart extends ShiftReviewRead {
   /**
    * Where the caller's shared read of the whole review plugs in (modules/client/live.ts: one computation for all the parts
    * asked at once); absent — `readTeamShiftReview`. It must be that very read for the same reader.
@@ -895,8 +908,8 @@ export interface ShiftReviewPart extends ShiftReviewKeep {
   review?: ((query: TeamShiftReviewQuery) => Promise<TeamShiftReviewResponse>) | undefined;
 }
 
-function wholeReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, { review, keep }: ShiftReviewPart) {
-  return review === undefined ? readTeamShiftReview(app, principal, query, { keep }) : review(query);
+function wholeReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, { review, holdTalk }: ShiftReviewPart) {
+  return review === undefined ? readTeamShiftReview(app, principal, query, { holdTalk }) : review(query);
 }
 
 /** The shift with its numbers, its pulse, its money and its chats counted; no transcript. */
@@ -927,7 +940,7 @@ export async function readShiftReviewChat(
 
 /**
  * The messages and fans of the shift that hold the words. What a person looks for is matched here, in the memory of this
- * read: it goes into no SQL, no key of a memory, no log and no error.
+ * read: it goes into no SQL, no key, no log and no error.
  */
 export async function readShiftReviewSearch(
   app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewSearchBody, options: ShiftReviewPart = {},

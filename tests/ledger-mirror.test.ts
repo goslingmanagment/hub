@@ -281,7 +281,7 @@ describe("The loop of the mirror", () => {
   it("a ledger without the door is asked once a minute, told of once, and read as soon as it has it", async () => {
     const log = logger();
     ledger.absent = true;
-    const running = startLedgerMirror(appOf(log), { store, fetchImpl: ledger.fetch, mode: async () => "shadow" });
+    const running = startLedgerMirror(appOf(log), { store, fetchImpl: ledger.fetch });
     await vi.advanceTimersByTimeAsync(3 * 60_000 - 1);
     expect(ledger.asked).toEqual(["/v1/state", "/v1/state", "/v1/state"]);
     expect(log.info).toHaveBeenCalledTimes(1);
@@ -292,12 +292,8 @@ describe("The loop of the mirror", () => {
     await running.stop();
   });
 
-  it("stands while the rows are off; `stop` ends a held request at once", async () => {
-    let mode: "off" | "shadow" = "off";
-    const running = startLedgerMirror(appOf(), { store, fetchImpl: ledger.fetch, mode: async () => mode });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(ledger.asked).toEqual([]);
-    mode = "shadow";
+  it("`stop` ends a held request at once", async () => {
+    const running = startLedgerMirror(appOf(), { store, fetchImpl: ledger.fetch });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(store.saved).toHaveLength(1);
     expect(ledger.asked.at(-1)).toBe("/v1/state");
@@ -310,7 +306,7 @@ describe("The loop of the mirror", () => {
     const log = logger();
     // As drizzle does: the statement's parameters are in the message.
     store.refuses = Object.assign(new Error("Failed query … params: 12345"), { cause: Object.assign(new Error("bad 12345"), { code: "57014" }) });
-    const running = startLedgerMirror(appOf(log), { store, fetchImpl: ledger.fetch, mode: async () => "shadow" });
+    const running = startLedgerMirror(appOf(log), { store, fetchImpl: ledger.fetch });
     await vi.advanceTimersByTimeAsync(20_000);
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(store.failing.mock.calls.length).toBeGreaterThan(1);

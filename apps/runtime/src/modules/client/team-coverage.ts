@@ -1,10 +1,10 @@
 import { routeSchemas, type TeamEmptyHoursResponse, type TeamGreetingsResponse } from "@agency_hub_core/contracts";
 
+import { ANALYTICS_HOLD_MS } from "../../services/analytics-budget.ts";
 import { readTeamEmptyHours, readTeamGreetings } from "../../services/team-coverage.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { analyticsRead } from "../analytics-read.ts";
-import { SALES_KEEP } from "../kept.ts";
 
 /**
  * Chat Memory week 6, «Команда → Покрытие»: empty hours (`teamEmptyHours`),
@@ -21,7 +21,7 @@ export function registerTeamCoverageRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamEmptyHours", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+    return analyticsRead(appContext, reply, { op: "teamEmptyHours", lane: "heavy", holdMs: ANALYTICS_HOLD_MS, principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamEmptyHours(app, principal, { query: request.query, pageScope }));
   });
 
@@ -31,7 +31,7 @@ export function registerTeamCoverageRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamGreetings", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+    return analyticsRead(appContext, reply, { op: "teamGreetings", lane: "heavy", holdMs: ANALYTICS_HOLD_MS, principal, pageScope: pageScope ?? "all", query: request.query },
       (app) => readTeamGreetings(app, principal, { query: request.query, pageScope }));
   });
 }

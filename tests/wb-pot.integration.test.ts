@@ -1,29 +1,24 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   cancelReversalDeductions, closePotRow, createFanslyPage, createModel, grantTeamRole, holdPotAutoPost, insertPaymentReversal, insertPersonLogin,
   insertPersonRow, insertPersonScheduleSlot, insertPot, insertPotChargeAbsorption, insertPotDistribution, insertReversalDeduction, replacePersonWorkingPages,
-  reversePotDistributionRow, setConfigOverride, setPotsSwitch, setStaffingDay, writeScheduleLeave, type Database, type PotInsert,
+  reversePotDistributionRow, setPotsSwitch, setStaffingDay, writeScheduleLeave, type Database, type PotInsert,
 } from "@agency_hub_core/db";
-import { moscowDayOfMs, type WbViewer, type WireRow } from "@agency_hub_core/shared";
+import { moscowDayOfMs, potDetailBuilder, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { postPotDistribution, reversePotDistribution } from "../apps/runtime/src/services/pots.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountPotsCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountPots.ts";
-import { potDetailCheck } from "../apps/runtime/src/services/workboard-compare/rows/potDetail.ts";
-import { potsListCheck } from "../apps/runtime/src/services/workboard-compare/rows/potsList.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
+import { postPotDistribution, readPotDetail, reversePotDistribution } from "../apps/runtime/src/services/pots.ts";
 import { potKind } from "../apps/runtime/src/workboard/kinds/pot.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
+import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of the pots: Mia's (posts by itself), «hand» on the same page (posted by hand, by weights), Ada's, which owes for a
@@ -32,7 +27,6 @@ import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-const CHECKS = [accountPotsCheck, potDetailCheck, potsListCheck];
 /** Every column of every table the fixture has a row in, one by one. */
 const TOUCH_TIMEOUT_MS = 240_000;
 
@@ -176,14 +170,6 @@ const dayOf = async (name: keyof typeof users, pot: keyof typeof pots, of: strin
   const doc = await rowOf(name, `${pots[pot]}:${of}`);
   return doc?.part === "day" ? doc : undefined;
 };
-async function same(...principals: HumanAuthPrincipal[]): Promise<void> {
-  for (const principal of principals) {
-    const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 12, now: bench.now }), CHECKS);
-    expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-      .toEqual(["accountPots", "potDetail", "potsList"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-  }
-}
-
 describe("the rows of the pots", () => {
   beforeAll(async () => {
     testDb = await startIntegrationTestDatabase();
@@ -209,10 +195,13 @@ describe("the rows of the pots", () => {
     for (const table of immutable) await query(`alter table ${table} enable trigger ${table}_immutable`);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the old reads say, to each reader", async (context) => {
+  it("say what the count on the spot says, to the owner", async (context) => {
     if (!testDb) return context.skip();
-    const boss = await reader("boss");
-    await same(boss, await reader("lena"), await reader("anna"), await reader("nina"), await reader("vera"), await reader("bob"), await reader("guest"), await previewPrincipal(app, boss, users.anna));
+    await sameByBoth(app, {
+      builder: potDetailBuilder, count: (inApp, _reader, asked: { potId: number; day?: string }, now) => readPotDetail(inApp, asked.potId, now, asked.day),
+      // What a post is checked by is in the rows alone.
+      weighed: (detail) => ({ ...detail, contentHash: undefined }),
+    }, await reader("boss"), [...Object.values(pots).map((potId) => ({ potId })), { potId: pots.mia, day: day(-2) }], bench.now);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("give each reader these fields and no others", async (context) => {
@@ -246,7 +235,6 @@ describe("the rows of the pots", () => {
     expect(await dayOf("nina", "mia", day(-2))).toEqual({
       part: "day", potId: pots.mia, mine: { mineMills: 2_000, distributedMills: 10_001, distributions: 1, lastSplit: 5, lastFormula: "equal" },
     });
-    await same(boss, await reader("nina"));
 
     await reversePotDistribution(app, boss, distribution.id, { reason: "проверка" });
     await bench.settle();
@@ -254,7 +242,6 @@ describe("the rows of the pots", () => {
     // Taken back by hand it waits for a post by hand: nothing is promised.
     expect((await headOf("nina", "mia"))?.mine).toEqual({ today: true, pendingMills: 0 });
     expect((await dayOf("boss", "mia", day(-2)))?.owner).toMatchObject({ sales: [{ remainingBaseMills: 10_001 }], distributions: [{ id: distribution.id, reversedReason: "проверка" }] });
-    await same(boss, await reader("nina"));
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("move a sale with its page's pots, and drop a day that has none left", async (context) => {
@@ -272,12 +259,10 @@ describe("the rows of the pots", () => {
     expect(await dayOf("boss", "mia", day(-1))).toBeUndefined();
     expect(await unrouted()).toEqual([]);
     expect((await dayOf("boss", "ada", day(-8)))?.owner?.sales).toMatchObject([{ transactionId: sales.early }]);
-    await same(await reader("boss"), await reader("anna"));
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("are served, and what they do not hold is read the old way", async (context) => {
+  it("are what the addresses answer with", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     try {
       const cookieOf = async (username: string) => {
@@ -296,7 +281,6 @@ describe("the rows of the pots", () => {
       expect((await get(anna, `account/pots?from=${day(-90)}&to=${day(0)}`)).statusCode).toBe(400);
     } finally {
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -308,9 +292,7 @@ describe("the rows of the pots", () => {
     bench.now = new Date(Date.parse(`${moscowDayOfMs(bench.now.getTime())}T00:00:00+03:00`) + DAY);
     await bench.settle();
     expect(await headOf("anna", "hand")).toMatchObject({ balanceMills: null, mine: null });
-    await same(await reader("anna"));
     await query("update pots_switch set pots_from = null");
     await bench.settle();
-    await same(await reader("boss"), await reader("anna"));
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

@@ -139,6 +139,14 @@ export async function listShiftRows(db: Database, input: { from: Date; to: Date;
   return result.rows.map(recordOf);
 }
 
+/** Of these people, the ones who have a shift row. */
+export async function listPeopleWithShiftRows(db: Database, personIds: readonly number[]): Promise<Set<number>> {
+  const result = await db.execute<{ person_id: string | number }>(sql`
+    select distinct l.person_id from person_logins l
+     where l.person_id = any(${sql.param([...personIds])}::bigint[]) and exists (select 1 from shifts s where s.user_id = l.user_id)`);
+  return new Set(result.rows.map((row) => Number(row.person_id)));
+}
+
 /**
  * The shift a person's address names by an instant (`/shifts/:userId/:start`): the row of theirs that held `at`, or
  * whose start was `at` before it moved; a merged row resolves to the one it joined. Null — none.
@@ -174,11 +182,6 @@ export async function syncShiftRows(
      * whose shift no longer takes them. Absent — nothing lands here (a test of the rows alone).
      */
     landing?: (tx: Database, changed: ShiftRowsLanding) => Promise<void>;
-    /**
-     * Run last in the sync's transaction, after the rows and their landing: the derived cache of the work computed for
-     * the plan (runtime shift-book.ts `writeShiftBook`) — it writes only its own columns and tables. Absent — none.
-     */
-    cache?: (tx: Database) => Promise<void>;
   },
 ): Promise<ShiftRowsSyncResult> {
   return db.transaction(async (raw) => {
@@ -253,7 +256,6 @@ export async function syncShiftRows(
     if (input.landing !== undefined && landed.userIds.length > 0) {
       await input.landing(tx, { shiftIds: [...new Set(landed.shiftIds)], userIds: [...new Set(landed.userIds)] });
     }
-    if (input.cache !== undefined) await input.cache(tx);
     return result;
   });
 }

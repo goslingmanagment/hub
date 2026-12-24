@@ -9,8 +9,6 @@ import { workKind } from "./work.ts";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** From here on a shift is listed by its report day (`sale_rule_switch`): the days before are the old read's. */
-const SINCE = "2026-11-09";
 /** The first message of a piece of work comes some seconds before its first minute with an action. */
 const LEAD = sql`interval '5 minutes'`;
 
@@ -36,7 +34,7 @@ export const shiftKind: WbKind<WbShiftDoc, null> = {
   lane: "work",
   stage: 4,
   schema: 1,
-  since: SINCE,
+  since: workKind.since!,
   // Hundreds of messages a piece, each read from where it lies.
   atOnce: 10,
   inputs: [
@@ -73,10 +71,7 @@ export const shiftKind: WbKind<WbShiftDoc, null> = {
     const platforms = new Map((await db.execute<{ id: string; platform: string }>(sql`select id, platform from pages`)).rows.map((row) => [Number(row.id), row.platform]));
     return pieces.map((piece) => rowOf(piece, platforms, counted.rows.filter((row) => row.key === piece.key), written.rows.filter((row) => row.key === piece.key), now));
   },
-  async allKeys(db, now) {
-    const from = Date.parse(`${SINCE}T00:00:00+03:00`);
-    return (await workKind.allKeys(db, now)).filter((key) => parseWorkKey(key).startedAt >= from);
-  },
+  allKeys: workKind.allKeys,
   forViewer: ({ doc }) => doc,
 };
 
@@ -118,7 +113,7 @@ async function piecesOf(db: WbRead, keys: readonly string[]): Promise<Piece[]> {
            w.doc ->> 'startedAt' as started_at, w.doc ->> 'endedAt' as ended_at,
            (select min(n.doc ->> 'startedAt') from wb_rows n
              where n.kind = 'work' and n.user_id = w.user_id and n.day >= w.day and not n.deleted and n.doc ->> 'startedAt' > w.doc ->> 'startedAt') as next_at
-      from wb_rows w where w.kind = 'work' and w.key = any(${texts(keys)}) and not w.deleted and w.day >= ${SINCE}::date`);
+      from wb_rows w where w.kind = 'work' and w.key = any(${texts(keys)}) and not w.deleted`);
   return result.rows.map((row) => ({
     key: row.key, userId: Number(row.user_id), day: row.day, pages: row.pages, startedAt: row.started_at, endedAt: row.ended_at, nextAt: row.next_at,
   }));

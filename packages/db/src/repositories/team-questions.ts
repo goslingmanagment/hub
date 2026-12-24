@@ -118,40 +118,6 @@ export async function listTeamQuestionsById(db: Database, questionIds: readonly 
   return result.rows.map(questionOf);
 }
 
-/**
- * The questions a reader sees: asked by any of `askerUserIds` since `since`, those `deciderUserIds` decide (open, or
- * answered since `since`), and — `everyOpen` (the owner) — every open one. Newest first.
- */
-export async function listTeamQuestions(
-  db: Database,
-  input: {
-    askerUserIds: readonly number[]; deciderUserIds: readonly number[]; ownerDecides: boolean; since: Date;
-    /** The models whose questions the reader may decide now (the service asks the rule again, row by row). */
-    modelIds?: readonly number[];
-    /** The person who covers a swap: they are named in it. */
-    coverPersonId?: number | null;
-  },
-): Promise<TeamQuestionRow[]> {
-  const since = input.since.toISOString();
-  // The owner decides whatever the rule gives him now: every open question (and the recent answers).
-  const owner = input.ownerDecides ? sql`or (q.state = 'open' or q.answered_at >= ${since}::timestamptz)` : sql``;
-  const models = input.modelIds !== undefined && input.modelIds.length > 0
-    ? sql`or (q.model_id = any(${ids(input.modelIds)}) and (q.state = 'open' or q.answered_at >= ${since}::timestamptz))` : sql``;
-  const cover = input.coverPersonId !== undefined && input.coverPersonId !== null
-    ? sql`or (q.swap is not null and (q.swap->>'coverPersonId')::bigint = ${input.coverPersonId} and q.asked_at >= ${since}::timestamptz)` : sql``;
-  const result = await db.execute<Row>(sql`${SELECT}
-    where (
-      (q.asker_user_id = any(${ids(input.askerUserIds)}) and q.asked_at >= ${since}::timestamptz)
-      or (q.decider_user_id = any(${ids(input.deciderUserIds)}) and (q.state = 'open' or q.answered_at >= ${since}::timestamptz))
-      ${owner}
-      ${models}
-      ${cover}
-    )
-    order by q.asked_at desc, q.id desc
-    limit 200`);
-  return result.rows.map(questionOf);
-}
-
 /** Answers an open question; false — it is not open any more (answered or withdrawn meanwhile). */
 /** The swap questions still open (asked, not answered or withdrawn): the tick closes those whose hours have ended. */
 export async function listOpenSwapQuestions(db: Database): Promise<TeamQuestionRow[]> {

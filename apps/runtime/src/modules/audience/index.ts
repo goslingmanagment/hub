@@ -14,9 +14,8 @@ import { pageScopeFor, platformRollupScopeFor } from "../../api/request-auth.ts"
 import {
   canAccessPage,
   requireSessionUser,
-  type HumanAuthPrincipal,
 } from "../../services/auth.ts";
-import { ForbiddenError, NotFoundError } from "../../services/errors.ts";
+import { ForbiddenError, NotFoundError, RowsNotReadyError } from "../../services/errors.ts";
 import {
   getCrossPageFanDetailReport,
   getPageDeletedFansReport,
@@ -29,15 +28,18 @@ import { chargebackRiskForFanRef } from "../../services/chargeback-risk.ts";
 import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
-import { storedSourceTexts } from "../../services/fan-source-rows.ts";
-import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView, type SourceKeep } from "../../services/fan-sources.ts";
-import { pulseHistory, pulseList, pulsePageFor, pulsePreviews, pulseWalk, readFanPulsePaged, setPulseDate } from "../../services/fan-pulse.ts";
+import { fanSourceHistory, fanSourceHold, saveFanSourceView } from "../../services/fan-sources.ts";
+import { pulseHistory, pulsePageFor, pulseWalk, setPulseDate } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
-import { pulseKeep, sourceKeep } from "../kept.ts";
-import { readPulseDirectory } from "../pulse-directory.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
-import { fromRows, servedFromRows } from "../../workboard/rows-read.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+
+/** Whose page it is was asked of the registry already: with no row of it, the row is still to come. */
+function ofPage<Answer>(answer: Answer | null): Answer {
+  if (answer === null) throw new RowsNotReadyError();
+  return answer;
+}
 
 /** The list out of the rows, its next part under the reader's own signature. */
 function signedPulseList(sign: ((position: WbPulsePosition) => string) | undefined): WbBuilder<WbPulseListQuery, FanPulseList | null> {
@@ -63,8 +65,7 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     reply.header("Cache-Control", "private, no-store");
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
-    return fromRows<{ counts?: "0" | "1" | undefined }, FanPulsePages>(appContext, principal, fanPulsePagesBuilder, request.query,
-      () => readPulseDirectory(appContext, reply, principal, request.query));
+    return fromRows<{ counts?: "0" | "1" | undefined }, FanPulsePages>(appContext, principal, fanPulsePagesBuilder, request.query);
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel", { schema: routeSchemas.fanPulseList }, async (request, reply) => {
@@ -73,23 +74,11 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     requireSessionUser(principal);
     const { pageLabel } = request.params;
     const { page, user, related } = await pulsePageFor(appContext, principal, pageLabel);
-    const report = principal.kind === undefined && principal.user.role === "owner";
     const { queue, limit, cursor } = request.query;
     // A queue in parts; asked for nothing in particular — everyone at once, as the page was always read.
     const walk = queue !== undefined || limit !== undefined || cursor !== undefined ? pulseWalk(appContext, page, { user, related }, request.query) : null;
-    const old = async () => {
-      const keep = await pulseKeep(appContext);
-      return walk ? analyticsRead(appContext, reply, {
-        op: "fanPulsePart", lane: "heavy", principal, pageScope: related, query: { page: page.id, queue, limit, cursor, report },
-      }, (app) => readFanPulsePaged(app, page, { user, related }, { queue, limit, cursor }, { keep, report }))
-        : analyticsRead(appContext, reply, { op: "fanPulseList", lane: "heavy", principal, pageScope: related, query: { page: page.id, report } },
-          (app) => pulseList(app, page, user, related, { keep, report }));
-    };
-    // The team's thirty days (`calibration.reach`) are in no row and come with the owner's list: all its parts are of one read.
-    if (report) return old();
     const query = { pageLabel, ...(walk && { queue: walk.queue, limit: walk.limit, from: walk.from }) };
-    // A page whose rows are not there yet.
-    return await fromRows<WbPulseListQuery, FanPulseList | null>(appContext, principal, signedPulseList(walk?.sign), query, old) ?? await old();
+    return ofPage(await fromRows<WbPulseListQuery, FanPulseList | null>(appContext, principal, signedPulseList(walk?.sign), query));
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel/previews", { schema: routeSchemas.fanPulsePreviews }, async (request, reply) => {
@@ -97,12 +86,10 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
     const { pageLabel } = request.params;
-    const { page } = await pulsePageFor(appContext, principal, pageLabel);
+    await pulsePageFor(appContext, principal, pageLabel);
     const members = [...new Set(request.query.members.split(",").map(Number))].sort((a, b) => a - b);
-    const old = () => analyticsRead(appContext, reply, { op: "fanPulsePreviews", lane: "fast", principal, pageScope: [page.id], query: { members } },
-      (app) => pulsePreviews(app, page, members));
-    return await fromRows<{ pageLabel: string; members: readonly number[] }, { messages: FanPulsePreview[] } | null>(
-      appContext, principal, fanPulsePreviewsBuilder, { pageLabel, members }, old) ?? await old();
+    return ofPage(await fromRows<{ pageLabel: string; members: readonly number[] }, { messages: FanPulsePreview[] } | null>(
+      appContext, principal, fanPulsePreviewsBuilder, { pageLabel, members }));
   });
 
   server.put("/api/v1/fan-pulse/:pageLabel/members/:member/date", { schema: routeSchemas.fanPulseDate }, async (request, reply) => {
@@ -126,23 +113,18 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     requireSessionUser(principal);
     return principal;
   };
-  const sourceKeepFor = async (principal: HumanAuthPrincipal): Promise<SourceKeep> => ({
-    ...await sourceKeep(appContext),
-    stored: await servedFromRows(appContext, principal) ? async (page) => (await storedSourceTexts(appContext.db, [page])).get(page) : undefined,
-  });
 
   server.get("/api/v1/fan-sources", { schema: routeSchemas.fanSources }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await sessionOf(request);
-    return fromRows(appContext, principal, fanSourcesBuilder, {}, () => fanSources(appContext, principal));
+    return fromRows(appContext, principal, fanSourcesBuilder, {});
   });
 
   server.get("/api/v1/fan-sources/:binding", { schema: routeSchemas.fanSourceList }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await sessionOf(request);
     const binding = Number(request.params.binding);
-    const board = await fromRows(appContext, principal, fanSourceListBuilder, { binding },
-      async () => fanSourceList(appContext, principal, binding, { keep: await sourceKeepFor(principal) }));
+    const board = await fromRows(appContext, principal, fanSourceListBuilder, { binding });
     if (board === null) throw new NotFoundError("No such source");
     return board;
   });
@@ -150,15 +132,13 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
   server.get("/api/v1/fan-sources/:binding/members/:member", { schema: routeSchemas.fanSourceHistory }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await sessionOf(request);
-    return fanSourceHistory(appContext, principal, Number(request.params.binding), Number(request.params.member),
-      { keep: await sourceKeepFor(principal) });
+    return fanSourceHistory(appContext, principal, Number(request.params.binding), Number(request.params.member));
   });
 
   server.put("/api/v1/fan-sources/:binding/members/:member/hold", { schema: routeSchemas.fanSourceHold }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await sessionOf(request);
-    return fanSourceHold(appContext, principal, Number(request.params.binding), Number(request.params.member), request.body,
-      { keep: await sourceKeepFor(principal) });
+    return fanSourceHold(appContext, principal, Number(request.params.binding), Number(request.params.member), request.body);
   });
 
   server.put("/api/v1/fan-sources/:binding/view", { schema: routeSchemas.fanSourceSaveView }, async (request, reply) => {

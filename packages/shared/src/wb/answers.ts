@@ -33,7 +33,7 @@ export interface WbRowsState {
   rows: WireRow[];
   /** The parts that are here whole once these rows are in: `WbRowSet.load(sets, rows)`. */
   sets: WbSet[];
-  /** Asked for and not to be had from the rows: not computed yet, or older than the kind goes back. The old read answers. */
+  /** Asked for and not to be had from the rows: not computed yet, or older than the kind goes back. */
   absent: WbNeed[];
   health: WbHealth;
 }

@@ -193,6 +193,15 @@ export async function listReviewNotes(db: Database, shiftIds: readonly number[])
   }));
 }
 
+/** The starts of the logins' shifts with a note on their review (a lead's or the owner's): «Новички». */
+export async function listNotedShiftStarts(db: Database, userIds: readonly number[]): Promise<Array<{ userId: number; startedAt: Date }>> {
+  if (userIds.length === 0) return [];
+  const result = await db.execute<Row>(sql`select distinct s.user_id, s.started_at
+    from review_notes n join shifts s on s.id = n.shift_id
+    where s.user_id = any(${sql.param(userIds.map(String))}::bigint[])`);
+  return result.rows.map((row) => ({ userId: Number(row.user_id), startedAt: row.started_at instanceof Date ? row.started_at : new Date(String(row.started_at)) }));
+}
+
 export async function insertReviewNote(
   db: Database,
   input: { shiftId: number; chatterUserId: number; chatKey: string | null; authorUserId: number; text: string },

@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride } from "@agency_hub_core/db";
 import {
   guideKeyOf, shiftReportNotesBuilder, teamPeopleSummaryBuilder, teamShiftSalesBuilder, WB_MONEY_RULE_KEY, type WbBuilder, type WireRow,
 } from "@agency_hub_core/shared";
@@ -12,10 +10,6 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
-import { compareQuestion, rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { shiftReportNotesCheck } from "../apps/runtime/src/services/workboard-compare/rows/shiftReportNotes.ts";
-import { teamPeopleSummaryCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamPeopleSummary.ts";
-import { teamShiftSalesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamShiftSales.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import type { WbKind } from "../apps/runtime/src/workboard/kind.ts";
 import { dayPageKind } from "../apps/runtime/src/workboard/kinds/dayPage.ts";
@@ -36,6 +30,7 @@ import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
+import { samePeopleSummary, sameShiftSales } from "./helpers/workboard-roads.ts";
 
 // What the team reads of a week beside its shifts: how it goes against each chatter's estimate, the people of a period in a
 // line each, and what stands between a day's shifts and the report it is paid by. The first has rows of its own, the rest
@@ -217,14 +212,10 @@ describe("the week's pace and the people of a period out of the rows", () => {
     if (testDb) await settled();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("are what the old reads count, to each reader", async (context) => {
+  it("are what is counted on the spot, to each reader", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
-    for (const one of await readers()) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 9, now: REPORTS_NOW }), [teamPeopleSummaryCheck]);
-      expect(reports.map(({ asked, differs, unanswered, errors }) => ({ asked: asked > 5, differs: [...differs], unanswered, errors })), `${one.user.username} ${one.previewOwnerId ?? ""}`)
-        .toEqual([{ asked: true, differs: [], unanswered: 0, errors: [] }]);
-    }
+    for (const one of await readers()) await samePeopleSummary(app, one, REPORTS_NOW);
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 
   it("say of every working chatter how the week goes, to the owner alone and of the week alone", async (context) => {
@@ -249,8 +240,7 @@ describe("the week's pace and the people of a period out of the rows", () => {
       for (const minutes of [59, 60, 61, 14 * 60]) {
         bench.now = new Date(REPORTS_NOW.getTime() + minutes * MINUTE);
         await bench.settle();
-        const ask = await rowsAskOf(app, await reader("boss"), { days: 9, now: bench.now });
-        expect(await compareQuestion(ask, teamShiftSalesCheck, { days: 7 }), String(minutes)).toEqual(new Map());
+        await sameShiftSales(app, await reader("boss"), bench.now, [{ days: 7 }]);
       }
     } finally {
       // Back to the bench's moment, for the examples below.
@@ -281,15 +271,6 @@ describe("what stands between a day's shifts and its report, out of the rows", (
   const said = async (login: Login, query: { days: number; until?: string; pageLabel?: string } = { days: 7 }) =>
     (await built(shiftReportNotesBuilder, login, query))?.notes.map(({ userIds, reportDate, sumOnlyMills }) => [userIds, reportDate, sumOnlyMills]) ?? null;
 
-  it("is what the old read says, to each reader", async (context) => {
-    if (!testDb || !door) return context.skip();
-    for (const one of await readers()) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 9, now: REPORTS_NOW }), [shiftReportNotesCheck]);
-      expect(reports.map(({ asked, differs, unanswered, errors }) => ({ asked: asked > 5, differs: [...differs], unanswered, errors })), `${one.user.username} ${one.previewOwnerId ?? ""}`)
-        .toEqual([{ asked: one.user.username !== "vera", differs: [], unanswered: 0, errors: [] }]);
-    }
-  }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
-
   it("names each report with another sum than the shifts', one's own as the owner reads it", async (context) => {
     if (!testDb || !door) return context.skip();
     const { users } = made;
@@ -315,10 +296,6 @@ describe("what stands between a day's shifts and its report, out of the rows", (
       expect([await said("boss"), await said("bella"), await said("boss", { days: 1, until: "2026-12-19" })]).toEqual([null, null, null]);
       expect(await said("boss", { days: 1, until: "2026-12-18" })).toHaveLength(1);
       expect(await said("anna")).toHaveLength(2);
-      for (const login of ["boss", "bella"] as const) {
-        const [report] = await runRowsChecks(await rowsAskOf(app, await reader(login), { days: 9, now: REPORTS_NOW }), [shiftReportNotesCheck]);
-        expect({ left: report!.unanswered > 0, answered: report!.asked > report!.unanswered, differs: [...report!.differs], errors: report!.errors }).toEqual({ left: true, answered: true, differs: [], errors: [] });
-      }
     } finally {
       ledger.drafts = [];
       await mirrored();
@@ -326,10 +303,9 @@ describe("what stands between a day's shifts and its report, out of the rows", (
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });
 
-describe("the old addresses", () => {
-  it("answer from the rows, and by the old reads what the rows do not know", async (context) => {
+describe("the addresses", () => {
+  it("answer from the rows, and by the ledger and the plain count what the rows do not know", async (context) => {
     if (!testDb || !door) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     // The addresses take the clock's time, and the mirror has to follow the ledger by it.
     bench.now = new Date();
     await mirrored();
@@ -360,7 +336,7 @@ describe("the old addresses", () => {
 
       const people = "team/people-summary?from=2026-12-14&to=2026-12-20";
       expect(await get("boss", people)).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-11-10" }, people: expect.arrayContaining([expect.objectContaining({ personCode: "anna" })]) } });
-      // The days before that one are not counted by the rule: the old read's.
+      // The days before that one are not counted by the rule: the plain count's.
       expect(await get("boss", "team/people-summary?from=2026-11-10&to=2026-11-12")).toMatchObject({ status: 200, body: { meta: { ruleFrom: "2026-10-15" } } });
       expect((await get("boss", "team/people-summary?from=2026-12-14&to=2026-12-20&pageLabel=none-1")).status).toBe(404);
     } finally {

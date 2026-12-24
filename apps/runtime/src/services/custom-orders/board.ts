@@ -5,7 +5,6 @@ import {
   type CustomBoardOrder,
   type CustomFindingsListResponse,
   type CustomOrderChangesResponse,
-  type CustomOrdersDoneResponse,
   type CustomSelfChange,
 } from "@agency_hub_core/contracts";
 import {
@@ -17,7 +16,6 @@ import {
   listCustomOrders,
   listCustomOrdersByIds,
   listCustomOrderSelfChanges,
-  listCustomOrdersDone,
   listOnShiftUsersByPage,
   type CustomFindingRow,
   type CustomOrderRow,
@@ -150,16 +148,6 @@ async function selfChangesFor(app: BoardApp, viewer: CustomViewer, now: Date): P
   });
 }
 
-export async function readCustomOrdersBoard(
-  app: BoardApp,
-  principal: AuthPrincipal,
-  query: { pageLabel?: string | undefined },
-  now: Date = new Date(),
-): Promise<WbCustomOrdersBoard> {
-  requireHumanPrincipal(principal);
-  return customOrdersBoardAs(app, principal, query, now);
-}
-
 /**
  * The board as `principal` reads it, the door checked by the caller: the board's own reader above, and the owner's
  * agent door AS the owner (services/owner-agent-door.ts, whose principal is no cookie session).
@@ -207,36 +195,6 @@ export async function customOrdersBoardAs(
     done,
     serverNow: now.toISOString(),
   };
-}
-
-/** `customOrdersDone`: «Отдано, ждём слово фана» (every given order) and «Закрыто за месяц» (closed in `days`). */
-export async function readCustomOrdersDone(
-  app: BoardApp,
-  principal: AuthPrincipal,
-  query: { days: number },
-  now: Date = new Date(),
-): Promise<CustomOrdersDoneResponse> {
-  requireHumanPrincipal(principal);
-  const viewer = await customViewerOf(app, principal);
-  const scope = await boardScope(app, viewer, undefined);
-  const [rows, leaders] = await Promise.all([
-    listCustomOrdersDone(app.db, { ...scope, closedSince: new Date(now.getTime() - query.days * DAY_MS), limit: CUSTOM_BOARD_LIMIT + 1 }),
-    customLeaderContext(app, principal),
-  ]);
-  const visible = rows.filter((row) => seesOrder(viewer, row)).slice(0, CUSTOM_BOARD_LIMIT);
-  const wire = (row: CustomOrderRow) => boardOrderWire(row, viewer, now, leaders);
-  return {
-    given: visible.filter((row) => row.state === "given").map(wire),
-    closed: visible.filter((row) => row.state === "closed").map(wire),
-    capped: rows.length > CUSTOM_BOARD_LIMIT,
-    serverNow: now.toISOString(),
-  };
-}
-
-/** `customFindingsList`: the open findings the viewer resolves, the newest first, and the ones an agent dismissed. */
-export async function readCustomFindings(app: BoardApp, principal: AuthPrincipal, now: Date = new Date()): Promise<CustomFindingsListResponse> {
-  requireHumanPrincipal(principal);
-  return customFindingsAs(app, principal, now);
 }
 
 /** The findings as `principal` reads them, the door checked by the caller (the owner's agent door AS the owner). */

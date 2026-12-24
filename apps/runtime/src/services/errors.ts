@@ -114,6 +114,15 @@ export class ServiceUnavailableError extends AppError {
   }
 }
 
+/** Workboard's rows of a new kind, or of a new shape, are still being computed (workboard/rows-read.ts). */
+export class RowsNotReadyError extends ServiceUnavailableError {
+  readonly retryAfterSeconds = 60;
+
+  constructor() {
+    super("Считаем, минуту", { reason: "rows_not_ready" });
+  }
+}
+
 // W3.1: Fansly egress fails closed — resolving a Fansly page
 // without a stored proxy refuses the whole resolution instead of egressing
 // from the shared VPS IP. 409 because the page's stored state conflicts with

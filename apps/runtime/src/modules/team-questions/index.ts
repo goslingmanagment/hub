@@ -3,7 +3,7 @@ import { teamQuestionsBuilder, teamSwapsBuilder } from "@agency_hub_core/shared"
 
 import { requireHumanPrincipal } from "../../services/auth.ts";
 import {
-  answerQuestion, askTeamQuestion, closeQuestion, questionNotFound, readTeamQuestions, readTeamSwaps, revokeSwap,
+  answerQuestion, askTeamQuestion, closeQuestion, questionNotFound, revokeSwap,
 } from "../../services/team-questions.ts";
 import { requireTeamReader } from "../../services/teams.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
@@ -20,7 +20,7 @@ export function registerTeamQuestionRoutes(server: ApiServer, ctx: ApiModuleCont
   server.get("/api/v1/team/questions", { schema: routeSchemas.teamQuestions }, async (request) => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    const answer = await fromRows(appContext, principal, teamQuestionsBuilder, request.query, () => readTeamQuestions(appContext, principal, request.query));
+    const answer = await fromRows(appContext, principal, teamQuestionsBuilder, request.query);
     if (answer === null) throw questionNotFound();
     return answer;
   });
@@ -47,7 +47,7 @@ export function registerTeamQuestionRoutes(server: ApiServer, ctx: ApiModuleCont
   server.get("/api/v1/team/swaps", { schema: routeSchemas.teamSwaps }, async (request) => {
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
-    return fromRows(appContext, principal, teamSwapsBuilder, {}, () => readTeamSwaps(appContext, principal));
+    return fromRows(appContext, principal, teamSwapsBuilder, {});
   });
 
   server.post("/api/v1/team/questions/:id/swap/revoke", { schema: routeSchemas.teamSwapRevoke }, async (request) => {

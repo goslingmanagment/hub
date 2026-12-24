@@ -15,8 +15,8 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 /**
  * The stored numbers of closed shifts (0417 `shift_numbers`, products plan 2026-11-13 §5, package N).
  *
- * - The SAME function fills a row: `readShiftNumbers` (shift-count.ts) of the shift as the team read finds it
- *   (`teamShiftJobs`). There is no second definition; the table is a copy the reads may take instead of recounting.
+ * - The SAME function fills a row: `readShiftNumbers` (shift-count.ts) of the shift as `teamShiftJobs` finds it.
+ *   There is no second definition; the table is a copy the reads may take instead of recounting.
  * - A row holds the whole shift's numbers and each page's part (`byPage`), and each page's key (`pageKeys`,
  *   `shiftPageKeyOf`: the shift's bounds, whether the shift answers for every fan of the page, its watch window, the
  *   colleagues' spans on it, the automated openings). A read takes a row when its `revision` is
@@ -123,7 +123,7 @@ export function jobOnPage(job: ShiftJob, page: { id: number; label: string }): S
 const lookupKey = (userId: number, startedAt: number) => `${userId}:${startedAt}`;
 
 /** Where the rows live: the table, or (the read-only check against production) memory. */
-export interface ShiftNumbersStore {
+interface ShiftNumbersStore {
   list(input: { userIds: readonly number[]; from: Date; to: Date }): Promise<StoredShiftNumbers[]>;
   put(row: Omit<StoredShiftNumbers, "computedAt">, now: Date): Promise<void>;
 }
@@ -205,7 +205,7 @@ export async function refreshShiftNumbers(
 ): Promise<ShiftNumbersRefresh> {
   const store = input.store ?? tableStore(app.db);
   const tally: ShiftNumbersRefresh = { closed: 0, written: 0, kept: 0 };
-  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope: "all" });
+  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now });
   const closed = found.jobs.filter((job) => !job.shift.ongoing);
   tally.closed += closed.length;
   if (closed.length === 0) return tally;
@@ -294,7 +294,7 @@ export async function compareShiftNumbers(
 ): Promise<ShiftNumbersCheck> {
   const check: ShiftNumbersCheck = { compared: 0, differ: 0, pagesCompared: 0, missing: 0, first: [], liveMs: 0, storedMs: 0 };
   const store = input.store ?? tableStore(app.db);
-  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope: "all" });
+  const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now });
   const closed: TeamShiftJobs = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const storedStart = Date.now();
   const fresh = [...await storedListFor(closed, store)].flatMap(([job, row]) => {

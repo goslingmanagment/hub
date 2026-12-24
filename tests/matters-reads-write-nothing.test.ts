@@ -4,12 +4,10 @@ import type * as ClaimsModule from "../apps/runtime/src/services/sale-claims.ts"
 import type * as MattersModule from "../apps/runtime/src/services/matters.ts";
 
 const claims = vi.hoisted(() => ({ surfaceDueSaleDisputes: vi.fn(async () => 1) }));
-const matters = vi.hoisted(() => ({ readMattersList: vi.fn(async () => "list"), readMattersWaiting: vi.fn(async () => "waiting") }));
+const matters = vi.hoisted(() => ({ readMattersList: vi.fn(async () => "list") }));
 vi.mock("../apps/runtime/src/services/sale-claims.ts", async (importOriginal) => ({ ...(await importOriginal<typeof ClaimsModule>()), ...claims }));
 vi.mock("../apps/runtime/src/services/matters.ts", async (importOriginal) => ({ ...(await importOriginal<typeof MattersModule>()), ...matters }));
-vi.mock("../apps/runtime/src/workboard/rows-read.ts", () => ({
-  fromRows: async (_app: unknown, _principal: unknown, _builder: unknown, _query: unknown, old: () => Promise<unknown>) => old(),
-}));
+vi.mock("../apps/runtime/src/workboard/rows-read.ts", () => ({ fromRows: async () => "waiting" }));
 
 const { registerMatterRoutes } = await import("../apps/runtime/src/modules/matters/index.ts");
 

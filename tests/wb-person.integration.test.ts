@@ -1,21 +1,15 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   createFanslyPage, createModel, grantTeamRole, insertPersonLogin, insertPersonRow, insertPersonScheduleSlot, replacePersonRights,
-  replacePersonWorkingPages, setConfigOverride, upsertPersonPayoutDetails, writeScheduleLeave,
+  replacePersonWorkingPages, upsertPersonPayoutDetails, writeScheduleLeave,
 } from "@agency_hub_core/db";
 import { accountStartBuilder, moscowDayOfMs, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { assignPageToUser, createUserAccount, principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountStartCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountStart.ts";
-import { teamPeopleCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamPeople.ts";
-import { teamRolesCheck } from "../apps/runtime/src/services/workboard-compare/rows/teamRoles.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -36,7 +30,6 @@ const HOUR = 3_600_000;
 const TOUCH_TIMEOUT_MS = 180_000;
 const PAYOUT = "UID 55501-test-marker";
 const password = (name: string) => `${name}-password-for-tests`;
-const CHECKS = [accountStartCheck, teamPeopleCheck, teamRolesCheck];
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -126,20 +119,10 @@ describe("the rows of people", () => {
     expect(await bench.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the old reads say, to each reader", async (context) => {
+  it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
     await upsertPersonPayoutDetails(app.db, { personId: people.anna, details: PAYOUT, byUserId: users.anna });
     await bench.settle();
-    const boss = await reader("boss");
-    for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("vera"), await reader("bob"), await reader("guest"), await previewPrincipal(app, boss, users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 1, now: bench.now }), CHECKS);
-      expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-        .toEqual(["accountStart", "teamPeople", "teamRoles"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-    }
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("give each reader these fields and no others", async (context) => {
-    if (!testDb) return context.skip();
     const team = [
       "code", "createdAt", "displayName", "kind", "leftOn", "logins[]", "logins[].role", "logins[].state", "logins[].userId", "logins[].username", "origin",
       ...["pageSchedules[]", "schedule"].flatMap((slot) => ["endMinute", "end", "id", "pageId", "pageLabel", "personId", "startMinute", "start", "validFrom", "validTo", "weekdays[]"].map((field) => `${slot}.${field}`)),
@@ -191,8 +174,7 @@ describe("the rows of people", () => {
     if (!testDb) return context.skip();
     const { rows } = await query("select count(*)::int as n from wb_rows where kind = 'person' and concat(doc, owner_doc) ~ '55501|7000001'");
     expect(rows).toEqual([{ n: 0 }]);
-    // The person's own session still reads the words, whatever the rows are at.
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
+    // The person's own session reads the words.
     const server = await buildApiServer(app);
     try {
       const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "anna", password: password("anna") } });
@@ -203,7 +185,6 @@ describe("the rows of people", () => {
       expect(team.json().people.map((person: { code: string }) => person.code)).toEqual(["lena", "anna", "nina"]);
     } finally {
       await server.close();
-      await setConfigOverride(app.db, { key: "workboardRows", value: "off", userId: null, groupId: randomUUID() });
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

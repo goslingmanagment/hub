@@ -14,7 +14,6 @@ import { loadWireRows } from "../../apps/runtime/src/workboard/rows-read.ts";
 /**
  * The bench of Workboard's rows on a real database. A kind is right when
  *
- * - its row says what its old read says (services/workboard-compare/rows.ts, `runRowsChecks`);
  * - it LEARNS of every change: `touch` changes every tracked column of every row of the fixture, takes the row out and puts
  *   it back, each in a transaction that is rolled back, and after the projector's step the stored rows have to be what a
  *   fresh computation gives. A column that reaches a row by a road no mark goes is named in `missed`;
@@ -45,6 +44,9 @@ export interface TouchReport {
   broken: string[];
 }
 
+/** Databases a test settles itself, when it means to: an answer there is made of the rows as they stand. */
+export const settledByHand = new WeakSet<Pool>();
+
 export class RowsBench {
   /** The moment of everything the bench does; stands still until it is moved. */
   now = new Date();
@@ -59,7 +61,8 @@ export class RowsBench {
     },
   };
 
-  constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS) {
+  constructor(private readonly pool: Pool, kinds: readonly WbKind[] = WB_KINDS, { byHand = true } = {}) {
+    if (byHand) settledByHand.add(pool);
     // Marks that gather for a while in life, and rows put off, are taken at once here, and all of them by one step.
     this.kinds = kinds.map(({ atOnce: _few, ...kind }) => ({
       ...kind, inputs: kind.inputs.map((input) => (input.table === undefined ? input : {
@@ -189,6 +192,16 @@ export class RowsBench {
     }), async (db) => computed(db, kind, await kind.allKeys(db, this.now), this.now), { readOnly: true });
     return [...found].sort();
   }
+}
+
+const settling = new WeakMap<Pool, Promise<void>>();
+
+/** The projector of a test that has none: every mark is taken before an answer is made of the rows (helpers/settled-rows.ts). */
+export async function settleForAnswer(pool: Pool): Promise<void> {
+  if (settledByHand.has(pool)) return;
+  const turn = (settling.get(pool) ?? Promise.resolve()).then(() => new RowsBench(pool, WB_KINDS, { byHand: false }).settle());
+  settling.set(pool, turn.catch(() => undefined));
+  await turn;
 }
 
 /** The tables a kind hears of, its lower stages' too: what they pass on is their rows. */

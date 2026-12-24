@@ -153,8 +153,8 @@ export async function buildClientBootstrap(
     bindingsByHost: bindingsForCaller(switches.settings.hostBindings, rows),
     flags: {
       ...clientBootstrapFlags(switches.settings),
-      // Workboard's own: the report's frame may be loaded ahead of the click. No page feature and no capability.
-      workboardWarmReport: switches.settings.enabled && effective.workboardWarmReport === true,
+      // A released extension reads it: the report's frame is loaded on the click, never ahead of it.
+      workboardWarmReport: false,
     },
     limits: { ...CLIENT_BOOTSTRAP_LIMITS, deepMax, previewSendReceiptProfiles: [...switches.receiptProfiles] },
     capabilities: clientBootstrapCapabilities(switches, served),

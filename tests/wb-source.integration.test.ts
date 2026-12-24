@@ -7,10 +7,6 @@ import { fanSourceListBuilder, type WbSourceBoard } from "@agency_hub_core/share
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { evidenceVersion, readSourceMembers } from "../apps/runtime/src/services/fan-source-rows.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { fanSourceListCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanSourceList.ts";
-import { fanSourcesCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanSources.ts";
-import { workboardNavCheck } from "../apps/runtime/src/services/workboard-compare/rows/workboardNav.ts";
 import { sourceFanKind } from "../apps/runtime/src/workboard/kinds/sourceFan.ts";
 import { sourceHealthKind } from "../apps/runtime/src/workboard/kinds/sourceHealth.ts";
 import { sourceKind } from "../apps/runtime/src/workboard/kinds/source.ts";
@@ -314,31 +310,13 @@ describe("the rows of sources", () => {
     await testDb?.stop();
   });
 
-  it("say what the old read says, to each reader", async (context) => {
+  it("are of the reader's own sources alone", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
-    const asked: Record<string, number[]> = {};
-    for (const name of ["boss", "lena", "anna", "vera", "nick"] as const) {
-      const reports = await runRowsChecks(await rowsAskOf(app, readers[name], { days: 1, now: bench.now }), [fanSourcesCheck, fanSourceListCheck]);
-      expect(reports.map(({ unanswered, differs, known, errors }) => ({ unanswered, differs: [...differs], known: [...known], errors })), name)
-        .toEqual(Array(2).fill({ unanswered: 0, differs: [], known: [], errors: [] }));
-      asked[name] = reports.map((report) => report.asked);
-    }
-    // Three sources live; Vera was given one, Nick works on another page.
-    expect(asked).toEqual({ boss: [1, 3], lena: [1, 3], anna: [1, 3], vera: [1, 1], nick: [1, 0] });
+    for (const name of ["boss", "lena", "anna"] as const) expect(await board(name), name).not.toBeNull();
+    // Nick works on another page.
     expect(await board("nick")).toBeNull();
-  }, TOUCH_TIMEOUT_MS);
-
-  it("give the menu their number, and whether the person has worked", async (context) => {
-    if (!testDb) return context.skip();
-    const wide = new RowsBench(testDb.pool);
-    await wide.settle();
-    for (const name of ["boss", "lena", "anna", "vera", "nick"] as const) {
-      const [report] = await runRowsChecks(await rowsAskOf(app, readers[name], { days: 1, now: wide.now }), [workboardNavCheck]);
-      expect({ asked: report!.asked, unanswered: report!.unanswered, differs: [...report!.differs], errors: report!.errors }, name).toEqual({ asked: 1, unanswered: 0, differs: [], errors: [] });
-    }
-    await bench.settle();
-  }, TOUCH_TIMEOUT_MS);
+  });
 
   it("stand for every reason there is, and are the contract's board", async (context) => {
     if (!testDb) return context.skip();

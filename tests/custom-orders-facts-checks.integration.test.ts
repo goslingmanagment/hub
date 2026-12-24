@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   countCustomOrdersDone, createFanslyPage, createModel, findCustomOrder, findCustomPageMessage, findMatterByKey, freshCustomDelivery,
-  listCustomOrders, listCustomOrdersDone, upsertTransaction,
+  listCustomOrders, upsertTransaction,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -232,11 +232,10 @@ describe("custom orders keep themselves true: the checks pass", () => {
     const scope = { pageIds: [pageId], unknownPage: false, closedSince: ago(30 * DAY), limit: 100 };
     const live = await listCustomOrders(app.db, scope);
     expect(live.map((row) => row.id)).not.toContain(order);
-    const done = await listCustomOrdersDone(app.db, scope);
-    const given = done.find((row) => row.id === order)!;
+    const given = (await findCustomOrder(app.db, order))!;
     expect(given.issue).toMatchObject({ text: "Другой срок" });
     expect(urgencyOfRow(given, factsOfRow(given), T).burning).toBe(false);
-    expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
+    expect((await countCustomOrdersDone(app.db, scope)).given).toBeGreaterThan(0);
     await runCustomOrderChecks(app, new Date(T.getTime() + 71 * HOUR));
     expect((await orderOf(order)).state).toBe("given");
     await runCustomOrderChecks(app, new Date(T.getTime() + 73 * HOUR));
@@ -331,6 +330,8 @@ describe("custom orders keep themselves true: the checks pass", () => {
   it("keeps on the board the given orders with a sale taken back, by any of its payments, and no other", async (context) => {
     if (!testDb) return context.skip();
     const elsewhere = (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug: "other-model", name: "Other Model" }))!.id, label: "other-1" }))!.id;
+    const scope = { pageIds: [pageId], unknownPage: false, closedSince: ago(30 * DAY), limit: 500 };
+    const doneBefore = (await countCustomOrdersDone(app.db, scope)).given;
     type Back = { suffix: "reversal" | "chargeback"; of?: number; reason?: string; page?: number };
     /** A given order of `payments` sales; each of `back` is a row that takes back the `of`-th of them. */
     const given = async (payments: number, back: readonly Back[]) => {
@@ -372,15 +373,13 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await q("update custom_orders set hold_reason = 'ждём' where id = $1", [settled.held]);
     await q(`update custom_orders set paid_word = '{"kind":"gift"}'::jsonb where id = $1`, [settled.ownersWord]);
 
-    const scope = { pageIds: [pageId], unknownPage: false, closedSince: ago(30 * DAY), limit: 500 };
     const named = (rows: ReadonlyArray<{ id: number }>) => {
       const names = new Map(Object.entries({ ...stands, ...settled }).map(([name, id]) => [id, name]));
       return rows.flatMap((row) => names.get(row.id) ?? []).sort();
     };
     expect(named(await listCustomOrders(app.db, scope))).toEqual(Object.keys(stands).sort());
-    const done = await listCustomOrdersDone(app.db, scope);
-    expect(named(done)).toEqual(Object.keys(settled).sort());
-    expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
+    // The others are counted as given and done, and nowhere else.
+    expect((await countCustomOrdersDone(app.db, scope)).given).toBe(doneBefore + Object.keys(settled).length);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("never sets the default deadline again once a person took it off", async (context) => {

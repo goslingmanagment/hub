@@ -10,13 +10,14 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, laneOfDays, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
 import type { AuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
-import { eachAtMost, readLiveJobNumbers, shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
+import { eachAtMost, readJobNumbers, shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
   SALE_LAST_WRITER_HOURS,
   lastWriterQuery,
   moscowDayOf,
   readPeopleWork,
+  readPeopleWorkScopes,
   teamReadPages,
   type ComputedWork,
   type PersonPiece,
@@ -35,7 +36,6 @@ import {
   type ScreensRule,
 } from "./sale-rule-screens.ts";
 import { isTeamHiddenSaleHome } from "./sale-rule.ts";
-import { readPeopleWorkBook, readPeopleWorkBookScopes } from "./shift-book.ts";
 import { timedPhase } from "./server-timing.ts";
 import { storedRowsFor } from "./shift-numbers.ts";
 import { together } from "./together.ts";
@@ -88,7 +88,7 @@ export async function readTeamShiftSales(
   const hideNobody = principal.user.role !== "owner";
   return input.query.with === "numbers"
     ? await salesWithNumbers(app, { days, until, now, pages, scope: input.pageScope ?? "all", hideNobody })
-    : (await teamShiftSalesRead(app.db, { days, until, now, pages, hideNobody, book: true })).response;
+    : (await teamShiftSalesRead(app.db, { days, until, now, pages, hideNobody })).response;
 }
 
 /** The answer with the owner's plan of this week beside it (`ownerWeeklyPace`): theirs alone, of every page, of the week that ends today. */
@@ -115,15 +115,14 @@ const NUMBERS_AT_ONCE = 4;
 
 /**
  * `teamShiftSales` with each shift's numbers (`with=numbers`): the same money, and the numbers of the whole shift on the
- * viewer's pages, whatever page is asked — a closed one's from the stored table, one going on counted now (the api's
- * memory: once for everybody who looks), a closed one the table lacks counted now for the newest few, else `pending`.
+ * viewer's pages, whatever page is asked — a closed one's from the stored table, one going on counted now, a closed one the table lacks counted now for the newest few, else `pending`.
  */
 async function salesWithNumbers(app: AppContext, input: Omit<TeamWindowInput, "until"> & { until: string | undefined }): Promise<TeamShiftSalesResponse> {
   const { read, numbers, jobs } = await readTeamNumbers(app.db, input);
   const missing = [...numbers].filter(([, one]) => one.row === null).sort(([, a], [, b]) => b.job.shift.startedAt - a.job.shift.startedAt);
   const counted = [...missing.filter(([, one]) => one.job.shift.ongoing), ...missing.filter(([, one]) => !one.job.shift.ongoing).slice(0, CLOSED_NUMBERS_AT_MOST)];
   const live = new Map(await timedPhase("liveNumbers", () => eachAtMost(counted, NUMBERS_AT_ONCE, async ([key, { job }]) =>
-    [key, await readLiveJobNumbers(app, job, jobs.openings)] as const)));
+    [key, await readJobNumbers(app.db, job, jobs.openings)] as const)));
   const qualityOf = (shift: TeamShiftSalesResponse["shifts"][number]): ShiftQuality => {
     const key = numbersKey(shift.userId, Date.parse(shift.startedAt));
     const stored = numbers.get(key)?.row ?? null;
@@ -155,7 +154,7 @@ export interface TeamShiftSalesRead {
  * a shift the window's edge cuts is whole. `workTo` — how far the work is read, for one begun before `readTo` to be whole
  * too: cut there, it would be reported on another day than the report that counted its sales. Pure.
  */
-export function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
+function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
   const window = shiftSalesWindow(input);
   const upTo = (at: number) => new Date(Math.min(input.now.getTime(), at));
   return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: upTo(window.to + DAY_MS), workTo: upTo(window.to + DAY_MS + WORK_LONGEST_MS) };
@@ -171,8 +170,6 @@ export async function teamShiftSalesRead(
   input: {
     days: number; until?: string | undefined; now: Date; pages: "all" | readonly number[]; rule?: ScreensRule | null; hideNobody?: boolean;
     people?: ReadonlyMap<number, PersonWork>; firstActivity?: ReadonlyMap<number, Date>; logins?: PeopleLogins;
-    /** Its old closed work from the shift book (`readPeopleWorkBook`). */
-    book?: boolean;
   },
 ): Promise<TeamShiftSalesRead> {
   const { days, until, now, pages } = input;
@@ -180,7 +177,7 @@ export async function teamShiftSalesRead(
   const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
 
   const [people, firstActivity, logins] = await Promise.all([
-    input.people ?? timedPhase("book", () => readPeopleWorkBook(db, { from: readFrom, to: workTo, now, pages }, { book: input.book === true })),
+    input.people ?? timedPhase("work", () => readPeopleWork(db, { from: readFrom, to: workTo, now, pages })),
     input.firstActivity ?? listFirstChatterActivities(db),
     // Whose each login is: a person's two logins settle a sale once (`teamShiftMoneyOf`), and the rule's shares are a
     // person's.
@@ -344,7 +341,7 @@ async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until
   const { days, until, now } = input;
   const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
   const [views, firstActivity, logins] = await together(db, [
-    () => timedPhase("book", () => readPeopleWorkBookScopes(db, { from: readFrom, to: workTo, now, scopes: [input.pages, input.scope] }, { book: true })),
+    () => timedPhase("work", () => readPeopleWorkScopes(db, { from: readFrom, to: workTo, now, scopes: [input.pages, input.scope] })),
     () => listFirstChatterActivities(db),
     () => readPeopleLogins(db),
   ]);
@@ -377,7 +374,7 @@ function wholeShiftOf(work: readonly ComputedWork[], startedAt: number): Compute
 }
 
 /** The team window, read now on `db` (no budget: `loadTeamWindow`'s). */
-export async function readTeamWindow(db: Database, input: TeamWindowInput): Promise<TeamWindow> {
+async function readTeamWindow(db: Database, input: TeamWindowInput): Promise<TeamWindow> {
   const { now } = input;
   const { window, readFrom, readTo, read, scoped, jobs, numbers } = await readTeamNumbers(db, input);
 

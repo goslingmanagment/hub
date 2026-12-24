@@ -1,14 +1,13 @@
-import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, setConfigOverride } from "@agency_hub_core/db";
+import { createFanslyPage, createModel } from "@agency_hub_core/db";
 import { pagesBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount, principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { pagesCheck } from "../apps/runtime/src/services/workboard-compare/rows/pages.ts";
+import { pageScopeFor } from "../apps/runtime/src/services/page-scope.ts";
+import { listPageSummaries } from "../apps/runtime/src/services/reporting.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -16,10 +15,11 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
+import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of pages, and the pattern for the test of any kind: it learns of every change of what it is made of, its answer
-// is the old read's, and each reader gets the fields meant for them.
+// is that of the tables, and each reader gets the fields meant for them.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -56,12 +56,14 @@ describe("the rows of pages", () => {
     expect(await bench.failed()).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("say what the old read says, to each reader", async (context) => {
+  it("say what the console's list says, to each reader", async (context) => {
     if (!testDb) return context.skip();
     for (const reader of [readers.boss, readers.anna]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: new Date() }), [pagesCheck]);
-      expect(reports.map(({ asked, unanswered, differs, errors }) => ({ asked, unanswered, differs: [...differs], errors })))
-        .toEqual([{ asked: 1, unanswered: 0, differs: [], errors: [] }]);
+      await sameByBoth(app, {
+        builder: pagesBuilder,
+        count: async (inApp, one) => (await listPageSummaries(inApp, pageScopeFor(one)))
+          .map(({ id, label, platform, username, displayName, modelSlug, modelName }) => ({ id, label, platform, username, displayName, modelSlug, modelName })),
+      }, reader, [{}], new Date());
     }
   });
 
@@ -72,26 +74,11 @@ describe("the rows of pages", () => {
     expect(await bench.rows(await wbViewerOf(app, readers.anna), "page")).toHaveLength(1);
   });
 
-  it("answer the old read only where the switch says, and only when all of them are there", async (context) => {
+  it("are the answer, and there is none while the kind is not computed whole", async (context) => {
     if (!testDb) return context.skip();
-    const ask = async (reader: HumanAuthPrincipal) => (await fromRows(app, reader, pagesBuilder, {}, async () => [])).map((page) => page.label);
-    const serving = async (mode: string) => {
-      await setConfigOverride(app.db, { key: "workboardRows", value: mode, userId: null, groupId: randomUUID() });
-      vi.setSystemTime(Date.now() + 10_000);
-    };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      await serving("shadow");
-      expect(await ask(readers.boss)).toEqual([]);
-      await serving("serve:owner");
-      expect([await ask(readers.boss), await ask(readers.anna)]).toEqual([["mia-1", "mia-2", "ada-1"], []]);
-      await serving("serve");
-      expect(await ask(readers.anna)).toEqual(["mia-1"]);
-      // The kind is not computed whole: the old read answers.
-      await testDb.pool.query("update wb_kinds set filled_from = null where kind = 'page'");
-      expect(await ask(readers.boss)).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+    const ask = async (reader: HumanAuthPrincipal) => (await fromRows(app, reader, pagesBuilder, {})).map((page) => page.label);
+    expect([await ask(readers.boss), await ask(readers.anna)]).toEqual([["mia-1", "mia-2", "ada-1"], ["mia-1"]]);
+    await testDb.pool.query("update wb_kinds set filled_from = null where kind = 'page'");
+    await expect(ask(readers.boss)).rejects.toMatchObject({ statusCode: 503, message: "Считаем, минуту" });
   });
 });

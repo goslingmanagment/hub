@@ -3,7 +3,6 @@ import { sql, type SQL } from "drizzle-orm";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
 import { STANDING_SALE, sendBeforeSale } from "./sale-facts-cut.ts";
-import { markShiftBookDirtyDaysOfShifts } from "./shift-book.ts";
 import type { Database } from "../client.ts";
 
 // The shift report as an object of Hub (0400; ecosystem plan 2026-11-12,
@@ -590,9 +589,6 @@ export async function insertHandinVersion(
     returning id, handin_id, version, submitted_at, door, actor_user_id, agent_key_id, telegram_message_ref,
       telegram_sender_id, total_mills, pages, lines, off_platform, comment, model_comments, day_paid, rule_version, made_for,
       to_char(report_date, 'YYYY-MM-DD') as version_report_date`);
-  // A hand-in of an old shift makes it a handed-in one (`workOfMinutes`' reported windows): the shift book computes its
-  // days live from now on. A later version changes that only for a gone shift's report (whether it counts money).
-  await markShiftBookDirtyDaysOfShifts(db, { shiftIds: [input.handin.shiftId], reason: "hand-in", onlyDropped: input.handin.currentVersion !== null });
   // The report's date is its newest version's: the one place every reader takes it from once it is handed in.
   await db.execute(sql`
     update shift_handins set state = 'submitted', current_version = ${version}, submitted_at = ${at}::timestamptz,

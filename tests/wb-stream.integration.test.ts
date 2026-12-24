@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveResponse } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow } from "@agency_hub_core/db";
 import { parseWbCursor, type WbEvent, type WbRowsAnswer, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -128,12 +127,10 @@ describe("Workboard's rows on the wire", () => {
     await testDb?.stop();
   });
 
-  it("are not there until the switch says so", async (context) => {
+  it("are absent until they are computed", async (context) => {
     if (!testDb) return context.skip();
-    for (const path of [`${ROWS}?tier=1`, STREAM]) expect((await get("boss", path)).statusCode, path).toBe(404);
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
-    await vi.waitFor(async () => { expect((await get("boss", `${ROWS}?tier=1`)).statusCode).toBe(200); }, { timeout: 5_000, interval: 200 });
-    // Served, and nothing is computed yet: the part is named as one Hub does not have, so the screen reads the old way.
+    expect((await get("boss", `${ROWS}?tier=1`)).statusCode).toBe(200);
+    // Nothing is computed yet: the part is named as one Hub does not have.
     expect((await get("boss", `${ROWS}?need=page`)).json()).toMatchObject({ rows: [], sets: [], absent: [{ kind: "page" }], more: null });
     await bench.settle();
     expect((await get("boss", `${ROWS}?need=page`)).json()).toMatchObject({ sets: [{ kind: "page" }], absent: [], more: null });
@@ -205,7 +202,6 @@ describe("Workboard's rows on the wire", () => {
 
   it("say which topics changed to a page and an extension that know of no stream", async (context) => {
     if (!testDb) return context.skip();
-    await setConfigOverride(app.db, { key: "workboardLive", value: true, userId: null, groupId: randomUUID() });
     const told = async (answer: ReturnType<typeof get>) => {
       const response = await answer;
       expect(response.statusCode, response.body).toBe(200);
@@ -375,7 +371,7 @@ describe("Workboard's rows on the wire", () => {
     await q("delete from wb_rows where key like 'x%'");
   }, 60_000);
 
-  it("keep a session to four streams, and end every stream when the process or the switch does", async (context) => {
+  it("keep a session to four streams, and end every stream when the process does", async (context) => {
     if (!testDb) return context.skip();
     const { from } = await held("boss");
     const tabs = [];
@@ -391,14 +387,6 @@ describe("Workboard's rows on the wire", () => {
       return tab;
     }, { timeout: 2_000, interval: 50 });
     sixth.close();
-
-    await assignPageToUser(app, { userId: users.anna!, pageLabel: "mia-1" }, { source: "cli" });
-    const anna = await listen("anna", (await held("anna")).from);
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve:owner", userId: null, groupId: randomUUID() });
-    await vi.waitFor(async () => { expect((await get("anna", `${ROWS}?tier=1`)).statusCode).toBe(404); }, { timeout: 5_000, interval: 200 });
-    // Asked again once a minute; a notice of the login asks at once.
-    await q("select pg_notify('wb_viewer', $1)", [String(users.anna)]);
-    expect(await anna.until("resync")).toEqual({ t: "resync", why: "rights" });
 
     closed = true;
     const closing = server.close();

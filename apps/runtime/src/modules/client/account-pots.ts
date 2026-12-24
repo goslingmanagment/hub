@@ -1,7 +1,8 @@
 import { routeSchemas, type AccountPotsQuery, type AccountPotsResponse } from "@agency_hub_core/contracts";
 import { accountPotsBuilder } from "@agency_hub_core/shared";
 
-import { checkAccountPots, readAccountPots } from "../../services/pots-mine.ts";
+import { checkAccountPots } from "../../services/pots-mine.ts";
+import { RowsNotReadyError } from "../../services/errors.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -20,7 +21,8 @@ export function registerAccountPotsRoutes(server: ApiServer, ctx: ApiModuleConte
     const principal = await requirePrincipal(request);
     const { query } = request;
     checkAccountPots(principal, query);
-    const old = () => readAccountPots(appContext, principal, query);
-    return await fromRows<AccountPotsQuery, AccountPotsResponse | null>(appContext, principal, accountPotsBuilder, query, old) ?? await old();
+    const pots = await fromRows<AccountPotsQuery, AccountPotsResponse | null>(appContext, principal, accountPotsBuilder, query);
+    if (pots === null) throw new RowsNotReadyError();
+    return pots;
   });
 }

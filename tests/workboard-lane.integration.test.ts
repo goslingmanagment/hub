@@ -57,7 +57,6 @@ function lane(kinds: readonly WbKind[], options: { hash?: string; now?: () => Da
   });
   return {
     prepare: () => steps.prepare(),
-    idle: () => steps.idle(),
     step: () => steps.step(),
     async all() {
       const results: WbStepResult[] = [];
@@ -197,21 +196,13 @@ describe("Workboard's projector", () => {
     expect((await q("select rebuilding, rule_hash from wb_kinds"))[0]).toEqual({ rebuilding: false, rule_hash: "two" });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("an emptied table asks for the whole kind; switched off, the marks go and the next start computes everything anew", async () => {
+  it("an emptied table asks for the whole kind", async () => {
     const work = lane([nameKind()]);
     await work.prepare();
     await work.all();
     await q("truncate models cascade");
     await work.all();
     expect((await rows()).every((row) => row.deleted)).toBe(true);
-
-    await q("insert into models (slug, name) values ('z', 'Zoe')");
-    await work.idle();
-    expect(await q("select 1 from wb_dirty where lane = 'work'")).toEqual([]);
-    expect(await work.all()).toEqual([]);
-    await work.prepare();
-    await work.all();
-    expect((await rows()).filter((row) => !row.deleted).map((row) => row.key)).toEqual(["z"]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("computes the kinds of this release: pages with their models", async () => {

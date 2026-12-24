@@ -37,11 +37,14 @@ export const TELEGRAM_DAILY_REPORT_QUEUE = "telegram.daily-report";
 // ofapi.commands.sweep / ofapi.commands.execute: the desktop's OFAPI command
 //   gateway, removed 2026-11-10 with the retired desktop client. The
 //   ofapi_commands table and its rows stay (the client claim path reads them).
+// team.shift-book.check: the shift book against the live count, removed 2026-12-24 with the book
+//   (Workboard's rows keep the work).
 export const RETIRED_SCHEDULES = [
   "projections.debt.sweep",
   "retention-tiering",
   "ofapi.dm-analytics.rebuild",
   "ofapi.commands.sweep",
+  "team.shift-book.check",
 ] as const;
 export const RETIRED_QUEUES = [
   "projections.debt.sweep",
@@ -49,6 +52,7 @@ export const RETIRED_QUEUES = [
   "ofapi.dm-analytics.rebuild",
   "ofapi.commands.sweep",
   "ofapi.commands.execute",
+  "team.shift-book.check",
 ] as const;
 
 // work() options of a queue only its cron fills, once a minute or rarer.

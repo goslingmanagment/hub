@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createFanslyPage, createModel, listPotDistributions } from "@agency_hub_core/db";
-import { sha256Hex } from "@agency_hub_core/shared";
+import { accountPotsBuilder, sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { createUserAccount, principalOfLogin, setUserPassword, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, principalOfLogin, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
-import { readAccountPots } from "../apps/runtime/src/services/pots-mine.ts";
 import { createPot, reversePotDistribution, setPotsFromSwitch } from "../apps/runtime/src/services/pots.ts";
 import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.ts";
+import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
-// A person's own share of the Workboard pots (`accountPots`, services/pots-mine.ts), on Postgres: only the caller's
+// A person's own share of the Workboard pots (`accountPots`), on Postgres: only the caller's
 // own lines (a colleague's code or base never in the answer), reversed distributions left out, the window's days only,
 // the share still to come as the caller's line of the pot's split among THAT sale day's participants, and none of it
 // for whoever is not one of them.
@@ -61,12 +61,16 @@ async function sale(pageId: number, day: string, netMills: number, options: { de
   return id;
 }
 
-async function sessionOf(userId: number): Promise<AuthPrincipal> {
-  // A cookie session's principal (requireSessionUser): the login's own, with a session id.
-  return { ...(await principalOfLogin(app, userId))!, authSessionId: 1 };
+/** What a cookie session of the login is told at `NOW`. */
+async function potsOf(userId: number, window = WINDOW) {
+  const principal = { ...(await principalOfLogin(app, userId))!, authSessionId: 1 };
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  try {
+    return (await fromRows(app, principal, accountPotsBuilder, window))!;
+  } finally {
+    vi.useRealTimers();
+  }
 }
-
-const potsOf = async (userId: number, window = WINDOW) => readAccountPots(app, await sessionOf(userId), window, NOW);
 
 describe("a person's own share of the pots (accountPots)", () => {
   beforeAll(async () => {
@@ -168,17 +172,17 @@ describe("a person's own share of the pots (accountPots)", () => {
     expect(await potsOf(users.alex, { from: "2026-11-10", to: "2026-11-17" })).toMatchObject({
       on: false, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [],
     });
-    await expect(potsOf(users.alex, { from: "2026-09-01", to: "2026-11-26" })).rejects.toMatchObject({ statusCode: 400 });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("answers a login that is nobody's with no pots, and only a cookie session", async (context) => {
+  it("answers a login that is nobody's with no pots, and at its address", async (context) => {
     if (!testDb || !server) return context.skip();
     expect(await potsOf(users.nobody)).toMatchObject({ on: true, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [] });
-    await expect(readAccountPots(app, (await principalOfLogin(app, users.alex))!, WINDOW, NOW)).rejects.toMatchObject({ statusCode: 403 });
 
     const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "alex", password: "alex-password-for-tests" } });
     const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
-    const answer = await server.inject({ method: "GET", url: `/api/v1/account/pots?from=${WINDOW.from}&to=${WINDOW.to}`, headers: { cookie } });
+    const get = (from: string) => server!.inject({ method: "GET", url: `/api/v1/account/pots?from=${from}&to=${WINDOW.to}`, headers: { cookie } });
+    expect((await get("2026-09-01")).statusCode).toBe(400);
+    const answer = await get(WINDOW.from);
     expect(answer.statusCode, answer.body).toBe(200);
     expect(answer.json()).toMatchObject({ totalMills: 12_001, distributedMills: 17_001, pots: [{ code: "pot-mia-1", mineMills: 12_001, balanceMills: 6_000 }] });
     expect(answer.body).not.toContain("kate");

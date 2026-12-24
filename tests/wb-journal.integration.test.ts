@@ -1,18 +1,13 @@
-import { randomUUID } from "node:crypto";
-
 import { hash } from "argon2";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { setConfigOverride, setSaleRuleSwitch } from "@agency_hub_core/db";
+import { setSaleRuleSwitch } from "@agency_hub_core/db";
 import { accountCurrentShiftBuilder, accountShiftJournalBuilder, workKeyOf, type WbBuilder } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountCurrentShiftCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountCurrentShift.ts";
-import { accountShiftJournalCheck } from "../apps/runtime/src/services/workboard-compare/rows/accountShiftJournal.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
@@ -22,16 +17,16 @@ import { FakeAgencyLedger, mirrorLedger } from "./helpers/fake-agency-ledger.ts"
 import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports-fixture.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { sameOwnShifts } from "./helpers/workboard-roads.ts";
 import { RowsBench } from "./helpers/workboard-rows.ts";
 
 // «Мои смены» and the shift going on, put together of the rows a tab holds: the work, the sales' homes, what was written,
-// the reports of Hub and of the agency ledger, the estimate of the week. As the old reads put them together, to the mill.
+// the reports of Hub and of the agency ledger, the estimate of the week. As the count on the spot puts them together, to the mill.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const PASSWORD = "a password of the tests";
 const KINDS = ["page", "person", "work", "sale", "report", "shift", "dayPage", "guide", "ledgerPay", "ledgerReport"];
-const CHECKS = [accountShiftJournalCheck, accountCurrentShiftCheck];
 const RULE = { screensFrom: "2026-11-09", setBy: "tests", at: REPORTS_NOW };
 const MONDAY = "2026-12-14";
 
@@ -124,19 +119,18 @@ describe("the journal of the rows", () => {
     await testDb?.stop();
   });
 
-  it("says what the old reads say, to each reader", async (context) => {
+  it("says what is counted on the spot, to each reader", async (context) => {
     if (!testDb || !door) return context.skip();
     expect(await bench.failed()).toEqual([]);
     const boss = await reader("boss");
-    // Not asked: Anna's other login, for the old read keeps the drafts of the login that asks, and with another's beside them no
+    // Not asked: Anna's other login, for the count keeps the drafts of the login that asks, and with another's beside them no
     // post; and Dora, who wrote two messages and was never at work: what is written outside every piece of work is in no row.
     const readers = [boss, ...await Promise.all((["lena", "anna", "bella", "cora", "vera"] as const).map(reader)), await previewPrincipal(app, boss, made.users.anna)];
     for (const one of readers) {
-      const reports = await runRowsChecks(await rowsAskOf(app, one, { days: 15, now: REPORTS_NOW }), CHECKS);
-      // Vera's login is of no person: whether the ledger knows her by its name only the ledger can say. The month before the
-      // last one begins earlier than the first report kept.
-      expect(reports.map(({ operation, asked, unanswered, differs, errors }) => ({ operation, asked: asked > 0, unanswered, differs: [...differs], errors })), `${one.user.username} ${one.previewOwnerId ?? ""}`)
-        .toEqual(["accountShiftJournal", "accountCurrentShift"].map((operation, at) => ({ operation, asked: at === 1 || one.user.username !== "vera", unanswered: at === 0 && one.user.username !== "vera" ? 1 : 0, differs: [], errors: [] })));
+      // Vera's login is of no person: whether the ledger knows her by its name only the ledger can say.
+      await sameOwnShifts(app, one, REPORTS_NOW, one.user.username === "vera" ? [] : [
+        { days: 7 }, { days: 1 }, { days: 3, until: "2026-12-19" }, { days: 3, until: "2026-12-16" }, { days: 7, until: "2026-12-13" }, { days: 7, until: "2026-12-06" },
+      ]);
     }
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
 
@@ -180,8 +174,8 @@ describe("the journal of the rows", () => {
     await setSaleRuleSwitch(app.db, RULE);
     await bench.settle();
     expect(await built(accountShiftJournalBuilder, cora, { days: 7 })).not.toBeNull();
-    // Longer ago than anything was kept of.
-    expect(await built(accountShiftJournalBuilder, cora, { days: 7, until: "2026-10-20" })).toBeNull();
+    // Before the first day of anybody's activity nobody worked, and that is the answer.
+    expect((await built(accountShiftJournalBuilder, cora, { days: 7, until: "2026-10-20" }))!.rows).toEqual([]);
   });
 
   it("names no fan of a page taken away", async (context) => {
@@ -196,8 +190,7 @@ describe("the journal of the rows", () => {
     expect(named("mia-2").map((sale) => sale.fanName)).toEqual(named("mia-2").map(() => null));
     expect(named("mia-2").length).toBeGreaterThan(0);
     expect(named("mia-1").some((sale) => sale.fanName !== null)).toBe(true);
-    const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 7, now: REPORTS_NOW }), CHECKS);
-    expect(reports.map(({ differs, errors, unanswered }) => [[...differs], errors, unanswered])).toEqual([[[], [], 1], [[], [], 0]]);
+    await sameOwnShifts(app, principal, REPORTS_NOW, [{ days: 7 }]);
     await query("insert into user_page_assignments (user_id, platform_account_id) values ($1, $2)", taken);
     await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
@@ -211,13 +204,12 @@ describe("the journal of the rows", () => {
   });
 
   // A row says otherwise than the tables, so whoever answers is seen.
-  it("answers the old addresses while the mirror follows the ledger", async (context) => {
+  it("answers the addresses while the mirror follows the ledger", async (context) => {
     if (!testDb || !door) return context.skip();
     const { users, pages } = made;
     const going = workKeyOf(users.anna, Date.parse("2026-12-20T07:00:00Z"));
     const { rows: [kept] } = await query("select doc from wb_rows where kind = 'shift' and key = $1", [going]) as { rows: { doc: unknown }[] };
     await query("update wb_rows set doc = jsonb_set(doc, $2, '7777') where kind = 'shift' and key = $1", [going, ["pages", String(pages.main), "messages"]]);
-    await setConfigOverride(app.db, { key: "workboardRows", value: "serve", userId: null, groupId: randomUUID() });
     const server = await buildApiServer(app);
     await server.ready();
     // The shift goes on at the moment of the fixture, and the addresses take the time of the clock.
@@ -240,14 +232,14 @@ describe("the journal of the rows", () => {
         expect([messages(journal.body) > 7_777, journal.asked, journal.body.weeklyGuide.targetMills], name).toEqual([true, false, 90_000]);
         expect((await get(name, "current-shift", headers)).body.shift.messages, name).toBeGreaterThan(7_777);
       }
-      // A login of nobody: the old read, which asks the ledger.
+      // A login of nobody: the count on the spot, which asks the ledger.
       expect((await get("vera", "shift-journal?days=7")).asked).toBe(true);
       expect((await get("vera", "current-shift")).body.shift).toBeNull();
 
       // The mirror has stood for ten minutes: the ledger is asked. The shift going on has nothing of the ledger's.
       await query("update wb_ledger_state set as_of = as_of - interval '10 minutes'");
-      const old = await get("anna", "shift-journal?days=7");
-      expect([messages(old.body) < 7_777, old.asked]).toEqual([true, true]);
+      const counted = await get("anna", "shift-journal?days=7");
+      expect([messages(counted.body) < 7_777, counted.asked]).toEqual([true, true]);
       expect((await get("anna", "current-shift")).body.shift.messages).toBeGreaterThan(7_777);
     } finally {
       vi.useRealTimers();
@@ -257,7 +249,7 @@ describe("the journal of the rows", () => {
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   // The clock does not go back: after the others.
-  it("says of a whole month what the old reads say", async (context) => {
+  it("says of a whole month what is counted on the spot", async (context) => {
     if (!testDb || !door) return context.skip();
     const later = new Date("2027-01-12T09:00:00Z");
     Object.assign(ledger, { now: later, rebuiltAt: later.toISOString() });
@@ -265,9 +257,7 @@ describe("the journal of the rows", () => {
     bench.now = later;
     await bench.settle();
     for (const login of ["anna", "bella", "cora"] as const) {
-      const principal = await reader(login);
-      const [report] = await runRowsChecks(await rowsAskOf(app, principal, { days: 15, now: later }), [accountShiftJournalCheck]);
-      expect([[...report!.differs], report!.errors, report!.unanswered], login).toEqual([[], [], 0]);
+      await sameOwnShifts(app, await reader(login), later, [{ days: 31 }, { days: 7 }]);
       expect((await journalOf(login, 31)).rows.length, login).toBe({ anna: 5, bella: 2, cora: 1 }[login]);
     }
   }, 2 * INTEGRATION_TEST_TIMEOUT_MS);

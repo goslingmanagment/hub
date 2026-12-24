@@ -8,8 +8,6 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import { assignPageToUser, createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { teamAverage } from "../apps/runtime/src/services/account-shift-numbers.ts";
-import { refreshShiftNumbers } from "../apps/runtime/src/services/shift-numbers.ts";
 
 // «Команда → Новички» (products package W), who sees whom: a newcomer works models A and B; the lead of A reads the
 // newcomer's first week on A's pages only — no page, time or number of a shift worked on B, and of their teams A alone.
@@ -103,6 +101,8 @@ describe("«Новички»: a newcomer of two teams", () => {
     expect(nina!.teams).toEqual(["Alfa"]);
     expect(nina!.shifts.map((shift) => shift.pages)).toEqual([["alfa-1"]]);
     expect(nina!.shifts.every((shift) => Date.parse(shift.startedAt) < onB)).toBe(true);
+    // The norm beside them is of A's pages alone: Nina's shift there is all of it, hers on B is none of A's.
+    expect(nina!.team).toMatchObject({ shifts: 1, people: 1 });
     expect(read.body.includes("bravo-1")).toBe(false);
     expect(read.body.includes("\"Bravo\"")).toBe(false);
 
@@ -111,37 +111,5 @@ describe("«Новички»: a newcomer of two teams", () => {
     const ownerNina = teamNewcomersResponseSchema.parse(owner.json()).newcomers.find((one) => one.code === "nina")!;
     expect(ownerNina.teams).toEqual(["Alfa", "Bravo"]);
     expect(ownerNina.shifts.map((shift) => shift.pages)).toEqual([["alfa-1"], ["bravo-1"]]);
-  });
-
-  it("takes the team's norm from the team's pages only: a shift on another model's page is not the norm of A", async (context) => {
-    if (!testDb) return context.skip();
-    const app = createTestAppContext(testDb);
-    const now = new Date();
-    await refreshShiftNumbers(app, { from: new Date(onA - 24 * HOUR_MS), now });
-    const norm = (from: number) => teamAverage(app, { personId: persons.nina!, from: new Date(from), to: now, now, models: new Set([models.alfa!]) });
-    // The period holds Nina's shift on B alone: A's norm has nothing.
-    expect(await norm(onB - HOUR_MS)).toBeNull();
-    // With her shift on A in it: the norm of A, one person.
-    expect(await norm(onA - HOUR_MS)).toMatchObject({ people: 1 });
-  });
-
-  it("is the norm of ALL the team's shifts: a few without a stored row counted live, more and there is none", async (context) => {
-    if (!testDb) return context.skip();
-    const app = createTestAppContext(testDb);
-    const db = app.db as Database;
-    const now = new Date();
-    // Lena's five shifts on A, well before Nina's: none has a stored row yet.
-    const lenaStarts = [96, 90, 84, 78, 72].map((hoursBefore) => onA - hoursBefore * HOUR_MS);
-    for (const [index, start] of lenaStarts.entries()) await work(db, logins.lena!, pages.alfa!, start, 900_000 + index * 1_000);
-    const from = new Date(lenaStarts[0]! - HOUR_MS);
-    const norm = () => teamAverage(app, { personId: persons.lena!, from, to: now, now, models: new Set([models.alfa!]) });
-    // Five shifts without a fresh row: an average of the rest would not be the team's.
-    expect(await norm()).toBeNull();
-    await refreshShiftNumbers(app, { from, now });
-    const full = await norm();
-    expect(full).toMatchObject({ shifts: 6, people: 2 });
-    // Four without a row: counted live, the same norm.
-    await db.execute(sql`delete from shift_numbers where user_id = ${logins.lena!} and started_at < ${new Date(lenaStarts[4]!).toISOString()}::timestamptz`);
-    expect(await norm()).toEqual(full);
   });
 });

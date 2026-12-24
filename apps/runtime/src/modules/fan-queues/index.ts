@@ -16,7 +16,6 @@ import {
   updateFanQueueForAgent,
   type FanQueuePage,
 } from "../../services/fan-queues.ts";
-import { markReadOnlyRequest } from "../../services/server-timing.ts";
 import { beginAgentRequest, settleAgentRequest as settled, staticNotFound, withAgentTimeout, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -46,8 +45,6 @@ export function registerFanQueueRoutes(server: ApiServer, ctx: ApiModuleContext)
   const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
 
   server.post("/api/v1/agent/pages/:pageLabel/fan-queues/preview", { schema: routeSchemas.agentFanQueuePreview }, async (request) => {
-    // Asked with the right to write a queue, it writes none (api/own-writes.ts).
-    markReadOnlyRequest();
     const { principal, scope, pages } = await agentScope(request, "agentFanQueuePreview");
     return settled(scope, async () => {
       const page = pages.find((candidate) => candidate.label === request.params.pageLabel);

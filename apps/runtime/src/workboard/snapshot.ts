@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, parseCustomOrderCode, TEAM_NOW_DAYS, workboardPeriodOf, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
+  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, parseCustomOrderCode, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbRowsState, type WbViewer,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -9,6 +9,7 @@ import { readWbMoment } from "./moment.ts";
 import { readPortion, wbRowsState, type WbLimits } from "./portions.ts";
 import type { WbReader } from "./reader.ts";
 import { inWbSnapshot } from "./rows-read.ts";
+import { workboardPeriodOf, type WorkboardAddress } from "./screens.ts";
 
 /**
  * The rows the page itself comes with: what the first screen of its address is made of, of one moment of the database. The
@@ -165,13 +166,13 @@ const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[]; limits?
 
 const screenOf = (path: string) => SCREENS.find(({ at }) => at.test(path));
 
-export function snapshotNeeds({ path, search }: WorkboardBootAddress, viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
+export function snapshotNeeds({ path, search }: WorkboardAddress, viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
   const screen = screenOf(path);
   return [...FRAME, ...(screen?.needs({ viewer, search, now, match: screen.at.exec(path)! }) ?? [])].filter((need) => kinds.has(need.kind));
 }
 
 /** `until`, ms: what is not read by then is left to the tab, as what does not fit. */
-export function readSnapshotRows(app: Pick<AppContext, "db">, reader: WbReader, address: WorkboardBootAddress, build: string, now: Date, until: number): Promise<WbRowsState> {
+export function readSnapshotRows(app: Pick<AppContext, "db">, reader: WbReader, address: WorkboardAddress, build: string, now: Date, until: number): Promise<WbRowsState> {
   return inWbSnapshot(app.db, async (tx) => {
     const moment = await readWbMoment(tx);
     const needs = snapshotNeeds(address, reader.viewer, moment.kinds, now);

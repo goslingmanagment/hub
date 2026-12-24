@@ -11,7 +11,6 @@
 // person's payouts go (start.ts) is the owner's card's too, never the feed's.
 
 import {
-  CHATTER_SHIFT_SLOT_PAUSE_SINCE,
   PERSON_SLOT_MAX_MINUTES,
   PERSON_SLOT_MIN_MINUTES,
   personProposalChangeSchema,
@@ -38,7 +37,6 @@ import {
   deletePersonAgentKey,
   deletePersonLogin,
   endPersonScheduleSlot,
-  markShiftBookDirtyDaysOfLogins,
   findPersonIdOfAgentKey,
   findPersonIdOfLogin,
   findPersonProposal,
@@ -548,29 +546,6 @@ async function applySchedule(db: Db, personId: number, pageId: number | null, sc
   }
 }
 
-/** The first day a person's schedule decides on a shift (a break in their own slot is a pause since then), the day before. */
-const SCHEDULE_DECIDES_SINCE = dayBefore(CHATTER_SHIFT_SLOT_PAUSE_SINCE.slice(0, 10));
-
-/**
- * The shift book's old days of the person's logins (runtime shift-book.ts): what their shifts are computed from — the
- * person's schedule from its day, the logins and working pages (read as they are now, so for every day) — changed. The
- * owner's role needs none: an owner's logins are always computed live. In the caller's transaction, after the change.
- */
-async function markShiftBookOfChange(db: Db, personId: number, change: ResolvedChange): Promise<void> {
-  const since: string[] = [];
-  if (change.loginsAdd.length + change.loginsRemove.length > 0 || change.workingPageIds !== undefined) since.push(SCHEDULE_DECIDES_SINCE);
-  if (change.schedule !== undefined) since.push(change.schedule.from === null ? SCHEDULE_DECIDES_SINCE : dayBefore(change.schedule.from));
-  if (change.leave) since.push(dayBefore(change.leave.from));
-  if (since.length === 0) return;
-  const sinceDay = since.sort()[0]!;
-  const logins = (await listPersonLoginRows(db, [personId])).map((row) => row.userId);
-  await markShiftBookDirtyDaysOfLogins(db, {
-    userIds: [...logins, ...change.loginsAdd, ...change.loginsRemove],
-    sinceDay: sinceDay < SCHEDULE_DECIDES_SINCE ? SCHEDULE_DECIDES_SINCE : sinceDay,
-    reason: "person changed",
-  });
-}
-
 /** Writes a resolved change of an existing person (the row is locked by the caller); moves updated_at. */
 async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, audit: AuditContext): Promise<PersonRow> {
   const byUserId = audit.actorUserId ?? null;
@@ -582,9 +557,7 @@ async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, au
     if (change.workingPageIds) await replacePersonWorkingPages(db, person.id, change.workingPageIds);
     if (change.rights) await replacePersonRights(db, person.id, change.rights, byUserId);
     if (change.schedule) await applySchedule(db, person.id, change.schedulePageId ?? null, change.schedule, byUserId);
-    const updated = await updatePersonRow(db, person.id, change.patch);
-    await markShiftBookOfChange(db, person.id, change);
-    return updated;
+    return await updatePersonRow(db, person.id, change.patch);
   } catch (error) {
     return conflictOf(error);
   }

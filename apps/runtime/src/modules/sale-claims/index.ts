@@ -19,11 +19,8 @@ import {
   linkUnlinkedDecision,
   ownerLandInReport,
   readAgentSaleClaims,
-  readOffPlatformPending,
   readSaleDispute,
   readSaleDisputeOfClaim,
-  readSaleNobody,
-  readUnlinkedDecisions,
 } from "../../services/sale-claims.ts";
 import {
   answerSaleQuestion,
@@ -103,7 +100,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
 
   server.get("/api/v1/off-platform", { schema: routeSchemas.offPlatformPending }, async (request) => {
     const principal = await owner(request);
-    return fromRows(appContext, principal, offPlatformPendingBuilder, request.query, () => readOffPlatformPending(appContext, principal, request.query));
+    return fromRows(appContext, principal, offPlatformPendingBuilder, request.query);
   });
 
   server.post("/api/v1/off-platform/:offPlatformId/decide", { schema: routeSchemas.offPlatformDecide }, async (request) => {
@@ -114,7 +111,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
 
   server.get("/api/v1/sale-nobody", { schema: routeSchemas.saleNobody }, async (request) => {
     const principal = await owner(request);
-    return fromRows(appContext, principal, saleNobodyBuilder, request.query, () => readSaleNobody(appContext, principal, request.query));
+    return fromRows(appContext, principal, saleNobodyBuilder, request.query);
   });
 
   server.post("/api/v1/sale-nobody/keep", { schema: routeSchemas.saleNobodyKeep }, async (request) => {
@@ -127,7 +124,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
 
   server.get("/api/v1/sale-decisions/unlinked", { schema: routeSchemas.saleDecisionsUnlinked }, async (request) => {
     const principal = await owner(request);
-    return fromRows(appContext, principal, saleDecisionsUnlinkedBuilder, {}, () => readUnlinkedDecisions(appContext, principal));
+    return fromRows(appContext, principal, saleDecisionsUnlinkedBuilder, {});
   });
 
   server.post("/api/v1/sale-decisions/:decisionId/link", { schema: routeSchemas.saleDecisionLink }, async (request) => {

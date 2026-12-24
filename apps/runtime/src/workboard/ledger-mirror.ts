@@ -2,14 +2,13 @@ import {
   keepWbLedger, listWbLedgerHashes, markWbLedgerFailing, saveWbLedgerReading,
   type WbLedgerFeedMarks, type WbLedgerPlace, type WbLedgerReading,
 } from "@agency_hub_core/db";
-import { moscowDayOfMs, type WorkboardRowsMode } from "@agency_hub_core/shared";
+import { moscowDayOfMs } from "@agency_hub_core/shared";
 import { z } from "zod";
 
 import type { AppContext } from "../bootstrap.ts";
 import { ServiceUnavailableError } from "../services/errors.ts";
 import { ledgerChecked, ledgerGet, type LedgerReadApp } from "../services/ledger-payouts.ts";
 import { collectLedger, placeKey, sameCollected, type LedgerCollected, type LedgerRead } from "./ledger-doors.ts";
-import { workboardRowsMode } from "./mode.ts";
 
 /**
  * The mirror of the agency ledger: its answers kept in Hub (0490), at most a few seconds behind it. Only the scheduler's
@@ -40,7 +39,6 @@ const WHOLE_MS = 15 * 60_000;
 /** Readings one after another that brought no proof: then it is a failure, tried again later. */
 const READINGS_MAX = 6;
 const ABSENT_RETRY_MS = 60_000;
-const OFF_LOOK_MS = 5_000;
 const FAILED_MAX_MS = 15_000;
 
 const CLIENT = "workboard-mirror";
@@ -83,10 +81,6 @@ export class LedgerMirror {
   private kept = new Map<string, WbLedgerPlace & { hash: Buffer }>();
 
   constructor(private readonly app: LedgerReadApp, private readonly store: LedgerMirrorStore, private readonly fetchImpl?: typeof fetch) {}
-
-  forget(): void {
-    this.seen = null;
-  }
 
   /**
    * `absent` — the ledger has no such door yet; `same` — nothing was committed; `read` — it was, and what is kept is up to
@@ -183,12 +177,11 @@ export class LedgerMirror {
 }
 
 /**
- * Runs the mirror until `stop`, which ends the requests under way. `workboardRows` = `off`: it stands. A ledger that
- * fails is no reason to restart anything.
+ * Runs the mirror until `stop`, which ends the requests under way. A ledger that fails is no reason to restart anything.
  */
 export function startLedgerMirror(
   app: Pick<AppContext, "db" | "config" | "logger">,
-  options: { mode?: () => Promise<WorkboardRowsMode>; store?: LedgerMirrorStore; fetchImpl?: typeof fetch } = {},
+  options: { store?: LedgerMirrorStore; fetchImpl?: typeof fetch } = {},
 ): { stop(): Promise<void> } {
   const { logger } = app;
   if ((app.config.ledgerPayoutsKey ?? null) === null) {
@@ -201,7 +194,6 @@ export function startLedgerMirror(
     keep: (input) => keepWbLedger(app.db, input),
     failing: (input) => markWbLedgerFailing(app.db, input),
   } satisfies LedgerMirrorStore;
-  const mode = options.mode ?? (() => workboardRowsMode(app));
   const mirror = new LedgerMirror(app, store, options.fetchImpl);
   const stopping = new AbortController();
   const { signal } = stopping;
@@ -212,11 +204,6 @@ export function startLedgerMirror(
     while (!signal.aborted) {
       const startedAt = Date.now();
       try {
-        if (await mode() === "off") {
-          mirror.forget();
-          await pause(OFF_LOOK_MS, signal);
-          continue;
-        }
         const turn = await mirror.turn(signal, failures === 0 ? logger : undefined);
         if (failures > 0) logger.info({ failures }, "The mirror of the ledger follows it again");
         failures = 0;

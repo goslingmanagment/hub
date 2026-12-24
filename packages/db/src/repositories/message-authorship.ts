@@ -245,7 +245,7 @@ export async function listInputMinutes(db: Database, input: Pick<DirectWindow, "
   }));
 }
 
-export interface PageAuthorshipDayRow {
+interface PageAuthorshipDayRow {
   pageId: number;
   pageLabel: string;
   platform: string;

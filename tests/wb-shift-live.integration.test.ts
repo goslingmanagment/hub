@@ -6,10 +6,6 @@ import { workKeyOf, type WbViewer, type WireRow } from "@agency_hub_core/shared"
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountShiftLiveExactly } from "../apps/runtime/src/services/workboard-compare/rows/accountShiftLive.ts";
-import { rowsCheck } from "../apps/runtime/src/services/workboard-compare/rows/check.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { shiftLiveKind } from "../apps/runtime/src/workboard/kinds/shiftLive.ts";
 import { workKind } from "../apps/runtime/src/workboard/kinds/work.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
@@ -136,20 +132,6 @@ describe("the rows of who waits in a shift going on", () => {
     expect((await rowsOf("lena"))[0]!.x).toMatchObject({ chats: {}, waits: [], late: [] });
     await team.query("insert into team_roles overriding system value select * from jsonb_populate_record(null::team_roles, $1::jsonb)", [JSON.stringify((role as { row: unknown }).row)]);
     await given("lena", team.pages.of);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("say what the old read counts, to each reader", async (context) => {
-    if (!testDb) return context.skip();
-    const boss = await reader("boss");
-    // Ten minutes on, the row is counted anew; between two counts what waits grows old by itself.
-    for (const minute of [0, 10]) {
-      bench.now = new Date(team.now + minute * MINUTE);
-      await bench.settle();
-      for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("bob"), await previewPrincipal(app, boss, team.users.anna)]) {
-        const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 1, now: bench.now }), [rowsCheck(accountShiftLiveExactly)]);
-        expect(reports.map(({ unanswered, differs, errors }) => ({ unanswered, differs: [...differs], errors })), principal.user.username).toEqual([{ unanswered: 0, differs: [], errors: [] }]);
-      }
-    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
 

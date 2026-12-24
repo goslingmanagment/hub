@@ -1,8 +1,6 @@
 import { sql } from "drizzle-orm";
-import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { Database } from "../client.ts";
-import { markShiftBookDirtyDays } from "./shift-book.ts";
 
 // Who sent each outgoing message (send-attribution-v1, 0286; Fansly and how
 // the text was written, 0305): raw SQL over client_send_attributions, like the
@@ -12,13 +10,6 @@ import { markShiftBookDirtyDays } from "./shift-book.ts";
 // decides who sent the message, to whom and when; how its text was written may be
 // said once later (a client that saw the send by its receipt alone says `unknown`
 // at once and names the button when the person's own action is seen).
-
-/**
- * A send recorded this long after it was made is late: the work it belongs to may be one the shift-rows job no longer
- * rewrites (a piece begun SHIFT_BOOK_FROZEN_HOURS ago), so its days are marked for the shift book. A day, not less: a
- * piece the send lies in may have begun most of a day before it.
- */
-export const LATE_SEND_MS = 24 * 3_600_000;
 
 /** The clients that observe a send and report it; the table's CHECK lists the same. */
 export const CLIENT_SEND_ATTRIBUTION_STORED_SOURCES = ["chatspace-extension", "fansly-extension"] as const;
@@ -144,15 +135,6 @@ export async function recordClientSendAttributions(
     const insertedRows = touched.rows.filter((row) => row.inserted);
     const written = new Set(insertedRows.map((row) => row.platform_message_id));
     const refined = new Set(touched.rows.filter((row) => !row.inserted).map((row) => row.platform_message_id));
-    // A send that arrives late (a day or more after it was made) moves the work of an old day: the shift book computes
-    // that day of the person live from now on (a send counts within its piece and the hour around it).
-    const lateBefore = Date.now() - LATE_SEND_MS;
-    const lateDays = insertedRows.flatMap((row) => {
-      const at = new Date(row.observed_at).getTime();
-      return at < lateBefore ? [at - 2 * 3_600_000, at, at + 3_600_000].map(moscowDayOfMs) : [];
-    });
-    if (lateDays.length > 0) await markShiftBookDirtyDays(tx, lateDays, "late send", { userId: input.userId });
-
     const stored = await tx.execute<{
       platform_message_id: string; user_id: string | number; fan_ref: string; conversation_ref: string | null;
       composed_with: ClientSendAttributionStoredComposedWith | null; observation_id: string | number;

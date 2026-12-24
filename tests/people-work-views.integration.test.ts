@@ -4,12 +4,12 @@ import { createFanslyPage, createModel } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { readPeopleWork, readPeopleWorkViews } from "../apps/runtime/src/services/chatter-shifts.ts";
+import { readPeopleWork, readPeopleWorkScopes } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
-// The team's shifts and their colleagues from ONE read (`readPeopleWorkViews`, used by `teamShiftJobs`): the view cut to
+// The team's shifts and their colleagues from ONE read (`readPeopleWorkScopes`): the view cut to
 // a lead's pages and everyone's on every page are exactly what two reads gave, and a shift of the owner's login is cut to
 // the pages BEFORE its sales are taken from it — on a page it held sales on it stays a shift, as a chatter's twin of it.
 
@@ -67,24 +67,23 @@ describe("everyone's work from one read", () => {
 
   it("is what the two reads gave: cut to the pages asked, and everyone's on every page", async (context) => {
     if (!testDb) return context.skip();
-    for (const scope of [[pages.a], "all"] as const) {
-      const views = await readPeopleWorkViews(app.db, { ...window, scope });
-      expect(views.scoped).toEqual(await readPeopleWork(app.db, { ...window, pages: scope }));
-      expect(views.everyone).toEqual(await readPeopleWork(app.db, { ...window, pages: "all" }));
-    }
+    const scopes = [[pages.a], "all"] as const;
+    const views = await readPeopleWorkScopes(app.db, { ...window, scopes });
+    for (const [index, scope] of scopes.entries()) expect(views.scoped[index]).toEqual(await readPeopleWork(app.db, { ...window, pages: scope }));
+    expect(views.everyone).toEqual(await readPeopleWork(app.db, { ...window, pages: "all" }));
   });
 
   it("keeps the owner's shift a shift on the pages it held sales on, holding none of them", async (context) => {
     if (!testDb) return context.skip();
-    const { scoped, everyone } = await readPeopleWorkViews(app.db, { ...window, scope: [pages.a] });
-    const twin = scoped.get(users.twin)!.work;
-    const owner = scoped.get(users.owner)!.work;
+    const { scoped: [scoped], everyone } = await readPeopleWorkScopes(app.db, { ...window, scopes: [[pages.a]] });
+    const twin = scoped!.get(users.twin)!.work;
+    const owner = scoped!.get(users.owner)!.work;
     expect(twin.map((one) => one.kind)).toContain("shift");
     expect(twin.find((one) => one.kind === "shift")!.salesSince.has("views-a")).toBe(true);
     expect(owner.map((one) => [one.kind, one.startedAt, one.endedAt])).toEqual(twin.map((one) => [one.kind, one.startedAt, one.endedAt]));
     expect(owner.every((one) => one.salesSince.size === 0)).toBe(true);
     // The page b alone: nothing of it on page a; everyone's has every page.
-    expect(scoped.has(users.other)).toBe(false);
+    expect(scoped!.has(users.other)).toBe(false);
     expect(everyone.get(users.other)!.work.some((one) => one.kind === "shift")).toBe(true);
     expect(everyone.get(users.owner)!.work.every((one) => one.salesSince.size === 0)).toBe(true);
   });

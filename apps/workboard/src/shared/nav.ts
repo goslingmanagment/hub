@@ -19,7 +19,7 @@ export const NAV_KEY = ["matters", "nav"] as const;
 export const homeKeyOf = (userId: number, preview: number | null) => ["workboard-home", userId, preview] as const;
 
 /** What of the menu no row has. */
-const asideOf = ({ learn, ruleFrom, ofapiEnabled }: WorkboardNavResponse): WbNavAside => ({ learn, ruleFrom, ofapiEnabled });
+const asideOf = ({ ownName, learn, ruleFrom, ofapiEnabled }: WorkboardNavResponse): WbNavAside => ({ username: ownName, learn, ruleFrom, ofapiEnabled });
 
 export type WorkboardNav = { data: WorkboardNavResponse | undefined; isError: boolean; isPending: boolean };
 

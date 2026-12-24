@@ -257,26 +257,6 @@ export function unpackMinutes(
   return rows;
 }
 
-/**
- * Of these pages, the ones with a minute of anyone (of `userIds`, when given) in [from, to), with their labels: the
- * pages a read of the window's minutes would name (`listChatterActivityMinutes`). One index probe a page.
- */
-export async function listPagesActiveIn(
-  db: Database,
-  input: { pageIds: readonly number[]; from: Date; to: Date; userIds?: readonly number[] | undefined },
-): Promise<Map<number, string>> {
-  if (input.pageIds.length === 0 || input.userIds?.length === 0) return new Map();
-  const result = await db.execute<{ id: string | number; label: string }>(sql`
-    select p.id, p.label from pages p
-     where p.id = any(${sql.param(input.pageIds.map(String))}::bigint[])
-       and exists (
-         select 1 from chatter_activity_minutes m
-          where m.page_id = p.id
-            and m.minute >= ${input.from.toISOString()}::timestamptz and m.minute < ${input.to.toISOString()}::timestamptz
-            ${personOf(sql`m.user_id`, { userIds: input.userIds })})`);
-  return new Map(result.rows.map((row) => [Number(row.id), row.label]));
-}
-
 export interface AuthoredSendMinuteRow {
   userId: number;
   pageId: number;

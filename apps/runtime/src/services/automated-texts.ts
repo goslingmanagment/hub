@@ -13,8 +13,6 @@ import {
 } from "@agency_hub_core/db";
 import { autoOpenings, isAutomatedText, normalizedText, wordsOf } from "@agency_hub_core/shared";
 
-import { memoOf, remembered } from "./read-memo.ts";
-
 export { autoOpenings, isAutomatedText, normalizedText, wordsOf };
 
 /** The openings' hash, whatever their order (the key of a stored shift, shift-numbers.ts, and of the texts read here). Pure. */
@@ -41,7 +39,7 @@ const sentTextsOfDays = new Map<string, SentTextsOfDay>();
 
 /** How long the texts read of a long window serve the same read again: a welcome new in the last minutes may wait this long. */
 const SENT_TEXTS_TTL_MS = 5 * 60_000;
-/** The long reads kept at most, per database (the api's memory has its own limits). */
+/** The long reads kept at most, per database. */
 const SENT_TEXTS_MAX = 128;
 
 interface SentTextsEntry { until: number; texts: Promise<string[]> }
@@ -56,8 +54,7 @@ const sentTextsCache = new WeakMap<object, Map<string, SentTextsEntry>>();
  * by itself, so a message of the window with an automated text is automated whatever window found the text. Kept in two
  * ways. A few days of the pages named (the sales of a day, a shift) — page by page and day by day in this process
  * (`textsOfDays`). The 30-day reads of «Продажи» and «Статистика» — SENT_TEXTS_TTL_MS for the same days, pages and
- * templates: in the api in the process's one memory (read-memo.ts), the same for both its pools; with the memory switched
- * off, in a map of the same life.
+ * templates (`keptSentTexts`).
  */
 export async function readAutomatedSentTexts(
   db: Database,
@@ -82,12 +79,7 @@ export async function readAutomatedSentTexts(
     const candidates = await listAutomatedTextCandidates(db, { from, to, pages, openings, unicodeTemplates });
     return candidates.filter((text) => isAutomatedText(text, openings));
   };
-  return [...await remembered({ db }, `sentTexts|${key}`, {
-    drops: [],
-    freshMs: SENT_TEXTS_TTL_MS,
-    serveMs: SENT_TEXTS_TTL_MS,
-    bypass: () => keptSentTexts(memoOf({ db }) ?? db, key, read),
-  }, read)];
+  return [...await keptSentTexts(db, key, read)];
 }
 
 /**
@@ -135,7 +127,7 @@ async function textsOfDays(
   return [...found];
 }
 
-/** The texts of a long window without the api's memory: kept SENT_TEXTS_TTL_MS per `scope`. */
+/** The texts of a long window, kept SENT_TEXTS_TTL_MS for each database handle (`scope`). */
 function keptSentTexts(scope: object, key: string, read: () => Promise<string[]>): Promise<string[]> {
   const now = Date.now();
   let kept = sentTextsCache.get(scope);

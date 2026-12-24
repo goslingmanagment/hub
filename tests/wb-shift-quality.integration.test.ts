@@ -5,10 +5,6 @@ import { workKeyOf, type WbShiftQualityDoc, type WbViewer, type WireRow } from "
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { refreshShiftNumbers } from "../apps/runtime/src/services/shift-numbers.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { accountShiftNumbersExactly } from "../apps/runtime/src/services/workboard-compare/rows/accountShiftNumbers.ts";
-import { teamChatterNumbersExactly } from "../apps/runtime/src/services/workboard-compare/rows/teamChatterNumbers.ts";
-import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { personKind } from "../apps/runtime/src/workboard/kinds/person.ts";
 import { shiftQualityKind } from "../apps/runtime/src/workboard/kinds/shiftQuality.ts";
 import { workKind } from "../apps/runtime/src/workboard/kinds/work.ts";
@@ -19,8 +15,8 @@ import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WorkFixture } from "./helpers/workboard-work.ts";
 
-// The rows of what a shift came to. They say what the old reads count from the same messages; a closed shift is the
-// job's stored one; a shift going on is counted anew every minute, and a minute nothing happened in changes no row.
+// The rows of what a shift came to. A closed shift is the job's stored one; a shift going on is counted anew every
+// minute, and a minute nothing happened in changes no row.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -68,15 +64,9 @@ describe("the rows of a shift's numbers", () => {
     expect(await alone.failed()).toEqual([]);
   }, TOUCH_TIMEOUT_MS);
 
-  it("say what the old reads count, to each reader", async (context) => {
+  it("count a shift by its messages", async (context) => {
     if (!testDb) return context.skip();
     await bench.settle();
-    const boss = await reader("boss");
-    for (const principal of [boss, await reader("lena"), await reader("anna"), await reader("bob"), await previewPrincipal(app, boss, team.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, principal, { days: 8, now: bench.now }), [teamChatterNumbersExactly, accountShiftNumbersExactly]);
-      expect(reports.map(({ operation, unanswered, differs, errors }) => ({ operation, unanswered, differs: [...differs], errors })), principal.user.username)
-        .toEqual(["teamChatterNumbers", "accountShiftNumbers"].map((operation) => ({ operation, unanswered: 0, differs: [], errors: [] })));
-    }
     // The fixture's shift, by hand: four PPVs of which the offer, the payment and the order say three were bought; two answers
     // after three minutes; the fan welcomed by the page and the one whose answer was taken back wait on.
     const going = (await rowsOf("anna")).find((row) => row.i === workKeyOf(team.users.anna, team.minute - 90 * MINUTE))!;

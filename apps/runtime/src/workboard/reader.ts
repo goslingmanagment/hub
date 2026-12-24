@@ -8,7 +8,6 @@ import { canAccessPage, type HumanAuthPrincipal } from "../services/auth.ts";
 import { ForbiddenError, NotFoundError } from "../services/errors.ts";
 import { narrowNeeds } from "./depths.ts";
 import { WB_KINDS } from "./registry.ts";
-import { servedFromRows } from "./rows-read.ts";
 import { wbViewerOf } from "./viewer.ts";
 
 /** What a request asks to be shown: everything the person has, or what the screens beside a chat are made of. */
@@ -25,11 +24,9 @@ export interface WbReader {
 }
 
 /**
- * Whoever asks for the rows, by the rights they have at this moment. Refused: whoever is not served from the rows (404, as
- * if there were no such address), a device token that asks for everything (403).
+ * Whoever asks for the rows, by the rights they have at this moment. Refused: a device token that asks for everything (403).
  */
 export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, ask: WbReaderAsk): Promise<WbReader> {
-  if (!await servedFromRows(app, principal)) throw new NotFoundError();
   if (ask.scope === "all") {
     if (principal.authMethod !== "session") throw new ForbiddenError("A device token reads the rows with scope=narrow");
     return { viewer: await wbViewerOf(app, principal), only: null };

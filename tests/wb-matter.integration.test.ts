@@ -4,10 +4,7 @@ import { closeMatter } from "@agency_hub_core/db";
 import { mattersListBuilder, mattersWaitingBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
-import { mattersListCheck } from "../apps/runtime/src/services/workboard-compare/rows/mattersList.ts";
-import { mattersWaitingCheck } from "../apps/runtime/src/services/workboard-compare/rows/mattersWaiting.ts";
-import { workboardNavCheck } from "../apps/runtime/src/services/workboard-compare/rows/workboardNav.ts";
+import { readMattersList } from "../apps/runtime/src/services/matters.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
@@ -15,6 +12,7 @@ import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
 
@@ -26,8 +24,6 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 /** Every column of every table the fixture has a row in, one by one. */
 const TOUCH_TIMEOUT_MS = 240_000;
 const KINDS = ["matter", "matterCheck", "waitingOrders"] as const;
-/** What the menu is made of beside them: whose it is, their sources, the pages of «Пульс». */
-const MENU = [...KINDS, "page", "person", "burst", "presence", "pulse", "pulsePage", "sourceSync", "sourceFan", "sourceTexts", "sourceView", "sourceHealth", "source"];
 const HOUR = 3_600_000;
 
 let testDb: StartedTestDatabase | null = null;
@@ -98,35 +94,26 @@ describe("the rows of «Ждут вас»", () => {
     await testDb?.stop();
   });
 
-  it("say what the old reads say, to each reader", async (context) => {
+  it("say what the console's and the agents' list says, to each reader", async (context) => {
     if (!testDb) return context.skip();
     expect(await bench.failed()).toEqual([]);
     const boss = await teams.reader("boss");
     const readers = await Promise.all((["lena", "anna", "anna2", "boris"] as const).map((login) => teams.reader(login)));
     for (const reader of [boss, ...readers, await previewPrincipal(app, boss, teams.users.anna)]) {
-      const reports = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: bench.now }), [mattersListCheck, mattersWaitingCheck]);
-      expect(reports.map(({ operation, asked, unanswered, differs, errors }) => ({ operation, asked, unanswered, differs: [...differs], errors })), reader.user.username).toEqual([
-        { operation: "mattersList", asked: 3, unanswered: 0, differs: [], errors: [] },
-        { operation: "mattersWaiting", asked: 2, unanswered: 0, differs: [], errors: [] },
-      ]);
+      await sameByBoth(app, {
+        builder: mattersListBuilder,
+        // Told there besides: when a matter and a kind were last confirmed.
+        count: async (inApp, one, query, now) => {
+          const { matters, kinds, serverNow } = await readMattersList(inApp, one, { state: "open", ...query }, now);
+          return {
+            matters: matters.map(({ id, kind, title, object, pageLabels, owner, mine, money, evidence, link, openedAt }) =>
+              ({ id, kind, title, object, pageLabels, owner, mine, money, evidence, link, openedAt })),
+            kinds: kinds.map(({ kind, open, checked }) => ({ kind, open, checked })),
+            serverNow,
+          };
+        },
+      }, reader, [{ limit: 500 }, { view: "inbox", limit: 500 }, { limit: 1 }], bench.now);
     }
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("give the menu its number", async (context) => {
-    if (!testDb) return context.skip();
-    const wide = new RowsBench(testDb.pool, WB_KINDS.filter((kind) => MENU.includes(kind.kind)));
-    await wide.settle();
-    const boss = await teams.reader("boss");
-    const readers = await Promise.all((["lena", "anna", "anna2", "carl", "boris"] as const).map((login) => teams.reader(login)));
-    const asked: number[] = [];
-    for (const reader of [boss, ...readers, await previewPrincipal(app, boss, teams.users.anna)]) {
-      const [report] = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: wide.now }), [workboardNavCheck]);
-      expect({ unanswered: report!.unanswered, differs: [...report!.differs], errors: report!.errors }, reader.user.username).toEqual({ unanswered: 0, differs: [], errors: [] });
-      asked.push(report!.asked);
-    }
-    // This owner is nobody in the registry: their menu is the old read's.
-    expect(asked).toEqual([0, 1, 1, 1, 1, 1, 1]);
-    await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("give each reader these fields and no others", async (context) => {

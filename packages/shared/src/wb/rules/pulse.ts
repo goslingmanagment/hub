@@ -22,7 +22,7 @@ type InQueue = (row: WbPulseQueued, now: number) => boolean;
 const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row, now);
 
 /** The queues of Workboard's «Пульс» (screens/fans/pulse/model.ts `collections`) as filters of a finished row: they group
- * what `pulseRow` decided and decide nothing. «Отложены» and «Просмотрено» are marks of a browser and are not here. */
+ * what the rule decided and decide nothing. «Отложены» and «Просмотрено» are marks of a browser and are not here. */
 export const PULSE_QUEUES = {
   shift: seen((r) => r.shift),
   reconnect: seen((r) => r.reconnect),

@@ -9,7 +9,7 @@ import type { ComputedWork, WorkOfRows } from "./work.ts";
 /**
  * What the shifts' money is counted of when it is counted of the rows (team-money.ts, own-stats-rows.ts). A sale's home is
  * written in its row, so nothing is settled here by who wrote last: the days before the screens count by the rule of whose
- * a sale is are the old read's.
+ * a sale is are counted of the tables (apps/runtime team-shift-sales.ts).
  */
 
 /** What the money is counted by (the row of kind `dayPage` of no day). */

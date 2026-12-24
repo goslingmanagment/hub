@@ -9,7 +9,7 @@ import { tierNeeds } from "./depths.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
 import { wbRightsOf, type WbReader } from "./reader.ts";
 import { filled, inWbSnapshot } from "./rows-read.ts";
-import { wbKindOf, wireOf } from "./wire.ts";
+import { wireOf } from "./wire.ts";
 
 /** Rows by the parts a reader names, in answers of a bearable size: what is left is asked for by the answer's own word. */
 
@@ -67,7 +67,7 @@ export async function readPortion(tx: Database, { viewer }: WbReader, moment: Wb
 
   for (const [at, need] of asked.needs.entries()) {
     const later = asked.needs.slice(at + 1);
-    if (!filled(moment.kinds, need)) {
+    if (!filled(moment.kinds, need.kind)) {
       portion.absent.push(need);
       continue;
     }
@@ -76,11 +76,7 @@ export async function readPortion(tx: Database, { viewer }: WbReader, moment: Wb
       const seen = new Set((await readWbKeys(tx, { ...need, keys }, null, keys.length)).filter((row) => visible(row.audience, viewer)).map((row) => row.key));
       const cut = await give(need, keys.filter((key) => seen.has(key)));
       const done = cut === null ? keys : keys.filter((key) => cut.stoppedAfter !== null && key <= cut.stoppedAfter);
-      // One not found of a kind that starts on some day may be of a day before: the old read knows.
-      const known = wbKindOf(need.kind)?.since === undefined ? done : done.filter((key) => seen.has(key));
-      const unknown = done.filter((key) => !known.includes(key));
-      if (known.length > 0) portion.sets.push({ ...need, keys: known });
-      if (unknown.length > 0) portion.absent.push({ ...need, keys: unknown });
+      if (done.length > 0) portion.sets.push({ ...need, keys: done });
       portion.whole = portion.rows.length;
       if (cut === null) continue;
       portion.rest = { needs: [{ ...need, keys: keys.slice(done.length) }, ...later], after: null };

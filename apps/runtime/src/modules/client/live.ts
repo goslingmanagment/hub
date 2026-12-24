@@ -14,9 +14,9 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
 import { readShiftReviewChat, readShiftReviewSearch, readShiftReviewSummary } from "../../services/shift-review.ts";
-import { readWorkboardLive } from "../../services/workboard-live.ts";
-import { readNavAside, readWorkboardNav } from "../../services/workboard-nav.ts";
-import { fromRows, servedFromRows } from "../../workboard/rows-read.ts";
+import { readNavAside } from "../../services/workboard-nav.ts";
+import { readWorkboardLive } from "../../workboard/live.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { sharedShiftReview } from "./shift-review-read.ts";
 
@@ -33,7 +33,7 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
     requireHumanPrincipal(principal);
     const abort = replyAbortSignal(reply);
     try {
-      return await readWorkboardLive(appContext, ctx, principal, query, abort.signal);
+      return await readWorkboardLive(appContext, ctx.feed, principal, query, abort.signal);
     } finally {
       abort.dispose();
     }
@@ -50,9 +50,7 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
   }, async (request): Promise<WorkboardNavResponse> => {
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
-    const old = () => readWorkboardNav(appContext, principal);
-    if (!await servedFromRows(appContext, principal)) return old();
-    return await fromRows(appContext, principal, workboardNavBuilder, await readNavAside(appContext, principal), old) ?? await old();
+    return fromRows(appContext, principal, workboardNavBuilder, await readNavAside(appContext, principal));
   });
 
   /** The reader and the review the three parts are cut from (one computation for whatever is asked at once). */

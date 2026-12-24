@@ -10,7 +10,7 @@ import type { WbComputed, WbKind } from "../kind.ts";
 import type { WbRead } from "../read.ts";
 
 const DAY_MS = 86_400_000;
-/** The first day the activity is whole of (`shift_book_coverage`). */
+/** The first day the activity is whole of. */
 const SINCE = "2026-10-15";
 const SINCE_MS = moscowDayStartMs(SINCE);
 /** What a person did further than this from the start of a piece says nothing of it: no piece is longer, and no two are joined over such a break. */

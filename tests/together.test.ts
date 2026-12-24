@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createDb, type Database } from "@agency_hub_core/db";
 
 import { readAgentTeamSales } from "../apps/runtime/src/services/agent-team-sales.ts";
-import { readWholeWork } from "../apps/runtime/src/services/chatter-shifts.ts";
+import { readPeopleWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { computeSaleHomes, registrySlots } from "../apps/runtime/src/services/sale-homes.ts";
 import { runReads, together } from "../apps/runtime/src/services/together.ts";
 
@@ -65,7 +65,7 @@ describe("the reads of whose a sale is", () => {
   const reads: Array<[string, (db: Database) => Promise<unknown>]> = [
     ["computeSaleHomes", (db) => computeSaleHomes(db, { ...window, slots: registrySlots(db) })],
     ["readAgentTeamSales", (db) => readAgentTeamSales(db, { ...window, pages: [{ id: 1, label: "p-1" }] })],
-    ["readWholeWork", (db) => readWholeWork(db, window)],
+    ["readPeopleWork", (db) => readPeopleWork(db, { ...window, pages: "all" })],
   ];
 
   it.each(reads)("%s never sends two statements at once in a transaction, and does on the pool", async (_name, read) => {

@@ -4,7 +4,7 @@ import type { Database } from "../client.ts";
 import { pairUnlocksWithPurchases, type PurchaseCandidate, type UnlockCandidate } from "./onlyfans-unlocks.ts";
 import { notOwnAccountChatSql } from "./shift-sql.ts";
 
-// The reads of Workboard's five live numbers of a going shift (`accountShiftLive`, apps/runtime services/shift-live.ts)
+// The reads of Workboard's five live numbers of a going shift (`accountShiftLive`, apps/runtime shift-live-facts.ts)
 // beside the review's own reads (shift-review.ts): the fans who paid in the shift, the page's sends the archive lacks
 // yet, whether a fan is online, the fans' names, and the pages whose event stream stopped. Read-only, database only.
 // No read here names an amount or who sold: the live numbers say that a fan paid and waits, never for how much or whose

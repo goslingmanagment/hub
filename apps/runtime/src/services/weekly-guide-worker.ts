@@ -83,7 +83,7 @@ export async function refreshWeeklyGuides(app: Pick<AppContext, "db" | "config">
   const pages = [...new Set(changed.flatMap((item) => [...item.pageIds]))];
   // The shifts service returns both the requested three weeks AND its preceding three weeks.
   const read = await teamShiftSalesRead(app.db, {
-    days: 21, until: addDays(monday, -1), now, pages: "all", book: true,
+    days: 21, until: addDays(monday, -1), now, pages: "all",
   });
   const traffic = await weeklyGuideTraffic(app.db, pages, new Date(moscowDayStart(addDays(monday, -43))), new Date(moscowDayStart(monday)));
   for (const { id, users, plan, roster, prior } of changed) {

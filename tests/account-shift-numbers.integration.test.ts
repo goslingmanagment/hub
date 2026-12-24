@@ -2,11 +2,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setSaleRuleSwitch } from "@agency_hub_core/db";
 import { shiftReportDay } from "@agency_hub_core/look";
+import { accountShiftNumbersBuilder } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { readAccountShiftNumbers } from "../apps/runtime/src/services/account-shift-numbers.ts";
-import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { checkAccountNumbersQuery } from "../apps/runtime/src/services/chatter-numbers.ts";
 import { readAccountChatterStats } from "../apps/runtime/src/services/chatter-stats.ts";
+import { fromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -22,7 +24,7 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let pageId = 0;
-const users = { nights: 0, live: 0, edge: 0, middle: 0, going: 0, teammate: 0 };
+const users = { nights: 0, live: 0, edge: 0, going: 0, teammate: 0 };
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 const started = new Date();
@@ -47,7 +49,7 @@ async function shift(userId: number, from: Date, to: Date) {
   [pageId, base, userId, from, to]);
 }
 
-function principalOf(userId: number, username: string, extra: Partial<AuthPrincipal> = {}): AuthPrincipal {
+function principalOf(userId: number, username: string, extra: Partial<HumanAuthPrincipal> = {}): HumanAuthPrincipal {
   return {
     authMethod: "session",
     authSessionId: 1,
@@ -57,8 +59,11 @@ function principalOf(userId: number, username: string, extra: Partial<AuthPrinci
     },
     assignedPageIds: [pageId],
     ...extra,
-  } as AuthPrincipal;
+  } as HumanAuthPrincipal;
 }
+
+type Asked = Parameters<typeof accountShiftNumbersBuilder.build>[1];
+const numbersOf = (principal: HumanAuthPrincipal, query: Asked) => fromRows(app, principal, accountShiftNumbersBuilder, query);
 
 /** A person of the registry behind a login, working these pages. */
 async function personOf(userId: number, code: string, pageIds: readonly number[]) {
@@ -81,7 +86,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     const model = await createModel(app.db, { slug: "numbers", name: "Numbers" });
     pageId = (await createFanslyPage(app.db, { modelId: model!.id, label: "numbers-a" }))!.id;
     for (const [key, username] of [
-      ["nights", "numbers-nights"], ["live", "numbers-live"], ["edge", "numbers-edge"], ["middle", "numbers-middle"],
+      ["nights", "numbers-nights"], ["live", "numbers-live"], ["edge", "numbers-edge"],
       ["going", "numbers-going"], ["teammate", "numbers-teammate"],
     ] as const) {
       await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
@@ -110,7 +115,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     await shift(users.nights, at(until, "22:00"), at(addDays(base, 4), "06:00"));
     const me = principalOf(users.nights, "numbers-nights");
 
-    const numbers = await readAccountShiftNumbers(app, me, { days: 3, until });
+    const numbers = await numbersOf(me, { days: 3, until });
     const stats = await readAccountChatterStats(app, me, { days: 3, until });
     const starts = (list: ReadonlyArray<{ startedAt: string }>) => list.map((one) => Date.parse(one.startedAt)).sort((a, b) => a - b);
     expect(numbers.shifts).toHaveLength(2);
@@ -121,10 +126,10 @@ describe("a person's own numbers by `days`/`until`", () => {
     expect(numbers.to).toBe(at(addDays(base, 4), "00:00").toISOString());
 
     // `from`/`to` keep the old window: the shifts whose middle falls in it, the evening's night too.
-    const legacy = await readAccountShiftNumbers(app, me, { from: at(first, "00:00").toISOString(), to: at(addDays(base, 4), "00:00").toISOString() });
+    const legacy = await numbersOf(me, { from: at(first, "00:00").toISOString(), to: at(addDays(base, 4), "00:00").toISOString() });
     expect(legacy.shifts.map((one) => shiftReportDay(one.startedAt, one.endedAt)).sort()).toEqual([base, first, addDays(base, 2)]);
     // The two windows at once are refused.
-    await expect(readAccountShiftNumbers(app, me, { days: 3, from: at(first, "00:00").toISOString() })).rejects.toThrow(/days/);
+    expect(() => checkAccountNumbersQuery({ days: 3, from: at(first, "00:00").toISOString() }, new Date())).toThrow(/days/);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("averages the period's quality over its closed shifts alone", async (context) => {
@@ -134,7 +139,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
     await shift(users.live, new Date(minute - 180 * MINUTE), new Date(minute - MINUTE));
 
-    const full = await readAccountShiftNumbers(app, principalOf(users.live, "numbers-live"), { days: 2 });
+    const full = await numbersOf(principalOf(users.live, "numbers-live"), { days: 2 });
     expect(full.shifts.map((one) => one.ongoing).sort()).toEqual([false, true]);
     expect(full.period.shifts).toBe(2);
     expect(full.period.quality.shifts).toBe(1);
@@ -150,7 +155,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     await shift(users.edge, at(base, "22:00"), at(first, "06:00"));
     const me = principalOf(users.edge, "numbers-edge");
 
-    const numbers = await readAccountShiftNumbers(app, me, { days: 3, until, groupBy: "day" });
+    const numbers = await numbersOf(me, { days: 3, until, groupBy: "day" });
     expect(numbers.daily).toEqual([{ date: first, numbers: numbers.period.numbers, quality: numbers.period.quality }]);
     const stats = await readAccountChatterStats(app, me, { days: 3, until });
     expect(numbers.shifts.map((one) => [one.startedAt, shiftReportDay(one.startedAt, one.endedAt)])).toEqual([[at(base, "22:00").toISOString(), first]]);
@@ -158,36 +163,12 @@ describe("a person's own numbers by `days`/`until`", () => {
     expect(numbers.period.shifts).toBe(1);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("with the screens' rule off, takes a shift by its middle, as the stats do", async (context) => {
-    if (!testDb) return context.skip();
-    const base = dayBack(13);
-    const first = addDays(base, 1);
-    const until = addDays(base, 3);
-    // 20:00 the evening before to 04:30: the evening's by the rule, the window's by its middle (00:15).
-    await shift(users.middle, at(base, "20:00"), at(first, "04:30"));
-    // 21:59 on the window's last day to 06:00: that day's by the rule, the next day's by its middle (02:00).
-    await shift(users.middle, at(until, "21:59"), at(addDays(base, 4), "06:00"));
-    const me = principalOf(users.middle, "numbers-middle");
-    const byRule = await readAccountShiftNumbers(app, me, { days: 3, until });
-    expect(byRule.shifts.map((one) => one.startedAt)).toEqual([at(until, "21:59").toISOString()]);
-
-    await setSaleRuleSwitch(app.db, { screensFrom: null, setBy: "test", at: new Date() });
-    try {
-      const numbers = await readAccountShiftNumbers(app, me, { days: 3, until });
-      const stats = await readAccountChatterStats(app, me, { days: 3, until });
-      expect(numbers.shifts.map((one) => one.startedAt)).toEqual([at(base, "20:00").toISOString()]);
-      expect(stats.shifts.map((one) => one.startedAt)).toEqual(numbers.shifts.map((one) => one.startedAt));
-    } finally {
-      await setSaleRuleSwitch(app.db, { screensFrom: dayBack(20), setBy: "test", at: new Date() });
-    }
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
   it("counts a window of one shift going on and averages no quality of it", async (context) => {
     if (!testDb) return context.skip();
     const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
     await shift(users.going, new Date(minute - 180 * MINUTE), new Date(minute - MINUTE));
 
-    const numbers = await readAccountShiftNumbers(app, principalOf(users.going, "numbers-going"), { days: 2 });
+    const numbers = await numbersOf(principalOf(users.going, "numbers-going"), { days: 2 });
     expect(numbers.shifts.map((one) => one.ongoing)).toEqual([true]);
     expect(numbers.period.shifts).toBe(1);
     expect(numbers.period.workedMinutes).toBe(numbers.shifts[0]!.workedMinutes);
@@ -199,7 +180,7 @@ describe("a person's own numbers by `days`/`until`", () => {
     const day = dayBack(3);
     await personOf(users.teammate, "numbers-teammate", [pageId]);
     await shift(users.teammate, at(day, "10:00"), at(day, "13:00"));
-    const numbers = await readAccountShiftNumbers(app, principalOf(users.teammate, "numbers-teammate"), { days: 7 });
+    const numbers = await numbersOf(principalOf(users.teammate, "numbers-teammate"), { days: 7 });
     expect(numbers.shifts.map((one) => [one.userId, one.pages])).toEqual([[users.teammate, ["numbers-a"]]]);
     expect(numbers.team?.people).toBe(1);
   }, INTEGRATION_TEST_TIMEOUT_MS);
