@@ -1,6 +1,5 @@
-import { usePrefetchQuery } from "@tanstack/react-query";
+import { usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import type { SpenderDetailResponse } from "@agency_hub_core/contracts";
-import { spenderDetailQuery, useSpenderDetail } from "@/screens/fans/data";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
@@ -9,19 +8,19 @@ import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { changeDirection, formatDay, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { SOURCE_LABELS } from "@agency_hub_core/ui/console/revenueDisplay";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { lastPurchaseKind, periodColumn, previousPhrase, spenderPeriodOf } from "../fanWords.js";
-import type { PayerRow } from "../useAllPayers.js";
+import { fanMoneyQueries } from "../fanAhead.js";
+import { lastPurchaseKind, periodColumn, previousPhrase } from "../fanWords.js";
+import type { PayerRow } from "./useListRow.js";
 
 type Detail = SpenderDetailResponse;
 
 /** The two reads of the money block: the screen's period, and all time unless it is that. */
 export function useFanMoney(platform: string, platformUserId: string, pageLabel: string, period: string) {
-  const ofPeriod = { scope: "page", pageLabel, period: spenderPeriodOf(period) };
-  const ofAllTime = { scope: "page", pageLabel, period: "lifetime" };
-  usePrefetchQuery(spenderDetailQuery(platform, platformUserId, ofAllTime));
-  usePrefetchQuery(spenderDetailQuery(platform, platformUserId, ofPeriod));
-  const windowQuery = useSpenderDetail(platform, platformUserId, ofPeriod);
-  const lifetimeQuery = useSpenderDetail(platform, platformUserId, ofAllTime);
+  const { ofAllTime, ofPeriod } = fanMoneyQueries(platform, platformUserId, pageLabel, period);
+  usePrefetchQuery(ofAllTime);
+  usePrefetchQuery(ofPeriod);
+  const windowQuery = useQuery(ofPeriod);
+  const lifetimeQuery = useQuery(ofAllTime);
   return { windowQuery, lifetimeQuery: period === "all" ? windowQuery : lifetimeQuery };
 }
 
@@ -29,30 +28,32 @@ export function useFanMoney(platform: string, platformUserId: string, pageLabel:
  * The money strip: all time is the answer, the period beside it, the last purchase,
  * and over every page of the platform the viewer sees. No answer is «—», never a zero.
  */
-export function FanMoneyTiles({ money, pageLabel, platformName, period, row, lastTransactionAt, waiting }: {
+export function FanMoneyTiles({ money, pageLabel, platformName, period, row, last, lastTransactionAt, waiting }: {
   money: ReturnType<typeof useFanMoney>;
   pageLabel: string;
   platformName: string;
   period: string;
-  row: PayerRow | null | undefined;
+  /** What the list just left says of him: all time, until its own read comes. */
+  row: PayerRow | undefined;
+  last: PayerRow["lastTransaction"];
   lastTransactionAt: string | null;
   /** The fan's own read has not come: «Покупок не было» is not known yet. */
   waiting: boolean;
 }) {
   const { windowQuery, lifetimeQuery } = money;
   const lifetime = lifetimeQuery.data;
+  const allTime = lifetime ?? (lifetimeQuery.isError ? undefined : row);
   const window = windowQuery.data;
   const loading = (query: { data: unknown; isError: boolean }) => query.data === undefined && !query.isError;
   const noAnswer = <span className="stat-meta-error">Hub не ответил</span>;
   const pages = lifetime?.pages.length ?? 0;
-  const last = row?.lastTransaction ?? null;
   const lastAt = last?.occurredAt ?? lastTransactionAt;
 
   return (
     <StatGrid className="fan-tiles">
       <Stat
         label="За всё время"
-        value={lifetime ? formatMills(lifetime.metrics.lifetime.scopeCreatorNetAmountMills) : loading(lifetimeQuery) ? <Skeleton width={120} /> : "—"}
+        value={allTime ? formatMills(allTime.metrics.lifetime.scopeCreatorNetAmountMills) : loading(lifetimeQuery) ? <Skeleton width={120} /> : "—"}
         meta={!lifetime && lifetimeQuery.isError ? noAnswer : `на ${pageLabel}`}
       />
       {period !== "all" && (

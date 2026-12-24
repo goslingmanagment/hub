@@ -120,17 +120,16 @@ function serializePage(page: {
   };
 }
 
-async function resolveConversationHistorySyncUx(
-  app: AppContext,
-  pageId: number,
-  freshness: Awaited<ReturnType<typeof getPageDmSyncCoverage>>,
-) {
-  const snapshot = await getSyncStatusSnapshot(app, {
-    pageIds: [pageId],
-    // Preview UX consumes only the message domains; retain the shared
-    // snapshot's global task context for queue siblings.
-    monitorStreams: ["dm_conversations"],
-  });
+async function resolveConversationHistorySyncUx(app: AppContext, pageId: number) {
+  const [freshness, snapshot] = await Promise.all([
+    getPageDmSyncCoverage(app.db, pageId),
+    getSyncStatusSnapshot(app, {
+      pageIds: [pageId],
+      // Preview UX consumes only the message domains; retain the shared
+      // snapshot's global task context for queue siblings.
+      monitorStreams: ["dm_conversations"],
+    }),
+  ]);
   const page = snapshot.pages[0];
   const conversationSyncUx = page ? mapDomainBlockToSyncUx(page.blocks.messages_live) : null;
   const messageSyncUx = page ? mapDomainBlockToSyncUx(page.blocks.messages_history) : null;
@@ -172,7 +171,7 @@ export async function getPageConversationPreviewReport(
   // The store the page's readers read (step 4, S4-08): message_archive on a
   // page the Fansly Sync Engine runs live, page_dm_messages elsewhere.
   const store = await readDmReaderStore(app.db, page.id);
-  const [preview, freshness, chatAccess] = await Promise.all([
+  const [preview, messageSyncUx, chatAccess] = await Promise.all([
     getPageConversationPreview(app.db, {
       platformAccountId: page.id,
       platformConversationId: params.platformConversationId,
@@ -180,15 +179,13 @@ export async function getPageConversationPreviewReport(
       liveOverlay,
       store,
     }),
-    getPageDmSyncCoverage(app.db, page.id),
+    resolveConversationHistorySyncUx(app, page.id),
     readChatAccessEpisode(app, page.id, params.platformConversationId),
   ]);
 
   if (!preview) {
     throw new NotFoundError("Conversation preview was not found");
   }
-
-  const messageSyncUx = await resolveConversationHistorySyncUx(app, page.id, freshness);
 
   return {
     page: serializePage(page),

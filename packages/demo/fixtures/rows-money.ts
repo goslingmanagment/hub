@@ -125,7 +125,7 @@ export const moneyRows: DemoRows = {
 
   customDetail: (request) => demoCustomsSeen(request).map(({ detail: { order, actions: _actions, serverNow: _now, history, ...detail } }) => ({
     i: String(order.id), ...onPage(order.pageLabel),
-    x: { ...detail, card: order.card, history: history.map((item) => ({ ...item, agentKeyId: agentKeyOf(item.actor) })) },
+    x: { ...detail, conversationRef: detail.conversationRef ?? null, card: order.card, history: history.map((item) => ({ ...item, agentKeyId: agentKeyOf(item.actor) })) },
   })),
 
   customBoard: (request) => {

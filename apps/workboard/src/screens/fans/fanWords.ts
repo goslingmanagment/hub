@@ -59,7 +59,7 @@ interface ChatMoments {
 }
 
 /** The fan wrote last. A mass message counts as an answer here: «Как это считается» says so. */
-export function isAwaitingReply(chat: ChatMoments): boolean {
+function isAwaitingReply(chat: ChatMoments): boolean {
   const fanAt = timestamp(chat.lastFanMessageAt);
   if (fanAt === null) return false;
   const modelAt = timestamp(chat.lastModelMessageAt);

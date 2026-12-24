@@ -76,11 +76,12 @@ export function FanOtherPages({ detail, platform, platformUserId, platformName, 
 }
 
 /** «Переписка»: the last 25 messages, read only. */
-export function FanChat({ pageLabel, platform, conversationId, rowState, owner }: {
+export function FanChat({ pageLabel, platform, conversationId, waiting, owner }: {
   pageLabel: string;
   platform: string;
   conversationId: string | null;
-  rowState: { isError: boolean; settled: boolean; refetch: () => unknown };
+  /** The fan's own read has not come: «Переписки нет» is not known yet. */
+  waiting: boolean;
   owner: boolean;
 }) {
   return (
@@ -91,12 +92,10 @@ export function FanChat({ pageLabel, platform, conversationId, rowState, owner }
         </div>
       </div>
       <div className="card-body">
-        {!rowState.settled ? (
+        {waiting ? (
           <ChatSkeleton />
         ) : conversationId ? (
           <ChatPreviewPanel pageLabel={pageLabel} platformConversationId={conversationId} platform={platform} owner={owner} />
-        ) : rowState.isError ? (
-          <NoAnswerPanel retry={rowState.refetch} />
         ) : (
           <p className="fan-muted-line">Переписки с этим фаном в Hub нет.</p>
         )}

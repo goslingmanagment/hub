@@ -694,6 +694,15 @@ function spenderPeriodIssues(
   return issues;
 }
 
+/** The chat and the account answer are one page's: over several pages there is nobody to ask about them. */
+function spenderPageFilterIssues(
+  value: { scope: string; awaitingReply?: boolean | undefined; accountLookupMissed?: boolean | undefined },
+): SpenderFieldIssue[] {
+  return (["awaitingReply", "accountLookupMissed"] as const)
+    .filter((filter) => value[filter] && value.scope !== "page")
+    .map((filter) => ({ path: [filter], message: `\`${filter}\` is only supported for page scope` }));
+}
+
 function addSpenderIssues(
   issues: SpenderFieldIssue[],
   context: { addIssue: (issue: { code: "custom"; path: string[]; message: string }) => void },
@@ -711,9 +720,13 @@ export const spenderListQuerySchema = spenderScopeFieldsSchema
     sortBy: spenderSortByEnum.optional(),
     sortDir: sortDirEnum.optional(),
     retentionStatus: spenderRetentionStatusEnum.optional(),
+    /** Whose newest message in his newest visible chat is his own (a mass message counts as an answer). */
+    awaitingReply: queryBooleanSchema.optional(),
+    /** Whom the page's latest account answer did not return (`accountLookupMissAt`). */
+    accountLookupMissed: queryBooleanSchema.optional(),
   })
   .superRefine((value, context) => {
-    addSpenderIssues([...spenderScopeIssues(value), ...spenderPeriodIssues(value)], context);
+    addSpenderIssues([...spenderScopeIssues(value), ...spenderPeriodIssues(value), ...spenderPageFilterIssues(value)], context);
   });
 
 export const spenderDetailQuerySchema = spenderScopeFieldsSchema
@@ -1041,6 +1054,18 @@ export const subscriberListResponseSchema = z.object({
   limit: z.number().int(),
   offset: z.number().int(),
   total: z.number().int(),
+  /** The page's current subscriptions whatever the list was narrowed to. Optional: a server before it omits the key. */
+  counts: z.object({
+    all: z.number().int(),
+    paid: z.number().int(),
+    free: z.number().int(),
+    /** Over within seven days. */
+    expiring: z.number().int(),
+    /** Started within a day. */
+    started: z.number().int(),
+    /** Renewal is switched off. */
+    notRenewing: z.number().int(),
+  }).optional(),
 });
 
 export const followerItemSchema = z.object({
@@ -1154,11 +1179,33 @@ const fanPageContextSchema = z.object({
   summaries: z.array(fanSummarySchema),
 });
 
+const spenderLastTransactionSchema = z.object({
+  canonicalType: transactionTypeEnum,
+  transactionState: transactionStateEnum,
+  grossAmountMills: mills,
+  creatorNetAmountMills: mills,
+  occurredAt: isoTimestamp,
+}).nullable();
+
+// The page's own "can't see this fan" mark: when the latest Fansly account
+// answer through THIS page — an account lookup or the DM partner probe — did
+// not return the fan (page_fans.account_probe_resolved = false), the time of
+// that answer. The fan probably blocked the page or deleted the account; other
+// pages keep their own answer, so the fan shows normally there. Null when the
+// latest answer returned the fan, the page never asked, or the list spans more
+// than one page. Optional: a server before it omits the key.
+const accountLookupMissAtSchema = isoTimestamp.nullable().optional();
+
 export const pageFanDetailResponseSchema = z.object({
   fan: pageScopedFanBaseSchema,
   platformTotalSpendMills: mills,
   page: fanPageContextSchema,
   flags: z.array(fanFlagSchema),
+  /** His newest visible chat with the page, paid or not; null: Hub has none. Optional, as the two below: a server before them omits the keys. */
+  conversationRef: z.string().nullable().optional(),
+  accountLookupMissAt: accountLookupMissAtSchema,
+  /** His newest purchase on the page. */
+  lastTransaction: spenderLastTransactionSchema.optional(),
   /**
    * The person took money back before (0454, payment-reversals.ts `chargebackRiskSummarySchema`): a session reads the
    * pages it reaches, a device token every live page; never an amount or another page's name. Null — nothing to warn
@@ -1260,23 +1307,6 @@ const spenderConversationSchema = z.object({
   messageBackfillComplete: z.boolean(),
 });
 
-const spenderLastTransactionSchema = z.object({
-  canonicalType: transactionTypeEnum,
-  transactionState: transactionStateEnum,
-  grossAmountMills: mills,
-  creatorNetAmountMills: mills,
-  occurredAt: isoTimestamp,
-}).nullable();
-
-// The page's own "can't see this fan" mark: when the latest Fansly account
-// answer through THIS page — an account lookup or the DM partner probe — did
-// not return the fan (page_fans.account_probe_resolved = false), the time of
-// that answer. The fan probably blocked the page or deleted the account; other
-// pages keep their own answer, so the fan shows normally there. Null when the
-// latest answer returned the fan, the page never asked, or the list spans more
-// than one page. Optional: a server before it omits the key.
-const accountLookupMissAtSchema = isoTimestamp.nullable().optional();
-
 // The fan's account as THIS page knows it (fan-account-state-v1): `seen`,
 // `deleted`, `blocked` or `unchecked` (the page does not see him and Hub does
 // not know why yet), `since` when the page stopped seeing him (null: seen, or
@@ -1285,6 +1315,23 @@ const accountLookupMissAtSchema = isoTimestamp.nullable().optional();
 // answered about him or the list spans more than one page. Optional: a server
 // before it omits the key.
 const accountStateSchema = clientFanAccountStateSchema.nullable().optional();
+
+const spenderTypeBreakdownItemSchema = z.object({
+  canonicalType: transactionTypeEnum,
+  grossAmountMills: mills,
+  creatorNetAmountMills: mills,
+  transactionCount: z.number().int(),
+});
+
+const spenderSubscriptionSchema = z.object({
+  status: z.enum(["active", "expired", "never"]),
+  expiresAt: isoTimestamp.nullable(),
+  autoRenew: z.boolean().nullable(),
+  autoRenewOffDetectedAt: isoTimestamp.nullable(),
+});
+
+/** The fan's pages inside a scope wider than one page, the most money first. */
+const spenderPagesSchema = z.array(z.object({ pageLabel: z.string(), creatorNetAmountMills: mills }));
 
 const spenderListItemSchema = z.object({
   fan: spenderFanSchema,
@@ -1296,6 +1343,11 @@ const spenderListItemSchema = z.object({
   retentionStatus: spenderRetentionStatusEnum.exclude(["all"]),
   accountLookupMissAt: accountLookupMissAtSchema,
   accountState: accountStateSchema,
+  /** The asked period's money by type. Optional, as the two below: a server before them omits the keys. */
+  typeBreakdown: z.array(spenderTypeBreakdownItemSchema).optional(),
+  /** His subscription to the page; null on a scope wider than one page: `pages` there. */
+  subscription: spenderSubscriptionSchema.nullable().optional(),
+  pages: spenderPagesSchema.optional(),
 });
 
 export const spenderListResponseSchema = z.object({
@@ -1306,6 +1358,8 @@ export const spenderListResponseSchema = z.object({
   limit: z.number().int(),
   offset: z.number().int(),
   total: z.number().int(),
+  /** With `awaitingReply` or `accountLookupMissed`: every payer the page ever had, to say «N of them». */
+  payerTotal: z.number().int().optional(),
 });
 
 const pageSpenderAutoListItemSchema = z.object({
@@ -1373,13 +1427,6 @@ const spenderPageBreakdownSchema = z.object({
   autoRenewOffDetectedAt: isoTimestamp.nullable(),
 });
 
-const spenderTypeBreakdownItemSchema = z.object({
-  canonicalType: transactionTypeEnum,
-  grossAmountMills: mills,
-  creatorNetAmountMills: mills,
-  transactionCount: z.number().int(),
-});
-
 export const spenderDetailResponseSchema = z.object({
   scope: spenderScopeResponseSchema,
   fan: spenderFanSchema,
@@ -1409,13 +1456,6 @@ export const spenderSeriesResponseSchema = z.object({
   items: z.array(spenderSeriesBucketSchema),
 });
 
-const spenderSubscriptionSchema = z.object({
-  status: z.enum(["active", "expired", "never"]),
-  expiresAt: isoTimestamp.nullable(),
-  autoRenew: z.boolean().nullable(),
-  autoRenewOffDetectedAt: isoTimestamp.nullable(),
-});
-
 export const spenderBatchItemSchema = z.object({
   requestedFan: fanLookupParamsSchema,
   found: z.boolean(),
@@ -1424,9 +1464,8 @@ export const spenderBatchItemSchema = z.object({
   typeBreakdown: z.array(spenderTypeBreakdownItemSchema).nullable(),
   lifetimeLastTransactionAt: isoTimestamp.nullable(),
   subscription: spenderSubscriptionSchema.nullable(),
-  /** The fan's pages inside the scope, the most money first. Only when the scope
-   *  is wider than one page, and only for a fan found. */
-  pages: z.array(z.object({ pageLabel: z.string(), creatorNetAmountMills: mills })).optional(),
+  /** Only when the scope is wider than one page, and only for a fan found. */
+  pages: spenderPagesSchema.optional(),
 });
 
 export const spenderBatchResponseSchema = z.object({
@@ -5176,6 +5215,21 @@ const pagePromoGrowthSchema = z.object({
   grossMills: mills.nullable(),
 }).nullable();
 
+const pagePromoAutomationSchema = z.object({
+  automationRef: z.string(),
+  triggerType: z.number().int().nullable(),
+  tierName: z.string().nullable(),
+  /** Fansly's raw number under the old name: MILLISECONDS despite it. Read `delayMs` first. */
+  delaySeconds: z.number().int().nullable(),
+  cooldownSeconds: z.number().int().nullable(),
+  /** The delay and cooldown in milliseconds; null on a row an older writer stored (the fields above hold the same units). */
+  delayMs: z.number().int().nullable(),
+  cooldownMs: z.number().int().nullable(),
+  messageText: z.string().nullable(),
+  attachmentCount: z.number().int(),
+  missingSince: isoTimestamp.nullable(),
+});
+
 export const pagePromoResponseSchema = z.object({
   page: insightsPageSchema,
   /** «Top X%» over Fansly's rolling last 30 days. */
@@ -5274,20 +5328,7 @@ export const pagePromoResponseSchema = z.object({
     subscriptions: z.number().int().nullable(),
     grossMills: mills.nullable(),
   })),
-  automations: z.array(z.object({
-    automationRef: z.string(),
-    triggerType: z.number().int().nullable(),
-    tierName: z.string().nullable(),
-    /** Fansly's raw number under the old name: MILLISECONDS despite it. Read `delayMs` first. */
-    delaySeconds: z.number().int().nullable(),
-    cooldownSeconds: z.number().int().nullable(),
-    /** The delay and cooldown in milliseconds; null on a row an older writer stored (the fields above hold the same units). */
-    delayMs: z.number().int().nullable(),
-    cooldownMs: z.number().int().nullable(),
-    messageText: z.string().nullable(),
-    attachmentCount: z.number().int(),
-    missingSince: isoTimestamp.nullable(),
-  })),
+  automations: z.array(pagePromoAutomationSchema),
 });
 
 /** The page's mass messages as Fansly's stats lists show them (live,
@@ -5327,6 +5368,8 @@ export const pageMassMessagesResponseSchema = z.object({
     salesNetMills: mills.nullable(),
     salesPendingMills: mills.nullable(),
   })),
+  /** The automated messages, as `pagePromo` says them. Optional: a server before it omits the key. */
+  automations: z.array(pagePromoAutomationSchema).optional(),
 });
 
 /** The page's settings and standing on Fansly (0338, `page-settings.daily`):

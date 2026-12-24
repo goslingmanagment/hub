@@ -21,6 +21,7 @@ import {
   findVisibleFansByPlatformUserIds,
   countPageFansByLifetimeGrossBuckets,
   countPageFansByWindowGrossBuckets,
+  countPagePayers,
   getEarliestSpenderBusinessDateForFan,
   getScopedLifetimeTotalsForFan,
   getSpenderDailySeriesRows,
@@ -54,7 +55,6 @@ import {
   toBusinessDate,
   type Platform,
   type SpenderPeriod,
-  type SpenderRetentionStatus,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -302,6 +302,21 @@ function toPeriodMetadata(
     toBusinessDateInclusive: resolved.toBusinessDateInclusive,
     asOf: serializeTimestamp(asOf),
   };
+}
+
+type BusinessDateRange = { fromBusinessDate: string; toBusinessDateExclusive: string };
+
+/** The days a period covers; null: the lifetime. */
+function businessDateRangeOf(
+  platform: Platform,
+  period: SpenderPeriod,
+  custom: { from: string; to: string } | undefined,
+  now: Date,
+): BusinessDateRange | null {
+  const { fromBusinessDate, toBusinessDateInclusive } = resolveSpenderBusinessDateRangeForPlatform(platform, period, now, custom);
+  return fromBusinessDate && toBusinessDateInclusive
+    ? { fromBusinessDate, toBusinessDateExclusive: nextBusinessDate(toBusinessDateInclusive) }
+    : null;
 }
 
 function resolveComparisonRange(
@@ -776,6 +791,48 @@ function aggregateSeriesBucket(
   };
 }
 
+/**
+ * What the list and the batch say beside a fan's sums: his money by type over `range` (null: the lifetime), and his
+ * subscription to the page. A scope wider than one page has no one subscription: there, his pages instead.
+ */
+async function readSpenderExtras(app: AppContext, input: { pageIds: number[]; fanIds: number[]; range: BusinessDateRange | null }) {
+  const [breakdownRows, memberships] = await Promise.all([
+    getSpenderTypeBreakdownBatch(app.db, { fanIds: input.fanIds, pageIds: input.pageIds, ...input.range }),
+    getVisibleFanPageMemberships(app.db, { fanIds: input.fanIds, pageIds: input.pageIds }),
+  ]);
+  const typeBreakdownByFanId = new Map<number, SerializedSpenderTypeBreakdown[]>();
+  for (const row of breakdownRows) {
+    const existing = typeBreakdownByFanId.get(row.fanId) ?? [];
+    existing.push(serializeTypeBreakdownItem(row));
+    typeBreakdownByFanId.set(row.fanId, existing);
+  }
+
+  const wide = input.pageIds.length > 1;
+  const subscriptionByFanId = new Map<number, NonNullable<SpenderBatchResponse["items"][number]["subscription"]>>();
+  const pagesByFanId = new Map<number, Array<{ pageLabel: string; creatorNetAmountMills: number }>>();
+  for (const m of memberships) {
+    if (wide) {
+      const pages = pagesByFanId.get(m.fanId) ?? [];
+      pages.push({ pageLabel: m.pageLabel, creatorNetAmountMills: millsToNumber(m.creatorNetAmountMills) });
+      pagesByFanId.set(m.fanId, pages);
+    } else {
+      subscriptionByFanId.set(m.fanId, {
+        status: m.subscriptionStatus,
+        expiresAt: serializeTimestamp(m.subscriptionExpiresAt),
+        autoRenew: m.autoRenew,
+        autoRenewOffDetectedAt: serializeTimestamp(m.autoRenewOffDetectedAt),
+      });
+    }
+  }
+  for (const pages of pagesByFanId.values()) pages.sort((a, b) => b.creatorNetAmountMills - a.creatorNetAmountMills);
+
+  return (fanId: number) => ({
+    typeBreakdown: typeBreakdownByFanId.get(fanId) ?? [],
+    subscription: subscriptionByFanId.get(fanId) ?? null,
+    ...(wide ? { pages: pagesByFanId.get(fanId) ?? [] } : {}),
+  });
+}
+
 export async function getSpenderList(
   app: AppContext,
   principal: AuthPrincipal,
@@ -783,64 +840,51 @@ export async function getSpenderList(
 ): Promise<SpenderListResponse> {
   const scope = await resolveSpenderScope(app, principal, query);
   const { period, custom } = normalizePeriodInput(query);
-  const periodMeta = toPeriodMetadata(
-    scope.platform,
-    period,
-    custom,
-    await resolveAsOf(app, scope),
-  );
   const { sortBy, sortDir } = normalizeSortBy(period, query.sortBy, query.sortDir);
   const now = new Date();
-  const { fromBusinessDate, toBusinessDateInclusive } = resolveSpenderBusinessDateRangeForPlatform(
-    scope.platform,
-    period,
-    now,
-    custom,
-  );
-  const retentionStatus: SpenderRetentionStatus = query.retentionStatus ?? "all";
-  const ranked = await listRankedSpenders(app.db, {
-    platform: scope.platform,
-    pageIds: scope.pageIds,
-    period: period === "lifetime" ? "lifetime" : "window",
-    ...(fromBusinessDate === null ? {} : { fromBusinessDate }),
-    ...(toBusinessDateInclusive ? { toBusinessDateExclusive: nextBusinessDate(toBusinessDateInclusive) } : {}),
-    ...(query.query === undefined ? {} : { query: query.query }),
-    sortBy,
-    sortDir,
-    limit: query.limit,
-    offset: query.offset,
-    retentionStatus,
-    now,
-  });
+  const range = businessDateRangeOf(scope.platform, period, custom, now);
+  const [asOf, ranked, diagnostics, payerTotal] = await Promise.all([
+    resolveAsOf(app, scope),
+    listRankedSpenders(app.db, {
+      platform: scope.platform,
+      pageIds: scope.pageIds,
+      period: period === "lifetime" ? "lifetime" : "window",
+      ...range,
+      ...(query.query === undefined ? {} : { query: query.query }),
+      sortBy,
+      sortDir,
+      limit: query.limit,
+      offset: query.offset,
+      retentionStatus: query.retentionStatus ?? "all",
+      awaitingReply: query.awaitingReply === true,
+      accountLookupMissed: query.accountLookupMissed === true,
+      now,
+    }),
+    getSpenderRevenueDiagnosticsForScope(app.db, {
+      pageIds: scope.pageIds,
+      fromBusinessDate: range?.fromBusinessDate ?? null,
+      toBusinessDateExclusive: range?.toBusinessDateExclusive ?? null,
+    }),
+    query.awaitingReply || query.accountLookupMissed
+      ? countPagePayers(app.db, { platform: scope.platform, pageId: scope.pageIds[0]! })
+      : undefined,
+  ]);
 
+  const fanIds = ranked.items.map((item) => item.fanId);
   const comparisonRange = period === "lifetime"
     ? null
     : resolveComparisonRange(scope.platform, period, custom);
-  const comparisonRows = comparisonRange
-    ? await getSpenderWindowMetrics(app.db, {
-      pageIds: scope.pageIds,
-      fromBusinessDate: comparisonRange.fromBusinessDate,
-      toBusinessDateExclusive: comparisonRange.toBusinessDateExclusive,
-      fanIds: ranked.items.map((item) => item.fanId),
-    })
-    : [];
+  const [comparisonRows, platformLifetimeRows, extrasOf] = await Promise.all([
+    comparisonRange ? getSpenderWindowMetrics(app.db, { pageIds: scope.pageIds, ...comparisonRange, fanIds }) : [],
+    getSpenderLifetimeMetrics(app.db, { pageIds: scope.visiblePlatformPageIds, fanIds }),
+    readSpenderExtras(app, { pageIds: scope.pageIds, fanIds, range }),
+  ]);
   const comparisonByFanId = new Map(comparisonRows.map((row) => [row.fanId, row]));
-  const platformLifetimeRows = ranked.items.length === 0
-    ? []
-    : await getSpenderLifetimeMetrics(app.db, {
-      pageIds: scope.visiblePlatformPageIds,
-      fanIds: ranked.items.map((item) => item.fanId),
-    });
   const platformLifetimeByFanId = new Map(platformLifetimeRows.map((row) => [row.fanId, row]));
-  const diagnostics = await getSpenderRevenueDiagnosticsForScope(app.db, {
-    pageIds: scope.pageIds,
-    fromBusinessDate: fromBusinessDate ?? null,
-    toBusinessDateExclusive: toBusinessDateInclusive ? nextBusinessDate(toBusinessDateInclusive) : null,
-  });
 
   return {
     scope: scope.responseScope,
-    period: periodMeta,
+    period: toPeriodMetadata(scope.platform, period, custom, asOf),
     diagnostics: {
       totalGrossAmountMills: millsToNumber(diagnostics.totalGrossAmountMills),
       totalCreatorNetAmountMills: millsToNumber(diagnostics.totalCreatorNetAmountMills),
@@ -876,10 +920,12 @@ export async function getSpenderList(
       accountLookupMissAt: serializeAccountLookupMiss(item),
       // The page's account state (`fanAccountState`, 0374), from the same row: null on a multi-page list.
       accountState: fanAccountState(item),
+      ...extrasOf(item.fanId),
     })),
     limit: query.limit,
     offset: query.offset,
     total: ranked.total,
+    ...(payerTotal === undefined ? {} : { payerTotal }),
   };
 }
 
@@ -1129,92 +1175,20 @@ export async function getSpenderBatch(
 
   let currentWindowByFanId = new Map<number, SpenderWindowMetricRow>();
   let comparisonByFanId = new Map<number, SpenderWindowMetricRow>();
+  const currentRange = businessDateRangeOf(scope.platform, period, custom, new Date());
 
-  if (period !== "lifetime" && fanIds.length > 0) {
-    const currentRange = resolveSpenderBusinessDateRangeForPlatform(
-      scope.platform,
-      period,
-      new Date(),
-      custom,
-    );
-    const currentRows = await getSpenderWindowMetrics(app.db, {
-      pageIds: scope.pageIds,
-      fromBusinessDate: currentRange.fromBusinessDate!,
-      toBusinessDateExclusive: nextBusinessDate(currentRange.toBusinessDateInclusive!),
-      fanIds,
-    });
+  if (currentRange && fanIds.length > 0) {
+    const currentRows = await getSpenderWindowMetrics(app.db, { pageIds: scope.pageIds, ...currentRange, fanIds });
     currentWindowByFanId = new Map(currentRows.map((row) => [row.fanId, row]));
 
     const comparisonRange = resolveComparisonRange(scope.platform, period, custom);
     if (comparisonRange) {
-      const comparisonRows = await getSpenderWindowMetrics(app.db, {
-        pageIds: scope.pageIds,
-        fromBusinessDate: comparisonRange.fromBusinessDate,
-        toBusinessDateExclusive: comparisonRange.toBusinessDateExclusive,
-        fanIds,
-      });
+      const comparisonRows = await getSpenderWindowMetrics(app.db, { pageIds: scope.pageIds, ...comparisonRange, fanIds });
       comparisonByFanId = new Map(comparisonRows.map((row) => [row.fanId, row]));
     }
   }
 
-  const typeBreakdownByFanId = new Map<number, SerializedSpenderTypeBreakdown[]>();
-  if (fanIds.length > 0) {
-    const breakdownInput: {
-      fanIds: number[];
-      pageIds: number[];
-      fromBusinessDate?: string;
-      toBusinessDateExclusive?: string;
-    } = {
-      fanIds,
-      pageIds: scope.pageIds,
-    };
-    if (period !== "lifetime") {
-      const range = resolveSpenderBusinessDateRangeForPlatform(
-        scope.platform,
-        period,
-        new Date(),
-        custom,
-      );
-      breakdownInput.fromBusinessDate = range.fromBusinessDate!;
-      breakdownInput.toBusinessDateExclusive = nextBusinessDate(range.toBusinessDateInclusive!);
-    }
-    const breakdownRows = await getSpenderTypeBreakdownBatch(app.db, breakdownInput);
-    for (const row of breakdownRows) {
-      const existing = typeBreakdownByFanId.get(row.fanId) ?? [];
-      existing.push(serializeTypeBreakdownItem(row));
-      typeBreakdownByFanId.set(row.fanId, existing);
-    }
-  }
-
-  const subscriptionByFanId = new Map<number, {
-    status: "active" | "expired" | "never";
-    expiresAt: string | null;
-    autoRenew: boolean | null;
-    autoRenewOffDetectedAt: string | null;
-  }>();
-  // A scope wider than one page has no one subscription: there, the fan's pages instead.
-  const pagesByFanId = new Map<number, Array<{ pageLabel: string; creatorNetAmountMills: number }>>();
-  if (fanIds.length > 0) {
-    const memberships = await getVisibleFanPageMemberships(app.db, {
-      fanIds,
-      pageIds: scope.pageIds,
-    });
-    for (const m of memberships) {
-      if (scope.pageIds.length === 1) {
-        subscriptionByFanId.set(m.fanId, {
-          status: m.subscriptionStatus,
-          expiresAt: serializeTimestamp(m.subscriptionExpiresAt),
-          autoRenew: m.autoRenew,
-          autoRenewOffDetectedAt: serializeTimestamp(m.autoRenewOffDetectedAt),
-        });
-      } else {
-        const pages = pagesByFanId.get(m.fanId) ?? [];
-        pages.push({ pageLabel: m.pageLabel, creatorNetAmountMills: millsToNumber(m.creatorNetAmountMills) });
-        pagesByFanId.set(m.fanId, pages);
-      }
-    }
-  }
-  for (const pages of pagesByFanId.values()) pages.sort((a, b) => b.creatorNetAmountMills - a.creatorNetAmountMills);
+  const extrasOf = await readSpenderExtras(app, { pageIds: scope.pageIds, fanIds, range: currentRange });
 
   return {
     scope: scope.responseScope,
@@ -1254,10 +1228,8 @@ export async function getSpenderBatch(
           ),
           comparison: period === "lifetime" ? null : serializeComparison(currentMetrics, previousMetrics),
         },
-        typeBreakdown: typeBreakdownByFanId.get(fan.fanId) ?? [],
         lifetimeLastTransactionAt: serializeTimestamp(scopeLifetime?.lastTransactionAt),
-        subscription: subscriptionByFanId.get(fan.fanId) ?? null,
-        ...(scope.pageIds.length > 1 ? { pages: pagesByFanId.get(fan.fanId) ?? [] } : {}),
+        ...extrasOf(fan.fanId),
       };
     }),
   };

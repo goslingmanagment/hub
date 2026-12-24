@@ -208,6 +208,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of «Фаны», «Обучение», settings) is an ordinary query; which change asks for it again is one table, `shared/rows/signals.ts`.
     What is one press away may be asked for before it, one thing at a time and never in a hidden tab (`shared/quietly.ts`: the
     screens' code, the other tabs and periods of «Продажи»).
+    A list of «Фаны» is one request: what its rows say and the counts beside them are in the list's own answer, and a filter picks
+    before the page of the list is cut (`spenders.ts`, `reporting.ts`), never the browser out of rows it walked. The number of a fan's
+    chat is the server's word too: `conversationRef` of his card and of his order.
     A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).

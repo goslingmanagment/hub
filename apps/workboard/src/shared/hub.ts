@@ -1,5 +1,5 @@
 import { MutationCache, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
-import { createClient, kernelOperations, type KernelClientOptions } from "@kernel/sdk";
+import { createClient, type KernelClientOptions } from "@kernel/sdk";
 import { parseWbCursor, WB_CURSOR_HEADER, WB_PENDING_HEADER, type WbCursor } from "@agency_hub_core/shared";
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
@@ -49,8 +49,7 @@ export const previewChatters = (signal?: AbortSignal) => sessionClient.workboard
 const previewFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
-  const batchRead = request.method === "POST" && url.pathname === kernelOperations.spenderBatch.path;
-  if (previewId === null || (request.method !== "GET" && !batchRead) || url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) {
+  if (previewId === null || request.method !== "GET" || url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) {
     toast.error("Только просмотр. Действия от имени чаттера недоступны.");
     throw new Error("Read-only Workboard preview");
   }

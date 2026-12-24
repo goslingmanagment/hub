@@ -365,6 +365,29 @@ export interface FanslyPagePromoRead {
   trackingDays: PagePromoTrackingDay[];
 }
 
+/** The page's automated messages, those Fansly still lists first. */
+export async function readFanslyPageAutomations(db: Database, pageId: number): Promise<PagePromoAutomation[]> {
+  const automations = await db.execute<Record<string, unknown>>(sql`
+    select automation_ref, trigger_type, trigger_metadata, delay_seconds, cooldown_seconds, delay_ms, cooldown_ms, message_text,
+           jsonb_array_length(coalesce(attachment_refs, '[]'::jsonb))::int as attachment_count, missing_since
+      from page_automated_messages
+     where page_id = ${pageId}
+     order by missing_since is not null, trigger_type asc nulls last, automation_ref asc
+  `);
+  return automations.rows.map((row) => ({
+    automationRef: String(row.automation_ref),
+    triggerType: num(row.trigger_type),
+    tierName: text(record(row.trigger_metadata).subscriptionTierName),
+    delaySeconds: num(row.delay_seconds),
+    cooldownSeconds: num(row.cooldown_seconds),
+    delayMs: num(row.delay_ms),
+    cooldownMs: num(row.cooldown_ms),
+    messageText: text(row.message_text),
+    attachmentCount: Number(row.attachment_count ?? 0),
+    missingSince: iso(row.missing_since),
+  }));
+}
+
 export async function readFanslyPagePromo(db: Database, pageId: number): Promise<FanslyPagePromoRead> {
   const months = await db.execute<Record<string, unknown>>(sql`
     select year, month, total_gross_mills, total_net_mills, top_percent, max_top_percent, window_start, window_end
@@ -389,13 +412,6 @@ export async function readFanslyPagePromo(db: Database, pageId: number): Promise
       from page_polls p
      where p.page_id = ${pageId}
      order by p.created_at_platform desc nulls last, p.poll_ref desc
-  `);
-  const automations = await db.execute<Record<string, unknown>>(sql`
-    select automation_ref, trigger_type, trigger_metadata, delay_seconds, cooldown_seconds, delay_ms, cooldown_ms, message_text,
-           jsonb_array_length(coalesce(attachment_refs, '[]'::jsonb))::int as attachment_count, missing_since
-      from page_automated_messages
-     where page_id = ${pageId}
-     order by missing_since is not null, trigger_type asc nulls last, automation_ref asc
   `);
   const trackingDays = await db.execute<Record<string, unknown>>(sql`
     with days as (
@@ -454,18 +470,7 @@ export async function readFanslyPagePromo(db: Database, pageId: number): Promise
         return { title: text(o.title), votes: num(o.votes) };
       }),
     })),
-    automations: automations.rows.map((row) => ({
-      automationRef: String(row.automation_ref),
-      triggerType: num(row.trigger_type),
-      tierName: text(record(row.trigger_metadata).subscriptionTierName),
-      delaySeconds: num(row.delay_seconds),
-      cooldownSeconds: num(row.cooldown_seconds),
-      delayMs: num(row.delay_ms),
-      cooldownMs: num(row.cooldown_ms),
-      messageText: text(row.message_text),
-      attachmentCount: Number(row.attachment_count ?? 0),
-      missingSince: iso(row.missing_since),
-    })),
+    automations: await readFanslyPageAutomations(db, pageId),
   };
 }
 

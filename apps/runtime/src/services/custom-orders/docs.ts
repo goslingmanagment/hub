@@ -250,6 +250,7 @@ export async function orderDetailsOf(db: Database, orders: readonly CustomOrderR
     card: cardOf(order.card),
     cardText: cardTextOf(order),
     sourceText: order.sourceText,
+    conversationRef: order.conversationRef,
     messages: (messages.get(order.id) ?? []).map(messageWire),
     payments: (payments.get(order.id) ?? []).map(paymentWire),
     paymentSuggestions: (sales.get(order.id) ?? []).map(paymentWire),

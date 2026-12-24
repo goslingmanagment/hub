@@ -1,7 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { pageSubscribersKey, usePageSubscribers } from "@/screens/fans/data";
+import { usePageSubscribers } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { OfapiOffNotice } from "@/screens/fans/frame";
@@ -13,55 +12,26 @@ import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset, safeBackTo, subscriberFilter, type SubscriberFilter } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { fanAhead } from "./fanAhead.js";
 import { FanCell } from "./FanCell.js";
 import { daysLeftWords, fanName, isNewWithinDay } from "./fanWords.js";
 import { EmptyRow, ListBody, ListGate, ListPages, PastTheEnd, useKept, useListParams, useViewerOfapi } from "./listParts.js";
 
-type PageSubscribers = NonNullable<ReturnType<typeof usePageSubscribers>["data"]>;
+type SubscriberCounts = NonNullable<NonNullable<ReturnType<typeof usePageSubscribers>["data"]>["counts"]>;
 
 const LIMIT = 50;
 
-const SEGMENTS: ReadonlyArray<{ value: SubscriberFilter; label: string; params: { paid?: boolean; expiringWithinDays?: number; startedWithinHours?: number; autoRenew?: boolean } }> = [
-  { value: "all", label: "Все", params: {} },
-  { value: "paid", label: "Платные", params: { paid: true } },
-  { value: "free", label: "Бесплатные", params: { paid: false } },
-  { value: "expiring7d", label: "Кончаются за 7 дней", params: { expiringWithinDays: 7 } },
-  { value: "new24h", label: "Новые за 24 ч", params: { startedWithinHours: 24 } },
-  { value: "norenew", label: "Без автопродления", params: { autoRenew: false } },
+const SEGMENTS: ReadonlyArray<{ value: SubscriberFilter; label: string; count: keyof SubscriberCounts; params: { paid?: boolean; expiringWithinDays?: number; startedWithinHours?: number; autoRenew?: boolean } }> = [
+  { value: "all", label: "Все", count: "all", params: {} },
+  { value: "paid", label: "Платные", count: "paid", params: { paid: true } },
+  { value: "free", label: "Бесплатные", count: "free", params: { paid: false } },
+  { value: "expiring7d", label: "Кончаются за 7 дней", count: "expiring", params: { expiringWithinDays: 7 } },
+  { value: "new24h", label: "Новые за 24 ч", count: "started", params: { startedWithinHours: 24 } },
+  { value: "norenew", label: "Без автопродления", count: "notRenewing", params: { autoRenew: false } },
 ];
 
 function subscribersWord(count: number): string {
   return `${formatCount(count)} ${ruPlural(count, "подписчик", "подписчика", "подписчиков")}`;
-}
-
-/**
- * Each segment's count, the `total` of a read of one row. Two are not asked for: the open segment's is its own list's
- * `total` (`own`; `null` when the list cannot say it), and «Бесплатные» are what «Платные» leave of «Все» (every
- * subscription has a price, zero or not).
- */
-function useSegmentCounts(pageLabel: string, segment: SubscriberFilter, own: PageSubscribers | "pending" | null) {
-  const client = useQueryClient();
-  const total = (value: SubscriberFilter) => ({ pageLabel, params: countParams(value), asked: value !== segment || own === null });
-  const all = useCount(total("all"));
-  const paid = useCount(total("paid"));
-  const expiring7d = useCount(total("expiring7d"));
-  const new24h = useCount(total("new24h"));
-  const norenew = useCount(total("norenew"));
-  const said = own === null || own === "pending" ? undefined : own;
-  // The count the list said stays with its segment once another one is opened: it is put where its own read would put it.
-  useEffect(() => {
-    if (said) client.setQueryData(pageSubscribersKey(pageLabel, countParams(segment)), said);
-  }, [client, pageLabel, said, segment]);
-  const counts: Record<SubscriberFilter, number | undefined> = {
-    all, paid, free: all === undefined || paid === undefined ? undefined : Math.max(0, all - paid), expiring7d, new24h, norenew,
-  };
-  return said ? { ...counts, [segment]: said.total } : counts;
-}
-
-const countParams = (value: SubscriberFilter) => ({ limit: 1, ...SEGMENTS.find((item) => item.value === value)!.params });
-
-function useCount({ pageLabel, params, asked }: { pageLabel: string; params: ReturnType<typeof countParams>; asked: boolean }): number | undefined {
-  return usePageSubscribers(pageLabel, params, { suppressGlobalError: true, enabled: asked }).data?.total;
 }
 
 /**
@@ -88,12 +58,11 @@ export function SubscribersPage() {
     ...(noRenew ? { autoRenew: false } : {}),
   }), [noRenew, offset, query, segment]);
   const list = usePageSubscribers(pageLabel, params, { suppressGlobalError: true });
-  // Another segment, search or place of the list: the rows of the answer before stay, pale, and count nothing of this one.
+  // Another segment, search or place of the list: the rows of the answer before stay, pale.
   const waiting = list.isPlaceholderData;
   const answer = waiting ? undefined : list.data;
-  // The list counts its segment unless it is narrowed further or stands past its end (Hub's total is 0 there).
-  const counting = query === "" && !noRenew && !list.isError && !(offset > 0 && answer?.items.length === 0);
-  const counts = useSegmentCounts(pageLabel, segment, counting ? answer ?? "pending" : null);
+  // The page's, whichever segment the answer is of.
+  const counts = list.data?.counts;
 
   const platform = filter.item?.platform ?? list.data?.page.platform ?? "fansly";
   const frozen = platform === "onlyfans" && ofapi === "off";
@@ -104,7 +73,7 @@ export function SubscribersPage() {
 
   const countLine = useKept((() => {
     if (!answer) return "";
-    if (counts.all === undefined) return "Общее число недоступно";
+    if (!counts) return "Общее число недоступно";
     if (offset > 0 && answer.items.length === 0) return `Всего ${subscribersWord(counts.all)}`;
     if (narrowed) return `Найдено ${formatCount(answer.total)} из ${formatCount(counts.all)}`;
     return `${subscribersWord(counts.all)} · сначала те, у кого подписка кончится раньше`;
@@ -120,7 +89,7 @@ export function SubscribersPage() {
             label="Подписчики"
             value={segment}
             onChange={(next) => update({ filter: next === "all" ? null : next, norenew: null })}
-            options={SEGMENTS.map((item) => ({ value: item.value, label: item.label, count: counts[item.value] === undefined ? undefined : formatCount(counts[item.value]) }))}
+            options={SEGMENTS.map((item) => ({ value: item.value, label: item.label, count: counts && formatCount(counts[item.count]) }))}
             className="fan-segments"
           />
           {segment === "expiring7d" && (
@@ -164,6 +133,7 @@ export function SubscribersPage() {
                     <tr
                       key={sub.platformSubscriptionId}
                       className="cursor-pointer"
+                      {...fanAhead(pageLabel, platform, sub.platformUserId)}
                       onClick={(event) => {
                         if (isPlainRowClick(event)) navigate(nav.to, { state: nav.state });
                       }}

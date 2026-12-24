@@ -525,7 +525,7 @@ export const pageInsightHandlers: DemoHandlers = {
       salesNetMills: sum.salesNetMills + (row.salesNetMills ?? 0),
       tipsMills: sum.tipsMills + (row.tipsMills ?? 0),
     }), { sent: 0, read: 0, salesCount: 0, salesNetMills: 0, tipsMills: 0 });
-    return { page: { label: page.label, platform: page.platform }, total: rows.length, totals, rows: rows.slice(offset, offset + limit) };
+    return { page: { label: page.label, platform: page.platform }, total: rows.length, totals, rows: rows.slice(offset, offset + limit), automations: page.platform === "fansly" ? automationsOf(page, request.now) : [] };
   },
 
   pageSettings: (request) => {
