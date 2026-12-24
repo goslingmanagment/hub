@@ -18,6 +18,7 @@ import {
   parseCustomOrderCode,
   quickStepsFor,
   renderCardText,
+  SELF_CHANGE_DOORS,
   STEP_FROM,
   STEP_TO,
   stepsFor,
@@ -37,9 +38,10 @@ import {
   type CustomSelfChange,
   type CustomViewer,
 } from "@agency_hub_core/contracts";
+import { byNewest, customTeamLeadsOf, mayResolveCustomFinding, type WbCustomBoardDoc } from "@agency_hub_core/shared";
 
 import { demoError, type DemoHandlers, type DemoRequest } from "../core.ts";
-import { DEMO_DATA_PAGES, DEMO_USERS, demoFanProfile, demoFans, demoUserByRole } from "../world.ts";
+import { DEMO_DATA_PAGES, DEMO_MODELS, DEMO_USERS, demoFanProfile, demoFans, demoUserByRole } from "../world.ts";
 import { DAY, HOUR, isoAt, mskDay, rng } from "./team-world.ts";
 
 interface DemoOrder {
@@ -157,6 +159,9 @@ const SCENARIOS: readonly Scenario[] = [
 ];
 
 const DEMO_CHAT = "1000000001";
+/** The made-up content manager and the agent of the customs. */
+const SHOOTS = "Вера";
+export const DEMO_CUSTOMS_AGENT = "Генгар";
 /** A person as the people registry names them (the demo's users carry the name). */
 const nameOf = (login: string | null) => (login === null ? null : DEMO_USERS.find((user) => user.username === login)?.name ?? login);
 const MAIN_PAGES = DEMO_DATA_PAGES.filter((page) => page.label !== "mia-tg");
@@ -184,11 +189,11 @@ function seedOrder(index: number, now: number, random: () => number): DemoOrder 
   const byAgent = recent || index % 3 === 0;
   if (paid) {
     history.push({
-      at: isoAt(recent ? now - (4 + (index % 3)) * HOUR : createdAt + 20 * 60_000), event: "custom_order.payment", actor: byAgent ? "Генгар" : nameOf(acceptor),
+      at: isoAt(recent ? now - (4 + (index % 3)) * HOUR : createdAt + 20 * 60_000), event: "custom_order.payment", actor: byAgent ? DEMO_CUSTOMS_AGENT : nameOf(acceptor),
       onBehalfOf: null, door: byAgent ? "api" : "extension", changes: { transactionId: String(8_000_000 + index) },
     });
   }
-  if (!["recorded", "paid", "checked"].includes(state)) history.push({ at: isoAt(createdAt + 6 * HOUR), event: "custom_order.at_model", actor: "Генгар", onBehalfOf: null, door: "api", changes: {} });
+  if (!["recorded", "paid", "checked"].includes(state)) history.push({ at: isoAt(createdAt + 6 * HOUR), event: "custom_order.at_model", actor: DEMO_CUSTOMS_AGENT, onBehalfOf: null, door: "api", changes: {} });
   const revised = state === "revision";
   const firstAt = Math.max(createdAt + 7 * HOUR, stepAt - 6 * HOUR);
   const message = (n: number, fields: Partial<DemoOrder["messages"][number]> & Pick<DemoOrder["messages"][number], "kind" | "at">): DemoOrder["messages"][number] => ({
@@ -199,18 +204,18 @@ function seedOrder(index: number, now: number, random: () => number): DemoOrder 
     ? [
       message(1, { kind: "delivery", part: "video", complete: true, at: isoAt(firstAt), excerpt: "6-12 кастом.mov" }),
       message(2, { kind: "delivery", part: "photos", complete: true, at: isoAt(firstAt + 20 * 60_000), excerpt: "5 фото к кастому" }),
-      message(3, { kind: "revision", ordinal: 1, part: "photos", at: isoAt(stepAt), author: "Вера", excerpt: scenario?.note ?? "Фото тёмные: переснять у окна" }),
+      message(3, { kind: "revision", ordinal: 1, part: "photos", at: isoAt(stepAt), author: SHOOTS, excerpt: scenario?.note ?? "Фото тёмные: переснять у окна" }),
     ]
     : ["shot", "given", "closed", "partly"].includes(state)
       ? [message(1, { kind: "delivery", part: "video", complete: true, at: isoAt(Math.min(stepAt, now - HOUR)), excerpt: "6-12 кастом в красном.mov" })]
       : [];
   if (revised) {
-    history.push({ at: isoAt(firstAt), event: "custom_order.delivery", actor: "Генгар", onBehalfOf: null, door: "api", changes: { telegramRef: messages[0]!.telegramRef, excerpt: "6-12 кастом.mov" } });
-    history.push({ at: isoAt(stepAt), event: "custom_order.revision", actor: "Вера", onBehalfOf: null, door: "contentops", changes: {} });
+    history.push({ at: isoAt(firstAt), event: "custom_order.delivery", actor: DEMO_CUSTOMS_AGENT, onBehalfOf: null, door: "api", changes: { telegramRef: messages[0]!.telegramRef, excerpt: "6-12 кастом.mov" } });
+    history.push({ at: isoAt(stepAt), event: "custom_order.revision", actor: SHOOTS, onBehalfOf: null, door: "contentops", changes: {} });
   } else if (["shot", "given", "closed", "partly"].includes(state)) {
-    history.push({ at: isoAt(Math.min(stepAt, now - HOUR)), event: "custom_order.delivery", actor: "Генгар", onBehalfOf: null, door: "api", changes: { telegramRef: messages[0]!.telegramRef, excerpt: "6-12 кастом в красном.mov" } });
+    history.push({ at: isoAt(Math.min(stepAt, now - HOUR)), event: "custom_order.delivery", actor: DEMO_CUSTOMS_AGENT, onBehalfOf: null, door: "api", changes: { telegramRef: messages[0]!.telegramRef, excerpt: "6-12 кастом в красном.mov" } });
   }
-  if (state === "partly" || state === "refused") history.push({ at: isoAt(stepAt), event: `custom_order.${state}`, actor: "Вера", onBehalfOf: null, door: "contentops", changes: {} });
+  if (state === "partly" || state === "refused") history.push({ at: isoAt(stepAt), event: `custom_order.${state}`, actor: SHOOTS, onBehalfOf: null, door: "contentops", changes: {} });
   const givenAt = state === "given" || state === "closed" ? stepAt : null;
   if (givenAt !== null) history.push({ at: isoAt(givenAt), event: "custom_order.given", actor: null, onBehalfOf: null, door: "system", changes: { messageRef: String(990_000_000_000 + 101 + index) } });
   if (state === "closed") history.push({ at: isoAt(givenAt! + 3 * DAY), event: "custom_order.closed", actor: null, onBehalfOf: null, door: "system", changes: {} });
@@ -250,7 +255,7 @@ function seedOrder(index: number, now: number, random: () => number): DemoOrder 
     deadlineDefault: scenario?.approximate === true,
     paidWord: scenario?.word ? { kind: scenario.word, note: "Оплатил переводом", by: "Владелец", at: isoAt(createdAt + 2 * HOUR) } : null,
     holdReason: scenario?.hold ?? null,
-    issue: scenario?.issue ? { text: scenario.issue, by: "Генгар", at: isoAt(stepAt) } : null,
+    issue: scenario?.issue ? { text: scenario.issue, by: DEMO_CUSTOMS_AGENT, at: isoAt(stepAt) } : null,
     fanAskedAt: scenario?.fanAskedHours !== undefined ? now - scenario.fanAskedHours * HOUR : null,
     sentAt: scenario?.sentHours !== undefined ? now - scenario.sentHours * HOUR : null,
     reversed: scenario?.reversed === true,
@@ -284,7 +289,10 @@ function storeOf(request: DemoRequest): DemoOrder[] {
 function viewerOf(request: DemoRequest): CustomViewer {
   const user = demoUserByRole(request.role);
   const pageIds = user.pages.map((label) => DEMO_DATA_PAGES.find((page) => page.label === label)?.id ?? 0);
-  return { userId: user.id, role: request.role, pageIds, lead: request.role === "chatter" && request.cookie?.("hub-demo-customs-as") === "lead" };
+  const lead = request.role === "chatter" && request.cookie?.("hub-demo-customs-as") === "lead";
+  // Whoever leads in the demo leads both sides of every page they see.
+  const led = lead ? DEMO_DATA_PAGES.map((page) => page.id) : request.role === "team_lead" ? pageIds : [];
+  return { userId: user.id, role: request.role, pageIds, lead, leads: { check: led, shoot: led } };
 }
 
 const pageIdOf = (label: string | null) => (label === null ? null : DEMO_DATA_PAGES.find((page) => page.label === label)?.id ?? null);
@@ -295,7 +303,7 @@ function demoLeader(order: DemoOrder): CustomOrder["leader"] {
   const phase = customPhaseOf(order.state);
   if (phase === null) return null;
   const name = phase === "check" ? TEAM_LEAD()
-    : phase === "shoot" ? (order.page === null ? null : "Вера")
+    : phase === "shoot" ? (order.page === null ? null : SHOOTS)
     : nameOf(order.acceptedBy) ?? TEAM_LEAD();
   return { name, phase, product: customPhaseProduct(phase) };
 }
@@ -326,7 +334,7 @@ function demoMove(order: DemoOrder, facts: CustomOrder["facts"], fanName: string
   if (order.state === "refused") return owner("решить после отказа модели");
   if (facts.paid.value === "conflict") return owner("разобраться с возвратом оплаты");
   if (order.issue !== null) return owner("разобраться с расхождением");
-  if (order.state === "revision") return order.page === null ? owner("довести правку") : { who: "Вера", whoKind: "person", what: "довести правку", ...none, userId: 900 };
+  if (order.state === "revision") return order.page === null ? owner("довести правку") : { who: SHOOTS, whoKind: "person", what: "довести правку", ...none, userId: 900 };
   if (facts.given.value === "part") return { who: fanName, whoKind: "fan", what: "открыть присланное", ...none };
   if (order.state === "shot") {
     const taker = userIdOf(order.acceptedBy);
@@ -428,8 +436,9 @@ const rightsOf = (order: DemoOrder) => ({
   holdReason: order.holdReason, issue: order.issue, fanAskedAt: order.fanAskedAt,
 });
 
+/** The later the event, the greater its number, as in Hub's journal. */
 function historyOf(order: DemoOrder): CustomOrderDetailResponse["history"] {
-  return order.history.map((item, index) => ({ id: order.id * 1000 + index + 1, ...item }));
+  return order.history.map((item, index) => ({ id: Math.floor(Date.parse(item.at) / 1000) * 100_000 + (order.id % 1000) * 100 + index, ...item }));
 }
 
 function detail(request: DemoRequest, order: DemoOrder): CustomOrderDetailResponse {
@@ -513,32 +522,25 @@ function findingWire(finding: DemoFinding, now: number): CustomFinding {
     } }),
     status: done?.status ?? "open", orderCode: done?.orderCode ?? null, dismissReason: done?.reason ?? null,
     resolvedAt: done ? isoAt(now - (done.byAgent === true ? finding.hoursAgo * HOUR - 2 * HOUR : 0)) : null,
-    resolvedByAgent: done?.byAgent === true ? "Генгар" : null,
+    resolvedByAgent: done?.byAgent === true ? DEMO_CUSTOMS_AGENT : null,
     createdAt: isoAt(now - finding.hoursAgo * HOUR + HOUR),
   };
 }
 
-/** Who resolves findings in the demo: the owner, a team lead and the lead. */
-const resolvesFindings = (viewer: CustomViewer) => viewer.role !== "chatter" || viewer.lead;
+const resolvesFinding = (request: DemoRequest, finding: DemoFinding) => mayResolveCustomFinding(viewerOf(request), { pageId: pageIdOf(finding.page) });
 
-function openFindings(request: DemoRequest): CustomFinding[] {
-  if (sizeOf(request) === 0 || !resolvesFindings(viewerOf(request))) return [];
-  const now = request.now.getTime();
-  return FINDINGS.filter((finding) => !resolved.has(finding.id)).map((finding) => findingWire(finding, now));
+function findingsOf(request: DemoRequest, which: (finding: DemoFinding) => boolean): CustomFinding[] {
+  if (sizeOf(request) === 0) return [];
+  return FINDINGS.filter((finding) => which(finding) && resolvesFinding(request, finding)).map((finding) => findingWire(finding, request.now.getTime()));
 }
-
-/** «Отклонено агентом»: what the reader dismissed as «не кастом», the newest first. */
-function agentDismissed(request: DemoRequest): CustomFinding[] {
-  if (sizeOf(request) === 0 || !resolvesFindings(viewerOf(request))) return [];
-  const now = request.now.getTime();
-  return FINDINGS.filter((finding) => resolved.get(finding.id)?.byAgent === true).sort((left, right) => left.hoursAgo - right.hoursAgo)
-    .map((finding) => findingWire(finding, now));
-}
+const openFindings = (request: DemoRequest) => findingsOf(request, ({ id }) => !resolved.has(id)).sort(byNewest((finding) => finding.happenedAt));
+/** «Отклонено агентом»: what the reader dismissed as «не кастом». */
+const agentDismissed = (request: DemoRequest) => findingsOf(request, ({ id }) => resolved.get(id)?.byAgent === true).sort(byNewest((finding) => finding.resolvedAt));
 
 function actOnFinding(request: DemoRequest, body: CustomFindingActionBody) {
   const id = Number(request.params.findingId);
   const finding = FINDINGS.find((one) => one.id === id);
-  if (!finding || !resolvesFindings(viewerOf(request))) return demoError(404, "Not Found", "Находка не найдена");
+  if (!finding || !resolvesFinding(request, finding)) return demoError(404, "Not Found", "Находка не найдена");
   const now = request.now.getTime();
   if (body.action === "reopen") {
     if (resolved.get(id)?.byAgent !== true) return demoError(409, "Conflict", "Вернуть можно только отклонённую агентом");
@@ -582,30 +584,54 @@ const defaultTakerOf = (page: string | null, login: string) => (takersOf(page).s
 
 // ── What changed by itself ──────────────────────────────────────────────────
 
-/** The last day's steps of the system's and the agents' doors on the viewer's orders, the newest first. */
+/** The last day's steps of the system's and the agents' doors on an order; `applied` — the step's evidence is still on it. */
+function selfStepsOf(order: DemoOrder, now: number) {
+  return historyOf(order).filter((item) => SELF_CHANGE_DOORS.includes(item.door) && Date.parse(item.at) >= now - DAY).map(({ onBehalfOf: _, ...item }) => ({
+    ...item,
+    actor: item.actor === DEMO_CUSTOMS_AGENT ? item.actor : null,
+    applied: item.event === "custom_order.payment" ? order.payments.some((payment) => payment.ref === item.changes.transactionId)
+      : item.event === "custom_order.delivery"
+        ? order.messages.some((message) => message.kind === "delivery" && message.retractedAt === null && message.telegramRef === item.changes.telegramRef)
+      : null,
+  }));
+}
+
+const fanNameOf = ({ fan, buyer }: CustomOrder) => fan?.username ?? fan?.displayName ?? buyer;
+
+/** «За сутки изменилось само» on the viewer's orders, the newest first. */
 function selfChanges(request: DemoRequest): CustomSelfChange[] {
   const now = request.now.getTime();
   const viewer = viewerOf(request);
-  const changes: CustomSelfChange[] = [];
-  for (const order of storeOf(request)) {
-    if (!visible(viewer, order)) continue;
-    const steps = new Set(stepsFor(viewer, rightsOf(order)));
+  return storeOf(request).filter((order) => visible(viewer, order)).flatMap((order) => {
+    const steps = stepsFor(viewer, rightsOf(order));
     const wired = wire(order, now);
-    const name = wired.fan?.username ?? wired.fan?.displayName ?? order.buyer;
-    historyOf(order).forEach((item) => {
-      if ((item.door !== "system" && item.door !== "api") || Date.parse(item.at) < now - DAY) return;
-      const sale = typeof item.changes.transactionId === "string" ? item.changes.transactionId : null;
-      const telegramRef = typeof item.changes.telegramRef === "string" ? item.changes.telegramRef : null;
-      const applied = item.event === "custom_order.payment" ? order.payments.some((payment) => payment.ref === sale)
-        : item.event === "custom_order.delivery" ? order.messages.some((message) => message.kind === "delivery" && message.retractedAt === null && message.telegramRef === telegramRef)
-        : null;
-      changes.push({
-        id: item.id, at: item.at, code: wired.code, fan: name, event: item.event, door: item.door, actor: item.door === "api" ? item.actor : null,
-        changes: item.changes, undo: customUndoOf(item, wired, applied, (action) => steps.has(action)),
-      });
-    });
-  }
-  return changes.sort((left, right) => right.at.localeCompare(left.at) || right.id - left.id);
+    return selfStepsOf(order, now).map(({ applied, ...item }) => ({
+      ...item, code: wired.code, fan: fanNameOf(wired), undo: customUndoOf(item, wired, applied, (action) => steps.includes(action)),
+    }));
+  }).sort((left, right) => right.id - left.id);
+}
+
+// ── For the rows (rows-money.ts) ────────────────────────────────────────────
+
+/** Every order the viewer sees, the cancelled too, with what the board's lists add to its page. */
+export function demoCustomsSeen(request: DemoRequest) {
+  const viewer = viewerOf(request);
+  return storeOf(request).filter((order) => visible(viewer, order)).map((order) => {
+    const seen = detail(request, order);
+    return { detail: seen, fanName: fanNameOf(seen.order), steps: selfStepsOf(order, request.now.getTime()) };
+  });
+}
+
+/** The pages whose customs the viewer sees, and the ones they lead. */
+export function demoCustomPages(request: DemoRequest): Pick<WbCustomBoardDoc, "pages" | "leads"> {
+  const viewer = viewerOf(request);
+  const all = viewer.lead || viewer.role === "owner";
+  return {
+    pages: DEMO_DATA_PAGES.filter((page) => all || viewer.pageIds.includes(page.id)).map((page) => ({
+      id: page.id, label: page.label, active: true, modelId: DEMO_MODELS.find((model) => model.slug === page.modelSlug)!.id, model: page.modelName, check: TEAM_LEAD(), shoot: SHOOTS,
+    })),
+    leads: { check: [...viewer.leads!.check], shoot: [...viewer.leads!.shoot] },
+  };
 }
 
 function act(request: DemoRequest, order: DemoOrder, body: CustomOrderActionBody) {
@@ -697,14 +723,14 @@ export const wbCustomsHandlers: DemoHandlers = {
     const orders = mine
       // The live ones, and a given one that still burns (a sale taken back): as Hub lists them.
       .filter((order) => !["given", "closed", "cancelled"].includes(order.state) || givenStands(order, now))
-      .sort((left, right) => left.stateAt - right.stateAt);
+      .sort((left, right) => left.stateAt - right.stateAt || left.id - right.id);
     const findings = openFindings(request);
     const dismissedByAgent = agentDismissed(request);
     const changes = selfChanges(request);
-    const fans = [...new Set(findings.map((finding) => finding.fan?.username ?? finding.fan?.displayName).filter((name): name is string => typeof name === "string"))];
+    const fans = [...new Set(findings.map((finding) => finding.fan?.displayName ?? finding.fan?.username).filter((name): name is string => typeof name === "string"))];
     return {
       viewer: { lead: viewer.lead || viewer.role !== "chatter", owner: viewer.role === "owner", name: demoUserByRole(request.role).name, userId: demoUserByRole(request.role).id },
-      leads: [{ model: "Mia Hart", check: "Марта", shoot: "Вера" }, { model: "Ivy Rose", check: "Марта", shoot: "Марта" }],
+      leads: customTeamLeadsOf(demoCustomPages(request).pages, page === null ? null : new Set([pageIdOf(page)!])),
       factsOn: true,
       orders: orders.map((order) => boardWire(order, viewer, now)),
       capped: false,
@@ -732,7 +758,7 @@ export const wbCustomsHandlers: DemoHandlers = {
     const viewer = viewerOf(request);
     const now = request.now.getTime();
     const days = Number(request.query.days ?? 30) || 30;
-    const mine = storeOf(request).filter((order) => visible(viewer, order)).sort((left, right) => right.stateAt - left.stateAt);
+    const mine = storeOf(request).filter((order) => visible(viewer, order)).sort((left, right) => right.stateAt - left.stateAt || right.id - left.id);
     return {
       given: mine.filter((order) => order.state === "given" && !givenStands(order, now)).map((order) => boardWire(order, viewer, now)),
       closed: mine.filter((order) => order.state === "closed" && order.stateAt >= now - days * DAY).map((order) => boardWire(order, viewer, now)),

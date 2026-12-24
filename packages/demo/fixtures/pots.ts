@@ -404,7 +404,7 @@ export const potsHandlers: DemoHandlers = {
             reason: s.reason,
           };
         }),
-      distributions: demoDistributions.filter((d) => d.potId === pot.id).sort((a, b) => b.id - a.id),
+      distributions: demoDistributions.filter((d) => d.potId === pot.id).sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id),
       charges: pot.code === "page-mia-1"
         ? [{
           deductionId: 701,

@@ -1,5 +1,5 @@
 import type { WbKindState } from "@agency_hub_core/db";
-import { moscowDayOfMs, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, WB_CUSTOM_LIVE_DAY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
@@ -60,7 +60,10 @@ export function narrowNeeds(viewer: WbViewer, chat: { pageId: number; fanId: num
     { kind: "matterCheck" },
     { kind: "waitingOrders" },
     { kind: "question" },
-    { kind: "custom", pages: [...new Set([...viewer.assignedPages ?? [], ...(chat === null ? [] : [chat.pageId])])] },
+    // The board as «Кастомы» of the frame asks for it, of every page the reader sees; an order's card is asked for when opened.
+    { kind: "customBoard" },
+    { kind: "custom", days: { from: dayBefore(now, CUSTOM_CLOSED_DAYS), to: WB_CUSTOM_LIVE_DAY } },
+    { kind: "finding" },
     ...(chat?.fanId == null ? [] : [{ kind: "pulse" as const, keys: [`${chat.pageId}:${chat.fanId}`] }]),
   ];
 }

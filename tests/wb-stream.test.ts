@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  parseWbNeed, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed, type WbViewer,
+  customOrdersBoardBuilder, parseWbNeed, wbBuild, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { narrowNeeds, tierNeeds } from "../apps/runtime/src/workboard/depths.ts";
@@ -111,11 +112,14 @@ describe("the parts", () => {
     expect([held("2026-11-25", [2, 3]), held("2026-11-24", [2, 3]), held("2026-12-15", [4])]).toEqual([true, false, false]);
   });
 
-  it("beside a chat are the person's own days and the open page's", () => {
+  it("beside a chat are the person's own days, the open page's and the whole of the customs' board", () => {
     const needs = narrowNeeds(viewer(), { pageId: 12, fanId: 77 }, NOW);
     expect(needs).toContainEqual({ kind: "shift", users: [2, 3], days: { from: "2026-12-23", to: "9999-12-31" } });
-    expect(needs).toContainEqual({ kind: "custom", pages: [10, 12] });
     expect(needs).toContainEqual({ kind: "pulse", keys: ["12:77"] });
+    const board = { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } } as WireRow;
+    const set = new WbRowSet();
+    set.load(needs, [board]);
+    expect(wbBuild(customOrdersBoardBuilder, set, {}, viewer(), NOW)).toMatchObject({ ok: true });
   });
 
   it("are named in an address and read back the same", () => {

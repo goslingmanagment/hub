@@ -1,16 +1,23 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
-  CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse, CustomOrderState,
+  CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse,
+  CustomOrdersBoardResponse, CustomOrderState,
 } from "@agency_hub_core/contracts";
+import {
+  customFindingsListBuilder, customOrderBuilder, customOrdersBoardBuilder, customOrdersDoneBuilder, type WbBuilder,
+} from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { inExtensionFrame, kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { answerTarget, readAhead } from "@/shared/prefetch";
+import { holdRows, rowsTab, useAnswer } from "@/shared/rows/useBuilt";
 
 /**
  * Кастомы — the data layer and the words. One read for the board (every live
- * order the viewer sees), one for an order; every step answers the order
- * after it, so the screen shows what Hub holds, never a guess.
+ * order the viewer sees), one for an order, each made of the rows of this tab
+ * where they are served; every step answers the order after it, so the screen
+ * shows what Hub holds, never a guess.
  */
 
 const BOARD_KEY = ["customOrders"] as const;
@@ -40,42 +47,58 @@ function refreshAfterStep(qc: QueryClient, code: string) {
 export function useCustomsReread(): () => void {
   const qc = useQueryClient();
   return useCallback(() => {
+    rowsTab()?.retry();
     void qc.invalidateQueries({ queryKey: BOARD_KEY });
     void qc.invalidateQueries({ queryKey: ["customOrder"] });
   }, [qc]);
 }
 
-export function customBoardQuery(page: string | null) {
-  return queryOptions({
-    queryKey: [...BOARD_KEY, page ?? "all"],
-    queryFn: ({ signal }) => kernel.customOrdersBoard({ query: page ? { pageLabel: page } : {} }, { signal }),
-  });
+const ALL = {};
+/** «Закрыты за месяц». */
+const MONTH = { days: 30 };
+
+const board: WbBuilder<{ pageLabel?: string }, CustomOrdersBoardResponse | null> = customOrdersBoardBuilder;
+const boardQuery = queryOptions({
+  queryKey: [...BOARD_KEY, "all"] as const,
+  queryFn: ({ signal }) => kernel.customOrdersBoard({ query: {} }, { signal }),
+});
+
+export function useCustomBoard() {
+  const poll = useLivePollInterval(60_000);
+  return useAnswer(board, ALL, { ...boardQuery, refetchInterval: poll });
 }
 
-export function useCustomBoard(page: string | null) {
-  return useQuery({ ...customBoardQuery(page), refetchInterval: useLivePollInterval(60_000) });
-}
+export const customBoardTarget = answerTarget(board, ALL, boardQuery);
 
-export function useCustomOrder(code: string, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: orderKey(code), queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }), enabled: options.enabled ?? true });
+const orderQuery = (code: string) => queryOptions({
+  queryKey: orderKey(code), queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }),
+});
+
+/** Asked of Hub while `enabled`; what was read stays, so a card that closes does not lose its body on the way. */
+export function useCustomOrder(code: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const asked = useRef(false);
+  if (enabled) asked.current = true;
+  return useAnswer(customOrderBuilder, asked.current ? { code } : null, { ...orderQuery(code), enabled });
 }
 
 /** Start fetching an order's detail on pointer-down so the card usually opens straight to its body without a skeleton jump. */
 export function prefetchCustomOrder(qc: QueryClient, code: string) {
-  void qc.prefetchQuery({
-    queryKey: orderKey(code),
-    queryFn: ({ signal }) => kernel.customOrder({ params: { code } }, { signal }),
-    staleTime: 10_000,
-  });
+  void readAhead(qc, answerTarget(customOrderBuilder, { code }, { ...orderQuery(code), staleTime: 10_000 }));
 }
 
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: { days: 30 } }, { signal }), enabled, refetchInterval: useLivePollInterval(60_000) });
+  const poll = useLivePollInterval(60_000);
+  return useAnswer(customOrdersDoneBuilder, enabled ? MONTH : null, {
+    queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: MONTH }, { signal }), refetchInterval: poll,
+  });
 }
 
 export function useCustomFindings(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), enabled, refetchInterval: useLivePollInterval(60_000) });
+  const poll = useLivePollInterval(60_000);
+  return useAnswer(customFindingsListBuilder, enabled ? ALL : null, {
+    queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), refetchInterval: poll,
+  });
 }
 
 /**
@@ -91,14 +114,15 @@ export function useCustomTakers(pageLabel: string | null, transactionRef: string
   });
 }
 
-/** A finding answered: recorded as an order, linked to one, dismissed. */
+/** A finding answered: recorded as an order, linked to one, dismissed. A recorded one makes room for its order at once. */
 export function useFindingAct() {
   const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (input: { findingId: number; body: CustomFindingActionBody }) =>
       kernel.customFindingAct({ params: { findingId: String(input.findingId) }, body: input.body }),
-    onSettled: () => qc.invalidateQueries({ queryKey: BOARD_KEY }),
+    onMutate: ({ body }) => (body.action === "record" ? undefined : holdRows("finding")),
+    onSettled: (_answer, _error, _input, letGo) => qc.invalidateQueries({ queryKey: BOARD_KEY }).finally(letGo),
   });
 }
 
@@ -112,12 +136,13 @@ export function useAnyCustomStep(onApplied?: (detail: CustomOrderDetailResponse)
     meta: { suppressGlobalError: true },
     mutationFn: (input: { code: string; body: CustomOrderActionBody; onTaken?: (detail: CustomOrderDetailResponse) => void }) =>
       kernel.customOrderAct({ params: { code: input.code }, body: input.body }),
+    onMutate: () => holdRows("custom"),
     onSuccess: async (detail: CustomOrderDetailResponse, input) => {
       input.onTaken?.(detail);
       await onApplied?.(detail);
       keepAnswer(qc, detail);
     },
-    onSettled: (_detail, _error, input) => refreshAfterStep(qc, input.code),
+    onSettled: (_detail, _error, input, letGo) => refreshAfterStep(qc, input.code).finally(letGo),
   });
 }
 
@@ -141,8 +166,9 @@ export function useCustomStep(code: string) {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (body: CustomOrderActionBody) => kernel.customOrderAct({ params: { code }, body }),
+    onMutate: () => holdRows("custom"),
     onSuccess: (detail: CustomOrderDetailResponse) => keepAnswer(qc, detail),
-    onSettled: () => refreshAfterStep(qc, code),
+    onSettled: (_detail, _error, _body, letGo) => refreshAfterStep(qc, code).finally(letGo),
   });
 }
 

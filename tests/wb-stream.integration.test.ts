@@ -159,7 +159,8 @@ describe("Workboard's rows on the wire", () => {
     for (const path of [`${ROWS}?tier=1`, `${ROWS}?need=page`, STREAM]) expect((await asChatGoose(path)).statusCode, path).toBe(403);
     const narrow = await asChatGoose(`${ROWS}?scope=narrow&page=mia-1&fan=100000000000000001`);
     expect(narrow.statusCode, narrow.body).toBe(200);
-    expect(narrow.json()).toMatchObject({ viewer: { owner: false }, rows: [] });
+    // With no order and no report yet: the frame's «Кастомы» of her one page, not a row more.
+    expect(narrow.json()).toMatchObject({ viewer: { owner: false }, rows: [{ k: "customBoard", x: { name: "anna", pages: [{ label: "mia-1" }] } }] });
     expect((await asChatGoose(`${STREAM}?scope=narrow&page=mia-1`)).statusCode).toBe(200);
     // A page she does not work on is not found, as everywhere.
     for (const path of [ROWS, STREAM]) expect((await asChatGoose(`${path}?scope=narrow&page=ada-1`)).statusCode, path).toBe(404);

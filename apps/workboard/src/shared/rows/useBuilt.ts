@@ -60,6 +60,16 @@ export function hideRows<Kind extends WbKindName>(kind: Kind, dealtWith: (row: W
 }
 
 /**
+ * For a write that takes a row off the list: the rows have it before its answer comes, so the row would go first, with the
+ * question asked in it, its leaving played by it and the word of what was done. What is made of the kind stays as it was drawn
+ * until the returned call, and a task longer: whoever awaits the write goes on first.
+ */
+export function holdRows(kind: WbKindName): () => void {
+  const letGo = current?.answers.hold(kind);
+  return () => { if (letGo !== undefined) setTimeout(letGo); };
+}
+
+/**
  * The answer of a builder, made of the rows of this tab and made anew when they change; what it lacks is asked for. «absent» —
  * nothing is asked (`query` null), or it is not to be had from the rows.
  */

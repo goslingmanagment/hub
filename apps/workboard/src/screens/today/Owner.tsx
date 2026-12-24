@@ -401,7 +401,7 @@ function Queue({ inbox }: { inbox: InboxData }) {
 
 function OrderStats() {
   const go = useNavigate();
-  const board = useCustomBoard(null);
+  const board = useCustomBoard();
   const [show, pick] = useState<number | null>(null);
   const numbers = boardNumbers(board.data?.orders ?? []);
   const rows = [

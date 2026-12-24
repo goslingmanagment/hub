@@ -1,4 +1,4 @@
-import { saleQuestionsQuery } from "@/shared/decisions";
+import { saleQuestionsTarget } from "@/shared/decisions";
 import { queryClient } from "@/shared/hub";
 import { mattersKnown, mattersTarget } from "@/shared/myMatters";
 import { readAhead } from "@/shared/prefetch";
@@ -27,7 +27,7 @@ export function readWaitingAhead(viewer: Viewer): void {
   void readAhead(queryClient, waitingCountsTarget);
   // Without a list yet nobody knows whether it has such a line: at most one spare read of each.
   const wanted = (kind: string) => listed === undefined || listed.some((matter) => matter.kind === kind);
-  if (viewer.isOwner && wanted("ledger.sale_question")) void queryClient.prefetchQuery(saleQuestionsQuery);
+  if (viewer.isOwner && wanted("ledger.sale_question")) void readAhead(queryClient, saleQuestionsTarget);
   if (readsHeldSends(viewer) && wanted("send.held")) void readAhead(queryClient, heldSendsTarget);
   if (viewer.isOwner && wanted("chargeback.review")) void queryClient.prefetchQuery(pendingChargebacksQuery);
 }

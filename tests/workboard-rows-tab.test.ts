@@ -554,6 +554,21 @@ describe("the person's own write", () => {
     expect(state()).toBe("updating");
   });
 
+  it("leaves the screen as it was drawn while a row plays its leaving, but for what is taken from the reader", async () => {
+    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("a", 5), sale("b", 7), { ...sale("c", 1), p: 11 }] }));
+    const today = screen(hub, total, TODAYS);
+    await settle();
+    const [mine, another] = [hub.tab.answers.hold("sale"), hub.tab.answers.hold("sale")];
+    hub.frame("c:1.w:1", "c:1.w:2", gone("a", 2));
+    mine();
+    expect(today.sum).toEqual([13]);
+    another();
+    expect(today.sum).toEqual([13, 8]);
+    hub.tab.answers.hold("sale");
+    hub.say({ t: "revoke", what: { pages: [11] } });
+    expect(today.sum).toEqual([13, 8, 7]);
+  });
+
   it("takes off the screen the row Hub is late to take off: its next word stands, and none brings the row back", async () => {
     const hidden = async () => {
       const hub = start(stateOf({ sets: [{ kind: "sale" }], rows: [sale("a", 5), sale("b", 7), sale("c", 1), { ...sale("d", 3), p: 11 }] }));

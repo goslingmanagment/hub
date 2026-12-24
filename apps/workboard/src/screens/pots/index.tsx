@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LegacyLedgerPot, PotFormula, PotSummary, PotUnroutedSale } from "@agency_hub_core/contracts";
 import { millsFromInteger, sumMills } from "@agency_hub_core/shared";
 import {
@@ -23,11 +23,13 @@ import {
 import { formatDay } from "@agency_hub_core/ui/format";
 import { kernel } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { Tiles, type Tile } from "@/shared/Tiles";
 import { useMe } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
+import { usePots } from "./data";
 import { PotDetailDrawer } from "./PotDetailDrawer";
 import { PotFormModal } from "./PotFormModal";
 import "./pots.css";
@@ -64,12 +66,8 @@ export function PotsScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const [pagePotsConfirm, setPagePotsConfirm] = useState(false);
 
-  const query = useQuery({
-    queryKey: ["pots", "list"] as const,
-    queryFn: ({ signal }) => kernel.potsList({ signal }),
-    enabled: isOwner,
-    staleTime: 30_000,
-  });
+  const query = usePots(isOwner);
+  const off = useMoneyOff();
 
   const createPagePotsMutation = useMutation({
     mutationFn: () => kernel.potsCreatePagePots({ body: {} }),
@@ -416,6 +414,7 @@ export function PotsScreen() {
           confirmLabel="Создать"
           pendingLabel="Создаём…"
           isPending={createPagePotsMutation.isPending}
+          disabled={off}
           error={createPagePotsMutation.isError ? (createPagePotsMutation.error instanceof Error ? createPagePotsMutation.error.message : "Ошибка") : undefined}
           onConfirm={() => createPagePotsMutation.mutate()}
           onClose={() => setPagePotsConfirm(false)}

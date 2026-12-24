@@ -72,7 +72,7 @@ function useEscapeFolds(collapse: () => void) {
 
 /** Before the board's first answer: the header with «Свернуть», then the wait or why the board did not come. */
 function FrameWaiting({ collapse }: { collapse: () => void }) {
-  const board = useCustomBoard(null);
+  const board = useCustomBoard();
   return (
     <>
       <ScreenHeader title="Кастомы" actions={<Button icon={Minimize2} onClick={collapse}>Свернуть</Button>} />
@@ -116,7 +116,7 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   const frame = useMemo(() => ({ collapse }), [collapse]);
   useEscapeFolds(collapse);
   useQuietWhileFolded(transport);
-  const board = useCustomBoard(null);
+  const board = useCustomBoard();
   return (
     <main className="wb-main cus-frame-main">
       <PartPlace fallback={<FrameWaiting collapse={collapse} />}>

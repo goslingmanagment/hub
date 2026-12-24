@@ -145,6 +145,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     topics its kind has in `signals.ts`. A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).
+    `holdRows` is for a write whose row plays its leaving: the screen stands as drawn until the write is answered (a customs step).
   - A migration that adds a column to a tracked table (`select distinct table_name from wb_tracked`), or renames or drops one,
     calls `wb_track` for it again and names every column, tracked or ignored; a test compares them.
 
