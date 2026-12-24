@@ -435,7 +435,7 @@ function demandSql(input: { recheckBefore: Date; renewedMissBefore: Date }) {
       select pf.fan_id, 'page_lookup_miss',
              case when pf.total_creator_net_mills > 0 and
                (select f.public_checked_at is null from fans f where f.id = pf.fan_id)
-               then 1 else 3 end, pf.account_probe_at, true
+               then 1 else 3 end, coalesce(pf.account_miss_since, pf.account_probe_at), true
         from page_fans pf
        where pf.account_probe_resolved is false
       union all
@@ -519,7 +519,14 @@ export async function pickFanslyPublicLookupBatch(
   const result = await db.execute<CandidateSqlRow>(sql`
     select c."fanId", c."platformUserId", c.username, c.demands, c."publicCheckedAt", c.expedited
       from (${demandSql(input)}) c
-     order by c.priority, c.since nulls last, c."fanId"::bigint
+     -- The page can repeat its negative answer several times before this reader reaches the fan.
+     -- Queue a routine refresh by when the public answer expired, not by the latest page probe.
+     -- A first lookup waits from the start of the absence. Owner requests keep their own FIFO.
+     order by c.priority,
+              case when c.priority = 3 and c."publicCheckedAt" is not null
+                   then c."publicCheckedAt" + ${FANSLY_PUBLIC_LOOKUP_RECHECK_AFTER_MS} * interval '1 millisecond'
+                   else c.since end nulls last,
+              c."fanId"::bigint
      limit ${input.limit}
   `);
   return result.rows.map((row) => ({

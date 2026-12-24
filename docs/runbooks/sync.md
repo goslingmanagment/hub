@@ -1029,7 +1029,8 @@ pnpm cli sync public-lookup proxy remove --note 'proxy rotated'
 **The reader** runs in the `sync` process and is **off** until the owner turns it on (`fanslyPublicLookupEnabled`, a
 live setting). It checks each fan once across pages. Owner requests go first in enqueue order, then paying fans
 without a public result for this absence, then established episodes and routine page misses. Routine results last
-seven days. A new absence can be checked once the previous answer is a day old. Keep `fanslyPublicLookupBatchSize`
+seven days. Routine refreshes wait in order of public result expiry. A repeat miss on a page does not move a
+refresh to the back. A new absence can be checked once the previous answer is a day old. Keep `fanslyPublicLookupBatchSize`
 at **1** (default). Multiple ids can require authentication even when a single public profile works. A refusal
 stops the reader. Check the setting, the refusal and the route before resuming. Never supply a page session.
 The reader waits at least four minutes after the last send for a routine refresh. An owner request or a paying

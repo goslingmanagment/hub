@@ -400,6 +400,25 @@ describe("the public reader's demand: a renewed page miss, a marked fan a page s
     expect(await next()).toBe("773");
   });
 
+  it("keeps an overdue public refresh in line across repeated page misses and rotates it after an answer", async (context) => {
+    if (!testDb) return context.skip();
+    const page = await fanslyPage("public-fairness");
+    for (const ref of ["781", "782", "783"]) await linkedFan(page, ref, 1);
+    await answer(page, "781", false, ago(15 * DAY));
+    await answer(page, "782", false, ago(20 * DAY));
+    await publicCheck("781", true, ago(11 * DAY));
+    await publicCheck("782", false, ago(8 * DAY));
+    await answer(page, "783", false, ago(HOUR));
+    const queue = async () => (await pickFanslyPublicLookupBatch(db(), {
+      limit: 3, ...fanslyPublicLookupDemandWindows(new Date()),
+    })).map((fan) => fan.platformUserId);
+    expect(await queue()).toEqual(["783", "781", "782"]);
+    await answer(page, "781", false, ago(5000));
+    expect(await queue()).toEqual(["783", "781", "782"]);
+    await publicCheck("781", false, new Date());
+    expect(await queue()).toEqual(["783", "782"]);
+  });
+
   it("asks after its present classes, each by its own freshness", async (context) => {
     if (!testDb) return context.skip();
     const pageId = await fanslyPage("reader-1");
