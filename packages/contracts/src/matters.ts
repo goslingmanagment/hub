@@ -274,9 +274,9 @@ export const mattersWaitingResponseSchema = z.object({
     product: z.enum(WAITING_PRODUCT_IDS),
   })),
   /**
-   * The same by product (Hub · Workboard · ContentOps; the Home's tiles, Workboard's number): a product the viewer has
-   * a group in, its count the sum of its groups' and the matter that waits longest (since its reason began,
-   * `waitingSinceOf`); `oldest` null when only the custom orders' count or an unchecked source stands for it.
+   * The same by product (Hub · Workboard · ContentOps; the Home's tiles, Workboard's number), each matter in the product
+   * its kind is decided in (`waitingProductOf`: a custom late at the model is ContentOps', though its group is
+   * «Кастомы»): the count and the matter that waits longest (since its reason began, `waitingSinceOf`); `oldest` null when only the custom orders' count or an unchecked source stands for it.
    */
   products: z.array(z.object({
     id: z.enum(WAITING_PRODUCT_IDS),

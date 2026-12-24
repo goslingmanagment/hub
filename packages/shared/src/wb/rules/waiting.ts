@@ -1,5 +1,5 @@
 import {
-  HUB_WAITING_PATH, isMatterInfoKind, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingGroupOf, waitingSinceOf,
+  HUB_WAITING_PATH, isMatterInfoKind, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingGroupOf, waitingProductOf, waitingSinceOf,
   waitingToneOf, worstWaitingTone, type WaitingGroupId, type WaitingProductId, type WaitingTone,
 } from "../../waiting-groups.ts";
 
@@ -112,30 +112,35 @@ export function buildWaitingGroups(input: {
 }
 
 /**
- * The groups by product (Hub · Workboard · ContentOps): the Home's tiles and Workboard's number. A product's count is
- * its groups' sum, so the products sum to `total`; its oldest is the matter waiting longest since its reason began.
+ * The same groups by product (Hub · Workboard · ContentOps): the Home's tiles and Workboard's number. A matter is of the
+ * product its kind is decided in (`waitingProductOf`), as the lists cut it, not of its group's: «Кастомы» holds both sides
+ * of an order, and its shooting is ContentOps'. The products sum to `total`; the oldest of each is the matter waiting
+ * longest since its reason began.
  */
-export function buildWaitingProducts(groups: readonly WaitingGroupLine[], matters: readonly WaitingMatter[], now: Date): WaitingProductLine[] {
-  const products: WaitingProductLine[] = [];
-  for (const product of WAITING_PRODUCTS) {
-    const own = groups.filter((group) => group.product === product.id);
-    if (own.length === 0) continue;
-    const ids = new Set(own.map((group) => group.id));
+export function buildWaitingProducts(input: Parameters<typeof buildWaitingGroups>[0], now: Date): WaitingProductLine[] {
+  const { customOrders, ...rest } = input;
+  return WAITING_PRODUCTS.flatMap((product) => {
+    const matters = input.matters.filter((matter) => waitingProductOf(matter.kind) === product.id);
+    const own = buildWaitingGroups({
+      ...rest, matters,
+      trackedKinds: input.trackedKinds.filter((kind) => waitingProductOf(kind) === product.id),
+      ...(product.id === "workboard" && customOrders !== undefined ? { customOrders } : {}),
+    });
+    if (own.length === 0) return [];
     let oldest: { title: string; since: string; link: string | null } | null = null;
     for (const matter of matters) {
-      if (!ids.has(waitingGroupOf(matter.kind)) || matter.title === undefined || matter.openedAt === undefined) continue;
+      if (isMatterInfoKind(matter.kind) || matter.title === undefined || matter.openedAt === undefined) continue;
       const since = waitingSinceOf({ kind: matter.kind, openedAt: matter.openedAt, evidence: matter.evidence }, now.getTime());
       if (oldest === null || since < oldest.since) oldest = { title: matter.title, since, link: matter.link ?? null };
     }
-    products.push({
+    return [{
       id: product.id, title: product.title,
       count: own.reduce((sum, group) => sum + group.count, 0),
       checked: own.every((group) => group.checked),
       tone: worstWaitingTone(own.map((group) => group.tone)),
       oldest,
-    });
-  }
-  return products;
+    }];
+  });
 }
 
 /**
@@ -151,16 +156,17 @@ export function waitingAnswer(input: {
   now: Date;
 }): WaitingAnswer {
   const waiting = input.matters.filter((matter) => !isMatterInfoKind(matter.kind));
-  const groups = buildWaitingGroups({
+  const counted = {
     matters: waiting, kindState: input.kindState, trackedKinds: input.trackedKinds,
     ...(input.customOrders === undefined ? {} : { customOrders: input.customOrders }),
     // The owner's groups lead to the owner's combined list in Hub; everyone else's to Workboard's.
     list: input.owner ? HUB_WAITING_PATH : WORKBOARD_WAITING_PATH,
-  });
+  };
+  const groups = buildWaitingGroups(counted);
   return {
     active: true,
     groups,
-    products: buildWaitingProducts(groups, waiting, input.now),
+    products: buildWaitingProducts(counted, input.now),
     total: groups.reduce((sum, group) => sum + group.count, 0),
     failed: groups.filter((group) => !group.checked).map((group) => group.id),
     customOrders: input.customOrders ?? 0,

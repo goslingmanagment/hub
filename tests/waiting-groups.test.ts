@@ -22,7 +22,7 @@ import {
   waitingSinceOf,
   waitingToneOf,
 } from "@agency_hub_core/contracts";
-import { buildWaitingGroups, type MatterKindState } from "@agency_hub_core/shared";
+import { buildWaitingGroups, waitingAnswer, type MatterKindState } from "@agency_hub_core/shared";
 
 // «Ждут вас» is grouped in one place (shared waiting-groups.ts): the list's groups and the console Home's chips.
 // Every kind a package's list declares has a group of its own — never «Другие дела», which would hide it on one side —
@@ -91,6 +91,15 @@ describe("«Ждут вас»: one table of groups", () => {
       matters: [], kindState: (kind) => (kind === "incident.open" ? { ...known, checked: false } : known), trackedKinds: ["incident.open", "people.no_pay_terms"],
     });
     expect(failed).toEqual([{ id: "system", title: "Сбор, сбои и рутины", count: 0, checked: false, tone: "warn", to: "/workboard/waiting#system", product: "hub" }]);
+  });
+
+  it("counts a product by the kinds decided in it, as its list is cut: a custom late at the model is ContentOps', not Workboard's", () => {
+    const answer = waitingAnswer({
+      matters: [{ kind: "custom.overdue_owner", evidence: {} }, { kind: "routine.empty", evidence: {} }],
+      kindState: () => ({ checked: true, applicable: true }), trackedKinds: ["custom.overdue_owner", "custom.finding"], customOrders: 0, owner: true, now: new Date(),
+    });
+    expect(answer.products.map(({ id, count }) => [id, count])).toEqual([["hub", 1], ["contentops", 1]]);
+    expect(answer.total).toBe(2);
   });
 
   it("gives a group the worst tone of its matters: broken over unknown over none; not checked is at least unknown", () => {

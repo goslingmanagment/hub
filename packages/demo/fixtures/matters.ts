@@ -1,6 +1,7 @@
 import {
-  CONTENTOPS_ORIGIN, CUSTOM_FINDING_KIND, HUB_WAITING_PATH, MATTER_INFO_KINDS, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingSinceOf, waitingGroupOf, waitingToneOf, worstWaitingTone, type KernelOperationResponse, type Matter,
+  CONTENTOPS_ORIGIN, CUSTOM_FINDING_KIND, isMatterInfoKind, type KernelOperationResponse, type Matter,
 } from "@agency_hub_core/contracts";
+import { waitingAnswer } from "@agency_hub_core/shared";
 
 import { formatDay, formatDayRange } from "@agency_hub_core/look/format";
 import { addDays, mondayOf, moscowDayOf } from "@agency_hub_core/look/moscow";
@@ -421,36 +422,13 @@ function mattersList(request: DemoRequest): ListAnswer {
 function mattersWaiting(request: DemoRequest): WaitingAnswer {
   // Only what waits for the viewer themself (a chatter: their own); the owner here holds no team lead's role.
   const matters = visible(request).filter((matter) => matter.mine && inView(request, matter));
-  // The list's groups, as Hub counts them (the one table), for every role: the Home's chips and the number.
-  const waiting = matters.filter((matter) => !MATTER_INFO_KINDS.includes(matter.kind));
-  const groups = WAITING_GROUPS.filter((group) => group.id !== "info").flatMap((group) => {
-    const inGroup = waiting.filter((matter) => waitingGroupOf(matter.kind) === group.id);
-    const tone = worstWaitingTone(inGroup.map((matter) => waitingToneOf(matter.kind)));
-    const list = request.role === "owner" ? HUB_WAITING_PATH : WORKBOARD_WAITING_PATH;
-    return inGroup.length === 0 ? [] : [{ id: group.id, title: group.title, count: inGroup.length, checked: true, tone, to: waitingGroupLink(group.id, list), product: group.product }];
+  // Counted by Hub's own rule, for every role: the Home's tiles, Workboard's number and the list are one count.
+  const silent = (kind: string) => request.scenario === "matters-partial" && kind === "ledger.check";
+  return waitingAnswer({
+    matters, kindState: (kind) => ({ checked: !silent(kind), applicable: true }),
+    trackedKinds: request.role === "owner" ? [...MIRRORED, ...CHECKS].filter((kind) => !isMatterInfoKind(kind)) : [],
+    customOrders: undefined, owner: request.role === "owner", now: request.now,
   });
-  // By product, as Hub sums them (matters.ts buildWaitingProducts): the Home's tiles and Workboard's number.
-  const products = WAITING_PRODUCTS.flatMap((product) => {
-    const own = groups.filter((group) => group.product === product.id);
-    if (own.length === 0) return [];
-    const ids = new Set(own.map((group) => group.id));
-    const oldest = waiting.filter((matter) => ids.has(waitingGroupOf(matter.kind)))
-      .map((matter) => ({ title: matter.title, since: waitingSinceOf(matter, request.now.getTime()), link: matter.link }))
-      .sort((left, right) => left.since.localeCompare(right.since))[0] ?? null;
-    return [{
-      id: product.id, title: product.title, count: own.reduce((sum, group) => sum + group.count, 0), checked: true,
-      tone: worstWaitingTone(own.map((group) => group.tone)), oldest,
-    }];
-  });
-  return {
-    active: true,
-    groups,
-    products,
-    total: groups.reduce((sum, group) => sum + group.count, 0),
-    failed: request.scenario === "matters-partial" ? ["ledger"] : [],
-    customOrders: 0,
-    serverNow: request.now.toISOString(),
-  };
 }
 
 /** «Проверено» on a chargeback: the demo answers as Hub would, the line stays (the demo writes nothing). */
