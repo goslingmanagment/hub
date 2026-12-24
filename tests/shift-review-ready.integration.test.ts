@@ -194,6 +194,18 @@ describe("a closed shift's ready review", () => {
     expect(await given(lead())).toBeNull();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("is given after a deploy of another formula, till the job has made it again", async (context) => {
+    if (!testDb) return context.skip();
+    await q("update shift_reviews set rule_hash = 'before'");
+    expect(await given(owner())).not.toBeNull();
+    expect((await job()).made).toBeGreaterThan(0);
+    expect(await q("select 1 from shift_reviews where rule_hash = 'before'")).toHaveLength(0);
+    // Told old and begun anew: nobody's till it is made.
+    await q("update shift_reviews set rule_hash = null");
+    expect(await given(owner())).toBeNull();
+    await job();
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("is not given while nobody hears of changes: the marks switched off, the projector silent", async (context) => {
     if (!testDb) return context.skip();
     expect(await given(owner())).not.toBeNull();

@@ -65,17 +65,17 @@ export interface KeptShiftReview {
 }
 
 /**
- * The ready review of the person's shift at `at`, made by this code. `settling` — something of it is changing at this very
+ * The ready review of the person's shift at `at`, by whatever code it was made (`ruleHash`). `settling` — something of it is changing at this very
  * moment, and will be in the rows in the next: a mark nobody has taken yet, a day whose sales are being computed. Null —
  * there is none, or nobody would tell of a change: a projector gone silent, marks switched off.
  */
 export async function findShiftReview(
-  db: Database, input: { userId: number; at: Date; ruleHash: string; chats: boolean; now: Date },
-): Promise<KeptShiftReview | "settling" | null> {
+  db: Database, input: { userId: number; at: Date; chats: boolean; now: Date },
+): Promise<(KeptShiftReview & { ruleHash: string }) | "settling" | null> {
   const result = await db.execute<{
-    user_id: Num; started_at: Stamp; ended_at: Stamp; made: Buffer; summary: Buffer; team: Buffer | null; chats: Buffer | null; unheard: boolean; settling: boolean;
+    user_id: Num; started_at: Stamp; ended_at: Stamp; rule_hash: string; made: Buffer; summary: Buffer; team: Buffer | null; chats: Buffer | null; unheard: boolean; settling: boolean;
   }>(sql`
-    select r.user_id, r.started_at, r.ended_at, r.made, r.summary, r.team, ${input.chats ? sql`r.chats` : sql`null::bytea as chats`},
+    select r.user_id, r.started_at, r.ended_at, r.rule_hash, r.made, r.summary, r.team, ${input.chats ? sql`r.chats` : sql`null::bytea as chats`},
       s.beat_at < ${iso(new Date(input.now.getTime() - SILENT_MS))} or ${UNHEARD} as unheard,
       exists (
         select 1 from wb_dirty d where d.lane = 'work' and (
@@ -88,14 +88,14 @@ export async function findShiftReview(
       ) as settling
     from shift_reviews r join wb_state s on s.lane = 'work'
     where r.user_id = ${input.userId} and r.started_at <= ${iso(input.at)} and r.ended_at >= ${iso(input.at)}
-      and r.rule_hash = ${input.ruleHash} and r.stale_at is null
+      and r.rule_hash is not null and r.stale_at is null
     order by r.started_at desc limit 1`);
   const row = result.rows[0];
   if (row === undefined || row.unheard) return null;
   if (row.settling) return "settling";
   return {
     userId: Number(row.user_id), startedAt: new Date(row.started_at), endedAt: new Date(row.ended_at),
-    made: row.made, summary: row.summary, team: row.team, chats: row.chats,
+    ruleHash: row.rule_hash, made: row.made, summary: row.summary, team: row.team, chats: row.chats,
   };
 }
 
