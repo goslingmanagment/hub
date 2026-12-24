@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
+import { useDismiss, useFocusScope, useScreenShown } from "@agency_hub_core/ui";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { ShiftReportReportSaleResponse } from "@agency_hub_core/contracts";
 import { useClaimable } from "./data";
@@ -178,7 +178,7 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
   const { once, sending } = useOnce();
   // Esc in «Это моё» leaves that step only: caught on the window, before the window's own Esc (`useDismiss`, on the
   // document) closes the whole search with what was typed.
-  const claimingOpen = claiming !== null;
+  const claimingOpen = useScreenShown() && claiming !== null;
   useEffect(() => {
     if (!claimingOpen) return;
     const onKey = (event: globalThis.KeyboardEvent) => {

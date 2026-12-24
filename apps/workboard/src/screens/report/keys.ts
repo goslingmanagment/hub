@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useScreenShown } from "@agency_hub_core/ui";
 import { canTick, hasDoor, rowByKey } from "./model";
 import { focusRow, type BoardApi } from "./useBoard";
 
@@ -14,7 +15,9 @@ import { focusRow, type BoardApi } from "./useBoard";
 export function useBoardKeys(api: BoardApi): void {
   const ref = useRef(api);
   ref.current = api;
+  const shown = useScreenShown();
   useEffect(() => {
+    if (!shown) return;
     const onKey = (event: KeyboardEvent) => {
       const api = ref.current;
       if (event.defaultPrevented || api.menu !== null || api.panel !== null) return;
@@ -87,7 +90,7 @@ export function useBoardKeys(api: BoardApi): void {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [shown]);
 }
 
 /** What Esc closes, one at a time and in this order; the focus goes back to the row the thing stood under. */

@@ -119,11 +119,10 @@ describe("the parts", () => {
     expect([quality("2026-12-10"), quality("2026-12-09"), quality("2026-11-25", [2, 3])]).toEqual([true, false, true]);
   });
 
-  it("beside a chat are the person's own days, the open page's and the whole of the customs' board", () => {
-    const needs = narrowNeeds(viewer(), { pageId: 12, fanId: 77 }, NOW);
-    expect(needs).toContainEqual({ kind: "shift", users: [2, 3], days: { from: "2026-12-23", to: "9999-12-31" } });
-    expect(needs).toContainEqual({ kind: "pulse", keys: ["12:77"] });
-    // «Отчёт» of the frame opens the shift that waits for them, whenever in the week it was.
+  it("beside a chat are what the frame's screens are made of, and no other kind", () => {
+    const needs = narrowNeeds(viewer(), NOW);
+    expect(needs.map(({ kind }) => kind)).toEqual(["page", "sourceHealth", "customBoard", "custom", "finding", "report", "ledgerPay", "ledgerReport"]);
+    // «Отчёт» opens the shift that waits for them, whenever in the week it was.
     const startedAt = "2026-12-18T15:00:00Z";
     const report = {
       is: "report", userIds: [2, 3], enabledSince: "2026-11-01T00:00:00Z", postDay: "2026-12-18", silentAt: null, takeable: [], ownBefore: [],

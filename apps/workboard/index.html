@@ -33,8 +33,8 @@
         var hash = location.hash.slice(1);
         var key = new URLSearchParams(hash).get("k");
         if (!key) return;
-        // The key leaves the address at once.
-        history.replaceState(null, "", location.pathname + location.search);
+        // The key leaves the address at once. The state stays: which build this page was loaded anew for (`reloadForBuild`).
+        history.replaceState(history.state, "", location.pathname + location.search);
         var early = { hash: hash, taken: false, offer: null, stop: function () { window.removeEventListener("message", onOffer); } };
         function onOffer(event) {
           var data = event.data;

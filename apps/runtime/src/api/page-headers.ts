@@ -31,7 +31,11 @@ export function pageHeaders(isProduction: boolean): Record<string, string> {
  * page reads no cookie and starts no sign-in, every request goes to the extension over a port. Every other answer
  * keeps `pageHeaders`.
  */
-export const BOARD_FRAME_PATHS = ["/workboard/frame/report", "/workboard/frame/custom", "/workboard/frame/ask", "/workboard/frame/customs"] as const;
+export const BOARD_FRAME_PATHS = [
+  "/workboard/frame/report", "/workboard/frame/custom", "/workboard/frame/ask", "/workboard/frame/customs",
+  // All four in one document that stays loaded (protocol 3).
+  "/workboard/frame/host",
+] as const;
 export const BOARD_FRAME_ANCESTORS = ["https://fansly.com", "https://chat.onlymonster.ai"] as const;
 
 /** Whether a request's path (its query and fragment aside) is one of the frame's. */

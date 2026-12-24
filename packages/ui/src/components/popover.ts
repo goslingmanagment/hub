@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
+import { isFolded, useScreenRoot } from "./screenRoot.js";
 
 const GAP = 6;
 const EDGE = 8;
@@ -94,15 +95,17 @@ export function useDismiss(
   refs: readonly RefObject<HTMLElement | null>[],
   anchor?: RefObject<HTMLElement | null>,
 ) {
+  const screen = useScreenRoot();
   useEffect(() => {
     if (!open) return;
     function onPointer(event: PointerEvent) {
+      if (isFolded(screen)) return;
       const target = event.target as Node;
       if (refs.some((ref) => ref.current?.contains(target))) return;
       close();
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || isFolded(screen)) return;
       event.stopPropagation();
       close();
       anchor?.current?.focus();
@@ -113,5 +116,5 @@ export function useDismiss(
       document.removeEventListener("pointerdown", onPointer, true);
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [anchor, close, open, refs]);
+  }, [anchor, close, open, refs, screen]);
 }

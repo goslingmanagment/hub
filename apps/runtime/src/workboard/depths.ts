@@ -64,22 +64,22 @@ export function ownReportNeed(viewer: WbViewer, now: Date): WbNeed {
   return { kind: "report", users: [...viewer.ownLogins], days: { from: dayBefore(now, OWN_SHIFTS_DAYS + 1), to: WB_LAST_DAY } };
 }
 
-const NARROW_DAYS = 3;
-
-/** What ChatGoose shows beside a chat: the person's own shifts and reports, what waits for them, customs, the one fan. */
-export function narrowNeeds(viewer: WbViewer, chat: { pageId: number; fanId: number | null } | null, now: Date): WbNeed[] {
-  const own = { users: [...viewer.ownLogins], days: { from: dayBefore(now, NARROW_DAYS - 1), to: WB_LAST_DAY } };
+/**
+ * What the screens of ChatGoose's frame are made of, and not a kind more: «Отчёт», «Кастомы» of every page the reader sees and
+ * its form. A person's week of reports is up to three quarters of a megabyte, the customs a tenth: one answer holds both
+ * (portions.ts). The orders' cards would not fit beside them, so an opened one is asked for, as a question's form asks.
+ */
+export function narrowNeeds(viewer: WbViewer, now: Date): WbNeed[] {
   return [
-    { kind: "shift", ...own },
-    ownReportNeed(viewer, now),
-    { kind: "matter" },
-    { kind: "matterCheck" },
-    { kind: "waitingOrders" },
-    { kind: "question" },
-    // The board as «Кастомы» of the frame asks for it, of every page the reader sees; an order's card is asked for when opened.
+    // Whose pages these are and whether messages come in: a board says it of its own.
+    { kind: "page" },
+    { kind: "sourceHealth" },
     { kind: "customBoard" },
     { kind: "custom", days: { from: dayBefore(now, CUSTOM_CLOSED_DAYS), to: WB_CUSTOM_LIVE_DAY } },
     { kind: "finding" },
-    ...(chat?.fanId == null ? [] : [{ kind: "pulse" as const, keys: [`${chat.pageId}:${chat.fanId}`] }]),
+    ownReportNeed(viewer, now),
+    // Whether the ledger has seen the post of the report handed in.
+    { kind: "ledgerPay", keys: ["mirrored"] },
+    { kind: "ledgerReport", days: { from: dayBefore(now, 1), to: WB_LAST_DAY } },
   ];
 }

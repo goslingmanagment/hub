@@ -64,3 +64,4 @@ export { Hint, Tooltip, type ScreenRect, type TooltipProps } from "./components/
 export { rectAnchor, useAnchoredPosition, useDismiss, type AnchorLike } from "./components/popover.js";
 export { useFocusScope, type InitialFocus } from "./components/focus.js";
 export { useFullWindow } from "./components/fullWindow.js";
+export { isFolded, ScreenRoot, ScreenShown, useScreenRoot, useScreenShown } from "./components/screenRoot.js";

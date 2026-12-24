@@ -4,7 +4,7 @@ import {
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
-import { Button, cx, ErrorState, Notice, RowGlide, Skeleton, Tooltip } from "@agency_hub_core/ui";
+import { Button, cx, ErrorState, Notice, RowGlide, Skeleton, Tooltip, useScreenRoot, useScreenShown } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePages } from "@/shared/usePages";
@@ -47,17 +47,20 @@ function Toolbar({ model, models, orders, query, calendar, select, search }: {
   select: (key: string, value: string | null) => void; search: (value: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const screen = useScreenRoot();
+  const shown = useScreenShown();
   useEffect(() => {
+    if (!shown) return;
     const focus = (event: KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable=true]")) return;
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if ((screen ?? document).querySelector('[role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       input.current?.focus();
     };
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
-  }, []);
+  }, [screen, shown]);
   const byModel = useMemo(() => {
     const groups = new Map<string, CustomBoardOrder[]>();
     for (const order of orders) {

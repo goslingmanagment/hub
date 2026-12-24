@@ -1,6 +1,6 @@
 import { WbRowSet, type WbCursor, type WbEvent, type WbRowsState, type WireChange } from "@agency_hub_core/shared";
 import { RowAnswers, type RowClock } from "./answers.js";
-import { startFeed, statusOf, type Feed, type FeedAt, type FeedPage, type FeedPort, type LinkState } from "./feed.js";
+import { startFeed, statusOf, type Feed, type FeedAt, type FeedOptions, type FeedPage, type FeedPort, type LinkState } from "./feed.js";
 import { RowLoader, type AskRows } from "./load.js";
 import { RowStatus } from "./status.js";
 import { baseOf, RowStore } from "./store.js";
@@ -17,9 +17,12 @@ const AGAIN_MS = [SECOND, 2 * SECOND, 5 * SECOND, 15 * SECOND] as const;
 const OWN_WRITE_MS = SECOND;
 const pauseOf = (attempt: number) => AGAIN_MS[Math.min(attempt, AGAIN_MS.length - 1)]!;
 
+/** The stream is somebody else's, and its words are handed here (framed.ts). */
+export type HeldFeed = (options: Omit<FeedOptions, "port" | "page">) => Feed;
+
 export interface RowsHost {
   ask: AskRows;
-  port: FeedPort;
+  port: FeedPort | HeldFeed;
   page: FeedPage;
   /** What changed, for the reads that are not made of rows. None — a word of Hub with nothing in it; «all» — nobody knows what. */
   onChanges: (changes: readonly WireChange[] | "all") => void;
@@ -58,7 +61,7 @@ export class RowsTab {
 
   /** `first` — the rows the page came with; null — it came without: everything is asked for now. */
   start(first: WbRowsState | null): void {
-    const { page } = this.host;
+    const { page, port } = this.host;
     if (first !== null) {
       const rows = new WbRowSet();
       rows.load(first.sets, first.rows);
@@ -69,8 +72,7 @@ export class RowsTab {
       this.setReady();
     }
     let state: LinkState | null = null;
-    this.feed = startFeed({
-      port: this.host.port, page,
+    const options: Parameters<HeldFeed>[0] = {
       at: () => this.where(),
       onEvent: (event) => this.take(event),
       onLink: (link) => {
@@ -82,7 +84,8 @@ export class RowsTab {
       },
       // 401: Hub's client is on its way to the sign-in.
       onRefused: (status) => (status === 401 ? this.stop() : this.off()),
-    });
+    };
+    this.feed = typeof port === "function" ? port(options) : startFeed({ port, page, ...options });
     this.stops.push(page.onReturn(() => {
       if (Date.now() - this.minuteAt >= MINUTE) this.passMinute();
     }));

@@ -47,7 +47,7 @@ const healthSchema = z.object({
   ledger: z.object({ ok: z.boolean(), asOf: z.string().nullable() }),
 });
 
-/** Whose chat ChatGoose has open: the page's label and the fan as the site names them. Read with `scope=narrow` alone. */
+/** Whose chat ChatGoose has open: the page's label (one the person does not work on is a 404) and the fan. Read with `scope=narrow` alone. */
 const scopeQuery = {
   scope: z.enum(WB_SCOPES).default("all"),
   page: z.string().min(1).max(200).optional(),
@@ -123,8 +123,8 @@ const errors = {
   400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 503: errorResponseSchema,
 } as const;
 
-const WHO = "Any session; ChatGoose's device token with `scope=narrow` alone: the person's own shifts and reports of three days, what waits "
-  + "for them, their pages' customs, the one fan whose chat is open. 404 — this reader is not served from the rows. Read-only, database only.";
+const WHO = "Any session; ChatGoose's device token with `scope=narrow` alone: what its frame over the site is made of, the "
+  + "person's own reports of the last days and the customs of their pages. 404 — this reader is not served from the rows. Read-only, database only.";
 
 export const workboardRowRouteSchemas = {
   workboardRows: {

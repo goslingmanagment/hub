@@ -177,6 +177,9 @@ export function workboardFrameChunks(path: string): string[] {
     // Its form is a part of the board's code, behind the frame's own file.
     case "/workboard/frame/custom": return [screen("customs/frame"), screen("customs/index")];
     case "/workboard/frame/customs": return [screen("customs/frame")];
+    // All of them: it is made long before anything is opened in it.
+    case "/workboard/frame/host":
+      return ["src/host/HostFrame.tsx", screen("report/index"), screen("waiting/frame"), screen("customs/frame"), screen("customs/index"), screen("customs/facts")];
     default: return [];
   }
 }

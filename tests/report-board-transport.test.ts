@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acceptPort,
   FRAME_CAP_FIND_NULL,
+  HOST_PROTOCOL_VERSION,
   portTransport,
   takeFrameKey,
   type FrameWindowLike,
@@ -217,6 +218,19 @@ describe("the handshake (version 2)", () => {
     expect(await acceptPort(newer.win, takeFrameKey(newer.win))).toEqual({ kind: "version", port: null });
   });
 
+  it("the frame of every screen speaks version 3 the same way: one port, and an offer again changes nothing", async () => {
+    const { win, parent, deliver } = frameWindow(`#k=${KEY}&v=3&caps=find-null`);
+    const accepted = acceptPort(win, takeFrameKey(win), 10_000, HOST_PROTOCOL_VERSION);
+    const [one, again] = [port("the one"), port("offered again")];
+    const offer = (v: number, ...ports: MessagePort[]) => deliver({ source: parent as unknown as MessageEventSource, data: { cg: "report-board/port", v, key: KEY }, ports });
+    offer(3, one);
+    offer(3, again);
+    expect([await accepted, one.said, again.said]).toEqual([{ kind: "port", port: one }, [{ t: "ready", v: 3 }], []]);
+    // An address of version 2 is of an extension that has no such frame.
+    const older = frameWindow();
+    expect(await acceptPort(older.win, takeFrameKey(older.win), 10_000, HOST_PROTOCOL_VERSION)).toEqual({ kind: "version", port: null });
+  });
+
   it("gives up after 10 seconds, at once without a key or outside a frame", async () => {
     vi.useFakeTimers();
     const { win } = frameWindow();
@@ -261,6 +275,14 @@ describe("the handshake (version 2)", () => {
     expect(closed).toEqual(["second"]);
     expect(handlers.size).toBe(0);
     expect(takeFrameKey(win)).toBeNull();
+  });
+
+  it("keeps what a page loaded anew remembers of it: the key leaves the address, the history's state stays", () => {
+    const { win } = frameWindow(`#k=${KEY}&v=3`);
+    const states: unknown[] = [];
+    const history = { state: { wbBuild: "b" }, replaceState: (state: unknown) => { states.push(state); } };
+    runHead({ ...win, history });
+    expect(states).toEqual([{ wbBuild: "b" }]);
   });
 
   it("waits for the port as before when none came early", async () => {

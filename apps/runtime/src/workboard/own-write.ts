@@ -3,6 +3,7 @@ import { wbCursorOf, type WbCursor, type WbLane } from "@agency_hub_core/shared"
 
 import type { AppContext } from "../bootstrap.ts";
 import { isAgentPrincipal, isOwnerAgentPrincipal, type AuthPrincipal } from "../services/auth.ts";
+import { sessionKeyOf } from "../services/workboard-live.ts";
 import { WB_KINDS } from "./registry.ts";
 import { servedFromRows } from "./rows-read.ts";
 import type { WorkboardFeed } from "./stream.ts";
@@ -25,12 +26,13 @@ const AT_ONCE = WB_KINDS.flatMap((kind) => kind.inputs.flatMap((input) => (input
  * A few of somebody else's cost milliseconds; a handler that had to say what it wrote could forget to. The sales of a day
  * are computed apart and take longer than an answer may wait: until then the rows made of them say so themselves.
  *
- * Null — nobody waits: a person not served from the rows, or ChatGoose, whose released versions read none.
+ * Null — nobody waits: a person not served from the rows, or a ChatGoose that reads none (its stream is not open).
  */
 export async function awaitOwnWrite(
-  app: AppContext, feed: Pick<WorkboardFeed, "changed">, principal: AuthPrincipal | null | undefined, tookMs: number,
+  app: AppContext, feed: Pick<WorkboardFeed, "changed" | "hears">, principal: AuthPrincipal | null | undefined, tookMs: number,
 ): Promise<{ cursor: WbCursor; pending: boolean } | null> {
-  if (!principal || isAgentPrincipal(principal) || isOwnerAgentPrincipal(principal) || principal.authMethod !== "session") return null;
+  if (!principal || isAgentPrincipal(principal) || isOwnerAgentPrincipal(principal)) return null;
+  if (principal.authMethod !== "session" && !feed.hears(sessionKeyOf(principal))) return null;
   if (!await servedFromRows(app, principal)) return null;
   const until = Date.now() + WAIT_MS;
   let left = await readWbUnanswered(app.db, { since: new Date(Date.now() - tookMs - CLOCKS_MS), of: AT_ONCE });

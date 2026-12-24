@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveResponse } from "@agency_hub_core/contracts";
 import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride } from "@agency_hub_core/db";
-import { parseWbCursor, type WbEvent, type WbRowsAnswer } from "@agency_hub_core/shared";
+import { parseWbCursor, type WbEvent, type WbRowsAnswer, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -64,10 +64,11 @@ const query = (from: Partial<From>) => new URLSearchParams(Object.entries(from).
 const asked = async (who: string, from: Partial<From>, wait = 0) => (await get(who, `${STREAM}?wait=${wait}&${query(from)}`)).json<{ events: WbEvent[] }>().events;
 
 /** A tab's stream, over a socket. */
-async function listen(who: string, from: Partial<From> = {}, headers: Record<string, string> = {}) {
+const listen = (who: string, from: Partial<From> = {}, headers: Record<string, string> = {}) => listenWith({ cookie: cookies[who]!, ...headers }, from);
+async function listenWith(headers: Record<string, string>, from: Partial<From> & { scope?: "narrow" }) {
   const events: WbEvent[] = [];
   let over = false;
-  const handle = streamWorkboard({ baseUrl: base, headers: { cookie: cookies[who]!, ...headers } }, { query: from, onEvent: (event) => { events.push(event); } });
+  const handle = streamWorkboard({ baseUrl: base, headers }, { query: from, onEvent: (event) => { events.push(event); } });
   void handle.done.catch(() => undefined).finally(() => { over = true; });
   const until = async <T extends WbEvent["t"]>(t: T, test: (event: Extract<WbEvent, { t: T }>) => boolean = () => true, timeout = 5_000) =>
     vi.waitFor(() => {
@@ -160,8 +161,10 @@ describe("Workboard's rows on the wire", () => {
     for (const path of [`${ROWS}?tier=1`, `${ROWS}?need=page`, STREAM]) expect((await asChatGoose(path)).statusCode, path).toBe(403);
     const narrow = await asChatGoose(`${ROWS}?scope=narrow&page=mia-1&fan=100000000000000001`);
     expect(narrow.statusCode, narrow.body).toBe(200);
-    // With no order and no report yet: the frame's «Кастомы» of her one page, not a row more.
-    expect(narrow.json()).toMatchObject({ viewer: { owner: false }, rows: [{ k: "customBoard", x: { name: "anna", pages: [{ label: "mia-1" }] } }] });
+    // With no order and no report yet: her one page and the «Кастомы» of it, not a row more.
+    const rows = narrow.json<{ rows: WireRow[] }>().rows.filter(({ k }) => k !== "sourceHealth");
+    expect(narrow.json()).toMatchObject({ viewer: { owner: false } });
+    expect(rows).toMatchObject([{ k: "page", x: { label: "mia-1" } }, { k: "customBoard", x: { name: "anna", pages: [{ label: "mia-1" }] } }]);
     expect((await asChatGoose(`${STREAM}?scope=narrow&page=mia-1`)).statusCode).toBe(200);
     // A page she does not work on is not found, as everywhere.
     for (const path of [ROWS, STREAM]) expect((await asChatGoose(`${path}?scope=narrow&page=ada-1`)).statusCode, path).toBe(404);
@@ -274,6 +277,21 @@ describe("Workboard's rows on the wire", () => {
     await q("update wb_state set floor_rev = rev where lane = 'work'");
     expect(await said({ cursor: "c:0.w:0" })).toEqual([{ t: "resync", why: "floor" }]);
     await q("update wb_state set floor_rev = 0");
+  });
+
+  it("name the place of a write to a ChatGoose that listens, and to no other", async (context) => {
+    if (!testDb) return context.skip();
+    const ask = () => server.inject({
+      method: "POST", url: "/api/v1/team/questions", headers: { authorization: `Bearer ${device}` },
+      payload: { pageLabel: "mia-1", kind: "discount_over_50", text: "May I?", door: "extension" },
+    });
+    // Its released versions read no rows: they wait for none.
+    const released = await ask();
+    expect(released.statusCode, released.body).toBe(200);
+    expect(released.headers["x-wb-cursor"]).toBeUndefined();
+    const goose = await listenWith({ authorization: `Bearer ${device}` }, { scope: "narrow" });
+    expect(parseWbCursor(String((await ask()).headers["x-wb-cursor"]))).not.toBeNull();
+    goose.close();
   });
 
   it("are taken away with the right to them", async (context) => {
