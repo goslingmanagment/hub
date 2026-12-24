@@ -37,7 +37,7 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
   const spenderPeriod = period === "all" ? "lifetime" : period;
   const query = useSpenderSeries(platform, platformUserId, {
     scope: pageLabel ? "page" : "agency",
-    ...(pageLabel ? { pageLabel } : {}),
+    ...(pageLabel ? { pageLabel } : { platform }),
     period: spenderPeriod,
     granularity: "auto",
   });
