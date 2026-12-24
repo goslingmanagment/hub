@@ -35,6 +35,7 @@ const facts: PersonFacts = {
     pages: [{ userId: 7, pageId: 5, label: "mia-1", platform: "fansly", modelName: "Mia", assignedAt: at("2026-12-08T20:31:15") }],
   },
   submitsShift: false,
+  hasShifts: false,
   teams: { models: [], records: [] },
 };
 

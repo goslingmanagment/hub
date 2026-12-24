@@ -12,6 +12,8 @@ import { loadEffectiveConfigField } from "./effective-config.ts";
 import { NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import type { MemoDrop, ReadMemo } from "./read-memo.ts";
 import { ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, teamsOfPerson } from "./teams.ts";
+import { liveFromRows } from "../workboard/live.ts";
+import type { WorkboardFeed } from "../workboard/stream.ts";
 
 /**
  * Workboard's live door (contracts, routes-workboard-live.ts): what changed for THIS reader since their cursor. One
@@ -22,6 +24,8 @@ import { ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, 
  * The cursor is what the READER sees, hashed topic by topic with this process's secret: the rows are cut to
  * the pages of their teams, their own reports and matters first (`visibleTo`). A change on a page they do not see
  * neither wakes them nor alters their cursor, and there is no counter in it that would tell them something happened.
+ *
+ * Whoever is served from Workboard's rows hears of those instead (workboard/live.ts); the ticks go on for the memory.
  */
 
 export const LIVE_TICK_MS = 2_000;
@@ -367,7 +371,7 @@ export function createWorkboardLive(app: AppContext, build: string): WorkboardLi
 /** The two doors' one handler; 404 while the switch is off, as if the route were not there. */
 export async function readWorkboardLive(
   app: AppContext,
-  live: WorkboardLive,
+  { live, feed }: { live: WorkboardLive; feed: WorkboardFeed },
   principal: HumanAuthPrincipal,
   query: WorkboardLiveQuery,
   signal: AbortSignal,
@@ -380,11 +384,6 @@ export async function readWorkboardLive(
     && principal.user.role === "chatter" && principal.previewOwnerId === undefined) {
     app.logger.info({ journal: query.journal, journalMs: query.journalMs }, "Workboard chatter journal painted");
   }
-  return live.ask({
-    viewer: await liveViewerOf(app, principal),
-    session: sessionKeyOf(principal),
-    since: query.since,
-    waitMs: query.wait * 1000,
-    signal,
-  });
+  const question = { session: sessionKeyOf(principal), since: query.since, waitMs: query.wait * 1000, signal };
+  return await liveFromRows(app, feed, principal, question) ?? live.ask({ ...question, viewer: await liveViewerOf(app, principal) });
 }

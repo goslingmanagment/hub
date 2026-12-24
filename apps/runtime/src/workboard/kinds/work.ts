@@ -1,4 +1,4 @@
-import { listActivityOfSpans, listReportedShiftWindows, type WbMark } from "@agency_hub_core/db";
+import { listActivityOfSpans, listLoginPersonNames, listNotedShiftStarts, listReportedShiftWindows, type WbMark } from "@agency_hub_core/db";
 import {
   kindSeenOnPages, moscowDayOfMs, moscowDayStartMs, parseWorkKey, WORK_LONGEST_MS, workKeyOf, type StandingWork, type WbWorkDoc,
 } from "@agency_hub_core/shared";
@@ -38,7 +38,7 @@ export const workKind: WbKind<WbWorkDoc, null> = {
   kind: "work",
   lane: "work",
   stage: 2,
-  schema: 1,
+  schema: 2,
   since: SINCE,
   inputs: [
     { table: "chatter_activity_minutes", coalesceMs: GATHER_MS, keysOf: (marks, db, now) => keysStarting(db, marks.flatMap(nearMark), now) },
@@ -47,6 +47,7 @@ export const workKind: WbKind<WbWorkDoc, null> = {
     { table: "shifts", keysOf: (marks, db, now) => keysStarting(db, marks.flatMap(nearMark), now) },
     { table: "shift_handins", keysOf: keysOfShifts },
     { table: "shift_handin_versions", keysOf: keysOfShifts },
+    { table: "review_notes", keysOf: (marks, db, now) => keysOfShifts(marks, db, now, (mark) => mark.rowId) },
     // A break in the person's own slot is no end.
     { table: "person_schedule_slots", keysOf: (marks, db, now) => keysOfPeople(db, marks, now, (mark) => mark.ref) },
     { table: "person_schedule_leaves", keysOf: (marks, db, now) => keysOfPeople(db, marks, now, (mark) => mark.ref) },
@@ -83,9 +84,11 @@ export const workKind: WbKind<WbWorkDoc, null> = {
   },
   /** A stretch that is over may turn out a look-in from its very start, or leave its last answers as one after it. */
   dueKeys: (keys, db, now) => keysStarting(db, keys.map(parseWorkKey).map(({ userId, startedAt }) => ({ userId, from: startedAt - REACH_MS, to: now.getTime() + 1 })), now),
-  forViewer({ userId, doc }, viewer) {
-    if (viewer.ownLogins.has(userId!)) return doc;
-    const { ifClosedNow: _own, ...shown } = doc;
+  forViewer({ userId, doc: { review, ...doc } }, viewer) {
+    const told = review !== undefined && (viewer.owner || viewer.ledPages.size > 0) ? { review } : {};
+    if (viewer.ownLogins.has(userId!)) return { ...doc, ...told };
+    const { ifClosedNow: _own, ...rest } = doc;
+    const shown = { ...rest, ...told };
     if (viewer.pages === null) return shown;
     const pages = doc.pages.filter((page) => viewer.pages!.has(page.id));
     const count = (of: WbWorkDoc["pages"]) => ({ selling: of.filter((page) => page.salesSince !== null).length, written: of.filter((page) => page.messages > 0).length });
@@ -98,8 +101,8 @@ const nearMark = (mark: WbMark): Starts[] =>
 
 const everOf = (userId: number | null, now: Date, from = SINCE_MS): Starts[] => (userId === null ? [] : [{ userId, from, to: now.getTime() + 1 }]);
 
-async function keysOfShifts(marks: readonly WbMark[], db: WbRead, now: Date): Promise<string[]> {
-  const shifts = marks.flatMap((mark) => mark.ref ?? []);
+async function keysOfShifts(marks: readonly WbMark[], db: WbRead, now: Date, shiftOf: (mark: WbMark) => string | number | null = (mark) => mark.ref): Promise<string[]> {
+  const shifts = marks.flatMap((mark) => shiftOf(mark) ?? []).map(String);
   const result = await db.execute<{ user_id: string | number; started_at: Date | string }>(sql`
     select user_id, started_at from shifts where id = any(${sql.param(shifts)}::bigint[])`);
   return keysStarting(db, result.rows.map((row) => {
@@ -153,7 +156,10 @@ async function piecesStarting(db: WbRead, asked: readonly Starts[], now: Date, k
   const { minutes, sends } = await listActivityOfSpans(db, reach, around);
   const window = { from: new Date(Math.min(...reach.map((one) => one.from.getTime()))), to: new Date(Math.max(...reach.map((one) => one.to.getTime()))) };
   const schedule = await registryScheduleSpans(db, window, around.schedule);
-  const reported = await listReportedShiftWindows(db, { userIds: [...new Set(minutes.map((minute) => minute.userId))], ...window });
+  const workers = [...new Set(minutes.map((minute) => minute.userId))];
+  const reported = await listReportedShiftWindows(db, { userIds: workers, ...window });
+  const noted = new Set((await listNotedShiftStarts(db, workers)).map((shift) => workKeyOf(shift.userId, shift.startedAt.getTime())));
+  const names = await listLoginPersonNames(db);
   const personOf = new Map(around.schedule.logins.map((login) => [login.userId, login.personId]));
   const minutesOf = byLogin(minutes);
   const sendsOf = byLogin(sends);
@@ -168,7 +174,8 @@ async function piecesStarting(db: WbRead, asked: readonly Starts[], now: Date, k
       sent.map((row) => ({ at: row.minute.getTime(), pageLabel: row.pageLabel, messages: row.sends })),
       now.getTime(), schedule.get(userId), reported.get(userId),
     ).filter((work) => work.startedAt >= from && work.startedAt < to).map((work) => rowOf(work, {
-      userId, username: around.usernames.get(userId) ?? "", personId: personOf.get(userId) ?? null, holdsSales: !around.owners.has(userId),
+      userId, username: around.usernames.get(userId) ?? "", name: names.get(userId) ?? around.usernames.get(userId) ?? "",
+      personId: personOf.get(userId) ?? null, holdsSales: !around.owners.has(userId), noted: noted.has(workKeyOf(userId, work.startedAt)),
     }, pageIds));
   });
 }
@@ -187,7 +194,9 @@ const minuteOf = (ms: number) => Math.floor(ms / 60_000) * 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 function rowOf(
-  work: StandingWork, whose: { userId: number; username: string; personId: number | null; holdsSales: boolean }, pageIds: ReadonlyMap<string, number>,
+  work: StandingWork,
+  whose: { userId: number; username: string; name: string; personId: number | null; holdsSales: boolean; noted: boolean },
+  pageIds: ReadonlyMap<string, number>,
 ): WbComputed<WbWorkDoc, null> {
   const pages = [...new Set([...work.pages.keys(), ...work.messages.keys()])].map((label) => {
     const since = work.salesSince.get(label);
@@ -202,12 +211,13 @@ function rowOf(
     userId: whose.userId,
     day: moscowDayOfMs(work.startedAt),
     doc: {
-      username: whose.username, personId: whose.personId, kind: work.kind, startedAt: iso(work.startedAt),
+      username: whose.username, name: whose.name, personId: whose.personId, kind: work.kind, startedAt: iso(work.startedAt),
       endedAt: work.endedAt === null ? null : iso(work.endedAt), workedMinutes: work.workedMinutes,
       pauses: work.pauses.map((pause) => ({ from: iso(pause.from), to: iso(pause.to) })),
       lastInputAt: iso(work.lastInputAt), lastBeatAt: iso(work.lastBeatAt), silentFrom: work.silentFrom === null ? null : iso(work.silentFrom),
       pages, holdsSales: whose.holdsSales,
       ...(work.ifClosedNow === undefined ? {} : { ifClosedNow: work.ifClosedNow }),
+      ...(whose.noted ? { review: "noted" as const } : work.kind === "shift" && work.endedAt !== null ? { review: "waits" as const } : {}),
     },
     ownerDoc: null,
     audience: { pages: pages.map((page) => page.id), logins: [whose.userId] },

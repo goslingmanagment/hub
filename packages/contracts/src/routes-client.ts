@@ -2515,7 +2515,10 @@ export const CLIENT_ACTIVITY_MAX_PAGES = 20;
 export const CLIENT_ACTIVITY_MAX_IDLE_MS = 24 * 60 * 60_000;
 /** An install silent this long is gone: the person is not there now, though the shift may go on when they are back. */
 export const CLIENT_ACTIVITY_LOST_MINUTES = 3;
-export { CHATTER_SHIFT_CLOSED_GRACE_MINUTES, CHATTER_SHIFT_CLOSED_SILENT_MINUTES, CHATTER_SHIFT_IDLE_PAUSE_MINUTES } from "@agency_hub_core/shared";
+export {
+  CHATTER_SHIFT_CLOSED_GRACE_MINUTES, CHATTER_SHIFT_CLOSED_SILENT_MINUTES, CHATTER_SHIFT_IDLE_PAUSE_MINUTES, CHATTER_SHIFT_MIN_MESSAGES,
+  CHATTER_SHIFT_MIN_WORKED_MINUTES,
+} from "@agency_hub_core/shared";
 /** Minutes without activity that end a stretch of work, the extension open or not. */
 export const CHATTER_SHIFT_END_IDLE_MINUTES = 60;
 /**
@@ -2529,10 +2532,6 @@ export const CHATTER_SHIFT_SLOT_PAUSE_SINCE = "2026-11-19T00:00:00+03:00";
  * (fixes return-minute / missed-beat false pauses without retroactively moving historical shifts).
  */
 export const CHATTER_SHIFT_SEND_ACTIVE_SINCE = "2026-11-26T00:00:00+03:00";
-/** Minutes required for automatic recognition without a hand-in. */
-export const CHATTER_SHIFT_MIN_WORKED_MINUTES = 120;
-/** Messages required for automatic recognition without a hand-in. */
-export const CHATTER_SHIFT_MIN_MESSAGES = 50;
 /** A piece of work (between two pauses) with fewer messages is a look-in: at a shift's start or end it is not the shift. */
 export const CHATTER_SHIFT_PIECE_MIN_MESSAGES = 5;
 /** The piece of work next to a shift's start or end, closer than this to it, is the shift with one of the person's messages at least. */

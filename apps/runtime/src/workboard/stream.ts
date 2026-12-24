@@ -93,6 +93,8 @@ export interface WorkboardFeedOptions {
   connectionString: string;
   build: string;
   logger: Pick<AppContext["logger"], "warn" | "info" | "error">;
+  /** Rows of these kinds changed; `all` — more than were read. Said before any listener hears of it. */
+  onChanges?: (kinds: ReadonlySet<WbKindName> | "all") => void;
 }
 
 export class WorkboardFeed {
@@ -108,6 +110,8 @@ export class WorkboardFeed {
   private lag: { at: number; ms: Record<WbLane, number> } = { at: 0, ms: { chat: 0, work: 0 } };
   private failing = false;
   private drained = false;
+  /** How far `onChanges` was told. */
+  private told: WbRevs = { chat: 0, work: 0 };
   private readonly waiting = new Set<() => void>();
 
   constructor(private readonly options: WorkboardFeedOptions) {
@@ -242,6 +246,7 @@ export class WorkboardFeed {
       if (this.failing) this.options.logger.info("Workboard's stream: the database answers again");
       this.failing = false;
       if (seen.queues !== null) this.lag = { at: Date.now(), ms: lagOf(seen.moment, seen.queues) };
+      this.announce(seen.changes, seen.moment.revs);
       const known: Known = { moment: seen.moment, kinds: [...seen.moment.kinds.keys()].sort().join(","), health: JSON.stringify(seen.moment.health) };
       for (const [listener, start] of seen.starts) this.serve(listener, known, start, seen.changes);
       // Whose rights those are is made of them.
@@ -256,6 +261,15 @@ export class WorkboardFeed {
       }
       if (this.listeners.size > 0 && !this.drained) this.retry ??= setTimeout(() => { this.retry = null; void this.look(); }, FAILED_AGAIN_MS).unref();
     }
+  }
+
+  /** What the api remembers of the old reads (api/server.ts) goes before a tab hears it has to read again. */
+  private announce(changes: ReadonlyMap<WbCursor, readonly WbChangedRow[] | null>, revs: WbRevs): void {
+    const lists = [...changes.values()];
+    const kinds = new Set(lists.flatMap((rows) => rows ?? []).filter((row) => row.rev > this.told[row.lane]).map((row) => (row.gone ?? row).kind));
+    this.told = revs;
+    if (lists.includes(null)) this.options.onChanges?.("all");
+    else if (kinds.size > 0) this.options.onChanges?.(kinds);
   }
 
   /** One reader's part of what was read. */
@@ -350,6 +364,43 @@ export class WorkboardFeed {
     for (const what of wbLostBetween(before, now.viewer)) this.tell(listener, { t: "revoke", what });
     this.last(listener, resync("rights"));
   }
+}
+
+/**
+ * The stream's frames as one answer: at once when there is something to say, else after the wait (0 — no wait). `cursor` —
+ * where the next one goes on from; null — the last frame says how to go on.
+ */
+export async function listenOnce(
+  feed: WorkboardFeed, ask: Omit<WbListenerAsk, "tell" | "end" | "brief">, waitMs: number, closed: AbortSignal,
+): Promise<{ events: WbEvent[]; cursor: WbCursor | null }> {
+  const events: WbEvent[] = [];
+  let cursor: WbCursor | null = null;
+  let ended = false;
+  let done!: () => void;
+  const spoken = new Promise<void>((resolve) => { done = resolve; });
+  const leave = await feed.join({
+    ...ask, brief: waitMs === 0,
+    tell(event) {
+      if (event.t === "beat") return;
+      events.push(event);
+      if (event.t === "hello" || event.t === "rows") cursor = event.cursor;
+      const news = event.t === "rows" ? event.changes.length > 0 : event.t !== "hello" && !(event.t === "upgrade" && event.compatible);
+      if (news) done();
+    },
+    end() {
+      ended = true;
+      done();
+    },
+  });
+  if (waitMs > 0) {
+    const timer = setTimeout(done, waitMs);
+    closed.addEventListener("abort", done, { once: true });
+    if (closed.aborted) done();
+    await spoken;
+    clearTimeout(timer);
+  }
+  leave();
+  return { events, cursor: ended ? null : cursor };
 }
 
 const resync = (why: WbResyncWhy): WbEvent => ({ t: "resync", why });

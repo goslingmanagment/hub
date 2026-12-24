@@ -4,6 +4,8 @@
  */
 export interface WbWorkDoc {
   username: string;
+  /** Of who works under the login; the login itself, when it is nobody's or closed, or they left. */
+  name: string;
   personId: number | null;
   kind: "shift" | "visit";
   startedAt: string;
@@ -22,6 +24,8 @@ export interface WbWorkDoc {
   holdsSales: boolean;
   /** Going on and not handed in: what it would come to closed as it is. For the person alone. */
   ifClosedNow?: { workedMinutes: number; messages: number };
+  /** A lead or the owner wrote a note on its review; `waits` — it is a shift, over, and nobody did. For whoever leads a team and the owner. */
+  review?: "noted" | "waits";
 }
 
 export interface WbWorkPage {

@@ -97,7 +97,8 @@ export async function loadDeciderFacts(db: Database): Promise<DeciderFacts> {
        order by t.granted_at, t.id`),
     db.execute<Row>(sql`
       select l.user_id, l.person_id, u.role, ${signedInLoginSql()} as signed_in from person_logins l join users u on u.id = l.user_id
-       where u.disabled_at is null and u.deleted_at is null`),
+       where u.disabled_at is null and u.deleted_at is null
+       order by l.person_id, l.user_id`),
     db.execute<Row>(sql`select id, display_name, role from people where state <> 'left'`),
   ]);
   return {
@@ -105,6 +106,14 @@ export async function loadDeciderFacts(db: Database): Promise<DeciderFacts> {
     logins: logins.rows.map((row) => ({ userId: Number(row.user_id), personId: Number(row.person_id), role: String(row.role), signedIn: row.signed_in === true })),
     people: people.rows.map((row) => ({ personId: Number(row.id), name: String(row.display_name ?? ""), role: String(row.role ?? "") })),
   };
+}
+
+/** Login → the name of who works under it, by `loadDeciderFacts`: a login that is closed, or of somebody who left, has none. */
+export async function listLoginPersonNames(db: Database): Promise<Map<number, string>> {
+  const result = await db.execute<Row>(sql`
+    select l.user_id, p.display_name from person_logins l join users u on u.id = l.user_id join people p on p.id = l.person_id
+     where u.disabled_at is null and u.deleted_at is null and p.state <> 'left'`);
+  return new Map(result.rows.map((row) => [Number(row.user_id), String(row.display_name ?? "")]));
 }
 
 /** Grants a record; an existing live one stays as it is (its grant time kept). Returns whether a row was added. */

@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { WORKBOARD_LIVE_TOPICS, type WorkboardLiveTopic } from "@agency_hub_core/contracts";
-import type { WbKindName, WireChange } from "@agency_hub_core/shared";
+import type { WorkboardLiveTopic } from "@agency_hub_core/contracts";
+import { topicsOfKinds, WB_TOPICS, type WbKindName, type WireChange } from "@agency_hub_core/shared";
 
 /**
  * What is still asked of Hub on the spot (a review, a conversation, a screen not made of rows yet) hears of a change from
@@ -8,24 +8,8 @@ import type { WbKindName, WireChange } from "@agency_hub_core/shared";
  * object listens to that object's row alone.
  */
 
-const TOPICS_OF: Readonly<Record<WbKindName, readonly WorkboardLiveTopic[]>> = {
-  page: ["people"], person: ["people"],
-  work: ["shifts"], shift: ["shifts"], guide: ["shifts"],
-  shiftQuality: ["sent"],
-  sale: ["sales"], dayPage: ["sales"], pot: ["sales"], moneyTask: ["sales", "matters"],
-  report: ["report"], reportNote: ["report"],
-  custom: ["customs"], customBoard: ["customs"], customDetail: ["customs"], finding: ["customs"],
-  matter: ["matters"], matterCheck: ["matters"], waitingOrders: ["matters"], question: ["matters"], heldSend: ["matters"], ledgerQuestion: ["matters"],
-  pulse: ["pulse"], pulsePage: ["pulse"], sourceFan: ["pulse"], source: ["pulse"],
-  // The ledger's answers are its own; a stopped page, a fan's presence, the walks of a source and the reader's own marks on
-  // it change no read.
-  ledgerPay: [], ledgerReport: [], sourceHealth: [], presence: [], sourceSync: [], sourceView: [],
-  // On no wire.
-  sourceTexts: [], burst: [],
-};
-
 export function topicsOf(changes: readonly WireChange[] | "all"): readonly WorkboardLiveTopic[] {
-  return changes === "all" ? WORKBOARD_LIVE_TOPICS : [...new Set(changes.flatMap(({ k }) => TOPICS_OF[k] ?? []))];
+  return changes === "all" ? WB_TOPICS : topicsOfKinds(changes.map((change) => change.k));
 }
 
 const MINUTE = 60_000;

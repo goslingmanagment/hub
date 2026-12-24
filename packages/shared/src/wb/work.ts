@@ -97,6 +97,12 @@ export function middleOfWork(work: { startedAt: number; endedAt: number }): numb
   return Math.floor((work.startedAt + work.endedAt - 1) / 2);
 }
 
+/** The shift's pages as «Смены» lists them: most messages first, then most active minutes. Pure. */
+export function shiftPageLabels(shift: Pick<ComputedWork, "pages" | "messages">): string[] {
+  return [...new Set([...shift.pages.keys(), ...shift.messages.keys()])]
+    .sort((a, b) => (shift.messages.get(b) ?? 0) - (shift.messages.get(a) ?? 0) || (shift.pages.get(b) ?? 0) - (shift.pages.get(a) ?? 0) || a.localeCompare(b));
+}
+
 /** How many of a piece's pages hold sales, and how many were written on. */
 export interface WorkedPages {
   selling: number;

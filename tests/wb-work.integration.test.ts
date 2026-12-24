@@ -82,10 +82,13 @@ describe("the rows of work", () => {
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
     const fields = [
-      "endedAt", "holdsSales", "kind", "lastBeatAt", "lastInputAt", "pages[].activeMinutes", "pages[].id", "pages[].label", "pages[].messages", "pages[].salesSince",
+      "endedAt", "holdsSales", "kind", "lastBeatAt", "lastInputAt", "name", "pages[].activeMinutes", "pages[].id", "pages[].label", "pages[].messages", "pages[].salesSince",
       "pauses[]", "pauses[].from", "pauses[].to", "personId", "silentFrom", "startedAt", "username", "workedMinutes",
     ];
-    for (const name of ["boss", "lena", "bob"] as const) expect(wirePaths(await rowsOf(name)), name).toEqual(fields);
+    // Whether a shift's review has a note is told to whoever leads.
+    for (const name of ["boss", "lena"] as const) expect(wirePaths(await rowsOf(name)), name).toEqual([...fields, "review"].sort());
+    expect(wirePaths(await rowsOf("bob"))).toEqual(fields);
+    expect((await rowsOf("boss")).filter((row) => row.u === team.users.bob && row.x.review === "noted").map((row) => row.i)).toEqual([workKeyOf(team.users.bob, team.at(1, "10:00"))]);
     const own = (row: WireRow<"work">) => row.u === team.users.anna;
     const annas = await rowsOf("anna");
     expect(wirePaths(annas.filter(own))).toEqual([...fields, "ifClosedNow.messages", "ifClosedNow.workedMinutes"].sort());

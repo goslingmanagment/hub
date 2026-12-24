@@ -7,6 +7,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
 import { mattersListCheck } from "../apps/runtime/src/services/workboard-compare/rows/mattersList.ts";
 import { mattersWaitingCheck } from "../apps/runtime/src/services/workboard-compare/rows/mattersWaiting.ts";
+import { workboardNavCheck } from "../apps/runtime/src/services/workboard-compare/rows/workboardNav.ts";
 import { previewPrincipal } from "../apps/runtime/src/services/workboard-preview.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-read.ts";
@@ -25,6 +26,8 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 /** Every column of every table the fixture has a row in, one by one. */
 const TOUCH_TIMEOUT_MS = 240_000;
 const KINDS = ["matter", "matterCheck", "waitingOrders"] as const;
+/** What the menu is made of beside them: whose it is, their sources, the pages of «Пульс». */
+const MENU = [...KINDS, "page", "person", "burst", "presence", "pulse", "pulsePage", "sourceSync", "sourceFan", "sourceTexts", "sourceView", "sourceHealth", "source"];
 const HOUR = 3_600_000;
 
 let testDb: StartedTestDatabase | null = null;
@@ -107,6 +110,23 @@ describe("the rows of «Ждут вас»", () => {
         { operation: "mattersWaiting", asked: 2, unanswered: 0, differs: [], errors: [] },
       ]);
     }
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("give the menu its number", async (context) => {
+    if (!testDb) return context.skip();
+    const wide = new RowsBench(testDb.pool, WB_KINDS.filter((kind) => MENU.includes(kind.kind)));
+    await wide.settle();
+    const boss = await teams.reader("boss");
+    const readers = await Promise.all((["lena", "anna", "anna2", "carl", "boris"] as const).map((login) => teams.reader(login)));
+    const asked: number[] = [];
+    for (const reader of [boss, ...readers, await previewPrincipal(app, boss, teams.users.anna)]) {
+      const [report] = await runRowsChecks(await rowsAskOf(app, reader, { days: 1, now: wide.now }), [workboardNavCheck]);
+      expect({ unanswered: report!.unanswered, differs: [...report!.differs], errors: report!.errors }, reader.user.username).toEqual({ unanswered: 0, differs: [], errors: [] });
+      asked.push(report!.asked);
+    }
+    // This owner is nobody in the registry: their menu is the old read's.
+    expect(asked).toEqual([0, 1, 1, 1, 1, 1, 1]);
+    await bench.settle();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("give each reader these fields and no others", async (context) => {

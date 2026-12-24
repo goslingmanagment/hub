@@ -14,7 +14,7 @@ import {
   routeSecurityFromAuth,
   type RouteAuthPolicy,
 } from "../../../../packages/contracts/src/routes.ts";
-import { createLogger, serializeRequestForLog, WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
+import { createLogger, serializeRequestForLog, topicsOfKinds, WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
 import Fastify, { type FastifyRequest } from "fastify";
 import { PgBoss } from "pg-boss";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -297,6 +297,10 @@ export async function buildApiServer(appContext: AppContext) {
   const live = createWorkboardLive(appContext, workboardBuild);
   const feed = new WorkboardFeed({
     db: appContext.db, connectionString: appContext.config.databaseUrl, build: workboardBuild, logger: appContext.logger ?? server.log,
+    onChanges: (kinds) => {
+      if (kinds === "all") appContext.memo?.bumpAll();
+      else appContext.memo?.bump(topicsOfKinds(kinds));
+    },
   });
   server.decorate("workboardLive", live);
   server.decorate("workboardFeed", feed);

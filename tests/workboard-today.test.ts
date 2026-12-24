@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { workboardHomePreferencesSchema } from "@agency_hub_core/contracts";
 import type { Database, PersonScheduleSlotRow, TeamFacts } from "@agency_hub_core/db";
+import { absentNow, scheduleGaps, todayTeams } from "@agency_hub_core/shared";
 import type { ComputedWork, PersonWork } from "../apps/runtime/src/services/chatter-shifts.ts";
-import { RECENT_WORK_TTL_MS, goingShiftsOf, recentCache, type GoingShift } from "../apps/runtime/src/services/recent-work.ts";
-import { ruleSlotsOf } from "../apps/runtime/src/services/sale-homes.ts";
-import { absentNow, ledModelsOf, membersOf, scheduleGaps, todayTeamsOf, type TodayTeamMember } from "../apps/runtime/src/services/workboard-today.ts";
+import { RECENT_WORK_TTL_MS, goingShiftsOf, recentCache } from "../apps/runtime/src/services/recent-work.ts";
+import { membersOf, teamDocOf } from "../apps/runtime/src/services/team-rules.ts";
+import { ledModelsOf } from "../apps/runtime/src/services/workboard-today.ts";
 import { teamsOf } from "../apps/workboard/src/screens/shifts/scheduleTeams.ts";
 import { legacyHome } from "../apps/workboard/src/screens/today/legacyHome.ts";
 
@@ -38,27 +39,27 @@ function slot(id: number, personId: number, start: number, end: number, pageId: 
   return { id, personId, pageId, pageLabel: null, startMinute: start * 60, endMinute: end * 60, weekdays: null, validFrom: "2026-11-01", validTo: null, kind: null, questionId: null };
 }
 
-const members: TodayTeamMember[] = [
-  { personId: 1, name: "Аня", userIds: [11], pageIds: [100] },
-  { personId: 2, name: "Боря", userIds: [12], pageIds: [100] },
+const membersWith = (...onShift: number[]) => [
+  { personId: 1, name: "Аня", userIds: [11], pageIds: [100], onShift: onShift.includes(11) },
+  { personId: 2, name: "Боря", userIds: [12], pageIds: [100], onShift: onShift.includes(12) },
 ];
+const members = membersWith();
 // Аня 10:00–18:00, Боря 18:00–02:00: the night 02:00–10:00 is nobody's.
-const rows = [slot(1, 1, 10, 18), slot(2, 2, 18, 2)];
-const slots = ruleSlotsOf({ slots: rows, logins: [{ personId: 1, userId: 11 }, { personId: 2, userId: 12 }], from: new Date(msk("2026-11-14", "00:00")), to: new Date(msk("2026-11-20", "00:00")) });
+const lines = [slot(1, 1, 10, 18), slot(2, 2, 18, 2)];
 
 describe("absentNow", () => {
   it("names a person whose slot began a quarter of an hour ago or more and who is not on a shift, with the slot's clock", () => {
     const now = msk("2026-11-15", "18:30");
-    expect(absentNow({ members, slots, rows, going: new Set(), now }).map((one) => [one.member.name, one.start, one.end])).toEqual([["Боря", "18:00", "02:00"]]);
+    expect(absentNow({ members, lines, now }).map((one) => [one.member.name, one.start, one.end])).toEqual([["Боря", "18:00", "02:00"]]);
     // On a shift: not absent. Ten minutes into the slot: not yet.
-    expect(absentNow({ members, slots, rows, going: new Set([12]), now })).toEqual([]);
-    expect(absentNow({ members, slots, rows, going: new Set(), now: msk("2026-11-15", "18:10") })).toEqual([]);
+    expect(absentNow({ members: membersWith(12), lines, now })).toEqual([]);
+    expect(absentNow({ members, lines, now: msk("2026-11-15", "18:10") })).toEqual([]);
   });
 });
 
 describe("scheduleGaps", () => {
   it("joins the uncovered half hours into ranges, cut at Moscow midnight, over the next three days", () => {
-    const gaps = scheduleGaps({ members, slots, now: msk("2026-11-15", "12:00") });
+    const gaps = scheduleGaps({ members, lines, now: msk("2026-11-15", "12:00") });
     expect(gaps).toEqual([
       { day: "2026-11-16", start: "02:00", end: "10:00" },
       { day: "2026-11-17", start: "02:00", end: "10:00" },
@@ -67,7 +68,7 @@ describe("scheduleGaps", () => {
   });
 
   it("says the whole day is open when nobody has a slot", () => {
-    const gaps = scheduleGaps({ members, slots: [], now: msk("2026-11-15", "23:10") });
+    const gaps = scheduleGaps({ members, lines: [], now: msk("2026-11-15", "23:10") });
     expect(gaps[0]).toEqual({ day: "2026-11-15", start: "23:30", end: "24:00" });
     expect(gaps[1]).toEqual({ day: "2026-11-16", start: "00:00", end: "24:00" });
   });
@@ -109,24 +110,20 @@ describe("«Сегодня» with a swap for part of a slot", () => {
     id, personId, pageId: 100, pageLabel: null, startMinute: start * 60, endMinute: end * 60, weekdays: null,
     validFrom: swapDay, validTo: swapDay, kind, questionId: 7,
   });
-  const logins = [{ personId: 1, userId: 11 }, { personId: 2, userId: 12 }];
-  const window = { from: new Date(msk("2026-11-14", "00:00")), to: new Date(msk("2026-11-20", "00:00")) };
 
   it("names whoever the swap's hours name: the absent person before them, the covering one inside them", () => {
     // Аня 10:00–18:00; on the 16th Боря covers 14:00–18:00 on her page.
-    const swapRows = [...rows, line(10, 1, 14, 18, "off"), line(11, 2, 14, 18, "cover")];
-    const swapSlots = ruleSlotsOf({ slots: swapRows, logins, ...window });
-    const due = (time: string) => absentNow({ members, slots: swapSlots, rows: swapRows, going: new Set(), now: msk(swapDay, time) })
+    const swapped = [...lines, line(10, 1, 14, 18, "off"), line(11, 2, 14, 18, "cover")];
+    const due = (time: string) => absentNow({ members, lines: swapped, now: msk(swapDay, time) })
       .map((one) => [one.member.name, one.start, one.end]);
     expect(due("11:00")).toEqual([["Аня", "10:00", "18:00"]]);
     expect(due("15:00")).toEqual([["Боря", "14:00", "18:00"]]);
   });
 
   it("opens a gap of exactly the hours an absent person was taken off when nobody covers them", () => {
-    const offRows = [...rows, line(10, 1, 14, 18, "off")];
-    const offSlots = ruleSlotsOf({ slots: offRows, logins, ...window });
-    expect(scheduleGaps({ members, slots: offSlots, now: msk("2026-11-15", "12:00") })).toContainEqual({ day: swapDay, start: "14:00", end: "18:00" });
-    expect(scheduleGaps({ members, slots: offSlots, now: msk("2026-11-15", "12:00") }).filter((gap) => gap.day === swapDay))
+    const off = [...lines, line(10, 1, 14, 18, "off")];
+    expect(scheduleGaps({ members, lines: off, now: msk("2026-11-15", "12:00") })).toContainEqual({ day: swapDay, start: "14:00", end: "18:00" });
+    expect(scheduleGaps({ members, lines: off, now: msk("2026-11-15", "12:00") }).filter((gap) => gap.day === swapDay))
       .toEqual([{ day: swapDay, start: "02:00", end: "10:00" }, { day: swapDay, start: "14:00", end: "18:00" }]);
   });
 });
@@ -179,7 +176,7 @@ describe("a shift going on, out of the shared read", () => {
 describe("«Сегодня» of a lead: who is on a shift now, who is due and is not", () => {
   const lead = (id: number, personId: number, modelId: number) => ({ id, personId, modelId, kind: "lead" as const, grantedByUserId: null, grantedAt: new Date("2026-11-01T00:00:00Z") });
   const facts: TeamFacts = {
-    pages: [{ pageId: 100, modelId: 1 }, { pageId: 200, modelId: 2 }],
+    pages: [{ pageId: 100, modelId: 1, label: "alfa-1" }, { pageId: 200, modelId: 2, label: "beta-1" }],
     models: [
       { modelId: 1, slug: "alfa", name: "Alfa" },
       { modelId: 2, slug: "beta", name: "Beta" },
@@ -194,16 +191,16 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
       { personId: 3, name: "Лид 2", role: "team_lead" },
     ],
   };
-  const labels = new Map([[100, "alfa-1"], [200, "beta-1"]]);
-  const labelsOfIds = (pageIds: readonly number[]) => new Set(pageIds.map((id) => labels.get(id)!));
   // Чаттер 1 10:00–18:00, Лид 1 14:00–22:00: at 15:30 both are due.
   const standing = [slot(11, 1, 10, 18), slot(12, 2, 14, 22)];
-  const daySlots = ruleSlotsOf({ slots: standing, logins: [{ personId: 1, userId: 11 }, { personId: 2, userId: 12 }], from: new Date(msk("2026-11-14", "00:00")), to: new Date(msk("2026-11-20", "00:00")) });
   const now = msk("2026-11-15", "15:30");
-  const going = (userId: number, username: string, pageLabels: string[]): GoingShift => ({
-    userId, username, startedAt: msk("2026-11-15", "11:58"), endedAt: now - 60_000, pauses: [{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }], pageLabels,
+  const going = (userId: number, name: string, pageLabels: string[]) => ({
+    userId, name, startedAt: msk("2026-11-15", "11:58"), endedAt: now - 60_000, pauses: [{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }], pageLabels,
   });
-  const teams = (led: number[], shifts: GoingShift[]) => todayTeamsOf({ facts, led, going: shifts, slots: daySlots, scheduled: standing, standing, labelsOfIds, now });
+  const teams = (led: number[], shifts: ReturnType<typeof going>[]) => todayTeams(facts.models.filter((model) => led.includes(model.modelId)).map((model) => ({
+    modelId: model.modelId,
+    team: teamDocOf(facts, model, { standing, swaps: [], going: new Set(shifts.map((shift) => shift.userId)), now: new Date(now) }),
+  })), shifts, now);
 
   it("a lead leads their own teams alone; the owner every team; a chatter none", () => {
     expect(ledModelsOf(facts, { owner: false, personId: 2 })).toEqual([1]);
@@ -213,7 +210,7 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
   });
 
   it("names who is on a shift now on the team's pages only, with those pages, and never another team's people", () => {
-    const [alfa, ...rest] = teams([1], [going(11, "c1", ["alfa-1", "beta-1"]), going(13, "c3", ["beta-1"])]);
+    const [alfa, ...rest] = teams([1], [going(11, "Чаттер 1", ["alfa-1", "beta-1"]), going(13, "Лид 2", ["beta-1"])]);
     expect(rest).toEqual([]);
     expect(alfa!.name).toBe("Alfa");
     expect(alfa!.onShift).toEqual([{
@@ -223,10 +220,10 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
   });
 
   it("a person on a shift now is never «не вышел», on any page; a person due and on no shift is", () => {
-    const [onAlfa] = teams([1], [going(11, "c1", ["alfa-1"])]);
+    const [onAlfa] = teams([1], [going(11, "Чаттер 1", ["alfa-1"])]);
     expect(onAlfa!.absent.map((one) => one.name)).toEqual(["Лид 1"]);
     // On a shift of another team's page: still at work, not «не вышел» here (and not on Alfa's «На смене»).
-    const [elsewhere] = teams([1], [going(11, "c1", ["beta-1"])]);
+    const [elsewhere] = teams([1], [going(11, "Чаттер 1", ["beta-1"])]);
     expect(elsewhere!.onShift).toEqual([]);
     expect(elsewhere!.absent.map((one) => one.name)).toEqual(["Лид 1"]);
     // Nobody on a shift: both due are named.

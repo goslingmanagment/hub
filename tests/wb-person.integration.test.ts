@@ -101,6 +101,7 @@ async function fixture(): Promise<void> {
   await query(`insert into device_tokens (user_id, label, token_digest, key_prefix, expires_at, created_at, last_used_at)
     values ($1, 'Firefox', 'device', 'device', now() + interval '3 days', now() - interval '2 hours', now() - interval '40 minutes')`, [users.anna]);
   await query("insert into chatter_activity_minutes (user_id, page_id, minute, input) select $1, $2, date_trunc('minute', now()) - make_interval(mins => n), n < 30 from generate_series(28, 31) n", [users.anna, pages.mia]);
+  await query("insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date) values ($1, 'closed', now() - interval '3 hours', now() - interval '1 hour', 90, 60, current_date)", [users.anna]);
 }
 
 describe("the rows of people", () => {
@@ -144,9 +145,14 @@ describe("the rows of people", () => {
       ...["pageSchedules[]", "schedule"].flatMap((slot) => ["endMinute", "end", "id", "pageId", "pageLabel", "personId", "startMinute", "start", "validFrom", "validTo", "weekdays[]"].map((field) => `${slot}.${field}`)),
       "pageSchedules[]", "role", "schedule", "state", "updatedAt", "workingPages[]", ...["modelName", "modelSlug", "pageLabel", "platform"].map((field) => `workingPages[].${field}`),
     ];
+    const start = [
+      "current", "done", "extension", "extension.active", "extension.label", "extension.signedInAt", "firstActivity", "firstActivity.at", "firstActivity.pageLabel", "newcomer",
+      "pages[]", "pages[].modelName", "pages[].pageLabel", "pages[].platform", "signedUp", "since", "steps[].done", "steps[].doneAt", "steps[].step", "stuck", "total",
+    ];
+    const firstWeek = ["newcomer.firstActiveAt", ...start.map((field) => `newcomer.start.${field}`)];
     const others = (rows: WireRow<"person">[]) => wirePaths(rows.filter((row) => row.x.own === undefined));
-    expect(others(await rowsOf("boss"))).toEqual([...team, "logins[].seenAt"].sort());
-    expect(others(await rowsOf("lena")).filter((path) => !team.includes(path))).toEqual([]);
+    expect(others(await rowsOf("boss"))).toEqual([...team, ...firstWeek, "logins[].seenAt"].sort());
+    expect(others(await rowsOf("lena")).filter((path) => !team.includes(path))).toEqual([...firstWeek].sort());
     expect(others(await rowsOf("anna")).filter((path) => !team.includes(path))).toEqual([]);
     expect((await rowsOf("lena")).flatMap((row) => row.x.logins.map((login) => login.username)).sort()).toEqual(["anna", "lena", "nina"]);
     // A colleague's login is not told to a chatter, and `own` is in one row alone.
@@ -156,6 +162,30 @@ describe("the rows of people", () => {
       expect(rows.filter((row) => row.x.own !== undefined).map((row) => row.i)).toEqual([String(people[name])]);
     }
   });
+
+  it("tell of a first week to whoever leads the person, and on their pages alone", async (context) => {
+    if (!testDb) return context.skip();
+    const weekOf = async (name: keyof typeof users, code: string) => (await rowsOf(name)).find((row) => row.x.code === code)?.x.newcomer;
+    const minute = "insert into chatter_activity_minutes (user_id, page_id, minute, input) values ($1, $2, date_trunc('minute', now()) - $3::interval, true)";
+    expect(await weekOf("lena", "nina")).toMatchObject({ firstActiveAt: null });
+    expect([await weekOf("vera", "anna"), await weekOf("anna", "anna"), await weekOf("lena", "lena"), await weekOf("lena", "vera")]).toEqual([undefined, undefined, undefined, undefined]);
+
+    // Nina begins on a page lena does not see: that she did is all lena is told.
+    await query(minute, [users.nina, pages.ada, "2 days"]);
+    await bench.settle();
+    expect(await weekOf("lena", "nina")).toMatchObject({ firstActiveAt: null, elsewhere: true, start: { firstActivity: null } });
+    expect(await weekOf("boss", "nina")).toMatchObject({ start: { firstActivity: { pageLabel: "ada-1" } } });
+    expect((await weekOf("boss", "nina"))!.elsewhere).toBeUndefined();
+
+    // Anna's week is over by the clock alone.
+    const { now } = bench;
+    bench.now = new Date(now.getTime() + 7 * 24 * HOUR);
+    await bench.settle();
+    expect([await weekOf("boss", "anna"), (await weekOf("boss", "nina"))?.firstActiveAt]).toEqual([undefined, expect.any(String)]);
+    bench.now = now;
+    await query("delete from chatter_activity_minutes where user_id = $1", [users.nina]);
+    await bench.settle();
+  }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("hold no word of where a person is paid, and nothing of their contacts", async (context) => {
     if (!testDb) return context.skip();

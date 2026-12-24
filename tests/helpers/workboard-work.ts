@@ -93,7 +93,7 @@ export class WorkFixture {
     const shift = (rows[0] as { id: number }).id;
     const { id: handin } = await ensureHandin(this.app.db, { shiftId: shift, userId: this.users[login], personId: this.people[login], reportDate: moscowDayOfMs(from) });
     await this.query(`insert into shift_handin_versions (handin_id, version, door, actor_user_id, total_mills, lines, rule_version, shift_id)
-      values ($1, 1, 'workboard', $2, 1000, '[{}]', 'test', $3)`, [handin, this.users[login], shift]);
+      values ($1, 1, 'workboard', $2, 0, '[]', 'test', $3)`, [handin, this.users[login], shift]);
     await this.query("update shift_handins set state = 'submitted', current_version = 1, submitted_at = now(), phase = 'counted' where id = $1", [handin]);
     return { shift, handin };
   }
@@ -265,9 +265,10 @@ export class WorkFixture {
     await slot(null, 6, 11, 18);
     await slot("ada", 6, 12, 13);
     await this.query("update person_schedule_slots set valid_to = valid_from");
-    // Forty minutes: a shift because he handed it in.
+    // Forty minutes: a shift because he handed it in. The owner has written what they think of it.
     await this.works("bob", "ada", this.at(1, "10:00"), this.at(1, "10:40"));
-    await this.handedIn("bob", this.at(1, "10:00"), this.at(1, "10:40"));
+    const { shift } = await this.handedIn("bob", this.at(1, "10:00"), this.at(1, "10:40"));
+    await this.query("insert into review_notes (shift_id, chatter_user_id, author_user_id, text) values ($1, $2, $3, 'Well done')", [shift, users.bob, users.boss]);
     // Anna works now.
     await this.works("anna", "mia", this.minute - 90 * MINUTE, this.minute - 5 * MINUTE);
     await this.active("anna", "mia", this.minute - 5 * MINUTE, this.minute + MINUTE, false);

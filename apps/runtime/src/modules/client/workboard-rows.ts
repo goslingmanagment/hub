@@ -1,5 +1,4 @@
 import { routeSchemas, type WorkboardRowsResponse, type WorkboardStreamResponse } from "@agency_hub_core/contracts";
-import type { WbEvent } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
@@ -8,7 +7,7 @@ import { sessionKeyOf } from "../../services/workboard-live.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../../services/workboard-preview.ts";
 import { readRowsAnswer } from "../../workboard/portions.ts";
 import { wbReaderOf, type WbReader, type WbReaderAsk } from "../../workboard/reader.ts";
-import type { WbListenerAsk } from "../../workboard/stream.ts";
+import { listenOnce, type WbListenerAsk } from "../../workboard/stream.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /** A reader who takes nothing off the wire: they come back and go on from their cursor. */
@@ -59,45 +58,13 @@ export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth
     }
     const closed = replyAbortSignal(reply);
     try {
-      return { events: await listenOnce(ask, room ? wait * 1_000 : 0, closed.signal, room) };
+      const { events, cursor } = await listenOnce(feed, ask, room ? wait * 1_000 : 0, closed.signal);
+      // Too many of one session, or of everybody: they come back later, not at once.
+      return { events: cursor === null ? events : [...events, feed.beat(cursor), ...(room ? [] : [{ t: "bye" as const, retryMs: NO_ROOM_RETRY_MS }])] };
     } finally {
       closed.dispose();
     }
   });
-
-  /** The stream's frames as one answer: at once when there is something to say, else after the wait. */
-  async function listenOnce(ask: Omit<WbListenerAsk, "tell" | "end" | "brief">, waitMs: number, closed: AbortSignal, room: boolean): Promise<WbEvent[]> {
-    const events: WbEvent[] = [];
-    let cursor: Extract<WbEvent, { t: "beat" }>["cursor"] | null = null;
-    let ended = false;
-    let done!: () => void;
-    const spoken = new Promise<void>((resolve) => { done = resolve; });
-    const leave = await feed.join({
-      ...ask, brief: waitMs === 0,
-      tell(event) {
-        if (event.t === "beat") return;
-        events.push(event);
-        if (event.t === "hello" || event.t === "rows") cursor = event.cursor;
-        const news = event.t === "rows" ? event.changes.length > 0 : event.t !== "hello" && !(event.t === "upgrade" && event.compatible);
-        if (news) done();
-      },
-      end() {
-        ended = true;
-        done();
-      },
-    });
-    if (waitMs > 0) {
-      const timer = setTimeout(done, waitMs);
-      closed.addEventListener("abort", done, { once: true });
-      if (closed.aborted) done();
-      await spoken;
-      clearTimeout(timer);
-    }
-    leave();
-    if (ended || cursor === null) return events;
-    // Too many of one session, or of everybody: they come back later, not at once.
-    return [...events, feed.beat(cursor), ...(room ? [] : [{ t: "bye" as const, retryMs: NO_ROOM_RETRY_MS }])];
-  }
 }
 
 /** Frames as `text/event-stream`. The answer begins with the first of them: until then a refusal is an ordinary one. */

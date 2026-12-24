@@ -1,6 +1,8 @@
 import { moscowDayOfMs } from "../time.ts";
 import type { WbRowSource } from "./rows.ts";
-import { goingNumbersAt, mergeShiftNumbersParts, type ShiftNumbersRow } from "./shift-numbers.ts";
+import {
+  averageShiftQuality, goingNumbersAt, mergeShiftNumbersParts, qualityOfRow, type PeriodQuality, type ShiftNumbersRow,
+} from "./shift-numbers.ts";
 import { WORK_LONGEST_MS, workFromRows, workKeyOf, type WorkOfRows } from "./work.ts";
 
 /** A shift with its numbers on the pages asked. */
@@ -27,4 +29,14 @@ export function shiftsWithNumbers(
       .map(([, part]) => (ongoing ? goingNumbersAt(part, startedAt, input.now) : part));
     return parts.length === 0 ? [] : [{ ...one, row: mergeShiftNumbersParts(parts) }];
   });
+}
+
+/** The team's average over its closed shifts; null — none. `personOf` — a login of nobody is a person of its own. Pure. */
+export function teamAverageOf<Shift extends Pick<NumberedShift, "userId" | "row">>(
+  closed: readonly Shift[], personOf: (shift: Shift) => number | null,
+): (PeriodQuality & { people: number }) | null {
+  return closed.length === 0 ? null : {
+    ...averageShiftQuality(closed.map((one) => qualityOfRow(one.row))),
+    people: new Set(closed.map((one) => personOf(one) ?? -one.userId)).size,
+  };
 }

@@ -10,6 +10,7 @@ import { evidenceVersion, readSourceMembers } from "../apps/runtime/src/services
 import { rowsAskOf, runRowsChecks } from "../apps/runtime/src/services/workboard-compare/rows.ts";
 import { fanSourceListCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanSourceList.ts";
 import { fanSourcesCheck } from "../apps/runtime/src/services/workboard-compare/rows/fanSources.ts";
+import { workboardNavCheck } from "../apps/runtime/src/services/workboard-compare/rows/workboardNav.ts";
 import { sourceFanKind } from "../apps/runtime/src/workboard/kinds/sourceFan.ts";
 import { sourceHealthKind } from "../apps/runtime/src/workboard/kinds/sourceHealth.ts";
 import { sourceKind } from "../apps/runtime/src/workboard/kinds/source.ts";
@@ -326,6 +327,17 @@ describe("the rows of sources", () => {
     // Three sources live; Vera was given one, Nick works on another page.
     expect(asked).toEqual({ boss: [1, 3], lena: [1, 3], anna: [1, 3], vera: [1, 1], nick: [1, 0] });
     expect(await board("nick")).toBeNull();
+  }, TOUCH_TIMEOUT_MS);
+
+  it("give the menu their number, and whether the person has worked", async (context) => {
+    if (!testDb) return context.skip();
+    const wide = new RowsBench(testDb.pool);
+    await wide.settle();
+    for (const name of ["boss", "lena", "anna", "vera", "nick"] as const) {
+      const [report] = await runRowsChecks(await rowsAskOf(app, readers[name], { days: 1, now: wide.now }), [workboardNavCheck]);
+      expect({ asked: report!.asked, unanswered: report!.unanswered, differs: [...report!.differs], errors: report!.errors }, name).toEqual({ asked: 1, unanswered: 0, differs: [], errors: [] });
+    }
+    await bench.settle();
   }, TOUCH_TIMEOUT_MS);
 
   it("stand for every reason there is, and are the contract's board", async (context) => {

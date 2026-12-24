@@ -236,8 +236,8 @@ describe("«Начало»: a newcomer's way, and where they are paid", () => {
       await testDb.pool.query("insert into chatter_activity_minutes (user_id, page_id, minute, input) values ($1, $2, $3, $4)", [userId, page, at(minute), input]);
     }
     expect(await listPersonFirstActiveMinutes(app.db, [night, never, watched, day])).toEqual([
-      { userId: day, pageLabel: "zoe-1", minute: at(5) },
-      { userId: night, pageLabel: "zoe-2", minute: at(3) },
+      { userId: day, pageId: second, pageLabel: "zoe-1", minute: at(5) },
+      { userId: night, pageId: third, pageLabel: "zoe-2", minute: at(3) },
     ]);
     expect(await listPersonFirstActiveMinutes(app.db, [never])).toEqual([]);
   });

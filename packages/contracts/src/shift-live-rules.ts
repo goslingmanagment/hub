@@ -1,6 +1,6 @@
+import type { WbShiftLiveDoc, WbShiftPace } from "@agency_hub_core/shared";
 import { z } from "zod";
 
-import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "./routes-client.ts";
 import {
   shiftReviewFansMessage,
   shiftReviewMedian,
@@ -12,16 +12,10 @@ import {
   type ShiftReviewWait,
 } from "./shift-review-rules.ts";
 
-/**
- * A shift still going, as it would stand were it closed now: the rules of a shift that is over (the tail of pieces with
- * too few messages cut, apps/runtime chatter-shifts.ts `workOfMinutes`), applied at this minute. A going shift is a shift
- * by a few messages. Without a hand-in it needs CHATTER_SHIFT_MIN_WORKED_MINUTES of work and CHATTER_SHIFT_MIN_MESSAGES
- * messages to count at close. Already handed in: no remaining threshold is shown.
- */
-export interface ShiftIfClosedNow {
-  workedMinutes: number;
-  messages: number;
-}
+export {
+  SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS, SHIFT_LIVE_ITEMS_MAX, SHIFT_LIVE_PAID_WAIT_SECONDS, SHIFT_LIVE_PPV_MIN_AGE_SECONDS, SHIFT_LIVE_WAIT_OVER_SECONDS,
+  shiftThresholdLeft, type ShiftIfClosedNow,
+} from "@agency_hub_core/shared";
 
 /** What a going shift still lacks to be counted as one were it closed now; null — nothing, it is one. */
 export const shiftThresholdLeftSchema = z.object({
@@ -31,17 +25,6 @@ export const shiftThresholdLeftSchema = z.object({
   leftMessages: z.number().int().nonnegative(),
 });
 export type ShiftThresholdLeft = z.infer<typeof shiftThresholdLeftSchema>;
-
-/** What a going shift still lacks to be counted (`ShiftIfClosedNow`); null — it would be a shift. Pure. */
-export function shiftThresholdLeft(ifClosedNow: ShiftIfClosedNow | null | undefined): ShiftThresholdLeft | null {
-  if (ifClosedNow === null || ifClosedNow === undefined) return null;
-  const leftMinutes = Math.max(0, CHATTER_SHIFT_MIN_WORKED_MINUTES - Math.floor(ifClosedNow.workedMinutes));
-  const leftMessages = Math.max(0, CHATTER_SHIFT_MIN_MESSAGES - Math.floor(ifClosedNow.messages));
-  return leftMinutes === 0 && leftMessages === 0 ? null : { leftMinutes, leftMessages };
-}
-
-/** A PPV that stood this long before the shift's end with no word after it is «брошенный»: the shift's `abandonedPpv`. */
-export const SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS = 60 * 60;
 
 /** A PPV of the chatter's nobody followed up (`shiftPpvWithoutFollowUp`). */
 export interface ShiftPpvWithoutFollowUp {
@@ -124,34 +107,17 @@ export function shiftPpvWithoutFollowUp(
 }
 
 // ── The five live numbers of a going shift (`accountShiftLive`, routes-shift-live.ts) ──
+// What waits, by its moments; which of it is late by now is `shiftLiveAt`'s (packages/shared wb/shift-live.ts).
 
-/** M1: a PPV of the shift not bought and not followed up this long is «без добивки» live: the closed shift's «брошенный» rule. */
-export const SHIFT_LIVE_PPV_MIN_AGE_SECONDS = SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS;
-/** M2: a fan who paid and got no word for longer than this waits (Hub knew of the payment this long). */
-export const SHIFT_LIVE_PAID_WAIT_SECONDS = 10 * 60;
-/** M3: a fan waiting for an answer longer than this is «ждёт больше 20 минут». */
-export const SHIFT_LIVE_WAIT_OVER_SECONDS = 20 * 60;
 /** M5: the pace's recent window: the replies sent in the last hour. */
 export const SHIFT_LIVE_PACE_WINDOW_SECONDS = 60 * 60;
 /** M1: a fan Hub saw online this recently is online now. */
 export const SHIFT_LIVE_FAN_ONLINE_MINUTES = 10;
 /** OnlyFans: a confirmed send the archive still lacks this long says the page's events reach Hub late. */
 export const SHIFT_LIVE_STALE_SEND_SECONDS = 15 * 60;
-/** The fans named in each block at most, the most urgent first, after the full counts. */
-export const SHIFT_LIVE_ITEMS_MAX = 10;
 
 const SECOND_MS = 1000;
-const wholeSeconds = (ms: number) => Math.max(0, Math.floor(ms / SECOND_MS));
-
-/** M1: a chat's PPVs of the shift without a follow-up (`shiftLivePpv`). */
-export interface ShiftLivePpvChat {
-  /** The chat's key (`<page label>:<conversation ref>`). */
-  chat: string;
-  ppvs: number;
-  oldestSeconds: number;
-  fanWrote: boolean;
-  twoInRow: boolean;
-}
+const iso = (ms: number) => new Date(ms).toISOString();
 
 /** A fan's PPV purchase for M1's insurance: its time (ms), and the exact message ref bought when Hub already knows it. */
 export type ShiftLivePurchase = number | { readonly at: number; readonly messageRef?: string | null };
@@ -211,17 +177,16 @@ function ppvsTakenByPurchases(
 }
 
 /**
- * M1: the chatter's PPVs sent in [`from`, `until`) not bought and not followed up for SHIFT_LIVE_PPV_MIN_AGE_SECONDS
- * (`shiftPpvWithoutFollowUp`), by chat, the oldest first. A page the chatter already handed over (its `watchTo` before
- * `until`) is the colleague's now: none of its PPVs waits for this chatter, as no wait of it does (`shiftLiveWaiting`).
- * A purchase is insurance against an archive or an offer not caught up yet: a fan's message purchase in the chat
- * (`purchases`, by chat key) takes its exact message when known, else at most one preceding in-shift PPV not already
- * accounted for (`ppvsTakenByPurchases`). Pure.
+ * M1: the chatter's PPVs sent in [`from`, `until`) not bought and not followed up (`shiftPpvWithoutFollowUp`), however
+ * young, the oldest first. A page the chatter already handed over (its `watchTo` before `until`) is the colleague's now:
+ * none of its PPVs waits for this chatter, as no wait of it does (`shiftLiveWaiting`). A purchase is insurance against an
+ * archive or an offer not caught up yet: a fan's message purchase in the chat (`purchases`, by chat key) takes its exact
+ * message when known, else at most one preceding in-shift PPV not already accounted for (`ppvsTakenByPurchases`). Pure.
  */
 export function shiftLivePpv(
   data: Parameters<typeof shiftPpvWithoutFollowUp>[0],
   window: { from: number; until: number; purchases: ReadonlyMap<string, readonly ShiftLivePurchase[]> },
-): ShiftLivePpvChat[] {
+): WbShiftLiveDoc["ppvs"] {
   const handedOver = new Set((data.shift?.pages ?? [])
     .filter((page) => page.watchTo !== undefined && Date.parse(page.watchTo) < window.until)
     .map((page) => page.pageLabel));
@@ -234,18 +199,8 @@ export function shiftLivePpv(
       return taken.size === 0 ? chat : { ...chat, messages: chat.messages.map((message, index) => (taken.has(index) ? { ...message, bought: true } : message)) };
     }),
   };
-  const byChat = new Map<string, ShiftLivePpvChat>();
-  for (const one of shiftPpvWithoutFollowUp(insured, { from: window.from, until: window.until, minAgeSeconds: SHIFT_LIVE_PPV_MIN_AGE_SECONDS })) {
-    const known = byChat.get(one.chat) ?? { chat: one.chat, ppvs: 0, oldestSeconds: 0, fanWrote: false, twoInRow: false };
-    byChat.set(one.chat, {
-      chat: one.chat,
-      ppvs: known.ppvs + 1,
-      oldestSeconds: Math.max(known.oldestSeconds, Math.floor(one.ageSeconds)),
-      fanWrote: known.fanWrote || one.fanWrote,
-      twoInRow: known.twoInRow || one.twoInRow,
-    });
-  }
-  return [...byChat.values()].sort((a, b) => b.oldestSeconds - a.oldestSeconds || a.chat.localeCompare(b.chat));
+  return shiftPpvWithoutFollowUp(insured, { from: window.from, until: window.until, minAgeSeconds: 0 })
+    .map(({ chat, at, fanWrote, twoInRow }) => ({ chat, at: iso(at), fanWrote, twoInRow }));
 }
 
 /** M2: a fan's payment of the shift (`listShiftPaidEvents`), by the chat's key. */
@@ -258,80 +213,32 @@ export interface ShiftLivePaidEvent {
   knownAt: number;
 }
 
-/** M2: a chat whose fan paid and waits (`shiftLivePaid`). */
-export interface ShiftLivePaidChat {
-  chat: string;
-  /** Of the first payment still waiting. */
-  kind: "ppv" | "tip";
-  waitingSeconds: number;
-}
-
 /**
- * M2: the chats whose fan paid and got no word since: a payment Hub knew of more than SHIFT_LIVE_PAID_WAIT_SECONDS
- * before `now` with no page message answering the fan at or after the payment's own time (`answers`: by chat key, the
- * times of the page's personal messages and of the chatter's confirmed sends the archive does not hold yet, ms). The
- * longest wait first. Pure.
+ * M2: the payments with no word to the fan since: no page message answering the fan at or after the payment's own time
+ * (`answers`: by chat key, the times of the page's personal messages and of the chatter's confirmed sends the archive does
+ * not hold yet, ms). Pure.
  */
-export function shiftLivePaid(events: readonly ShiftLivePaidEvent[], answers: ReadonlyMap<string, readonly number[]>, now: number): ShiftLivePaidChat[] {
-  const byChat = new Map<string, ShiftLivePaidEvent>();
-  for (const event of events) {
-    if (now - event.knownAt <= SHIFT_LIVE_PAID_WAIT_SECONDS * SECOND_MS || event.at > now) continue;
-    if ((answers.get(event.chat) ?? []).some((at) => at >= event.at)) continue;
-    const first = byChat.get(event.chat);
-    if (first === undefined || event.at < first.at) byChat.set(event.chat, event);
-  }
-  return [...byChat.values()]
-    .map((event) => ({ chat: event.chat, kind: event.kind, waitingSeconds: wholeSeconds(now - event.at) }))
-    .sort((a, b) => b.waitingSeconds - a.waitingSeconds || a.chat.localeCompare(b.chat));
-}
-
-/** M3: a fan of the chatter waiting for an answer now (`shiftLiveWaiting`). */
-export interface ShiftLiveWaitingChat {
-  chat: string;
-  waitingSeconds: number;
-  /** The fan wrote again after a silence of SHIFT_REVIEW_FAN_QUIET_SECONDS while waiting. */
-  cameBack: boolean;
+export function shiftLivePaid(events: readonly ShiftLivePaidEvent[], answers: ReadonlyMap<string, readonly number[]>): WbShiftLiveDoc["paid"] {
+  return events.filter((event) => !(answers.get(event.chat) ?? []).some((at) => at >= event.at))
+    .map(({ chat, kind, at, knownAt }) => ({ chat, kind, at: iso(at), knownAt: iso(knownAt) }));
 }
 
 /**
  * M3: the chatter's fans waiting for an answer at `until` (`shiftReviewWaits`, the review's «без ответа» rule
- * `shiftReviewUnanswered`): a wait still open then, not cut by a handover of its page. The ones who came back first,
- * then the longest wait. Pure.
+ * `shiftReviewUnanswered`): a wait still open then, not cut by a handover of its page. One from before the shift is
+ * counted from its start. Pure.
  */
-export function shiftLiveWaiting(waits: readonly ShiftReviewWait[], until: number): ShiftLiveWaitingChat[] {
+export function shiftLiveWaiting(waits: readonly ShiftReviewWait[], until: number): WbShiftLiveDoc["waits"] {
   return waits
     .filter((wait) => wait.by === null && wait.to >= until && shiftReviewUnanswered(wait))
-    .map((wait) => ({ chat: wait.chat, waitingSeconds: Math.floor(wait.seconds), cameBack: wait.fanBack !== null }))
-    .sort((a, b) => Number(b.cameBack) - Number(a.cameBack) || b.waitingSeconds - a.waitingSeconds || a.chat.localeCompare(b.chat));
-}
-
-/** M3's numbers: over SHIFT_LIVE_WAIT_OVER_SECONDS, the longest wait, the ones who came back. Pure. */
-export function shiftLiveWaitingCounts(waiting: readonly ShiftLiveWaitingChat[]): { over: number; oldestSeconds: number; cameBack: number } {
-  return {
-    over: waiting.filter((one) => one.waitingSeconds > SHIFT_LIVE_WAIT_OVER_SECONDS).length,
-    oldestSeconds: waiting.reduce((oldest, one) => Math.max(oldest, one.waitingSeconds), 0),
-    cameBack: waiting.filter((one) => one.cameBack).length,
-  };
-}
-
-/** M3's fans worth naming: over SHIFT_LIVE_WAIT_OVER_SECONDS, or back after a silence. Pure. */
-export function shiftLiveWaitingNamed(waiting: readonly ShiftLiveWaitingChat[]): ShiftLiveWaitingChat[] {
-  return waiting.filter((one) => one.cameBack || one.waitingSeconds > SHIFT_LIVE_WAIT_OVER_SECONDS);
-}
-
-/** M5: the replies of the last SHIFT_LIVE_PACE_WINDOW_SECONDS beside the whole shift's. */
-export interface ShiftLivePace {
-  hourMedianSeconds: number | null;
-  hourReplies: number;
-  shiftMedianSeconds: number | null;
-  shiftReplies: number;
+    .map((wait) => ({ chat: wait.chat, since: iso(Math.round(wait.to - wait.seconds * SECOND_MS)), cameBack: wait.fanBack !== null }));
 }
 
 /**
  * M5 from the shift's replies (`shiftReviewCounts.replies`: each counted reply with when it was sent, ms): the median of
  * the last hour's beside the whole shift's, whole seconds. Pure.
  */
-export function shiftLivePace(replies: ReadonlyArray<{ at: number; seconds: number }>, now: number): ShiftLivePace {
+export function shiftLivePace(replies: ReadonlyArray<{ at: number; seconds: number }>, now: number): WbShiftPace {
   const median = (values: readonly number[]) => {
     const middle = shiftReviewMedian(values);
     return middle === null ? null : Math.round(middle);
@@ -366,16 +273,4 @@ export function shiftLiveStaleBySends(
     since.set(send.page, Math.min(since.get(send.page) ?? send.at, send.at));
   }
   return since;
-}
-
-/**
- * The most urgent first, then cut to SHIFT_LIVE_ITEMS_MAX: the active ones (`active`) before the rest, each part by the
- * longest wait (`seconds`). Pure.
- */
-export function shiftLiveUrgentFirst<T>(items: readonly T[], seconds: (item: T) => number, active: (item: T) => boolean = () => false): T[] {
-  return [...items]
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => Number(active(b.item)) - Number(active(a.item)) || seconds(b.item) - seconds(a.item) || a.index - b.index)
-    .slice(0, SHIFT_LIVE_ITEMS_MAX)
-    .map((one) => one.item);
 }

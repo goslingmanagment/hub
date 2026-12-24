@@ -26,7 +26,8 @@ export function readerOf(request: DemoRequest) {
 function ownOf(request: DemoRequest): WbPersonOwn {
   const { start, payoutDetails, submitsShift } = answerOf(personStartHandlers, "accountStart", request)!;
   const { models, records } = answerOf(teamsHandlers, "teamRoles", request)!;
-  return { start, payoutWrittenAt: payoutDetails?.updatedAt ?? null, submitsShift, teams: { models, records } };
+  const { hasOwnShifts: hasShifts } = answerOf(shellHandlers, "workboardNav", request)!;
+  return { start, payoutWrittenAt: payoutDetails?.updatedAt ?? null, submitsShift, hasShifts, teams: { models, records } };
 }
 
 export const waitingRows: DemoRows = {

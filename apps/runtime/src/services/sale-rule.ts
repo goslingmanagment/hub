@@ -1,7 +1,6 @@
-import { SALE_PPV_WAIT_MS, millsFromInteger, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
+import { SALE_PPV_WAIT_MS, millsFromInteger, millsPercentOf, millsToNumber, slotRuns, type RuleSlot } from "@agency_hub_core/shared";
 
 import { SALE_LAST_WRITER_HOURS, dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
-import { standingLinesOn, weekdayOfDay, type DatedLine, type RuleWeekday } from "./schedule-slots.ts";
 
 /**
  * Whose a sale is: one rule for the whole of Hub, a pure function of the facts
@@ -154,32 +153,7 @@ export const SALE_HOME_REASON_TEXT: Readonly<Record<SaleHomeReason, string>> = {
 };
 
 /** The days of the week a slot runs on, and a Moscow day's: the registry's schedule (schedule-slots.ts, a leaf). */
-export { RULE_WEEKDAYS, standingLinesOn, weekdayOfDay, type DatedLine, type RuleWeekday } from "./schedule-slots.ts";
-
-/**
- * A person's schedule slot: from `startMinute` to `endMinute` of the Moscow day (minutes from 00:00; a slot whose end
- * is not after its start crosses midnight), on one page (`pageId`) or on every page (null), on the Moscow days of its
- * start that are within [validFrom, validTo] (null — open) and are one of its `weekdays` (null — every day). A slot of
- * a page valid on a day stands for the person on that page that day instead of their every-page slot: an earlier end on
- * one page (today: an evening slot that ends at 00:00 on one of its two pages). `personId` names the person as a work
- * does (`RuleWork.userId`, Hub's users.id); the provider maps its people to it.
- */
-export interface RuleSlot {
-  personId: number;
-  pageId: number | null;
-  startMinute: number;
-  endMinute: number;
-  /** The days of its start it runs on; null — every day. */
-  weekdays: readonly RuleWeekday[] | null;
-  /** YYYY-MM-DD (Moscow) or null. */
-  validFrom: string | null;
-  validTo: string | null;
-  /**
-   * A swap's one-day line (0422; absent — a standing line): `cover` runs on top of the person's own lines of that page
-   * that day; `off` — none of the person's lines runs on that page that day.
-   */
-  day?: "cover" | "off";
-}
+export { RULE_WEEKDAYS, slotRuns, standingLinesOn, weekdayOfDay, type DatedLine, type RuleSlot, type RuleWeekday } from "@agency_hub_core/shared";
 
 /** A person's shift or look-in, as Hub computes it (chatter-shifts.ts). */
 export interface RuleWork {
@@ -325,45 +299,6 @@ export function homesOfSales(
 ): SaleHome[] {
   const ix = indexOf(works, slots, logins);
   return sales.map((sale) => home(rule, sale, ix, now));
-}
-
-const MINUTES_OF_DAY = 1440;
-
-/**
- * Whether a person's schedule slot on a page runs at an instant: a slot that began today or, crossing midnight, the
- * day before, among the person's standing lines of the day it began — their lines of that page valid that day if any,
- * else their every-page ones — and that runs on that day's weekday. An approved swap's one-day lines (0422) act on their
- * OWN hours only: inside an `off` line's interval the person's standing lines do not run on that page, before and after
- * it they do; a `cover` line runs inside its interval, on top. Both cross midnight as a standing slot does. Pure.
- */
-export function slotRuns(slots: readonly RuleSlot[], input: { personId: number; pageId: number | null; at: number }): boolean {
-  const own = slots.filter((slot) => slot.personId === input.personId);
-  const day = moscowDayOf(input.at);
-  const minute = Math.floor((input.at - Date.parse(`${day}T00:00:00+03:00`)) / 60_000);
-  // Begun today; or the day before, `minute` past its midnight being a day more of minutes from its start.
-  const begun = [{ on: day, minute }, { on: moscowDayOf(input.at - DAY_MS), minute: minute + MINUTES_OF_DAY }];
-  const anyRuns = (lines: (on: string) => RuleSlot[]) => begun.some(({ on, minute: sinceMidnight }) => {
-    const weekday = weekdayOfDay(on);
-    return lines(on).some((slot) => {
-      const length = (slot.endMinute - slot.startMinute + MINUTES_OF_DAY) % MINUTES_OF_DAY;
-      return length > 0 && sinceMidnight >= slot.startMinute && sinceMidnight - slot.startMinute < length
-        && (slot.weekdays === null || slot.weekdays.includes(weekday));
-    });
-  });
-  if (anyRuns((on) => swapLinesOn(own, input.pageId, on, "cover"))) return true;
-  return anyRuns((on) => linesOn(own, input.pageId, on)) && !anyRuns((on) => swapLinesOn(own, input.pageId, on, "off"));
-}
-
-const validOn = (slot: DatedLine, on: string) => (slot.validFrom === null || slot.validFrom <= on) && (slot.validTo === null || on <= slot.validTo);
-
-/** A person's STANDING lines on a page for a Moscow day (`standingLinesOn` of their lines that are not a swap's). */
-function linesOn(own: readonly RuleSlot[], pageId: number | null, on: string): RuleSlot[] {
-  return standingLinesOn(own.filter((slot) => slot.day === undefined), pageId, on);
-}
-
-/** A swap's one-day lines of a kind on a page that began on a Moscow day (each acts on its own hours). */
-function swapLinesOn(own: readonly RuleSlot[], pageId: number | null, on: string, kind: "cover" | "off"): RuleSlot[] {
-  return own.filter((slot) => slot.day === kind && slot.pageId === pageId && validOn(slot, on));
 }
 
 const homeOf = (
