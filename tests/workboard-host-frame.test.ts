@@ -276,7 +276,7 @@ describe("Workboard's rows over the port", () => {
     operation: "total", build: (rows) => rows.of("sale", { days: { from: "2026-12-24", to: "2026-12-24" } }).reduce((sum, row) => sum + Number(row.x), 0),
   };
   const snapshotOf = (rows: WireRow[], change: Partial<WbRowsAnswer> = {}): RowsWord => ({ t: "rows:snapshot", state: {
-    schema: 1, build: "a", epoch: "e", cursor: "c:1.w:1", now: new Date().toISOString(), viewer: packViewer(VIEWER), rights: "r", rows,
+    schema: 1, build: "a", cut: "x", epoch: "e", cursor: "c:1.w:1", now: new Date().toISOString(), viewer: packViewer(VIEWER), rights: "r", rows,
     sets: [{ kind: "sale", days: { from: "2026-12-24", to: "2026-12-24" } }], absent: [], more: null, health: { unverified: [], rebuilding: [], ledger: { ok: true, asOf: null } }, ...change,
   } });
   const event = (body: WbEvent): RowsWord => ({ t: "rows:event", event: body });

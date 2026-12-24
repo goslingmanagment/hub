@@ -1,5 +1,5 @@
 import type { WbKindState } from "@agency_hub_core/db";
-import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbHeldKind, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 const MONTH = 31;
 /** Thirty days beside the thirty before them, and the shift that began on the eve. */
@@ -16,11 +16,11 @@ const LATELY = { reader: both(MONTH), leader: both(TWO_MONTHS) };
 
 /**
  * What a tab holds from the start, so that no move between the screens waits for Hub (`tier=1`): `whole` — every row of
- * the kind, days — the rows of the last of them, more of them for whoever leads, `asked` — nothing: a screen names the part
- * it needs, and a day further back than these is asked for in the same way.
- * A new kind says here how deep it goes.
+ * the kind, days — the rows of the last of them, more of them for whoever leads. A day further back than these is asked for by
+ * the screen that shows it, as is every row of a kind that is not here (`WB_ASKED_KINDS`).
+ * A new kind says here how deep it goes, or is named there.
  */
-const DEPTHS: Record<WbKindName, "whole" | "asked" | { reader: Days; leader: Days }> = {
+const DEPTHS: Record<WbHeldKind, "whole" | { reader: Days; leader: Days }> = {
   page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", finding: "whole", pot: "whole",
@@ -29,12 +29,8 @@ const DEPTHS: Record<WbKindName, "whole" | "asked" | { reader: Days; leader: Day
   reportCard: { reader: { own: MONTH, others: 3 }, leader: both(TWO_MONTHS) },
   // A shift's numbers name every fan and every wait.
   shiftQuality: { reader: { own: MONTH, others: TWO_WEEKS }, leader: both(TWO_MONTHS) },
-  // One is opened at a time: a report is up to a hundred kilobytes, an order's whole story ten.
-  report: "asked", customDetail: "asked",
   ledgerPay: "whole", ledgerQuestion: "whole", guide: "whole",
-  pulsePage: "whole", source: "whole", sourceView: "whole", pulse: "asked", sourceFan: "asked", sourceSync: "asked",
-  // Other rows are made of them; no screen shows them.
-  sourceTexts: "asked", burst: "asked",
+  pulsePage: "whole", source: "whole", sourceView: "whole",
 };
 
 /** An open end: the rows of the days to come are the reader's too, and the stream brings them. */
@@ -43,7 +39,7 @@ export const WB_LAST_DAY = "9999-12-31";
 export const dayBefore = (now: Date, days: number) => moscowDayOfMs(now.getTime() - days * 86_400_000);
 
 export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
-  const named = [...kinds.keys()];
+  const named = [...kinds.keys()].filter((kind): kind is WbHeldKind => kind in DEPTHS);
   const leads = viewer.owner || viewer.ledPages.size > 0;
   return [
     // Of no day, and first: every sum of the shifts is counted by it.

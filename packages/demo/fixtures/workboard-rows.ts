@@ -184,7 +184,7 @@ function stateOf(request: DemoRequest, needs: readonly WbNeed[]): WbRowsState {
   const found = needs.map((need) => ({ need, rows: have.read(need.kind, need) }));
   const rows = new Map(found.flatMap((part) => part.rows ?? []).map((row) => [nameOf(row), row]));
   return {
-    schema: 1, build: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer: viewerOf(request), rights: request.role,
+    schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer: viewerOf(request), rights: request.role,
     rows: [...rows.values()], sets: found.filter((part) => part.rows !== null).map(({ need }) => need),
     absent: found.filter((part) => part.rows === null).map(({ need }) => need), health: healthOf(request),
   };
@@ -208,6 +208,8 @@ export function workboardBeat(request: DemoRequest): WbEvent {
 
 export const workboardRowsHandlers: DemoHandlers = {
   workboardRows: (request): KernelOperationResponse<"workboardRows"> | DemoReply => {
+    // These rows follow the clock and the cookies without another revision: none kept from a visit before is to be gone on from.
+    if (request.query.since !== undefined) return { ...stateOf(request, []), more: null, changes: null };
     const asked = [request.query.need ?? []].flat().map((text) => parseWbNeed(text));
     if (asked.includes(null)) return demoError(400, "Bad Request", "Not a part of the rows");
     const needs = request.query.scope === "narrow" ? NARROW.map((kind): WbNeed => ({ kind })) : request.query.tier === "1" ? EVERYTHING : asked as WbNeed[];

@@ -1,10 +1,11 @@
 import {
-  unpackViewer, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WireChange, type WireRow,
+  unpackViewer, WB_ASKED_KINDS, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
 /**
- * The rows of this tab, in its memory alone: never in IndexedDB, a Service Worker or localStorage. They come with the page,
- * by the stream and by what is loaded on the side, and an older revision never replaces a newer one, whichever came last.
+ * The rows of this tab: every screen is made of this memory and of nothing beside it (the copy for the next opening, keep.ts,
+ * is read into it). They come with the page, by the stream and by what is loaded on the side, and an older revision never
+ * replaces a newer one, whichever came last.
  */
 
 /** Past this many the oldest days nobody looks at are let go; opened again, they are asked for again. */
@@ -18,17 +19,26 @@ export interface RowWatcher {
 }
 
 /** Whose rows these are and up to which change: what the stream goes on from. */
-export interface RowsBase extends Pick<WbRowsState, "epoch" | "cursor" | "rights" | "schema" | "build"> {
+export interface RowsBase extends Pick<WbRowsState, "epoch" | "cursor" | "rights" | "schema" | "build" | "cut"> {
   viewer: WbViewer;
 }
 
-export const baseOf = ({ epoch, cursor, rights, schema, build, viewer }: WbRowsState): RowsBase =>
-  ({ epoch, cursor, rights, schema, build, viewer: unpackViewer(viewer) });
+export const baseOf = ({ epoch, cursor, rights, schema, build, cut, viewer }: WbRowsState): RowsBase =>
+  ({ epoch, cursor, rights, schema, build, cut, viewer: unpackViewer(viewer) });
+
+/** The memory as it can be had again (`RowStore.add`): of the kinds a tab holds from the start alone. */
+export interface RowsCopy extends ReturnType<WbRowSet["copy"]> {
+  base: RowsBase;
+}
+
+const NOT_KEPT: ReadonlySet<WbKindName> = new Set(WB_ASKED_KINDS);
 
 export class RowStore {
   private rows = new WbRowSet();
   private readonly watchers = new Set<RowWatcher>();
   private at: RowsBase | null = null;
+  /** How many times something is off the screen by this tab's word alone (`hide`). */
+  private hidden = 0;
   /** Another memory altogether, or another reader's rights: whatever was built before is old. */
   era = 0;
   /** How many times something was taken from the reader: an answer made before the last one is never shown again, by anybody. */
@@ -66,7 +76,7 @@ export class RowStore {
   }
 
   /** Parts loaded on the side: `rows` are everything there is of `parts`. The stream's place stays where it was. */
-  add(parts: readonly WbNeed[], rows: readonly WireRow[]): void {
+  add(parts: readonly WbNeed[], rows: readonly WireChange[]): void {
     const changed = this.rows.load(parts, rows);
     this.wake(new Set([...changed, ...this.rows.trim(this.max, this.inUseFrom)]));
   }
@@ -92,10 +102,20 @@ export class RowStore {
    */
   hide<K extends WbKindName>(kind: K, dealtWith: (row: WireRow<K>) => boolean, ms: number): void {
     const rows = (this.rows.read(kind) ?? []).filter(dealtWith);
+    if (rows.length === 0) return;
     this.wake(this.rows.apply(rows.map(({ k, i, r }) => ({ k, i, r, del: 1 }))));
+    this.hidden += 1;
     const { era } = this;
-    // Another era: the memory was read anew, or something was taken from the reader.
-    setTimeout(() => { if (this.era === era) this.wake(this.rows.apply(rows)); }, ms);
+    setTimeout(() => {
+      this.hidden -= 1;
+      // Another era: the memory was read anew, or something was taken from the reader.
+      if (this.era === era) this.wake(this.rows.apply(rows));
+    }, ms);
+  }
+
+  /** Null — nothing is here yet, or what is here is not what Hub said. */
+  copy(): RowsCopy | null {
+    return this.at === null || this.hidden > 0 ? null : { base: this.at, ...this.rows.copy(NOT_KEPT) };
   }
 
   watch(watcher: RowWatcher): () => void {

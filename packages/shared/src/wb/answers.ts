@@ -1,5 +1,5 @@
 import type { WbNeed } from "./rows.ts";
-import type { WbCursor, WbHealth, WireRow } from "./types.ts";
+import type { WbCursor, WbHealth, WireChange, WireRow } from "./types.ts";
 import type { WbViewerWire } from "./viewer.ts";
 
 /** A part of a kind that is all here: what a builder asks for and what an answer says it holds are one shape. */
@@ -23,6 +23,8 @@ export interface WbRowsState {
   schema: number;
   /** The build of Workboard this Hub serves. */
   build: string;
+  /** The print of the code that cuts a row for its reader. Another one: a row of the same revision may say something else. */
+  cut: string;
   epoch: string;
   /** The stream goes on from here: every change after it comes there, some of them may be in these rows already. */
   cursor: WbCursor;
@@ -41,6 +43,11 @@ export interface WbRowsState {
 export interface WbRowsAnswer extends WbRowsState {
   /** There is more of what was asked: the same address with this alone. `cursor` stays the first portion's. */
   more: string | null;
+  /**
+   * Of an answer to `since` alone, which has no rows and no parts: what changed after that place up to `cursor`, of every kind but
+   * `WB_ASKED_KINDS`. Null — the rows are to be asked for anew.
+   */
+  changes?: WireChange[] | null;
 }
 
 /**

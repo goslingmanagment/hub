@@ -10,6 +10,7 @@ import { carryParams } from "@/shared/links";
 import { navWaiting, useWorkboardNav } from "@/shared/nav";
 import { useNewBuild } from "@/shared/newBuild";
 import { boardHome } from "@/shared/start";
+import { eraseKeptRows } from "@/shared/rows/keep";
 import { RowsNote } from "@/shared/rows/RowsNote";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
@@ -135,6 +136,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
 
 /** Signed out: the sign-in page does not ask the other name (no silent sign-back-in). */
 function signOut() {
+  eraseKeptRows();
   void kernel.logout().catch(() => undefined).finally(() => {
     queryClient.clear();
     window.location.assign(`${signInHref(import.meta.env.BASE_URL)}&${NO_SILENT_SIGNIN.param}=${NO_SILENT_SIGNIN.value}`);

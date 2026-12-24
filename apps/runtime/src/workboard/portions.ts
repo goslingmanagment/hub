@@ -9,6 +9,8 @@ import { tierNeeds } from "./depths.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
 import { wbRightsOf, type WbReader } from "./reader.ts";
 import { filled, inWbSnapshot } from "./rows-read.ts";
+import { wbRuleHash } from "./rule-hashes.ts";
+import { changesSince } from "./stream.ts";
 import { wireOf } from "./wire.ts";
 
 /** Rows by the parts a reader names, in answers of a bearable size: what is left is asked for by the answer's own word. */
@@ -123,7 +125,7 @@ export async function readPortion(
 
 export function wbRowsState(moment: WbMoment, reader: WbReader, build: string, now: Date, portion: Pick<Portion, "rows" | "sets" | "absent">): WbRowsState {
   return {
-    schema: WB_SCHEMA, build, epoch: moment.epoch, cursor: moment.cursor, now: now.toISOString(),
+    schema: WB_SCHEMA, build, cut: wbRuleHash("wire"), epoch: moment.epoch, cursor: moment.cursor, now: now.toISOString(),
     viewer: packViewer(reader.viewer), rights: wbRightsOf(reader.viewer, moment.kinds.keys()),
     rows: portion.rows, sets: portion.sets, absent: portion.absent, health: moment.health,
   };
@@ -141,9 +143,22 @@ export interface WbRowsAsk {
   tier?: "1" | undefined;
   need?: string | readonly string[] | undefined;
   more?: string | undefined;
+  /** The place the rows kept from a visit before are of; with it their `epoch` and `rights`. */
+  since?: string | undefined;
+  epoch?: string | undefined;
+  rights?: string | undefined;
 }
 
 export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, ask: WbRowsAsk, build: string, now: Date): Promise<WbRowsAnswer> {
+  const { since, epoch, rights } = ask;
+  if (since !== undefined) {
+    if (reader.only !== null) throw new BadRequestError("What changed since is told of all the rows, not of the ones beside a chat");
+    return inWbSnapshot(app.db, async (tx) => {
+      const moment = await readWbMoment(tx);
+      const changes = await changesSince(tx, { reader, from: { cursor: since, epoch, rights } }, moment, PORTION.bytes);
+      return { ...wbRowsState(moment, reader, build, now, emptyPortion()), more: null, changes };
+    });
+  }
   const more = ask.more === undefined ? null : moreOf(ask.more);
   const named = needsOf(more?.needs ?? (ask.need === undefined ? [] : [ask.need].flat()));
   if (reader.only === null && ask.tier === undefined && named.length === 0) throw new BadRequestError("Which rows: tier, need or more");

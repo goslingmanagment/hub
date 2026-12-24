@@ -14,7 +14,8 @@ import type { authStateSchema } from "./routes.ts";
  * (`streamWorkboard`, sdk-runtime.ts), otherwise one JSON answer of the same events. The page itself comes with the rows of
  * its first screen inside (`WorkboardSnapshot`).
  *
- * The order that loses nothing: rows (or the snapshot) give a cursor, the stream is asked for from that cursor.
+ * The order that loses nothing: rows (or the snapshot) give a cursor, the stream is asked for from that cursor. Rows kept from
+ * a visit before are brought up to date by one answer (`since`) and join the page's as any part asked for beside it.
  */
 
 /** The longest wait of the stream's JSON form, seconds. */
@@ -57,6 +58,13 @@ export const workboardRowsQuerySchema = z.object({
   need: z.union([needText, z.array(needText).max(40)]).optional(),
   /** The rest of an answer, by its own word (`more`); nothing else is asked with it but the scope. */
   more: z.string().max(8_000).optional(),
+  /**
+   * What changed after this cursor, of the rows a tab holds from the start, and nothing else: for one that kept them between two
+   * visits. `epoch` and `rights` are of those rows. Never with `scope=narrow`.
+   */
+  since: cursorSchema.optional(),
+  epoch: z.string().max(100).optional(),
+  rights: z.string().max(64).optional(),
   ...scopeQuery,
 });
 
@@ -64,6 +72,7 @@ export const workboardRowsQuerySchema = z.object({
 export const workboardRowsResponseSchema = z.object({
   schema: z.number().int(),
   build: z.string(),
+  cut: z.string(),
   epoch: z.string(),
   cursor: cursorSchema,
   now: z.string(),
@@ -74,6 +83,7 @@ export const workboardRowsResponseSchema = z.object({
   absent: z.array(partSchema),
   health: healthSchema,
   more: z.string().nullable(),
+  changes: z.array(z.union([goneSchema, rowSchema])).nullable().optional(),
 }) as unknown as z.ZodType<WbRowsAnswer>;
 
 export const workboardStreamQuerySchema = z.object({
@@ -124,7 +134,7 @@ export const workboardRowRouteSchemas = {
   workboardRows: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "Workboard's rows the reader has, by parts, with the cursor the stream goes on from",
-    description: `Portions of at most 2 000 rows or 1 MB: \`more\` asks for the next one. ${WHO}`,
+    description: `Portions of at most 2 000 rows or 1 MB: \`more\` asks for the next one. With \`since\` — what changed after it (\`changes\`). ${WHO}`,
     querystring: workboardRowsQuerySchema,
     response: { 200: workboardRowsResponseSchema, ...errors },
   },

@@ -1,4 +1,4 @@
-import { WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, type WbNeed, type WbRowsAnswer, type WbSnapshotRest, type WbViewer } from "@agency_hub_core/shared";
+import { WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, type WbCursor, type WbNeed, type WbRowsAnswer, type WbViewer, type WireChange } from "@agency_hub_core/shared";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
 /**
@@ -15,6 +15,10 @@ export interface RowsQuery {
   tier?: "1";
   need?: string[];
   more?: string;
+  /** What changed after it, of the rows of a visit before; with what else they are of. */
+  since?: WbCursor;
+  epoch?: string;
+  rights?: string;
 }
 
 export type AskRows = (query: RowsQuery) => Promise<WbRowsAnswer>;
@@ -43,8 +47,8 @@ export class RowLoader {
   private readonly parts = new Map<string, Part>();
   private readonly queue = new Map<string, Part>();
   private flushing = false;
-  /** The parts the page is still bringing: whoever lacks one of them waits for it. */
-  private coming: WbRowSet | null = null;
+  /** The parts that are on their way without having been asked for: whoever lacks one of them waits for it. */
+  private readonly coming = new Set<WbRowSet>();
   /** Which walk through everything it is: a later one ends the one before. */
   private walk = 0;
   /** Grows when a part failed, came back or turned out not to be there. */
@@ -79,19 +83,21 @@ export class RowLoader {
   }
 
   /**
-   * The page itself brings these parts (`parts`), some of them a moment after its first screen (`rest`): nobody asks for them
-   * meanwhile. What did not come with it is asked for then, in one request.
+   * These parts come by themselves, a moment after the first screen: the rest of the page, or the rows of a visit before.
+   * Nobody asks for them meanwhile; what did not come is asked for then, in one request. Whether they are here.
    */
-  async expect(parts: readonly WbNeed[], rest: Promise<WbSnapshotRest | null>): Promise<void> {
+  async expect(parts: readonly WbNeed[], rest: Promise<{ sets: readonly WbNeed[]; rows: readonly WireChange[] } | null>): Promise<boolean> {
     const { store } = this.options;
     const { era } = store;
     const coming = new WbRowSet();
     coming.load(parts, []);
-    this.coming = coming;
+    this.coming.add(coming);
     const brought = await rest;
-    this.coming = null;
-    if (brought !== null && store.era === era) store.add(brought.sets, brought.rows);
+    this.coming.delete(coming);
+    const taken = brought !== null && store.era === era;
+    if (taken) store.add(brought.sets, brought.rows);
     this.flushSoon();
+    return taken;
   }
 
   /** Why these parts are not here; null — they are on their way. */
@@ -117,8 +123,11 @@ export class RowLoader {
     this.options.store.wakeAll();
   }
 
-  /** Everything the moves between the screens need: the whole memory for the first time, or the rest of what the page came with. */
-  async tier(): Promise<void> {
+  /**
+   * Everything the moves between the screens need: the whole memory for the first time, or the rest of what the page came with.
+   * False — another walk took its place.
+   */
+  async tier(): Promise<boolean> {
     const { store } = this.options;
     const walk = ++this.walk;
     if (this.nothing !== null) this.setNothing({ ...this.nothing, asking: true });
@@ -126,7 +135,7 @@ export class RowLoader {
       try {
         let era = store.era;
         for await (const answer of this.portions({ tier: "1" })) {
-          if (this.walk !== walk) return;
+          if (this.walk !== walk) return false;
           if (store.base === null) {
             const rows = new WbRowSet();
             rows.load(answer.sets, answer.rows);
@@ -137,9 +146,9 @@ export class RowLoader {
             this.take(answer, era);
           }
         }
-        return;
+        return true;
       } catch (error) {
-        if (this.walk !== walk) return;
+        if (this.walk !== walk) return false;
         if (error instanceof Outlived) continue;
         if (store.base === null) this.setNothing({ error: errorOf(error), asking: false });
         throw error;
@@ -241,7 +250,7 @@ export class RowLoader {
       this.flushing = false;
       const parts: Part[] = [];
       for (const [text, part] of this.queue) {
-        if (this.coming !== null && isWhole(this.coming, part.need)) continue;
+        if ([...this.coming].some((coming) => isWhole(coming, part.need))) continue;
         this.queue.delete(text);
         if (isWhole(this.options.store.source, part.need)) this.parts.delete(text);
         else parts.push(part);
