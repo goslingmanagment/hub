@@ -92,7 +92,7 @@ export function TeamScreen() {
         tabs={<TeamTabs />}
         period
         pageFilter
-        meta={numbers.comparable ? undefined : <NothingToCompare knownSince={numbers.knownSince} />}
+        meta={numbers.comparable ? undefined : <NothingToCompare knownSince={numbers.knownSince} previousFrom={period.previous.from} />}
       />
       <div className="wb-content">
         {registry.isError && !registry.data ? (
@@ -180,8 +180,8 @@ interface Row {
 }
 
 /** «Сравнить не с чем: Hub пишет смены с 24 окт.» instead of the dates compared with, when nobody has a window before. */
-function NothingToCompare({ knownSince }: { knownSince: string | null }) {
-  return <span>Сравнить не с чем{knownSince ? `: Hub записывает смены с ${formatDay(knownSince)}` : ": у Hub нет прошлого периода"}</span>;
+function NothingToCompare({ knownSince, previousFrom }: { knownSince: string | null; previousFrom: string }) {
+  return <span>Сравнить не с чем{knownSince !== null && knownSince >= previousFrom ? `: Hub записывает смены с ${formatDay(knownSince)}` : ""}</span>;
 }
 
 /** «12 в команде · 3 ушли», of the people on screen. */

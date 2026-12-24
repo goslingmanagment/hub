@@ -17,15 +17,16 @@ const DAY_MS = 86_400_000;
  */
 export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date): OwnStats | null {
   const { from, to, previousFrom } = statsWindow({ ...query, now });
-  // A day more on each side, so a shift the window's edge cuts is whole.
+  // A day more on each side, so a shift the window's edge cuts is whole. Alone too it is read with the days before it: a
+  // report may count a sale of weeks ago.
   const read = { from: previousFrom.getTime() - DAY_MS, to: Math.min(now.getTime(), to.getTime() + DAY_MS) };
   const known = moneyRuleOf(rows);
   if (known === null) return null;
   const { rule } = known;
+  if (query.alone && !periodByRule(rule, { from: from.getTime(), previousFrom: previousFrom.getTime() }, true)) return null;
   const logins = [viewer.userId, ...[...viewer.ownLogins].filter((login) => login !== viewer.userId).sort((a, b) => a - b)];
   const works = workFromRows(rows, { ...read, now: now.getTime(), pages: null, users: logins })
     .sort((a, b) => a.work.startedAt - b.work.startedAt || logins.indexOf(a.userId) - logins.indexOf(b.userId));
-  if (query.alone && !periodByRule(rule, { from: from.getTime(), previousFrom: previousFrom.getTime() }, true)) return null;
   if (!works.every(({ work }) => (query.alone && work.endedAt <= from.getTime()) || ruledWork(rule, work))) return null;
 
   const sales = creditedSales(rows, rule, read.from, read.to);

@@ -4,7 +4,7 @@ import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 import { useOwnNumbers } from "@/shared/ownNumbers";
 import { shiftJournal } from "@/shared/reads";
-import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
+import { useAnswer, useAnswerOrAsk, useBuilt } from "@/shared/rows/useBuilt";
 
 /**
  * «Сегодня» (products package W) — its reads, each the session person's own, made of the rows of this tab:
@@ -24,21 +24,22 @@ export const WEEK_DAYS = 7;
 const salesOf: typeof shiftJournal = {
   ...shiftJournal,
   build(rows, query, viewer, now) {
-    const stats = ownStatsFromRows(rows, query, viewer, now);
+    const stats = ownStatsFromRows(rows, { ...query, alone: true }, viewer, now);
     return stats && ownJournalOf({ stats, window: ownShiftsWindow({ ...query, until: query.until, now: now.getTime() }), now, reports: null, hub: null, before: null });
   },
 };
 
-/** `until`: a period to compare with, never the one shown. Nothing here is compared by the answer itself, so it is asked for alone. */
-export function useTodayShifts(days = WEEK_DAYS, until?: string, enabled = true) {
-  // The weekly guide is in the rolling answer alone, the one without `until`.
-  const query = { days, ...(until && { until }) };
-  return useAnswerOrAsk(until ? salesOf : shiftJournal, enabled ? { ...query, alone: true } : null, {
-    queryKey: ["today", "shifts", days, until ?? { today: moscowToday() }],
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
+/** The days up to now. Nothing here is compared by the answer itself, so they are asked for alone. */
+export function useTodayShifts(days = WEEK_DAYS, enabled = true) {
+  return useAnswerOrAsk(shiftJournal, enabled ? { days, alone: true } : null, {
+    queryKey: ["today", "shifts", days, { today: moscowToday() }],
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days } }, { signal }),
     staleTime: 60_000,
   });
 }
+
+/** The days they are compared with, of the rows alone: what these cannot tell yet is a dash, and Hub is not asked to count it for seconds. */
+export const useTodayBefore = (days: number, until: string) => useBuilt(salesOf, { days, until });
 
 export const useTodayNumbers = (days = WEEK_DAYS, until?: string, daily = false, enabled = true) =>
   useOwnNumbers(enabled ? { days, ...(until && { until }), ...(daily && { groupBy: "day" as const }) } : null);

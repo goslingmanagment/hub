@@ -22,7 +22,7 @@ import { Change } from "@/studio/Change";
 import { Mix } from "@/studio/Mix";
 import { fmt, pct, plural, secs, time } from "@/studio/format";
 import "./personal-studio.css";
-import { useTodayNumbers, useTodayShifts } from "./data";
+import { useTodayBefore, useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences } from "./Preferences";
 import { usePreferences, type HomePreferences } from "./usePreferences";
@@ -34,19 +34,29 @@ function range(daily: Point[]) {
   return daily.length > 0 ? formatDayRange(daily[0]!.date, daily.at(-1)!.date) : "";
 }
 
-function useFigures(days: Days, until?: string, quality = true) {
-  const sales = useTodayShifts(days, until);
-  const numbers = useTodayNumbers(days, until, true, quality);
+function useFigures(days: Days, quality = true) {
+  const sales = useTodayShifts(days);
+  const numbers = useTodayNumbers(days, undefined, true, quality);
   const period = useMemo(() => sales.data && asPeriod(sales.data.stats, numbers.data), [sales.data, numbers.data]);
   return { sales, numbers, period };
+}
+
+/** The days right before those shown. No period and nothing on its way: they cannot be told, and nothing is compared. */
+function useFiguresBefore(days: Days, quality = true) {
+  const until = addDays(moscowToday(), -days);
+  const sales = useTodayBefore(days, until);
+  const numbers = useTodayNumbers(days, until, true, quality && sales.state !== "absent");
+  const stats = sales.state === "here" ? sales.value.stats : undefined;
+  const period = useMemo(() => stats && asPeriod(stats, numbers.data), [stats, numbers.data]);
+  return { coming: sales.state === "waiting", stats, numbers, period };
 }
 
 /** The automatic guide follows Hub's Moscow week. Personal goals keep their rolling seven days. */
 function Weekly({ home }: { home: HomePreferences }) {
   const { prefs } = home;
   const needsNumbers = !!prefs.goal && prefs.goal.metric !== "sales";
-  const week = useFigures(7, undefined, needsNumbers);
-  const last = useFigures(7, addDays(moscowToday(), -7), needsNumbers);
+  const week = useFigures(7, needsNumbers);
+  const last = useFiguresBefore(7, needsNumbers);
   if (!week.period)
     return week.sales.isError ? (
       <ErrorState onRetry={() => void week.sales.refetch()} />
@@ -81,8 +91,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   const selected = query.get("dayOfShift") ?? "";
   const today = moscowToday();
   const current = useFigures(days);
-  // The days right before the days shown.
-  const compared = useFigures(days, addDays(today, -days));
+  const compared = useFiguresBefore(days);
   const stats = current.sales.data?.stats;
   const now = current.period;
   const before = compared.period;
@@ -206,7 +215,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   }
   const dates = range(now.daily);
   const prev = before ? range(before.daily) : "";
-  const issue = [current.sales, current.numbers, compared.sales, compared.numbers].find((request) => request.isError);
+  const issue = [current.sales, current.numbers, compared.numbers].find((request) => request.isError);
   const summary = (key: Metric) => {
     const group = numbers?.period.numbers;
     if (!group) return null;
@@ -266,7 +275,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
             <span className="kpiFigure">
               <strong>{display(key, now.values[key])}</strong>
               {/* In a narrow tile the change is a line of its own: its place is there before the period compared with. */}
-              {compared.sales.isPending ? <span className="change" aria-hidden>{"\u00a0"}</span>
+              {compared.coming ? <span className="change" aria-hidden>{"\u00a0"}</span>
                 : <Change id={key} now={now.values[key]} before={before?.values[key] ?? null} />}
             </span>
           </button>
@@ -314,7 +323,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
       <div className="personalwide" id="my-days">
         <MyDays
           stats={stats}
-          previous={compared.sales.data?.stats}
+          previous={compared.stats}
           numbers={numbers}
           today={today}
           folding={{

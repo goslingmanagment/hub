@@ -286,7 +286,7 @@ function Week({ rows, totals, loading, failed }: {
  */
 export function OwnToday() {
   const nav = useWorkboardNav();
-  const shifts = useTodayShifts(WEEK_DAYS, undefined, nav.data?.hasOwnShifts === true || (nav.isError && !nav.data));
+  const shifts = useTodayShifts(WEEK_DAYS, nav.data?.hasOwnShifts === true || (nav.isError && !nav.data));
   const today = useToday();
   const rows = shifts.data ? rowsOf(shifts.data.rows) : undefined;
   const works = (rows ?? []).some((row) => row.shift !== null);

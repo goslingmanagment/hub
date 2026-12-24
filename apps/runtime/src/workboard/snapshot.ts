@@ -153,14 +153,16 @@ const teamNumbers = (window: { from: string; to: string }) => byDays([around(win
 
 const ownDay = ({ viewer, search }: Shown) => opensOwnDay({ role: viewer.role, leads: leads(viewer) }, search);
 
-/** «Сегодня» of the person: their period beside the one before it, and that one, by its sales alone, beside its own. */
+/** «Сегодня» of the person: their period beside the one before it, and that one, by its sales alone, beside the works and the sales of its own. */
 function personalToday({ viewer, search, now }: Shown): WbNeed[] {
   const days = ownDayPeriod(search);
   const [window, compared] = [since(now, 2 * days - 1), since(now, 3 * days - 1)];
   const [light, heavy] = ownJournal(viewer, window);
   return [
-    ...ownWork(viewer, now, compared), ...WAITING, ...all("team"), ...(leads(viewer) ? byDays([since(now, 3)], ["work"]) : []),
-    ...light, ...all("pot"), ...handedOver(viewer, now), ...heavy, ...byDays([{ from: salesFrom(compared), to: before(salesFrom(window), 1) }], ["sale"]),
+    ...ownWork(viewer, now, window), ...WAITING, ...all("team"), ...(leads(viewer) ? byDays([since(now, 3)], ["work"]) : []),
+    ...light, ...all("pot"), ...handedOver(viewer, now), ...heavy,
+    ...byDays([{ from: around(compared).from, to: before(around(window).from, 1) }], ["work"], own(viewer)),
+    ...byDays([{ from: salesFrom(compared), to: before(salesFrom(window), 1) }], ["sale"]),
   ];
 }
 
