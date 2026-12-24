@@ -6,8 +6,7 @@
  *   - `teamPeopleSummary` { from, to, pageLabel? } — «Команда» in ONE request:
  *     every person of the period over all of their logins (Hub joins them),
  *     who is on shift now, the period's work against the window before, the
- *     review's three numbers (from Hub's stored table: «считаются» until a
- *     finished shift has them, never a zero).
+ *     pace across all shifts and the review's averages over finished shifts.
  *   - `adminAiSpendLogins` { from, to } — the owner's column beside it: what
  *     each login spent on the AI. It changes with every call and is in no row
  *     of Workboard's, so it is asked of Hub on the spot.
@@ -34,7 +33,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { teamPeopleSummaryBuilder } from "@agency_hub_core/shared";
+import { teamPeopleSummaryBuilder, type PaceCounts } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
@@ -264,6 +263,8 @@ export interface PeopleList {
 export interface PersonNumbers {
   now: PersonNow;
   work: PeriodWork | null;
+  /** Across every login, including the ongoing shift even if there are no finished ones. */
+  pace?: PaceCounts;
   quality: PeriodQuality | null | undefined;
   /** A finished shift's numbers are still being counted by Hub. */
   qualityPending: boolean;
@@ -300,6 +301,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
       return {
         now: found.now,
         work: found.work === null ? null : workOf(found.work, found.previous),
+        pace: found.quality,
         quality: qualityOf(found.quality),
         qualityPending: found.quality.status === "pending",
         aiSpendMicroUsd,

@@ -72,7 +72,7 @@ export interface ShiftNumbersRow {
   aiUnedited: number;
 }
 
-type PaceCounts = Pick<ShownShiftNumbers, "paceMessages" | "paceMinutes">;
+export type PaceCounts = Pick<ShownShiftNumbers, "paceMessages" | "paceMinutes">;
 
 function hasPace(row: PaceCounts | null | undefined): row is { paceMessages: number; paceMinutes: number } {
   return row?.paceMessages !== undefined && row.paceMinutes !== undefined;

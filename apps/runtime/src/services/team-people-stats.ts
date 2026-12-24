@@ -20,6 +20,7 @@ import { resolveAiSpendRange } from "./ai-spend-report.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import { ruledWork } from "./sale-rule-screens.ts";
 import {
+  countTeamNumbers,
   loadTeamWindow,
   numbersKey,
   teamWindowKey,
@@ -39,8 +40,8 @@ import { pagesOfModels, personOfLogin, readModelsOf, requireTeamReader, teamFact
  * person hold counts once, on one of them: team-shift-sales.ts `teamShiftMoneyOf`). Per hour is the shifts' money alone.
  * The review's numbers of a period are the average of its finished shifts and never of an incomplete set: a finished
  * shift with no numbers yet makes the period `pending`. A card counts at most LIVE_NUMBERS_AT_ONCE shifts' numbers
- * itself, the list none. The AI spend is the owner's alone (a full session). A guide, not a basis for
- * pay. Database only and read-only.
+ * itself. The list reads ongoing shifts for pace and uses stored numbers for finished ones. The AI spend is the owner's
+ * alone (a full session). A guide, not a basis for pay. Database only and read-only.
  */
 
 /** The shifts a card counts the numbers of itself when the table has none: the rest wait for the table (`pending`). */
@@ -289,5 +290,14 @@ export async function readTeamPeopleSummary(
   requireTeamReader(principal);
   const windowInput = await windowInputOf(app, principal, input.query, input.pageScope);
   const window = await loadTeamWindow(app, windowInput, { signal: input.signal });
-  return peopleSummaryOf(window);
+  // The fallback for dates outside Workboard's rows has no stored numbers for ongoing shifts.
+  const ongoing = [...window.numbers].filter(([, one]) => one.row === null && one.job.shift.ongoing);
+  if (ongoing.length === 0) return peopleSummaryOf(window);
+  const live = await runAnalytics(
+    app,
+    teamWindowKey(windowInput),
+    { op: "teamPeopleSummary.ongoing", lane: "fast", signal: input.signal },
+    () => countTeamNumbers(analyticsAppOf(app).db, ongoing, window.openings),
+  );
+  return peopleSummaryOf(window, live);
 }

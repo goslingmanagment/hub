@@ -30,21 +30,35 @@
     vertical-align: top;
   }
 
-  /* Eight columns on 1440: a little less air between the numbers, the frame's own edges stay. */
+  /* Keep all nine owner columns together, including the scope under the headers when a page is selected. */
+  .people-table {
+    --people-gap: 12px;
+  }
+
+  @media (max-width: 1399px) {
+    .people-table {
+      --people-gap: 8px;
+    }
+
+    .people-table :is(th, td):first-child {
+      padding-left: 12px;
+    }
+
+    .people-table :is(th, td):last-child {
+      padding-right: 12px;
+    }
+  }
+
   .people-table :is(th, td):not(:first-child) {
-    padding-left: 12px;
+    padding-left: var(--people-gap);
   }
 
   .people-table :is(th, td):not(:last-child) {
-    padding-right: 12px;
+    padding-right: var(--people-gap);
   }
 
-  /*
-   * «Человек» may give up a little of the console's 250 px floor on a wide window: with it the owner's eight columns
-   * fit 1440 without the «ещё N столбцов» strip, and the name with its shift and pages still stands on its two lines.
-   * Narrower, the table overflows anyway, and the smaller floor would only cut the shift line of the column.
-   */
-  @media (min-width: 1400px) {
+  /* In the scrolling layout, keep the full width of the shift and pages under the name. */
+  @media (min-width: 1280px) {
     .wb-main .registry-table .registry-who {
       min-width: 232px;
     }

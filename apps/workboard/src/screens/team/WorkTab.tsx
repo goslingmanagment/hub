@@ -6,7 +6,7 @@ import { formatDuration, formatMills, formatPercent } from "@agency_hub_core/ui/
 import { addDays } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { hubHref } from "@/shared/links";
-import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_HINT, PACE_LABEL, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
+import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_LABEL, PERIOD_PACE_HINT, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
@@ -16,8 +16,6 @@ import { ShiftTable } from "./ShiftTable.js";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { SlowFailed } from "./SlowFailed.js";
 import { capitalized, dayWords, periodWords, versusTitle } from "@agency_hub_core/ui/people/words";
-
-const PERIOD_PACE_HINT = "Темп за период считаем по общей длительности всех смен, включая текущую.";
 
 /** «Работа»: the period's totals, the shifts by the hour and a row per shift opening its review. */
 export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) {
@@ -127,7 +125,7 @@ function Verdict({ work, shifts, quality, pending: counting, failed, username }:
     {
       label: PACE_LABEL,
       value: number(formatPace(pace)),
-      hint: [pace === null ? later || "Для части смен нет данных о темпе." : "", PACE_HINT, PERIOD_PACE_HINT, allPages].filter(Boolean).join(" "),
+      hint: [pace === null ? later || "Для части смен нет данных о темпе." : "", PERIOD_PACE_HINT, allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.reply.label,
@@ -184,7 +182,7 @@ function HowItCounts() {
           выплатах стоит в дне, где прошла большая её часть. Длительность: время работы без пауз.
         </p>
         <p>Продажи: деньги после комиссии площадки на страницах, где человек писал в смене. Это ориентир, а не основание для оплаты.</p>
-        <p><b>{PACE_LABEL}.</b> {PACE_HINT} {PERIOD_PACE_HINT}</p>
+        <p><b>{PACE_LABEL}.</b> {PERIOD_PACE_HINT}</p>
         <p><b>{METRICS.reply.label}.</b> {METRICS.reply.hint}</p>
         <p><b>{METRICS.aiUnedited.label}.</b> {METRICS.aiUnedited.hint}</p>
         <p>В итогах за период медиана ответа и доля ИИ без правки усредняются по завершённым сменам.</p>

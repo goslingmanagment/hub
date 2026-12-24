@@ -271,15 +271,16 @@ const weeklyPaceSchema = z.object({
 /** Where a shift's numbers (or a period's) come from: the stored table, counted now, or not yet (never a zero). */
 export const TEAM_QUALITY_STATUSES = ["stored", "live", "pending"] as const;
 
+/** Personal sends except Hi and elapsed minutes including pauses. Older rows may lack both. */
+const paceCounts = { paceMessages: count.optional(), paceMinutes: count.optional() };
+
 /** A shift's quality, pace and replies by the review's rules. */
 const shiftNumbersSchema = z.object({
   replyMedianSeconds: count.nullable(),
   unansweredAtEnd: count,
   aiUneditedShare: z.number().min(0).max(1).nullable(),
   messages: count,
-  /** Personal sends except Hi and elapsed minutes including pauses. Older rows may lack both. */
-  paceMessages: count.optional(),
-  paceMinutes: count.optional(),
+  ...paceCounts,
   replies: count,
   repliesWithinHour: count,
 });
@@ -539,8 +540,8 @@ export const teamPeopleSummaryResponseSchema = z.object({
     /** null — no shift nor money in the period or the one before. */
     work: periodWorkSchema.nullable(),
     previous: workTotalsSchema.nullable(),
-    /** From the stored table only: a finished shift with no stored numbers yet makes it `pending`. */
-    quality: periodQualitySchema,
+    /** Pace totals include ongoing shifts. Only finished shifts contribute to `value` and its status. */
+    quality: periodQualitySchema.extend(paceCounts),
   })),
 });
 

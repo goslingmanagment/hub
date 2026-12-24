@@ -113,6 +113,14 @@ const CLOSED_NUMBERS_AT_MOST = 2;
 /** Shifts counted at once. */
 const NUMBERS_AT_ONCE = 4;
 
+/** Missing shifts requested by the journal or the team list, with the same bound on concurrent reads. */
+export async function countTeamNumbers(
+  db: Database, shifts: readonly [string, WindowShiftNumbers][], openings: readonly string[],
+): Promise<Map<string, ShiftNumbersRow>> {
+  return new Map(await timedPhase("liveNumbers", () => eachAtMost(shifts, NUMBERS_AT_ONCE, async ([key, { job }]) =>
+    [key, await readJobNumbers(db, job, openings)] as const)));
+}
+
 /**
  * `teamShiftSales` with each shift's numbers (`with=numbers`): the same money, and the numbers of the whole shift on the
  * viewer's pages, whatever page is asked — a closed one's from the stored table, one going on counted now, a closed one the table lacks counted now for the newest few, else `pending`.
@@ -121,8 +129,7 @@ async function salesWithNumbers(app: AppContext, input: Omit<TeamWindowInput, "u
   const { read, numbers, jobs } = await readTeamNumbers(app.db, input);
   const missing = [...numbers].filter(([, one]) => one.row === null).sort(([, a], [, b]) => b.job.shift.startedAt - a.job.shift.startedAt);
   const counted = [...missing.filter(([, one]) => one.job.shift.ongoing), ...missing.filter(([, one]) => !one.job.shift.ongoing).slice(0, CLOSED_NUMBERS_AT_MOST)];
-  const live = new Map(await timedPhase("liveNumbers", () => eachAtMost(counted, NUMBERS_AT_ONCE, async ([key, { job }]) =>
-    [key, await readJobNumbers(app.db, job, jobs.openings)] as const)));
+  const live = await countTeamNumbers(app.db, counted, jobs.openings);
   const qualityOf = (shift: TeamShiftSalesResponse["shifts"][number]): ShiftQuality => {
     const key = numbersKey(shift.userId, Date.parse(shift.startedAt));
     const stored = numbers.get(key)?.row ?? null;

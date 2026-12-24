@@ -3,7 +3,7 @@ import type { TeamShiftQuality } from "./builders/teamShiftSales.ts";
 import type { PeopleLogins } from "./people-logins.ts";
 import { netOf, type RuleFrom } from "./sale-credit.ts";
 import { perHour, type shiftSalesWindow, type ShiftMoney, type ShiftTotals, type TeamShiftsMoney, type WithoutShiftCredit } from "./shift-money.ts";
-import { averageShiftQuality, shiftReviewMedian, shownNumbersOf, type PeriodQuality, type ShiftNumbersRow } from "./shift-numbers.ts";
+import { averageShiftQuality, shiftPaceTotals, shiftReviewMedian, shownNumbersOf, type PaceCounts, type PeriodQuality, type ShiftNumbersRow } from "./shift-numbers.ts";
 import { workKeyOf, type ComputedWork } from "./work.ts";
 
 /**
@@ -62,7 +62,8 @@ export interface SummaryPerson {
   now: PersonNow;
   work: WorkTotals & { shiftSalesNetMills: number; withoutShiftNetMills: number; overlapNetMills: number } | null;
   previous: WorkTotals | null;
-  quality: PeriodShiftQuality;
+  /** Pace includes ongoing shifts even when there are no finished shifts to average in `value`. */
+  quality: PeriodShiftQuality & PaceCounts;
 }
 
 export interface PeriodShiftQuality {
@@ -159,9 +160,9 @@ export function storedQualityOf(window: PeopleWindow, shift: ShiftMoney, live?: 
 /**
  * The team's people (`teamPeopleSummary`) from the window: everyone with a row of `teamShiftSales` or on shift now, one
  * line a person over every login of theirs (a deleted one too; a login of nobody — a line of its own). The numbers from
- * the stored table only. Pure.
+ * the window, with the ongoing shifts counted at read time. Pure.
  */
-export function peopleSummaryOf(window: PeopleWindow): PeopleSummary {
+export function peopleSummaryOf(window: PeopleWindow, live?: ReadonlyMap<string, ShiftNumbersRow>): PeopleSummary {
   const { read } = window;
   const rows = new Map(read.response.chatters.map((one) => [one.userId, one]));
   const now = window.now.getTime();
@@ -201,6 +202,7 @@ export function peopleSummaryOf(window: PeopleWindow): PeopleSummary {
       perHourMills: perHour(before.filter((one) => knownLogins.has(one.userId)).reduce((total, one) => total + one.salesNetMills, 0), previousMinutes),
     };
     const personId = person.startsWith("person:") ? Number(person.slice("person:".length)) : null;
+    const numbered = shifts.map((one) => ({ ongoing: one.work.ongoing, quality: storedQualityOf(window, one, live) }));
     return {
       personId,
       personCode: personId === null ? null : read.logins.codeOf(userIds[0]!),
@@ -208,7 +210,10 @@ export function peopleSummaryOf(window: PeopleWindow): PeopleSummary {
       now: personNowOf(window, userIds),
       work,
       previous,
-      quality: periodQualityOf(shifts.map((one) => ({ ongoing: one.work.ongoing, quality: storedQualityOf(window, one) }))),
+      quality: {
+        ...periodQualityOf(numbered),
+        ...shiftPaceTotals(numbered.map((shift) => shift.quality.value)),
+      },
     };
   }).sort((a, b) => (b.work?.salesNetMills ?? 0) - (a.work?.salesNetMills ?? 0) || a.userIds[0]! - b.userIds[0]!);
   // The team's middle, for the outliers: the median of the people's averages.
