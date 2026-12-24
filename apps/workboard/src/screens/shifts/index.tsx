@@ -123,6 +123,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     // Выплаты share.
     void queryClient.invalidateQueries({ queryKey: SHIFT_SALES_KEY });
     void queryClient.invalidateQueries({ queryKey: CHATTER_NUMBERS_KEY });
+    // Of rows nothing of these is asked for: what did not come of them is.
+    void sales.refetch({ cancelRefetch: false });
   };
 
   // What stands in the table's place when it has nothing to show.

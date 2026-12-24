@@ -33,7 +33,9 @@ export function navTarget(item: Pick<MenuItem, "id">, carried: URLSearchParams, 
       return viewer.team ? teamPeopleTarget : null;
     case "shifts": {
       const window = shiftsWindow(periodNow(carried, today));
-      return queryTarget(viewer.team ? shiftSalesQuery(shiftParams(window, pageOf(carried))) : myShiftsQuery(window));
+      if (!viewer.team) return queryTarget(myShiftsQuery(window));
+      const page = pageOf(carried);
+      return { queryKey: shiftSalesQuery(shiftParams(window, page)).queryKey, query: () => import("@/screens/shifts/data").then((data) => data.shiftSalesTarget(window, page).query()) };
     }
     case "sales": {
       const window = readWindow(periodNow(carried, today), today, MAX_DAYS.sales);

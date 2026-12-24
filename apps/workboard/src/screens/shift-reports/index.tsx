@@ -254,6 +254,8 @@ export function ShiftReportsScreen() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["shift-reports"] });
     void queryClient.invalidateQueries({ queryKey: CHATTER_NUMBERS_KEY });
+    // Of rows nothing of these is asked for: what did not come of them is.
+    void read.refetch({ cancelRefetch: false });
   };
   const words = periodWords(period);
   const chosen = data?.people.find((one) => one.userId === person) ?? null;
