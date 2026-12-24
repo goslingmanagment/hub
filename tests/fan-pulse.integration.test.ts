@@ -133,7 +133,11 @@ it("marks the weeks a fan was active on the model's other page, each from its Su
       values ($1,'fansly',$2,$3,'fan',false,$4,'hey')`, [other, ref, `48${ref}`, new Date(at)]);
     expected.set(fan, mask);
   }
-  const masks = async (related: number[]) => new Map((await pulseOperations(db, here, { user: 1, related, weeks: bounds, members: [...expected.keys()] }, { asOf: new Date() })).map((row) => [row.member, row.peerMask]));
+  const masks = async (related: number[]) => {
+    const ops = await pulseOperations(db, here, { user: 1, related, weeks: bounds, members: [...expected.keys()] }, { asOf: new Date() });
+    expect(ops.every((row) => row.platform === "fansly")).toBe(true);
+    return new Map(ops.map((row) => [row.member, row.peerMask]));
+  };
   expect(await masks([here, other])).toEqual(expected);
   // A page the viewer may not see says nothing.
   expect([...(await masks([here])).values()]).toEqual(moments.map(() => 0));

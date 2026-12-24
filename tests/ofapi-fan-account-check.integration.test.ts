@@ -131,6 +131,19 @@ async function dayCredits() {
 }
 
 describe("OFAPI fan account check", () => {
+  it("does not grant access from another requested id's key", async (context) => {
+    if (!testDb) return context.skip();
+    const page = await seedPage("fac-ids", "acct_ids");
+    await seedFans(page.id, [{ id: "101", netMills: 1 }, { id: "102", netMills: 1 }]);
+    appContext = { ...appContext, ofapi: usersClient((_account, ids) => usersPage(ids, {
+      101: { id: 102, username: "u102", canReceiveChatMessage: true },
+    }), []) };
+    await runOfapiFanAccountCheck(appContext);
+    expect(await answers(page.id)).toMatchObject([
+      { id: "101", asked: true, resolved: null }, { id: "102", asked: true, resolved: null },
+    ]);
+  });
+
   it("uses only spare slots for a changed chat permission and consumes it even when the profile is omitted", async (context) => {
     if (!testDb) return context.skip();
     const page = await seedPage("fac-changes", "acct_changes");

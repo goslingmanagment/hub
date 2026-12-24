@@ -77,6 +77,7 @@ describe("access evidence in reactivation", () => {
     expect(denied.shift).toBe(false);
     const answered = row(incoming, { ...seen, accountProbeAt: iso(at(0.05)), accountLookupAt: iso(at(0.05)) });
     expect(answered).toMatchObject({ lane: "answer", shift: true });
+    expect(row(incoming, { ...seen, historyPaused: true })).toMatchObject({ reason: "history", reconnect: false });
     expect(collections([noChat, closed, denied, answered], new Map(), iso(now)).channel.rows).toEqual([noChat, closed, denied]);
   });
 });

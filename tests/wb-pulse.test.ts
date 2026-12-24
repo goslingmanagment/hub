@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
 } from "@agency_hub_core/db";
-import { millsFromDollars, pulsePriority, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
+import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
@@ -80,6 +80,18 @@ const cases: Record<string, { one: FanReading; turns: string[] }> = {
 };
 
 describe("a fan's row", () => {
+  it("updates presence separately without turning a missed profile into contact or obscuring a fresh inbound", () => {
+    const around = { hands: HANDS, live: new Set<string>() };
+    const seen = new Date(NOW - MINUTE).toISOString();
+    const missing = { accountProbeResolved: false, accountMissSince: new Date(NOW - DAY) };
+    const old = fanAnswersAt(reading([fan(NOW - 2 * DAY)], missing), around, NOW).fan;
+    expect(old.access?.signal).toBeNull();
+    expect(pulseAccessAt(old.access, seen, NOW)).toMatchObject({ signal: "online", signalAt: seen });
+    const fresh = fanAnswersAt(reading([fan(NOW - HOUR)], missing), around, NOW).fan;
+    expect(pulseAccessAt(fresh.access, seen, NOW)?.signal).toBe("message");
+    expect(pulseQueuesOf(fresh, NOW)).toEqual(["other", "access"]);
+  });
+
   it.each(Object.entries(cases))("is right at every minute of a day: %s", (_name, { one, turns }) => {
     const around = { hands: HANDS, live: new Set<string>() };
     const answer = (ms: number) => wbCanonicalJson(fanAnswersAt(one, around, ms));

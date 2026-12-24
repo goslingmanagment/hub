@@ -54,8 +54,8 @@ import { recordOf } from "../lib/values.ts";
 //   the due ids from the database (`listFanslyAccountRecheckDue`: a chatter's
 //   browser that disagreed with the page's answer, the partners of the page's
 //   open chat-unavailability episodes, fresh fan activity after a miss,
-//   the paying fans whose answer is over 72
-//   hours old) and asks up to 100 of them, at most one request a page in 5
+//   then paying fans whose answer is over 72 hours old) and asks up to
+//   100 of them, at most one request a page in 5
 //   minutes; a pass with nothing due asks nothing, and paying fans alone,
 //   fewer than a hundred, are asked at most once in 6 hours. Its own due rule
 //   is the freshness: it takes no part in the lookup walk's day of reuse.
