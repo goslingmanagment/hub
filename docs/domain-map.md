@@ -18,6 +18,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   one answer of one moment. While this release has not computed a kind it takes, the answer is a 503 «Считаем, минуту» with
   `Retry-After`, never an empty one; a day before a kind's first simply has nothing. `fromRowsOr` has a plain count of the tables
   behind it, for the days before the screens count by the sale rule, and `fromLedgerRows` (`ledger-read.ts`) the ledger itself.
+  A person's reports (`/api/v1/shift-reports…`) are never that 503 either, the tables tell them meanwhile: after a deploy that
+  changes the rows an open frame of ChatGoose asks for its board once, and would lose it with what is typed on it.
   An answer of whole weeks that costs seconds may be held for minutes (`holdMs` of `runAnalytics`, `analytics-budget.ts`):
   «Продажи», the coverage, a closed shift's talk. Nothing else is remembered between two requests.
 - **Workboard's rows** (migrations 0487, 0488, 0491, 0505) are how its screens are read. A write to a

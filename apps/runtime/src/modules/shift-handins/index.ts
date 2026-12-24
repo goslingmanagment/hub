@@ -28,6 +28,7 @@ import {
   cancelShiftReportFix,
   confirmShiftReport,
   markShiftReportPostCopied,
+  readCurrentShiftReport,
   readShiftReportChecks,
   reopenShiftReport,
   resendShiftReport,
@@ -39,7 +40,7 @@ import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, wit
 import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { runReportDeadlines } from "../../workboard/deadlines.ts";
 import { holdsNoRows } from "../../workboard/own-write.ts";
-import { fromRows } from "../../workboard/rows-read.ts";
+import { askRows, fromRowsOr } from "../../workboard/rows-read.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -106,16 +107,18 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const principal = await human(request);
     listedDaysOf(request.query);
     // With no shift of theirs in the rows, their right to hand in is not there either.
-    return await fromRows(appContext, principal, shiftReportsListBuilder, request.query) ?? await listShiftReports(appContext, handinActorOf(principal), request.query);
+    return fromRowsOr(appContext, principal, shiftReportsListBuilder, request.query, () => listShiftReports(appContext, handinActorOf(principal), request.query));
   });
 
+  // A report and the current one never wait for the rows to be computed: a deploy that changes them has every open frame of
+  // ChatGoose ask for its board once, and a refusal would take it away with what is typed on it.
   server.get("/api/v1/shift-reports/:shiftId", { schema: routeSchemas.shiftReport }, async (request) => {
     const principal = await human(request);
     const actor = handinActorOf(principal);
     const { shiftId } = request.params;
     // It is read again right after a press, before the rows have it.
     if (holdsNoRows(server.workboardFeed, principal)) return readShiftReport(appContext, actor, shiftId);
-    const report = await fromRows(appContext, principal, shiftReportBuilder, { shiftId });
+    const report = (await askRows(appContext, principal, shiftReportBuilder, { shiftId }))?.value ?? null;
     // No such report, or not theirs: the read that answers every command tells them apart.
     return report === null ? readShiftReport(appContext, actor, shiftId) : withLivePartsOf(appContext, actor, report, new Date());
   });
@@ -190,7 +193,9 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.get("/api/v1/shift-reports/current", { schema: routeSchemas.shiftReportCurrent }, async (request) => {
     const principal = await human(request);
-    const { report, ...current } = await fromRows(appContext, principal, shiftReportCurrentBuilder, {});
+    const built = await askRows(appContext, principal, shiftReportCurrentBuilder, {});
+    if (built === null) return readCurrentShiftReport(appContext, principal);
+    const { report, ...current } = built.value;
     return { ...current, report: report && await withLivePartsOf(appContext, handinActorOf(principal), report, new Date()) };
   });
 

@@ -3,6 +3,7 @@ import type {
   AgentShiftReportChecksResponse,
   ShiftReportAskBody,
   ShiftReportConfirmResponse,
+  ShiftReportCurrentResponse,
   ShiftReportPhase,
   ShiftReportResponse,
 } from "@agency_hub_core/contracts";
@@ -76,7 +77,7 @@ import { currentShiftOf, otherShiftsOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { runReportDeadlines } from "../workboard/deadlines.ts";
-import type { AgentAuthPrincipal } from "./auth.ts";
+import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { LEDGER_DEADLINE_TIMEOUT_MS } from "./ledger-payouts.ts";
 import { reportSums } from "./sale-claim-rules.ts";
@@ -95,6 +96,7 @@ import {
   contentHashOf,
   draftFacts,
   draftLines,
+  handinActorOf,
   handinFor,
   ledgerDayPaid,
   offPlatformOfRows,
@@ -1282,6 +1284,15 @@ async function readCurrentShift(app: Pick<AppContext, "db">, userId: number, now
   }
   // Another closed shift of theirs still waits for its hand-in, «Подтверждаю» or a fix: the board names it, the dot lights.
   return { shiftId: pick.shiftId, handin: handins.get(pick.shiftId) ?? null, othersWaiting: otherShiftsOf(shifts, pick.shiftId).some((one) => !one.ongoing) };
+}
+
+/** `shiftReportCurrent` of the tables, for while the rows are computed: the board of the person's shift that needs them most. */
+export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<ShiftReportCurrentResponse> {
+  const actor = handinActorOf(principal);
+  const current = await readCurrentShift(app, actor.userId, now);
+  if (current === null) return { report: null, phase: null, serverNow: now.toISOString() };
+  const report = await readShiftReport(app, actor, current.shiftId, now);
+  return { report, phase: report.board?.phase ?? null, serverNow: now.toISOString() };
 }
 
 /**

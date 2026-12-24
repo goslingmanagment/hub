@@ -223,11 +223,19 @@ describe("the rows of reports", () => {
       await testDb.pool.query("update wb_rows set doc = jsonb_set(doc, '{row,facts,handin,comment}', '\"From the row\"') where kind = 'report' and key = $1", [String(made.shifts.annaGoing)]);
       const own = await get(`/${made.shifts.annaGoing}`);
       expect([own.statusCode, own.json().view.comment], own.body).toEqual([200, "From the row"]);
-      expect((await get("/current")).statusCode).toBe(200);
+      const current = await get("/current");
+      expect(current.statusCode, current.body).toBe(200);
       expect((await get("?from=2026-12-16&to=2026-12-20")).json().shifts.map((shift: { shiftId: number }) => shift.shiftId)).toEqual([made.shifts.annaConfirm, made.shifts.annaDraft, made.shifts.annaGoing]);
       expect((await get(`/${made.shifts.coraOld}`)).statusCode).toBe(403);
       expect((await get("/999999")).statusCode).toBe(404);
       expect((await get("?from=2026-01-01&to=2026-12-20")).statusCode).toBe(400);
+
+      // A deploy that brings a kind: until it is whole the tables answer, and no board open meanwhile is taken away.
+      await testDb.pool.query("update wb_kinds set filled_from = null where kind = 'reportCard'");
+      const [meanwhile, still] = [await get(`/${made.shifts.annaGoing}`), await get("/current")];
+      expect([meanwhile.statusCode, meanwhile.json().view?.comment], meanwhile.body).toEqual([200, "A slow start"]);
+      expect([still.statusCode, still.json().report?.shift.id], still.body).toEqual([200, current.json().report?.shift.id]);
+      expect((await get(`/${made.shifts.coraOld}`)).statusCode).toBe(403);
     } finally {
       await server.close();
       await testDb.pool.query("update wb_kinds set rule_hash = 'another'");
