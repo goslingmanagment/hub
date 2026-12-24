@@ -168,8 +168,8 @@ export async function compareShiftBook(
   const { db } = app;
   const windows: ShiftBookWindowCheck[] = [];
   for (const days of input.days ?? SHIFT_BOOK_CHECK_DAYS) {
-    const { readFrom, readTo } = shiftSalesReadRange({ days, now: input.now });
-    const read = { from: readFrom, to: readTo, now: input.now };
+    const { readFrom, workTo } = shiftSalesReadRange({ days, now: input.now });
+    const read = { from: readFrom, to: workTo, now: input.now };
     const liveStart = Date.now();
     const live = await readWholeWork(db, read);
     const liveMs = Date.now() - liveStart;
