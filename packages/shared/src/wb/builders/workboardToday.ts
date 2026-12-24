@@ -32,6 +32,12 @@ export const workboardTodayBuilder: WbBuilder<Record<never, never>, WbWorkboardT
   }),
 };
 
+/** The leader's teams of it alone («График»): the rest takes the colleagues' reports, by far its heaviest rows. */
+export const teamsTodayBuilder: WbBuilder<Record<never, never>, Pick<WbWorkboardToday, "team">> = {
+  operation: "workboardToday (the teams)",
+  build: (rows, _query, viewer, now) => ({ team: teamPart(rows, viewer, now.getTime()) }),
+};
+
 /** «От прошлой смены»: what a colleague's report of the last day says to whoever works the reader's pages. */
 function handoverOf(rows: WbRowSource, viewer: WbViewer, now: number): WbWorkboardToday["handover"] {
   if (viewer.assignedPages === null || viewer.assignedPages.size === 0) return [];

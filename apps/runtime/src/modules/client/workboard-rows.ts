@@ -2,6 +2,7 @@ import { routeSchemas, type WorkboardRowsResponse, type WorkboardStreamResponse 
 import type { WbScope } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import { brotliAnswer } from "../../api/brotli.ts";
 import { replyAbortSignal } from "../../services/analytics-budget.ts";
 import { AppError, UnauthorizedError } from "../../services/errors.ts";
 import { PREVIEW_HEADER, previewPrincipal } from "../../services/workboard-preview.ts";
@@ -30,7 +31,7 @@ export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth
   }
 
   server.get("/api/v1/workboard/rows", {
-    schema: routeSchemas.workboardRows,
+    schema: routeSchemas.workboardRows, onSend: brotliAnswer,
   }, async (request): Promise<WorkboardRowsResponse> => {
     const reader = await wbReaderOf(appContext, await auth.requirePrincipal(request), request.query);
     return readRowsAnswer(appContext, reader, request.query, feed.build, new Date());

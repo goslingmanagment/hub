@@ -1,5 +1,5 @@
 import { CHATTER_STATS_MAX_DAYS } from "@agency_hub_core/contracts";
-import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, mondayOf } from "@agency_hub_core/shared";
+import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, mondayOf, opensOwnDay, opensOwnShifts, type WbOpener } from "@agency_hub_core/shared";
 
 /**
  * Workboard's addresses as Hub reads them when it sends the page (api/workboard-document.ts): which of them may carry a
@@ -19,10 +19,9 @@ export interface WorkboardAddress {
 }
 
 /** Who opened the page, as the screens see them (apps/workboard/src/shared/useMe.ts). */
-interface WorkboardOpener {
+interface WorkboardOpener extends WbOpener {
   /** Null — no Workboard screen is theirs (a content manager). */
   role: "owner" | "team_lead" | "chatter" | null;
-  leads: boolean;
 }
 
 /**
@@ -48,6 +47,9 @@ export function workboardOpenerOf(me: { user: { role: string }; teams?: { lead: 
 }
 
 const addDays = (day: string, days: number) => new Date(businessDateToUtcStart(day, "UTC").getTime() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Whether the address names a period at all (`hasPeriodParams`, packages/ui/src/period.ts). */
+export const namesPeriod = (search: URLSearchParams): boolean => ["week", "days", "from", "to"].some((name) => search.has(name));
 
 /** The address's period, both days included, and how many days of it the shifts are read for (`parsePeriod`, packages/ui/src/period.ts). */
 export function workboardPeriodOf(search: URLSearchParams, today: string): { from: string; to: string; days: number } {
@@ -88,15 +90,9 @@ export function workboardFrameChunks(path: string): string[] {
 
 const TODAY = /^\/(?:today)?$/;
 
-/** Whether «Сегодня» at this address is the person's own day. Whoever leads a team and is not the owner has both parts (`?home=`, screens/today/index.tsx). */
-const ownDay = (search: URLSearchParams, { role, leads }: WorkboardOpener): boolean => {
-  const home = search.get("home");
-  return !leads || (role !== "owner" && (home === "mine" || (role === "chatter" && home === null)));
-};
-
 /** The page is somebody's own «Сегодня»: it comes with how they arranged it. */
 export const workboardOwnDay = ({ path, search }: WorkboardAddress, opener: WorkboardOpener): boolean =>
-  opener.role !== null && TODAY.test(path) && ownDay(search, opener);
+  opener.role !== null && TODAY.test(path) && opensOwnDay(opener, search);
 
 interface ScreenChunks {
   at: RegExp;
@@ -111,10 +107,9 @@ const SCREENS: readonly ScreenChunks[] = [
   {
     at: TODAY,
     chunks: [screen("today/index"), screen("today/HomeHeader")],
-    of: (opener, search) => (ownDay(search, opener) ? [screen("today/Personal")] : [...JOURNAL, screen("today/Team"), screen("today/Owner")]),
+    of: (opener, search) => (opensOwnDay(opener, search) ? [screen("today/Personal")] : [...JOURNAL, screen("today/Team"), screen("today/Owner")]),
   },
-  // «Смены»: a chatter's are their own, anyone else's the journal of their teams (screens/shifts/entry.tsx).
-  { at: /^\/shifts(?:\/mine)?$/, chunks: [screen("shifts/entry")], of: ({ role }) => (role === "chatter" ? [screen("my-shifts/index")] : JOURNAL) },
+  { at: /^\/shifts(?:\/mine)?$/, chunks: [screen("shifts/entry")], of: (opener) => (opensOwnShifts(opener) ? [screen("my-shifts/index")] : JOURNAL) },
   { at: /^\/shifts\/team$/, chunks: JOURNAL },
   { at: /^\/shifts\/schedule$/, chunks: [screen("shifts/Schedule")] },
   { at: /^\/shifts\/reports$/, chunks: [screen("shift-reports/index")] },

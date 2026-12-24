@@ -1,4 +1,5 @@
 import { Navigate, useLocation } from "react-router";
+import { opensOwnShifts } from "@agency_hub_core/shared";
 import { Skeleton } from "@agency_hub_core/ui";
 import { useSectionPath } from "@/shared/links";
 import { part, PartPlace } from "@/shared/part";
@@ -12,7 +13,7 @@ import { useMe, type Viewer } from "@/shared/useMe";
 const Journal = part(() => import("./index.js").then((module) => module.shiftsReady()));
 const Mine = part(() => import("../my-shifts/index.js").then((module) => ({ default: module.MyShiftsScreen })));
 
-export const shiftsParts = ({ role }: Viewer) => (role === "chatter" ? [Mine] : [Journal]);
+export const shiftsParts = (viewer: Viewer) => (opensOwnShifts(viewer) ? [Mine] : [Journal]);
 
 function Loading() {
   return <div className="wb-content"><Skeleton height={320} radius={12} /></div>;
@@ -28,9 +29,9 @@ export function ShiftsEntry() {
 
 /** `/shifts/mine` (and every old «Мои смены»): a chatter's own; the owner's and a team lead's is the journal of theirs. */
 export function MineEntry() {
-  const { role } = useMe();
+  const me = useMe();
   const location = useLocation();
-  if (role !== "chatter") {
+  if (!opensOwnShifts(me)) {
     const search = new URLSearchParams(location.search);
     search.set("mine", "1");
     return <Navigate to={{ pathname: "/shifts", search: `?${search.toString()}`, hash: location.hash }} replace />;

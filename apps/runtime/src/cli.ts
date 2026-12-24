@@ -197,6 +197,7 @@ import {
 import { WB_DAY_KIND } from "./workboard/days.ts";
 import { workboardLag } from "./workboard/lag.ts";
 import { WB_KINDS } from "./workboard/registry.ts";
+import { workboardSpeed } from "./workboard/speed.ts";
 import { rebuildWorkboard } from "./workboard/start.ts";
 
 function requireCustomPeriod(from?: string, to?: string) {
@@ -2940,6 +2941,22 @@ export function buildProgram() {
       const app = await createAppContext();
       try {
         console.log(await workboardLag(app, hours));
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
+    .command("workboard:speed")
+    .description("How long people waited for Workboard's screens: from opening the page or a press to a window without placeholders, "
+      + "by screen and by login (p50, p95, how many). Reads only; the tabs' times are kept 30 days.")
+    .option("--days <n>", "of the last days", "7")
+    .action(async (options: { days: string }) => {
+      const days = Number(options.days);
+      if (!(days > 0)) throw new Error("--days is a number above zero");
+      const app = await createAppContext();
+      try {
+        console.log(await workboardSpeed(app, days));
       } finally {
         await app.close();
       }

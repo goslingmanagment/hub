@@ -5,6 +5,7 @@ import { contentopsEntryHref, peerOriginOf, signInHopHref, siteOf } from "@agenc
 import { signInHref } from "@/shared/hub";
 import { useMe } from "@/shared/useMe";
 import { ownerHome, previewId } from "./document.js";
+import { useDrawnAddress } from "./speed.js";
 
 /**
  * Workboard needs Hub's session: `me` first. Nobody signed in → the sign-in on
@@ -21,6 +22,7 @@ export function AuthGate({ waiting, children }: {
   children: ReactNode;
 }) {
   const me = useMe();
+  useDrawnAddress();
 
   if (me.query.isLoading) return <div role="status" aria-label="Проверяем вход…">{waiting}</div>;
 

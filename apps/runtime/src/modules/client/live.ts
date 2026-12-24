@@ -8,6 +8,7 @@ import {
   type WorkboardLiveResponse,
   type WorkboardNavResponse,
 } from "@agency_hub_core/contracts";
+import { saveWorkboardSpeed } from "@agency_hub_core/db";
 import { workboardNavBuilder } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -22,7 +23,8 @@ import { sharedShiftReview, sharedShiftReviewSummary } from "./shift-review-read
 
 /**
  * Workboard's quick reads (contracts, routes-workboard-live.ts): «what changed» — one handler under two addresses, the
- * tab's and the one the released extension may call — the menu in one read, and «Разбор смены» in parts.
+ * tab's and the one the released extension may call — the menu in one read, and «Разбор смены» in parts. Beside them, how
+ * long the screens took.
  */
 export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -51,6 +53,13 @@ export function registerWorkboardLiveRoutes(server: ApiServer, ctx: ApiModuleCon
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
     return fromRows(appContext, principal, workboardNavBuilder, await readNavAside(appContext, principal));
+  });
+
+  server.post("/api/v1/workboard/speed", { schema: routeSchemas.workboardSpeed }, async (request): Promise<{ ok: true }> => {
+    const principal = await requirePrincipal(request);
+    requireSessionUser(principal);
+    await saveWorkboardSpeed(appContext.db, { userId: principal.user.id, role: principal.user.role }, request.body);
+    return { ok: true };
   });
 
   /** The reader and the review a part is cut from (one computation for whatever is asked at once). */

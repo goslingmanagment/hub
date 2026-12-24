@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  packViewer, WB_KIND_LANES, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbViewer,
+  packViewer, WB_KIND_LANES, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -59,7 +59,7 @@ function line<Args, Answer>() {
   return { asked, ask: (args: Args) => new Promise<Answer>((resolve, reject) => { asked.push({ args, answer: resolve, fail: reject }); }) };
 }
 
-function open(first: WbRowsState | null) {
+function open(first: (WbRowsState & { rest?: WbNeed[] }) | null, rest?: Promise<WbSnapshotRest | null>) {
   const rows = line<RowsQuery, WbRowsAnswer>();
   const streams = line<{ at: FeedAt; signal: AbortSignal }, void>();
   const polls = line<{ at: FeedAt; wait: number }, readonly WbEvent[]>();
@@ -84,7 +84,7 @@ function open(first: WbRowsState | null) {
     onChanges: (changes) => seen.changes.push(changes), onLink: (state) => seen.links.push(state), onOtherBuild: (build) => seen.otherBuilds.push(build),
     onNothing: () => { seen.nothing += 1; }, onSignedOut: () => { seen.out += 1; }, onceDrawn: (then) => { setTimeout(then, 200); },
   });
-  tab.start(first);
+  tab.start(first, rest);
   return {
     tab, rows: rows.asked, streams: streams.asked, polls: polls.asked, seen,
     say: (event: WbEvent) => speak.at(-1)!(event),
@@ -639,6 +639,23 @@ describe("the page's own rows", () => {
     expect(whole.take()).toEqual({ v: 1, me: null, build: "a" });
     expect(whole.script.removed).toBe(true);
     expect([page(null), page("{\"v\":1,"), page("null"), page("{\"v\":2}")].map((one) => one.take())).toEqual([null, null, null, null]);
+  });
+
+  it("that come behind the first screen are waited for, not asked for; what did not come is asked for at once", async () => {
+    let come!: (rest: WbSnapshotRest | null) => void;
+    const hub = open({ ...stateOf({ sets: [days(TODAY)], rows: [sale("a", 5)] }), rest: [days("2026-12-22", "2026-12-23"), days("2026-12-01")] }, new Promise((resolve) => { come = resolve; }));
+    const three = screen(hub, total, { from: "2026-12-22", to: TODAY });
+    const lost = screen(hub, total, { from: "2026-12-01", to: "2026-12-01" });
+    const other = screen(hub, total, { from: "2026-11-01", to: "2026-11-01" });
+    await settle(1_000);
+    // Neither the walk through everything is begun meanwhile.
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ need: [wbNeedText(days("2026-11-01"))] }]);
+    come({ sets: [days("2026-12-22", "2026-12-23")], rows: [sale("b", 7, "2026-12-23"), sale("a", 1, TODAY, 0)] });
+    await settle();
+    expect(three.sum).toEqual(["waiting", 12]);
+    expect([lost.sum, other.sum]).toEqual([["waiting"], ["waiting"]]);
+    expect(hub.rows.slice(1).map(({ args }) => args)).toEqual(expect.arrayContaining([{ need: [wbNeedText(days("2026-12-01"))] }, { tier: "1" }]));
+    expect(hub.rows).toHaveLength(3);
   });
 });
 

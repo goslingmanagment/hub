@@ -664,6 +664,7 @@ export const leanRoutes = {
   workboardNav: { hasInput: false, statuses: [200, 401, 403] },
   workboardPreviewChatters: { hasInput: false, statuses: [200, 401, 403] },
   workboardRows: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },
+  workboardSpeed: { hasInput: true, statuses: [200, 400, 401, 403] },
   workboardStream: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },
   workboardToday: { hasInput: false, statuses: [200, 401, 403] },
 } as const satisfies Record<string, { hasInput: boolean; statuses: readonly number[] }>;

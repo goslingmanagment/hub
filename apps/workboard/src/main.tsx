@@ -6,6 +6,7 @@ import { frameDocument, markDocument, previewId, routerBase } from "./app/docume
 import { reloadOnLostChunk } from "./app/lostChunk.js";
 import { markMenuFolded, menuFolded } from "./app/menuFold.js";
 import { createWorkboardRouter } from "./app/routes.js";
+import { watchSpeed } from "./app/speed.js";
 import { queryClient } from "./shared/hub.js";
 import { startRows } from "./shared/rows/start.js";
 import { viewerComing } from "./shared/useMe.js";
@@ -23,8 +24,10 @@ const root = document.getElementById("root")!;
 if (window.location.pathname === `${routerBase}/frame/host`) void import("./host/HostFrame.js").then(({ startHost }) => startHost(root));
 else {
   // Start the gate alongside the lazy route. The extension's frames and demo boards have no website session.
-  if (!frameDocument && !window.location.pathname.slice(routerBase.length).startsWith("/__")) void viewerComing();
+  const site = !frameDocument && !window.location.pathname.slice(routerBase.length).startsWith("/__");
+  if (site) void viewerComing();
   const router = createWorkboardRouter(page);
+  if (site && previewId === null) watchSpeed(router, page?.build ?? null);
   const draw = () => createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

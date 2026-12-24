@@ -51,7 +51,7 @@ export async function workboardLag(app: Pick<AppContext, "db">, hours: number, n
   ].join("\n");
 }
 
-const ms = (value: number) => (value < 10_000 ? `${Math.round(value)} ms` : `${Math.round(value / 1_000)} s`);
+export const ms = (value: number) => (value < 10_000 ? `${Math.round(value)} ms` : `${Math.round(value / 1_000)} s`);
 const spread = (of: Omit<WbQuantiles, "count"> | undefined) => (of === undefined ? ["—", "—", "—"] : [ms(of.p50Ms), ms(of.p95Ms), ms(of.maxMs)]);
 
 function quantiles(values: readonly number[]): Omit<WbQuantiles, "count"> | undefined {
@@ -61,7 +61,7 @@ function quantiles(values: readonly number[]): Omit<WbQuantiles, "count"> | unde
   return { p50Ms: at(0.5), p95Ms: at(0.95), maxMs: at(1) };
 }
 
-function table(head: readonly string[], rows: readonly (readonly string[])[]): string {
+export function table(head: readonly string[], rows: readonly (readonly string[])[]): string {
   const lines = [head, ...rows];
   const widths = head.map((_, column) => Math.max(...lines.map((line) => line[column]!.length)));
   return lines.map((line) => line.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()).join("\n");

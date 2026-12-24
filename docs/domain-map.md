@@ -145,6 +145,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     the `timer` columns of `wb_tracked` are read no other way) waits for the row's moment; name the fields it `feeds`, or the
     whole row does. Once a minute it adds the last two weeks' `sale` rows up against `dayPage` (a day that does not add up for a
     minute is a mistake of `sale`), compares the triggers with `wb_tracked` and restarts the process when a lane is silent. What a screen may say of all this: `wbHealth`.
+  - How long people wait for a screen: `cli workboard:speed --days 7`, by screen and by login. A visible tab of the site tells
+    it (`apps/workboard/src/app/speed.ts` → `workboardSpeed` → `workboard_speed`, 0518, kept 30 days): from opening the page or
+    a press to a window without placeholders.
   - How late the rows come, and what `wb_audit` took down meanwhile: `cli workboard:lag --hours 168` (`wb_rows.marked_at` →
     `computed_at`). A mark nobody takes for five minutes is the golden signal `workboard_{chat,work,day}_mark_age`.
   - Customs are four kinds: `custom` — an order as the lists show it, `customDetail` — its own page, `finding` — a custom with
@@ -165,7 +168,10 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - **The doors** (`modules/client/workboard-rows.ts`, contract `routes-workboard-rows.ts`): `GET /api/v1/workboard/rows` — parts
     of one moment, cut to the reader; `/workboard/stream` — what changed after their cursor, SSE or one JSON answer of the same
     events; the page itself comes with the rows of its first screen and, for a «Сегодня» of one's own, how its owner arranged it
-    (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). `workboard/reader.ts` says
+    (`api/workboard-document.ts`; `workboard/snapshot.ts` — the parts of an address by worth, and their limits). The page is in
+    two parts of one moment: what the window shows, then what stands below it (`rest`), behind the script of the entry; a screen
+    that begins to read more says so in `SCREENS`, else it opens with a request. The page and the rows go in brotli
+    (`api/brotli.ts`): nginx knows gzip alone. `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
     by `wireOf` alone. A new kind joins with one line in
@@ -189,7 +195,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - By hand: `cli workboard:rebuild [kinds…]` (`day` — every day's sales); `cli workboard:track off` when the marks slow the
     writers, `on` computes all anew.
   - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory alone: the page's
-    `#wb-snapshot` (a page without one asks at once), one stream of changes, the rest loaded beside it. There is no other way:
+    `#wb-snapshot` (a page without one asks at once) and `#wb-rest`, one stream of changes, the rest loaded beside it. There is no other way:
     refused, the tab says so, goes on asking and shows «Повторить». A screen reads `useAnswer(builder, question)` in its
     `data.ts`: right to the moment and never of another period, so it has no query key, no timer and no «refresh».
     `useAnswerOrAsk(builder, question, query)` asks Hub where the rows tell nothing: a day before their first, the ledger's word

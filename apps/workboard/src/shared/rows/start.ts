@@ -5,7 +5,7 @@ import { goSignIn, kernel, onWritten, queryClient, streamOptions } from "../hub.
 import { homeKeyOf, NAV_KEY } from "../nav.js";
 import { setNewBuild } from "../newBuild.js";
 import { ME_KEY } from "../useMe.js";
-import { takeSnapshot } from "./boot.js";
+import { takeRest, takeSnapshot } from "./boot.js";
 import type { FeedPage, FeedPort } from "./feed.js";
 import { createRereader } from "./signals.js";
 import { RowsTab } from "./tab.js";
@@ -35,8 +35,8 @@ const page: FeedPage = {
 /** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
 const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
 
-/** Who opened a page that came with its rows, and their menu. */
-export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav">;
+/** Who opened a page that came with its rows, their menu, and the build of both. */
+export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me" | "nav" | "build">;
 
 /**
  * The rows into this tab: the page's, or asked for at once when it came without them (null). The extension's frame of every
@@ -69,7 +69,7 @@ export function startRows(): WholePage | null {
     queryClient.setQueryData(NAV_KEY, whole.nav);
     if (whole.home) queryClient.setQueryData(homeKeyOf(whole.home.userId, null), whole.home);
   }
-  tab.start(whole);
+  tab.start(whole, takeRest());
   setRowsTab(tab);
   return whole;
 }
