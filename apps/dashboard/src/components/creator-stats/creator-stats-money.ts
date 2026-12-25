@@ -18,8 +18,8 @@ import {
 // sale in it): its income is sales minus refunds, and the check sets sales beside
 // Hub's sales, refunds apart on their own line. Pure: no React, no queries.
 
-type Query<T> = { data: T | undefined; isPending: boolean; isError: boolean };
-type Refetchable<T> = Query<T> & { refetch: () => unknown; isFetching: boolean };
+type Answer<T> = { data: T | undefined; isError: boolean };
+type Refetchable<T> = Answer<T> & { isPending: boolean; isFetching: boolean; refetch: () => unknown };
 type RevenueRow = CreatorStats["revenue"][number];
 
 /** Fansly's refund product type: a day's refunds, never a sale. */
@@ -166,24 +166,29 @@ function yesterdayUnsettled(stats: Pick<CreatorStats, "coverage">, today: string
  * Unequal, and only the day still counting differs (today; yesterday until the
  * first poll after midnight reads it): «Досчитываются». A closed day differs:
  * «Расходятся», with the days. The days are asked only when the sums disagree.
+ * A re-read that failed keeps its old answer beside the error, and nothing is
+ * compared with an old answer: not the totals, not the days.
  */
 export function checkState(
-  stats: CreatorStats,
-  hub: Query<PageRevenueResponse>,
-  hubDays: Query<RevenueDailyResponse>,
+  statsRead: Answer<CreatorStats>,
+  hub: Answer<PageRevenueResponse>,
+  hubDays: Answer<RevenueDailyResponse>,
   now = new Date(),
 ): CheckState {
+  if (statsRead.isError || hub.isError) return { kind: "no-answer" };
+  const stats = statsRead.data;
+  if (stats === undefined) return { kind: "waiting" };
   const range = reconciledRange(stats);
   if (range === null) return { kind: "uncovered" };
-  if (hub.data === undefined) return hub.isError ? { kind: "no-answer" } : { kind: "waiting" };
+  if (hub.data === undefined) return { kind: "waiting" };
   const hubTotal = hubSales(hub.data);
   if (hubTotal === null) return { kind: "uncovered" };
   const fansly = fanslyMoney(stats, range)!;
   const clippedFrom = range.clippedFrom;
   if (fansly.salesNet === hubTotal) return { kind: "same", clippedFrom };
   const difference = sumMills([fansly.salesNet, -hubTotal]);
-  if (hubDays.data === undefined) return hubDays.isError ? { kind: "differs", clippedFrom, difference, days: null } : { kind: "waiting" };
-  if (hubDays.data.series.some((point) => point.salesNetAmountMills === undefined)) {
+  if (hubDays.data === undefined && !hubDays.isError) return { kind: "waiting" };
+  if (hubDays.data === undefined || hubDays.isError || hubDays.data.series.some((point) => point.salesNetAmountMills === undefined)) {
     return { kind: "differs", clippedFrom, difference, days: null };
   }
 
@@ -330,5 +335,7 @@ export interface StatsCheckView {
   hub: Refetchable<PageRevenueResponse>;
   hubDays: Refetchable<RevenueDailyResponse>;
   check: CheckState;
+  /** Asks again whichever of the two totals did not answer. */
+  retry: () => void;
   refunds: RefundState | null;
 }

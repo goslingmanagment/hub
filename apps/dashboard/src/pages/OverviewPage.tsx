@@ -21,7 +21,4 @@ function modelWindows(report: Report, modelSlug: string) {
   return report.platformWindows.filter((window) => report.pages.some((page) => page.modelSlug === modelSlug && page.platform === window.platform));
 }
 
-/** These models remain available in the manual chart selector. */
-const HOME_CHART_HIDDEN_MODELS: ReadonlySet<string> = new Set(["Lilly"]);
-
-export { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, HOME_CHART_HIDDEN_MODELS, compareMode, modelWindows };
+export { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, compareMode, modelWindows };

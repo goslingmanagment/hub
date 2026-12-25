@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import type { AdminAiChatterLimit, AdminAiSpendResponse, AdminChatterUsageResponse } from "@agency_hub_core/contracts";
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
 import { useAdminChatterUsage } from "@/api/adminUsage";
+import { staleDataText } from "@/components/shared/QueryNotice";
 import { Notice } from "@/components/ui/Notice";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatAiUsd, formatCount, formatDateTime, formatDuration } from "@/lib/format";
@@ -145,9 +146,9 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
         </div>
         <Link className="link text-sm" to="/settings/ai/limits">Изменить лимиты</Link>
       </div>
-      {limits.isError && !limits.data && (
+      {limits.isError && (
         <div className="card-body pb-4">
-          <Notice tone="warning" role="status" action={<button type="button" className="btn btn-sm" onClick={() => void limits.refetch()}>Повторить</button>}>Лимиты не пришли.</Notice>
+          <Notice tone="warning" role="status" action={<button type="button" className="btn btn-sm" onClick={() => void limits.refetch()}>Повторить</button>}>{limits.data ? staleDataText(limits.dataUpdatedAt) : "Лимиты не пришли."}</Notice>
         </div>
       )}
       <div className="table-wrap">

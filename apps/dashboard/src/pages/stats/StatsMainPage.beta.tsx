@@ -45,8 +45,7 @@ export function StatsMainPage() {
   const { pageLabel, days, periodKey, substituted } = useStatsPage();
   const stats = useCreatorStats(pageLabel, days);
   const data = stats.data;
-  const fresh = data && !stats.isPlaceholderData ? data : undefined;
-  const check = useStatsCheck(pageLabel, fresh, data);
+  const check = useStatsCheck(pageLabel, stats);
   const window = data?.window ?? expectedWindow(days);
   const reads = data ? freshness(data.coverage, mainCadence(data.window.days)) : { updatedAt: null, stale: [], read: 0 };
   const periodText = PERIOD_LABELS[periodKey].toLowerCase();

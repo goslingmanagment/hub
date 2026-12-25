@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, Wallet } from "lucide-react";
 import type { AdminAiAccount, AdminVoiceAccountResponse } from "@agency_hub_core/contracts";
 import { useAdminAiAccounts, useAdminUpdateAiAccount, useAdminVoiceAccount } from "@/api/adminAiAccounts";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -12,7 +13,7 @@ import { KeyValue } from "@/components/ui/KeyValue";
 import { Notice } from "@/components/ui/Notice";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAiUsd, formatCount, formatDate, formatDateTime } from "@/lib/format";
+import { formatAiUsd, formatCount, formatDate, formatDateTime, formatTimeOfDay } from "@/lib/format";
 import { AI_ACCOUNT_STATUS, VOICE_STATUS } from "@/lib/statusWords";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@/pages/settings/settingsFeedback";
 import { callsWord, daysLeftLabel } from "./aiShared.js";
@@ -176,7 +177,7 @@ function VoiceLine() {
 
 /** «Деньги на ИИ»: what is left, how long it lasts, which account is spent; the queue's writes. */
 export function AiMoneyBlock() {
-  const { data, isLoading, refetch } = useAdminAiAccounts();
+  const { data, isLoading, isError, dataUpdatedAt, refetch } = useAdminAiAccounts();
   const update = useAdminUpdateAiAccount();
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<{ id: number; mode: EditMode } | null>(null);
@@ -222,7 +223,7 @@ export function AiMoneyBlock() {
                 <span className="card-title">Счета ИИ <span className="hub-count">{accounts.length}</span></span>
                 <small>{accounts.find((account) => account.serving)?.label ?? "Нет активного счёта"}</small>
               </span>
-              <span><small>Остаток сейчас</small><b>{known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "Неизвестен"}</b></span>
+              <span><small>{isError ? `Остаток на ${formatTimeOfDay(dataUpdatedAt)}` : "Остаток сейчас"}</small><b>{known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "Неизвестен"}</b></span>
               <span><small>В день</small><b>{formatAiUsd(burn)}</b></span>
               <span className={forecast.low || forecast.gap ? "ai-warn" : undefined}>
                 <small>Хватит на</small><b>{known && days !== null ? daysLeftLabel(days) : "Нет прогноза"}</b>
@@ -418,6 +419,7 @@ export function AiMoneyBlock() {
     <section id={isHubBeta ? "ai-wallet" : undefined} className={isHubBeta ? "card ai-wallet" : "card"} aria-label={isHubBeta ? "Счета ИИ" : undefined} aria-labelledby={isHubBeta ? undefined : "ai-money-title"}>
       {isHubBeta ? (
         <>
+          {data && isError && <div className="card-body pb-0"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
           {data && order.length > 0 ? (
             <details open={data.forecast.low || !!data.forecast.gap || data.forecast.missing.length > 0 || !order.some(working)}>
               {content}

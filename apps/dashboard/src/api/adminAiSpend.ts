@@ -8,7 +8,6 @@ export function useAdminAiSpend(range: { from: string; to: string }) {
   return useQuery({
     queryKey: ["admin", "ai-spend", range.from, range.to] as const,
     queryFn: () => kernel.adminAiSpend({ query: range }),
-    placeholderData: (previous) => previous,
     meta: { suppressGlobalError: true },
   });
 }
@@ -20,7 +19,6 @@ export function useAdminAiChatterLimits(day: string, live: boolean) {
   return useQuery({
     queryKey: [...AI_CHATTER_LIMITS_QUERY_KEY, day] as const,
     queryFn: () => kernel.adminAiChatterLimits({ query: { day } }),
-    placeholderData: (previous) => previous,
     refetchInterval: live ? 60_000 : false,
     meta: { suppressGlobalError: true },
   });

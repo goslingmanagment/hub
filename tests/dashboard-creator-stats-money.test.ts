@@ -15,6 +15,7 @@ import {
   TODAY,
   answered,
   coverage,
+  failed,
   hubDays,
   hubWindow,
   pending,
@@ -79,7 +80,7 @@ describe("Fansly's money of a window", () => {
       coverage: [coverage("steady:series:revenue:day", "2026-03-01", "2026-03-10T12:00:00.000Z", "2026-03-10T12:00:00.000Z")],
     });
     expect(reconciledRange(stopped)).toBeNull();
-    expect(checkState(stopped, answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "uncovered" });
+    expect(checkState(answered(stopped), answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "uncovered" });
   });
 });
 
@@ -88,22 +89,36 @@ describe("the check of sales against Hub", () => {
 
   it("says «Не с чем сверять» when nothing was read, never «сходятся» against Hub's zero", () => {
     const s = stats({ coverage: [] });
-    expect(checkState(s, answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "uncovered" });
+    expect(checkState(answered(s), answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "uncovered" });
   });
 
   it("agrees on honest zeros: the days were read and nothing was sold on either side", () => {
-    expect(checkState(stats(), answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
+    expect(checkState(answered(stats()), answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
   });
 
   it("waits for Hub, and says when Hub did not answer", () => {
-    expect(checkState(stats(), pending(), pending(), NOW)).toEqual({ kind: "waiting" });
-    expect(checkState(stats(), { ...pending(), isPending: false, isError: true }, pending(), NOW)).toEqual({ kind: "no-answer" });
+    expect(checkState(answered(stats()), pending(), pending(), NOW)).toEqual({ kind: "waiting" });
+    expect(checkState(answered(stats()), failed(undefined), pending(), NOW)).toEqual({ kind: "no-answer" });
+  });
+
+  it("never says «сходятся» of a total whose re-read failed, either side's: the answer kept from before proves nothing", () => {
+    const s = stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 40_000)] });
+    expect(checkState(answered(s), answered(hubWindow(40_000)), pending(), NOW).kind).toBe("same");
+    expect(checkState(answered(s), failed(hubWindow(40_000)), pending(), NOW)).toEqual({ kind: "no-answer" });
+    expect(checkState(failed(s), answered(hubWindow(40_000)), pending(), NOW)).toEqual({ kind: "no-answer" });
+  });
+
+  it("keeps the difference when only the days' re-read failed: their old answer never softens it to «досчитываются»", () => {
+    const s = stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 10_000), revenueRow(today, 7101, "tips", 4_000)] });
+    const onlyToday = hubDays([["2026-06-15", 10_000], [today, 6_000]]);
+    expect(checkState(answered(s), answered(hubWindow(16_000)), failed(onlyToday), NOW))
+      .toEqual({ kind: "differs", clippedFrom: null, difference: -2_000n, days: null });
   });
 
   it("never mixes refunds in silently: a Hub without the sales split leaves nothing to compare", () => {
     const hub = hubWindow(10_000);
     delete (hub as { reversals?: unknown }).reversals;
-    expect(checkState(stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 10_000)] }), answered(hub), pending(), NOW))
+    expect(checkState(answered(stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 10_000)] })), answered(hub), pending(), NOW))
       .toEqual({ kind: "uncovered" });
   });
 
@@ -115,10 +130,10 @@ describe("the check of sales against Hub", () => {
         resolvedRefunds: 0, resolvedNetMills: 0, status: "unresolved",
       }],
     });
-    expect(checkState(s, answered(hubWindow(40_000)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
+    expect(checkState(answered(s), answered(hubWindow(40_000)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
     expect(refundState(s, reconciledRange(s))).toMatchObject({ fanslyCount: 1, fanslyNet: 18_750n, linkedCount: 0, unlinkedCount: 1, hasUnresolved: true });
     // Linked reversal in Hub (`reversalNetMills < 0`) reduces Hub's totalNetMills but keeps sales equal (no double subtraction).
-    expect(checkState(s, answered(hubWindow(40_000, -18_750, 1)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
+    expect(checkState(answered(s), answered(hubWindow(40_000, -18_750, 1)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
   });
 
   it("handles unresolved refund buckets with zero expectedRefunds or amount-only mismatch", () => {
@@ -154,13 +169,13 @@ describe("the check of sales against Hub", () => {
   it("says «досчитываются» when only today differs", () => {
     const s = stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 10_000), revenueRow(today, 7101, "tips", 4_000)] });
     const hub = answered(hubWindow(16_000));
-    expect(checkState(s, hub, pending(), NOW)).toEqual({ kind: "waiting" });
-    expect(checkState(s, hub, answered(hubDays([["2026-06-15", 10_000], [today, 6_000]])), NOW)).toEqual({ kind: "counting", clippedFrom: null });
+    expect(checkState(answered(s), hub, pending(), NOW)).toEqual({ kind: "waiting" });
+    expect(checkState(answered(s), hub, answered(hubDays([["2026-06-15", 10_000], [today, 6_000]])), NOW)).toEqual({ kind: "counting", clippedFrom: null });
   });
 
   it("says «расходятся» with the days when a closed day differs, the newest first", () => {
     const s = stats({ revenue: [revenueRow("2026-06-15", 2110, "media", 10_000), revenueRow("2026-06-17", 7101, "tips", 5_000)] });
-    const state = checkState(s, answered(hubWindow(18_000)), answered(hubDays([["2026-06-15", 12_000], ["2026-06-17", 6_000]])), NOW);
+    const state = checkState(answered(s), answered(hubWindow(18_000)), answered(hubDays([["2026-06-15", 12_000], ["2026-06-17", 6_000]])), NOW);
     expect(state).toEqual({
       kind: "differs", clippedFrom: null, difference: -3_000n,
       days: [
@@ -177,13 +192,13 @@ describe("the check of sales against Hub", () => {
     const hub = answered(hubWindow(12_000));
     const days = answered(hubDays([[yesterday, 12_000]]));
     const alive = stats({ revenue: rows, coverage: [coverage("steady:series:revenue:day", "2026-05-01", "2026-06-20T00:10:00.000Z", "2026-06-19T23:00:00.000Z")] });
-    expect(checkState(alive, hub, days, justAfterMidnight).kind).toBe("counting");
+    expect(checkState(answered(alive), hub, days, justAfterMidnight).kind).toBe("counting");
     // Read past midnight already: yesterday is closed.
     const read = stats({ revenue: rows, coverage: [coverage("steady:series:revenue:day", "2026-05-01", "2026-06-20T00:10:00.000Z", "2026-06-20T00:05:00.000Z")] });
-    expect(checkState(read, hub, days, justAfterMidnight).kind).toBe("differs");
+    expect(checkState(answered(read), hub, days, justAfterMidnight).kind).toBe("differs");
     // The lane stopped: a closed day is never hidden.
     const stalled = stats({ revenue: rows, coverage: [coverage("steady:series:revenue:day", "2026-05-01", "2026-06-19T12:00:00.000Z", "2026-06-19T12:00:00.000Z")] });
-    expect(checkState(stalled, hub, days, justAfterMidnight).kind).toBe("differs");
+    expect(checkState(answered(stalled), hub, days, justAfterMidnight).kind).toBe("differs");
   });
 
   it("checks a year over the read days only: no zero rows for the days before Hub read Fansly", () => {
@@ -192,7 +207,7 @@ describe("the check of sales against Hub", () => {
       coverage: [coverage("history:series:revenue:day", "2026-05-10")],
       revenue: [revenueRow("2026-05-12", 2110, "media", 7_000)],
     });
-    const state = checkState(s, answered(hubWindow(10_990)), answered(hubDays([["2026-05-12", 10_990]])), NOW);
+    const state = checkState(answered(s), answered(hubWindow(10_990)), answered(hubDays([["2026-05-12", 10_990]])), NOW);
     expect(state).toMatchObject({ kind: "differs", clippedFrom: "2026-05-10", days: [{ day: "2026-05-12", difference: -3_990n }] });
   });
 });

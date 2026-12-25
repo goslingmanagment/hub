@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "re
 import { Link, useLocation, useNavigationType, useSearchParams } from "react-router";
 import { ArrowUpDown, ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import { CHATTER_SHIFT_END_IDLE_MINUTES, type OverviewRevenueResponse } from "@agency_hub_core/contracts";
-import { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, HOME_CHART_HIDDEN_MODELS, compareMode, modelWindows } from "./OverviewPage.js";
+import { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, compareMode, modelWindows } from "./OverviewPage.js";
 import { useAuthMe, useOverview, useOverviewRevenue } from "@/api/queries";
 import { useOfapiStatus } from "@/api/waiting";
 import { usePeriodStore, type PeriodOption } from "@/stores/periodStore";
@@ -221,7 +221,7 @@ function AgencyChart({ report, period, scope, onScope, onShowWeek }: {
 function ModelCharts({ report, period }: { report: Report; period: PeriodOption }) {
   if (period === "today") return null;
   const models = report.models
-    .filter((model) => model.status !== "retired" && !HOME_CHART_HIDDEN_MODELS.has(model.modelSlug))
+    .filter((model) => model.status !== "retired")
     .filter((model) => model.netEarningsMills !== 0 || Boolean(model.previousNetEarningsMills))
     .sort((a, b) => b.netEarningsMills - a.netEarningsMills || a.modelSlug.localeCompare(b.modelSlug));
   return models.map((model) => (
