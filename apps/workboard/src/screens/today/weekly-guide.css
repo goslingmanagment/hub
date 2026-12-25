@@ -1,8 +1,6 @@
 @layer components {
-  .wb-studio .personalgrid .goal.weekly-guide {
+  .wb-goal.weekly-guide {
     min-height: 360px;
-    gap: 16px;
-    container-type: inline-size;
     --guide-good: light-dark(var(--ui-good), #a2edcd);
     --guide-stretch: light-dark(#854508, #ffe2bd);
     background-image: var(--sky, linear-gradient(180deg, #201c29 0%, #211c2cb8 44%, #211c2c00 75%),
@@ -11,30 +9,29 @@
     background-size: cover, max(100%, 410px) auto;
     background-repeat: no-repeat;
   }
-  .wb-studio .weekly-guide .goalbody { margin-top: 0; }
-  .wb-studio .weekly-guide .goalvalues { flex-wrap: wrap; margin-top: 5px; gap: 4px 9px; }
-  .wb-studio .weekly-guide .goalvalues strong {
-    font-size: clamp(26px, 11cqw, 38px);
-    font-variant-numeric: tabular-nums;
-  }
-  .wb-studio .weekly-guide .goalvalues .guide-plus {
+  .weekly-guide > .ui-card__body { container-type: inline-size; }
+  .weekly-guide .wb-goal__sum { flex-wrap: wrap; margin-top: 5px; gap: 4px 9px; }
+  .weekly-guide .wb-goal__sum strong { font-size: clamp(26px, 11cqw, 38px); }
+  .weekly-guide .wb-goal__sum .guide-plus {
     font-size: 13px;
     font-weight: 560;
     color: var(--guide-good);
     white-space: nowrap;
   }
-  .wb-studio .weekly-guide .guide-range strong { font-size: clamp(19px, 8.5cqw, 30px); }
-  .wb-studio .weekly-guide .rGoalCaption {
-    font-size: 13px;
+  .weekly-guide .guide-range strong { font-size: clamp(19px, 8.5cqw, 30px); }
+  .weekly-guide > .ui-card__body:has(.guide-growth)::after { margin-block: -10px -16px; }
+  .wb-goal-more {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     margin-top: 8px;
     padding: 3px 0;
     color: light-dark(var(--ui-text-2), #f2eaf5);
+    font-size: 13px;
+    line-height: 1.55;
   }
-  .wb-studio .weekly-guide .rGoalCaption:hover { color: var(--goal-accent); }
-  .wb-studio .weekly-guide:has(.guide-growth)::after {
-    margin-block: -10px -16px;
-  }
-  .wb-studio .guide-growth {
+  .wb-goal-more:hover { color: var(--goal-accent); }
+  .guide-growth {
     order: 1;
     display: grid;
     gap: 2px;
@@ -46,9 +43,9 @@
     font-weight: 550;
     line-height: 1.45;
   }
-  .wb-studio .guide-growth strong { color: var(--guide-good); font-weight: 650; }
-  .wb-studio .guide-growth small { font-size: 13px; font-weight: 450; color: light-dark(var(--ui-text-2), #e4dbe7); }
-  .wb-studio .guide-look {
+  .guide-growth strong { color: var(--guide-good); font-weight: 650; }
+  .guide-growth small { font-size: 13px; font-weight: 450; color: light-dark(var(--ui-text-2), #e4dbe7); }
+  .guide-look {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -57,7 +54,7 @@
     padding: 7px 0;
     color: var(--goal-accent);
   }
-  .wb-studio .guide-look:hover { color: light-dark(var(--ui-text), #fff5ea); }
+  .guide-look:hover { color: light-dark(var(--ui-text), #fff5ea); }
   .guide-method { display: grid; gap: 20px; font-size: 14px; line-height: 1.5; }
   .guide-method section { display: grid; gap: 8px; }
   .guide-method h3 { margin: 0; font-size: 16px; font-weight: 620; }
@@ -84,13 +81,13 @@
     .guide-slot span:first-child { grid-row: span 2; }
     .guide-slot span:nth-child(2) { text-align: right; }
   }
-  .wb-studio .guide-next,
+  .guide-next,
   .guide-next-method h3 {
     display: flex;
     align-items: center;
     gap: 7px;
   }
-  .wb-studio .guide-next {
+  .guide-next {
     margin-top: 14px;
     padding: 10px 0 0;
     border-top: 1px solid light-dark(rgb(112 52 24 / .16), #fff2);
@@ -100,11 +97,11 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
-  .wb-studio .guide-next.is-done { color: var(--guide-good); }
-  .wb-studio .guide-next b { margin-left: auto; font-size: 15px; font-weight: 630; }
-  .wb-studio .guide-prediction { display: block; margin-top: 3px; color: var(--guide-stretch); }
-  .wb-studio .guide-leave { display: grid; justify-items: start; gap: 6px; color: light-dark(var(--ui-accent), #ffcdac); }
-  .wb-studio .guide-leave strong { font-size: 30px; letter-spacing: -.03em; color: light-dark(var(--ui-text), white); }
-  .wb-studio .guide-leave p { font-size: 14px; line-height: 1.5; max-width: 32ch; color: light-dark(var(--ui-text-2), #f2eaf5); margin: 8px 0; }
+  .guide-next.is-done { color: var(--guide-good); }
+  .guide-next b { margin-left: auto; font-size: 15px; font-weight: 630; }
+  .guide-prediction { display: block; margin-top: 3px; color: var(--guide-stretch); }
+  .guide-leave { display: grid; justify-items: start; gap: 6px; color: light-dark(var(--ui-accent), #ffcdac); }
+  .guide-leave strong { font-size: 30px; letter-spacing: -.03em; color: light-dark(var(--ui-text), white); }
+  .guide-leave p { font-size: 14px; line-height: 1.5; max-width: 32ch; color: light-dark(var(--ui-text-2), #f2eaf5); margin: 8px 0; }
   .guide-next-method h3 svg { color: var(--ui-accent); }
 }

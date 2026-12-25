@@ -18,12 +18,7 @@
     color: var(--ui-warn-text);
   }
 
-  /* The working row sits above the personal history. `data-inbox` (Own.tsx): how many matters wait. An empty inbox takes no space. */
-  .today-work {
-    display: grid;
-    grid-template-columns: minmax(0, 2.07fr) minmax(311px, 1fr);
-    gap: var(--wb-gap);
-  }
+  /* The working row sits above the personal history, in its columns (shared/ui/home.css). `data-inbox` (Own.tsx): how many matters wait. An empty inbox takes no space. */
   /* The cards of a row end on one line. */
   .today-work > .wb-block:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); align-content: stretch; }
   .today-work[data-inbox="none"] > .wb-block:last-child { display: none; }
@@ -48,10 +43,8 @@
   .today-work .today-card { padding: var(--wb-gap) var(--wb-pad); border-radius: var(--ui-radius-lg); }
   .today-work .today-card__title, .today-work .wt-strip__title {
     margin: 0;
-    font-size: 18px;
-    line-height: 1.4;
-    font-weight: 610;
-    letter-spacing: -.025em;
+    font-size: var(--ui-fs-16);
+    line-height: var(--ui-lh-16);
   }
   .today-work .wt-strip__title { margin-bottom: 6px; }
   .today-work .today-card__more, .today-work .wt-strip__all {
@@ -104,15 +97,6 @@
   }
   .today-notes[open] .today-notes__sample { display: none; }
   .today-notes .ui-disclosure__body { --ui-fold-gap: 2px; display: grid; gap: 10px; font-size: var(--ui-fs-13); }
-  @media (min-width: 1600px) {
-    .today-work { grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); }
-  }
-  @media (max-width: 1150px) {
-    .today-work { grid-template-columns: minmax(0, 1.9fr) minmax(287px, 1fr); }
-  }
-  @media (max-width: 1100px) {
-    .today-work { grid-template-columns: minmax(0, 1fr); }
-  }
   @media (max-width: 650px) {
     .today-work .today-shift__sums { gap: 10px; justify-content: space-between; }
     .today-work .today-shift__short { display: inline; }

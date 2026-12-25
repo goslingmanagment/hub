@@ -99,7 +99,7 @@
   @container (min-width: 590px) {
     .today-pay, .today-share { align-content: start; }
     .today-pay + .today-share { border: none; border-left: 1px solid var(--ui-line); padding: 0 0 0 18px; }
-    .today-pay + .today-share .today-card__title { font-size: 18px; }
+    .today-pay + .today-share .today-card__title { font-size: var(--ui-fs-16); }
     .today-pay + .today-share .today-balance__pair { margin-top: 11px; }
     .today-pay + .today-share dd { font-size: 23px; }
   }

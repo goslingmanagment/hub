@@ -1,5 +1,6 @@
 import { useRef, useMemo, useState, type ReactNode } from "react";
 import { Download, X } from "lucide-react";
+import { Button } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { edgeClock, day, fmt, secs, exactTime } from "@/shared/format";
@@ -365,7 +366,7 @@ export function SaveInterval(props: Props & { whole?: boolean }) {
       >
         <div>
           <div>
-            <h2>{title}</h2>
+            <h2 className="ui-card__title">{title}</h2>
             <button className="cIco" onClick={() => ref.current?.close()} aria-label="Закрыть карточку">
               <X />
             </button>
@@ -373,10 +374,7 @@ export function SaveInterval(props: Props & { whole?: boolean }) {
           {graphic}
           <div>
             <small>Без текста, имён фанов и сумм</small>
-            <button className="btn primary" onClick={download}>
-              <Download size={15} />
-              Сохранить SVG
-            </button>
+            <Button variant="primary" icon={Download} onClick={download}>Сохранить SVG</Button>
           </div>
         </div>
       </dialog>

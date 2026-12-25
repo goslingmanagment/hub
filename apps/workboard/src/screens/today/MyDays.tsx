@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronRight, Flame, Medal, Trophy } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
+import { Button, Card, LinkButton } from "@agency_hub_core/ui";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { formatDay, formatMills } from "@agency_hub_core/look/format";
 import { shiftPath, useBackState } from "@/shared/links";
@@ -103,9 +104,9 @@ export function MyDays({
       usual={normsOfQuality(journal.flatMap((s) => (s.quality ? [s.quality] : [])))}
       previous={prev ? "К периоду " + span(prev.daily[0]!.date, prev.daily.at(-1)!.date) : ""}
       filters={
-        <Link className="all" to={"/shifts/mine?from=" + range.from + "&to=" + range.to}>
-          Мои смены <ChevronRight size={14} />
-        </Link>
+        <LinkButton size="sm" variant="ghost" className="ml-auto" to={"/shifts/mine?from=" + range.from + "&to=" + range.to}>
+          Мои смены <ChevronRight size={16} />
+        </LinkButton>
       }
       explanation={
         <>
@@ -121,10 +122,7 @@ export function MyDays({
       openDays={(part) => open(part.from)}
       notice={
         expanded && (
-          <button className="all dailyReturn" onClick={() => open("")}>
-            <ArrowLeft size={15} />
-            Все 30 дней
-          </button>
+          <Button size="sm" variant="ghost" icon={ArrowLeft} className="dailyReturn" onClick={() => open("")}>Все 30 дней</Button>
         )
       }
     />
@@ -136,11 +134,7 @@ export function Achievements({ stats, label }: { stats: Stats; label: string }) 
   const { bestShift, biggestSale, streakDays, longestStreakDays } = stats.records;
   const best = stats.shifts.find((shift) => shift.startedAt === bestShift?.startedAt);
   return (
-    <section className="wb-personal-card wb-personal-records">
-      <div className="wb-p-head">
-        <h2>Личные рекорды</h2>
-        <span className="wb-my-sum">{label}</span>
-      </div>
+    <Card title="Личные рекорды" actions={<small>{label}</small>}>
       <div className="wb-records">
         {best && (
           <Link to={shiftPath(best.userId ?? stats.user.userId, best.startedAt)} state={{ back }}>
@@ -162,6 +156,6 @@ export function Achievements({ stats, label }: { stats: Stats; label: string }) 
           <b>{streakDays}</b>
         </div>
       </div>
-    </section>
+    </Card>
   );
 }

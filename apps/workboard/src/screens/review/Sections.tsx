@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
-import { Activity, ChevronDown, Hourglass, MessageCircle, Pause, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Hourglass, MessageCircle, Pause, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
+import { Badge, Button, Card, EmptyState, LinkButton } from "@agency_hub_core/ui";
 import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
@@ -9,8 +9,9 @@ import { kernel } from "@/shared/hub";
 import { useMe } from "@/shared/useMe";
 import { usePulsePages } from "@/shared/reactivation";
 import { perHourMills } from "@/shared/metrics";
-import { Change } from "@/shared/ui/Change";
-import { All, Badge, Empty, Head, Jump, Line } from "@/shared/ui/ui";
+import { MetricDelta } from "@/shared/MetricDelta";
+import { Compare } from "@/shared/ui/Compare";
+import { IconRow } from "@/shared/ui/IconRow";
 import { Mix } from "@/shared/ui/Mix";
 import { Spark } from "@/shared/ui/Spark";
 import { edgeClock, day, duration, fmt, money, pct, percent, saleWords, exactTime } from "@/shared/format";
@@ -21,6 +22,19 @@ import type { Pulse, Shift, ShiftSale, Tab } from "./types";
 
 export const hourly = (s: Shift) => perHourMills(s.salesNetMills, s.workedMinutes);
 
+/** A fact and its number; one that opens something is a button. */
+function Line({ label, children, onClick }: { label: ReactNode; children: ReactNode; onClick?: () => void }) {
+  const content = (
+    <>
+      <span>{label}</span>
+      <b>
+        {children}
+        {onClick && <ChevronRight size={15} />}
+      </b>
+    </>
+  );
+  return onClick ? <button className="rLine" onClick={onClick}>{content}</button> : <div className="rLine">{content}</div>;
+}
 function Purchase({ sale }: { sale: ShiftSale }) {
   const { isOwner } = useMe();
   const main = (
@@ -43,9 +57,9 @@ function Reactivation({ page }: { page: string }) {
   const available = usePulsePages(canReactivate);
   if (!canReactivate || available.isError || !available.data?.pages.some((p) => p.pageLabel === page)) return null;
   return (
-    <Link className="all" to={"/reactivation?pulsePage=" + encodeURIComponent(page)}>
-      Пульс страницы →
-    </Link>
+    <LinkButton size="sm" variant="ghost" className="-ml-3" to={"/reactivation?pulsePage=" + encodeURIComponent(page)}>
+      Пульс страницы <ChevronRight size={16} />
+    </LinkButton>
   );
 }
 
@@ -86,7 +100,7 @@ export function MetricCell({
       </span>
       <div>
         <strong>{value}</strong>
-        {before != null && <Change id={k} now={now} before={before} />}
+        {before != null && <MetricDelta id={k} now={now} before={before} />}
       </div>
       <small>{caption}</small>
       {series && <Spark values={series} ink={ink} />}
@@ -114,7 +128,7 @@ export function Overview({
   const sent = sum(p.points.map((q) => q[6]));
   const waiting = p.points.map((q) => q[3] + q[4]);
   return (
-    <div className="card rStrip">
+    <div className="ui-card rStrip">
       <MetricCell
         icon={Activity}
         label="Темп за 10 мин"
@@ -171,17 +185,16 @@ export function Distribution({ p, s, range, onBin }: { p: Pulse; s: Shift; range
   const labels = binNames;
   const max = Math.max(...bin, 1);
   return (
-    <section className="card rDist">
-      <Head
-        title="Скорость ответа"
-        extra={
-          <span className="rCaption">
-            {range
-              ? formatTimeOfDay(w.from) + "–" + edgeClock(w.to)
-              : fmt(w.replies) + " " + ruPlural(w.replies, "ответ", "ответа", "ответов")}
-          </span>
-        }
-      />
+    <Card
+      title="Скорость ответа"
+      actions={
+        <span className="rCaption">
+          {range
+            ? formatTimeOfDay(w.from) + "–" + edgeClock(w.to)
+            : fmt(w.replies) + " " + ruPlural(w.replies, "ответ", "ответа", "ответов")}
+        </span>
+      }
+    >
       {w.replies ? (
         <>
           <div className="rResponse">
@@ -207,9 +220,9 @@ export function Distribution({ p, s, range, onBin }: { p: Pulse; s: Shift; range
           </div>
         </>
       ) : (
-        <Empty title="Здесь не было ответов" text="Попробуйте выбрать другой интервал." />
+        <EmptyState compact title="Здесь не было ответов">Попробуйте выбрать другой интервал.</EmptyState>
       )}
-    </section>
+    </Card>
   );
 }
 export function PageTable({
@@ -230,8 +243,7 @@ export function PageTable({
   });
   const max = Math.max(...pages.map((q) => q.sent), 1);
   return (
-    <section className="card rPages">
-      <Head title="По страницам" extra={<span className="rCaption">Вся смена</span>} />
+    <Card className="rPages" title="По страницам" actions={<span className="rCaption">Вся смена</span>}>
       <div className={"rPageMatrix" + (p.pageSummaries ? " withMedians" : "")}>
         <div className="rPageGrid heading">
           <span>Страница</span>
@@ -275,7 +287,9 @@ export function PageTable({
                   {extra?.find((v) => v.label === q.pageLabel)?.all === false && (
                     <p className="rSub">Показаны только чаты, куда писал чаттер.</p>
                   )}
-                  <All onClick={() => onPage(p.pages.findIndex((v) => v.pageLabel === q.pageLabel))}>Переписки страницы</All>
+                  <Button size="sm" variant="ghost" className="-ml-3" onClick={() => onPage(p.pages.findIndex((v) => v.pageLabel === q.pageLabel))}>
+                    Переписки страницы <ChevronRight size={16} />
+                  </Button>
                   {sales.length ? (
                     sales.map((x, i) => (
                       <Line label={saleAt(x.at, s) + " · " + saleWords(x.kind)} key={i}>
@@ -298,50 +312,42 @@ export function PageTable({
           : "Все исходящие на странице, в том числе массовые и удалённые."}{" "}
         Откройте страницу для деталей.
       </p>
-    </section>
+    </Card>
   );
 }
 export function Quality({ p, prior, team }: { p: Pulse; prior?: Pulse; team?: AccountShiftNumbersResponse["team"] }) {
   const t = p.totals;
-  const rows = [
-    [
-      "Медиана ответа",
-      exactTime(t.replyMedianSeconds),
-      exactTime(prior?.totals.replyMedianSeconds),
-      exactTime(team?.replyMedianSeconds),
-    ],
-    [
-      "Без ответа",
-      t.unanswered,
-      prior?.totals.unanswered ?? "—",
-      team?.unansweredAtEnd == null ? "—" : fmt(team.unansweredAtEnd, 1),
-    ],
-    [
-      "ИИ без правки",
-      percent(t.aiUnedited, t.textMessages),
-      prior ? percent(prior.totals.aiUnedited, prior.totals.textMessages) : "—",
-      team?.aiUneditedShare == null ? "—" : pct(100 * team.aiUneditedShare),
-    ],
-  ];
+  const others = (before: ReactNode, usual: ReactNode) => (team ? [before, usual] : [before]);
   return (
-    <section className="card">
-      <Head title="Качество диалогов" />
-      <div className={"rCompare " + (!team ? "noTeam" : "")}>
-        <div>
-          <small>Показатель</small>
-          <small>Смена</small>
-          <small title="Включите сравнение с прошлой сменой вверху страницы">Прошлая</small>
-          {team && <small>Команда</small>}
-        </div>
-        {rows.map((r) => (
-          <div key={r[0]}>
-            <span>{r[0]}</span>
-            <b>{r[1]}</b>
-            <span>{r[2]}</span>
-            {team && <span>{r[3]}</span>}
-          </div>
-        ))}
-      </div>
+    <Card title="Качество диалогов">
+      <Compare
+        head={[
+          "Показатель",
+          "Смена",
+          <span key="prior" title="Включите сравнение с прошлой сменой вверху страницы">Прошлая</span>,
+          ...(team ? ["Команда"] : []),
+        ]}
+        rows={[
+          [
+            "Медиана ответа",
+            exactTime(t.replyMedianSeconds),
+            ...others(exactTime(prior?.totals.replyMedianSeconds), exactTime(team?.replyMedianSeconds)),
+          ],
+          [
+            "Без ответа",
+            t.unanswered,
+            ...others(prior?.totals.unanswered ?? "—", team?.unansweredAtEnd == null ? "—" : fmt(team.unansweredAtEnd, 1)),
+          ],
+          [
+            "ИИ без правки",
+            percent(t.aiUnedited, t.textMessages),
+            ...others(
+              prior ? percent(prior.totals.aiUnedited, prior.totals.textMessages) : "—",
+              team?.aiUneditedShare == null ? "—" : pct(100 * team.aiUneditedShare),
+            ),
+          ],
+        ]}
+      />
       {team && <p className="rSub">У команды среднее по {team.shifts} закрытым сменам за последние 7 дней.</p>}
       <Line label="Ответили до 5 минут">
         {percent(t.repliesWithinFast, t.replies)} · {t.repliesWithinFast}
@@ -352,21 +358,13 @@ export function Quality({ p, prior, team }: { p: Pulse; prior?: Pulse; team?: Ac
       <p className="rSub">
         Последние две группы могут пересекаться. Входящие из прошлых смен без нового сообщения учитываются отдельно.
       </p>
-    </section>
+    </Card>
   );
 }
 export function Messages({ p, inspect }: { p: Pulse; inspect: (f: Filter) => void }) {
   const t = p.totals;
   return (
-    <section className="card">
-      <Head
-        title="Переписка"
-        extra={
-          <Badge tone="blue">
-            {t.chats} {ruPlural(t.chats, "чат", "чата", "чатов")} с исходящими
-          </Badge>
-        }
-      />
+    <Card title="Переписка" actions={<Badge>{t.chats} {ruPlural(t.chats, "чат", "чата", "чатов")} с исходящими</Badge>}>
       <Line label="Личные сообщения" onClick={() => inspect("all")}>
         {fmt(t.messages)}
       </Line>
@@ -384,14 +382,16 @@ export function Messages({ p, inspect }: { p: Pulse; inspect: (f: Filter) => voi
       <Line label="Из них вставлено вручную">{t.origin.copied}</Line>
       <Line label="Отправок с удалением">{p.deleted}</Line>
       {p.unarchived > 0 && <Line label="Вне архива">{p.unarchived}</Line>}
-    </section>
+    </Card>
   );
 }
 export function Ppv({ p, inspect }: { p: Pulse; inspect: (f: Filter) => void }) {
   const t = p.totals;
   return (
-    <section className="card">
-      <Head title="Платные сообщения" extra={<All onClick={() => inspect("paid")}>В чатах</All>} />
+    <Card
+      title="Платные сообщения"
+      actions={<Button size="sm" variant="ghost" onClick={() => inspect("paid")}>В чатах <ChevronRight size={16} /></Button>}
+    >
       <div className="rResponse">
         <strong>{percent(t.ppvBought, t.ppvSent)}</strong> выкуп · {t.ppvBought} из {t.ppvSent}
       </div>
@@ -401,20 +401,19 @@ export function Ppv({ p, inspect }: { p: Pulse; inspect: (f: Filter) => void }) 
         {t.abandonedPpv}
       </Line>
       <p className="rSub">Цены для фана указаны до комиссии. В сумме продаж — доход после комиссии.</p>
-    </section>
+    </Card>
   );
 }
 export function Breaks({ p, choose, c }: { p: Pulse; c?: Conversations; choose: (a: number, b: number) => void }) {
   return (
-    <section className="card">
-      <Head title="Работа и паузы" extra={<Badge>{formatDuration(p.workedMinutes)}</Badge>} />
+    <Card title="Работа и паузы" actions={<Badge>{formatDuration(p.workedMinutes)}</Badge>}>
       <Line label="Продолжительность">{formatDuration(duration(p.start, p.end))}</Line>
       <Line label="В работе">{formatDuration(p.workedMinutes)}</Line>
       <Line label="Паузы">{formatDuration(sum(p.pauses.map((x) => duration(x.from, x.to)))) || "0 мин"}</Line>
       {p.pauses.map((x, i) => (
-        <Jump
+        <IconRow
           icon={Pause}
-          tone="amber"
+          tone="warn"
           title={formatTimeOfDay(x.from) + "–" + formatTimeOfDay(x.to)}
           sub={"Пауза " + (i + 1)}
           aside={formatDuration(duration(x.from, x.to))}
@@ -448,7 +447,7 @@ export function Breaks({ p, choose, c }: { p: Pulse; c?: Conversations; choose: 
         </div>
       )}
       {p.silences.map((x, i) => (
-        <Jump
+        <IconRow
           icon={Hourglass}
           title={formatTimeOfDay(x.from) + "–" + formatTimeOfDay(x.to)}
           sub="Без исходящих вне паузы"
@@ -457,7 +456,7 @@ export function Breaks({ p, choose, c }: { p: Pulse; c?: Conversations; choose: 
           onClick={() => choose(x.from, x.to)}
         />
       ))}
-    </section>
+    </Card>
   );
 }
 export function ShiftSales({
@@ -478,11 +477,7 @@ export function ShiftSales({
     inside = rows.filter((v) => inShift(v.at, s));
   return (
     <div className="rTwin">
-      <section className="card">
-        <Head
-          title="Продажи по правилу"
-          extra={<Badge tone="mint">{money(page ? sum(rows.map((r) => r.netMills)) : s.salesNetMills)}</Badge>}
-        />
+      <Card title="Продажи по правилу" actions={<Badge>{money(page ? sum(rows.map((r) => r.netMills)) : s.salesNetMills)}</Badge>}>
         <div className="rPageFilter">
           <button aria-pressed={!page} onClick={() => setPage("")}>
             Все страницы
@@ -534,19 +529,17 @@ export function ShiftSales({
             )}
           </>
         ) : (
-          <Empty title="За эту смену продаж нет" />
+          <EmptyState compact title="За эту смену продаж нет" />
         )}
         {page && <Line label="Всего по странице">{money(sum(rows.map((x) => x.netMills)))}</Line>}
-      </section>
+      </Card>
       <div className="rStack">
-        <section className="card">
-          <Head title="Состав продаж" />
+        <Card title="Состав продаж">
           <Mix parts={splitOf(rows)} base={sum(rows.map((r) => r.netMills))} />
-        </section>
-        <section className="card">
-          <Head title="Откуда продажи за смену" />
+        </Card>
+        <Card title="Откуда продажи за смену">
           <div className="saleBasis">{description}</div>
-        </section>
+        </Card>
       </div>
     </div>
   );

@@ -1,0 +1,153 @@
+/* «Сегодня» and a person's summary over the team's sales: the two columns, the numbers over a chart, the card of a goal. */
+@layer components {
+  .wb-home-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2.07fr) minmax(311px, 1fr);
+    gap: var(--wb-gap);
+  }
+  .wb-home-grid > * { min-width: 0; }
+  .wb-home-wide { grid-column: 1 / -1; }
+  @media (min-width: 1600px) {
+    .wb-home-grid { grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); }
+  }
+  @media (max-width: 1150px) {
+    .wb-home-grid { grid-template-columns: minmax(0, 1.9fr) minmax(287px, 1fr); }
+  }
+  @media (max-width: 1100px) {
+    .wb-home-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* A period beside the card's name, and on a phone under it, as wide as the card. */
+  .wb-period-card > .ui-card__head { flex-wrap: wrap; }
+  @media (max-width: 690px) {
+    .wb-period-card > .ui-card__head :is(.ui-card__actions, .ui-seg, .ui-seg__item) { flex: 1; justify-content: center; }
+  }
+
+  .wb-chart-card { display: flex; flex-direction: column; }
+  .wb-chart-card > .ui-card__body {
+    container-type: inline-size;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+  .wb-figures {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 15px;
+    margin-top: 4px;
+  }
+  .wb-figure {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-bottom: 15px;
+    border-bottom: 2px solid var(--ui-line-soft);
+    border-radius: 2px 2px 0 0;
+    text-align: left;
+  }
+  .wb-figure[aria-pressed="true"] { border-bottom-color: var(--ui-series-1); }
+  .wb-figure__name { color: var(--ui-text-3); font-size: 13px; font-weight: 470; }
+  .wb-figure:is([aria-pressed="true"], :enabled:hover) .wb-figure__name { color: var(--ui-accent); }
+  .wb-figure__value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 7px;
+    max-width: 100%;
+  }
+  .wb-figure__value strong {
+    font-size: clamp(21px, 3.1cqw, 30px);
+    line-height: 1.28;
+    font-weight: 605;
+    letter-spacing: -.046em;
+    white-space: nowrap;
+  }
+  /* In a narrow tile the change is a line of its own. */
+  @container (max-width: 810px) {
+    .wb-figure { padding-bottom: 10px; }
+    .wb-figure__value { flex-direction: column; align-items: flex-start; }
+  }
+  @container (max-width: 580px) {
+    .wb-figures { gap: 10px; }
+    .wb-figure__value strong { font-size: clamp(18px, 4cqw, 21px); }
+  }
+  @container (max-width: 460px) {
+    .wb-figures { grid-template-columns: 1fr 1fr; gap: 12px 17px; }
+    .wb-figure { gap: 2px; padding-bottom: 8px; }
+    .wb-figure__value { flex-direction: row; align-items: center; gap: 5px; }
+    .wb-figure__value strong { font-size: clamp(18px, 6cqw, 22px); }
+  }
+
+  .wb-goal {
+    --goal-ink: light-dark(var(--ui-text), #fcf9f8);
+    --goal-secondary: light-dark(var(--ui-text-2), #d5cfdc);
+    --goal-accent: light-dark(var(--ui-accent), #ffbc9b);
+    --goal-progress: light-dark(var(--ui-series-1), #ff9869);
+    --day-sky: linear-gradient(#fffdfb, #ffefde);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-color: light-dark(#f0d9cd, #3e3746);
+    background: light-dark(#fffaf5, #211d2b) var(--sky, url("./summit.webp")) center 55% / cover;
+    color: var(--goal-ink);
+  }
+  /* By day the mountain is a drawing under the numbers, a wrapped forecast included; in the dark it is the card's ground. */
+  :root[data-theme="light"] .wb-goal {
+    --sky: var(--day-sky);
+    --landscape: "";
+    --growth-pad: 14px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) .wb-goal {
+      --sky: var(--day-sky);
+      --landscape: "";
+      --growth-pad: 14px;
+    }
+  }
+  .wb-goal > .ui-card__body { display: flex; flex: 1; flex-direction: column; }
+  .wb-goal > .ui-card__body::after {
+    content: var(--landscape, none);
+    flex: 1 0 84px;
+    margin: 0 calc(-1 * var(--wb-pad)) calc(-1 * var(--wb-pad));
+    background: url("./summit-day.svg") right bottom / auto min(100%, 170px) no-repeat;
+    pointer-events: none;
+  }
+  .wb-goal .ui-card__title svg { color: light-dark(var(--ui-series-1), #ffac82); }
+  .wb-goal__label { color: var(--goal-secondary); font-size: 13.5px; font-weight: 450; }
+  .wb-goal__sum {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 3px;
+    line-height: 1.22;
+  }
+  .wb-goal__sum strong { font-size: clamp(29px, 2.4vw, 36px); font-weight: 630; letter-spacing: -.052em; }
+  .wb-goal__sum span { color: light-dark(var(--ui-text-2), #d9d2df); font-size: 16px; letter-spacing: -.025em; }
+  .wb-goal progress {
+    display: block;
+    width: 100%;
+    height: 8px;
+    margin: 16px 0 10px;
+    border: 0;
+    border-radius: 9px;
+    background: light-dark(rgb(112 52 24 / .13), #ffffff21);
+    overflow: hidden;
+    appearance: none;
+  }
+  .wb-goal progress::-webkit-progress-bar { background: transparent; }
+  .wb-goal progress::-webkit-progress-value { border-radius: 9px; background: var(--goal-progress); transition: width .4s; }
+  .wb-goal progress::-moz-progress-bar { border-radius: 9px; background: var(--goal-progress); }
+  .wb-goal__tail, .wb-goal__tail span { display: flex; align-items: center; gap: 6px; }
+  .wb-goal__tail {
+    justify-content: space-between;
+    color: light-dark(var(--ui-text), #fff4ec);
+    font-size: 13.5px;
+    font-weight: 470;
+  }
+  .wb-goal__tail b { font-weight: 620; }
+  @media (max-width: 1100px) {
+    .wb-goal { min-height: 305px; }
+  }
+}

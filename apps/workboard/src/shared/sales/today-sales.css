@@ -18,10 +18,6 @@
   .wb-studio .dailyJournal {
     scroll-margin-top: 82px;
   }
-  .wb-studio .dailyCard,
-  .wb-studio .dailyJournal {
-    padding: 0;
-  }
   .wb-studio .dailyTop,
   .wb-studio .dailyFilters,
   .wb-studio .dailyTitle,
@@ -31,8 +27,6 @@
   .wb-studio .dailyName,
   .wb-studio .dailyJournal > header,
   .wb-studio .dailyFoldTotal,
-  .wb-studio .dailyReturn,
-  .wb-studio .dailyActions,
   .wb-studio .dailyLines > div,
   .wb-studio .dsMore,
   .wb-studio .dsSortSmall,
@@ -71,15 +65,12 @@
     gap: 10px;
     margin-left: auto;
   }
-  .wb-studio .dailyFilters :is(.dailyStepper, .rSelect) { box-shadow: var(--wb-control-shadow); }
-  .wb-studio .dailyFilters .seg button {
-    padding-inline: 10px;
-  }
   .wb-studio .dailyStepper {
     border: 1px solid var(--wb-border);
     border-radius: 9px;
     min-height: 34px;
     background: var(--ui-surface);
+    box-shadow: var(--wb-control-shadow);
   }
   .wb-studio .dailyStepper button {
     display: inline-flex;
@@ -111,19 +102,8 @@
     background: var(--wb-wash);
     color: var(--ui-accent);
   }
-  .wb-studio .dailyFilters .rSelect {
-    background: var(--ui-surface);
-    height: 34px;
-    min-height: 34px;
-    font-size: 12.5px;
-    border-radius: 9px;
-    max-width: 154px;
-  }
   .wb-studio .dailyTop .dsFold {
-    height: 30px;
-    width: 30px;
-    color: var(--ui-text-3);
-    margin-right: -7px;
+    margin-right: -8px;
   }
   .wb-studio .dailyCard.isFolded .dailyTop {
     padding-block: 14px;
@@ -141,7 +121,7 @@
     color: var(--ui-text);
   }
   .wb-studio .dailyReturn {
-    margin: 0 var(--wb-pad) 10px;
+    margin: 0 calc(var(--wb-pad) - 12px) 10px;
   }
   .wb-studio .dailyTable {
     --cell: clamp(5px, 0.78cqw, 14px);
@@ -295,30 +275,22 @@
     line-height: 1.25;
   }
   .wb-studio .dailyInitial {
-    display: grid;
-    place-items: center;
     position: relative;
+    flex: none;
+  }
+  .wb-studio .dailyInitial .ui-avatar {
     width: 30px;
     height: 30px;
-    border-radius: 50%;
-    background: light-dark(var(--initial-bg), var(--ui-hover));
-    color: var(--initial-ink);
-    font-size: 12.5px;
-    font-weight: 575;
   }
   .wb-studio .dailyTeamIcon {
     background: var(--wb-wash);
     color: var(--ui-accent);
   }
-  .wb-studio .dailyInitial i.dot {
+  .wb-studio .dailyInitial .ui-dot {
     position: absolute;
-    bottom: 0;
     right: 0;
-    width: 8px;
-    height: 8px;
-    background: var(--wb-plot-good);
+    bottom: 0;
     box-shadow: 0 0 0 2px var(--ui-surface);
-    border-radius: 50%;
   }
   .wb-studio .dailyOff {
     display: inline-block;
@@ -351,18 +323,10 @@
   }
   .wb-studio .dailyDelta {
     display: block;
-    color: var(--ui-text-3);
     font-size: clamp(11px, 0.94cqw, 12.5px);
     font-weight: 510;
     margin-top: 2px;
     letter-spacing: -0.01em;
-  }
-  .wb-studio .dailyDelta.dsUp,
-  .wb-studio .dsLive {
-    color: var(--ui-good);
-  }
-  .wb-studio .dailyDelta.dsDown {
-    color: var(--ui-bad);
   }
   .wb-studio .dailyCard footer {
     border-top: 1px solid var(--ui-line-soft);
@@ -372,9 +336,6 @@
     gap: 8px;
     line-height: 1.45;
     padding: 11px var(--wb-pad) 12px;
-  }
-  .wb-studio .dailyCard footer .all {
-    font-size: 12px;
   }
   .wb-studio .dailySmall,
   .wb-studio .dsSortSmall {
@@ -635,44 +596,10 @@
     color: var(--ui-text);
     white-space: nowrap;
   }
-  .wb-studio .dailyLines dt small {
-    display: block;
-    font-size: 12px;
-    color: var(--ui-text-3);
-    margin-top: 3px;
-  }
   .wb-studio .dailyLines .dailyMinor {
     padding: 5px 0 5px 12px;
     color: var(--ui-text-3);
     font-size: 12.5px;
-  }
-  .wb-studio .dailyDates {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 20px 0 14px;
-  }
-  .wb-studio .dailyDates label {
-    display: grid;
-    gap: 6px;
-    color: var(--ui-text-2);
-    font-size: 13px;
-    font-weight: 500;
-    flex: 1;
-  }
-  .wb-studio .dailyDates input {
-    width: 100%;
-    color: var(--ui-text);
-    border-radius: 9px;
-    border: 1px solid var(--wb-border);
-    background: var(--ui-track);
-    padding: 10px;
-    font-size: 14px;
-  }
-  .wb-studio .dailyActions {
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 22px;
   }
   @container daily (max-width:1200px) {
     .wb-studio .dailyTable:has(thead th:nth-child(11)) {
@@ -686,21 +613,8 @@
     .wb-studio .dailyFilters {
       gap: 7px;
     }
-    .wb-studio .dailyFilters .seg button {
-      padding-inline: 7px;
-    }
-    .wb-studio .dailyFilters .seg button,
-    .wb-studio .dailyStepper button,
-    .wb-studio .dailyFilters .rSelect {
+    .wb-studio .dailyStepper button {
       font-size: 12px;
-    }
-    .wb-studio .dailyFilters .rSelect {
-      max-width: 134px;
-      padding-inline: 7px;
-    }
-    .wb-studio .dailyTitle h2,
-    .wb-studio .dailyJournal h2 {
-      font-size: 17px;
     }
     .wb-studio .dailyTop {
       gap: 8px;
@@ -724,7 +638,7 @@
     .wb-studio .dailyName {
       gap: 8px;
     }
-    .wb-studio .dailyInitial {
+    .wb-studio .dailyInitial .ui-avatar {
       width: 26px;
       height: 26px;
     }
@@ -750,7 +664,7 @@
     }
     .wb-studio .dailyTop {
       display: grid;
-      grid-template-columns: 1fr 30px;
+      grid-template-columns: 1fr auto;
       gap: 12px;
     }
     .wb-studio .dailyTitle {
@@ -768,17 +682,11 @@
       grid-column: 1/-1;
       justify-content: space-between;
     }
-    .wb-studio .dailyFilters .rSelect {
-      max-width: 146px;
-    }
     .wb-studio .dailyFoldTotal {
       margin: 0;
       justify-content: flex-start;
       grid-column: 1/-1;
       gap: 8px 14px;
-    }
-    .wb-studio .dailyFilters .seg button {
-      padding-inline: clamp(7px, 1.3cqw, 12px);
     }
     .wb-studio .dailyShift {
       font-size: 12px;
@@ -795,23 +703,18 @@
     .wb-studio .dailyTable tbody th {
       width: 145px;
     }
+    /* No room for the letter; who works now keeps the dot. */
     .wb-studio .dailyTable .dailyInitial {
-      display: none;
-    }
-    .wb-studio .dailyTable .dailyInitial:has(.dot) {
-      display: inline-block;
+      position: absolute;
       width: 4px;
       height: 4px;
-      position: absolute;
       margin-left: -9px;
-      font-size: 0;
-      background: none;
     }
-    .wb-studio .dailyTable .dailyInitial .dot {
+    .wb-studio .dailyTable .dailyInitial .ui-dot {
       width: 6px;
       height: 6px;
     }
-    .wb-studio .dailyTable .dailyInitial svg,
+    .wb-studio .dailyTable .ui-avatar,
     .wb-studio .dsPace .rSpark {
       display: none;
     }
@@ -987,8 +890,8 @@
       padding-top: 14px;
     }
     .wb-studio .dailyJournal > header {
-      /* .dsSortSmall stands there: 92 + 3 + 24, and the header's own gap. */
-      padding-right: 127px;
+      /* .dsSortSmall stands there: 112 + 3 + 32, and the header's own gap. */
+      padding-right: 155px;
       gap: 8px;
       min-height: 31px;
       margin-bottom: 12px;
@@ -1000,17 +903,13 @@
       right: var(--wb-pad);
       gap: 3px;
     }
-    .wb-studio .dsSortSmall .rSelect {
-      min-height: 28px;
-      height: 29px;
-      font-size: 11.5px;
-      padding: 0 6px;
-      max-width: 92px;
-      background: var(--ui-surface);
+    .wb-studio .dsSortSmall .ui-select-wrap {
+      width: 112px;
     }
-    .wb-studio .dsSortSmall .iconbtn {
-      width: 24px;
-      height: 28px;
+    .wb-studio .dsSortSmall .ui-select {
+      height: 32px;
+      padding: 0 28px 0 8px;
+      font-size: 13px;
     }
     .wb-studio .dailyShift {
       align-items: center;
@@ -1099,22 +998,19 @@
       grid-template-columns: 1fr auto;
       gap: 9px;
     }
-    .wb-studio .dailyFilters .seg {
+    .wb-studio .dailyFilters .ui-seg {
       grid-column: 1/-1;
       grid-row: 2;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr) 1.4fr;
     }
-    .wb-studio .dailyFilters .seg button {
-      padding: 4px 3px;
-      min-height: 30px;
+    .wb-studio .dailyFilters .ui-seg__item {
+      flex: auto;
+      justify-content: center;
+      padding-inline: 4px;
+      font-size: 13px;
     }
     .wb-studio .dailyStepper {
       justify-content: space-between;
       max-width: 245px;
-    }
-    .wb-studio .dailyFilters .rSelect {
-      width: 136px;
     }
     .wb-studio .dailyTop {
       padding-block: 14px 12px;
@@ -1123,10 +1019,6 @@
       flex-direction: column;
       gap: 3px;
       align-items: flex-start;
-    }
-    .wb-studio .dailyTitle h2,
-    .wb-studio .dailyJournal h2 {
-      font-size: 17px;
     }
     .wb-studio .dailyShift {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1202,31 +1094,25 @@
     .wb-studio .dailyJournal .dsReset {
       order: 2;
     }
-    .wb-studio .dsSortSmall .rSelect {
-      max-width: none;
-      min-width: 110px;
+    .wb-studio .dsSortSmall .ui-select-wrap {
+      width: auto;
+      min-width: 112px;
     }
     .wb-studio .dailyJournal > header {
       padding-right: 0;
       gap: 6px;
       margin-bottom: 9px;
     }
-    .wb-studio .dailyJournal .dsAll {
-      font-size: 12px;
-    }
     .wb-studio .dsMore {
       gap: 9px;
       flex-wrap: wrap;
-    }
-    .wb-studio .dsMore .all {
-      font-size: 12px;
     }
   }
   @container daily (max-width:480px) {
     .wb-studio .dsPocket {
       grid-template-columns: 1.42fr 1.04fr 0.83fr;
     }
-    .wb-studio .dailyInitial {
+    .wb-studio .dailyInitial .ui-avatar {
       width: 26px;
       height: 26px;
     }
@@ -1243,9 +1129,6 @@
     .wb-studio .dsPocket,
     .wb-studio .dsStrip button b {
       font-size: 12.5px;
-    }
-    .wb-studio .dailyFilters .rSelect {
-      width: 128px;
     }
     .wb-studio .dailyStepper button:nth-child(2) {
       min-width: 0;
@@ -1300,37 +1183,17 @@
     .wb-studio .dsPocket.heading > button svg {
       width: 11px;
     }
-    .wb-studio .dailyFilters .seg {
-      gap: 0;
-    }
-    .wb-studio .dailyFilters .seg button {
-      min-width: 0;
-    }
-    .wb-studio .dailyDates label {
-      min-width: 128px;
-    }
-    .wb-studio .dailyInitial {
+    .wb-studio .dailyInitial .ui-avatar,
+    .wb-studio .dailyInitial:not(:has(.ui-dot)) {
       display: none;
     }
-    .wb-studio .dailyInitial:has(.dot) {
-      display: inline-block;
-      color: transparent;
+    .wb-studio .dailyInitial {
       width: 2px;
       height: 2px;
-      background: none;
     }
-    .wb-studio .dailyInitial .dot {
+    .wb-studio .dailyInitial .ui-dot {
       left: 0;
       top: -3px;
-    }
-    .wb-studio .dailyFilters .rSelect {
-      width: 111px;
-      padding: 0 3px;
-      font-size: 11.5px;
-    }
-    .wb-studio .dailyFilters .seg button {
-      font-size: 11px;
-      padding-inline: 2px;
     }
     .wb-studio .dailyStepper button {
       min-width: 24px;
@@ -1361,13 +1224,6 @@
   @media (max-width: 690px) {
     .wb-studio .dailyMine {
       order: -2;
-    }
-    .wb-studio .intro:has(+ .dailyOwner) .actions .btn {
-      min-width: 0;
-      padding-inline: 5px;
-    }
-    .wb-studio .intro:has(+ .dailyOwner) .actions .primary {
-      flex-grow: 1.32;
     }
   }
 }

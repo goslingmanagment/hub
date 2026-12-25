@@ -44,7 +44,7 @@
   .review-stepper {
     display: inline-flex;
     align-items: center;
-    height: var(--ui-control-sm);
+    height: var(--ui-control);
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
     background: var(--ui-surface);
@@ -53,8 +53,8 @@
   .review-stepper__arrow {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     border: 0;
     border-radius: 7px;
     background: transparent;
@@ -536,10 +536,9 @@
   }
   .loading-review__head { display: flex; align-items: center; gap: 15px; min-height: 64px; }
   .loading-review__head h1 { margin: 0 0 8px; font-size: clamp(23px, 2vw, 31px); font-weight: 620; line-height: 1.22; letter-spacing: -.043em; }
-  .wb-main .loading-review__head .wb-back { justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 8px; }
-  .loading-review__head .wb-back span { display: none; }
+  .rBack span { display: none; }
   .loading-review__head .ui-skel { max-width: 60vw; margin-bottom: 8px; }
-  .loading-review__tabs { display: flex; align-items: center; height: 63px; padding: 0 12px; border-bottom: 1px solid var(--ui-line); }
+  .loading-review__tabs { display: flex; align-items: center; height: 45px; border-bottom: 1px solid var(--ui-line); }
   .loading-review__desk { height: clamp(579px, calc(100dvh - 76px), 894px); }
   /* The small chart and the chats fill the window. */
   [data-wb-site] .wb-content.loading-review--docked { padding-bottom: 10px; }
@@ -552,6 +551,6 @@
   }
   @media (max-width: 885px) {
     [data-wb-site] .wb-content.loading-review { --figures: 190px; --chart: 560px; }
-    .loading-review__tabs { height: 98px; }
+    .loading-review__tabs { height: 45px; margin-bottom: 40px; }
   }
 }

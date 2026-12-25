@@ -22,7 +22,6 @@
   .wp-row[data-expandable]:hover { background: light-dark(var(--ui-hover-soft), var(--ui-hover)); }
   .wp-row:focus-within, .wp-row[data-open] { background: var(--ui-hover); }
   .wp-who { gap: 9px; font-weight: 560; }
-  .wb-studio .wp-who .avatar { width: 28px; height: 28px; font-size: 13px; background: light-dark(var(--initial-bg), var(--ui-track)); color: var(--initial-ink); }
   .wp-who .wp-name, .wp-who > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
   .wp-name::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
   .wp-name:focus-visible::after { outline: 2px solid var(--wb-ring); outline-offset: -3px; }

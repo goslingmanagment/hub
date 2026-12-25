@@ -58,7 +58,7 @@ export { Segmented, type SegmentedOption } from "./components/Segmented.js";
 export { Skeleton, SkeletonRows, SkeletonText, Spinner, TableSkeleton } from "./components/Skeleton.js";
 export { EmptyState, ErrorState } from "./components/States.js";
 export { Mark, Table, type Column, type MarkProps, type SortDirection, type SortState, type TableProps } from "./components/Table.js";
-export { Tabs, type TabItem } from "./components/Tabs.js";
+export { Tabs, type TabButton, type TabItem } from "./components/Tabs.js";
 export { TimeMsk, type TimeShow } from "./components/TimeMsk.js";
 export { Toaster, toast } from "./components/Toast.js";
 export { Hint, Tooltip, type ScreenRect, type TooltipProps } from "./components/Tooltip.js";

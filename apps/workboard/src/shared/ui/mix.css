@@ -1,0 +1,22 @@
+@layer components {
+  .wb-mix__none { color: var(--ui-text-3); font-size: 13px; }
+  .wb-mix__bar {
+    display: flex;
+    gap: 3px;
+    height: 10px;
+    margin: 4px 0 16px;
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .wb-mix__bar i { background: currentColor; }
+  .wb-mix__row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 33px;
+    color: var(--ui-text-2);
+    font-size: 13px;
+  }
+  .wb-mix__row small { margin-left: auto; color: var(--ui-text-3); font-size: 13px; }
+  .wb-mix__row b { min-width: 65px; color: var(--ui-text); font-weight: 540; text-align: right; }
+}

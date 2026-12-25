@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
-import { Button, Modal, toast } from "@agency_hub_core/ui";
+import { Button, Card, Checkbox, Field, IconButton, Modal, TextInput, toast } from "@agency_hub_core/ui";
 import { displayedDifferenceMills, millsFromDollars, millsToDollarsNumber, millsToNumber } from "@agency_hub_core/shared";
 import type { WeeklyGuide, WorkboardHomePreferences } from "@agency_hub_core/contracts";
-import { Head } from "@/shared/ui/ui";
 import { previewId } from "@/app/document";
 import { display, keys, metrics, type Stats, type Values } from "@/shared/personalMetrics";
 import { GuideBody } from "./WeeklyGuide";
@@ -85,14 +84,7 @@ export function Preferences({ home, close }: Editor) {
               ["showQuality", "Качество и среднее команды"],
             ] as const
           ).map(([field, label]) => (
-            <label key={field}>
-              <input
-                type="checkbox"
-                checked={draft[field]}
-                onChange={(event) => set({ ...draft, [field]: event.target.checked })}
-              />
-              {label}
-            </label>
+            <Checkbox key={field} label={label} checked={draft[field]} onChange={(on) => set({ ...draft, [field]: on })} />
           ))}
         </div>
         {warning || <small>{preview
@@ -165,23 +157,12 @@ function GoalEditor({ home, previous, guide, close }: Editor & { previous: Value
             </button>
           ))}
         </div>
-        <label>
-          {metric === "sales"
-            ? "Продажи в долларах"
-            : metric === "ppv"
-              ? "Выкуп PPV в процентах, до 100"
-              : "Сообщений за 10 минут"}
-          <input
-            type="text"
-            inputMode="decimal"
-            value={text}
-            onChange={(event) => edit(event.target.value)}
-            aria-invalid={!!text && !valid}
-          />
-        </label>
-        {text && !valid && (
-          <small role="alert">Введите число больше нуля{metric === "ppv" && " и не больше 100"} с точностью до сотых.</small>
-        )}
+        <Field
+          label={metric === "sales" ? "Продажи в долларах" : metric === "ppv" ? "Выкуп PPV в процентах, до 100" : "Сообщений за 10 минут"}
+          error={text && !valid && `Введите число больше нуля${metric === "ppv" ? " и не больше 100" : ""} с точностью до сотых.`}
+        >
+          {(control) => <TextInput {...control} inputMode="decimal" value={text} onChange={(event) => edit(event.target.value)} />}
+        </Field>
         {warning || <small>{preview
           ? "Цель чаттера не изменится."
           : "Личная цель заменит ориентир и будет считаться за последние 7 дней. Видна вам и владельцу. На выплаты не влияет."}</small>}
@@ -215,34 +196,30 @@ export function GoalCard({
     ? key === "sales" ? millsToNumber(displayedDifferenceMills(aim, current)) : aim - current
     : null;
   return (
-    <section className={prefs.goal ? "card goal" : "card goal weekly-guide"}>
-      <Head
-        title={
-          <>
-            <Target size={19} />
-            {prefs.goal ? "Моя цель" : "Ориентир недели"}
-          </>
-        }
-        extra={
-          <button type="button" className="iconbtn" onClick={() => edit(true)} disabled={home.saving} aria-label="Изменить цель недели">
-            <PencilLine size={16} />
-          </button>
-        }
-      />
+    <Card
+      className={prefs.goal ? "wb-goal" : "wb-goal weekly-guide"}
+      title={
+        <span className="flex items-center gap-2">
+          <Target size={19} />
+          {prefs.goal ? "Моя цель" : "Ориентир недели"}
+        </span>
+      }
+      actions={<IconButton size="sm" variant="secondary" icon={PencilLine} label="Изменить цель недели" disabled={home.saving} onClick={() => edit(true)} />}
+    >
       {!prefs.goal ? (
         <GuideBody guide={guide} shifts={shifts} onEdit={() => edit(true)} />
-      ) : <div className="goalbody">
-        <div className="goallabel">
+      ) : <div>
+        <div className="wb-goal__label">
           {metrics[key].title} · {date}
         </div>
-        <div className="goalvalues">
+        <div className="wb-goal__sum">
           <strong>{display(key, current)}</strong>
           {aim && <span>из {display(key, aim)}</span>}
         </div>
         {progress !== null && left !== null && (
           <>
             <progress aria-label="Прогресс за 7 дней" max={1} value={Math.min(1, progress)} />
-            <div className="goaltail">
+            <div className="wb-goal__tail">
               <span>
                 {left <= 0 ? (
                   <>
@@ -260,13 +237,13 @@ export function GoalCard({
             </div>
           </>
         )}
-        <button type="button" className="rGoalCaption" disabled={home.saving} onClick={() => edit(true)}>
+        <button type="button" className="wb-goal-more" disabled={home.saving} onClick={() => edit(true)}>
           Личная цель · 7 дней
           <ChevronRight size={13} />
         </button>
       </div>}
       {editing && <GoalEditor home={home} previous={previous} guide={guide} close={() => edit(false)} />}
-    </section>
+    </Card>
   );
 }
 

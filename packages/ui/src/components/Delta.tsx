@@ -1,5 +1,5 @@
 import { millsFromInteger, type MillsLike } from "@agency_hub_core/shared";
-import { changeDirection, formatCount, formatMills, formatSignedMills, formatSignedPercent } from "@agency_hub_core/look/format";
+import { changeDirection, formatCount, formatMills, formatSignedMills, formatSignedPercent, formatSignedPoints } from "@agency_hub_core/look/format";
 import type { ReactNode } from "react";
 import { cx } from "./cx.js";
 import { Tooltip } from "./Tooltip.js";
@@ -78,6 +78,8 @@ export function deltaText(reading: DeltaReading, unit: "mills" | "count" = "mill
   }
 }
 
+type Better = "up" | "down" | "none";
+
 export interface DeltaProps extends DeltaRule {
   /**
    * The one rule (D13), preferred: the value now and in the window before
@@ -88,11 +90,14 @@ export interface DeltaProps extends DeltaRule {
   previous?: MillsLike | number | null | undefined;
   /**
    * Which way is better (default `up`): `down` for waits and «без ответа» — a
-   * rise then wears the «worse» colour.
+   * rise then wears the «worse» colour; `none` for what is only counted (messages
+   * written): neither colour.
    */
-  better?: "up" | "down";
+  better?: Better;
   /** The change in percent against the period before; null: nothing to compare with («—»). Prefer `current`/`previous`. */
   pct?: number | null | undefined;
+  /** A share's change, in percentage points: «+1,3 п.п.». */
+  points?: number | undefined;
   /** The change in money, shown before the percent: «+$880.00 (+64 %)». */
   mills?: MillsLike | null | undefined;
   /**
@@ -122,13 +127,16 @@ export interface DeltaProps extends DeltaRule {
  * sign always. One rule everywhere (D13): give `current` and `previous`, and a
  * small or zero base reads «было $16.00» / «впервые», never «+100 %».
  */
-export function Delta({ current, previous, base, floor, unit = "mills", better = "up", pct, mills, was, kind = "gain", title, noneText, className }: DeltaProps) {
+export function Delta({ current, previous, base, floor, unit = "mills", better = "up", pct, points, mills, was, kind = "gain", title, noneText, className }: DeltaProps) {
   if (current !== undefined || previous !== undefined) {
     const reading = readDelta(current, previous, { unit, base, ...(floor !== undefined ? { floor } : {}) });
     return <DeltaReadingView reading={reading} unit={unit} better={better} kind={kind} title={title} noneText={noneText} className={className} />;
   }
   if (was !== undefined && was !== null) {
     return withHint(<span className={cx("ui-delta ui-delta--was", className)}>было {formatMills(was)}</span>, title);
+  }
+  if (points !== undefined) {
+    return withHint(<span className={cx("ui-delta", `ui-delta--${toneOf(changeDirection(Math.round(points * 10)), better, kind)}`, className)}>{formatSignedPoints(points)}</span>, title);
   }
   const hasPct = pct !== undefined && pct !== null && Number.isFinite(pct);
   const hasMoney = mills !== undefined && mills !== null;
@@ -144,7 +152,7 @@ export function Delta({ current, previous, base, floor, unit = "mills", better =
 function DeltaReadingView({ reading, unit, better, kind, title, noneText, className }: {
   reading: DeltaReading;
   unit: "mills" | "count";
-  better: "up" | "down";
+  better: Better;
   kind: "gain" | "cost";
   title: ReactNode;
   noneText: ReactNode;
@@ -171,9 +179,9 @@ function DeltaReadingView({ reading, unit, better, kind, title, noneText, classN
 }
 
 /** Better / worse colours: the direction against the side that is better; spending stays neutral. */
-function toneOf(direction: "up" | "down" | "flat", better: "up" | "down", kind: "gain" | "cost"): "better" | "worse" | "flat" | "neutral" {
+function toneOf(direction: "up" | "down" | "flat", better: Better, kind: "gain" | "cost"): "better" | "worse" | "flat" | "neutral" {
   if (direction === "flat") return "flat";
-  if (kind === "cost") return "neutral";
+  if (kind === "cost" || better === "none") return "neutral";
   return (direction === "up") === (better === "up") ? "better" : "worse";
 }
 

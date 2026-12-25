@@ -1,726 +1,248 @@
-/* The sales above this board load personal-studio.css: how .cardhead, .listrow and .itemtitle change with the window is there. */
 @layer components {
-  .wb-studio .schedule {
-    container-type: inline-size;
+  #home-schedule, #home-reviews { scroll-margin-top: 20px; }
+  .ownergrid > :not(.rSchedule) .ui-card__body { padding-bottom: 12px; }
+  .ownerRail { display: flex; flex-direction: column; gap: var(--wb-gap); }
+  .ownerRail > .ui-card { flex: auto; }
+  @media (min-width: 691px) and (max-width: 820px) {
+    .ownerRail { display: grid; grid-template-columns: 1fr 1fr; }
+    .ownerRail > :last-child { grid-column: 1 / -1; }
   }
-  .wb-studio .scheduleRow {
+  /* On a phone who works now and what waits come before the schedule. */
+  @media (max-width: 690px) {
+    .ownergrid .rOwnerPulse { order: -2; }
+    .ownergrid .rQueue { order: -1; }
+    .ownergrid :is(.rYReview, .rWorkQuick) { order: 1; }
+    .ownergrid .ownerRail { order: 2; }
+  }
+
+  /* ------------------------------------------------------------ «Смены команды» */
+
+  .rSchedule > .ui-card__body { container-type: inline-size; }
+  .scheduleRow {
     display: grid;
     grid-template-columns: 125px minmax(0, 1fr);
     align-items: center;
     gap: 12px;
   }
-  .wb-studio .scheduleAxis {
-    margin: 27px 0 7px;
-    font-size: 12px;
-    color: var(--ui-text-3);
-  }
-  .wb-studio .ticks {
-    position: relative;
-    height: 20px;
-  }
-  .wb-studio .ticks span:not(.minZero),
-  .wb-studio .marker {
-    position: absolute;
-    top: 50%;
-    transform: translate(-50%, -50%);
-  }
-  .wb-studio .ticks > span:first-child {
-    transform: translate(0, -50%);
-  }
-  .wb-studio .ticks > span:nth-child(7) {
-    transform: translate(-100%, -50%);
-  }
-  .wb-studio .marker {
-    left: 51.25%;
+  .scheduleAxis { margin: 12px 0 7px; color: var(--ui-text-3); font-size: 12px; }
+  .ticks { position: relative; height: 20px; }
+  .ticks > * { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+  .ticks > span:first-child { transform: translate(0, -50%); }
+  .ticks > span:nth-child(7) { transform: translate(-100%, -50%); }
+  .marker {
+    z-index: 2;
+    padding: 3px 6px;
+    border-radius: 6px;
     background: var(--ui-accent-fill);
     color: var(--wb-on-accent);
     font-size: 11px;
-    font-weight: 650;
-    border-radius: 6px;
-    padding: 3px 6px;
-    z-index: 2;
   }
-  .wb-studio .lane {
-    height: 61px;
-  }
-  .wb-studio .track,
-  .wb-studio .shiftBlock,
-  .wb-studio .pagelabel,
-  .wb-studio .scheduleFoot,
-  .wb-studio .scheduleFoot button,
-  .wb-studio .orderCounts,
-  .wb-studio .remaining {
+  .lane { height: 61px; }
+  .pagelabel {
     display: flex;
     align-items: center;
-  }
-  .wb-studio .pagelabel {
-    font-size: 14px;
-    font-weight: 540;
     gap: 9px;
     border-radius: 8px;
+    font-weight: 540;
     line-height: 1.35;
+    text-align: left;
   }
-  .wb-studio .pagelabel small {
-    display: block;
-    font-size: 12px;
-    margin-top: 3px;
-  }
-  .wb-studio .pageAvatar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .pagelabel:hover { color: var(--ui-accent); }
+  .pagelabel small { display: block; margin-top: 3px; font-size: 12px; }
+  .pageAvatar {
+    display: grid;
     flex: none;
+    place-items: center;
     width: 33px;
     height: 33px;
     border-radius: 10px;
+    background: color-mix(in srgb, currentColor 13%, transparent);
     font-size: 12px;
     font-weight: 630;
-    letter-spacing: -0.03em;
-    background: color-mix(in srgb, var(--tone) 13%, transparent);
+    letter-spacing: -.03em;
   }
-  .wb-studio .pagelabel:hover {
-    color: var(--ui-accent);
-  }
-  .wb-studio .track {
+  .rTrack { position: relative; display: grid; align-items: center; min-width: 0; padding-block: 9px; }
+  .shiftBlock {
     position: relative;
-    display: grid;
-    grid-template-columns: repeat(24, minmax(0, 1fr));
-    padding-block: 9px;
-  }
-  .wb-studio .track .shiftBlock:not(:first-of-type) {
-    margin-left: 2px;
-  }
-  .wb-studio .track .shiftBlock:not(:last-of-type) {
-    margin-right: 2px;
-  }
-  .wb-studio .shiftBlock {
-    height: 43px;
-    min-width: 0;
+    display: flex;
+    align-items: center;
     justify-content: center;
-    gap: 7px;
-    line-height: 1.25;
-    font-size: 13px;
-    font-weight: 520;
+    gap: 4px;
+    min-width: 0;
+    height: 43px;
+    padding: 0 4px;
     border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.25;
+    font-weight: 520;
     white-space: nowrap;
-    position: relative;
     overflow: hidden;
   }
-  .wb-studio .shiftBlock span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .wb-studio .shiftBlock .dot {
-    width: 6px;
-    height: 6px;
-  }
-  .wb-studio .working {
+  .shiftBlock:not(:first-of-type) { margin-left: 2px; }
+  .shiftBlock:not(:last-of-type) { margin-right: 2px; }
+  .shiftBlock:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent); }
+  .shiftBlock span { overflow: hidden; text-overflow: ellipsis; }
+  .shiftBlock .initial, .shiftBlock.narrow span { display: none; }
+  .shiftBlock.narrow { gap: 0; padding: 0; }
+  .shiftBlock.narrow:not(.gapSlot) .initial { display: inline; }
+  .shiftBlock.rWorking {
+    justify-content: flex-start;
     background: light-dark(var(--ui-good-soft), color-mix(in srgb, var(--ui-good) 15%, transparent));
     color: var(--ui-good);
   }
-  .wb-studio .future {
-    background: light-dark(var(--ui-active), #303039);
-    color: var(--ui-text-2);
-  }
-  .wb-studio .past {
-    background: light-dark(var(--ui-hover-soft), #25252a);
-    color: var(--ui-text-3);
-  }
-  .wb-studio .gapSlot {
-    background: color-mix(in srgb, var(--ui-accent) 8%, transparent);
-    color: var(--ui-accent);
+  .shiftBlock.rFuture { background: light-dark(var(--ui-active), #303039); color: var(--ui-text-2); }
+  .shiftBlock.rPast { background: light-dark(var(--ui-hover-soft), #25252a); color: var(--ui-text-3); }
+  .shiftBlock.rMissing { background: color-mix(in srgb, var(--ui-bad) 12%, transparent); color: var(--ui-bad); }
+  .shiftBlock.gapSlot {
     outline: 1px dashed color-mix(in srgb, var(--ui-accent) 70%, transparent);
     outline-offset: -1px;
+    background: color-mix(in srgb, var(--ui-accent) 8%, transparent);
+    color: var(--ui-accent);
   }
-  .wb-studio .shiftBlock.narrow.gapSlot span {
-    display: none;
+  .shiftBlock.rNoSchedule {
+    grid-column: 1 / -1;
+    border: 1px dashed var(--wb-border);
+    background: repeating-linear-gradient(130deg, var(--ui-track) 0 5px, transparent 5px 10px);
+    color: var(--ui-text-3);
   }
-  .wb-studio .shiftBlock .initial {
-    display: none;
-  }
-  @container (max-width:900px) {
-    .wb-studio .shiftBlock.narrow:not(.gapSlot) span {
-      display: none;
-    }
-    .wb-studio .shiftBlock.narrow:not(.gapSlot) .initial {
-      display: inline;
-    }
-  }
-  @media (hover: hover) {
-    .wb-studio .shiftBlock:hover {
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent);
-    }
-  }
-  .wb-studio .nowLine {
+  .shiftBlock.rNoSchedule:hover { background: var(--ui-hover); color: var(--ui-text); }
+  .nowLine {
     position: absolute;
+    top: 0;
     width: 1px;
     height: 100%;
-    top: 0;
-    left: 51.25%;
     background: var(--ui-series-1);
     pointer-events: none;
   }
-  .wb-studio .scheduleAxis + .lane .nowLine {
-    top: -11px;
-    height: calc(100% + 11px);
-  }
-  .wb-studio .lane .working {
-    justify-content: flex-start;
-    padding-inline: 12px;
-  }
-  .wb-studio .scheduleFoot {
-    margin-top: 20px;
-    padding-top: 12px;
-    border-top: 1px solid var(--ui-line-soft);
-    gap: 8px;
-    justify-content: space-between;
-    margin-bottom: -7px;
-  }
-  .wb-studio .attention,
-  .wb-studio .covered {
-    gap: 7px;
-    font-size: 13px;
-    font-weight: 470;
-    min-height: 32px;
-  }
-  .wb-studio .attention {
-    color: var(--ui-accent);
-  }
-  .wb-studio .covered {
-    color: var(--ui-good);
-  }
-  .wb-studio .overview,
-  .wb-studio .queue,
-  .wb-studio .leads,
-  .wb-studio .ordersMini {
-    padding-block: calc(var(--wb-pad) - 5px) 12px;
-  }
-  .wb-studio .overview {
-    display: flex;
-    flex-direction: column;
-  }
-  .wb-studio .remaining {
-    color: var(--ui-text-3);
-    font-size: 13px;
-    gap: 7px;
-    justify-content: center;
-    padding-block: 11px 6px;
-    border-top: 1px solid var(--ui-line);
-    width: 100%;
-  }
-  .wb-studio .ownerRail {
-    display: flex;
-    flex-direction: column;
-    gap: var(--wb-gap);
-    min-width: 0;
-  }
-  .wb-studio .ownerRail .card {
-    flex: auto;
-  }
-  .wb-studio .orderCounts {
-    margin: 22px 0 20px;
-    justify-content: space-between;
-  }
-  .wb-studio .orderCounts button {
-    flex: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    align-items: flex-start;
-  }
-  .wb-studio .orderCounts button + button {
-    border-left: 1px solid var(--ui-line);
-    padding-left: 5%;
-  }
-  .wb-studio .orderCounts strong {
-    font-size: 25px;
-    line-height: 1.2;
-    letter-spacing: -0.04em;
-  }
-  .wb-studio .orderCounts small {
-    font-size: 12px;
-    line-height: 1.35;
-  }
-  .wb-studio .orderCounts button:hover small,
-  .wb-studio .remaining:hover {
-    color: var(--ui-text);
-  }
-  .wb-studio .leads .cardhead {
-    margin-bottom: 6px;
-  }
-  .wb-studio .leads .listrow {
-    min-height: 78px;
-  }
-  @container (max-width:680px) {
-    .wb-studio .lane .working {
-      padding-inline: 7px;
-    }
-    .wb-studio .lane .working .dot {
-      display: none;
-    }
-    .wb-studio .scheduleRow {
-      grid-template-columns: 100px minmax(0, 1fr);
-      gap: 10px;
-    }
-    .wb-studio .pagelabel {
-      gap: 6px;
-      font-size: 13px;
-    }
-    .wb-studio .pageAvatar {
-      height: 28px;
-      width: 28px;
-      font-size: 11px;
-    }
-    .wb-studio .minZero {
-      display: none;
-    }
-    .wb-studio .shiftBlock {
-      font-size: 12px;
-    }
-    .wb-studio .scheduleFoot {
-      flex-wrap: wrap;
-    }
-  }
-  @container (max-width:565px) {
-    .wb-studio .scheduleRow {
-      grid-template-columns: 78px minmax(0, 1fr);
-    }
-    .wb-studio .pageAvatar {
-      display: none;
-    }
-    .wb-studio .shiftBlock {
-      font-size: 11.5px;
-    }
-    .wb-studio .schedule .cardhead {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-    .wb-studio .schedule .seg {
-      width: 100%;
-    }
-    .wb-studio .schedule .seg button {
-      flex: 1;
-      padding-inline: 6px;
-      min-height: 34px;
-    }
-  }
-  @container (max-width:455px) {
-    .wb-studio .scheduleRow {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-      height: auto;
-      margin-top: 12px;
-    }
-    .wb-studio .scheduleAxis {
-      margin-top: 21px;
-    }
-    .wb-studio .scheduleAxis > span,
-    .wb-studio .pagelabel small {
-      display: none;
-    }
-    .wb-studio .schedule .lane .working {
-      justify-content: center;
-      padding: 0;
-    }
-    .wb-studio .lane .nowLine {
-      display: none;
-    }
-    .wb-studio .lane .working .dot {
-      display: inline-block;
-    }
-    .wb-studio .pagelabel {
-      min-height: 23px;
-    }
-    .wb-studio .shiftBlock {
-      font-size: 12px;
-      height: 41px;
-      gap: 3px;
-    }
-    .wb-studio .track {
-      padding-block: 0;
-    }
-    .wb-studio .gapSlot span {
-      font-size: 11px;
-    }
-    .wb-studio .scheduleFoot {
-      margin-top: 15px;
-      gap: 1px;
-    }
-    .wb-studio .track .shiftBlock.narrow {
-      margin-inline: 0;
-    }
-  }
-  @media (max-width: 820px) {
-    .wb-studio .ownergrid .schedule,
-    .wb-studio .ownergrid .queue,
-    .wb-studio .ownergrid .overview,
-    .wb-studio .ownerRail {
-      grid-column: 1/-1;
-    }
-    .wb-studio .ownergrid .overview {
-      grid-row: 3;
-    }
-    .wb-studio .ownerRail {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-  @media (max-width: 690px) {
-    .wb-studio .ownergrid .overview {
-      order: 1;
-    }
-    .wb-studio .ownerRail {
-      display: flex;
-      order: 2;
-    }
-  }
-  @media (max-width: 1150px) {
-    .wb-studio .btn {
-      font-size: 13px;
-      padding: 8px 11px;
-    }
-  }
-  @media (max-width: 690px) {
-    .wb-studio .actions .btn {
-      flex: 1;
-      min-height: 41px;
-      font-size: 12.5px;
-      padding-inline: 8px;
-      gap: 6px;
-    }
-  }
-  @media (max-width: 480px) {
-    .wb-studio .taskrow {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-rows: auto auto;
-      gap: 4px 10px;
-    }
-    .wb-studio .taskrow .itemtitle {
-      display: contents;
-    }
-    .wb-studio .taskrow .itemtitle b {
-      grid-column: 2/-1;
-      grid-row: 1;
-      font-size: 13.5px;
-    }
-    .wb-studio .taskrow .itemtitle small {
-      grid-column: 2;
-      grid-row: 2;
-      font-size: 12px;
-      margin-top: 0;
-    }
-    .wb-studio .taskrow .when {
-      grid-column: 3;
-      grid-row: 2;
-      font-size: 12px;
-    }
-    .wb-studio .taskrow .glyph {
-      grid-row: 1/3;
-      height: 34px;
-      width: 34px;
-    }
-    .wb-studio .taskrow .chev {
-      display: none;
-    }
-  }
-  @media (max-width: 375px) {
-    .wb-studio .actions .btn {
-      font-size: 12px;
-    }
-    .wb-studio .actions .btn svg {
-      display: none;
-    }
-    .wb-studio .taskrow .itemtitle small,
-    .wb-studio .taskrow .when {
-      font-size: 11px;
-    }
-  }
-
-  .wb-studio .rSchedule .shiftBlock.rNoSchedule {
-    grid-column: 1/-1;
-    background: repeating-linear-gradient(130deg, var(--ui-track) 0 5px, transparent 5px 10px);
-    border: 1px dashed var(--wb-border);
-    color: var(--ui-text-3);
-  }
-  .wb-studio .rSchedule .shiftBlock.rNoSchedule:hover {
-    background: var(--ui-hover);
-    color: var(--ui-text);
-  }
-  .wb-studio .rSchedule .shiftBlock.rMissing {
-    background: color-mix(in srgb, var(--ui-bad) 12%, transparent);
-    color: var(--ui-bad);
-  }
-  .wb-studio .rSchedule .pagelabel {
-    text-align: left;
-  }
-  .wb-studio .rSchedule .pagelabel small {
-    font-size: 11.5px;
-  }
-  .wb-studio .rSchedule .seg {
-    overflow-x: auto;
-    max-width: 100%;
-    scrollbar-width: none;
-    flex: none;
-  }
-  .wb-studio .rSchedule .shiftBlock {
-    padding: 0 4px;
-    gap: 4px;
-  }
-  .wb-studio .rSchedule .shiftBlock.narrow {
-    padding: 0;
-    gap: 0;
-  }
-  .wb-studio .rSchedule .shiftBlock.narrow .initial {
-    display: none;
-  }
-  .wb-studio .rSchedule .shiftBlock.narrow span:not(.initial) {
-    display: none;
-  }
-  .wb-studio .rSchedule .shiftBlock.narrow:not(.gapSlot) .initial {
-    display: inline;
-  }
-  .wb-studio .rLate {
+  .scheduleAxis + .lane .nowLine { top: -11px; height: calc(100% + 11px); }
+  .rLate {
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-  .wb-studio .rLate {
     margin: 8px 0;
     color: var(--ui-warn-text);
     font-size: 13px;
   }
-  .wb-studio .rArrive {
+  .scheduleFoot {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    min-width: 84px;
-    gap: 3px;
-  }
-  .wb-studio .rArrive b {
-    font-weight: 550;
-    font-size: 14px;
-  }
-  .wb-studio .rArrive small {
-    display: block;
-    color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 1.55;
-  }
-  .wb-studio .rReviewRow {
-    min-height: 67px;
-  }
-  .wb-studio .rReviewRow svg:not(.chev) {
-    margin: 0 10px;
-  }
-  .wb-studio .rQueue .rTabs {
-    margin-top: 12px;
-    gap: 18px;
-  }
-  .wb-studio .rQueue .rTabs button {
-    font-size: 13px;
-  }
-  @media (max-width: 1050px) {
-    .wb-studio .rReviewRow svg:not(.chev) {
-      display: none;
-    }
-    .wb-studio .rSchedule .cardhead {
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .wb-studio .rSchedule .seg button {
-      flex: none;
-    }
-  }
-  @media (max-width: 720px) {
-    .wb-studio .rQueue .rTabs {
-      gap: 16px;
-    }
-    .wb-studio .rQueue .rTabs button {
-      font-size: 12.5px;
-    }
-    .wb-studio .rSchedule .seg {
-      width: 100%;
-      justify-content: start;
-    }
-    .wb-studio .rSchedule .seg button {
-      flex: 1 0 auto;
-    }
-    .wb-studio .rSchedule .cardhead {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .wb-studio .rSchedule .scheduleFoot {
-      flex-wrap: wrap;
-    }
-    .wb-studio .rReviewRow .rArrive {
-      min-width: 0;
-    }
-    .wb-studio .rReviewRow .rArrive b {
-      font-size: 13px;
-    }
-    .wb-studio .rReviewRow .rArrive:first-of-type {
-      display: none;
-    }
-    .wb-studio .rArrive small,
-    .wb-studio .rReviewRow .itemtitle small {
-      font-size: 11px;
-    }
-    .wb-studio .rReviewRow .itemtitle small {
-      white-space: normal;
-    }
-  }
-  @media (max-width: 460px) {
-    .wb-studio .rReviewRow .rArrive:nth-last-child(3) {
-      display: none;
-    }
-  }
-  .wb-studio .rSchedule .shiftBlock.rNoSchedule {
-    width: 100%;
-  }
-  .wb-studio .rReviewRow .itemtitle b {
-    white-space: normal;
-  }
-  @media (max-width: 820px) and (min-width: 691px) {
-    .wb-studio .ownergrid > .rQueue,
-    .wb-studio .ownergrid > .rYReview,
-    .wb-studio .ownergrid > .rWorkQuick {
-      grid-column: 1/-1;
-    }
-  }
-  @media (max-width: 690px) {
-    .wb-studio .rQueue .rTabs {
-      scrollbar-width: thin;
-    }
-  }
-
-  .wb-studio .rOwnerPulse {
-    container: live/inline-size;
-  }
-  .wb-studio .rLiveRows {
-    display: grid;
-    align-content: center;
-    flex: 1;
-  }
-  .wb-studio .rLiveRow {
-    display: grid;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    width: 100%;
-    padding: 13px 0;
-    transition: color 0.16s ease;
-  }
-  .wb-studio .rLiveRow + .rLiveRow {
+    margin: 20px 0 -8px;
+    padding-top: 12px;
     border-top: 1px solid var(--ui-line-soft);
   }
-  .wb-studio .rLiveRow > div {
+  .scheduleFoot > button { display: flex; align-items: center; gap: 7px; min-height: 32px; font-size: 13px; font-weight: 470; }
+  .scheduleFoot > .ui-btn { margin-right: -12px; }
+  @container (max-width: 680px) {
+    .scheduleRow { grid-template-columns: 100px minmax(0, 1fr); gap: 10px; }
+    .pagelabel { gap: 6px; font-size: 13px; }
+    .pageAvatar { width: 28px; height: 28px; font-size: 11px; }
+    .minZero, .rWorking .tone-dot { display: none; }
+    .shiftBlock { font-size: 12px; }
+  }
+  @container (max-width: 565px) {
+    .scheduleRow { grid-template-columns: 78px minmax(0, 1fr); }
+    .pageAvatar { display: none; }
+    .shiftBlock { font-size: 11.5px; }
+  }
+  /* On a phone a team's name stands over its day. */
+  @container (max-width: 455px) {
+    .scheduleRow { grid-template-columns: minmax(0, 1fr); gap: 6px; height: auto; margin-top: 12px; }
+    .scheduleAxis > span, .pagelabel small, .nowLine { display: none; }
+    .pagelabel { min-height: 23px; }
+    .rTrack { padding-block: 0; }
+    .shiftBlock { gap: 3px; height: 41px; font-size: 12px; }
+    .shiftBlock.rWorking { justify-content: center; }
+    .rWorking .tone-dot { display: inline-block; }
+    .gapSlot span { font-size: 11px; }
+  }
+
+  /* ------------------------------------------------------------ «На смене» */
+
+  .rOwnerPulse { display: flex; flex-direction: column; }
+  .rOwnerPulse > .ui-card__body {
+    container: live / inline-size;
     display: flex;
-    align-items: center;
-    gap: 9px;
-  }
-  .wb-studio .rLiveRow > div:first-child small {
-    margin-left: auto;
-  }
-  .wb-studio .rLiveRow > div:first-child svg {
-    color: var(--ui-text-3);
-  }
-  .wb-studio .rLiveRow:hover > div:first-child,
-  .wb-studio .rLiveRow:hover > div:first-child svg {
-    color: var(--ui-accent);
-  }
-  .wb-studio .rLiveRow > div:nth-child(2) {
-    justify-content: space-between;
-  }
-  .wb-studio .rLiveRow > div:nth-child(2) > span {
-    display: flex;
+    flex: 1;
     flex-direction: column;
-    align-items: end;
-    line-height: 1.35;
   }
-  .wb-studio .rLiveRow .rSpark {
-    width: 26%;
-    height: 28px;
-    opacity: 0.93;
-  }
-  .wb-studio .rLiveRow b {
-    font-weight: 550;
-    font-size: 14px;
-    letter-spacing: -0.02em;
-  }
-  .wb-studio .rLiveRow small,
-  .wb-studio .rMiniStats small {
-    font-size: 11.5px;
-    color: var(--ui-text-3);
-    white-space: nowrap;
-  }
-  .wb-studio .rMiniStats {
+  .rLiveRows { display: grid; flex: 1; align-content: center; }
+  .rLiveRow { display: grid; gap: 8px; width: 100%; padding: 13px 0; text-align: left; }
+  .rLiveRow + .rLiveRow { border-top: 1px solid var(--ui-line-soft); }
+  .rLiveRow > div { display: flex; align-items: center; gap: 9px; }
+  .rLiveRow > div:first-child small { margin-left: auto; }
+  .rLiveRow > div:first-child svg { color: var(--ui-text-3); }
+  .rLiveRow:hover > div:first-child, .rLiveRow:hover > div:first-child svg { color: var(--ui-accent); }
+  .rLiveRow > div:nth-child(2) { justify-content: space-between; }
+  .rLiveRow > div:nth-child(2) > span { display: flex; flex-direction: column; align-items: end; line-height: 1.35; }
+  .rLiveRow .rSpark { width: 26%; height: 28px; opacity: .93; }
+  .rLiveRow b { font-weight: 550; letter-spacing: -.02em; }
+  .rLiveRow small, .rMiniStats small { font-size: 12px; white-space: nowrap; }
+  .rMiniStats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
     margin: 7px 0 3px;
     padding-top: 10px;
     border-top: 1px solid var(--ui-line);
-    gap: 4px;
   }
-  .wb-studio .rMiniStats button {
-    display: grid;
-    place-items: center;
-    gap: 1px;
-    padding: 4px 0 5px;
-    border-radius: 10px;
-    transition: background 0.15s ease;
+  .rMiniStats button { display: grid; place-items: center; gap: 1px; padding: 4px 0 5px; border-radius: 10px; }
+  .rMiniStats button:hover { background: var(--ui-hover); }
+  .rMiniStats b { font-size: 18px; line-height: 1.3; }
+  @container live (max-width: 275px) {
+    .rLiveRow .rSpark { width: 19%; }
+    .rLiveRow small { font-size: 11px; }
   }
-  .wb-studio .rMiniStats button:hover {
-    background: var(--ui-hover);
-  }
-  .wb-studio .rMiniStats b {
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 1.3;
-  }
-  @container live (max-width:275px) {
-    .wb-studio .rLiveRow .rSpark {
-      width: 19%;
-    }
-    .wb-studio .rLiveRow small {
-      font-size: 11px;
-    }
-  }
-  @media (max-width: 820px) and (min-width: 691px) {
-    .wb-studio .ownergrid > .rOwnerPulse {
-      grid-row: 2;
-    }
-    .wb-studio .rLiveRows {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 30px;
-    }
-    .wb-studio .rLiveRow + .rLiveRow {
-      border: 0;
-    }
-    .wb-studio .ownergrid .ownerRail > section:last-child {
-      grid-column: 1/-1;
-    }
-  }
-  @media (max-width: 690px) {
-    .wb-studio .ownergrid .rOwnerPulse {
-      order: -2;
-    }
-    .wb-studio .rWorkQuick,
-    .wb-studio .rYReview {
-      order: 1;
-    }
-    .wb-studio .ownergrid .rQueue {
-      order: -1;
-    }
+  @media (min-width: 691px) and (max-width: 820px) {
+    .rLiveRows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px; }
+    .rLiveRow + .rLiveRow { border: 0; }
   }
 
-  .wb-studio .taskrow { position:relative }
-  .wb-studio .taskrow .wt-link::after { content:""; position:absolute; inset:0 }
-  .wb-studio .taskrow .wb-native { position:relative; z-index:1 }
-  .wb-studio .taskrow:hover .itemtitle b { color:var(--ui-accent) }
-  .wb-studio .rSchedule .shiftBlock.rNoSchedule { grid-column:1/-1 }
-  .wb-studio .rSchedule .track { min-width: 0 }
-  .wb-studio #home-schedule, .wb-studio #home-reviews { scroll-margin-top: 20px }
-  @media(max-width: 1100px){
-    .wb-studio .homegrid.ownergrid { grid-template-columns: minmax(0,1fr) }
-    .wb-studio .homegrid.ownergrid > * { grid-column:1/-1 }
+  /* ------------------------------------------------------------ «Ждут вас», «Кастомы», «Разобрать за вчера» */
+
+  .taskrow .wt-link::after { content: ""; position: absolute; inset: 0; }
+  .taskrow .wb-native { position: relative; z-index: 1; }
+  .taskrow:hover .wb-row__words b, .taskrow .taskrow--late { color: var(--ui-accent); }
+  .rQueueRest {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding-block: 11px 6px;
+    border-top: 1px solid var(--ui-line);
+    color: var(--ui-text-3);
+    font-size: 13px;
+  }
+  .rQueueRest:hover, .orderCounts button:hover small { color: var(--ui-text); }
+  @media (max-width: 480px) {
+    .wb-row.taskrow { display: grid; grid-template: auto auto / auto minmax(0, 1fr) auto; gap: 4px 10px; }
+    .taskrow .wb-icon-tile { grid-row: 1 / 3; width: 34px; height: 34px; }
+    .taskrow .wb-row__words { display: contents; }
+    .taskrow .wb-row__words b { grid-area: 1 / 2 / 2 / -1; }
+    .taskrow .wb-row__words small { grid-area: 2 / 2; margin-top: 0; font-size: 12px; }
+    .taskrow .wb-row__aside { grid-area: 2 / 3; font-size: 12px; }
+    .taskrow .wb-row__go { display: none; }
+  }
+
+  .orderCounts { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 20px; }
+  .orderCounts button { display: flex; flex: auto; flex-direction: column; align-items: flex-start; gap: 3px; }
+  .orderCounts button + button { padding-left: 5%; border-left: 1px solid var(--ui-line); }
+  .orderCounts strong { font-size: 25px; line-height: 1.2; letter-spacing: -.04em; }
+  .orderCounts small { font-size: 12px; line-height: 1.35; }
+
+  .rReviewRow .rSpark { margin: 0 10px; }
+  .rArrive { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 84px; }
+  .rArrive b { font-weight: 550; }
+  .rArrive small { font-size: 12px; line-height: 1.55; }
+  @media (max-width: 1050px) {
+    .rReviewRow .rSpark { display: none; }
+  }
+  @media (max-width: 720px) {
+    .rReviewRow .rArrive { min-width: 0; }
+  }
+  @media (max-width: 460px) {
+    .rReviewRow .rArrive:nth-last-child(3) { display: none; }
   }
 }

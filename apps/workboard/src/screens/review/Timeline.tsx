@@ -24,7 +24,6 @@ import { ruPlural } from "@agency_hub_core/look/plural";
 import { useBrush, type Brush } from "./useBrush";
 import { moving, tempoFall, type Filter } from "./conversation";
 import type { Pulse, Shift } from "./types";
-import { Head } from "@/shared/ui/ui";
 import { maxOf, clamp, path, yAt, type Values } from "@/shared/ui/Spark";
 import { useWorkspace } from "./Workspace";
 import { pulsePace } from "./conversation";
@@ -245,176 +244,172 @@ export function Timeline({
   return (
     <section
       className={
-        "card rTimeline" +
+        "ui-card rTimeline" +
         (large ? " rZoom" : "") +
         (locked ? " dPinned" : "") +
         (drag ? " dBrushing" : "") +
         (markers ? " dMarksOpen" : "")
       }
     >
-      <Head
-        title={
-          <>
-            <span className="dPulseName">{locked ? s.personName : "Пульс смены"}</span>
-            {locked && <small className="dDay">{day(s.reportDate)}</small>}
-            <button className="rHint" title="Как читать графики" aria-label="Как читать графики" onClick={explain}>
-              <CircleHelp size={15} />
-            </button>
-            {locked && tempoSwitcher}
-            {locked && (
-              <span className="dReadout">
-                {current != null ? (
-                  <>
-                    <b>{point(idx)}</b>
-                    <span>
-                      {now[6]} исх. · {now[8]} вх.
-                    </span>
-                  </>
-                ) : (
-                  <span>За всю смену</span>
-                )}
-              </span>
-            )}
-          </>
-        }
-        extra={
-          <div
-            className="rSwitches"
-            onBlur={(e) => {
-              const next = e.relatedTarget;
-              if (layers && next && next !== layerButton.current && !layerMenu.current?.contains(next)) showLayers(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && markers) {
-                e.stopPropagation();
-                e.preventDefault();
-                showMarkers(false);
-              }
-            }}
-          >
-            {locked && (
-              <button
-                ref={layerButton}
-                className="dTool dOptions"
-                title="Настроить слои графика"
-                aria-label="Слои графика"
-                aria-controls={layerId}
-                aria-expanded={layers}
-                data-changed={incoming || !sales || !pauses || (full && data[1]!.top > 3600) || (compare && !!prev)}
-                onClick={() => {
-                  showLayers(!layers);
-                  showMarkers(false);
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                <span>Слои</span>
-                <ChevronDown size={12} />
-              </button>
-            )}
-            <div ref={layerMenu} id={layerId} className="dLayers" role="group" aria-label="Слои графика">
-              <button
-                aria-pressed={incoming}
-                onClick={() => toggleIncoming(!incoming)}
-                title={"Входящие от фанов за те же " + width + " мин"}
-              >
-                <i className="rIncomingKey" />
-                Входящие
-                {locked && incoming && <Check size={14} />}
-              </button>
-              <button
-                aria-pressed={sales}
-                title={events.length + " продаж по времени, " + outside + " за границами смены"}
-                onClick={() => showSales(!sales)}
-              >
-                <i className="dot mint" />
-                Продажи
-                {locked && sales && <Check size={14} />}
-              </button>
-              <button aria-pressed={pauses} onClick={() => showPauses(!pauses)}>
-                <i className="pauseKey" />
-                Паузы
-                {locked && pauses && <Check size={14} />}
-              </button>
-              {data[1]!.top > 3600 && (
-                <button
-                  aria-pressed={full}
-                  title="По умолчанию на шкале до 60 минут. При наведении всегда показано полное время."
-                  onClick={() => fullScale(!full)}
-                >
-                  Вся шкала медианы
-                  {locked && full && <Check size={14} />}
-                </button>
+      <div className="rTimelineHead">
+        <h2 className="ui-card__title">
+          <span className="dPulseName">{locked ? s.personName : "Пульс смены"}</span>
+          {locked && <small className="dDay">{day(s.reportDate)}</small>}
+          <button className="rHint" title="Как читать графики" aria-label="Как читать графики" onClick={explain}>
+            <CircleHelp size={15} />
+          </button>
+          {locked && tempoSwitcher}
+          {locked && (
+            <span className="dReadout">
+              {current != null ? (
+                <>
+                  <b>{point(idx)}</b>
+                  <span>
+                    {now[6]} исх. · {now[8]} вх.
+                  </span>
+                </>
+              ) : (
+                <span>За всю смену</span>
               )}
-              {prev && (
-                <button
-                  aria-pressed={compare}
-                  onClick={() => toggle(!compare)}
-                  title="Совместить по времени от начала смены"
-                >
-                  <GitCompare size={14} />
-                  Прошлая смена
-                  {locked && compare && <Check size={14} />}
-                </button>
-              )}
-            </div>
-            {locked && (
-              <button
-                className="dTool"
-                title="Ключевые моменты"
-                aria-label="Ключевые моменты"
-                aria-expanded={markers}
-                onClick={() => {
-                  showMarkers(!markers);
-                  showLayers(false);
-                }}
-              >
-                <Flag size={14} />
-                <span>Моменты</span>
-              </button>
-            )}
-            {range && range[1] - range[0] < n && (
-              <button
-                className="dTool"
-                aria-label={focused ? "Вся шкала" : "Приблизить отрезок"}
-                title={focused ? "Вся шкала" : "Приблизить отрезок"}
-                aria-pressed={!!focused}
-                onClick={magnify}
-              >
-                {focused ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
-              </button>
-            )}
+            </span>
+          )}
+        </h2>
+        <div
+          className="rSwitches"
+          onBlur={(e) => {
+            const next = e.relatedTarget;
+            if (layers && next && next !== layerButton.current && !layerMenu.current?.contains(next)) showLayers(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && markers) {
+              e.stopPropagation();
+              e.preventDefault();
+              showMarkers(false);
+            }
+          }}
+        >
+          {locked && (
             <button
-              className="dTool dSize"
-              aria-pressed={large}
+              ref={layerButton}
+              className="dTool dOptions"
+              title="Настроить слои графика"
+              aria-label="Слои графика"
+              aria-controls={layerId}
+              aria-expanded={layers}
+              data-changed={incoming || !sales || !pauses || (full && data[1]!.top > 3600) || (compare && !!prev)}
               onClick={() => {
-                setLarge(!large);
-                showLayers(false);
+                showLayers(!layers);
+                showMarkers(false);
               }}
-              aria-label={large ? "Обычная высота" : "Увеличить графики"}
-              title={large ? "Обычная высота" : "Увеличить графики"}
             >
-              {large ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <SlidersHorizontal size={15} />
+              <span>Слои</span>
+              <ChevronDown size={12} />
             </button>
-            {toggleLock && (
+          )}
+          <div ref={layerMenu} id={layerId} className="dLayers" role="group" aria-label="Слои графика">
+            <button
+              aria-pressed={incoming}
+              onClick={() => toggleIncoming(!incoming)}
+              title={"Входящие от фанов за те же " + width + " мин"}
+            >
+              <i className="rIncomingKey" />
+              Входящие
+              {locked && incoming && <Check size={14} />}
+            </button>
+            <button
+              aria-pressed={sales}
+              title={events.length + " продаж по времени, " + outside + " за границами смены"}
+              onClick={() => showSales(!sales)}
+            >
+              <i className="tone-dot tone-good" />
+              Продажи
+              {locked && sales && <Check size={14} />}
+            </button>
+            <button aria-pressed={pauses} onClick={() => showPauses(!pauses)}>
+              <i className="pauseKey" />
+              Паузы
+              {locked && pauses && <Check size={14} />}
+            </button>
+            {data[1]!.top > 3600 && (
               <button
-                className="dTool dLock"
-                aria-label={locked ? "Открепить график" : "Закрепить график над чатами"}
-                title={locked ? "Открепить и вернуть большой график" : "Закрепить график над чатами"}
-                aria-pressed={locked}
-                onClick={() => {
-                  setLarge(false);
-                  showMarkers(false);
-                  showLayers(false);
-                  toggleLock();
-                }}
+                aria-pressed={full}
+                title="По умолчанию на шкале до 60 минут. При наведении всегда показано полное время."
+                onClick={() => fullScale(!full)}
               >
-                {locked ? <PinOff size={15} /> : <Pin size={15} />}
-                <span>{locked ? "Открепить" : "Закрепить"}</span>
+                Вся шкала медианы
+                {locked && full && <Check size={14} />}
+              </button>
+            )}
+            {prev && (
+              <button
+                aria-pressed={compare}
+                onClick={() => toggle(!compare)}
+                title="Совместить по времени от начала смены"
+              >
+                <GitCompare size={14} />
+                Прошлая смена
+                {locked && compare && <Check size={14} />}
               </button>
             )}
           </div>
-        }
-      />
+          {locked && (
+            <button
+              className="dTool"
+              title="Ключевые моменты"
+              aria-label="Ключевые моменты"
+              aria-expanded={markers}
+              onClick={() => {
+                showMarkers(!markers);
+                showLayers(false);
+              }}
+            >
+              <Flag size={14} />
+              <span>Моменты</span>
+            </button>
+          )}
+          {range && range[1] - range[0] < n && (
+            <button
+              className="dTool"
+              aria-label={focused ? "Вся шкала" : "Приблизить отрезок"}
+              title={focused ? "Вся шкала" : "Приблизить отрезок"}
+              aria-pressed={!!focused}
+              onClick={magnify}
+            >
+              {focused ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
+            </button>
+          )}
+          <button
+            className="dTool dSize"
+            aria-pressed={large}
+            onClick={() => {
+              setLarge(!large);
+              showLayers(false);
+            }}
+            aria-label={large ? "Обычная высота" : "Увеличить графики"}
+            title={large ? "Обычная высота" : "Увеличить графики"}
+          >
+            {large ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+          {toggleLock && (
+            <button
+              className="dTool dLock"
+              aria-label={locked ? "Открепить график" : "Закрепить график над чатами"}
+              title={locked ? "Открепить и вернуть большой график" : "Закрепить график над чатами"}
+              aria-pressed={locked}
+              onClick={() => {
+                setLarge(false);
+                showMarkers(false);
+                showLayers(false);
+                toggleLock();
+              }}
+            >
+              {locked ? <PinOff size={15} /> : <Pin size={15} />}
+              <span>{locked ? "Открепить" : "Закрепить"}</span>
+            </button>
+          )}
+        </div>
+      </div>
       <div className="rTopLine">
         <span className="rCursorStamp">
           {current == null ? (
@@ -424,7 +419,7 @@ export function Timeline({
             </>
           ) : (
             <>
-              <i className="dot peach" />
+              <i className="tone-dot tone-accent" />
               {point(idx)}
             </>
           )}
@@ -446,7 +441,7 @@ export function Timeline({
                   </span>
                 )}
               </span>
-              {near.length > 0 && <b className="mint">{money(sum(near.map((x) => x.netMills)))} вблизи</b>}
+              {near.length > 0 && <b className="tone-good">{money(sum(near.map((x) => x.netMills)))} вблизи</b>}
             </>
           )}
           {compare && prev && (
@@ -480,7 +475,7 @@ export function Timeline({
               }
             >
               <span>
-                <i className="dot" style={{ background: colors[i] }} />
+                <i className="tone-dot" style={{ background: colors[i] }} />
                 {locked
                   ? [
                       (current === null ? "Ср. темп · " : "Темп · ") + width + " мин",
@@ -763,19 +758,19 @@ export function Timeline({
         )}
         {peak >= 0 && high[0]! > 0 && (
           <button onClick={() => focus(peak, 0)}>
-            <i className="dot peach" />
+            <i className="tone-dot tone-accent" />
             Пик темпа <b>{high[0]!}</b> · {point(peak)}
           </button>
         )}
         {slow >= 0 && high[1]! > 0 && (
           <button onClick={() => focus(slow, 1)}>
-            <i className="dot purple" />
+            <i className="tone-dot tone-purple" />
             Пик медианы <b>{exactTime(high[1]!)}</b> · {point(slow)}
           </button>
         )}
         {busy >= 0 && high[2]! > 0 && (
           <button onClick={() => focus(busy, 2)}>
-            <i className="dot mint" />
+            <i className="tone-dot tone-good" />
             Пик очереди <b>{high[2]!}</b> · {point(busy)}
           </button>
         )}

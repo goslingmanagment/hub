@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
 import {
   Activity,
   ArrowRight,
   CalendarDays,
   ChevronRight,
   CircleAlert,
+  CircleCheckBig,
   CircleDollarSign,
   FileCheck2,
   Flag,
@@ -14,6 +15,7 @@ import {
   MessageCircle,
   Package,
   Plus,
+  RotateCw,
   Send,
   UserRoundPlus,
   Users,
@@ -22,7 +24,7 @@ import {
 import {
   WAITING_GROUPS, waitingGroupOf, waitingToneOf, type CustomBoardOrder, type CustomOrderState, type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
-import { Modal, Skeleton } from "@agency_hub_core/ui";
+import { Avatar, Badge, Button, Card, EmptyState, LinkButton, Modal, Segmented, Skeleton, Tabs } from "@agency_hub_core/ui";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
 import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
@@ -30,8 +32,8 @@ import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
-import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/shared/ui/ui";
 import { day, fmt, HMS, money, secs } from "@/shared/format";
+import { IconRow, IconTile, type Tone } from "@/shared/ui/IconRow";
 import { Spark } from "@/shared/ui/Spark";
 import { useCustomBoard } from "@/shared/customBoard";
 import { useNewcomers } from "@/shared/useNewcomers";
@@ -40,11 +42,19 @@ import { titleLink } from "@/shared/waiting/links";
 import { useTeamShiftReports } from "@/shared/shifts/teamReports";
 import { journalOf, useShiftsPeriod, type JournalShift } from "@/shared/shifts/teamShifts";
 import { shiftsWindow } from "@/shared/shiftsWindow";
+import "@/shared/ui/home.css";
 import "./owner.css";
 
 type Board = NonNullable<WorkboardTodayResponse["team"]>;
 type Team = Board["teams"][number];
 type InboxData = ReturnType<typeof useMyMatters>;
+
+/** A card's way to the whole of what it shows a part of. */
+function All({ to, children }: { to: string; children: ReactNode }) {
+  return <LinkButton size="sm" variant="ghost" to={to}>{children}<ChevronRight size={16} /></LinkButton>;
+}
+const Nothing = ({ title }: { title: string }) => <EmptyState compact icon={CircleCheckBig} title={title} />;
+
 const gapsOf = (d: Board) =>
   d.teams.filter((x) => !x.noSchedule).flatMap((t) => t.gaps.map((g) => ({ ...g, team: t.name })));
 function minutes(value: string) {
@@ -77,22 +87,20 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
   const slot = gaps[0];
   const late = data.teams.flatMap((t) => t.absent.map((a) => ({ ...a, team: t.name })));
   return (
-    <section className="card schedule rSchedule">
-      <Head
-        title="Смены команды"
-        extra={
-          <Seg<number>
-            value={d}
-            label="День графика"
-            opts={Array.from(
-              { length: 3 },
-              (_, n) => [n, n === 0 ? "Сегодня" : n === 1 ? "Завтра" : day(addDays(dateNow, n))] as const,
-            )}
-            onChange={setDay}
-          />
-        }
-      />
-      <div className="calendar">
+    <Card
+      className="rSchedule wb-period-card"
+      title="Смены команды"
+      actions={
+        <Segmented
+          size="sm"
+          value={d}
+          label="День графика"
+          options={["Сегодня", "Завтра", day(addDays(dateNow, 2))].map((label, value) => ({ value, label }))}
+          onChange={setDay}
+        />
+      }
+    >
+      <div>
         <div className="scheduleRow scheduleAxis">
           <span>Команда</span>
           <div className="ticks">
@@ -118,7 +126,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
         {data.teams.map((t, i) => (
           <div key={t.modelId} className="scheduleRow lane">
             <button className="pagelabel" onClick={() => setDetail(t)}>
-              <span className={"pageAvatar " + ["peach", "blue", "purple"][i % 3]}>
+              <span className={"pageAvatar " + ["tone-accent", "tone-blue", "tone-purple"][i % 3]}>
                 {t.name
                   .split(" ")
                   .map((m) => m[0])
@@ -132,7 +140,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
               </span>
             </button>
             {/* A column a block, each as wide as its part of the day: together they are the whole of it. */}
-            <div className="track" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
+            <div className="rTrack" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
               {!t.schedule || (t.noSchedule && !t.schedule.length) ? (
                 <button className="shiftBlock rNoSchedule" onClick={() => setDetail(t)}>
                   Нет графика
@@ -159,11 +167,11 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
                       }}
                       className={
                         "shiftBlock " +
-                        (miss ? "rMissing" : past ? "past" : !name ? "gapSlot" : working ? "working" : "future") +
+                        (miss ? "rMissing" : past ? "rPast" : !name ? "gapSlot" : working ? "rWorking" : "rFuture") +
                         (b.to - b.from <= 135 ? " narrow" : "")
                       }
                     >
-                      {working && <i className="dot" />}
+                      {working && <i className="tone-dot" />}
                       {!name && !past && <Plus size={13} />}
                       <span>{name ? name.replace(/ \([^)]+\)/g, "") : past ? "Окно" : "Нет чаттера"}</span>
                       <span className="initial">{name ? name[0] : "·"}</span>
@@ -185,7 +193,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
           </button>
         ))}
       <div className="scheduleFoot">
-        <button className={slot ? "attention" : "covered"} onClick={showGaps}>
+        <button className={slot ? "tone-accent" : "tone-good"} onClick={showGaps}>
           {slot ? (
             <>
               <CircleAlert size={16} />
@@ -200,40 +208,36 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
             </>
           )}
         </button>
-        <All onClick={() => navigate("/shifts/schedule")}>Весь график</All>
+        <All to="/shifts/schedule">Весь график</All>
       </div>
       {detail && (
         <Modal title={detail.name + " · " + day(date)} onClose={() => setDetail(null)}>
-          <div className="wb-studio">
-            <div className="rStack">
-              {detail.schedule
-                ?.filter((s) => s.day === date)
-                .map((s) => (
-                  <Jump
-                    key={s.userId + ":" + s.start}
-                    icon={Users}
-                    title={s.name}
-                    sub={s.start + "–" + s.end + " МСК"}
-                    onClick={() => goToPerson(s.userId)}
-                  />
-                ))}
-              {detail.noSchedule ? (
-                <p>Постоянный график не задан.</p>
-              ) : (
-                detail.gaps
-                  .filter((g) => g.day === date)
-                  .map((g) => (
-                    <p key={g.start}>
-                      {g.start}–{g.end} · Без чаттера
-                    </p>
-                  ))
-              )}
-              <All onClick={() => navigate("/shifts/schedule")}>Открыть график</All>
-            </div>
-          </div>
+          {detail.schedule
+            ?.filter((s) => s.day === date)
+            .map((s) => (
+              <IconRow
+                key={s.userId + ":" + s.start}
+                icon={Users}
+                title={s.name}
+                sub={s.start + "–" + s.end + " МСК"}
+                onClick={() => goToPerson(s.userId)}
+              />
+            ))}
+          {detail.noSchedule ? (
+            <p>Постоянный график не задан.</p>
+          ) : (
+            detail.gaps
+              .filter((g) => g.day === date)
+              .map((g) => (
+                <p key={g.start}>
+                  {g.start}–{g.end} · Без чаттера
+                </p>
+              ))
+          )}
+          <p className="mt-4"><All to="/shifts/schedule">Открыть график</All></p>
         </Modal>
       )}
-    </section>
+    </Card>
   );
 }
 function Overview({
@@ -255,7 +259,7 @@ function Overview({
     {
       title: "Окна",
       num: gaps.length,
-      tone: "amber",
+      tone: "warn",
       help: "Окна в графике на три дня",
       run: showGaps,
     },
@@ -275,16 +279,11 @@ function Overview({
     },
   ];
   return (
-    <section className="card overview rOwnerPulse">
-      <Head
-        title="На смене"
-        after={
-          <Badge tone="mint" dot>
-            {shifts.length}
-          </Badge>
-        }
-        extra={<All onClick={() => go("/team")}>Состав</All>}
-      />
+    <Card
+      className="rOwnerPulse"
+      title={<>На смене <Badge tone="success">{shifts.length}</Badge></>}
+      actions={<All to="/team">Состав</All>}
+    >
       <div className="rLiveRows">
         {shifts.map((s) => {
           const row = current.get(s.userId),
@@ -316,23 +315,23 @@ function Overview({
             </button>
           );
         })}
-        {!shifts.length && <Empty title="Нет активных смен" />}
+        {!shifts.length && <Nothing title="Нет активных смен" />}
       </div>
       <div className="rMiniStats">
         {mini.map((v) => (
           <button key={v.title} title={v.help} onClick={v.run}>
-            <b className={v.tone}>{v.num}</b>
+            <b className={"tone-" + v.tone}>{v.num}</b>
             <small>{v.title}</small>
           </button>
         ))}
       </div>
-    </section>
+    </Card>
   );
 }
 const groupIcon: Record<string, [LucideIcon, Tone]> = {
   questions: [CircleDollarSign, "blue"],
   reports: [FileCheck2, "purple"],
-  held: [Send, "amber"],
+  held: [Send, "warn"],
   customs: [Package, "purple"],
   asks: [MessageCircle, "blue"],
 };
@@ -340,47 +339,37 @@ const groupIcon: Record<string, [LucideIcon, Tone]> = {
 function Queue({ inbox }: { inbox: InboxData }) {
   const { list, matters, now } = inbox;
   const [picked, select] = useState("all");
-  const go = useNavigate();
   const tasks = matters.map(({ matter, since }) => ({ matter, since, group: waitingGroupOf(matter.kind) }));
   const groups = WAITING_GROUPS.filter((g) => tasks.some((task) => task.group === g.id));
   const group = groups.some((g) => g.id === picked) ? picked : "all";
-  const all = () => go("/waiting" + (group === "all" ? "" : "#" + group));
+  const all = "/waiting" + (group === "all" ? "" : "#" + group);
   const rows = group === "all" ? tasks : tasks.filter((t) => t.group === group);
   return (
-    <section className="card rQueue queue">
-      <Head
-        title="Ждут вас"
-        after={<span className="count">{list.data ? tasks.length : "—"}</span>}
-        extra={<All onClick={() => all()}>Все задачи</All>}
-      />
+    <Card
+      className="rQueue"
+      title={<>Ждут вас <Badge>{list.data ? tasks.length : "—"}</Badge></>}
+      actions={<All to={all}>Все задачи</All>}
+    >
       <Tabs
-        items={[
-          ["all", "Все"],
-          ...groups.map(
-            (g) =>
-              [
-                g.id,
-                ({ questions: "Продажи", reports: "Отчёты", held: "Отправки" } as Record<string, string>)[g.id] ?? g.title,
-              ] as const,
-          ),
-        ]}
-        active={group}
-        onChange={select}
+        label="Какие задачи"
+        items={[{ id: "all", title: "Все" }, ...groups].map(({ id, title }) => ({
+          label: ({ questions: "Продажи", reports: "Отчёты", held: "Отправки" } as Record<string, string>)[id] ?? title,
+          current: id === group,
+          onSelect: () => select(id),
+        }))}
       />
       {list.isPending && <Skeleton height={168} />}
       {list.isError && !list.data && (
-        <button className="all" onClick={() => void list.refetch()}>
-          Загрузить задачи ещё раз
-        </button>
+        <Button size="sm" variant="ghost" icon={RotateCw} onClick={() => void list.refetch()}>Загрузить задачи ещё раз</Button>
       )}
       {rows.slice(0, 5).map(({ matter: t, since, group: key }) => {
-        const [Icon, tone] = groupIcon[key] ?? [Inbox, "peach"];
+        const [Icon, tone] = groupIcon[key] ?? [Inbox, "accent"];
         const claim = t.kind === CLAIM_KIND && typeof t.evidence.claimId === "number" ? t.evidence.claimId : null;
         const title = groups.find((g) => g.id === key)?.title;
         return (
-          <div key={t.id} className="listrow taskrow">
-            <Glyph icon={Icon} tone={tone} small />
-            <span className="itemtitle">
+          <div key={t.id} className="wb-row taskrow">
+            <IconTile icon={Icon} tone={tone} small />
+            <span className="wb-row__words">
               <b>{titleLink(t.link ?? "/workboard/waiting#" + key, t.title)}</b>
               <small>{[title, ...t.pageLabels, day(since)].filter(Boolean).join(" · ")}</small>
             </span>
@@ -389,19 +378,19 @@ function Queue({ inbox }: { inbox: InboxData }) {
                 <ClaimAnswer claimId={claim} />
               </span>
             )}
-            <span className={"when " + (waitingToneOf(t.kind) ? "peach" : "")}>{waitedFor(since, now)}</span>
-            <ChevronRight className="chev" size={16} />
+            <span className={"wb-row__aside" + (waitingToneOf(t.kind) ? " taskrow--late" : "")}>{waitedFor(since, now)}</span>
+            <ChevronRight className="wb-row__go" size={16} />
           </div>
         );
       })}
-      {list.data && !rows.length && <Empty title="Здесь всё готово" />}
+      {list.data && !rows.length && <Nothing title="Здесь всё готово" />}
       {rows.length > 5 && (
-        <button className="remaining" onClick={() => all()}>
+        <Link className="rQueueRest" to={all}>
           Ещё {rows.length - 5}
           <ArrowRight size={14} />
-        </button>
+        </Link>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -428,38 +417,35 @@ function OrderStats() {
   const rows = [
     ["В работе", numbers.live, "blue"],
     ["К выдаче", numbers.shotNotGiven, "purple"],
-    ["Горят", numbers.burning, "amber"],
+    ["Горят", numbers.burning, "warn"],
   ] as const;
   const selected = show === null ? null : rows[show];
   return (
-    <section className="card ordersMini">
-      <Head title="Кастомы" extra={<All onClick={() => go("/customs")}>К заказам</All>} />
+    <Card title="Кастомы" actions={<All to="/customs">К заказам</All>}>
       <div className="orderCounts">
         {rows.map(([label, items, tone], index) => (
           <button key={label} onClick={() => pick(index)} disabled={!board.data}>
-            <strong className={tone}>{board.data ? items.length : "—"}</strong>
+            <strong className={"tone-" + tone}>{board.data ? items.length : "—"}</strong>
             <small>{label}</small>
           </button>
         ))}
       </div>
       {selected && (
         <Modal title={"Кастомы · " + selected[0]} onClose={() => pick(null)}>
-          <div className="wb-studio">
-            {selected[1].map((order) => (
-              <Jump
-                key={order.code}
-                title={order.code}
-                sub={order.pageLabel}
-                icon={Package}
-                onClick={() => go("/customs/" + order.code)}
-              />
-            ))}
-            {!selected[1].length && <Empty title="Таких заказов сейчас нет" />}
-            <All onClick={() => go("/customs")}>К заказам</All>
-          </div>
+          {selected[1].map((order) => (
+            <IconRow
+              key={order.code}
+              title={order.code}
+              sub={order.pageLabel}
+              icon={Package}
+              onClick={() => go("/customs/" + order.code)}
+            />
+          ))}
+          {!selected[1].length && <Nothing title="Таких заказов сейчас нет" />}
+          <p className="mt-4"><All to="/customs">К заказам</All></p>
         </Modal>
       )}
-    </section>
+    </Card>
   );
 }
 function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, JournalShift> }) {
@@ -472,12 +458,12 @@ function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, Jour
           p = s?.quality;
         return (
           <button
-            className="listrow rReviewRow"
+            className="wb-row rReviewRow"
             key={x.startedAt + x.userId}
             onClick={() => go(shiftPath(x.userId, x.startedAt), { state })}
           >
-            <span className="avatar blue">{x.name.slice(0, 1)}</span>
-            <span className="itemtitle">
+            <Avatar name={x.name} tinted aria-hidden />
+            <span className="wb-row__words">
               <b>{x.name}</b>
               <small>
                 {formatTimeOfDay(x.startedAt)}–{formatTimeOfDay(x.endedAt)} · {formatDuration(x.workedMinutes)} · {x.pages.join(", ")}
@@ -494,11 +480,11 @@ function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, Jour
               <b>{money(s?.salesNetMills)}</b>
               <small>Продажи</small>
             </span>
-            <ChevronRight size={16} className="chev" />
+            <ChevronRight size={16} className="wb-row__go" />
           </button>
         );
       })}
-      {!data.reviews.length && <Empty title="Вчерашние смены разобраны" />}
+      {!data.reviews.length && <Nothing title="Вчерашние смены разобраны" />}
     </>
   );
 }
@@ -530,29 +516,28 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
   }, [sales.data, numbers.data]);
   const reports = useTeamShiftReports({ window, person: null, page: null, only: "totals" });
   const totals = reports.data?.totals;
-  const openReports = () => go("/shifts/reports?from=" + from + "&to=" + to);
+  const week = "?from=" + from + "&to=" + to;
   if (data === undefined || now === undefined) return <Skeleton height={352} radius={16} />;
   const no = data.teams.filter((t) => !t.leadName);
   const hours = gapsOf(data);
   return (
     <div className="wb-studio">
-      <div className="homegrid ownergrid" id="home-schedule">
+      <div className="wb-home-grid ownergrid" id="home-schedule">
         <ScheduleBoard data={data} at={now} showGaps={() => setGaps(true)} />
         <Overview data={data} current={current} inbox={inbox} showGaps={() => setGaps(true)} />
         <Queue inbox={inbox} />
         <div className="ownerRail">
           <OrderStats />
-          <section className="card leads">
-            <Head title="Команда" extra={<All onClick={() => go("/team")}>Состав</All>} />
-            <Jump
+          <Card title="Команда" actions={<All to="/team">Состав</All>}>
+            <IconRow
               icon={Flag}
-              tone="amber"
+              tone="warn"
               small
               title={no.length ? "Без тимлида" : "Тимлиды назначены"}
               sub={no.map((t) => t.name).join(", ") || "Все команды"}
               onClick={() => go("/team")}
             />
-            <Jump
+            <IconRow
               icon={UserRoundPlus}
               tone="blue"
               small
@@ -565,61 +550,59 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
               }
               onClick={() => go("/team/newcomers")}
             />
-          </section>
-          <section className="card">
-            <Head title="Смены за неделю" extra={<All onClick={openReports}>Отчёты</All>} />
-            <Jump
+          </Card>
+          <Card title="Смены за неделю" actions={<All to={"/shifts/reports" + week}>Отчёты</All>}>
+            <IconRow
               icon={FileCheck2}
-              tone="mint"
+              tone="good"
               small
               title={totals ? totals.handedIn + " из " + totals.expected + " сданы" : "Отчёты за 7 дней"}
               sub="Без текущих смен"
-              onClick={openReports}
+              onClick={() => go("/shifts/reports" + week)}
             />
-          </section>
+          </Card>
         </div>
-        <section className="card rYReview" id="home-reviews">
-          <Head
-            title="Разобрать за вчера"
-            after={<Badge>{data.reviews.length}</Badge>}
-            extra={<All onClick={() => go("/shifts?from=" + from + "&to=" + to)}>Все смены</All>}
-          />
+        <Card
+          className="rYReview"
+          id="home-reviews"
+          title={<>Разобрать за вчера <Badge>{data.reviews.length}</Badge></>}
+          actions={<All to={"/shifts" + week}>Все смены</All>}
+        >
           <ReviewQueue data={data} journal={journal} />
-        </section>
-        <section className="card rWorkQuick">
-          <Head title="Сравнить смены" />
-          <Jump
+        </Card>
+        <Card className="rWorkQuick" title="Сравнить смены">
+          <IconRow
             icon={Activity}
-            tone="peach"
+            tone="accent"
             title="По дням"
             sub="Темп, медиана и продажи каждого чаттера"
-            onClick={() => go("/shifts?from=" + from + "&to=" + to)}
+            onClick={() => go("/shifts" + week)}
           />
-          <Jump
+          <IconRow
             icon={CalendarDays}
             tone="purple"
             title="График на неделю"
             sub="Все команды и свободные окна"
             onClick={() => go("/shifts/schedule")}
           />
-        </section>
+        </Card>
       </div>
       {gaps && (
         <Modal title="Окна на ближайшие 72 часа" onClose={() => setGaps(false)}>
-          <div className="wb-studio">
-            {hours.map((g) => (
-              <Jump
-                key={g.team + g.day + g.start}
-                icon={CalendarDays}
-                tone="amber"
-                title={g.team}
-                sub={day(g.day, true) + " · " + g.start + "–" + g.end + " МСК"}
-                onClick={() => go("/shifts/schedule")}
-              />
-            ))}
-            {!hours.length && <Empty title="Свободных окон не найдено" text="Учитываются команды с постоянным графиком." />}
-            <All onClick={() => go("/shifts/schedule")}>К графику</All>
-          </div>
+          {hours.map((g) => (
+            <IconRow
+              key={g.team + g.day + g.start}
+              icon={CalendarDays}
+              tone="warn"
+              title={g.team}
+              sub={day(g.day, true) + " · " + g.start + "–" + g.end + " МСК"}
+              onClick={() => go("/shifts/schedule")}
+            />
+          ))}
+          {!hours.length && (
+            <EmptyState compact icon={CircleCheckBig} title="Свободных окон не найдено">Учитываются команды с постоянным графиком.</EmptyState>
+          )}
+          <p className="mt-4"><All to="/shifts/schedule">К графику</All></p>
         </Modal>
       )}
     </div>

@@ -5,24 +5,25 @@ import {
   ArrowRight,
   Coins,
   MessageSquareText,
+  RotateCw,
   SlidersHorizontal,
   TrendingUp,
   Undo2,
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { ErrorState, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
+import { Button, Card, ErrorState, IconButton, Segmented, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
 import { formatDayRange, formatDuration } from "@agency_hub_core/look/format";
 import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useMe } from "@/shared/useMe";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { shiftPath, useBackState } from "@/shared/links";
-import { Head, Seg } from "@/shared/ui/ui";
-import { Change } from "@/shared/ui/Change";
+import { MetricDelta } from "@/shared/MetricDelta";
+import { Compare } from "@/shared/ui/Compare";
 import { Mix } from "@/shared/ui/Mix";
 import { fmt, pct, secs } from "@/shared/format";
-import "@/shared/ui/personal-studio.css";
+import "@/shared/ui/home.css";
 import { useTodayBefore, useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences } from "./Preferences";
@@ -138,56 +139,37 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   if (!known && !now && !current.sales.isError) return <Skeleton height={420} radius={16} />;
   const dashboard = (chart: ReactNode, details?: ReactNode) => (
     <div className="wb-studio">
-      <div className={"homegrid personalgrid " + (prefs.showGoal ? "" : "noGoal")}>
-        <section className="card analytics" id="my-chart">
-          <Head
-            title="Мои показатели"
-            after={home.resetTrial && (
-              <button type="button" className="all" onClick={home.resetTrial}>
-                <Undo2 size={14} /> Сбросить примерку
-              </button>
-            )}
-            extra={
-              <div className="row gap8">
-                <Seg<1 | 7 | 30>
-                  value={days}
-                  label="Период личной аналитики"
-                  opts={[
-                    [
-                      1,
-                      <span className="rInline" title="Открыть подробный разбор последней смены">
-                        Смена <Activity size={13} />
-                      </span>,
-                    ],
-                    [7, "7 дней"],
-                    [30, "30 дней"],
-                  ]}
-                  onChange={(v) => (v === 1 ? navigate(opening, { state: back }) : update("personal", String(v)))}
-                />
-                <button
-                  type="button"
-                  className="iconbtn adjust"
-                  disabled={home.saving || !known}
-                  onClick={() => configure(true)}
-                  aria-label="Настроить главную"
-                  title="Настроить главную"
-                >
-                  <SlidersHorizontal size={17} />
-                </button>
-              </div>
-            }
-          />
+      <div className="wb-home-grid">
+        <Card
+          id="my-chart"
+          className={"wb-chart-card wb-period-card" + (prefs.showGoal ? "" : " wb-home-wide")}
+          title="Мои показатели"
+          actions={
+            <>
+              {home.resetTrial && <Button size="sm" variant="ghost" icon={Undo2} onClick={home.resetTrial}>Сбросить примерку</Button>}
+              <Segmented<1 | 7 | 30>
+                size="sm"
+                value={days}
+                label="Период личной аналитики"
+                options={[
+                  { value: 1, label: <>Смена <Activity size={13} /></>, hint: "Открыть подробный разбор последней смены" },
+                  { value: 7, label: "7 дней" },
+                  { value: 30, label: "30 дней" },
+                ]}
+                onChange={(v) => (v === 1 ? navigate(opening, { state: back }) : update("personal", String(v)))}
+              />
+              <IconButton size="sm" icon={SlidersHorizontal} label="Настроить главную" disabled={home.saving || !known} onClick={() => configure(true)} />
+            </>
+          }
+        >
           {chart}
-          {home.read.isError ? (
-            <button type="button" className="wb-p-note" onClick={() => void home.read.refetch()}>
-              Настройки не обновились. Повторить
-            </button>
-          ) : home.importFailed && (
-            <button type="button" className="wb-p-note" onClick={() => void home.save({})}>
-              Настройки не сохранились в Hub. Повторить
-            </button>
+          {(home.read.isError || home.importFailed) && (
+            <Button size="sm" variant="ghost" className="wb-retry" icon={RotateCw}
+              onClick={() => void (home.read.isError ? home.read.refetch() : home.save({}))}>
+              {home.read.isError ? "Настройки не обновились. Повторить" : "Настройки не сохранились в Hub. Повторить"}
+            </Button>
           )}
-        </section>
+        </Card>
         {prefs.showGoal && (known ? <Weekly home={home} /> : <Skeleton height={280} radius={16} />)}
         {known && details}
       </div>
@@ -200,10 +182,10 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
     }
     return dashboard(
       <>
-        <div className="metrics" aria-hidden="true">
+        <div className="wb-figures" aria-hidden="true">
           {prefs.selected.map((key) => (
-            <div key={key} className="kpi">
-              <span className="kpiName">{metrics[key].title}</span>
+            <div key={key} className="wb-figure">
+              <span className="wb-figure__name">{metrics[key].title}</span>
               <Skeleton height={30} width="70%" />
             </div>
           ))}
@@ -262,22 +244,22 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   ];
   return dashboard(
     <>
-      <div className="metrics" role="group" aria-label="Показатель на графике">
+      <div className="wb-figures" role="group" aria-label="Показатель на графике">
         {prefs.selected.map((key) => (
           <button
             key={key}
             type="button"
-            className="kpi"
+            className="wb-figure"
             title={metrics[key].hint}
             onClick={() => setMetric(key)}
             aria-pressed={key === metric}
           >
-            <span className="kpiName">{metrics[key].title}</span>
-            <span className="kpiFigure">
+            <span className="wb-figure__name">{metrics[key].title}</span>
+            <span className="wb-figure__value">
               <strong>{display(key, now.values[key])}</strong>
               {/* In a narrow tile the change is a line of its own: its place is there before the period compared with. */}
-              {compared.coming ? <span className="change" aria-hidden>{"\u00a0"}</span>
-                : <Change id={key} now={now.values[key]} before={before?.values[key] ?? null} />}
+              {compared.coming ? <span className="text-13" aria-hidden>{"\u00a0"}</span>
+                : <MetricDelta id={key} now={now.values[key]} before={before?.values[key] ?? null} />}
             </span>
           </button>
         ))}
@@ -287,9 +269,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
           <span>
             {metrics[metric].title} · <b>{display(metric, now.values[metric])}</b>
           </span>
-          <button className="all" onClick={() => setMetric(prefs.selected[0]!)}>
-            К основным
-          </button>
+          <Button size="sm" variant="ghost" onClick={() => setMetric(prefs.selected[0]!)}>К основным</Button>
         </div>
       )}
       <Trend
@@ -307,7 +287,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
           <span tabIndex={0}>Как считаем</span>
         </Tooltip>
         {current.numbers.isPending ? (
-          <span className="row gap8" role="status">
+          <span className="flex items-center gap-2" role="status">
             <Spinner /> Загружаем статистику чатов…
           </span>
         ) : (
@@ -315,13 +295,13 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
         )}
       </div>
       {issue && (
-        <button className="wb-p-note" type="button" onClick={() => void issue.refetch()}>
+        <Button size="sm" variant="ghost" className="wb-retry" icon={RotateCw} onClick={() => void issue.refetch()}>
           Часть данных не обновилась. Повторить
-        </button>
+        </Button>
       )}
     </>,
     <>
-      <div className="personalwide" id="my-days">
+      <div className="wb-home-wide" id="my-days">
         <MyDays
           stats={stats}
           previous={compared.stats}
@@ -340,9 +320,8 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
       </div>
       {prefs.showQuality && (
         <>
-          <section className="card quality">
-            <Head title="Работа с фанами" extra={<small>{dates}</small>} />
-            <div className="qualityGrid">
+          <Card className="wb-quality" title="Работа с фанами" actions={<small>{dates}</small>}>
+            <div className="wb-quality__grid">
               {cells.map((c) => (
                 <button
                   key={c.id}
@@ -356,9 +335,9 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
                     <c.icon size={16} />
                     {c.name}
                   </span>
-                  <div className="row gap8">
+                  <div>
                     <strong>{display(c.id, now.values[c.id])}</strong>
-                    <Change id={c.id} now={now.values[c.id]} before={before?.values[c.id] ?? null} />
+                    <MetricDelta id={c.id} now={now.values[c.id]} before={before?.values[c.id] ?? null} />
                   </div>
                   <small>{c.note}</small>
                 </button>
@@ -366,7 +345,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
             </div>
             {a && a.shifts > 0 && (
               <button
-                className="insight"
+                className="wb-insight"
                 onClick={() => document.getElementById("my-compare")?.scrollIntoView({ block: "center" })}
               >
                 <Zap size={17} />
@@ -378,22 +357,17 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
                 <ArrowRight size={16} />
               </button>
             )}
-          </section>
-          <section className="card composition">
-            <Head title="Из чего продажи" />
-            <p className="subtle">
-              {dates} · {formatDuration(stats.totals.workedMinutes)} в работе
-            </p>
+          </Card>
+          <Card title="Из чего продажи" description={`${dates} · ${formatDuration(stats.totals.workedMinutes)} в работе`}>
             <Mix parts={stats.totals.byKind} base={stats.totals.salesNetMills} />
-          </section>
+          </Card>
         </>
       )}
       {prefs.showRecords && stats.totals.shifts > 0 && <Achievements stats={stats} label={dates} />}
       {prefs.showQuality && numbers && a && a.shifts > 0 && (
-        <section className="card" id="my-compare">
-          <Head title="В сравнении с командой" />
+        <Card id="my-compare" title="В сравнении с командой">
           <QualityCompare numbers={numbers} />
-        </section>
+        </Card>
       )}
     </>,
   );
@@ -402,36 +376,25 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
 function QualityCompare({ numbers }: { numbers: AccountShiftNumbersResponse }) {
   const a = numbers.period.quality,
     b = numbers.team;
-  const rows = [
-    ["Медиана ответа", secs(a.replyMedianSeconds), secs(b?.replyMedianSeconds)],
-    [
-      "Без ответа к концу",
-      a.unansweredAtEnd == null ? "—" : fmt(a.unansweredAtEnd, 1),
-      b?.unansweredAtEnd == null ? "—" : fmt(b.unansweredAtEnd, 1),
-    ],
-    [
-      "ИИ без правки",
-      a.aiUneditedShare == null ? "—" : pct(100 * a.aiUneditedShare),
-      b?.aiUneditedShare == null ? "—" : pct(100 * b.aiUneditedShare),
-    ],
-  ];
   return (
     <>
-      <div className="rCompare noTeam">
-        <div>
-          <small>За смену</small>
-          <small>Я · {a.shifts}</small>
-          <small>Команда · {b?.shifts ?? "—"}</small>
-        </div>
-        {rows.map((x) => (
-          <div key={x[0]}>
-            <span>{x[0]}</span>
-            <b>{x[1]}</b>
-            <span>{x[2]}</span>
-          </div>
-        ))}
-      </div>
-      <p className="rSub">Среднее по закрытым сменам. Каждая смена имеет одинаковый вес.</p>
+      <Compare
+        head={["За смену", <>Я · {a.shifts}</>, <>Команда · {b?.shifts ?? "—"}</>]}
+        rows={[
+          ["Медиана ответа", secs(a.replyMedianSeconds), secs(b?.replyMedianSeconds)],
+          [
+            "Без ответа к концу",
+            a.unansweredAtEnd == null ? "—" : fmt(a.unansweredAtEnd, 1),
+            b?.unansweredAtEnd == null ? "—" : fmt(b.unansweredAtEnd, 1),
+          ],
+          [
+            "ИИ без правки",
+            a.aiUneditedShare == null ? "—" : pct(100 * a.aiUneditedShare),
+            b?.aiUneditedShare == null ? "—" : pct(100 * b.aiUneditedShare),
+          ],
+        ]}
+      />
+      <p className="wb-p-note">Среднее по закрытым сменам. Каждая смена имеет одинаковый вес.</p>
     </>
   );
 }

@@ -1,0 +1,16 @@
+@layer components {
+  .wb-compare > div {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr;
+    align-items: center;
+    gap: 6px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--ui-line-soft);
+    font-size: 13px;
+  }
+  .wb-compare[data-columns="4"] > div { grid-template-columns: 1.25fr 1fr 1fr 1fr; }
+  .wb-compare > div > :not(:first-child) { text-align: right; }
+  .wb-compare small { color: var(--ui-text-3); font-size: 12px; }
+  .wb-compare span { color: var(--ui-text-2); }
+  .wb-compare b { font-weight: 560; white-space: nowrap; }
+}

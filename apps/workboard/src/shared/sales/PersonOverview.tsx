@@ -1,16 +1,16 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, Target, X } from "lucide-react";
+import { Button, Card, IconButton, Select } from "@agency_hub_core/ui";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { salesByDay } from "./byPerson";
 import { Trend } from "@/shared/ui/Trend";
 import { PreviewLink } from "@/app/Preview";
 import { display, metrics, ratio } from "@/shared/personalMetrics";
-import { Change } from "@/shared/ui/Change";
-import { Head } from "@/shared/ui/ui";
+import { MetricDelta } from "@/shared/MetricDelta";
 import { day, money, pct, span } from "@/shared/format";
 import { journalDates, rowCaption, type DayRange, type JournalItem, type Row, type SalesDay } from "./salesDays";
 import type { OpenShift } from "./HomeJournal";
-import "@/shared/ui/personal-studio.css";
+import "@/shared/ui/home.css";
 import "./person-overview.css";
 
 const choices = ["sales", "pace", "reply", "ppv"] as const;
@@ -52,6 +52,7 @@ export function PersonOverview({ row, items, range, prior, selected, measure, up
   const current = picked ?? report.list.at(-1);
   const metric = current ? choices.find((key) => key === measure) ?? "sales" : "sales";
   const daily = metric === "sales";
+  const several = daily && report.list.length > 1;
   const dayIndex = days.indexOf(report);
   const shiftIndex = current ? shifts.indexOf(current) : -1;
   const shiftPoints = shifts.map(shiftPoint);
@@ -69,34 +70,40 @@ export function PersonOverview({ row, items, range, prior, selected, measure, up
   const parts = breakdown(report);
   const periodParts = breakdown(total);
   return (
-    <section className="homegrid personalgrid person-overview" id="row-summary" tabIndex={-1} aria-label={"Аналитика · " + row.personName}>
-      <section className="card analytics">
-        <Head title={row.personName} extra={
-          <div className="row gap8 overview-steps">
-            <button type="button" className="iconbtn" aria-label={daily ? "Предыдущий день" : "Предыдущая смена"} disabled={active === 0}
-              onClick={() => choose(pointKey(active - 1))}><ChevronLeft size={17} /></button>
-            <span>{daily || !current ? day(report.date, true) : journalDates(current)}
-              {daily && report.list.length > 1 ? (
-                <select aria-label="Смена для показателей" value={current?.key} onChange={(e) => choose(e.target.value)}>
-                  {report.list.map((s) => <option key={s.key} value={s.key}>{hours(s)}</option>)}
-                </select>
-              ) : current ? " · " + hours(current) : " · Без смены"}
+    <section className="wb-home-grid person-overview" id="row-summary" tabIndex={-1} aria-label={"Аналитика · " + row.personName}>
+      <Card
+        className="wb-chart-card wb-period-card"
+        title={row.personName}
+        actions={
+          <>
+            <IconButton size="sm" variant="secondary" icon={ChevronLeft} label={daily ? "Предыдущий день" : "Предыдущая смена"} disabled={active === 0}
+              onClick={() => choose(pointKey(active - 1))} />
+            <span className="overview-when">{daily || !current ? day(report.date, true) : journalDates(current)}
+              {!current ? " · Без смены" : !several && " · " + hours(current)}
             </span>
-            <button type="button" className="iconbtn" aria-label={daily ? "Следующий день" : "Следующая смена"} disabled={active + 1 === points.length}
-              onClick={() => choose(pointKey(active + 1))}><ChevronRight size={17} /></button>
-            <button type="button" className="iconbtn" aria-label="Вернуться ко всей команде" title="Вся команда" onClick={close}><X size={16} /></button>
-          </div>
-        } />
-        <div className="metrics" role="group" aria-label="Продажи за день и показатели смены">
+            {several && (
+              <span className="w-36">
+                <Select className="h-8 text-14" aria-label="Смена для показателей" value={current?.key} onChange={(e) => choose(e.target.value)}>
+                  {report.list.map((s) => <option key={s.key} value={s.key}>{hours(s)}</option>)}
+                </Select>
+              </span>
+            )}
+            <IconButton size="sm" variant="secondary" icon={ChevronRight} label={daily ? "Следующий день" : "Следующая смена"} disabled={active + 1 === points.length}
+              onClick={() => choose(pointKey(active + 1))} />
+            <IconButton size="sm" icon={X} label="Вернуться ко всей команде" title="Вся команда" onClick={close} />
+          </>
+        }
+      >
+        <div className="wb-figures" role="group" aria-label="Продажи за день и показатели смены">
           {choices.map((key) => (
-            <button type="button" key={key} className="kpi" aria-pressed={metric === key}
+            <button type="button" key={key} className="wb-figure" aria-pressed={metric === key}
               disabled={key !== "sales" && !current}
               onClick={() => update({ salesMetric: key === "sales" ? "" : key, salesShift: current?.key ?? report.date })}
               title={key === "sales" ? "Все продажи за " + day(report.date) + " после комиссии площадки, включая зачтённые отдельно" : metrics[key].hint}>
-              <span className="kpiName">{key === "sales" ? "Продажи за день" : metrics[key].title}</span>
-              <span className="kpiFigure">
+              <span className="wb-figure__name">{key === "sales" ? "Продажи за день" : metrics[key].title}</span>
+              <span className="wb-figure__value">
                 <strong>{display(key, now[key] ?? null)}</strong>
-                <Change id={key} now={now[key] ?? null} before={before[key] ?? null} />
+                <MetricDelta id={key} now={now[key] ?? null} before={before[key] ?? null} />
               </span>
             </button>
           ))}
@@ -109,27 +116,26 @@ export function PersonOverview({ row, items, range, prior, selected, measure, up
             {metric === "ppv" && current.ppv && " · Куплено " + current.ppv.bought + " из " + current.ppv.sent}
           </>}</span>
           <PreviewLink login={row.key} />
-          {current && <button type="button" className="all" onClick={() => open(current)}>Открыть смену <ArrowUpRight size={15} /></button>}
+          {current && <Button size="sm" variant="ghost" onClick={() => open(current)}>Открыть смену <ArrowUpRight size={16} /></Button>}
         </div>
-      </section>
-      <section className="card goal">
-        <Head title={<><Target size={19} />Итог периода</>} />
-        <div className="goalbody">
-          <div className="goallabel">Продажи · {span(range.from, range.to)}</div>
-          <div className="goalvalues"><strong>{money(total.salesNetMills)}</strong></div>
+      </Card>
+      <Card className="wb-goal" title={<span className="flex items-center gap-2"><Target size={19} />Итог периода</span>}>
+        <div className="overview-sum">
+          <div className="wb-goal__label">Продажи · {span(range.from, range.to)}</div>
+          <div className="wb-goal__sum"><strong>{money(total.salesNetMills)}</strong></div>
           {progress !== null && prev != null ? (
             <>
               <progress aria-label="К прошлому периоду" max={1} value={Math.min(1, Math.max(progress, 0))} />
-              <div className="goaltail" title={prior}>
+              <div className="wb-goal__tail" title={prior}>
                 <span>Было {money(prev)}</span>
                 <b>{progress > 1 ? "+" : ""}{pct((progress - 1) * 100)}</b>
               </div>
             </>
-          ) : <div className="goallabel">Нет базы для сравнения</div>}
-          <div className="goallabel overview-total">{rowCaption(total)}{total.perHourMills != null && " · " + money(total.perHourMills) + " в час"}</div>
-          {periodParts && <div className="goallabel">{periodParts}</div>}
+          ) : <div className="wb-goal__label">Нет базы для сравнения</div>}
+          <div className="wb-goal__label overview-total">{rowCaption(total)}{total.perHourMills != null && " · " + money(total.perHourMills) + " в час"}</div>
+          {periodParts && <div className="wb-goal__label">{periodParts}</div>}
         </div>
-      </section>
+      </Card>
     </section>
   );
 }

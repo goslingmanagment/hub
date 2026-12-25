@@ -1,28 +1,20 @@
 @layer components {
-  .wb-studio .person-overview { scroll-margin-top: 20px; outline: none; }
-  .wb-studio .person-overview .overview-steps { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ui-text-2); }
-  .wb-studio .person-overview .overview-steps .iconbtn { border: 1px solid var(--wb-border); height: 30px; width: 30px; }
-  .wb-studio .person-overview .overview-steps .iconbtn:disabled { opacity: .38; }
-  .wb-studio .person-overview .overview-steps select { margin-left: 6px; cursor: pointer; color: inherit; background: var(--ui-surface); }
-  .wb-studio .person-overview .overview-steps .iconbtn:last-child { margin-left: 6px; border-color: transparent; }
-  .wb-studio .person-overview .kpiFigure { flex-wrap: wrap; row-gap: 3px; }
-  .wb-studio .person-overview .wb-plot-tip span { display: block; white-space: pre; }
-  .wb-studio .person-overview .kpi:disabled { cursor: default; }
-  .wb-studio .person-overview .kpi:disabled .kpiName { color: var(--ui-text-3); }
-  .wb-studio .person-overview .overview-total { margin: 14px 0 2px; }
-  .wb-studio .person-overview .overview-tail {
+  .person-overview { scroll-margin-top: 20px; outline: none; }
+  .overview-when { color: var(--ui-text-2); font-size: 13px; }
+  .person-overview .wb-plot-tip span { display: block; white-space: pre; }
+  .overview-total { margin: 14px 0 2px; }
+  .overview-tail {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px;
-    color: var(--ui-text-3); font-size: 12.5px; line-height: 1.5;
+    color: var(--ui-text-3); font-size: 13px;
   }
-  .wb-studio .person-overview .overview-tail button { margin-left: auto; color: var(--ui-accent); }
-  .wb-studio .person-overview .goal h2 { color: var(--goal-ink); }
+  .overview-tail .ui-btn { margin: 0 -12px 0 auto; }
   @container daily (max-width: 1030px) {
-    .wb-studio .homegrid.personalgrid.person-overview { grid-template-columns: minmax(0, 1fr); }
-    .wb-studio .person-overview .goal { min-height: 0; background-position: center 32%; }
-    .wb-studio .person-overview .goalbody { max-width: 370px; margin-top: 12px; }
+    .wb-home-grid.person-overview { grid-template-columns: minmax(0, 1fr); }
+    .person-overview .wb-goal { min-height: 0; background-position: center 32%; }
+    .overview-sum { max-width: 370px; }
   }
   @container daily (min-width: 700px) and (max-width: 1030px) {
-    .wb-studio .person-overview .goal::after {
+    .person-overview .wb-goal > .ui-card__body::after {
       position: absolute;
       inset: 0 0 0 410px;
       margin: 0;
@@ -30,10 +22,8 @@
     }
   }
   @container daily (max-width: 620px) {
-    .wb-studio .person-overview .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
-    .wb-studio .person-overview .overview-steps { font-size: 12px; gap: 4px; flex-wrap: wrap; }
-    .wb-studio .person-overview .overview-steps .iconbtn { flex: none; }
-    .wb-studio .person-overview .overview-steps span { max-width: calc(100% - 112px); }
-    .wb-studio .person-overview .overview-tail button { margin-left: 0; }
+    .person-overview .wb-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+    .overview-when { flex: 1; text-align: center; }
+    .overview-tail .ui-btn { margin-left: -12px; }
   }
 }
