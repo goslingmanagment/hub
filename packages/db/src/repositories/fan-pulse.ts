@@ -99,8 +99,10 @@ export type PulseMember = {
 /** Whose hand a queued task is in: the login, and the person's name. */
 type PulseHand = { login: number; by: string | null };
 
-/** Until when a send on another page counts for the pause here. */
-const CONTACT_WINDOW = 60 * DAY;
+/** Keep sibling contact evidence as long as the personal tail and its mailing classifications.
+ * The longest retry is itself 60 days. Dropping the send on day 60 would erase its deadline. */
+export const PULSE_TALK_DAYS = 175;
+const CONTACT_WINDOW = PULSE_TALK_DAYS * DAY;
 
 /** What the team and the platform say of a fan, before a viewer and a moment. Instants are unix ms. */
 type PulseAccessFacts = FanAccountStateFacts & {
@@ -526,8 +528,6 @@ export type PulseSentEvent = [
   until?: PulseEvent[11],
 ];
 export type PulseChat = Omit<PulseTalk, "events" | "incoming"> & { events: PulseSentEvent[]; /** The oldest message read. */ first?: Date | null };
-/** How far back a chat's personal tail is read, days. */
-export const PULSE_TALK_DAYS = 175;
 
 /** One text at one price the page sent to many chats within one clock hour (its start, unix seconds). */
 export type PulseBurst = { hour: number; fingerprint: string; price: string };

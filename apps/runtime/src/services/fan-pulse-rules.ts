@@ -394,7 +394,7 @@ export function pulseReading(a: PulseAccount, talk: PulseTalk | undefined, now: 
   };
   return rowsOf({
     a, reading, row, now, cue: once(() => findPulseCue(events, now)),
-    clockOf: (peer) => contactClock(inputs, incoming, context.sent, ms(a.firstPaid), peer, ms(earlier?.at)),
+    clockOf: (peer) => contactClock(inputs, incoming, context.sent, ms(a.firstPaid), peer, talk?.partial ? 0 : ms(a.olderOut?.at)),
     sent: events.filter((e) => e[1] === "out" && e[0] > now - 30 * DAY),
     tail: events.filter((e) => e[1] !== "bulk").slice(-20),
   });

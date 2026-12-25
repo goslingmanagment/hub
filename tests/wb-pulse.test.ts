@@ -66,7 +66,7 @@ const cases: Record<string, { one: FanReading; turns: string[] }> = {
     }),
     turns: ["10T15:20:00", "10T18:00:00", "11T00:00:00"],
   },
-  "the last word before the tail, and the team's leaving the two months": {
+  "the last words roll off the tail as a sibling retry comes due": {
     one: reading([fan(NOW - 175 * DAY + 3 * HOUR + 10_000), team(NOW - 175 * DAY + 5 * HOUR + 10_000)], { contacts: [[2, NOW - 60 * DAY + 8 * HOUR + 10_000, "Bob", "mia-2"]] }),
     turns: [],
   },
@@ -82,6 +82,67 @@ const cases: Record<string, { one: FanReading; turns: string[] }> = {
 };
 
 describe("a fan's row", () => {
+  it("keeps a second retry on its original date when the first one leaves the chat tail", async () => {
+    const sent = NOW - 60 * DAY;
+    const first = NOW - 195 * DAY;
+    const initial = reading([team(first), team(sent, null)], {}, {
+      olderIn: new Date(NOW - 210 * DAY), member: { ...member, lastPaid: new Date(NOW - 210 * DAY) },
+    });
+    const around = { hands: HANDS, live: new Set<string>() };
+    const expected = { shift: false, nextCheck: new Date(NOW).toISOString(), contact: { attempts: 2, interval: 60 } };
+    expect(fanAnswersAt(initial, around, sent).fan).toMatchObject(expected);
+    expect(fanAnswersAt(initial, around, NOW - 1).fan).toMatchObject(expected);
+
+    // The same old attempt must be available on a clean read without taking over the last sender.
+    const tail = reading([team(sent, null)]).chat!;
+    const execute = vi.fn().mockResolvedValueOnce({ rows: [tail] })
+      .mockResolvedValueOnce({ rows: [{ conversation: "33", at: initial.olderIn }] })
+      .mockResolvedValueOnce({ rows: [{ conversation: "33", at: new Date(first), author: "Earlier" }] });
+    const { olderOut } = await readTalks({ execute }, 1, ["33"], [], { asOf: new Date(NOW - 1) }, new Set(["33"]));
+    const fresh = { ...initial, chat: tail, olderOut: olderOut[0] ?? null };
+    expect(fanAnswersAt(fresh, around, NOW - 1).fan).toMatchObject({ ...expected, author: null });
+    expect(fanAnswersAt(fresh, around, NOW).fan).toMatchObject({
+      shift: true, lane: "check", reconnect: false, nextCheck: expected.nextCheck, contact: { stage: "backlog", attempts: 2 },
+    });
+  });
+
+  it("does not restore attempts before a reply, before payment or beyond the history available at the last send", () => {
+    const sent = NOW - 25 * DAY;
+    const prior = NOW - 183 * DAY;
+    const count = (reply: number, paid: number, at: number) => {
+      const one = reading([team(sent)], {}, {
+        olderIn: new Date(reply), olderOut: { at: new Date(at), author: "Earlier" },
+        member: { ...member, firstPaid: new Date(paid), lastPaid: new Date(paid) },
+      });
+      return fanAnswersAt(one, { hands: HANDS, live: new Set() }, NOW).fan.contact?.attempts;
+    };
+    const old = NOW - 240 * DAY;
+    expect(count(old, old, prior)).toBe(2);
+    expect(count(prior + DAY, old, prior)).toBe(1);
+    expect(count(old, prior + DAY, prior)).toBe(1);
+    expect(count(old, old, sent - 176 * DAY)).toBe(1);
+  });
+
+  it("keeps a visible sibling attempt through the deadline without exposing it to a restricted reader", () => {
+    const sent = NOW - 60 * DAY;
+    const at = (here: number, there: number, pages: number[], time: number) => {
+      const one = reading([team(here)], { contacts: [[2, there, "Other", "peer"]] }, {
+        olderIn: new Date(NOW - 230 * DAY), member: { ...member, lastPaid: new Date(NOW - 230 * DAY) },
+      });
+      const stored = fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(time));
+      const viewer = { userId: LENA, relatedPages: new Map([[1, new Set(pages)]]) } as unknown as WbViewer;
+      return pulseKind.forViewer(stored as never, viewer) as WbPulseDoc;
+    };
+    const first = sent - 40 * DAY;
+    const due = new Date(NOW).toISOString();
+    expect(at(sent, sent - 61 * DAY, [1, 2], NOW)).toMatchObject({ contact: { attempts: 1, interval: 30 } });
+    expect(at(sent, first, [1, 2], NOW - 1)).toMatchObject({ shift: false, nextCheck: due, contact: { attempts: 2 } });
+    expect(at(first, sent, [1, 2], NOW)).toMatchObject({ shift: true, nextCheck: due, otherContact: { author: "Other" } });
+    expect(at(first, sent, [1, 2], NOW + DAY)).toMatchObject({ shift: true, nextCheck: due });
+    expect(at(first, sent, [1], NOW - 1)).toMatchObject({ shift: false, nextCheck: null, contact: null, otherContact: null });
+    expect(at(first, sent, [1], NOW)).toMatchObject({ shift: true, otherContact: null });
+  });
+
   it("wakes at the exact end of a repeat pause even if the fan has been quiet for 90 days", () => {
     const due = NOW + 37 * MINUTE + 123;
     const one = reading([fan(due - 105 * DAY), team(due - 30 * DAY)], {}, {

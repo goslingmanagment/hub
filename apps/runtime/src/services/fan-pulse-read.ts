@@ -3,7 +3,7 @@ import { pulseOlderIncoming, pulseOlderOutgoing, pulseTalks, type Database, type
 import { midnightOf } from "./fan-pulse-metrics.ts";
 import { contactHistoryStart } from "./fan-pulse-report.ts";
 
-/** The chats' personal tails and, for those with no word of the fan or of the team in it, the last one before. */
+/** The chats' personal tails and the last words before them for a missing side or a continuing silence. */
 export async function readTalks(db: Pick<Database, "execute">, page: number, conversations: readonly string[], bursts: readonly PulseBurst[],
   read: PulseRead, complete: ReadonlySet<string>): Promise<{
   talks: PulseChat[]; older: { conversation: string; at: Date }[]; olderOut: { conversation: string; at: Date; author: string | null }[];
@@ -22,5 +22,9 @@ export async function readTalks(db: Pick<Database, "execute">, page: number, con
     const found = new Set(talks.filter((talk) => talk.partial || talk.events.some((e) => e[1] === kind)).map((talk) => talk.conversation));
     return conversations.filter((one) => !found.has(one));
   };
-  return { talks, older: await pulseOlderIncoming(db, page, missing("in"), read), olderOut: await pulseOlderOutgoing(db, page, missing("out"), read) };
+  // With no fan reply in the tail, a previous attempt just outside it can still
+  // distinguish a second retry from a first. Only the time and sender are needed.
+  const quiet = missing("in");
+  const prior = [...new Set([...quiet, ...missing("out")])];
+  return { talks, older: await pulseOlderIncoming(db, page, quiet, read), olderOut: await pulseOlderOutgoing(db, page, prior, read) };
 }
