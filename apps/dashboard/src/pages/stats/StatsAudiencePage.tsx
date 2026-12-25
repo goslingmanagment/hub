@@ -14,7 +14,7 @@ import {
 } from "@/components/creator-stats/AudiencePanels";
 import { AUDIENCE_CADENCE, expectedWindow, freshness, sourceLabel } from "@/components/creator-stats/creator-stats-model";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { PERIOD_LABELS } from "@agency_hub_core/ui/console/period";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 
 import { CardSkeleton, HowCounted, QueryGate, StatsHeader, StatsNotices } from "./StatsScreen.js";
 import { useStatsPage } from "./useStatsPage.js";

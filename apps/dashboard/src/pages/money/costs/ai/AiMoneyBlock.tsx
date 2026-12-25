@@ -12,8 +12,8 @@ import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAiUsd, formatCount, formatDate, formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
-import { AI_ACCOUNT_STATUS, VOICE_STATUS } from "@agency_hub_core/ui/console/statusWords";
-import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
+import { AI_ACCOUNT_STATUS, VOICE_STATUS } from "@agency_hub_core/ui/statusWords";
+import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 import { callsWord, daysLeftLabel } from "./aiShared.js";
 
 const working = (account: AdminAiAccount) => account.enabled && account.configured && account.status === "active";

@@ -1,23 +1,17 @@
-import "@agency_hub_core/ui/styles/console.css";
-import "@agency_hub_core/ui/styles/console-pages.css";
-import "@/shared/ui/console-kit.css";
-import { PageFilter } from "@/shared/PageFilter";
-import { usePageFilter } from "@/shared/usePageFilter";
-import { usePages } from "@/shared/usePages";
-import { useMe } from "@/shared/useMe";
-import { SalesHeader } from "./parts";
 import { useState } from "react";
 import type { PageMassMessagesResponse } from "@agency_hub_core/contracts";
-import { usePageMassMessages, type MassMessageList } from "./massMessagesData";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Badge, EmptyState, ErrorState, Pagination, Section, Segmented, TableSkeleton, cx } from "@agency_hub_core/ui";
 import { formatCount, formatDate, formatMills } from "@agency_hub_core/look/format";
-import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { useListParams } from "@agency_hub_core/ui/console/listParams";
+import { listOffset } from "@agency_hub_core/ui/fanLinks";
+import { useListParams } from "@agency_hub_core/ui/listParams";
+import { PageFilter } from "@/shared/PageFilter";
+import { Tiles, TilesSkeleton } from "@/shared/Tiles";
+import { useMe } from "@/shared/useMe";
+import { usePageFilter } from "@/shared/usePageFilter";
+import { usePages } from "@/shared/usePages";
+import { usePageMassMessages, type MassMessageList } from "./massMessagesData";
+import { SalesHeader } from "./parts";
 
 const LIMIT = 50;
 
@@ -71,9 +65,9 @@ function money(value: number | null): string {
 /** One text cell: two lines, a click opens all of it. */
 function TextCell({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false);
-  if (!text) return <span className="text-ink-3">без текста</span>;
+  if (!text) return <span className="sales-quiet">без текста</span>;
   return (
-    <button type="button" className={`mass-text ${open ? "is-open" : ""}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+    <button type="button" className={cx("mass-text", !open && "sales-clamp")} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {text}
     </button>
   );
@@ -82,31 +76,23 @@ function TextCell({ text }: { text: string | null }) {
 function Automations({ items }: { items: PageMassMessagesResponse["automations"] }) {
   const active = (items ?? []).filter((item) => item.missingSince === null);
   return (
-    <section className="card" aria-labelledby="mass-auto-title">
-      <div className="card-header">
-        <div>
-          <h2 id="mass-auto-title" className="card-title">Автосообщения</h2>
-          <p className="card-description">Что страница пишет сама: на подписку, фоллов, продление, чаевые.</p>
-        </div>
-      </div>
-      {!items ? <TableSkeleton rows={3} columns={4} /> : active.length === 0 ? (
-        <div className="card-body"><p className="fan-muted-line">Автосообщений нет.</p></div>
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table fan-table">
+    <Section title="Автосообщения" description="Что страница пишет сама: на подписку, фоллов, продление, чаевые.">
+      {!items ? <TableSkeleton rows={3} columns={4} /> : active.length === 0 ? <p className="sales-sub">Автосообщений нет.</p> : (
+        <div className="ui-table-wrap">
+          <table className="ui-table mass-table">
             <thead><tr><th scope="col">Когда</th><th scope="col">Задержка</th><th scope="col">Пауза</th><th scope="col">Текст</th></tr></thead>
             <tbody>
               {active.map((item) => (
                 <tr key={item.automationRef}>
                   <td>
                     <div>{item.triggerType === null ? "—" : TRIGGERS[item.triggerType] ?? "Другое событие"}</div>
-                    {item.tierName && <div className="fan-cell-sub">уровень {item.tierName}</div>}
+                    {item.tierName && <div className="sales-sub">уровень {item.tierName}</div>}
                   </td>
                   <td>{delay(millisOf(item.delayMs, item.delaySeconds))}</td>
-                  <td>{millisOf(item.cooldownMs, item.cooldownSeconds) ? delay(millisOf(item.cooldownMs, item.cooldownSeconds)) : <span className="text-ink-3">—</span>}</td>
-                  <td className="mass-auto-text">
+                  <td>{millisOf(item.cooldownMs, item.cooldownSeconds) ? delay(millisOf(item.cooldownMs, item.cooldownSeconds)) : <span className="sales-quiet">—</span>}</td>
+                  <td className="mass-auto">
                     <span className="whitespace-pre-wrap">{item.messageText ?? ""}</span>
-                    {item.attachmentCount > 0 && <span className="badge mass-attach">вложений: {item.attachmentCount}</span>}
+                    {item.attachmentCount > 0 && <> <Badge>вложений: {item.attachmentCount}</Badge></>}
                   </td>
                 </tr>
               ))}
@@ -114,7 +100,7 @@ function Automations({ items }: { items: PageMassMessagesResponse["automations"]
           </table>
         </div>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -127,42 +113,35 @@ function MassMessagesPage({ page }: { page: string }) {
   const query = usePageMassMessages(page, list, LIMIT, offset);
   const data = query.data;
 
+  if (!data && query.isError) return <ErrorState onRetry={query.refetch} />;
   return (
-    <div className="pc-mass">
-      {!data ? (
-        query.isError ? <NoAnswerPanel retry={query.refetch} /> : <><StatCardSkeleton count={3} /><TableSkeleton rows={8} columns={7} /></>
-      ) : (
+    <>
+      {!data ? <><TilesSkeleton count={3} sub /><TableSkeleton rows={8} columns={7} /></> : (
         <>
-          <div>
-            <StatGrid className="mass-tiles">
-              <Stat label="Заработали" value={formatMills(data.totals.salesNetMills)} meta={`${formatCount(data.totals.salesCount)} ${ruPlural(data.totals.salesCount, "продажа", "продажи", "продаж")}, чаевые ${formatMills(data.totals.tipsMills)}`} />
-              <Stat label="Отправлено" value={formatCount(data.totals.sent)} meta={`${formatCount(data.total)} ${ruPlural(data.total, "рассылка", "рассылки", "рассылок")}`} />
-              <Stat label="Прочитали" value={formatCount(data.totals.read)} meta={percent(data.totals.read, data.totals.sent) ?? "—"} />
-            </StatGrid>
-            <p className="fan-muted-line mass-note">После комиссии, как в статистике рассылок Fansly.</p>
+          <div className="mass-totals">
+            <Tiles label="Итого по рассылкам" tiles={[
+              { label: "Заработали", value: formatMills(data.totals.salesNetMills), sub: `${formatCount(data.totals.salesCount)} ${ruPlural(data.totals.salesCount, "продажа", "продажи", "продаж")}, чаевые ${formatMills(data.totals.tipsMills)}` },
+              { label: "Отправлено", value: formatCount(data.totals.sent), sub: `${formatCount(data.total)} ${ruPlural(data.total, "рассылка", "рассылки", "рассылок")}` },
+              { label: "Прочитали", value: formatCount(data.totals.read), sub: percent(data.totals.read, data.totals.sent) ?? "—" },
+            ]} />
+            <p className="sales-sub">После комиссии, как в статистике рассылок Fansly.</p>
           </div>
-          <section className="card" aria-labelledby="mass-list-title">
-            <div className="card-header">
-              <h2 id="mass-list-title" className="card-title">Массовые рассылки</h2>
-              <Segmented label="Список" value={list} onChange={(next) => update({ list: next === "all" ? null : next })} options={LISTS} />
-            </div>
-            <div className={`table-wrap ${query.isFetching && !query.isLoading ? "is-refreshing" : ""}`}>
-              <table className="data-table fan-table mass-table">
+          <Section title="Массовые рассылки" actions={<Segmented label="Список" value={list} onChange={(next) => update({ list: next === "all" ? null : next })} options={LISTS} />}>
+            <div className="ui-table-wrap">
+              <table className={cx("ui-table mass-table", query.isFetching && "ui-table--refreshing")}>
                 <thead>
                   <tr>
                     <th scope="col">Дата</th>
                     <th scope="col">Текст</th>
-                    <th scope="col" className="num">Отправлено</th>
-                    <th scope="col" className="num">Прочитали</th>
+                    <th scope="col" className="ui-table__num">Отправлено</th>
+                    <th scope="col" className="ui-table__num">Прочитали</th>
                     <th scope="col">Предложение</th>
-                    <th scope="col" className="num">Продаж</th>
-                    <th scope="col" className="num">Заработали</th>
+                    <th scope="col" className="ui-table__num">Продаж</th>
+                    <th scope="col" className="ui-table__num">Заработали</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 && (
-                    <tr><td colSpan={7} className="fan-empty-row"><div className="empty"><p className="empty-title">Рассылок в этом списке нет</p></div></td></tr>
-                  )}
+                  {data.rows.length === 0 && <tr className="ui-table__empty"><td colSpan={7}><EmptyState compact title="Рассылок в этом списке нет" /></td></tr>}
                   {data.rows.map((row) => {
                     const at = row.scheduledFor ?? row.createdAt;
                     const offer = [row.offeredMedia > 0 ? `медиа ${row.offeredMedia}` : null, row.offeredBundles > 0 ? `наборы ${row.offeredBundles}` : null].filter(Boolean).join(", ");
@@ -170,27 +149,27 @@ function MassMessagesPage({ page }: { page: string }) {
                       <tr key={`${row.list}:${row.broadcastRef}`}>
                         <td>
                           <div>{at ? formatDate(at) : "—"}</div>
-                          {list === "all" && LIST_NOTE[row.list] && <div className="fan-cell-sub">{LIST_NOTE[row.list]}</div>}
+                          {list === "all" && LIST_NOTE[row.list] && <div className="sales-sub">{LIST_NOTE[row.list]}</div>}
                         </td>
-                        <td className="mass-text-cell"><TextCell text={row.text} /></td>
-                        <td className="num">{row.sent === null ? "—" : formatCount(row.sent)}</td>
-                        <td className="num">
+                        <td className="mass-words"><TextCell text={row.text} /></td>
+                        <td className="ui-table__num">{row.sent === null ? "—" : formatCount(row.sent)}</td>
+                        <td className="ui-table__num">
                           <div>{row.read === null ? "—" : formatCount(row.read)}</div>
-                          {percent(row.read, row.sent) && <div className="fan-cell-sub">{percent(row.read, row.sent)}</div>}
+                          {percent(row.read, row.sent) && <div className="sales-sub">{percent(row.read, row.sent)}</div>}
                         </td>
                         <td>
-                          {offer === "" ? <span className="text-ink-3">—</span> : (
+                          {offer === "" ? <span className="sales-quiet">—</span> : (
                             <>
-                              <div className="mass-offer">{offer}</div>
-                              {row.minPriceMills !== null && <div className="fan-cell-sub">{row.minPriceMills === row.maxPriceMills ? money(row.minPriceMills) : `${money(row.minPriceMills)}–${money(row.maxPriceMills)}`}</div>}
+                              <div className="ui-table__nowrap">{offer}</div>
+                              {row.minPriceMills !== null && <div className="sales-sub">{row.minPriceMills === row.maxPriceMills ? money(row.minPriceMills) : `${money(row.minPriceMills)}–${money(row.maxPriceMills)}`}</div>}
                             </>
                           )}
                         </td>
-                        <td className="num">{row.salesCount === null ? "—" : formatCount(row.salesCount)}</td>
-                        <td className="num">
+                        <td className="ui-table__num">{row.salesCount === null ? "—" : formatCount(row.salesCount)}</td>
+                        <td className="ui-table__num">
                           <div>{money(row.salesNetMills)}</div>
-                          {row.salesPendingMills ? <div className="fan-cell-sub">в холде {money(row.salesPendingMills)}</div> : null}
-                          {row.tipsMills ? <div className="fan-cell-sub">чаевые {money(row.tipsMills)}</div> : null}
+                          {row.salesPendingMills ? <div className="sales-sub">в холде {money(row.salesPendingMills)}</div> : null}
+                          {row.tipsMills ? <div className="sales-sub">чаевые {money(row.tipsMills)}</div> : null}
                         </td>
                       </tr>
                     );
@@ -199,31 +178,30 @@ function MassMessagesPage({ page }: { page: string }) {
               </table>
             </div>
             {data.total > 0 && <Pagination offset={offset} limit={LIMIT} total={data.total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
-          </section>
+          </Section>
         </>
       )}
-      {(data || !query.isError) && <Automations items={data?.automations} />}
-    </div>
+      <Automations items={data?.automations} />
+    </>
   );
 }
 
-/**
- * «Что продаёт → Рассылки» (products package M): the console's «Рассылки», moved as it was, under the tabs of «Что
- * продаёт». One Fansly page; the owner's (Hub answers the owner alone).
- */
+/** «Продажи → Рассылки»: one Fansly page's, the owner's (Hub answers the owner alone). */
 export function MassMessagesTab() {
   const { isOwner } = useMe();
   const { page } = usePageFilter();
   const pages = usePages();
   const fansly = (pages.data ?? []).filter((item) => item.platform === "fansly");
   return (
-    <div className="console-kit">
+    <>
       <SalesHeader period={false} pageFilter={<PageFilter pages={fansly} everyPage={false} />} meta="Рассылки Hub собирает только у страниц Fansly." />
-      {!isOwner
-        ? <div className="empty"><p className="empty-title">Рассылки видит владелец.</p></div>
-        : page
-          ? <MassMessagesPage key={page} page={page} />
-          : <div className="empty"><p className="empty-title">Рассылки ведутся по одной странице Fansly</p><div className="empty-actions"><PageFilter pages={fansly} everyPage={false} /></div></div>}
-    </div>
+      <div className="wb-content">
+        {!isOwner
+          ? <EmptyState title="Рассылки видит владелец." />
+          : page
+            ? <MassMessagesPage key={page} page={page} />
+            : <EmptyState title="Рассылки ведутся по одной странице Fansly" action={<PageFilter pages={fansly} everyPage={false} />} />}
+      </div>
+    </>
   );
 }

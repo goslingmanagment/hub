@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation, useSearchParams } from "react-router";
-import { Activity, ArrowLeftRight, ChevronDown, ChevronUp, Download, Inbox, Menu, MessageCircle, RefreshCw, Search, Sparkles, Timer, TrendingUp, X } from "lucide-react";
+import { Activity, ArrowLeftRight, ChevronDown, ChevronUp, Download, Inbox, Menu, MessageCircle, RefreshCw, RotateCw, Search, Sparkles, Timer, TrendingUp, X } from "lucide-react";
 import {
   shiftReviewSummary,
   type ShiftReviewChatLine,
@@ -10,14 +10,13 @@ import {
   type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import { platformWord } from "@agency_hub_core/look/words";
-import { Skeleton } from "@agency_hub_core/ui";
+import { Button, IconButton, Skeleton, Tabs } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { atSecond, day, exactTime, fmt, money, secs } from "@/shared/format";
-import { Tabs } from "@/shared/ui/ui";
 import { reviewChatQuery, reviewSearchQuery, shiftOf } from "./data";
 import { alias, badgeTone } from "./conversation";
 import { ReviewHeader, ShiftReport } from "./Header";
@@ -25,7 +24,7 @@ import { readingIn, useAlign, usePlotHeight, type Reading } from "./pinned";
 import { figuresOf, utteranceOf } from "./project";
 import { hourly, inShift, MetricCell, ShiftSales } from "./Sections";
 import { fallback, Marks, origin, sender } from "./Transcript";
-import { tabFrom } from "./tab";
+import { reviewTabs, tabFrom } from "./tab";
 import type { Shift, Tab } from "./types";
 import "./board.css";
 import "./desk.css";
@@ -95,39 +94,23 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
           </button>
         </ReviewHeader>
         <div className="review-toolbar">
-          <Tabs<Tab>
-            label="Раздел смены"
-            active={tab}
-            onChange={move}
-            items={[
-              ["pulse", "Обзор"],
-              ["chats", <>Переписки<span className="cNum">{data.chats.length}</span></>],
-              ["quality", "Качество"],
-              ["sales", "Продажи · " + s.sales.length],
-              ["report", "Отчёт"],
-            ]}
-          />
-          <div className="row gap8">
+          <Tabs label="Раздел смены" items={reviewTabs(tab, move, { chats: data.chats.length, sales: s.sales.length })} />
+          <div className="ml-auto flex items-center gap-2">
             {shift.previousAt && (tab === "pulse" || tab === "quality" || tab === "chats") && (
-              <button className="all" disabled>
-                <ArrowLeftRight size={15} />
-                Сравнить с прошлой
-              </button>
+              <Button size="sm" variant="ghost" icon={ArrowLeftRight} disabled>Сравнить с прошлой</Button>
             )}
-            <button className="iconbtn" disabled aria-label="Обновить смену">
-              <RefreshCw size={16} />
-            </button>
+            <IconButton size="sm" icon={RefreshCw} label="Обновить смену" disabled />
           </div>
         </div>
         {failed && !review && (
-          <button className="all" onClick={retry}>
+          <Button size="sm" variant="ghost" icon={RotateCw} className="self-start" onClick={retry}>
             График и подробный разбор не загрузились. Повторить
-          </button>
+          </Button>
         )}
         {tab === "pulse" && (
           <>
             <Figures data={data} s={s} go={move} />
-            {!failed && query.has("span") && <Docked chart><section className="card cDesk" aria-hidden /></Docked>}
+            {!failed && query.has("span") && <Docked chart><section className="ui-card cDesk" aria-hidden /></Docked>}
             {!failed && !query.has("span") && (
               <>
                 <PlotPlace />
@@ -166,18 +149,18 @@ export default function ReviewPreview({ summary, review, userId, at, back, hold,
 function Figures({ data, s, go }: { data: TeamShiftReviewSummaryResponse; s: Shift; go: (tab: Tab) => void }) {
   const { totals } = data;
   return (
-    <div className="card rStrip">
+    <div className="ui-card rStrip">
       <MetricCell icon={Activity} label="Темп за 10 мин" value="…"
         caption={fmt(totals.messages) + " " + ruPlural(totals.messages, "личное сообщение", "личных сообщения", "личных сообщений")}
-        series={[]} k="pace" now={null} before={null} ink="var(--plot)" onClick={() => go("chats")} />
+        series={[]} k="pace" now={null} before={null} ink="var(--ui-series-1)" onClick={() => go("chats")} />
       <MetricCell icon={Timer} label="Медиана ответа" value={exactTime(totals.replyMedianSeconds)}
         caption={fmt(totals.replies) + " " + ruPlural(totals.replies, "ответ", "ответа", "ответов")}
-        series={[]} k="reply" now={totals.replyMedianSeconds} before={null} ink="var(--purple)" onClick={() => go("quality")} />
+        series={[]} k="reply" now={totals.replyMedianSeconds} before={null} ink="var(--wb-purple)" onClick={() => go("quality")} />
       <MetricCell icon={MessageCircle} label={s.ongoing ? "Сейчас ждут" : "Без ответа к концу"} value={fmt(totals.unanswered)}
         caption={fmt(data.chats.length) + " " + ruPlural(data.chats.length, "чат", "чата", "чатов") + " в смене"}
-        series={[]} k="waiting" now={totals.unanswered} before={null} ink="var(--mint)" onClick={() => go("chats")} />
+        series={[]} k="waiting" now={totals.unanswered} before={null} ink="var(--ui-good)" onClick={() => go("chats")} />
       <MetricCell icon={TrendingUp} label="Продажи в час" value={money(hourly(s))} caption={money(s.salesNetMills) + " за смену"}
-        k="hour" now={hourly(s)} before={null} ink="var(--amber)" onClick={() => go("sales")} />
+        k="hour" now={hourly(s)} before={null} ink="var(--ui-warn-text)" onClick={() => go("sales")} />
     </div>
   );
 }

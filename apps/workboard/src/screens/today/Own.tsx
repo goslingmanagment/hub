@@ -18,6 +18,7 @@ import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
 import { Balance } from "./Balance";
 import type { Days } from "@/shared/personalMetrics";
+import "@/shared/ui/home.css";
 
 /**
  * «Сегодня» of the person who works shifts (products plan §2.3, §3): «От прошлой смены» (a colleague's comment for the
@@ -187,7 +188,7 @@ export function PersonalWork({ days }: { days: Days }) {
   const { list, matters, personal } = useMyMatters(false);
   const waits = matters.length === 1 ? "one" : matters.length === 0 && personal && !list.isPending && !list.isError ? "none" : "many";
   return (
-    <div className="today-work" data-inbox={waits}>
+    <div className="wb-home-grid today-work" data-inbox={waits}>
       <div className="wb-block">
         <MyShift rows={shifts.data && rowsOf(shifts.data.rows)} loading={shifts.isPending} failed={shifts.isError && !shifts.data} simple />
       </div>

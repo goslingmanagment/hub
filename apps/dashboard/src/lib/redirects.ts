@@ -7,7 +7,7 @@
  * rights are checked by the route it lands on.
  */
 import { matchPath } from "react-router";
-import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 import { decodedPath, pathSegment } from "@agency_hub_core/ui/path";
 import { teamPeopleInHub, teamToWorkboard } from "./workboard.js";
 

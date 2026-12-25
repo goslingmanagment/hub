@@ -1,5 +1,5 @@
 import type { CrossPageTransactionListQuery } from "@agency_hub_core/contracts";
-import type { Period, PeriodOption } from "@agency_hub_core/ui/console/periodStore";
+import type { Period, PeriodOption } from "@agency_hub_core/ui/periodStore";
 import { buildFansRoute, resolveDashboardPeriod } from "./navigation.js";
 import type { SubscriberFilter } from "@agency_hub_core/ui/fanLinks";
 export { safeBackTo } from "@agency_hub_core/ui/fanLinks";

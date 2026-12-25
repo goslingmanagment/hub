@@ -8,7 +8,7 @@ import { useAdminCreatePage, useAdminVerifyCredentials } from "@/api/adminPages"
 import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
 import { toast } from "sonner";
-import { isConflict, rawError, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, rawError, toastWriteError } from "@agency_hub_core/ui/settingsFeedback";
 
 type VerifyState = "idle" | "verifying" | "verified" | "verify-failed";
 

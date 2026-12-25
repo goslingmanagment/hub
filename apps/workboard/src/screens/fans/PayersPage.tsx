@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -10,32 +10,23 @@ import {
 import type { SpenderListResponse } from "@agency_hub_core/contracts";
 import { platformWord } from "@agency_hub_core/look/words";
 import { useSpenders } from "@/screens/fans/data";
-import { useDashboardShell } from "@/screens/fans/frame";
-import { usePageFilter } from "@/screens/fans/frame";
-import { Select } from "@agency_hub_core/ui";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { SearchInput } from "@/screens/fans/parts/SearchInput";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { PageHeader } from "@/screens/fans/frame";
-import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
+import { Button, Checkbox, Delta, ErrorState, LinkButton, Menu, QueryNotice, Select, TableSkeleton, cx, type MenuEntry } from "@agency_hub_core/ui";
+import { useListParams } from "@agency_hub_core/ui/listParams";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { changeDirection, formatCount, formatDateTime, formatDayRange, formatMills } from "@agency_hub_core/look/format";
-import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
-import { listOffset } from "@agency_hub_core/ui/fanLinks";
+import { buildFanProfileNavigation, listOffset } from "@agency_hub_core/ui/fanLinks";
 import { pathSegment } from "@agency_hub_core/ui/path";
-import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
+import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/platformUrls";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
+import { useMe } from "@/shared/useMe";
 import { AwaitingNote, FanCell, GoneMark, TierMark } from "./FanCell.js";
 import { awaitingWords, fanName, lastPurchaseKind, periodColumn, periodPhrase, spenderPeriodOf, subscriptionWords, type SubscriptionState } from "./fanWords.js";
-import { EmptyRow, FeedNote, ListBody, ListPages, PastTheEnd, useKept, useListParams, useViewerOfapi } from "./listParts.js";
+import { PageHeader, useFanPage, useFanPages } from "./frame.js";
+import { EmptyRow, FeedNote, HowItCounts, LIST_LIMIT, ListBody, ListTable, PastTheEnd, useKept } from "./listParts.js";
 import { fanAhead } from "./fanAhead.js";
 import { FanPanel, panelKind, type PanelFan } from "./panels/FanPanel.js";
-
-const LIMIT = 50;
+import { SearchInput } from "./parts/SearchInput.js";
 
 type Row = SpenderListResponse["items"][number];
 type SortBy = "creatorNetAmountMills" | "lifetimeCreatorNetAmountMills" | "lastTransactionAt";
@@ -72,20 +63,18 @@ function filterNote(filter: SpenderRetentionStatus): string | null {
  * panels and copies links, nothing is written (design/screens/fans-page.md §2).
  */
 export function PayersPage() {
-  const filter = usePageFilter();
-  const { pages } = useDashboardShell();
-  const { role } = useViewerOfapi();
+  const { page: pageLabel, item: page, setPage } = useFanPage();
+  const pages = useFanPages().data;
+  const { isOwner } = useMe();
   const location = useLocation();
   const navigate = useNavigate();
   const { key: periodKey } = useScreenPeriod();
   const { search, update } = useListParams();
 
-  const pageLabel = filter.page;
-  const pagePlatform = (filter.item?.platform ?? null) as Platform | "telegram" | null;
-  const platforms = useMemo(() => (["fansly", "onlyfans"] as const).filter((one) => pages.some((page) => page.platform === one)), [pages]);
+  const platforms = (["fansly", "onlyfans"] as const).filter((one) => pages?.some((item) => item.platform === one));
   const askedPlatform = search.get("platform");
   const allPlatform: Platform = askedPlatform === "onlyfans" && platforms.includes("onlyfans") ? "onlyfans" : platforms.includes("fansly") ? "fansly" : (platforms[0] ?? "fansly");
-  const platform: Platform = pageLabel ? (pagePlatform === "onlyfans" ? "onlyfans" : "fansly") : allPlatform;
+  const platform: Platform = pageLabel ? (page?.platform === "onlyfans" ? "onlyfans" : "fansly") : allPlatform;
 
   const rawFilter = search.get("filter") ?? "all";
   const retention = (FILTER_KEYS.has(rawFilter) ? rawFilter : "all") as SpenderRetentionStatus;
@@ -109,7 +98,7 @@ export function PayersPage() {
     scope: pageLabel ? "page" : "agency",
     ...(pageLabel ? { pageLabel } : { platform }),
     period: spenderPeriod,
-    limit: LIMIT,
+    limit: LIST_LIMIT,
     offset,
     // «Ждут ответа» has one order: the most money first.
     sortBy: awaiting ? "lifetimeCreatorNetAmountMills" : sortBy,
@@ -153,8 +142,8 @@ export function PayersPage() {
   );
 
   const toolbar = (
-    <div className="table-toolbar fan-toolbar">
-      <div className="fan-toolbar-filters">
+    <div className="fan-toolbar">
+      <div className="fan-filters">
         {/* Two lists, not two rows of segments: one toolbar row under the header's period and the tabs. */}
         {!pageLabel && platforms.length > 1 && (
           <Select
@@ -172,16 +161,15 @@ export function PayersPage() {
         >
           {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.value === "all" ? "Все фаны" : item.label}</option>)}
         </Select>
-        <label className="fan-check" title={pageLabel ? undefined : "Только на одной странице"}>
-          <input
-            type="checkbox"
+        <div className="fan-dotted">
+          <Checkbox
             checked={awaiting}
             disabled={!pageLabel}
-            onChange={(event) => update({ awaiting: event.target.checked ? "1" : null, fan: null, show: null })}
+            onChange={(checked) => update({ awaiting: checked ? "1" : null, fan: null, show: null })}
+            label="Ждут ответа"
           />
-          Ждут ответа
-          {!pageLabel && <span className="fan-check-note">только на одной странице</span>}
-        </label>
+          {!pageLabel && <span className="fan-sub">только на одной странице</span>}
+        </div>
       </div>
       <SearchInput value={query} onChange={(value) => update({ q: value || null, fan: null, show: null })} placeholder="Найти фана" />
     </div>
@@ -189,11 +177,13 @@ export function PayersPage() {
 
   if (listQuery.data === undefined) {
     return (
-      <div className="fan-screen">
+      <>
         {header}
-        {toolbar}
-        {listQuery.isError ? <NoAnswerPanel retry={listQuery.refetch} /> : <TableSkeleton rows={10} columns={7} />}
-      </div>
+        <div className="wb-content">
+          {toolbar}
+          {listQuery.isError ? <ErrorState onRetry={listQuery.refetch} /> : <TableSkeleton rows={10} columns={7} />}
+        </div>
+      </>
     );
   }
 
@@ -209,7 +199,7 @@ export function PayersPage() {
   const empty = (): ReactNode => {
     if (offset > 0) return <PastTheEnd colSpan={columns} onBack={() => update({ offset: null })} />;
     if (query) {
-      return <EmptyRow colSpan={columns} title={`По запросу «${query}» никого нет.`} action={<button type="button" className="btn btn-sm" onClick={() => update({ q: null })}>Сбросить поиск</button>} />;
+      return <EmptyRow colSpan={columns} title={`По запросу «${query}» никого нет.`} action={<Button size="sm" onClick={() => update({ q: null })}>Сбросить поиск</Button>} />;
     }
     if (awaiting) return <EmptyRow colSpan={columns} title={`${where}никто из платящих не ждёт ответа.`.replace(/^н/, "Н")} />;
     if (retention === "needs_reactivation") {
@@ -217,13 +207,13 @@ export function PayersPage() {
     }
     if (retention !== "all") return <EmptyRow colSpan={columns} title={`${where}нет фанов в фильтре «${filterLabel}».`.replace(/^н/, "Н")} />;
     if (pageLabel) {
-      return <EmptyRow colSpan={columns} title={`На ${pageLabel} ${periodPhrase(periodKey)} покупок нет.`} action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Показать все страницы</button>} />;
+      return <EmptyRow colSpan={columns} title={`На ${pageLabel} ${periodPhrase(periodKey)} покупок нет.`} action={<Button size="sm" onClick={() => setPage(null)}>Показать все страницы</Button>} />;
     }
     return (
       <EmptyRow
         colSpan={columns}
         title={`${periodColumn(periodKey)} покупок нет.`}
-        action={periodKey !== "30d" && periodKey !== "all" ? <Link className="btn btn-sm" to={`?${new URLSearchParams({ ...Object.fromEntries(search), period: "30d" })}`}>Показать 30 дней</Link> : undefined}
+        action={periodKey !== "30d" && periodKey !== "all" ? <LinkButton size="sm" to={`?${new URLSearchParams({ ...Object.fromEntries(search), period: "30d" })}`}>Показать 30 дней</LinkButton> : undefined}
       />
     );
   };
@@ -247,148 +237,146 @@ export function PayersPage() {
   })() : null;
 
   return (
-    <div className="fan-screen">
+    <>
       {header}
-      {toolbar}
-      <QueryNotice error={listQuery.isError} stale retry={listQuery.refetch} at={listQuery.dataUpdatedAt} />
-      <p className="fan-count">{countLine}</p>
-      <section className="card" aria-label="Платящие">
-        <div className={`table-wrap ${listQuery.isFetching && !listQuery.isLoading ? "is-refreshing" : ""}`}>
-          <table className="data-table data-table-sticky fan-table fan-payers">
-            <colgroup>
-              <col className="fan-payers-rank" />
-              <col />
-              {showPages && <col className="fan-payers-pages" />}
-              {!lifetime && <col className="fan-payers-window" />}
-              <col className="fan-payers-lifetime" />
-              {showSubscription && <col className="fan-payers-subscription" />}
-              <col className="fan-payers-last" />
-              <col className="fan-payers-menu" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" className="num fan-rank">#</th>
-                <th scope="col">Фан</th>
-                {showPages && <th scope="col">Страницы</th>}
-                {!lifetime && <SortHeader label={periodColumn(periodKey)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
-                <SortHeader label="За всё время" sortKey={lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
-                {showSubscription && <th scope="col">Подписка</th>}
-                <SortHeader label="Последняя покупка" sortKey="lastTransactionAt" sortBy={sortBy} dir={sortDir} enabled={sortable} align="left" onSort={(key, dir) => update({ sortBy: key, dir: dir === "desc" ? null : dir })} />
-                <th scope="col" className="fan-menu-col"><span className="sr-only">Действия со строкой</span></th>
-              </tr>
-            </thead>
-            <ListBody waiting={waiting}>
-              {items.length === 0 && empty()}
-              {items.map((row, index) => {
-                const name = fanName(row.fan, pageLabel ? "page" : "global");
-                const card = cardOf(row);
-                const conversationId = row.conversation.platformConversationId;
-                return (
-                  <tr
-                    key={row.fan.platformUserId}
-                    className={`cursor-pointer ${shownFan === row.fan.platformUserId ? "is-selected" : ""}`}
-                    {...(pageLabel ? fanAhead(pageLabel, platform, row.fan.platformUserId, periodKey) : {})}
-                    onClick={(event) => {
-                      if (!isPlainRowClick(event)) return;
-                      navigate(card.to, { state: card.state });
-                    }}
-                  >
-                    <td className="num muted fan-rank">{offset + index + 1}</td>
-                    <td>
-                      <FanCell
-                        name={name.label}
-                        to={card.to}
-                        state={card.state}
-                        handle={name.handle}
-                        marks={<><TierMark lifetimeGrossMills={row.metrics.lifetime.scopeGrossAmountMills} />{pageLabel && <GoneMark missAt={row.accountLookupMissAt} />}</>}
-                        note={awaitingWords(row.conversation) ? <AwaitingNote words={awaitingWords(row.conversation)} /> : null}
-                      />
+      <div className="wb-content">
+        {toolbar}
+        <QueryNotice error={listQuery.isError} stale retry={listQuery.refetch} at={listQuery.dataUpdatedAt} />
+        <p className="fan-sub">{countLine}</p>
+        <ListTable label="Платящие" className="fan-payers" refreshing={listQuery.isFetching} offset={offset} total={total} onOffset={(next) => update({ offset: next })}>
+          <colgroup>
+            <col className="fan-payers-rank" />
+            <col />
+            {showPages && <col className="fan-payers-pages" />}
+            {!lifetime && <col className="fan-payers-window" />}
+            <col className="fan-payers-lifetime" />
+            {showSubscription && <col className="fan-payers-subscription" />}
+            <col className="fan-payers-last" />
+            <col className="fan-payers-menu" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" className="ui-table__num">#</th>
+              <th scope="col">Фан</th>
+              {showPages && <th scope="col">Страницы</th>}
+              {!lifetime && <SortHeader label={periodColumn(periodKey)} sortKey="creatorNetAmountMills" sortBy={sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />}
+              <SortHeader label="За всё время" sortKey={lifetime ? "creatorNetAmountMills" : "lifetimeCreatorNetAmountMills"} sortBy={lifetime && sortBy === "lifetimeCreatorNetAmountMills" ? "creatorNetAmountMills" : sortBy} dir={sortDir} enabled={sortable} onSort={(key, dir) => update({ sortBy: key === "creatorNetAmountMills" ? null : key, dir: dir === "desc" ? null : dir })} />
+              {showSubscription && <th scope="col">Подписка</th>}
+              <SortHeader label="Последняя покупка" sortKey="lastTransactionAt" sortBy={sortBy} dir={sortDir} enabled={sortable} numeric={false} onSort={(key, dir) => update({ sortBy: key, dir: dir === "desc" ? null : dir })} />
+              <th scope="col"><span className="ui-sr-only">Действия со строкой</span></th>
+            </tr>
+          </thead>
+          <ListBody waiting={waiting}>
+            {items.length === 0 && empty()}
+            {items.map((row, index) => {
+              const name = fanName(row.fan, pageLabel ? "page" : "global");
+              const card = cardOf(row);
+              const conversationId = row.conversation.platformConversationId;
+              return (
+                <tr
+                  key={row.fan.platformUserId}
+                  className={cx("ui-table__row--link", shownFan === row.fan.platformUserId && "ui-table__row--selected")}
+                  {...(pageLabel ? fanAhead(pageLabel, platform, row.fan.platformUserId, periodKey) : {})}
+                  onClick={(event) => {
+                    if (!isPlainRowClick(event)) return;
+                    navigate(card.to, { state: card.state });
+                  }}
+                >
+                  <td className="ui-table__num ui-table__muted">{offset + index + 1}</td>
+                  <td>
+                    <FanCell
+                      name={name.label}
+                      to={card.to}
+                      state={card.state}
+                      handle={name.handle}
+                      marks={<><TierMark lifetimeGrossMills={row.metrics.lifetime.scopeGrossAmountMills} />{pageLabel && <GoneMark missAt={row.accountLookupMissAt} />}</>}
+                      note={awaitingWords(row.conversation) ? <AwaitingNote words={awaitingWords(row.conversation)} /> : null}
+                    />
+                  </td>
+                  {showPages && <td><PagesCell pages={row.pages ?? []} platform={platform} platformUserId={row.fan.platformUserId} backTo={backTo} period={periodKey} /></td>}
+                  {showWindow && (
+                    <td className="ui-table__num">
+                      <div>{row.metrics.window ? formatMills(row.metrics.window.creatorNetAmountMills) : "—"}</div>
+                      <div className="fan-sub">
+                        {/* Growth from an empty previous window would only repeat the sum above: nothing to compare with. */}
+                        {periodKey === "today" || !row.metrics.comparison || changeDirection(row.metrics.comparison.previousCreatorNetAmountMills) === "flat"
+                          ? "—"
+                          : <Delta mills={row.metrics.comparison.deltaCreatorNetAmountMills} pct={row.metrics.comparison.deltaPct} />}
+                      </div>
                     </td>
-                    {showPages && <td><PagesCell pages={row.pages ?? []} platform={platform} platformUserId={row.fan.platformUserId} backTo={backTo} period={periodKey} /></td>}
-                    {showWindow && (
-                      <td className="num">
-                        <div>{row.metrics.window ? formatMills(row.metrics.window.creatorNetAmountMills) : "—"}</div>
-                        <div className="fan-cell-sub">
-                          {/* Growth from an empty previous window would only repeat the sum above: nothing to compare with. */}
-                          {periodKey === "today" || !row.metrics.comparison || changeDirection(row.metrics.comparison.previousCreatorNetAmountMills) === "flat"
-                            ? "—"
-                            : <MoneyDelta mills={row.metrics.comparison.deltaCreatorNetAmountMills} pct={row.metrics.comparison.deltaPct} />}
-                        </div>
-                      </td>
-                    )}
-                    <td className="num">{formatMills(row.metrics.lifetime.scopeCreatorNetAmountMills)}</td>
-                    {showSubscription && <td className="fan-subscription"><SubscriptionCell state={row.subscription ?? null} /></td>}
-                    <td><LastPurchase row={row} /></td>
-                    <td className="fan-menu-col">
-                      <RowMenu label={`Действия: ${name.label}`} items={menuItems(row, {
-                        pageLabel,
-                        platform,
-                        open: () => navigate(card.to, { state: card.state }),
-                        panel: (kind) => openPanel(row, kind),
-                        conversationId,
-                      })} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </ListBody>
-          </table>
-        </div>
-        {total > 0 && <ListPages offset={offset} limit={LIMIT} total={total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
-      </section>
-      {platform === "onlyfans" && <FeedNote />}
-      <Disclosure>
-        <p>{lifetime ? "" : `«${periodColumn(periodKey)}» — доход от фана после комиссии площадки за эти даты. `}«За всё время» — всё, что фан принёс этой странице, а при «Все страницы» всем страницам выбранной площадки.</p>
-        <p>Уровень, как в расширении, по тому, что фан заплатил за всё время до комиссии: Whale от $600, Top от $350, Prime от $150, Base от $50, Low от $25, Micro меньше.</p>
-        <p>«Покупают» — последняя покупка за {SPENDER_RETENTION_ACTIVE_DAYS} дней. «Реже покупают» — {SPENDER_RETENTION_ACTIVE_DAYS}–{SPENDER_RETENTION_INACTIVE_DAYS} дней назад. «Не покупают» — больше {SPENDER_RETENTION_INACTIVE_DAYS} дней. «Вернуть» — больше {SPENDER_RETENTION_INACTIVE_DAYS} дней, потрачено от $100, и страница ещё может написать.</p>
-        <p>«Ждут ответа» — фан написал последним. Массовая рассылка здесь считается ответом, поэтому в расширении у чаттера такой фан может быть в очереди, а здесь нет.</p>
-        <p>«Обновлено» — когда Hub в последний раз получил все деньги этих страниц.</p>
-      </Disclosure>
-      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={periodKey} owner={role === "owner"} onClose={closePanel} />}
-    </div>
+                  )}
+                  <td className="ui-table__num">{formatMills(row.metrics.lifetime.scopeCreatorNetAmountMills)}</td>
+                  {showSubscription && <td className="fan-subscription"><SubscriptionCell state={row.subscription ?? null} /></td>}
+                  <td><LastPurchase row={row} /></td>
+                  <td className="fan-menu">
+                    <Menu label={`Действия: ${name.label}`} items={menuItems(row, {
+                      pageLabel,
+                      platform,
+                      open: () => navigate(card.to, { state: card.state }),
+                      panel: (kind) => openPanel(row, kind),
+                      conversationId,
+                    })} />
+                  </td>
+                </tr>
+              );
+            })}
+          </ListBody>
+        </ListTable>
+        {platform === "onlyfans" && <FeedNote />}
+        <HowItCounts>
+          <p>{lifetime ? "" : `«${periodColumn(periodKey)}» — доход от фана после комиссии площадки за эти даты. `}«За всё время» — всё, что фан принёс этой странице, а при «Все страницы» всем страницам выбранной площадки.</p>
+          <p>Уровень, как в расширении, по тому, что фан заплатил за всё время до комиссии: Whale от $600, Top от $350, Prime от $150, Base от $50, Low от $25, Micro меньше.</p>
+          <p>«Покупают» — последняя покупка за {SPENDER_RETENTION_ACTIVE_DAYS} дней. «Реже покупают» — {SPENDER_RETENTION_ACTIVE_DAYS}–{SPENDER_RETENTION_INACTIVE_DAYS} дней назад. «Не покупают» — больше {SPENDER_RETENTION_INACTIVE_DAYS} дней. «Вернуть» — больше {SPENDER_RETENTION_INACTIVE_DAYS} дней, потрачено от $100, и страница ещё может написать.</p>
+          <p>«Ждут ответа» — фан написал последним. Массовая рассылка здесь считается ответом, поэтому в расширении у чаттера такой фан может быть в очереди, а здесь нет.</p>
+          <p>«Обновлено» — когда Hub в последний раз получил все деньги этих страниц.</p>
+        </HowItCounts>
+      </div>
+      {shownKind && panelFan && <FanPanel kind={shownKind} fan={panelFan} period={periodKey} owner={isOwner} onClose={closePanel} />}
+    </>
   );
 }
 
-function SortHeader({ label, sortKey, sortBy, dir, enabled, align = "right", onSort }: {
+function SortHeader({ label, sortKey, sortBy, dir, enabled, numeric = true, onSort }: {
   label: string;
   sortKey: SortBy;
   sortBy: SortBy;
   dir: "asc" | "desc";
   enabled: boolean;
-  align?: "left" | "right";
+  numeric?: boolean;
   onSort: (key: SortBy, dir: "asc" | "desc") => void;
 }) {
-  const active = enabled && sortBy === sortKey;
-  const className = `${align === "right" ? "num" : ""} ${active ? "is-sorted" : ""}`.trim() || undefined;
+  const className = cx("ui-table__th--nowrap", numeric && "ui-table__num");
   if (!enabled) return <th scope="col" className={className}>{label}</th>;
+  const active = sortBy === sortKey;
+  const Arrow = active && dir === "asc" ? ArrowUp : ArrowDown;
+  const arrow = <Arrow size={14} strokeWidth={2} aria-hidden className="ui-table__sort-icon" />;
   return (
     <th scope="col" className={className} aria-sort={active ? (dir === "desc" ? "descending" : "ascending") : undefined}>
-      <button type="button" className="sort fan-sort" onClick={() => onSort(sortKey, active && dir === "desc" ? "asc" : "desc")}>
-        {label}
-        {active ? (dir === "desc" ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />) : <ArrowDown size={16} aria-hidden="true" className="fan-sort-idle" />}
+      <button type="button" className="ui-table__sort" onClick={() => onSort(sortKey, active && dir === "desc" ? "asc" : "desc")}>
+        {numeric && arrow}{label}{!numeric && arrow}
       </button>
     </th>
   );
 }
 
 function SubscriptionCell({ state }: { state: SubscriptionState | null }) {
-  if (state === null) return <span className="text-ink-3">—</span>;
+  if (state === null) return <span className="ui-muted">—</span>;
   const words = subscriptionWords(state);
   return (
     <div>
-      <div className={words.first === "—" ? "text-ink-3" : undefined}>{words.first}</div>
-      {words.second && <div className="fan-cell-sub">{words.second}</div>}
+      <div className={words.first === "—" ? "ui-muted" : undefined}>{words.first}</div>
+      {words.second && <div className="fan-sub">{words.second}</div>}
     </div>
   );
 }
 
 function LastPurchase({ row }: { row: Row }) {
   const last = row.lastTransaction;
-  if (!last) return <span className="text-ink-3">—</span>;
+  if (!last) return <span className="ui-muted">—</span>;
   return (
     <div>
       <div className="tabular-nums">{formatDateTime(last.occurredAt, { yearUnlessCurrent: true })}</div>
-      <div className="fan-cell-sub">
+      <div className="fan-sub">
         {lastPurchaseKind(last.canonicalType)} · <span className="tabular-nums">{formatMills(last.creatorNetAmountMills)}</span>
         {last.transactionState === "pending" && " · ожидает"}
       </div>
@@ -404,16 +392,16 @@ function PagesCell({ pages, platform, platformUserId, backTo, period }: {
   backTo: string;
   period: string;
 }) {
-  if (pages.length === 0) return <span className="text-ink-3">—</span>;
+  if (pages.length === 0) return <span className="ui-muted">—</span>;
   const shown = pages.slice(0, 3);
   const rest = pages.length - shown.length;
   return (
     <div className="fan-pages">
       {shown.map((page) => {
         const nav = buildFanProfileNavigation(page.pageLabel, platform, platformUserId, backTo);
-        return <Link key={page.pageLabel} className="fan-page-link" to={`${nav.to}?${new URLSearchParams({ period })}`} state={nav.state}>{page.pageLabel}</Link>;
+        return <Link key={page.pageLabel} className="ui-link" to={`${nav.to}?${new URLSearchParams({ period })}`} state={nav.state}>{page.pageLabel}</Link>;
       })}
-      {rest > 0 && <Link className="fan-page-link" to={`/fans/${pathSegment(platform)}/${pathSegment(platformUserId)}?${new URLSearchParams({ period })}`} state={{ backTo }}>+{rest}</Link>}
+      {rest > 0 && <Link className="ui-link" to={`/fans/${pathSegment(platform)}/${pathSegment(platformUserId)}?${new URLSearchParams({ period })}`} state={{ backTo }}>+{rest}</Link>}
     </div>
   );
 }
@@ -437,17 +425,17 @@ function menuItems(row: Row, input: {
   open: () => void;
   panel: (kind: "chat" | "operations" | "trend") => void;
   conversationId: string | null;
-}): RowMenuItem[] {
+}): MenuEntry[] {
   const platform = input.platform as ExternalLinkPlatform;
   const site = platformWord(platform);
   // On «Все страницы» the chat's number may be another page's: the profile only.
   const chatId = input.pageLabel ? input.conversationId : null;
   const link = resolveExternalLink(platform, { username: row.fan.username, platformConversationId: chatId });
-  const items: RowMenuItem[] = [
+  const items: MenuEntry[] = [
     { label: "Открыть карточку", onSelect: input.open },
     input.pageLabel && input.conversationId
       ? { label: "Переписка", onSelect: () => input.panel("chat") }
-      : { label: "Переписка", onSelect: () => undefined, disabled: true, hint: input.pageLabel ? "Переписки нет" : "Только на одной странице" },
+      : { label: "Переписка", onSelect: () => undefined, disabled: true, note: input.pageLabel ? "Переписки нет" : "Только на одной странице" },
     { label: "Операции", onSelect: () => input.panel("operations") },
     { label: "Траты по дням", onSelect: () => input.panel("trend") },
   ];

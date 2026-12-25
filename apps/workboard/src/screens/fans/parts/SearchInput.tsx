@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from "react";
+import { SearchInput as SearchField } from "@agency_hub_core/ui";
 
 interface SearchInputProps {
   value: string;
   onChange: (value: string) => void;
-  placeholder?: string;
+  placeholder: string;
 }
 
-export function SearchInput({ value, onChange, placeholder = "Поиск…" }: SearchInputProps) {
+/** The kit's field, telling the list 300 ms after the last letter. */
+export function SearchInput({ value, onChange, placeholder }: SearchInputProps) {
   const [local, setLocal] = useState(value);
 
   // Parents pass `onChange` inline: a parent drawn anew must not start the wait over.
@@ -39,14 +41,12 @@ export function SearchInput({ value, onChange, placeholder = "Поиск…" }: 
   };
 
   return (
-    <input
-      type="text"
+    <SearchField
       value={local}
-      onChange={(e) => type(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter" && local !== value) tell(local); }}
+      onChange={type}
+      onKeyDown={(event) => { if (event.key === "Enter" && local !== value) tell(local); }}
       placeholder={placeholder}
-      aria-label={placeholder}
-      className="input w-full placeholder:text-ink-3 sm:w-[240px]"
+      className="fan-search"
     />
   );
 }

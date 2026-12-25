@@ -17,7 +17,7 @@ import { decodedPath, pathSegment } from "./path.js";
 
 export type Role = "owner" | "team_lead" | string;
 
-/** The console's period values (console/period.ts names and orders them). */
+/** The console's period values (screenPeriod.ts names and orders them). */
 export type PeriodKey = "today" | "24h" | "3d" | "7d" | "14d" | "30d" | "90d" | "180d" | "365d" | "all" | "day" | "week" | "month";
 
 /** Which app draws a screen: the console, or Workboard at /workboard/ (a page load between them). */

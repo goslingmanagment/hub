@@ -35,13 +35,16 @@ export function ErrorState({
   title = "Hub не ответил",
   children = "Числа не пришли. Это не ноль: данные могут быть, просто экран их не получил.",
   onRetry,
+  action,
   retrying = false,
   compact = false,
   className,
 }: {
   title?: ReactNode;
   children?: ReactNode;
-  onRetry?: () => void;
+  onRetry?: (() => unknown) | undefined;
+  /** Instead of «Повторить»: the way out when asking again does not help. */
+  action?: ReactNode;
   retrying?: boolean;
   compact?: boolean;
   className?: string;
@@ -50,9 +53,10 @@ export function ErrorState({
     <div role="alert" className={cx("ui-state", compact && "ui-state--compact", className)}>
       <p className="ui-state__title">{title}</p>
       <p className="ui-state__text">{children}</p>
-      {onRetry && (
+      {(onRetry ?? action) && (
         <div className="ui-state__action">
-          <Button size="sm" icon={RotateCw} loading={retrying} onClick={onRetry}>{retrying ? "Повторяем…" : "Повторить"}</Button>
+          {onRetry && <Button size="sm" icon={RotateCw} loading={retrying} onClick={() => void onRetry()}>{retrying ? "Повторяем…" : "Повторить"}</Button>}
+          {action}
         </div>
       )}
     </div>

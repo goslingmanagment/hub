@@ -29,7 +29,7 @@ import { SearchFallback } from "@/components/ui/SearchFallback";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
-import { AGENT_KEY_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { AGENT_KEY_STATUS } from "@agency_hub_core/ui/statusWords";
 import { freshOf, platformName, RowChevron } from "../shared.js";
 
 /**

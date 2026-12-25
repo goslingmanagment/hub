@@ -434,4 +434,63 @@
   .sales-list__link:hover {
     text-decoration-color: currentColor;
   }
+
+  /* ------------------------------------------------ Рассылки */
+
+  .mass-totals {
+    display: grid;
+    gap: var(--ui-space-2);
+  }
+
+  .mass-totals .wb-tile__sub {
+    white-space: normal;
+  }
+
+  @media (min-width: 641px) {
+    .mass-totals .wb-tiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* Two lines in most cells: every cell of a row starts on the first one. */
+  .wb-main .ui-table.mass-table td {
+    height: auto;
+    padding-block: 12px;
+    vertical-align: top;
+  }
+
+  /* Only a message's text takes more lines: a wide table scrolls. */
+  .mass-table {
+    white-space: nowrap;
+  }
+
+  .mass-table :is(.mass-words, .mass-auto) {
+    white-space: normal;
+  }
+
+  .mass-words {
+    width: 30%;
+    min-width: 180px;
+  }
+
+  /* A message's text: two lines (`.sales-clamp`), all of it on a press. */
+  .mass-text {
+    width: 100%;
+    text-align: left;
+    white-space: pre-wrap;
+    cursor: pointer;
+  }
+
+  .mass-text.sales-clamp {
+    white-space: normal;
+  }
+
+  .mass-text:hover {
+    color: var(--ui-text-2);
+  }
+
+  .mass-auto {
+    min-width: 240px;
+    max-width: 560px;
+  }
 }

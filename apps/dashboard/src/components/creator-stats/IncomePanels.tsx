@@ -6,7 +6,7 @@ import { sumMills } from "@agency_hub_core/shared";
 import type { MoneyRevenueMixResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
 import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
-import { usdAxisFormatter } from "@agency_hub_core/ui/console/charts/format";
+import { usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";

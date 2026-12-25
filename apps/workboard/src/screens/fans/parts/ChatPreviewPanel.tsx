@@ -1,10 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Link } from "react-router";
 import type { PageConversationPreviewResponse } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";
 import { usePageConversationPreview } from "@/shared/fanReads";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { EmptyState, ErrorState, Notice, Skeleton, cx } from "@agency_hub_core/ui";
 import { pathSegment } from "@agency_hub_core/ui/path";
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/look/format";
@@ -12,13 +10,10 @@ import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/look/format
 interface ChatPreviewPanelProps {
   pageLabel: string;
   platformConversationId: string;
-  /** «Открыть карточку», in the list's panel only. */
-  profileHref?: string | undefined;
   /** An OnlyFans chat comes from the ChatSpace feed: the login, pause and reading branches speak of the API, not of it. */
   platform?: string | undefined;
   /** The owner gets «Войти в Fansly» beside «войдите». */
   owner?: boolean | undefined;
-  limit?: number;
 }
 
 type PreviewMessage = PageConversationPreviewResponse["messages"][number];
@@ -42,17 +37,14 @@ function ChatAccessNotice({ chatAccess, showsSocketMessages }: { chatAccess: Cha
   }
 
   return (
-    <div role="note" className="notice notice-warning">
-      <div className="notice-body">
-        Fansly больше не отдаёт этот чат странице.
-        <small>
-          {CHAT_ACCESS_CAUSE_COPY[chatAccess.cause]}
-          {showsSocketMessages && " Новые сообщения ещё приходят в реальном времени, но Fansly их не подтверждает."}
-        </small>
-        <small>С {formatDateTime(chatAccess.openedAt, { yearUnlessCurrent: true })}</small>
-        {chatAccess.ownerNote && <small className="whitespace-pre-wrap break-words">Заметка владельца: {chatAccess.ownerNote}</small>}
-      </div>
-    </div>
+    <Notice tone="warning" title="Fansly больше не отдаёт этот чат странице.">
+      <p>
+        {CHAT_ACCESS_CAUSE_COPY[chatAccess.cause]}
+        {showsSocketMessages && " Новые сообщения ещё приходят в реальном времени, но Fansly их не подтверждает."}
+      </p>
+      <p>С {formatDateTime(chatAccess.openedAt, { yearUnlessCurrent: true })}</p>
+      {chatAccess.ownerNote && <p className="whitespace-pre-wrap break-words">Заметка владельца: {chatAccess.ownerNote}</p>}
+    </Notice>
   );
 }
 
@@ -65,7 +57,7 @@ function SocketMessageMark({ message }: { message: PreviewMessage }) {
 
   return (
     <span
-      className="chat-mark"
+      className="fan-chat__mark"
       title={message.apiUnavailable
         ? "Этот чат исключён из сбора сообщений, поэтому Fansly никогда не подтвердит это сообщение."
         : "Сообщение пришло в реальном времени; Fansly его ещё не подтвердил."}
@@ -187,24 +179,24 @@ function getPreviewFooterText(data: PageConversationPreviewResponse, platform: s
   return null;
 }
 
-/** The chat on its way: as high as its window of messages (`.chat-messages`). */
+/** The chat on its way: as high as its window of messages (`.fan-chat__messages`). */
 export function ChatSkeleton() {
   return (
-    <div className="chat-preview fan-chat-wait" aria-busy="true">
+    <div className="fan-chat fan-chat--wait" aria-busy="true">
       {[62, 48, 70, 40, 55, 64, 44, 58].map((width, index) => (
-        <div key={index} className={`chat-row ${index % 2 ? "chat-row-model" : ""}`}><Skeleton width={`${width}%`} className="!h-10" /></div>
+        <div key={index} className={cx("fan-chat__row", index % 2 === 1 && "fan-chat__row--model")}><Skeleton width={`${width}%`} height={40} /></div>
       ))}
     </div>
   );
 }
 
-export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHref, platform, owner = false, limit = 25 }: ChatPreviewPanelProps) {
+export function ChatPreviewPanel({ pageLabel, platformConversationId, platform, owner = false }: ChatPreviewPanelProps) {
   const {
     data,
     isError,
     isLoading,
     refetch,
-  } = usePageConversationPreview(pageLabel, platformConversationId, { limit });
+  } = usePageConversationPreview(pageLabel, platformConversationId, { limit: 25 });
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
 
@@ -228,30 +220,24 @@ export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHre
 
   const loginLink = owner && platform !== "onlyfans"
     // The page's login is Hub's screen (Настройки → Модели и страницы): on the console's name, signed in on the way.
-    ? <a href={hubEntryHref(window.location.origin, `/settings/pages/${pathSegment(pageLabel)}/login`)} className="btn btn-sm">Войти в Fansly</a>
+    ? <a href={hubEntryHref(window.location.origin, `/settings/pages/${pathSegment(pageLabel)}/login`)} className="ui-btn ui-btn--sm">Войти в Fansly</a>
     : null;
-  const cardLink = profileHref ? <Link to={profileHref} className="link">Открыть карточку</Link> : null;
 
   if (isLoading) {
     return <ChatSkeleton />;
   }
 
   if (isError && !data) {
-    return <NoAnswerPanel retry={refetch} />;
+    return <ErrorState compact onRetry={refetch} />;
   }
 
   if (!data || data.messages.length === 0) {
     const emptyState: EmptyCopy = data ? getEmptyPreviewCopy(data, platform) : { headline: "Сообщений нет.", detail: null };
 
     return (
-      <div className="chat-preview">
+      <div className="fan-chat">
         <ChatAccessNotice chatAccess={data?.conversation.chatAccess} showsSocketMessages={false} />
-        <div className="empty">
-          <p className="empty-title">{emptyState.headline}</p>
-          {emptyState.detail && <p className="empty-text">{emptyState.detail}</p>}
-          {emptyState.login && loginLink && <div className="empty-actions">{loginLink}</div>}
-        </div>
-        {cardLink && <div className="chat-foot"><span />{cardLink}</div>}
+        <EmptyState compact title={emptyState.headline} action={emptyState.login && loginLink ? loginLink : undefined}>{emptyState.detail ?? undefined}</EmptyState>
       </div>
     );
   }
@@ -260,22 +246,22 @@ export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHre
   const footerLogin = syncSigns(data, platform).login ? loginLink : null;
 
   return (
-    <div className="chat-preview">
+    <div className="fan-chat">
       <ChatAccessNotice
         chatAccess={data.conversation.chatAccess}
         showsSocketMessages={data.messages.some((msg) => msg.source === "live")}
       />
-      <div ref={messagesContainerRef} className="chat-messages">
+      <div ref={messagesContainerRef} className="fan-chat__messages">
         {data.messages.map((msg: PreviewMessage) => {
           const isModel = msg.senderRole === "model";
           return (
-            <div key={msg.platformMessageId} className={`chat-row ${isModel ? "chat-row-model" : ""}`}>
-              <div className={`chat-bubble ${isModel ? "chat-bubble-model" : ""}`}>
+            <div key={msg.platformMessageId} className={cx("fan-chat__row", isModel && "fan-chat__row--model")}>
+              <div className="fan-chat__bubble">
                 <p className="whitespace-pre-wrap break-words">{normalizeDmMessageText(msg.content)}</p>
-                <div className="chat-meta">
+                <div className="fan-chat__meta">
                   <span>{formatDateTime(msg.createdAt, { yearUnlessCurrent: true })}</span>
                   {msg.totalTipAmountCents > 0 && (
-                    <span className="chat-tip">Чаевые {formatUsdFromCents(msg.totalTipAmountCents)}</span>
+                    <span className="fan-strong">Чаевые {formatUsdFromCents(msg.totalTipAmountCents)}</span>
                   )}
                   <SocketMessageMark message={msg} />
                 </div>
@@ -284,12 +270,7 @@ export function ChatPreviewPanel({ pageLabel, platformConversationId, profileHre
           );
         })}
       </div>
-      {(footerText || cardLink) && (
-        <div className="chat-foot">
-          <span className="chat-foot-text">{footerText}{footerLogin && <> {footerLogin}</>}</span>
-          {cardLink}
-        </div>
-      )}
+      {footerText && <p className="fan-chat__foot">{footerText}{footerLogin}</p>}
     </div>
   );
 }

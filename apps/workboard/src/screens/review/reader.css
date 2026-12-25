@@ -1,1349 +1,1324 @@
 /* Shift reader. The header sticks inside this review only, leaving the rest of the shift reachable. */
-.wb-studio.review-workspace:has(> .rReview > .dLocked:last-child) {
-  padding-bottom: var(--review-edge, 10px);
-}
-.wb-studio .dStudio {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: var(--gap);
-}
-.wb-studio .dStudio.dLocked {
-  gap: 0;
-  min-height: calc(100dvh - var(--review-edge, 10px));
-  isolation: isolate;
-  overflow-anchor: none;
-}
-/* The chart's card while its minutes are on the way: the height of its three tracks and of the rows around them. */
-.wb-studio .rTimeline.rPlotPlace {
-  height: calc(3 * var(--th) + 2 * var(--tg) + var(--around, 194px));
-}
-.wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
-  --around: 78px;
-}
-.wb-studio .cListText .cWordsPlace {
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: middle;
-}
-.wb-studio .cNav span.cClockTitle {
-  pointer-events: none;
-}
-/* The small chart in the large one's place: the space it leaves stays free above it, and the desk grows no taller than it was. */
-.wb-studio .dStudio.dScrolled {
-  padding-top: var(--plot-rest, 0px);
-  min-height: calc(var(--plot-rest, 0px) + min(var(--plot-height, 0px) + var(--desk-was, 100dvh), 100dvh - var(--review-edge, 10px)));
-}
-.wb-studio .dLocked > .cPlotHost {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  flex: none;
-  background: var(--bg);
-  padding-top: 7px;
-}
-.wb-studio .dLocked:has(.cChatOnly) > .cPlotHost,
-.wb-studio .dLocked .cChatOnly .dDetail {
-  display: none;
-}
-.wb-studio .dLocked .cChatOnly .cScopeTop {
-  top: 0;
-  border-top: 1px solid var(--border);
-}
-.wb-studio .dLocked > .cDeskHost {
-  display: flex;
-  flex-direction: column;
-  flex: 1 0 auto;
-}
-.wb-studio .dLocked .cDeskHost .cDesk {
-  flex: 1 0 auto;
-  border-top: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-.wb-studio .dLocked .cDeskHost .cDesk > .cLayout {
-  flex: 1 0 var(--thread-min, 330px);
-  height: var(--thread-min, 330px);
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-}
-.wb-studio .dLocked .cDesk > :not(.cLayout) {
-  flex: none;
-}
-.wb-studio .dLocked .cDesk :is(.cThreadList, .cMessages) {
-  scrollbar-gutter: stable;
-  overflow-anchor: none;
-}
-.wb-studio .dStudio .cScopeTop {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  min-height: 49px;
-  padding-block: 8px;
-  gap: 9px;
-}
-.wb-studio .dLocked .cScopeTop {
-  min-height: 44px;
-  padding-block: 6px;
-  position: sticky;
-  top: var(--plot-height, 0px);
-  z-index: 3;
-  background: var(--card);
-  box-shadow: 0 1px var(--soft);
-}
-.wb-studio .dLocked .cScope {
-  display: contents;
-}
-.wb-studio .dLocked .dReading {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  min-width: 30px;
-  padding-inline: 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--secondary);
-  white-space: nowrap;
-}
-.wb-studio .dLocked .dReading:hover,
-.wb-studio .dLocked .dReading[aria-expanded='false'] {
-  color: var(--accent);
-  background: var(--wash);
-}
-.wb-studio .cKPIs.dSummary small,
-.wb-studio .cKPIs.dSummary .cQuiet:has(.lucide-minus),
-.wb-studio .dLocked .cCondensed .cKPIs button > div span,
-.wb-studio .dLocked .cCondensed ~ :is(.cSourceRow, .cAnswerStrip) {
-  display: none;
-}
-.wb-studio .dLocked .cCondensed .cKPIs {
-  padding-block: 3px;
-}
-.wb-studio .dLocked .cCondensed .cKPIs button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 8px;
-  white-space: nowrap;
-}
-.wb-studio .dLocked .cCondensed .cKPIs b {
-  font-size: 14px;
-}
-@container review (max-width: 1110px) {
-  .wb-studio .dLocked .cCondensed .cKPIs {
+@layer components {
+  .wb-studio.review-workspace:has(> .rReview > .dLocked:last-child) {
+    padding-bottom: var(--review-edge, 10px);
+  }
+  .wb-studio .dStudio {
     display: flex;
-    overflow: auto;
-    scrollbar-width: none;
-  }
-  .wb-studio .dLocked .cCondensed .cKPIs button {
-    flex: 1 0 auto;
-    min-width: max-content;
-    font-variant-numeric: tabular-nums;
-    gap: 6px;
-  }
-  .wb-studio .dLocked .cCondensed .cKPIs button > span {
-    font-size: 11px;
-  }
-}
-@container review (max-width: 620px) {
-  .wb-studio .dLocked .dReading span {
-    display: none;
-  }
-  .wb-studio .dLocked .dReading {
-    padding-inline: 4px;
-  }
-}
-.wb-studio .dStudio .cScopeTools {
-  margin-left: auto;
-}
-.wb-studio .dStudio .cNav {
-  flex: none;
-}
-.wb-studio .dInterval,
-.wb-studio .dInterval button {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 6px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-}
-.wb-studio .dInterval button {
-  min-height: 30px;
-  padding: 3px 7px;
-  border-radius: 7px;
-  color: var(--secondary);
-  font-weight: 500;
-}
-.wb-studio .dInterval button:hover {
-  background: var(--hover);
-}
-.wb-studio .dInterval .dDetail[aria-expanded='true'] {
-  background: var(--wash);
-  color: var(--accent);
-}
-.wb-studio .dDetail svg:first-child,
-.wb-studio .dInterval .cReopen {
-  color: var(--accent);
-}
-.wb-studio .dDuration,
-.wb-studio .dAgainst {
-  color: var(--muted);
-}
-.wb-studio .dDuration {
-  margin-inline: 5px;
-}
-.wb-studio .dAdvice,
-.wb-studio .dAt,
-.wb-studio .dDay,
-.wb-studio .dReadout,
-.wb-studio .dLayers {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 440;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  min-width: 0;
-}
-.wb-studio .dAdvice {
-  margin-left: 7px;
-  overflow: hidden;
-}
-.wb-studio .dStudio .dListOnly {
-  white-space: normal;
-  line-height: 1.25;
-}
-.wb-studio .cKPIs .dPeriod {
-  margin-left: -3px;
-}
-.wb-studio .dAdvice svg {
-  flex: none;
-  color: var(--accent);
-}
-.wb-studio .dAt {
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .dStudio .cFine {
-  max-height: min(212px, 25dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.wb-studio .dStudio .cFine > div:first-child {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--card);
-}
-.wb-studio .dLocked .cKPIs {
-  padding-block: 4px;
-}
-.wb-studio .dLocked .cKPIs button {
-  padding-block: 4px;
-  gap: 0;
-}
-.wb-studio .dLocked .cKPIs b {
-  font-size: clamp(17px, 1.3vw, 20px);
-}
-.wb-studio .dLocked .cKPIs button > div {
-  min-height: 25px;
-}
-.wb-studio .dLocked .cSourceRow {
-  min-height: 42px;
-  padding-block: 5px;
-}
-.wb-studio .dLocked .cSourceRow button {
-  min-height: 30px;
-  padding-block: 4px;
-}
-.wb-studio .dLocked .cFilters {
-  min-height: 45px;
-  padding-block: 5px;
-}
-.wb-studio .dLocked .cAnswerStrip {
-  padding-block: 6px;
-}
-.wb-studio .dLocked .cCompare {
-  padding-block: 1px;
-}
-.wb-studio .dLocked .cCompareMain {
-  padding-block: 4px;
-}
-.wb-studio .dLocked .cCompareMain .cObservation {
-  color: var(--secondary);
-  font-weight: 480;
-}
-.wb-studio .dLocked .cCompareMain .cObservation::before {
-  content: '';
-  display: inline-block;
-  vertical-align: -1px;
-  width: 1px;
-  height: 10px;
-  margin-right: 12px;
-  background: var(--border);
-}
-.wb-studio .dLocked .cDialogHead {
-  min-height: 46px;
-}
-.wb-studio .dLocked .cThreadFooter {
-  padding-block: 6px;
-}
-.wb-studio .dLocked .cRosterTools {
-  padding-top: 10px;
-}
-.wb-studio .dLocked .cThreadList .cListRow {
-  padding-block: 11px;
-}
-.wb-studio .dLive,
-.wb-studio .dLive * {
-  overflow-anchor: none;
-}
-.wb-studio .dLive .cDesk * {
-  transition: none !important;
-  animation: none !important;
-}
-.wb-studio .dLive .cDesk {
-  cursor: grabbing;
-}
-.wb-studio .dLayers {
-  gap: inherit;
-  flex-wrap: wrap;
-}
-.wb-studio .dStudio .rSwitches :is(.dTool, .dTool.dLock) {
-  display: inline-flex;
-  justify-content: center;
-  min-width: 29px;
-  height: 29px;
-  color: var(--secondary);
-  font-size: 12px;
-  gap: 5px;
-  padding-inline: 5px;
-  border-radius: 7px;
-  flex: none;
-}
-.wb-studio .dStudio .rSwitches .dTool:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.wb-studio .dStudio .rSwitches .dTool[aria-pressed='true'],
-.wb-studio .dStudio .rSwitches .dTool[aria-expanded='true'] {
-  background: var(--wash);
-  color: var(--accent);
-}
-.wb-studio .dStudio .rSwitches .dTool.dLock {
-  padding-inline: 9px;
-  border: 1px solid var(--border);
-}
-.wb-studio .dStudio .rSwitches .dTool.dLock[aria-pressed='true'] {
-  border-color: transparent;
-}
-.wb-studio .dStudio .rSwitches .dTool + .dTool {
-  margin-left: -6px;
-}
-.wb-studio .dStudio .cPlotHost .rTimeline .rSwitches {
-  column-gap: 12px;
-  row-gap: 6px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-.wb-studio .dStudio .rTimeline .cardhead {
-  flex-wrap: wrap;
-}
-.wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
-  --th: clamp(32px, 4.25dvh, 52px);
-  --tg: 10px;
-  --axis: 242px;
-  padding: 8px var(--pad) 7px;
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: var(--card);
-  border-bottom-color: var(--border);
-  box-shadow: 0 4px 10px #00000007;
-  container: pulse/inline-size;
-}
-.wb-studio .dStudio .cPlotHost .rTimeline.dPinned.rZoom {
-  --th: clamp(48px, 6.6dvh, 82px);
-  --tg: 13px;
-}
-.wb-studio .dStudio .dPinned .rTopLine {
-  display: none;
-}
-.wb-studio .dStudio .dPinned .cardhead {
-  min-height: 30px;
-  flex-wrap: nowrap;
-  margin: 0 0 8px;
-  gap: 7px;
-}
-.wb-studio .dStudio .dPinned .cardhead h2 {
-  flex: none;
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  gap: 7px;
-  margin: 0;
-}
-.wb-studio .dStudio .dPulseName {
-  overflow: hidden;
-  white-space: nowrap;
-  max-width: 145px;
-  text-overflow: ellipsis;
-}
-.wb-studio .dStudio .dDay {
-  font-weight: 450;
-}
-.wb-studio .dStudio .dPinned .cardhead .cWidth {
-  margin-left: 4px;
-  gap: 2px;
-}
-.wb-studio .dStudio .cWidth button {
-  min-width: 24px;
-  padding: 3px;
-  line-height: 16px;
-  text-align: center;
-}
-.wb-studio .dStudio .dReadout {
-  font-size: 11.5px;
-  line-height: 1.4;
-  margin-left: 7px;
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .dStudio .dReadout b {
-  color: var(--secondary);
-  font-weight: 565;
-}
-.wb-studio .dComparison {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--soft);
-  overflow: auto;
-  scrollbar-width: none;
-  white-space: nowrap;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
-}
-.wb-studio .dComparison span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.wb-studio .dComparison b {
-  font-weight: 550;
-  color: var(--secondary);
-}
-.wb-studio .dStudio .dPinned .rPlotWrap {
-  display: grid;
-  grid-template-columns: var(--axis) minmax(0, 1fr);
-  position: relative;
-  padding: 0 0 23px;
-}
-.wb-studio .dStudio .dPinned .rTrackNames {
-  position: relative;
-  inset: auto;
-  display: grid;
-  grid-template-rows: repeat(3, var(--th));
-  gap: var(--tg);
-  pointer-events: auto;
-}
-.wb-studio .dStudio .dPinned .rAxis {
-  min-width: 0;
-  height: auto;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  align-items: center;
-  padding-right: 19px;
-  gap: 6px;
-  color: var(--secondary);
-}
-.wb-studio .dStudio .dPinned .rAxis > span {
-  color: var(--secondary);
-  font-size: 12px;
-  gap: 6px;
-  font-weight: 485;
-  white-space: nowrap;
-}
-.wb-studio .dStudio .dPinned .rAxis > b {
-  font-size: 14px;
-  letter-spacing: -0.028em;
-  font-weight: 575;
-  margin: 0;
-  color: var(--text);
-  white-space: nowrap;
-}
-.wb-studio .dStudio .dPinned .rAxis > :is(em, small) {
-  display: none;
-}
-.wb-studio .dStudio .dPinned .rTicks {
-  bottom: -22px;
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .dStudio .dPinned .rPinnedClock {
-  font-size: 10.5px;
-  line-height: 17px;
-  bottom: -23px;
-  padding-inline: 5px;
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .dStudio .dPinned .rTrack > svg:not(.rBeat) path[stroke-linejoin] {
-  stroke-width: 1.8;
-}
-.wb-studio .dStudio .dPinned .rPlot .rPoint {
-  width: 6px;
-  height: 6px;
-}
-.wb-studio .dStudio .dPinned .rPlot .rSalesDot {
-  height: 5px;
-  width: 5px;
-}
-.wb-studio .dStudio .dPinned .rPlot .rBeat {
-  height: 2px;
-  bottom: -3px;
-}
-.wb-studio .dStudio .dPinned .rInsufficient {
-  font-size: 11px;
-}
-.wb-studio .dStudio .dPinned .rLandmarks {
-  display: none;
-}
-.wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  background: var(--card);
-  border-top: 1px solid var(--soft);
-  margin: 5px 0 0;
-  padding-block: 7px 2px;
-  gap: 6px;
-}
-.wb-studio .dStudio .dPinned .rLandmarks button {
-  font-size: 11.5px;
-  gap: 5px;
-  border-radius: 7px;
-  white-space: nowrap;
-}
-.wb-studio .dStudio .dPinned .rLandmarks button b {
-  display: inline;
-}
-.wb-studio .dStudio .rPlot .rPicked {
-  display: block;
-  top: -1px;
-  bottom: -1px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border: 1.5px solid var(--fill);
-  border-radius: 3px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 26%, transparent);
-  cursor: grab;
-  mask-image: none;
-  pointer-events: auto;
-  z-index: 4;
-  user-select: none;
-  touch-action: pan-y;
-}
-.wb-studio .dStudio .rPlot .rPicked::before,
-.wb-studio .dStudio .rPlot .rPicked::after {
-  display: none;
-}
-.wb-studio .dStudio .rPlot .rPicked > [data-grip] {
-  position: absolute;
-  touch-action: pan-y;
-  pointer-events: auto;
-  display: grid;
-  place-items: center;
-}
-.wb-studio .dStudio .rPicked > i {
-  height: 100%;
-  width: 11px;
-  cursor: ew-resize;
-  z-index: 2;
-  top: 0;
-}
-.wb-studio .dStudio .rPicked > i:first-child {
-  left: -9px;
-}
-.wb-studio .dStudio .rPicked > i:nth-child(2) {
-  right: -9px;
-}
-.wb-studio .dStudio .rPicked > i:after {
-  content: '';
-  display: block;
-  width: 5px;
-  height: 21px;
-  background: var(--fill);
-  border: 1px solid var(--card);
-  border-radius: 5px;
-}
-.wb-studio .dStudio .rPicked > i:first-child:after {
-  transform: translateX(2px);
-}
-.wb-studio .dStudio .rPicked > i:nth-child(2):after {
-  transform: translateX(-2px);
-}
-.wb-studio .dStudio .rPicked > i:hover:after {
-  height: 31px;
-}
-.wb-studio .dStudio .rPicked > span {
-  color: var(--on-fill);
-  background: var(--fill);
-  border-radius: 6px;
-  top: 4%;
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 26px;
-  height: 17px;
-  z-index: 3;
-  box-shadow: 0 1px 5px #0003;
-}
-.wb-studio .dStudio .rPicked > span:before {
-  content: '';
-  position: absolute;
-  inset: -5px;
-}
-.wb-studio .dStudio .rPicked > span svg {
-  pointer-events: none;
-}
-.wb-studio .dStudio .dBrushing .rPicked,
-.wb-studio .dStudio .dBrushing .rPlot {
-  cursor: grabbing;
-}
-.wb-studio .dStudio .dBrushing .rPicked > span {
-  opacity: 0;
-}
-.wb-studio .dStudio .cDrag {
-  top: 0;
-  z-index: 6;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .dStudio .rPlot .cShade {
-  pointer-events: none;
-  background: color-mix(in srgb, var(--card) 21%, transparent);
-}
-.wb-studio .dStudio .dPinned .rPlot :is(.rNow, .rPause) {
-  mask-image: none;
-}
-.wb-studio .dStudio .rPlot:focus-visible {
-  outline-offset: 3px;
-}
-.wb-studio .dStudio .rPlot .rTrack {
-  min-height: 0;
-}
-
-/* The compact header is sized to the workspace rather than the physical monitor. */
-.wb-studio .dStudio .dPinned .rSwitches {
-  position: relative;
-  z-index: 12;
-}
-.wb-studio .dStudio .dPinned .rSwitches .dTool.dLock {
-  padding-inline: 6px;
-}
-.wb-studio .dStudio .dPinned .dLock span,
-.wb-studio .dStudio .dPinned .dLayers {
-  display: none;
-}
-.wb-studio .dStudio .dPinned .dOptions[data-changed='true'] {
-  color: var(--accent);
-}
-.wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
-  display: grid;
-  position: absolute;
-  left: 0;
-  top: calc(100% + 5px);
-  min-width: 196px;
-  gap: 2px;
-  padding: 5px;
-  background: var(--raised);
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  box-shadow: 0 12px 32px #0003;
-}
-.wb-studio .dStudio .dPinned .dLayers button {
-  margin: 0;
-  min-height: 34px;
-  gap: 9px;
-  padding-inline: 10px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.wb-studio .dStudio .dPinned .dLayers button:hover {
-  background: var(--hover);
-}
-.wb-studio .dStudio .dPinned .dLayers .lucide-check {
-  margin-left: auto;
-}
-@container pulse (max-width:880px) {
-  .wb-studio .dStudio .dDay {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .cardhead {
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: nowrap;
-  }
-  .wb-studio .dStudio .dPinned .cardhead .rSwitches {
-    width: auto;
-    flex-wrap: nowrap;
-    gap: 7px;
-  }
-  .wb-studio .dStudio .dPinned .rSwitches .dTool + .dTool {
-    margin-left: -2px;
-  }
-}
-@container pulse (max-width:750px) {
-  .wb-studio .dStudio .dPinned .rPlotWrap {
-    --axis: 156px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis {
     flex-direction: column;
-    align-items: start;
-    gap: 0;
-    justify-content: center;
-    line-height: 1.13;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span {
-    font-size: 10.5px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > b {
-    margin-left: 11px;
-    font-size: 13px;
-  }
-  .wb-studio .dStudio .dPinned .dReadout {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .dPulseName {
-    max-width: 106px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(even) {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks button {
-    flex: none;
-  }
-}
-@container pulse (max-width:545px) {
-  .wb-studio .dStudio .dPinned .rSwitches .dTool > span,
-  .wb-studio .dStudio .dPinned .dOptions > svg:last-child {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
-    left: auto;
-    right: 0;
-  }
-  .wb-studio .dComparison {
-    font-size: 10px;
-    gap: 9px;
-  }
-  .wb-studio .dComparison span {
-    gap: 3px;
-  }
-  .wb-studio .dStudio .dPinned .rPlotWrap {
-    --axis: 101px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis {
-    padding-right: 7px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span {
-    font-size: 10px;
-    gap: 4px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > b {
-    font-size: 11.5px;
-    margin-left: 0;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span i {
-    width: 5px;
-    height: 5px;
-  }
-  .wb-studio .dStudio .dPinned .cardhead h2 {
-    font-size: 13px;
-    gap: 3px;
-  }
-  .wb-studio .dStudio .dPinned .dPulseName {
-    max-width: 80px;
-  }
-  .wb-studio .dStudio .dPinned .cardhead .rSwitches {
-    gap: 4px;
-  }
-  .wb-studio .dStudio .dPinned .rSwitches .dTool.dSize {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rHint {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .cardhead .cWidth {
-    margin: 0;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(odd) {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(4) {
-    display: block;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(4):last-of-type {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rTicks {
-    font-size: 10px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rInsufficient {
-    font-size: 10px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rPinnedClock {
-    line-height: 15px;
-    bottom: -20px;
-  }
-}
-@container pulse (max-width:300px) {
-  .wb-studio .dStudio .dPinned .dPulseName {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rPlotWrap {
-    --axis: 92px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span {
-    letter-spacing: -0.02em;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span i {
-    display: none;
-  }
-}
-@container review (max-width:1030px) {
-  .wb-studio .dStudio .dAt {
-    display: none;
-  }
-  .wb-studio .dStudio .dAdvice {
-    font-size: 11.5px;
-  }
-  .wb-studio .dLocked .cKPIs button > div {
-    gap: 2px 5px;
-  }
-}
-@container review (max-width:860px) {
-  .wb-studio .dAgainst {
-    display: none;
-  }
-}
-@container review (max-width:790px) {
-  .wb-studio .dDuration {
-    display: none;
-  }
-  .wb-studio .dStudio .dAdvice {
-    display: none;
-  }
-  .wb-studio .dStudio .cScopeTop:has(.dListOnly) {
-    flex-wrap: wrap;
-    row-gap: 3px;
-  }
-  .wb-studio .dStudio .dAdvice.dListOnly {
-    display: block;
-    flex-basis: 100%;
-    order: 2;
-    margin: 0;
-    font-size: 11px;
-  }
-  .wb-studio .dLocked .cCompareMain .cObservation:before {
-    display: none;
-  }
-  .wb-studio .dLocked .cScopeTop {
-    padding-inline: 12px;
-  }
-  .wb-studio .dLocked .cSourceRow button {
-    padding-block: 3px;
-  }
-}
-@container review (max-width:770px) {
-  .wb-studio .dStudio .cKPIs.dSummary {
-    display: grid;
-    grid-template-columns: 0.8fr 1.4fr 1fr 0.85fr 1fr;
-    padding-inline: 5px;
-    gap: 2px;
-  }
-  .wb-studio .dStudio .cScope .cKPIs.dSummary button {
-    display: grid;
     min-width: 0;
-    gap: 1px;
-    padding-inline: 3px;
-    white-space: normal;
-    justify-items: center;
+    gap: var(--wb-gap);
   }
-  .wb-studio .dStudio .cKPIs.dSummary button > div {
-    min-height: 0;
-    justify-content: center;
-  }
-  .wb-studio .dStudio .cKPIs.dSummary button > span {
-    font-size: 11px;
-    line-height: 1.4;
-  }
-  .wb-studio .cKPIs.dSummary .dPeriod {
-    display: none;
-  }
-  .wb-studio .dStudio .cFacets button:not(:first-child) {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .wb-studio .dStudio .cFacets button span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-@container review (max-width:680px) {
-  .wb-studio .dStudio .cScopeTop {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .wb-studio .dInterval {
-    gap: 2px;
-  }
-  .wb-studio .dInterval button {
-    padding-inline: 4px;
-    gap: 3px;
-    font-size: 11.5px;
-  }
-  .wb-studio .dStudio .cKPIs.dSummary button > div span {
-    display: none;
-  }
-  .wb-studio .dStudio .cKPIs.dSummary b {
-    font-size: 14px;
-  }
-}
-@container review (max-width:550px) {
-  .wb-studio .dInterval .dDetail > svg,
-  .wb-studio .dStudio .cKPIs.dSummary button > span i {
-    display: none;
-  }
-  .wb-studio .dStudio .cFacets .cMore {
+  .wb-studio .dStudio.dLocked {
     gap: 0;
+    min-height: calc(100dvh - var(--review-edge, 10px));
+    isolation: isolate;
+    overflow-anchor: none;
   }
-  .wb-studio .dStudio .cFacets .cMore span {
-    display: none;
-  }
-  .wb-studio .dStudio .cScopeTop:has(.cReopen) .dInterval {
-    flex-basis: 100%;
-    order: 1;
-    justify-content: space-between;
-  }
-}
-@container review (max-width:420px) {
-  .wb-studio .dStudio .cFacets button,
-  .wb-studio .dStudio .cFacets .cMore {
-    font-size: 11.5px;
-    padding-inline: 5px;
-  }
-  .wb-studio .dStudio .cFacets button {
-    gap: 4px;
-  }
-  .wb-studio .dStudio .cFilters {
-    padding-inline: 8px;
-    gap: 4px;
-  }
-  .wb-studio .dStudio .cScopeTop {
-    padding-inline: 8px;
-    gap: 1px;
-    flex-wrap: wrap;
-  }
-  .wb-studio .dStudio .cScopeTop .cScopeTools {
-    gap: 1px;
-  }
-  .wb-studio .dStudio .cScopeTools .cUnpick {
-    padding-inline: 3px;
-    white-space: nowrap;
-    gap: 3px;
-    font-size: 11px;
-  }
-  .wb-studio .dStudio .cNav .cClockTitle {
-    font-size: 12px;
-  }
-  .wb-studio .dLocked .cScopeTop .cNav {
-    margin-left: 0;
-  }
-}
-@container review (max-width:355px) {
-  .wb-studio .dStudio .cScopeTop {
-    justify-content: flex-start;
-  }
-  .wb-studio .dStudio .cScope .cKPIs.dSummary button {
-    padding-inline: 0;
-  }
-  .wb-studio .dStudio .cKPIs.dSummary b {
-    font-size: 12.5px;
-  }
-  .wb-studio .dStudio .cScopeTools .cUnpick {
-    font-size: 0;
-    min-width: 28px;
-  }
-  .wb-studio .dStudio .cScopeTools .cUnpick svg {
-    width: 15px;
-  }
-  .wb-studio .dStudio .cFacets .cMore svg:last-of-type {
-    display: none;
-  }
-}
-@media (max-height: 820px) {
-  .wb-studio .dLocked {
-    --thread-min: clamp(240px, calc(100dvh - 460px), 284px);
-  }
-  .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
-    --th: 30px;
-    --tg: 8px;
-    padding-block: 6px 5px;
-  }
-  .wb-studio .dStudio .cPlotHost .rTimeline.dPinned.rZoom {
-    --th: 43px;
-    --tg: 10px;
+  /* The chart's card while its minutes are on the way: the height of its three tracks and of the rows around them. */
+  .wb-studio .rTimeline.rPlotPlace {
+    height: calc(3 * var(--th) + 2 * var(--tg) + var(--around, 194px));
   }
   .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
-    --around: 69px;
+    --around: 78px;
   }
-  .wb-studio .dStudio .dPinned .cardhead {
-    margin-bottom: 5px;
+  .wb-studio .cListText .cWordsPlace {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: middle;
   }
-  .wb-studio .dStudio .dPinned .rPlotWrap {
-    padding-bottom: 21px;
+  .wb-studio .cNav span.cClockTitle {
+    pointer-events: none;
+  }
+  /* The small chart in the large one's place: the space it leaves stays free above it, and the desk grows no taller than it was. */
+  .wb-studio .dStudio.dScrolled {
+    padding-top: var(--plot-rest, 0px);
+    min-height: calc(var(--plot-rest, 0px) + min(var(--plot-height, 0px) + var(--desk-was, 100dvh), 100dvh - var(--review-edge, 10px)));
+  }
+  .wb-studio .dLocked > .cPlotHost {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    flex: none;
+    background: var(--ui-bg);
+    padding-top: 7px;
+  }
+  .wb-studio .dLocked:has(.cChatOnly) > .cPlotHost,
+  .wb-studio .dLocked .cChatOnly .dDetail {
+    display: none;
+  }
+  .wb-studio .dLocked .cChatOnly .cScopeTop {
+    top: 0;
+    border-top: 1px solid var(--wb-border);
+  }
+  .wb-studio .dLocked > .cDeskHost {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+  .wb-studio .dLocked .cDeskHost .cDesk {
+    flex: 1 0 auto;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .wb-studio .dLocked .cDeskHost .cDesk > .cLayout {
+    flex: 1 0 var(--thread-min, 330px);
+    height: var(--thread-min, 330px);
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .wb-studio .dLocked .cDesk > :not(.cLayout) {
+    flex: none;
+  }
+  .wb-studio .dLocked .cDesk :is(.cThreadList, .cMessages) {
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
+  }
+  .wb-studio .dStudio .cScopeTop {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    min-height: 49px;
+    padding-block: 8px;
+    gap: 9px;
   }
   .wb-studio .dLocked .cScopeTop {
-    min-height: 39px;
+    min-height: 44px;
+    padding-block: 6px;
+    position: sticky;
+    top: var(--plot-height, 0px);
+    z-index: 3;
+    background: var(--ui-surface);
+    box-shadow: 0 1px var(--ui-line-soft);
+  }
+  .wb-studio .dLocked .cScope {
+    display: contents;
+  }
+  .wb-studio .dLocked .dReading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    min-width: 30px;
+    padding-inline: 8px;
+    border: 1px solid var(--wb-border);
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ui-text-2);
+    white-space: nowrap;
+  }
+  .wb-studio .dLocked .dReading:hover,
+  .wb-studio .dLocked .dReading[aria-expanded='false'] {
+    color: var(--ui-accent);
+    background: var(--wb-wash);
+  }
+  .wb-studio .cKPIs.dSummary small,
+  .wb-studio .cKPIs.dSummary .cQuiet:has(.lucide-minus),
+  .wb-studio .dLocked .cCondensed .cKPIs button > div span,
+  .wb-studio .dLocked .cCondensed ~ :is(.cSourceRow, .cAnswerStrip) {
+    display: none;
+  }
+  .wb-studio .dLocked .cCondensed .cKPIs {
+    padding-block: 3px;
+  }
+  .wb-studio .dLocked .cCondensed .cKPIs button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+  .wb-studio .dLocked .cCondensed .cKPIs b {
+    font-size: 14px;
+  }
+  @container review (max-width: 1110px) {
+    .wb-studio .dLocked .cCondensed .cKPIs {
+      display: flex;
+      overflow: auto;
+      scrollbar-width: none;
+    }
+    .wb-studio .dLocked .cCondensed .cKPIs button {
+      flex: 1 0 auto;
+      min-width: max-content;
+      font-variant-numeric: tabular-nums;
+      gap: 6px;
+    }
+    .wb-studio .dLocked .cCondensed .cKPIs button > span {
+      font-size: 11px;
+    }
+  }
+  @container review (max-width: 620px) {
+    .wb-studio .dLocked .dReading span {
+      display: none;
+    }
+    .wb-studio .dLocked .dReading {
+      padding-inline: 4px;
+    }
+  }
+  .wb-studio .dStudio .cScopeTools {
+    margin-left: auto;
+  }
+  .wb-studio .dStudio .cNav {
+    flex: none;
+  }
+  .wb-studio .dInterval,
+  .wb-studio .dInterval button {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    gap: 6px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+  .wb-studio .dInterval button {
+    min-height: 30px;
+    padding: 3px 7px;
+    border-radius: 7px;
+    color: var(--ui-text-2);
+    font-weight: 500;
+  }
+  .wb-studio .dInterval button:hover {
+    background: var(--ui-hover);
+  }
+  .wb-studio .dInterval .dDetail[aria-expanded='true'] {
+    background: var(--wb-wash);
+    color: var(--ui-accent);
+  }
+  .wb-studio .dDetail svg:first-child,
+  .wb-studio .dInterval .cReopen {
+    color: var(--ui-accent);
+  }
+  .wb-studio .dDuration,
+  .wb-studio .dAgainst {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .dDuration {
+    margin-inline: 5px;
+  }
+  .wb-studio .dAdvice,
+  .wb-studio .dAt,
+  .wb-studio .dDay,
+  .wb-studio .dReadout,
+  .wb-studio .dLayers {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-text-3);
+    font-size: 12px;
+    font-weight: 440;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .wb-studio .dAdvice {
+    margin-left: 7px;
+    overflow: hidden;
+  }
+  .wb-studio .dStudio .dListOnly {
+    white-space: normal;
+    line-height: 1.25;
+  }
+  .wb-studio .cKPIs .dPeriod {
+    margin-left: -3px;
+  }
+  .wb-studio .dAdvice svg {
+    flex: none;
+    color: var(--ui-accent);
+  }
+  .wb-studio .dAt {
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-studio .dStudio .cFine {
+    max-height: min(212px, 25dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .wb-studio .dStudio .cFine > div:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--ui-surface);
+  }
+  .wb-studio .dLocked .cKPIs {
+    padding-block: 4px;
+  }
+  .wb-studio .dLocked .cKPIs button {
+    padding-block: 4px;
+    gap: 0;
+  }
+  .wb-studio .dLocked .cKPIs b {
+    font-size: clamp(17px, 1.3vw, 20px);
+  }
+  .wb-studio .dLocked .cKPIs button > div {
+    min-height: 25px;
+  }
+  .wb-studio .dLocked .cSourceRow {
+    min-height: 42px;
+    padding-block: 5px;
+  }
+  .wb-studio .dLocked .cSourceRow button {
+    min-height: 30px;
     padding-block: 4px;
   }
   .wb-studio .dLocked .cFilters {
-    min-height: 39px;
-    padding-block: 3px;
-  }
-  .wb-studio .dLocked .cSourceRow {
-    min-height: 37px;
-    padding-block: 3px;
+    min-height: 45px;
+    padding-block: 5px;
   }
   .wb-studio .dLocked .cAnswerStrip {
-    padding-block: 4px;
-  }
-  .wb-studio .dLocked .cKPIs {
-    padding-block: 3px;
-  }
-  .wb-studio .dLocked .cKPIs button {
-    padding-block: 2px;
+    padding-block: 6px;
   }
   .wb-studio .dLocked .cCompare {
-    min-height: 25px;
-  }
-  .wb-studio .dLocked .cCompareMain {
-    padding-block: 2px;
-  }
-}
-@media (max-width: 1250px) {
-  .wb-studio .rTimeline.rPlotPlace {
-    --around: 224px;
-  }
-}
-@media (max-width: 885px) {
-  .wb-studio .rTimeline.rPlotPlace {
-    --around: 268px;
-  }
-}
-@media (max-width: 480px) {
-  .wb-studio .rTimeline.rPlotPlace {
-    --around: 297px;
-  }
-}
-@media (max-width: 690px) {
-  .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
-    --around: 74px;
-  }
-  .wb-studio.review-workspace:has(> .rReview) {
-    --review-edge: calc(68px + env(safe-area-inset-bottom));
-  }
-  .wb-studio .dLocked {
-    --thread-min: 285px;
-  }
-  .wb-studio .dLocked > .cPlotHost {
-    padding-top: 4px;
-  }
-  .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
-    --th: 30px;
-    --tg: 8px;
-    padding: 5px 11px;
-  }
-  .wb-studio .dStudio .dPinned .cardhead {
-    margin-bottom: 6px;
-  }
-  .wb-studio .dStudio .dPinned .rPlotWrap {
-    padding-bottom: 21px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot {
-    min-width: 0;
-  }
-  .wb-studio .dStudio .dPinned .rTicks {
-    bottom: -20px;
-  }
-  .wb-studio .dStudio .dPinned .cWidth button {
-    min-width: 23px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rPoint {
-    width: 4px;
-    height: 4px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .cDrag {
-    font-size: 10px;
-    padding: 4px 7px;
-  }
-  .wb-studio .dStudio .dPinned .rPicked > span {
-    min-width: 25px;
-    height: 16px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rPicked > i {
-    width: 15px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rPicked > i:first-child {
-    left: -13px;
-  }
-  .wb-studio .dStudio .dPinned .rPlot .rPicked > i:nth-child(2) {
-    right: -13px;
+    padding-block: 1px;
   }
   .wb-studio .dLocked .cCompareMain {
     padding-block: 4px;
   }
-  .wb-studio .dLocked .cLayout .cDialogHead {
-    min-height: 42px;
-  }
-  .wb-studio .dLocked .cKPIs button {
-    padding-block: 3px;
-  }
-  .wb-studio .dLocked .cFilters .cFacets {
-    overflow-x: auto;
-  }
-  .wb-studio .dLocked .cScopeTop .cNav .cIco {
-    width: 25px;
-    min-width: 25px;
-  }
-}
-@media (max-height: 680px) {
-  .wb-studio .dLocked {
-    --thread-min: 225px;
-  }
-  .wb-studio .dLocked > .cPlotHost {
-    padding-top: 2px;
-  }
-  .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
-    --th: 26px;
-    --tg: 7px;
-    padding-block: 3px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > b {
-    font-size: 12px;
-  }
-  .wb-studio .dStudio .dPinned .rAxis > span {
-    font-size: 10px;
-  }
-  .wb-studio .dLocked .cKPIs small {
-    display: none;
-  }
-  .wb-studio .dLocked .cKPIs b {
-    font-size: 15px;
-  }
-  .wb-studio .dLocked .cKPIs button > div {
-    min-height: 19px;
-  }
   .wb-studio .dLocked .cCompareMain .cObservation {
-    display: none;
+    color: var(--ui-text-2);
+    font-weight: 480;
   }
-}
-@media (max-width: 690px) and (max-height: 740px) {
-  .wb-studio .dLocked .cLayout .cThreadStatus {
-    min-height: 23px;
-    padding-block: 0 4px;
+  .wb-studio .dLocked .cCompareMain .cObservation::before {
+    content: '';
+    display: inline-block;
+    vertical-align: -1px;
+    width: 1px;
+    height: 10px;
+    margin-right: 12px;
+    background: var(--wb-border);
   }
-  .wb-studio .dLocked .cThreadStatus > span {
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
+  .wb-studio .dLocked .cDialogHead {
+    min-height: 46px;
   }
   .wb-studio .dLocked .cThreadFooter {
-    min-height: 34px;
-    padding-block: 2px;
+    padding-block: 6px;
   }
-  .wb-studio .dLocked .cLayout .cDialogHead {
-    min-height: 38px;
+  .wb-studio .dLocked .cRosterTools {
+    padding-top: 10px;
   }
-  .wb-studio .dLocked .cCondensed .cKPIs button {
-    padding-inline: 4px;
-    gap: 4px;
+  .wb-studio .dLocked .cThreadList .cListRow {
+    padding-block: 11px;
   }
-  .wb-studio .dLocked .cCondensed .cKPIs b {
-    font-size: 13px;
+  .wb-studio .dLive,
+  .wb-studio .dLive * {
+    overflow-anchor: none;
   }
-}
-@media (max-height: 510px) {
-  .wb-studio .dLocked {
-    --thread-min: 247px;
+  .wb-studio .dLive .cDesk * {
+    transition: none !important;
+    animation: none !important;
+  }
+  .wb-studio .dLive .cDesk {
+    cursor: grabbing;
+  }
+  .wb-studio .dLayers {
+    gap: inherit;
+    flex-wrap: wrap;
+  }
+  .wb-studio .dStudio .rSwitches :is(.dTool, .dTool.dLock) {
+    display: inline-flex;
+    justify-content: center;
+    min-width: 29px;
+    height: 29px;
+    color: var(--ui-text-2);
+    font-size: 12px;
+    gap: 5px;
+    padding-inline: 5px;
+    border-radius: 7px;
+    flex: none;
+  }
+  .wb-studio .dStudio .rSwitches .dTool:hover {
+    background: var(--ui-hover);
+    color: var(--ui-text);
+  }
+  .wb-studio .dStudio .rSwitches .dTool[aria-pressed='true'],
+  .wb-studio .dStudio .rSwitches .dTool[aria-expanded='true'] {
+    background: var(--wb-wash);
+    color: var(--ui-accent);
+  }
+  .wb-studio .dStudio .rSwitches .dTool.dLock {
+    padding-inline: 9px;
+    border: 1px solid var(--wb-border);
+  }
+  .wb-studio .dStudio .rSwitches .dTool.dLock[aria-pressed='true'] {
+    border-color: transparent;
+  }
+  .wb-studio .dStudio .rSwitches .dTool + .dTool {
+    margin-left: -6px;
+  }
+  .wb-studio .dStudio .cPlotHost .rTimeline .rSwitches {
+    column-gap: 12px;
+    row-gap: 6px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
   .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
-    --th: 18px;
-    --tg: 5px;
+    --th: clamp(32px, 4.25dvh, 52px);
+    --tg: 10px;
+    --axis: 242px;
+    padding: 8px var(--wb-pad) 7px;
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-surface);
+    border-bottom-color: var(--wb-border);
+    box-shadow: 0 4px 10px #00000007;
+    container: pulse/inline-size;
   }
-  .wb-studio .dStudio .dPinned .rAxis {
-    flex-direction: row;
-    align-items: center;
-    justify-content: start;
+  .wb-studio .dStudio .cPlotHost .rTimeline.dPinned.rZoom {
+    --th: clamp(48px, 6.6dvh, 82px);
+    --tg: 13px;
   }
-  .wb-studio .dStudio .dPinned .rAxis > b {
+  .wb-studio .dStudio .dPinned .rTopLine {
     display: none;
   }
-  .wb-studio .dStudio .dPinned .rPicked > span {
-    top: 0;
-    height: 14px;
-  }
-}
-
-/* Crop just the time axis of enlarged SVGs. Line tails must not leak over the labels. */
-.wb-studio .dStudio .rPlot .rTrack > svg {
-  clip-path: inset(-3px 0);
-}
-.wb-studio .dStudio .rPlot .rTrack > svg.rBeat {
-  overflow: hidden;
-}
-.wb-studio .dStudio .dAt::before {
-  content: '';
-  background: var(--blue);
-  width: 6px;
-  height: 6px;
-  border-radius: 99px;
-}
-.wb-studio .dMessageTick {
-  position: absolute;
-  bottom: -2px;
-  top: 0;
-  transform: translateX(-50%);
-  z-index: 4;
-  border-left: 1px dashed color-mix(in srgb, var(--blue) 80%, transparent);
-  pointer-events: none;
-}
-.wb-studio .dMessageTick:after {
-  content: '';
-  display: block;
-  position: absolute;
-  bottom: 0;
-  border-radius: 100%;
-  width: 7px;
-  height: 7px;
-  left: -4px;
-  background: var(--blue);
-  box-shadow: 0 0 0 2px var(--card);
-}
-.wb-studio .dStudio .dAdvice.dCount {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  font-weight: 525;
-}
-.wb-studio .dStudio .rPlot .rPicked > span,
-.wb-studio .dStudio .rPlot .rPicked > i {
-  z-index: 6;
-}
-.wb-studio .dStudio .dPinned .rPlot .rPicked {
-  z-index: 5;
-}
-.wb-studio .dStudio .dPinned .cDrag {
-  z-index: 8;
-}
-.wb-studio .dLocked .cRoster,
-.wb-studio .dLocked .cDialog {
-  overflow-anchor: none;
-}
-@container review (min-width:790px) {
-  .wb-studio .dLocked .cCompareMain {
+  .wb-studio .dStudio .dPinned .rTimelineHead {
+    min-height: 30px;
     flex-wrap: nowrap;
-    overflow: hidden;
+    margin: 0 0 8px;
+    gap: 7px;
   }
-  .wb-studio .dLocked .cCompareMain .cObservation {
+  .wb-studio .dStudio .dPinned .rTimelineHead h2 {
+    white-space: nowrap;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    gap: 7px;
+  }
+  .wb-studio .dStudio .dPulseName {
     overflow: hidden;
     white-space: nowrap;
+    max-width: 145px;
     text-overflow: ellipsis;
   }
-  .wb-studio .dLocked .cRangeMeta {
-    white-space: nowrap;
+  .wb-studio .dStudio .dDay {
+    font-weight: 450;
   }
-  .wb-studio .dLocked .cKPIs small {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .wb-studio .dStudio .dPinned .rTimelineHead .cWidth {
+    margin-left: 4px;
+    gap: 2px;
   }
-  .wb-studio .dLocked .cKPIs button {
+  .wb-studio .dStudio .cWidth button {
+    min-width: 24px;
+    padding: 3px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .wb-studio .dStudio .dReadout {
+    font-size: 11.5px;
+    line-height: 1.4;
+    margin-left: 7px;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-studio .dStudio .dReadout b {
+    color: var(--ui-text-2);
+    font-weight: 565;
+  }
+  .wb-studio .dComparison {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px solid var(--ui-line-soft);
+    overflow: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    color: var(--ui-text-3);
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+  }
+  .wb-studio .dComparison span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wb-studio .dComparison b {
+    font-weight: 550;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .dStudio .dPinned .rPlotWrap {
+    display: grid;
+    grid-template-columns: var(--axis) minmax(0, 1fr);
+    position: relative;
+    padding: 0 0 23px;
+  }
+  .wb-studio .dStudio .dPinned .rTrackNames {
+    position: relative;
+    inset: auto;
+    display: grid;
+    grid-template-rows: repeat(3, var(--th));
+    gap: var(--tg);
+    pointer-events: auto;
+  }
+  .wb-studio .dStudio .dPinned .rAxis {
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@container review (min-width:790px) and (max-width:1100px) {
-  .wb-studio .dLocked .cKPIs button > div {
+    height: auto;
+    flex-direction: row;
     flex-wrap: nowrap;
-    overflow: hidden;
+    justify-content: space-between;
+    align-items: center;
+    padding-right: 19px;
+    gap: 6px;
+    color: var(--ui-text-2);
   }
-  .wb-studio .dLocked .cKPIs button > div span {
-    font-size: 10px;
-    overflow: hidden;
+  .wb-studio .dStudio .dPinned .rAxis > span {
+    color: var(--ui-text-2);
+    font-size: 12px;
+    gap: 6px;
+    font-weight: 485;
     white-space: nowrap;
   }
-  .wb-studio .dLocked .cKPIs b {
+  .wb-studio .dStudio .dPinned .rAxis > b {
+    font-size: 14px;
+    letter-spacing: -0.028em;
+    font-weight: 575;
+    margin: 0;
+    color: var(--ui-text);
     white-space: nowrap;
-    font-size: 16px;
   }
-}
+  .wb-studio .dStudio .dPinned .rAxis > :is(em, small) {
+    display: none;
+  }
+  .wb-studio .dStudio .dPinned .rTicks {
+    bottom: -22px;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-studio .dStudio .dPinned .rPinnedClock {
+    font-size: 10.5px;
+    line-height: 17px;
+    bottom: -23px;
+    padding-inline: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-studio .dStudio .dPinned .rTrack > svg:not(.rBeat) path[stroke-linejoin] {
+    stroke-width: 1.8;
+  }
+  .wb-studio .dStudio .dPinned .rPlot .rPoint {
+    width: 6px;
+    height: 6px;
+  }
+  .wb-studio .dStudio .dPinned .rPlot .rSalesDot {
+    height: 5px;
+    width: 5px;
+  }
+  .wb-studio .dStudio .dPinned .rPlot .rBeat {
+    height: 2px;
+    bottom: -3px;
+  }
+  .wb-studio .dStudio .dPinned .rInsufficient {
+    font-size: 11px;
+  }
+  .wb-studio .dStudio .dPinned .rLandmarks {
+    display: none;
+  }
+  .wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    background: var(--ui-surface);
+    border-top: 1px solid var(--ui-line-soft);
+    margin: 5px 0 0;
+    padding-block: 7px 2px;
+    gap: 6px;
+  }
+  .wb-studio .dStudio .dPinned .rLandmarks button {
+    font-size: 11.5px;
+    gap: 5px;
+    border-radius: 7px;
+    white-space: nowrap;
+  }
+  .wb-studio .dStudio .dPinned .rLandmarks button b {
+    display: inline;
+  }
+  .wb-studio .dStudio .rPlot .rPicked {
+    display: block;
+    top: -1px;
+    bottom: -1px;
+    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+    border: 1.5px solid var(--ui-accent-fill);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-bg) 26%, transparent);
+    cursor: grab;
+    mask-image: none;
+    pointer-events: auto;
+    z-index: 4;
+    user-select: none;
+    touch-action: pan-y;
+  }
+  .wb-studio .dStudio .rPlot .rPicked::before,
+  .wb-studio .dStudio .rPlot .rPicked::after {
+    display: none;
+  }
+  .wb-studio .dStudio .rPlot .rPicked > [data-grip] {
+    position: absolute;
+    touch-action: pan-y;
+    pointer-events: auto;
+    display: grid;
+    place-items: center;
+  }
+  .wb-studio .dStudio .rPicked > i {
+    height: 100%;
+    width: 11px;
+    cursor: ew-resize;
+    z-index: 2;
+    top: 0;
+  }
+  .wb-studio .dStudio .rPicked > i:first-child {
+    left: -9px;
+  }
+  .wb-studio .dStudio .rPicked > i:nth-child(2) {
+    right: -9px;
+  }
+  .wb-studio .dStudio .rPicked > i:after {
+    content: '';
+    display: block;
+    width: 5px;
+    height: 21px;
+    background: var(--ui-accent-fill);
+    border: 1px solid var(--ui-surface);
+    border-radius: 5px;
+  }
+  .wb-studio .dStudio .rPicked > i:first-child:after {
+    transform: translateX(2px);
+  }
+  .wb-studio .dStudio .rPicked > i:nth-child(2):after {
+    transform: translateX(-2px);
+  }
+  .wb-studio .dStudio .rPicked > i:hover:after {
+    height: 31px;
+  }
+  .wb-studio .dStudio .rPicked > span {
+    color: var(--wb-on-accent);
+    background: var(--ui-accent-fill);
+    border-radius: 6px;
+    top: 4%;
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 26px;
+    height: 17px;
+    z-index: 3;
+    box-shadow: 0 1px 5px #0003;
+  }
+  .wb-studio .dStudio .rPicked > span:before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
+  .wb-studio .dStudio .rPicked > span svg {
+    pointer-events: none;
+  }
+  .wb-studio .dStudio .dBrushing .rPicked,
+  .wb-studio .dStudio .dBrushing .rPlot {
+    cursor: grabbing;
+  }
+  .wb-studio .dStudio .dBrushing .rPicked > span {
+    opacity: 0;
+  }
+  .wb-studio .dStudio .cDrag {
+    top: 0;
+    z-index: 6;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-studio .dStudio .rPlot .cShade {
+    pointer-events: none;
+    background: color-mix(in srgb, var(--ui-surface) 21%, transparent);
+  }
+  .wb-studio .dStudio .dPinned .rPlot :is(.rNow, .rPause) {
+    mask-image: none;
+  }
+  .wb-studio .dStudio .rPlot:focus-visible {
+    outline-offset: 3px;
+  }
+  .wb-studio .dStudio .rPlot .rTrack {
+    min-height: 0;
+  }
 
-.wb-studio .review-toolbar { display:flex; gap:0 12px; align-items:center; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--ui-line); }
-.wb-studio .review-toolbar .rTabs { flex:1 1 auto; min-width:0; max-width:100%; overflow-x:auto; }
-.wb-studio .review-toolbar .all { gap:7px; color:var(--secondary); }
-.wb-studio .review-toolbar .all[aria-pressed=true] { color:var(--accent); }
-.wb-studio .review-toolbar .row { margin-left:auto; }
-.wb-studio .rBack span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-.wb-studio .rBack svg { width:20px; height:20px; }
-.wb-studio .rNavigator { gap:0; background-color:var(--card); padding:0; }
-.wb-studio .rNavigator .review-stepper__arrow { display:grid; place-items:center; width:34px; min-height:36px; border:none; color:var(--secondary); border-radius:9px; }
-.wb-studio .rNavigator a:hover { background-color:var(--hover); }
-.wb-studio .rNavigator .review-stepper__pick { border-radius:0; padding:0 9px; }
-.wb-studio .rSummaryName h1 a:hover { color:var(--accent) }
-.wb-studio .rReviewHeader { gap:14px; flex-wrap:wrap }
-.wb-studio .rReviewActions { flex-wrap:wrap; max-width:100%; }
-.wb-studio .rReviewActions .cSave { width:35px; height:35px; }
-.wb-studio .rMetricCell { overflow:hidden }
-.wb-studio .rMetricCell .rSpark { width:clamp(46px,4vw,82px); height:25px; position:absolute; right:22px; top:calc(50% - 13px); opacity:.92; }
-.wb-studio .rMetricCell strong { position:relative; z-index:1; }
-.wb-studio .rMetricCell:has(.change) .rSpark {display:none}
-.wb-studio .rReviewActions .cSave svg { width:17px; height:17px }
-.wb-studio .rReview .rPageFilter { flex-wrap:wrap }
-.wb-studio .rReview .cDialogHead strong,.wb-studio .rReview .cThreadList b { overflow:hidden; text-overflow:ellipsis }
-.wb-studio .saleBasis, .wb-studio .reportStudio .review-report { margin-top:12px; }
-.wb-studio .saleBasis { font-size:13px; color:var(--secondary); line-height:1.55; }
-.wb-studio .studioToast {position:fixed; z-index:25; left:50%; transform:translateX(-50%); bottom:86px; background:var(--raised); padding:12px 20px; border:1px solid var(--border); border-radius:12px; box-shadow:0 6px 26px #0002; }
-.studioEvidence .review-evidence-panel { width:100%; max-height:60dvh; overflow:auto; }
-@media (max-width:1280px){ .wb-studio .rMetricCell .rSpark { display:none } }
-@media (max-width:900px){ .wb-studio .review-toolbar .rTabs { flex-basis:100% } .wb-studio .rReviewActions {gap:6px} }
-@media (max-width:600px){
-  .wb-studio .rReviewActions .btn { flex:1 0 auto; padding:7px; }
-  .wb-studio .rReviewActions .cSave { margin-inline-start:auto; }
-  .wb-studio .rReviewActions { width:100%; }
-  .wb-studio .review-toolbar .rTabs { white-space:nowrap; scrollbar-width:thin; }
-}
+  /* The compact header is sized to the workspace rather than the physical monitor. */
+  .wb-studio .dStudio .dPinned .rSwitches {
+    position: relative;
+    z-index: 12;
+  }
+  .wb-studio .dStudio .dPinned .rSwitches .dTool.dLock {
+    padding-inline: 6px;
+  }
+  .wb-studio .dStudio .dPinned .dLock span,
+  .wb-studio .dStudio .dPinned .dLayers {
+    display: none;
+  }
+  .wb-studio .dStudio .dPinned .dOptions[data-changed='true'] {
+    color: var(--ui-accent);
+  }
+  .wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
+    display: grid;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 5px);
+    min-width: 196px;
+    gap: 2px;
+    padding: 5px;
+    background: var(--ui-raised);
+    border-radius: 10px;
+    border: 1px solid var(--wb-border);
+    box-shadow: 0 12px 32px #0003;
+  }
+  .wb-studio .dStudio .dPinned .dLayers button {
+    margin: 0;
+    min-height: 34px;
+    gap: 9px;
+    padding-inline: 10px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .wb-studio .dStudio .dPinned .dLayers button:hover {
+    background: var(--ui-hover);
+  }
+  .wb-studio .dStudio .dPinned .dLayers .lucide-check {
+    margin-left: auto;
+  }
+  @container pulse (max-width:880px) {
+    .wb-studio .dStudio .dDay {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead {
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: nowrap;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead .rSwitches {
+      width: auto;
+      flex-wrap: nowrap;
+      gap: 7px;
+    }
+    .wb-studio .dStudio .dPinned .rSwitches .dTool + .dTool {
+      margin-left: -2px;
+    }
+  }
+  @container pulse (max-width:750px) {
+    .wb-studio .dStudio .dPinned .rPlotWrap {
+      --axis: 156px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis {
+      flex-direction: column;
+      align-items: start;
+      gap: 0;
+      justify-content: center;
+      line-height: 1.13;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span {
+      font-size: 10.5px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > b {
+      margin-left: 11px;
+      font-size: 13px;
+    }
+    .wb-studio .dStudio .dPinned .dReadout {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .dPulseName {
+      max-width: 106px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(even) {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .wb-studio .dStudio .dPinned.dMarksOpen .rLandmarks button {
+      flex: none;
+    }
+  }
+  @container pulse (max-width:545px) {
+    .wb-studio .dStudio .dPinned .rSwitches .dTool > span,
+    .wb-studio .dStudio .dPinned .dOptions > svg:last-child {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
+      left: auto;
+      right: 0;
+    }
+    .wb-studio .dComparison {
+      font-size: 10px;
+      gap: 9px;
+    }
+    .wb-studio .dComparison span {
+      gap: 3px;
+    }
+    .wb-studio .dStudio .dPinned .rPlotWrap {
+      --axis: 101px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis {
+      padding-right: 7px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span {
+      font-size: 10px;
+      gap: 4px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > b {
+      font-size: 11.5px;
+      margin-left: 0;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span i {
+      width: 5px;
+      height: 5px;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead h2 {
+      font-size: 13px;
+      gap: 3px;
+    }
+    .wb-studio .dStudio .dPinned .dPulseName {
+      max-width: 80px;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead .rSwitches {
+      gap: 4px;
+    }
+    .wb-studio .dStudio .dPinned .rSwitches .dTool.dSize {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rHint {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead .cWidth {
+      margin: 0;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(odd) {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(4) {
+      display: block;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(4):last-of-type {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rTicks {
+      font-size: 10px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rInsufficient {
+      font-size: 10px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rPinnedClock {
+      line-height: 15px;
+      bottom: -20px;
+    }
+  }
+  @container pulse (max-width:300px) {
+    .wb-studio .dStudio .dPinned .dPulseName {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rPlotWrap {
+      --axis: 92px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span {
+      letter-spacing: -0.02em;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span i {
+      display: none;
+    }
+  }
+  @container review (max-width:1030px) {
+    .wb-studio .dStudio .dAt {
+      display: none;
+    }
+    .wb-studio .dStudio .dAdvice {
+      font-size: 11.5px;
+    }
+    .wb-studio .dLocked .cKPIs button > div {
+      gap: 2px 5px;
+    }
+  }
+  @container review (max-width:860px) {
+    .wb-studio .dAgainst {
+      display: none;
+    }
+  }
+  @container review (max-width:790px) {
+    .wb-studio .dDuration {
+      display: none;
+    }
+    .wb-studio .dStudio .dAdvice {
+      display: none;
+    }
+    .wb-studio .dStudio .cScopeTop:has(.dListOnly) {
+      flex-wrap: wrap;
+      row-gap: 3px;
+    }
+    .wb-studio .dStudio .dAdvice.dListOnly {
+      display: block;
+      flex-basis: 100%;
+      order: 2;
+      margin: 0;
+      font-size: 11px;
+    }
+    .wb-studio .dLocked .cCompareMain .cObservation:before {
+      display: none;
+    }
+    .wb-studio .dLocked .cScopeTop {
+      padding-inline: 12px;
+    }
+    .wb-studio .dLocked .cSourceRow button {
+      padding-block: 3px;
+    }
+  }
+  @container review (max-width:770px) {
+    .wb-studio .dStudio .cKPIs.dSummary {
+      display: grid;
+      grid-template-columns: 0.8fr 1.4fr 1fr 0.85fr 1fr;
+      padding-inline: 5px;
+      gap: 2px;
+    }
+    .wb-studio .dStudio .cScope .cKPIs.dSummary button {
+      display: grid;
+      min-width: 0;
+      gap: 1px;
+      padding-inline: 3px;
+      white-space: normal;
+      justify-items: center;
+    }
+    .wb-studio .dStudio .cKPIs.dSummary button > div {
+      min-height: 0;
+      justify-content: center;
+    }
+    .wb-studio .dStudio .cKPIs.dSummary button > span {
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .wb-studio .cKPIs.dSummary .dPeriod {
+      display: none;
+    }
+    .wb-studio .dStudio .cFacets button:not(:first-child) {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    .wb-studio .dStudio .cFacets button span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  @container review (max-width:680px) {
+    .wb-studio .dStudio .cScopeTop {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .wb-studio .dInterval {
+      gap: 2px;
+    }
+    .wb-studio .dInterval button {
+      padding-inline: 4px;
+      gap: 3px;
+      font-size: 11.5px;
+    }
+    .wb-studio .dStudio .cKPIs.dSummary button > div span {
+      display: none;
+    }
+    .wb-studio .dStudio .cKPIs.dSummary b {
+      font-size: 14px;
+    }
+  }
+  @container review (max-width:550px) {
+    .wb-studio .dInterval .dDetail > svg,
+    .wb-studio .dStudio .cKPIs.dSummary button > span i {
+      display: none;
+    }
+    .wb-studio .dStudio .cFacets .cMore {
+      gap: 0;
+    }
+    .wb-studio .dStudio .cFacets .cMore span {
+      display: none;
+    }
+    .wb-studio .dStudio .cScopeTop:has(.cReopen) .dInterval {
+      flex-basis: 100%;
+      order: 1;
+      justify-content: space-between;
+    }
+  }
+  @container review (max-width:420px) {
+    .wb-studio .dStudio .cFacets button,
+    .wb-studio .dStudio .cFacets .cMore {
+      font-size: 11.5px;
+      padding-inline: 5px;
+    }
+    .wb-studio .dStudio .cFacets button {
+      gap: 4px;
+    }
+    .wb-studio .dStudio .cFilters {
+      padding-inline: 8px;
+      gap: 4px;
+    }
+    .wb-studio .dStudio .cScopeTop {
+      padding-inline: 8px;
+      gap: 1px;
+      flex-wrap: wrap;
+    }
+    .wb-studio .dStudio .cScopeTop .cScopeTools {
+      gap: 1px;
+    }
+    .wb-studio .dStudio .cScopeTools .cUnpick {
+      padding-inline: 3px;
+      white-space: nowrap;
+      gap: 3px;
+      font-size: 11px;
+    }
+    .wb-studio .dStudio .cNav .cClockTitle {
+      font-size: 12px;
+    }
+    .wb-studio .dLocked .cScopeTop .cNav {
+      margin-left: 0;
+    }
+  }
+  @container review (max-width:355px) {
+    .wb-studio .dStudio .cScopeTop {
+      justify-content: flex-start;
+    }
+    .wb-studio .dStudio .cScope .cKPIs.dSummary button {
+      padding-inline: 0;
+    }
+    .wb-studio .dStudio .cKPIs.dSummary b {
+      font-size: 12.5px;
+    }
+    .wb-studio .dStudio .cScopeTools .cUnpick {
+      font-size: 0;
+      min-width: 28px;
+    }
+    .wb-studio .dStudio .cScopeTools .cUnpick svg {
+      width: 15px;
+    }
+    .wb-studio .dStudio .cFacets .cMore svg:last-of-type {
+      display: none;
+    }
+  }
+  @media (max-height: 820px) {
+    .wb-studio .dLocked {
+      --thread-min: clamp(240px, calc(100dvh - 460px), 284px);
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
+      --th: 30px;
+      --tg: 8px;
+      padding-block: 6px 5px;
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.dPinned.rZoom {
+      --th: 43px;
+      --tg: 10px;
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
+      --around: 69px;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead {
+      margin-bottom: 5px;
+    }
+    .wb-studio .dStudio .dPinned .rPlotWrap {
+      padding-bottom: 21px;
+    }
+    .wb-studio .dLocked .cScopeTop {
+      min-height: 39px;
+      padding-block: 4px;
+    }
+    .wb-studio .dLocked .cFilters {
+      min-height: 39px;
+      padding-block: 3px;
+    }
+    .wb-studio .dLocked .cSourceRow {
+      min-height: 37px;
+      padding-block: 3px;
+    }
+    .wb-studio .dLocked .cAnswerStrip {
+      padding-block: 4px;
+    }
+    .wb-studio .dLocked .cKPIs {
+      padding-block: 3px;
+    }
+    .wb-studio .dLocked .cKPIs button {
+      padding-block: 2px;
+    }
+    .wb-studio .dLocked .cCompare {
+      min-height: 25px;
+    }
+    .wb-studio .dLocked .cCompareMain {
+      padding-block: 2px;
+    }
+  }
+  @media (max-width: 1250px) {
+    .wb-studio .rTimeline.rPlotPlace {
+      --around: 224px;
+    }
+  }
+  @media (max-width: 885px) {
+    .wb-studio .rTimeline.rPlotPlace {
+      --around: 268px;
+    }
+  }
+  @media (max-width: 480px) {
+    .wb-studio .rTimeline.rPlotPlace {
+      --around: 297px;
+    }
+  }
+  @media (max-width: 690px) {
+    .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
+      --around: 74px;
+    }
+    .wb-studio.review-workspace:has(> .rReview) {
+      --review-edge: calc(68px + env(safe-area-inset-bottom));
+    }
+    .wb-studio .dLocked {
+      --thread-min: 285px;
+    }
+    .wb-studio .dLocked > .cPlotHost {
+      padding-top: 4px;
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
+      --th: 30px;
+      --tg: 8px;
+      padding: 5px 11px;
+    }
+    .wb-studio .dStudio .dPinned .rTimelineHead {
+      margin-bottom: 6px;
+    }
+    .wb-studio .dStudio .dPinned .rPlotWrap {
+      padding-bottom: 21px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot {
+      min-width: 0;
+    }
+    .wb-studio .dStudio .dPinned .rTicks {
+      bottom: -20px;
+    }
+    .wb-studio .dStudio .dPinned .cWidth button {
+      min-width: 23px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rPoint {
+      width: 4px;
+      height: 4px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .cDrag {
+      font-size: 10px;
+      padding: 4px 7px;
+    }
+    .wb-studio .dStudio .dPinned .rPicked > span {
+      min-width: 25px;
+      height: 16px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rPicked > i {
+      width: 15px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rPicked > i:first-child {
+      left: -13px;
+    }
+    .wb-studio .dStudio .dPinned .rPlot .rPicked > i:nth-child(2) {
+      right: -13px;
+    }
+    .wb-studio .dLocked .cCompareMain {
+      padding-block: 4px;
+    }
+    .wb-studio .dLocked .cLayout .cDialogHead {
+      min-height: 42px;
+    }
+    .wb-studio .dLocked .cKPIs button {
+      padding-block: 3px;
+    }
+    .wb-studio .dLocked .cFilters .cFacets {
+      overflow-x: auto;
+    }
+    .wb-studio .dLocked .cScopeTop .cNav .cIco {
+      width: 25px;
+      min-width: 25px;
+    }
+  }
+  @media (max-height: 680px) {
+    .wb-studio .dLocked {
+      --thread-min: 225px;
+    }
+    .wb-studio .dLocked > .cPlotHost {
+      padding-top: 2px;
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
+      --th: 26px;
+      --tg: 7px;
+      padding-block: 3px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > b {
+      font-size: 12px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > span {
+      font-size: 10px;
+    }
+    .wb-studio .dLocked .cKPIs small {
+      display: none;
+    }
+    .wb-studio .dLocked .cKPIs b {
+      font-size: 15px;
+    }
+    .wb-studio .dLocked .cKPIs button > div {
+      min-height: 19px;
+    }
+    .wb-studio .dLocked .cCompareMain .cObservation {
+      display: none;
+    }
+  }
+  @media (max-width: 690px) and (max-height: 740px) {
+    .wb-studio .dLocked .cLayout .cThreadStatus {
+      min-height: 23px;
+      padding-block: 0 4px;
+    }
+    .wb-studio .dLocked .cThreadStatus > span {
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    .wb-studio .dLocked .cThreadFooter {
+      min-height: 34px;
+      padding-block: 2px;
+    }
+    .wb-studio .dLocked .cLayout .cDialogHead {
+      min-height: 38px;
+    }
+    .wb-studio .dLocked .cCondensed .cKPIs button {
+      padding-inline: 4px;
+      gap: 4px;
+    }
+    .wb-studio .dLocked .cCondensed .cKPIs b {
+      font-size: 13px;
+    }
+  }
+  @media (max-height: 510px) {
+    .wb-studio .dLocked {
+      --thread-min: 247px;
+    }
+    .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
+      --th: 18px;
+      --tg: 5px;
+    }
+    .wb-studio .dStudio .dPinned .rAxis {
+      flex-direction: row;
+      align-items: center;
+      justify-content: start;
+    }
+    .wb-studio .dStudio .dPinned .rAxis > b {
+      display: none;
+    }
+    .wb-studio .dStudio .dPinned .rPicked > span {
+      top: 0;
+      height: 14px;
+    }
+  }
 
-.wb-studio .studioFan {
-  min-width: 0; display: inline-flex; gap: 5px; align-items: center; color: var(--text); max-width: 100%;
+  /* Crop just the time axis of enlarged SVGs. Line tails must not leak over the labels. */
+  .wb-studio .dStudio .rPlot .rTrack > svg {
+    clip-path: inset(-3px 0);
+  }
+  .wb-studio .dStudio .rPlot .rTrack > svg.rBeat {
+    overflow: hidden;
+  }
+  .wb-studio .dStudio .dAt::before {
+    content: '';
+    background: var(--wb-blue);
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+  }
+  .wb-studio .dMessageTick {
+    position: absolute;
+    bottom: -2px;
+    top: 0;
+    transform: translateX(-50%);
+    z-index: 4;
+    border-left: 1px dashed color-mix(in srgb, var(--wb-blue) 80%, transparent);
+    pointer-events: none;
+  }
+  .wb-studio .dMessageTick:after {
+    content: '';
+    display: block;
+    position: absolute;
+    bottom: 0;
+    border-radius: 100%;
+    width: 7px;
+    height: 7px;
+    left: -4px;
+    background: var(--wb-blue);
+    box-shadow: 0 0 0 2px var(--ui-surface);
+  }
+  .wb-studio .dStudio .dAdvice.dCount {
+    color: var(--ui-accent);
+    font-variant-numeric: tabular-nums;
+    font-weight: 525;
+  }
+  .wb-studio .dStudio .rPlot .rPicked > span,
+  .wb-studio .dStudio .rPlot .rPicked > i {
+    z-index: 6;
+  }
+  .wb-studio .dStudio .dPinned .rPlot .rPicked {
+    z-index: 5;
+  }
+  .wb-studio .dStudio .dPinned .cDrag {
+    z-index: 8;
+  }
+  .wb-studio .dLocked .cRoster,
+  .wb-studio .dLocked .cDialog {
+    overflow-anchor: none;
+  }
+  @container review (min-width:790px) {
+    .wb-studio .dLocked .cCompareMain {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    .wb-studio .dLocked .cCompareMain .cObservation {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .wb-studio .dLocked .cRangeMeta {
+      white-space: nowrap;
+    }
+    .wb-studio .dLocked .cKPIs small {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-studio .dLocked .cKPIs button {
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container review (min-width:790px) and (max-width:1100px) {
+    .wb-studio .dLocked .cKPIs button > div {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    .wb-studio .dLocked .cKPIs button > div span {
+      font-size: 10px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .wb-studio .dLocked .cKPIs b {
+      white-space: nowrap;
+      font-size: 16px;
+    }
+  }
+  .wb-studio .review-toolbar { display:flex; align-items:center; gap:0 12px; border-bottom:1px solid var(--ui-line); }
+  .wb-studio .review-toolbar .ui-tabs { flex:1 1 auto; min-width:0; border-bottom:0; }
+  .wb-studio .rMetricCell { overflow:hidden }
+  .wb-studio .rMetricCell .rSpark { width:clamp(46px,4vw,82px); height:25px; position:absolute; right:22px; top:calc(50% - 13px); opacity:.92; }
+  .wb-studio .rMetricCell strong { position:relative; z-index:1; }
+  .wb-studio .rMetricCell:has(.ui-delta) .rSpark {display:none}
+  .wb-studio .rReview .rPageFilter { flex-wrap:wrap }
+  .wb-studio .rReview .cDialogHead strong,.wb-studio .rReview .cThreadList b { overflow:hidden; text-overflow:ellipsis }
+  .wb-studio .studioToast {position:fixed; z-index:25; left:50%; transform:translateX(-50%); bottom:86px; background:var(--ui-raised); padding:12px 20px; border:1px solid var(--wb-border); border-radius:12px; box-shadow:0 6px 26px #0002; }
+  .studioEvidence .review-evidence-panel { width:100%; max-height:60dvh; overflow:auto; }
+  @media (max-width:885px){
+    .wb-studio .review-toolbar { flex-wrap:wrap; border-bottom:0; }
+    .wb-studio .review-toolbar .ui-tabs { flex-basis:100%; border-bottom:1px solid var(--ui-line); margin-bottom:8px; }
+  }
+  @media (max-width:1280px){ .wb-studio .rMetricCell .rSpark { display:none } }
+
+  .wb-studio .studioFan {
+    min-width: 0; display: inline-flex; gap: 5px; align-items: center; color: var(--ui-text); max-width: 100%;
+  }
+  .wb-studio .studioFan svg { flex: none; color: var(--ui-text-3); }
+  .wb-studio .studioFan:hover { color: var(--ui-accent); }
+  .studioPerson { display: grid; gap: 12px; color: var(--ui-text-2); font-size: 14px; line-height: 1.65; }
+  .studioPerson .review-page-text { font-weight: 600; color: var(--ui-text); }
+  .studioPerson .ui-link { justify-self: start; }
 }
-.wb-studio .studioFan svg { flex: none; color: var(--muted); }
-.wb-studio .studioFan:hover { color: var(--accent); }
-.studioPerson { display: grid; gap: 12px; color: var(--ui-text-2); font-size: 14px; line-height: 1.65; }
-.studioPerson .review-page-text { font-weight: 600; color: var(--ui-text); }
-.studioPerson .ui-link { justify-self: start; }

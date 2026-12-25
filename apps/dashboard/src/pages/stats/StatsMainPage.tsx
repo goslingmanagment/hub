@@ -19,7 +19,7 @@ import {
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { PERIOD_LABELS } from "@agency_hub_core/ui/console/period";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 import { buildPageCollectionRoute } from "@/lib/navigation";
 
 import {

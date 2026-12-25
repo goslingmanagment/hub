@@ -9,7 +9,7 @@ import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { CONFIG_COPY_RU } from "../configCopyRu.js";
 import { captureConfigSnapshot, configSnapshotChanged, type ConfigSnapshot } from "../ConfigurationEditors.js";
-import { errorStatus, isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
+import { errorStatus, isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 import { featureSettingPatch, parseTuning, type TuningKind } from "./featureSettingPatch.js";
 import { FEATURE_BUTTONS, FOLLOWS_REPLY, tuningFeatureName, valueWord } from "./tuningView.js";
 

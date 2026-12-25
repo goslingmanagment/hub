@@ -1,8 +1,7 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
+import { evenTickIndices, linearTicks, tickBudget } from "@agency_hub_core/ui/chartScale";
 import { formatMills } from "@agency_hub_core/look/format";
-import { ChartTooltipCard, activeDot, chartGridProps, lineCursor, type ChartSeries } from "./ChartKit.js";
-import { usdAxisFormatter } from "./format.js";
-import { evenTickIndices, linearTicks, tickBudget } from "./scale.js";
 
 export interface DayLinePoint {
   /** A day (`YYYY-MM-DD`), or the first day of a longer step. */
@@ -10,18 +9,11 @@ export interface DayLinePoint {
   mills: number;
 }
 
-const COLOR = "var(--color-chart-blue)";
+const COLOR = "var(--ui-series-1)";
 const TOP = 8;
 const X_AXIS = 30;
-/** Half of the last date's label: it stands on the last point, at the plot's edge. */
-const RIGHT = 28;
 const MOST_DATES = 7;
 const TIP_GAP = 10;
-
-/** The money axis is as wide as its widest label: the labels lie on one another in one cell. */
-const moneyAxis: CSSProperties = { display: "grid", flex: "none", justifyItems: "end", alignItems: "start", paddingRight: 12, fontSize: 13, lineHeight: "16px", color: "var(--color-text-muted)" };
-const moneyLabel: CSSProperties = { gridArea: "1 / 1", position: "relative", whiteSpace: "nowrap" };
-const tipBox: CSSProperties = { position: "absolute", top: 0, left: 0, zIndex: 20, width: "max-content", maxWidth: "100%", pointerEvents: "none" };
 
 /** The tooltip after the pointer, or before it where it would leave the plot. */
 function tipAt(at: number, size: number, from: number, to: number): number {
@@ -39,25 +31,25 @@ function drawLine(points: readonly DayLinePoint[], dates: number, height: number
   const x = (index: number) => `${share(index)}%`;
   const y = (mills: number) => TOP + (bottom - TOP) * (1 - (mills - low) / (high - low));
   const labels = (
-    <div aria-hidden="true" style={moneyAxis}>
+    <div aria-hidden="true" className="fan-chart__money">
       {scale.ticks.map((tick) => (
-        <span key={tick} data-tick style={{ ...moneyLabel, top: Math.max(y(tick) - 8.4, 1) }}>{axisLabel(tick)}</span>
+        <span key={tick} style={{ top: Math.max(y(tick) - 8.4, 1) }}>{axisLabel(tick)}</span>
       ))}
     </div>
   );
   const picture = (
     <>
-      {scale.ticks.map((tick) => <line key={tick} data-grid x1="0" x2="100%" y1={y(tick)} y2={y(tick)} stroke={chartGridProps.stroke} />)}
-      {low < 0 && <line x1="0" x2="100%" y1={y(0)} y2={y(0)} stroke="var(--color-border-strong)" />}
+      {scale.ticks.map((tick) => <line key={tick} x1="0" x2="100%" y1={y(tick)} y2={y(tick)} stroke="var(--ui-line)" />)}
+      {low < 0 && <line x1="0" x2="100%" y1={y(0)} y2={y(0)} stroke="var(--ui-line-strong)" />}
       {/* Stretched to the plot's width; the stroke keeps its own. */}
       <svg viewBox={`0 0 100 ${height}`} width="100%" height={height} preserveAspectRatio="none" overflow="visible">
-        <path data-line d={points.map((one, index) => `${index === 0 ? "M" : "L"}${share(index)} ${y(one.mills)}`).join("")} fill="none" stroke={COLOR} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <path d={points.map((one, index) => `${index === 0 ? "M" : "L"}${share(index)} ${y(one.mills)}`).join("")} fill="none" stroke={COLOR} strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       {points.map((one, index) => (index === last || points.length <= 14) && (
-        <circle key={one.date} cx={x(index)} cy={y(one.mills)} r={index === last ? 4 : 3} fill={COLOR} stroke="var(--color-card)" strokeWidth={1.5} />
+        <circle key={one.date} cx={x(index)} cy={y(one.mills)} r={index === last ? 4 : 3} fill={COLOR} stroke="var(--ui-surface)" strokeWidth={1.5} />
       ))}
       {evenTickIndices(points.length, dates).map((index) => (
-        <text key={index} x={x(index)} y={bottom + 14} dy="0.71em" textAnchor="middle" fontSize={13} fill="var(--color-text-muted)">{formatDate(points[index]!.date)}</text>
+        <text key={index} x={x(index)} y={bottom + 14} dy="0.71em" textAnchor="middle">{formatDate(points[index]!.date)}</text>
       ))}
     </>
   );
@@ -65,17 +57,16 @@ function drawLine(points: readonly DayLinePoint[], dates: number, height: number
 }
 
 /**
- * Money by day, one line and nothing else: the picture of `RevenueLineChart` without recharts, for a screen that would
- * load the whole library for it. The marks are placed in shares of the plot's width, so the first paint is already
- * right and a resize redraws nothing; only the number of dates looks at the width.
+ * Money by day, one line and nothing else: no library loaded for it. The marks are placed in shares of the plot's
+ * width, so the first paint is already right and a resize redraws nothing; only the number of dates looks at the width.
  */
 export function DayLineChart({ points, label, formatDate, formatTooltip, height }: {
   points: readonly DayLinePoint[];
   /** What the line is: in the tooltip and for a screen reader. */
   label: string;
   formatDate: (date: string) => string;
-  /** A point can cover a whole week or month. The axis still uses its first day. */
-  formatTooltip?: (index: number) => string;
+  /** The days a point covers: a whole week or month too, while the axis names its first day. */
+  formatTooltip: (index: number) => string;
   height: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -127,9 +118,8 @@ export function DayLineChart({ points, label, formatDate, formatTooltip, height 
     setAt((current) => ({ index: end ?? Math.min(last, Math.max(0, (current?.index ?? 0) + step)), y: null }));
   };
 
-  const series: ChartSeries[] = [{ key: "mills", label, color: COLOR }];
   return (
-    <div ref={box} style={{ display: "flex", height, paddingRight: RIGHT }}>
+    <div ref={box} className="fan-chart" style={{ height }}>
       {labels}
       <div
         ref={plot}
@@ -137,7 +127,7 @@ export function DayLineChart({ points, label, formatDate, formatTooltip, height 
         aria-label={label}
         aria-describedby={hovered === undefined ? undefined : tipId}
         tabIndex={0}
-        style={{ position: "relative", flex: 1, minWidth: 0, touchAction: "pan-y", cursor: "crosshair" }}
+        className="fan-chart__plot"
         onMouseMove={(event: MouseEvent) => point(event)}
         onMouseLeave={() => setAt(null)}
         onTouchStart={(event) => point(event.touches[0]!)}
@@ -146,19 +136,19 @@ export function DayLineChart({ points, label, formatDate, formatTooltip, height 
         onBlur={() => setAt(null)}
         onKeyDown={onKeyDown}
       >
-        <svg width="100%" height={height} style={{ display: "block", overflow: "visible" }} aria-hidden="true">
+        <svg width="100%" height={height} aria-hidden="true">
           {picture}
           {hovered !== undefined && at !== null && (
             <>
-              <line x1={x(at.index)} x2={x(at.index)} y1={TOP} y2={bottom} {...lineCursor} />
-              <circle cx={x(at.index)} cy={y(hovered.mills)} {...activeDot(COLOR)} />
+              <line x1={x(at.index)} x2={x(at.index)} y1={TOP} y2={bottom} stroke="var(--ui-line-strong)" />
+              <circle cx={x(at.index)} cy={y(hovered.mills)} r={4} fill={COLOR} stroke="var(--ui-surface)" strokeWidth={2} />
             </>
           )}
         </svg>
         {hovered !== undefined && at !== null && (
-          <div ref={tip} id={tipId} role="status" style={tipBox}>
-            <ChartTooltipCard active label={hovered.date} payload={[{ payload: hovered }]} series={series} formatValue={formatMills}
-              formatLabel={() => formatTooltip?.(at.index) ?? formatDate(hovered.date)} />
+          <div ref={tip} id={tipId} role="status" className="ui-tooltip fan-chart__tip">
+            <p className="fan-strong">{formatTooltip(at.index)}</p>
+            <p className="fan-row">{label} <span className="fan-row__sum">{formatMills(hovered.mills)}</span></p>
           </div>
         )}
       </div>

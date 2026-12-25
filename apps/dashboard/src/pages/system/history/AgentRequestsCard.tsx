@@ -14,7 +14,7 @@ import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { buildPageRoute } from "@/lib/navigation";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { HISTORY_REQUEST_STATUS, OFAPI_OFF_REASON } from "@agency_hub_core/ui/console/statusWords";
+import { HISTORY_REQUEST_STATUS, OFAPI_OFF_REASON } from "@agency_hub_core/ui/statusWords";
 import { platformName, RowChevron, WhenCell, type OfapiView } from "../shared.js";
 
 /**

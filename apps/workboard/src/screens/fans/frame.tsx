@@ -1,14 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Skeleton, Spinner, Tabs } from "@agency_hub_core/ui";
+import { EmptyState, ErrorState, ScreenPeriodControl, Skeleton, Spinner, Tabs, usePeriodMissing } from "@agency_hub_core/ui";
 import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
 import { useHalfMinute } from "@agency_hub_core/ui/components/ticker";
-import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofapiStatus";
-import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
-import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
+import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/ofapiStatus";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
+import { useScreenRow } from "@agency_hub_core/ui/useScreenRow";
 import { formatAgo, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
 import { fanPagesQuery } from "@/shared/reads";
@@ -16,18 +15,14 @@ import { kernel } from "@/shared/hub";
 import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { usePageFilter as useAddressPage } from "@/shared/usePageFilter";
+import { usePageFilter } from "@/shared/usePageFilter";
 import { useMe } from "@/shared/useMe";
-import "@agency_hub_core/ui/styles/console.css";
-import "@agency_hub_core/ui/styles/console-pages.css";
-import "@/shared/ui/console-kit.css";
 import "./fans.css";
 
 /**
- * Workboard's frame for «Фаны» (products package M): the screens moved from the console as they were, and read what
- * the console's frame gave them — the page filter, the page catalog, the header — from here. The pages listed are the
- * ones whose fans the viewer reads (`fanPages`: the pages of their teams, Hub decides); the period is the console's
- * (`?period=`, the options of the screen's row in packages/ui/src/screens.ts).
+ * What every screen of «Фаны» stands in: the header with the tabs, the page filter and the period. The pages listed are
+ * the ones whose fans the viewer reads (`fanPages`: the pages of their teams, Hub decides); the period is `?period=`,
+ * its options in the screen's row of packages/ui/src/screens.ts.
  */
 
 /** The pages whose fans the viewer reads. */
@@ -37,42 +32,21 @@ export function useFanPages() {
 
 type CatalogPage = NonNullable<ReturnType<typeof useFanPages>["data"]>[number];
 
-/** The console's shell context, as the moved screens ask it. */
-export function useDashboardShell() {
+/** `?page=` when it is one of the viewer's pages: its label and its row in their list. */
+export function useFanPage() {
+  const { page: asked, setPage } = usePageFilter();
   const pages = useFanPages();
-  const list = useMemo(() => pages.data ?? [], [pages.data]);
-  const findPageByLabel = useCallback(
-    (label: string | undefined): CatalogPage | null => (label ? list.find((page) => page.label === label) ?? null : null),
-    [list],
-  );
-  return {
-    pages: list,
-    findPageByLabel,
-    pageCatalogState: pages.isLoading ? "loading" as const : pages.isError ? "error" as const : "ready" as const,
-    retryPageCatalog: () => void pages.refetch(),
-  };
-}
-
-/** The page filter as the moved screens read it: `?page=` when it is a page of the viewer's list. */
-export function usePageFilter() {
-  const { page: asked, setPage } = useAddressPage();
-  const { pages, pageCatalogState } = useDashboardShell();
-  const item = asked ? pages.find((page) => page.label === asked) ?? null : null;
-  // While the list is read, the address is taken at its word; a label the list does not have is every page.
-  const page = pageCatalogState === "loading" ? asked : item?.label ?? null;
-  return {
-    page,
-    item: item ? { label: item.label, platform: item.platform, modelName: item.modelName, username: item.username } : null,
-    select: setPage,
-  };
+  const item = pages.data?.find((page) => page.label === asked) ?? null;
+  // Until the list is known, the address is taken at its word; a label the list does not have is every page.
+  return { page: pages.data ? item?.label ?? null : asked, item, setPage };
 }
 
 const FAN_TABS = [
-  { to: "/fans", label: "Платящие", ids: ["fans", "fan", "fan-any-page"] },
-  { to: "/fans/by-spend", label: "По сумме трат", ids: ["fans-by-spend", "fans-by-spend-list"] },
-  { to: "/fans/subscribers", label: "Подписчики", ids: ["fans-subscribers"] },
-  { to: "/fans/followers", label: "Фолловеры", ids: ["fans-followers"] },
-  { to: "/fans/gone", label: "Ушли", ids: ["fans-gone"] },
+  { to: "/fans", label: "Платящие" },
+  { to: "/fans/by-spend", label: "По сумме трат" },
+  { to: "/fans/subscribers", label: "Подписчики" },
+  { to: "/fans/followers", label: "Фолловеры" },
+  { to: "/fans/gone", label: "Ушли" },
 ] as const;
 
 /** The tabs of «Фаны», carrying the page. */
@@ -109,38 +83,36 @@ function CopyAge({ at, onRefresh, refreshing }: PageFreshness) {
   );
 }
 
-/** Each branch renders one header. Removing a temporary second header after scroll restoration moves the list. */
-export function FansFrame({ children }: { children: ReactNode }) {
-  return <div className="console-kit">{children}</div>;
-}
-
-/** The list or card title, period and page filter, freshness and the lists' tabs. */
+/**
+ * The list or card title, period and page filter, freshness and the lists' tabs. Each branch of a screen draws one: a
+ * second header taken away after the scroll is restored moves the list.
+ */
 export function PageHeader({ title, description, actions, window, fresh, back }: {
   title?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
-  titleId?: string;
   window?: ReactNode;
   fresh?: PageFreshness | undefined;
   /** «←» of a deep screen, before the title as on every other deep screen (the fan's card: back to its list). */
   back?: BackTarget | undefined;
 }) {
   const screen = useScreenRow();
-  const { pages } = useDashboardShell();
-  const { page: pageOf } = usePageFilter();
+  const pages = useFanPages().data ?? [];
+  const { page } = useFanPage();
+  const missing = usePeriodMissing();
   const mode = screen ? pageFilterOf(screen).mode : "none";
   const card = screen?.id === "fan" || screen?.id === "fan-any-page";
   const filter = mode === "none" ? false : <PageFilter pages={onPlatforms(pages, screen)} everyPage={mode !== "one"} />;
-  const backTarget = back ?? (screen?.id === "fans-by-spend-list" ? { to: `/fans/by-spend${pageQuery(pageOf)}`, label: "По сумме трат" } : null);
+  const backTarget = back ?? (screen?.id === "fans-by-spend-list" ? { to: `/fans/by-spend${pageQuery(page)}`, label: "По сумме трат" } : null);
   // The line stands before its dates and «Обновлено …» are known (a no-break space): the tabs do not move when they come.
-  const meta = description !== undefined || window !== undefined
-    ? <span className="fan-header-meta">{description}{description && window ? " · " : null}<PeriodMissingNote />{window}</span>
+  const meta = description || window || missing
+    ? <>{description}{description && window ? " · " : null}{missing}{window}</>
     : card ? undefined : "\u00a0";
   return (
     <ScreenHeader
       title={title ?? screen?.title ?? "Фаны"}
       {...(typeof title !== "string" && screen ? { documentTitle: screen.title } : {})}
-      actions={<>{actions}{screen?.period ? <PeriodControl /> : null}</>}
+      actions={<>{actions}<ScreenPeriodControl className="fan-period" /></>}
       pageFilter={filter}
       {...(meta !== undefined ? { meta } : {})}
       {...(fresh ? { aside: <CopyAge {...fresh} /> } : {})}
@@ -163,42 +135,32 @@ function onPlatforms(pages: readonly CatalogPage[], screen: Screen | null): Cata
 /** A screen of one page opened without one: its header and the pick. */
 export function OnePageGate({ children }: { children: ReactNode }) {
   const screen = useScreenRow();
-  const { page } = usePageFilter();
-  const { pages, pageCatalogState } = useDashboardShell();
+  const { page } = useFanPage();
+  const pages = useFanPages();
   // A one-page list starts anew when its page changes: no row, panel or draft of another page survives.
   if (!screen || pageFilterOf(screen).mode !== "one") return <>{children}</>;
   if (page) return <Fragment key={page}>{children}</Fragment>;
-  const offered = onPlatforms(pages, screen);
+  const offered = onPlatforms(pages.data ?? [], screen);
   return (
     <>
-      {/* An empty meta line keeps the tabs where they stand once a page is chosen: no jump on the main path. */}
-      <PageHeader description={" "} />
-      {pageCatalogState === "loading"
-        ? <Skeleton width={320} />
-        : (
+      <PageHeader />
+      <div className="wb-content">
+        {pages.isLoading ? <Skeleton width={320} />
+          : pages.isError ? <ErrorState onRetry={pages.refetch} />
+          : offered.length === 0 ? <EmptyState title={screen.platformsNote ?? "Нет страниц."} />
           // The same chooser as the header's, where the eye already is: no sentence sending the hand to the far corner.
-          <div className="empty">
-            <p className="empty-title">{offered.length === 0 ? (screen.platformsNote ?? "Нет страниц.") : "Этот список ведётся по одной странице"}</p>
-            {offered.length > 0 && <div className="empty-actions"><PageFilter pages={offered} everyPage={false} /></div>}
-          </div>
-        )}
+          : <EmptyState title="Этот список ведётся по одной странице" action={<PageFilter pages={offered} everyPage={false} />} />}
+      </div>
     </>
   );
 }
 
-/** A screen still loading. */
-export function ScreenFallback() {
-  return <div className="p-6"><Skeleton width={320} /></div>;
-}
-
 /** The viewer's flag of the OnlyFans API: the owner's alone is known; nothing is claimed for anyone else. */
-export function useViewerOfapi(): { role: "owner" | "team_lead"; ofapi: OfapiStatus } {
-  const { role } = useMe();
+export function useViewerOfapi(): OfapiStatus {
+  const { role, isOwner } = useMe();
   const config = useQuery(ofapiConfigQuery(kernel, role));
-  return { role: role === "owner" ? "owner" : "team_lead", ofapi: role === "owner" ? ofapiStatusOf(config.data) : "unknown" };
+  return isOwner ? ofapiStatusOf(config.data) : "unknown";
 }
-
-export { OfapiOffNotice } from "@agency_hub_core/ui/console/OfapiOffNotice";
 
 /** Цепочка продажи from a fan's operation: the shared component on Workboard's client. */
 export function ChainMoney({ pageLabel, transactionRef, children }: { pageLabel: string; transactionRef: string; children: ReactNode }) {
@@ -207,10 +169,4 @@ export function ChainMoney({ pageLabel, transactionRef, children }: { pageLabel:
       {children}
     </SaleChainTrigger>
   );
-}
-
-/** Who is looking, as the moved screens asked the console (`useAuthMe`). */
-export function useAuthMe() {
-  const me = useMe();
-  return { data: me.user ? { user: me.user } : undefined };
 }

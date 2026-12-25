@@ -109,7 +109,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
       ];
 
   return (
-    <div className="review-stepper rNavigator" role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
+    <div className="review-stepper" role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
       {arrow(shift.previousAt, "previous")}
       <Menu
         label="Другая смена"

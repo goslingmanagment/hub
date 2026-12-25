@@ -2,11 +2,13 @@
  * The frame of several screens: one is shown, the rest keep their place and their inner scroll, without being drawn. Not
  * `display: none`: that would lose the scroll, and a screen opened again would be laid out anew in front of the person.
  */
-.host-screen[hidden] {
-  display: block;
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  visibility: hidden;
-  content-visibility: hidden;
+@layer components {
+  .host-screen[hidden] {
+    display: block;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    visibility: hidden;
+    content-visibility: hidden;
+  }
 }

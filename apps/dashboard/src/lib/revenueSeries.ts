@@ -1,5 +1,5 @@
 import { sumMills } from "@agency_hub_core/shared";
-import { businessDateRange } from "@agency_hub_core/ui/console/charts/scale";
+import { businessDateRange } from "@agency_hub_core/ui/chartScale";
 import type { RevenueLinePoint } from "@agency_hub_core/ui/console/charts/RevenueLineChart";
 import { businessDayOf, lastBusinessDayOf, type RevenueWindow } from "./revenueWindow.js";
 

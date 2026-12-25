@@ -5,7 +5,7 @@ import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { toast } from "sonner";
-import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/settingsFeedback";
 
 /**
  * «Переименовать модель»: the name in front, the short name folded under

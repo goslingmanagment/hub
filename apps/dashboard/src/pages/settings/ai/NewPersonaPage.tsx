@@ -7,7 +7,7 @@ import { Field } from "@/components/shared/Field";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
-import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
 import { DISPLAY_NAME_MAX, PERSONA_KEY_PATTERN, PersonaFields, useLeaveGuard } from "./PersonaFields.js";
 import { personaRoute } from "./PersonasPage.js";
 

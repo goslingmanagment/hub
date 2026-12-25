@@ -19,6 +19,7 @@
     --wb-control-shadow: 0 1px 2px light-dark(rgb(26 49 83 / .06), transparent);
     --wb-gap: 20px;
     --wb-pad: 24px;
+    --ui-card-pad: var(--wb-pad);
     --wb-gutter: clamp(24px, 3vw, 54px);
     --wb-width: calc(1480px + 2 * var(--wb-gutter));
     --ui-sticky-top: 0px;
@@ -38,145 +39,165 @@
   @media (max-width: 767px) {
     :root[data-wb-site] { --wb-gutter: 14px; --wb-pad: 16px; --wb-gap: 14px; }
   }
-}
-[data-wb-site] body {
-  font: 435 14px/1.45 var(--ui-font);
-  letter-spacing: -.012em;
-  -webkit-font-smoothing: antialiased;
-  background: var(--ui-bg);
-}
-[data-wb-site] .ui-btn--primary { color: var(--wb-on-accent); }
-[data-wb-site] :is(button:enabled, select) { cursor: pointer; }
-[data-wb-site] :is(button, a, select, input):focus-visible {
-  outline: 2px solid var(--wb-ring); outline-offset: 2px;
-}
-[data-wb-site] .ui-btn { font-weight: 525; }
-[data-wb-site] .wb-main :where(.ui-card, .today-work .today-card) { box-shadow: var(--wb-card-shadow); }
-[data-wb-site] .wb-main :is(.ui-seg__item,.ui-chip,.wb-back) { font-weight: 490; }
-.wb-route-progress {
-  position: fixed; inset: 0 0 auto; height: 2px; overflow: hidden;
-  z-index: var(--ui-z-header); pointer-events: none;
-}
-.wb-route-progress::before {
-  content: ""; display: block; width: 40%; height: 100%; background: var(--ui-accent-fill);
-  transform: translateX(-100%); animation: wb-loading 1.15s ease-in-out 160ms infinite;
-}
-@keyframes wb-loading {
-  to { transform: translateX(250%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wb-route-progress::before { animation: none; transform: none; width: 100%; }
-}
-/* What Workboard adds to the menu's foot (MenuTools.tsx). */
-.wb-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
-.wb-tools button {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  height: 38px; padding: 0 12px; border-radius: 9px;
-  color: var(--ui-text-3); font-size: 13px; font-weight: 490;
-}
-.wb-tools button:hover { background: var(--ui-hover); }
-.wb-tools .wb-help { flex: 1; justify-content: flex-start; gap: 13px; font-size: 14px; }
-.wb-mode {
-  flex: none; width: 35px; height: 35px; display: grid; place-items: center;
-  border-radius: 9px; color: var(--ui-text-2);
-}
-.wb-boardbar .wb-mode {
-  background: light-dark(var(--ui-hover-soft), transparent);
-  box-shadow: inset 0 0 0 1px light-dark(var(--ui-line), transparent);
-}
-.wb-tools .wb-mode {
-  display: flex; width: 100%; justify-content: flex-start; height: 44px;
-  padding-inline: 8px; color: var(--ui-text-2);
-}
-.wb-mode:hover { background: var(--ui-hover); color: var(--ui-text); }
-/* The menu folded to its icons. */
-@container place-tools (max-width: 60px) {
-  .wb-tools { flex-direction: column; }
-  .wb-tools :is(.wb-help, .wb-mode) { flex: none; width: 100%; justify-content: center; padding-inline: 0; }
-  .wb-tools span { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; }
-}
-.wb-boardbar {
-  flex: none; border-bottom: 1px solid var(--ui-line); color: var(--ui-text-3);
-  background: light-dark(var(--ui-surface), var(--ui-bg));
-}
-.wb-boardbar > div {
-  padding: 0 var(--wb-gutter); height: 62px; display: flex; align-items: center;
-  gap: 12px; margin-inline: auto; max-width: var(--wb-width); font-size: 13px;
-}
-.wb-boardbar strong {
-  font-weight: 570; color: var(--ui-text); font-size: 14px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.wb-boardbar :is(a, svg) { flex-shrink: 0; }
-@media (max-width: 1220px) {
-  .wb-boardbar-day { display: none; }
-  .wb-boardbar strong { margin-right: auto; }
-}
-@media (max-width: 940px) {
-  .wb-boardbar > div { gap: 7px; }
-  .wb-boardbar .wb-boardbar-hub { display: none; }
-}
-.wb-boardbar a { text-decoration: none; color: var(--ui-text-2); font-weight: 490; }
-.wb-boardbar a:hover { color: var(--ui-text); }
-.wb-boardbar-day { border-left: 1px solid var(--ui-line-strong); padding-left: 15px; margin-left: 4px; }
-.wb-boardbar-hub { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 12px; }
-/* What is said of the age of the numbers (RowsNote.tsx). A blink of «обновляется» is not worth a look: it shows if it lasts. */
-.wb-note {
-  display: flex; align-items: center; gap: 7px; flex: none;
-  font-size: 12px; white-space: nowrap; color: var(--ui-text-2);
-}
-.wb-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-warn); }
-.wb-note:is([data-state="offline"], [data-state="outdated"]) { color: var(--ui-warn-text); }
-.wb-note[data-state="updating"] { animation: wb-note-late 0s 800ms backwards; }
-.wb-note[data-state="updating"]::before { background: var(--ui-accent); }
-.wb-note[data-state="updating"]:not(.wb-note--floating) > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.wb-boardbar-day + .wb-note { margin-left: auto; }
-.wb-note--floating {
-  position: fixed; bottom: 16px; left: 50%; translate: -50%; z-index: var(--ui-z-header); pointer-events: none;
-  padding: 6px 12px; border-radius: 999px; background: var(--ui-surface); box-shadow: var(--ui-shadow-float);
-}
-@keyframes wb-note-late { from { visibility: hidden; } }
-@media (prefers-reduced-motion: no-preference) {
-  .wb-note[data-state="updating"]::before { animation: wb-note-pulse 1.6s ease-in-out infinite; }
-}
-@keyframes wb-note-pulse { 50% { opacity: .35; } }
-.wb-help-tips { display: grid; gap: 18px; }
-.wb-help-tips p { color: var(--ui-text-2); margin: 4px 0; }
-[data-wb-site] .wb-main { width: 100%; max-width: var(--wb-width); margin-inline: auto; }
-[data-wb-site] .wb-header { animation: none; position: static; }
-[data-wb-site] .wb-header__bar { padding: 28px 0 10px; min-height: auto; }
-[data-wb-site] .wb-header__title { font-size: clamp(26px, 2.2vw, 34px); line-height: 1.22; font-weight: 625; letter-spacing: -.043em; }
-/* A part of a screen: one with nothing to say takes no gap either. */
-.wb-block { min-width: 0; }
-.wb-block:empty { display: none; }
-[data-wb-site] .wb-meta { color: var(--ui-text-3); font-size: 13.5px; padding-bottom: 0; min-height: 20px; }
-[data-wb-site] .wb-tabs { margin-top: 13px; }
-[data-wb-site] .wb-content { gap: var(--wb-gap); }
-[data-wb-site] .wb-main :is(.ui-table, .ui-card) { border-radius: var(--ui-radius-lg); }
-[data-wb-site] .wb-main .ui-table thead th {
-  color: var(--ui-text-3); font-size: 12.5px; font-weight: 490;
-  background-color: light-dark(var(--ui-hover-soft), var(--ui-surface));
-}
-[data-wb-site] .wb-main .ui-table :is(td,th) { vertical-align: middle; }
-[data-wb-site] .wb-main .wt-link { text-decoration: none; }
-[data-wb-site] .wb-main .wt-link:hover { color: var(--ui-accent); text-decoration: underline; text-underline-offset: 3px; }
-@media (min-width: 768px) {
-  .wb-tools .wb-mode { display: none; }
-  [data-ui-full-window] .wb-boardbar { display: none; }
-  :root:not([data-ui-full-window]) .wb-frame .wb-note--floating { display: none; }
-  [data-ui-full-window] .wb-tools .wb-mode { display: flex; height: 38px; }
-  [data-wb-site][data-ui-full-window] .wb-main { max-width: none; }
-  [data-wb-site][data-ui-full-window] .wb-header__bar { padding: 16px 0 6px; }
-  [data-wb-site][data-ui-full-window] .wb-header__title { font-size: 24px; }
-}
-@media (max-width: 1099px) {
-  [data-wb-site] .wb-header__controls { justify-content: flex-start; }
-}
-@media (max-width: 767px) {
-  .wb-boardbar, .wb-tools .wb-help { display: none; }
-  .wb-note--floating { bottom: calc(72px + env(safe-area-inset-bottom)); }
-  [data-wb-site] .wb-header__bar { padding-top: 16px; gap: 12px; }
-  [data-wb-site] .wb-header__title { font-size: 26px; }
-  [data-wb-site] .wb-header__slot { min-width: 0; max-width: 100%; }
-  [data-wb-site] .wb-content { padding-top: 16px; }
+  [data-wb-site] body {
+    font: 435 14px/1.45 var(--ui-font);
+    letter-spacing: -.012em;
+    -webkit-font-smoothing: antialiased;
+    background: var(--ui-bg);
+  }
+  [data-wb-site] .ui-btn--primary { color: var(--wb-on-accent); }
+  [data-wb-site] :is(button:enabled, select) { cursor: pointer; }
+  [data-wb-site] :is(button, a, select, input):focus-visible {
+    outline: 2px solid var(--wb-ring); outline-offset: 2px;
+  }
+  [data-wb-site] .ui-btn { font-weight: 525; }
+  [data-wb-site] .wb-main :where(.ui-card, .today-work .today-card) { box-shadow: var(--wb-card-shadow); }
+  [data-wb-site] .wb-main :is(.ui-seg__item,.ui-chip,.wb-back) { font-weight: 490; }
+  /* The text of «Сегодня», the sales and a shift's review; any class of theirs wins over it. */
+  :where(.wb-studio) { font-variant-numeric: tabular-nums; }
+  :where(.wb-studio) :is(b, strong) { font-weight: 600; }
+  :where(.wb-studio) small { color: var(--ui-text-3); font-size: 13px; font-weight: 430; }
+  :where(.wb-studio) svg { flex: none; }
+  :where(.wb-studio) svg.lucide { stroke-width: 1.8; }
+  /* Their own buttons, not the kit's: a row, a cell, a mark on a chart. */
+  :where(.wb-studio button:not([class^="ui-"])) {
+    text-align: inherit;
+    transition: background-color .15s, color .15s, border-color .15s, opacity .15s;
+  }
+  :where(.wb-studio) button:not([class^="ui-"]):disabled { opacity: .42; cursor: not-allowed; }
+  /* What a colour stands for there: a tile, a dot, a part of a bar. */
+  .tone-good { color: var(--ui-good); }
+  .tone-accent { color: var(--ui-accent); }
+  .tone-blue { color: var(--wb-blue); }
+  .tone-purple { color: var(--wb-purple); }
+  .tone-warn { color: var(--ui-warn-text); }
+  .tone-quiet { color: var(--ui-text-3); }
+  .tone-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .wb-route-progress {
+    position: fixed; inset: 0 0 auto; height: 2px; overflow: hidden;
+    z-index: var(--ui-z-header); pointer-events: none;
+  }
+  .wb-route-progress::before {
+    content: ""; display: block; width: 40%; height: 100%; background: var(--ui-accent-fill);
+    transform: translateX(-100%); animation: wb-loading 1.15s ease-in-out 160ms infinite;
+  }
+  @keyframes wb-loading {
+    to { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wb-route-progress::before { animation: none; transform: none; width: 100%; }
+  }
+  /* What Workboard adds to the menu's foot (MenuTools.tsx). */
+  .wb-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+  .wb-tools button {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    height: 38px; padding: 0 12px; border-radius: 9px;
+    color: var(--ui-text-3); font-size: 13px; font-weight: 490;
+  }
+  .wb-tools button:hover { background: var(--ui-hover); }
+  .wb-tools .wb-help { flex: 1; justify-content: flex-start; gap: 13px; font-size: 14px; }
+  .wb-mode {
+    flex: none; width: 35px; height: 35px; display: grid; place-items: center;
+    border-radius: 9px; color: var(--ui-text-2);
+  }
+  .wb-boardbar .wb-mode {
+    background: light-dark(var(--ui-hover-soft), transparent);
+    box-shadow: inset 0 0 0 1px light-dark(var(--ui-line), transparent);
+  }
+  .wb-tools .wb-mode {
+    display: flex; width: 100%; justify-content: flex-start; height: 44px;
+    padding-inline: 8px; color: var(--ui-text-2);
+  }
+  .wb-mode:hover { background: var(--ui-hover); color: var(--ui-text); }
+  /* The menu folded to its icons. */
+  @container place-tools (max-width: 60px) {
+    .wb-tools { flex-direction: column; }
+    .wb-tools :is(.wb-help, .wb-mode) { flex: none; width: 100%; justify-content: center; padding-inline: 0; }
+    .wb-tools span { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; }
+  }
+  .wb-boardbar {
+    flex: none; border-bottom: 1px solid var(--ui-line); color: var(--ui-text-3);
+    background: light-dark(var(--ui-surface), var(--ui-bg));
+  }
+  .wb-boardbar > div {
+    padding: 0 var(--wb-gutter); height: 62px; display: flex; align-items: center;
+    gap: 12px; margin-inline: auto; max-width: var(--wb-width); font-size: 13px;
+  }
+  .wb-boardbar strong {
+    font-weight: 570; color: var(--ui-text); font-size: 14px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wb-boardbar :is(a, svg) { flex-shrink: 0; }
+  @media (max-width: 1220px) {
+    .wb-boardbar-day { display: none; }
+    .wb-boardbar strong { margin-right: auto; }
+  }
+  @media (max-width: 940px) {
+    .wb-boardbar > div { gap: 7px; }
+    .wb-boardbar .wb-boardbar-hub { display: none; }
+  }
+  .wb-boardbar a { text-decoration: none; color: var(--ui-text-2); font-weight: 490; }
+  .wb-boardbar a:hover { color: var(--ui-text); }
+  .wb-boardbar-day { border-left: 1px solid var(--ui-line-strong); padding-left: 15px; margin-left: 4px; }
+  .wb-boardbar-hub { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 12px; }
+  /* What is said of the age of the numbers (RowsNote.tsx). A blink of «обновляется» is not worth a look: it shows if it lasts. */
+  .wb-note {
+    display: flex; align-items: center; gap: 7px; flex: none;
+    font-size: 12px; white-space: nowrap; color: var(--ui-text-2);
+  }
+  .wb-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-warn); }
+  .wb-note:is([data-state="offline"], [data-state="outdated"]) { color: var(--ui-warn-text); }
+  .wb-note[data-state="updating"] { animation: wb-note-late 0s 800ms backwards; }
+  .wb-note[data-state="updating"]::before { background: var(--ui-accent); }
+  .wb-note[data-state="updating"]:not(.wb-note--floating) > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .wb-boardbar-day + .wb-note { margin-left: auto; }
+  .wb-note--floating {
+    position: fixed; bottom: 16px; left: 50%; translate: -50%; z-index: var(--ui-z-header); pointer-events: none;
+    padding: 6px 12px; border-radius: 999px; background: var(--ui-surface); box-shadow: var(--ui-shadow-float);
+  }
+  @keyframes wb-note-late { from { visibility: hidden; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .wb-note[data-state="updating"]::before { animation: wb-note-pulse 1.6s ease-in-out infinite; }
+  }
+  @keyframes wb-note-pulse { 50% { opacity: .35; } }
+  .wb-help-tips { display: grid; gap: 18px; }
+  .wb-help-tips p { color: var(--ui-text-2); margin: 4px 0; }
+  [data-wb-site] .wb-main { width: 100%; max-width: var(--wb-width); margin-inline: auto; }
+  [data-wb-site] .wb-header { animation: none; position: static; }
+  [data-wb-site] .wb-header__bar { padding: 28px 0 10px; min-height: auto; }
+  [data-wb-site] .wb-header__title { font-size: clamp(26px, 2.2vw, 34px); line-height: 1.22; font-weight: 625; letter-spacing: -.043em; }
+  /* A part of a screen: one with nothing to say takes no gap either. */
+  .wb-block { min-width: 0; }
+  .wb-block:empty { display: none; }
+  [data-wb-site] .wb-meta { color: var(--ui-text-3); font-size: 13.5px; padding-bottom: 0; min-height: 20px; }
+  [data-wb-site] .wb-tabs { margin-top: 13px; }
+  [data-wb-site] .wb-content { gap: var(--wb-gap); }
+  [data-wb-site] .wb-main :is(.ui-table, .ui-card) { border-radius: var(--ui-radius-lg); }
+  [data-wb-site] .wb-main .ui-table thead th {
+    color: var(--ui-text-3); font-size: 12.5px; font-weight: 490;
+    background-color: light-dark(var(--ui-hover-soft), var(--ui-surface));
+  }
+  [data-wb-site] .wb-main .ui-table :is(td,th) { vertical-align: middle; }
+  [data-wb-site] .wb-main .wt-link { text-decoration: none; }
+  [data-wb-site] .wb-main .wt-link:hover { color: var(--ui-accent); text-decoration: underline; text-underline-offset: 3px; }
+  @media (min-width: 768px) {
+    .wb-tools .wb-mode { display: none; }
+    [data-ui-full-window] .wb-boardbar { display: none; }
+    :root:not([data-ui-full-window]) .wb-frame .wb-note--floating { display: none; }
+    [data-ui-full-window] .wb-tools .wb-mode { display: flex; height: 38px; }
+    [data-wb-site][data-ui-full-window] .wb-main { max-width: none; }
+    [data-wb-site][data-ui-full-window] .wb-header__bar { padding: 16px 0 6px; }
+    [data-wb-site][data-ui-full-window] .wb-header__title { font-size: 24px; }
+  }
+  @media (max-width: 1099px) {
+    [data-wb-site] .wb-header__controls { justify-content: flex-start; }
+  }
+  @media (max-width: 767px) {
+    .wb-boardbar, .wb-tools .wb-help { display: none; }
+    .wb-note--floating { bottom: calc(72px + env(safe-area-inset-bottom)); }
+    [data-wb-site] .wb-header__bar { padding-top: 16px; gap: 12px; }
+    [data-wb-site] .wb-header__title { font-size: 26px; }
+    [data-wb-site] .wb-header__slot { min-width: 0; max-width: 100%; }
+    [data-wb-site] .wb-content { padding-top: 16px; }
+  }
 }

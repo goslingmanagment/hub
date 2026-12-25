@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";
 import { cx, Skeleton } from "@agency_hub_core/ui";
-import { buildMessagesUrl } from "@agency_hub_core/ui/console/platformUrls";
+import { buildMessagesUrl } from "@agency_hub_core/ui/platformUrls";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/look/format";
 import { usePageConversationPreview, usePageFanDetail } from "@/shared/fanReads";
 import { Collapse } from "./facts-motion";

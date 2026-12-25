@@ -4,8 +4,6 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../../../packages/ui/src/styles.css";
 @import "../../../packages/ui/src/styles/theme.css" layer(theme);
-/* «Фаны» and «Рассылки» still draw with the old console kit. */
-@import "../../../packages/ui/src/styles/console-tokens.css";
 
 /* --------------------------------------------------------------- The frame */
 
@@ -527,6 +525,10 @@
     .wb-frame[data-part="chatter"] .ui-btn,
     :root:has(.wb-frame[data-part="chatter"]) :is(.ui-menu__item, .ui-popover .ui-btn, .ui-popover .ui-input) {
       min-height: 44px;
+    }
+
+    .wb-frame[data-part="chatter"] .ui-btn--icon {
+      min-width: 44px;
     }
   }
 

@@ -7,7 +7,7 @@ import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
 import { deliveryReason, deliveryWord, failureKindLabel, failureWords } from "@/lib/failures";
 import { buildPageRoute } from "@/lib/navigation";
-import { FAILURE_CLOSED } from "@agency_hub_core/ui/console/statusWords";
+import { FAILURE_CLOSED } from "@agency_hub_core/ui/statusWords";
 import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 
 function when(at: string | null): string | null {

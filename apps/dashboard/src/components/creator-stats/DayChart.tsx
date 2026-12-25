@@ -25,8 +25,8 @@ import {
   type ChartTooltipRenderProps,
   edgeAnchoredTick,
 } from "@agency_hub_core/ui/console/charts/ChartKit";
-import { countAxisLabel } from "@agency_hub_core/ui/console/charts/format";
-import { evenTickIndices, linearTicks, niceStep } from "@agency_hub_core/ui/console/charts/scale";
+import { countAxisLabel } from "@agency_hub_core/ui/chartFormat";
+import { evenTickIndices, linearTicks, niceStep } from "@agency_hub_core/ui/chartScale";
 import { formatCount } from "@agency_hub_core/look/format";
 
 import { formatStatsDay, formatStatsHour, type DayPoint } from "./creator-stats-model.js";

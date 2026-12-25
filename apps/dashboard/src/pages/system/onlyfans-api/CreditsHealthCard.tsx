@@ -9,7 +9,7 @@ import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatDateTime, formatDay } from "@agency_hub_core/look/format";
 import { credits, creditsToUsd, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 
 // The credit health of «Состояние»: the old «Состояние системы» and «Точность
 // проекций» of /ofapi-credits (design/screens/system.md §8, block 5).

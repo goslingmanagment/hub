@@ -28,7 +28,7 @@ function Loading({ back }: { back: BackTarget }) {
   return (
     <div className={cx("wb-content loading-review", docked && "loading-review--docked")} aria-busy="true">
       <div className="loading-review__head">
-        <BackLink back={back} />
+        <BackLink back={back} className="ui-btn ui-btn--icon rBack" />
         <div>
           <h1>Разбор смены</h1>
           <Skeleton width="min(320px, 100%)" height={13} radius={5} />

@@ -95,7 +95,7 @@ function KindCard({ kind, tokenSet, onTurn, done }: {
 }) {
   const titleId = `people-message-${kind.kind.replace(/\./gu, "-")}`;
   const status = kind.on
-    ? { word: tokenSet ? `Включено с ${moscow(kind.onSince!)}` : "Включено, но нет токена", tone: tokenSet ? "good" as const : "attention" as const }
+    ? { word: tokenSet ? `Включено с ${moscow(kind.onSince!)}` : "Включено, но нет токена", tone: tokenSet ? "success" as const : "warning" as const }
     : { word: "Выключено", tone: "off" as const };
   return (
     <section className="card" aria-labelledby={titleId}>

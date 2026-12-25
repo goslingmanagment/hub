@@ -3,7 +3,7 @@ import { readOfapiVendorUsage } from "@/api/ofapiVendor";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { formatDateTime } from "@agency_hub_core/look/format";
-import { OFAPI_OFF_REASON, OFAPI_UNKNOWN_REASON, type OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_OFF_REASON, OFAPI_UNKNOWN_REASON, type OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { credits, fmtCredits } from "./OfapiCostsParts.js";
 
 type Report = Awaited<ReturnType<typeof readOfapiVendorUsage>>;

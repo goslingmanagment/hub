@@ -10,7 +10,7 @@ export interface Tile {
   label: string;
   value: ReactNode;
   /** The definition, a sentence or two, or a few rows of money; on hover. */
-  hint: ReactNode;
+  hint?: ReactNode;
   /** Under the value: «−36 %», «41 ч 24 мин». */
   sub?: ReactNode;
 }
@@ -18,15 +18,18 @@ export interface Tile {
 export function Tiles({ tiles, label }: { tiles: readonly Tile[]; label: string }) {
   return (
     <div className="wb-tiles" role="list" aria-label={label}>
-      {tiles.map((tile) => (
-        <Tooltip key={tile.label} content={tile.hint} align="start" side="bottom" className="wb-tile__tip">
+      {tiles.map((tile) => {
+        const words = (
           <div className="wb-tile" role="listitem">
             <span className="wb-tile__label">{tile.label}</span>
             <span className="wb-tile__value">{tile.value}</span>
             {tile.sub !== undefined && tile.sub !== null && <span className="wb-tile__sub">{tile.sub}</span>}
           </div>
-        </Tooltip>
-      ))}
+        );
+        return tile.hint === undefined
+          ? <span key={tile.label} className="wb-tile__tip">{words}</span>
+          : <Tooltip key={tile.label} content={tile.hint} align="start" side="bottom" className="wb-tile__tip">{words}</Tooltip>;
+      })}
     </div>
   );
 }

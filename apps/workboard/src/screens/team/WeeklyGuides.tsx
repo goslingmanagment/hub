@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ArrowUpRight, ChevronDown, ChevronUp, CircleHelp, Eye } from "lucide-react";
 import type { TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
-import { Modal, Skeleton } from "@agency_hub_core/ui";
+import { Avatar, Button, Modal, Skeleton } from "@agency_hub_core/ui";
 import { formatDayRange, formatWeekdayDay, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { mondayOf, moscowToday } from "@agency_hub_core/look/moscow";
 import { previewHref } from "@/app/document";
@@ -11,7 +11,6 @@ import { useChatters } from "@/app/Preview";
 import { money } from "@/shared/format";
 import { shiftPath, useBackState } from "@/shared/links";
 import { useWeekSales } from "@/shared/shifts/teamShifts";
-import { Avatar } from "@/shared/ui/ui";
 import "./weekly-guides.css";
 
 type Table = NonNullable<TeamShiftSalesResponse["weeklyPace"]>;
@@ -57,7 +56,7 @@ function GuideRow({ row, shifts, open, onToggle, preview }: {
       <tr className="wp-row" data-expandable={hasShifts || undefined} data-open={open || undefined}>
         <th scope="row">
           <div className="wp-who">
-            <Avatar name={name} />
+            <Avatar name={name} tinted aria-hidden />
             {hasShifts ? (
               <button type="button" className="wp-name" onClick={onToggle} aria-expanded={open} aria-controls={open ? caseId : undefined}>
                 {name}
@@ -105,7 +104,7 @@ function Board({ table, shifts, at, stale }: { table: Table; shifts: Shifts; at:
     <div className="wp-card">
       <div className="wp-head">
         <small>{formatDayRange(table.from, table.to)}</small>
-        <button type="button" className="all" onClick={() => explain(true)}><CircleHelp size={15} aria-hidden />Как считается ориентир</button>
+        <Button size="sm" variant="ghost" icon={CircleHelp} onClick={() => explain(true)}>Как считается ориентир</Button>
       </div>
       {stale && <p role="status">Не удалось обновить. Показаны данные на {formatTimeOfDay(at)} МСК.</p>}
       {rows.length === 0 ? <p role="status">На эту неделю пока нет ориентиров.</p> : (
@@ -142,7 +141,7 @@ export default function WeeklyGuides() {
   if (!table || table.from !== mondayOf(day) || !read.data) return (
     <div className="wb-studio"><div className="wp-unavailable" role="status">
       Ориентиры недели пока недоступны.
-      <button type="button" className="all" disabled={read.isFetching} onClick={() => void read.refetch()}>Обновить</button>
+      <Button size="sm" loading={read.isFetching} onClick={() => void read.refetch()}>Обновить</Button>
     </div></div>
   );
   return <div className="wb-studio wp-wrap"><Board table={table} shifts={read.data.shifts} at={read.data.serverNow} stale={read.isError} /></div>;

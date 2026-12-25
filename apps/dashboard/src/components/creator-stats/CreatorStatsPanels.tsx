@@ -5,9 +5,9 @@ import { sumMills } from "@agency_hub_core/shared";
 
 import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
 import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
-import { durationAxisLabel, usdAxisFormatter } from "@agency_hub_core/ui/console/charts/format";
+import { durationAxisLabel, usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
 import { ShareBar } from "@/components/charts/ShareBar";
-import { businessDateRange, durationTicks } from "@agency_hub_core/ui/console/charts/scale";
+import { businessDateRange, durationTicks } from "@agency_hub_core/ui/chartScale";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";

@@ -194,7 +194,7 @@ function Body({ pageLabel }: { pageLabel: string }) {
           {row?.word && page.platform !== "telegram" && (
             <div className="card sys-status-line hub-sync-status" data-page-status>
               <StatusBadge status={row.word} />
-              {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-ink-2">{row.second}</span>}
+              {row.second && !row.login && (!isFansly || row.word.tone !== "warning") && <span className="text-ink-2">{row.second}</span>}
               {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
             </div>
           )}

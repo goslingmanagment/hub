@@ -1,27 +1,29 @@
+import { formatCount } from "@agency_hub_core/look/format";
 import { useRef, type ReactNode } from "react";
 import { cx } from "./cx.js";
 import { useGlide } from "./glide.js";
 import { Tooltip } from "./Tooltip.js";
 
-export interface SegmentedOption<V extends string> {
+export interface SegmentedOption<V extends string | number> {
   value: V;
   label: ReactNode;
-  /** A quiet number after the words: how many rows this filter shows. */
-  count?: number | undefined;
-  disabled?: boolean;
+  /** A quiet number after the words: how many rows this filter shows; or already written for the eye. */
+  count?: number | string | undefined;
+  disabled?: boolean | undefined;
   /** Said on hover and focus (the app's Tooltip, not the browser's): what this filter shows, why it is off. */
   hint?: ReactNode;
   /** The same as `hint` (kept for old calls). */
-  title?: string;
+  title?: string | undefined;
 }
 
 /**
  * Two to five values of one filter of this list, all visible. Not for sections
  * (that is Tabs) and not for on/off. The picked one is raised on the track.
  */
-export function Segmented<V extends string>({ options, value, onChange, onAhead, label, size = "md", reselect, className }: {
+export function Segmented<V extends string | number>({ options, value, onChange, onAhead, label, size = "md", reselect, className }: {
   options: readonly SegmentedOption<V>[];
-  value: V;
+  /** Null: none is picked (a range of one's own beside the ready ones). */
+  value: V | null;
   onChange: (value: V) => void;
   /** The pointer or the focus is on a value: what it shows may be asked for before the press. */
   onAhead?: (value: V) => void;
@@ -51,7 +53,7 @@ export function Segmented<V extends string>({ options, value, onChange, onAhead,
             }}
           >
             {option.label}
-            {option.count !== undefined && <span className="ui-seg__count">{option.count.toLocaleString("ru-RU")}</span>}
+            {option.count !== undefined && <span className="ui-seg__count">{typeof option.count === "number" ? formatCount(option.count) : option.count}</span>}
           </button>
         );
         const tip = option.hint ?? option.title;

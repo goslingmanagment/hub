@@ -8,7 +8,7 @@ import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { buildPageRoute } from "@/lib/navigation";
-import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/statusWords";
 import { freshOf, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { CreditsHealthCard } from "./CreditsHealthCard.js";
 import { WebhookCard } from "./WebhookCard.js";

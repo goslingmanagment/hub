@@ -1,9 +1,9 @@
 import { ArrowRight, CalendarDays, ChartNoAxesCombined, Users } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useEffect } from "react";
-import "@/shared/ui/studio.css";
+import { Button, LinkButton, StatusDot } from "@agency_hub_core/ui";
 import { useOwnName } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { navWaiting, useWorkboardNav } from "@/shared/nav";
@@ -34,66 +34,37 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
     document.title = (previewId !== null && name ? name + " · Только просмотр — " : "") + "Сегодня — Workboard";
   }, [name]);
   return (
-    <header className={`wb-studio wb-today-intro${leadsTeam ? "" : " wb-personal-intro"}`}>
-      <div className="intro">
-        <div>
-          <h1>{leadsTeam ? "Команда сегодня" : name ? `Привет, ${name}!` : "Сегодня"}</h1>
-          {leadsTeam && (
-            <div className="status">
-              <i className={live ? "dot mint" : "dot blue"} />
-              {home.data && (
-                <>
-                  {formatTimeOfDay(home.data.serverNow)} МСК
-                  <span className="sep" />
-                </>
-              )}
-              {status || date}
-            </div>
-          )}
-        </div>
-        <div className="actions">
-          {both && (
-            <Link className="btn quiet" to={{ search: "?" + other }}>
-              {leadsTeam ? "Мои показатели" : "Вся команда"}
-            </Link>
-          )}
-          {leadsTeam ? (
-            <>
-              {teams?.length ? (
-                <button
-                  className="btn quiet"
-                  type="button"
-                  onClick={() => document.getElementById("home-schedule")?.scrollIntoView({ block: "start" })}
-                >
-                  <CalendarDays size={17} />
-                  График
-                </button>
-              ) : (
-                <Link className="btn quiet" to="/shifts/schedule">
-                  <CalendarDays size={17} />
-                  График
-                </Link>
-              )}
-              <Link className="btn quiet" to="/team">
-                <Users size={17} />
-                Команда
-              </Link>
-              <Link to="/waiting" className="btn primary">
-                Все задачи{waiting?.unknown ? " · ?" : waiting ? " · " + waiting.value : ""}
-                <ArrowRight size={16} />
-              </Link>
-            </>
-          ) : (
-            <Link
-              className="btn quiet"
-              to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"}
-              state={{ back }}
-            >
-              <ChartNoAxesCombined size={17} />
-              {current && who ? "Разбор смены" : "Мои смены"}
-            </Link>
-          )}
-        </div>
+    <header className="wb-studio wb-today-intro">
+      <div>
+        <h1 className="wb-header__title">{leadsTeam ? "Команда сегодня" : name ? `Привет, ${name}!` : "Сегодня"}</h1>
+        {leadsTeam && (
+          <div className="wb-today-status">
+            <StatusDot tone={live ? "success" : "info"} />
+            {home.data && <span>{formatTimeOfDay(home.data.serverNow)} МСК</span>}
+            <span>{status || date}</span>
+          </div>
+        )}
+      </div>
+      <div className="wb-today-actions">
+        {both && <LinkButton to={{ search: "?" + other }}>{leadsTeam ? "Мои показатели" : "Вся команда"}</LinkButton>}
+        {leadsTeam ? (
+          <>
+            {teams?.length ? (
+              <Button icon={CalendarDays} onClick={() => document.getElementById("home-schedule")?.scrollIntoView({ block: "start" })}>График</Button>
+            ) : (
+              <LinkButton icon={CalendarDays} to="/shifts/schedule">График</LinkButton>
+            )}
+            <LinkButton icon={Users} to="/team">Команда</LinkButton>
+            <LinkButton variant="primary" to="/waiting">
+              Все задачи{waiting?.unknown ? " · ?" : waiting ? " · " + waiting.value : ""}
+              <ArrowRight size={16} />
+            </LinkButton>
+          </>
+        ) : (
+          <LinkButton icon={ChartNoAxesCombined} to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"} state={{ back }}>
+            {current && who ? "Разбор смены" : "Мои смены"}
+          </LinkButton>
+        )}
       </div>
     </header>
   );

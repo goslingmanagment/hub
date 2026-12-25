@@ -1,33 +1,27 @@
 import { useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { usePageSpenderAutoList } from "@/screens/fans/data";
+import { Button, Checkbox, EmptyState, LinkButton } from "@agency_hub_core/ui";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
-import { usePageFilter } from "@/screens/fans/frame";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
-import { SearchInput } from "@/screens/fans/parts/SearchInput";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { PageHeader } from "@/screens/fans/frame";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { useListParams } from "@agency_hub_core/ui/listParams";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { formatCount, formatDate, formatDateTime, formatMills } from "@agency_hub_core/look/format";
-import { buildFanProfileNavigation, buildFansRoute } from "@agency_hub_core/ui/fanLinks";
-import { listOffset } from "@agency_hub_core/ui/fanLinks";
+import { buildFanProfileNavigation, buildFansRoute, listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { fanAhead } from "./fanAhead.js";
 import { FanCell, GoneMark } from "./FanCell.js";
 import { fanName, periodColumn, spenderPeriodOf } from "./fanWords.js";
-import { EmptyRow, ListBody, ListPages, PastTheEnd, useListParams } from "./listParts.js";
-
-const LIMIT = 50;
+import { PageHeader, useFanPage } from "./frame.js";
+import { EmptyRow, LIST_LIMIT, ListBody, ListGate, ListTable, PastTheEnd } from "./listParts.js";
+import { SearchInput } from "./parts/SearchInput.js";
 
 /** One list by the sum spent: its fans, and their names to copy (§7). */
 export function BySpendListPage() {
-  const filter = usePageFilter();
-  const pageLabel = filter.page ?? "";
-  const fansly = filter.item?.platform === "fansly";
+  const { page, item: pageItem } = useFanPage();
+  const pageLabel = page ?? "";
+  const fansly = pageItem?.platform === "fansly";
   const { bucketKey = "" } = useParams<{ bucketKey: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -40,7 +34,7 @@ export function BySpendListPage() {
   const [copying, setCopying] = useState(false);
 
   const params = useMemo(() => ({
-    limit: LIMIT,
+    limit: LIST_LIMIT,
     offset,
     period,
     ...(query ? { query } : {}),
@@ -55,102 +49,89 @@ export function BySpendListPage() {
   const listsRoute = buildFansRoute("by-spend", pageLabel, { period: key === "all" ? null : key });
 
   const copy = (
-    <button
-      type="button"
-      className="btn"
-      disabled={!bucket || copying || list.data?.total === 0}
+    <Button
+      loading={copying}
+      disabled={list.data?.total === 0}
       onClick={() => {
-        if (!bucket || !amount) return;
+        if (!amount) return;
         setCopying(true);
         void copyFanNames({ pageLabel, bucketKey, bucketLabel: amount, period, query, followersOnly }).finally(() => setCopying(false));
       }}
     >
-      {copying ? <><Spinner /> Копируем…</> : "Скопировать имена"}
-    </button>
-  );
-  const header = (
-    <PageHeader
-      title={amount ? `${amount} · ${pageLabel}` : undefined}
-      description={bucket ? `${periodColumn(key)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
-      actions={bucket ? copy : undefined}
-    />
+      {copying ? "Копируем…" : "Скопировать имена"}
+    </Button>
   );
 
-  const toolbar = (
-    <div className="table-toolbar fan-toolbar">
-      <div className="fan-toolbar-filters">
-        {fansly && (
-          <label className="fan-check">
-            <input type="checkbox" checked={followersOnly} onChange={(event) => update({ followersOnly: event.target.checked ? "true" : null })} />
-            Только фолловеры
-          </label>
-        )}
-      </div>
-      <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти фана" />
-    </div>
-  );
-
-  if (!list.data) {
-    const missing = list.error instanceof KernelApiError && (list.error.status === 400 || list.error.status === 404);
-    if (missing) {
-      return <StatusPanel title="Такого списка нет" action={<Link to={listsRoute} className="btn btn-sm">К спискам</Link>} />;
-    }
-    return <div className="fan-screen">{header}{toolbar}{list.isError ? <NoAnswerPanel retry={list.refetch} /> : <TableSkeleton rows={8} columns={6} />}</div>;
+  if (list.error instanceof KernelApiError && !list.data && (list.error.status === 400 || list.error.status === 404)) {
+    return (
+      <>
+        <PageHeader />
+        <div className="wb-content"><EmptyState title="Такого списка нет" action={<LinkButton size="sm" to={listsRoute}>К спискам</LinkButton>} /></div>
+      </>
+    );
   }
-  const data = list.data;
+  const { items = [], total = 0 } = list.data ?? {};
+  const platform = list.data?.page.platform ?? "fansly";
   const columns = fansly ? 6 : 5;
 
   return (
-    <div className="fan-screen">
-      {header}
-      {toolbar}
-      <QueryNotice error={list.isError} stale retry={list.refetch} at={list.dataUpdatedAt} />
-      <p className="fan-count">{formatCount(data.total)} {ruPlural(data.total, "фан", "фана", "фанов")}</p>
-      <section className="card" aria-label="Фаны списка">
-        <div className={`table-wrap ${list.isFetching && !list.isLoading ? "is-refreshing" : ""}`}>
-          <table className="data-table data-table-sticky fan-table">
+    <>
+      <PageHeader
+        title={amount ? `${amount} · ${pageLabel}` : undefined}
+        description={bucket ? `${periodColumn(key)}, до комиссии.${fansly ? ` На Fansly этот список называется ${bucket.label}.` : ""}` : undefined}
+        actions={bucket ? copy : undefined}
+      />
+      <div className="wb-content">
+        <div className="fan-toolbar">
+          <div className="fan-filters">
+            {fansly && <Checkbox checked={followersOnly} onChange={(checked) => update({ followersOnly: checked ? "true" : null })} label="Только фолловеры" />}
+          </div>
+          <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти фана" />
+        </div>
+        <ListGate query={list} columns={6}>
+          <p className="fan-sub">{formatCount(total)} {ruPlural(total, "фан", "фана", "фанов")}</p>
+          <ListTable label="Фаны списка" refreshing={list.isFetching} offset={offset} total={total} onOffset={(next) => update({ offset: next })}>
             <thead>
               <tr>
                 <th scope="col">Фан</th>
                 <th scope="col">Подписка</th>
                 {fansly && <th scope="col">Фолловит</th>}
-                <th scope="col" className="num">После комиссии</th>
-                <th scope="col" className="num">До комиссии</th>
+                <th scope="col" className="ui-table__num">После комиссии</th>
+                <th scope="col" className="ui-table__num">До комиссии</th>
                 <th scope="col">Последняя покупка</th>
               </tr>
             </thead>
             <ListBody waiting={waiting}>
-              {data.items.length === 0 && (offset > 0
+              {items.length === 0 && (offset > 0
                 ? <PastTheEnd colSpan={columns} onBack={() => update({ offset: null })} />
                 : query
-                  ? <EmptyRow colSpan={columns} title={`По запросу «${query}» никого нет.`} action={<button type="button" className="btn btn-sm" onClick={() => update({ query: null })}>Сбросить поиск</button>} />
+                  ? <EmptyRow colSpan={columns} title={`По запросу «${query}» никого нет.`} action={<Button size="sm" onClick={() => update({ query: null })}>Сбросить поиск</Button>} />
                   : <EmptyRow colSpan={columns} title="В этом списке фанов нет." />)}
-              {data.items.map((item) => {
+              {items.map((item) => {
                 const name = fanName(item.fan);
-                const nav = buildFanProfileNavigation(pageLabel, data.page.platform, item.fan.platformUserId, here, name.label);
+                const nav = buildFanProfileNavigation(pageLabel, platform, item.fan.platformUserId, here, name.label);
                 const to = `${nav.to}?${new URLSearchParams({ period: key })}`;
                 return (
-                  <tr key={item.fan.platformUserId} className="cursor-pointer" {...fanAhead(pageLabel, data.page.platform, item.fan.platformUserId, key)} onClick={(event) => { if (isPlainRowClick(event)) navigate(to, { state: nav.state }); }}>
+                  <tr key={item.fan.platformUserId} className="ui-table__row--link" {...fanAhead(pageLabel, platform, item.fan.platformUserId, key)} onClick={(event) => { if (isPlainRowClick(event)) navigate(to, { state: nav.state }); }}>
                     <td><FanCell name={name.label} to={to} state={nav.state} handle={name.handle} marks={<GoneMark missAt={item.accountLookupMissAt} />} /></td>
                     <td>
                       {item.subscriptionStatus === "active"
                         ? (item.subscriptionExpiresAt ? `Подписан до ${formatDate(item.subscriptionExpiresAt)}` : "Подписан")
                         : item.subscriptionStatus === "expired"
                           ? (item.lastSubscriptionEndedAt ? `Подписка кончилась ${formatDate(item.lastSubscriptionEndedAt)}` : "Подписка кончилась")
-                          : <span className="text-ink-3">Без подписки</span>}
+                          : <span className="ui-muted">Без подписки</span>}
                     </td>
-                    {fansly && <td className={item.isFollower ? undefined : "muted"}>{item.isFollower ? "Фолловит" : "—"}</td>}
-                    <td className="num">{formatMills(item.creatorNetAmountMills)}</td>
-                    <td className="num muted">{formatMills(item.grossAmountMills)}</td>
+                    {fansly && <td className={item.isFollower ? undefined : "ui-table__muted"}>{item.isFollower ? "Фолловит" : "—"}</td>}
+                    <td className="ui-table__num">{formatMills(item.creatorNetAmountMills)}</td>
+                    <td className="ui-table__num ui-table__muted">{formatMills(item.grossAmountMills)}</td>
                     <td>{item.lastTransactionAt ? formatDateTime(item.lastTransactionAt, { yearUnlessCurrent: true }) : "—"}</td>
                   </tr>
                 );
               })}
             </ListBody>
-          </table>
-        </div>
-        {data.total > 0 && <ListPages offset={offset} limit={LIMIT} total={data.total} onOffset={(next) => update({ offset: next === 0 ? null : String(next) })} />}
-      </section>
-    </div>
+          </ListTable>
+        </ListGate>
+      </div>
+    </>
   );
 }

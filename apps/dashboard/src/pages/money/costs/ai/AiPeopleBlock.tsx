@@ -10,7 +10,7 @@ import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAiUsd, formatCount, formatDateTime, formatDuration } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/statusWords";
 import { ROLE_WORD, anyFeatureLabel, callsWord, compact, sharePct, todayMoscow } from "./aiShared.js";
 import { personHref } from "@/lib/workboard";
 
@@ -197,7 +197,7 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
                       {entry.usage && entry.usage.totalGenerations > 0 ? (
                         <span className="inline-flex items-center justify-end gap-2">
                           {Math.round(entry.usage.regenerateRatePct)} %
-                          {entry.usage.warning && <StatusBadge tone="attention" title="Перегенерировали больше 30 % ответов">много</StatusBadge>}
+                          {entry.usage.warning && <StatusBadge tone="warning" title="Перегенерировали больше 30 % ответов">много</StatusBadge>}
                         </span>
                       ) : "—"}
                     </td>

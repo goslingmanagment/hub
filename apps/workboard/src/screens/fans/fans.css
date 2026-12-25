@@ -1,216 +1,751 @@
-/*
- * «Фаны» in Workboard (products package M): its screens are the console's, drawn with the console's classes
- * (packages/ui/src/styles/console*.css, shared/ui/console-kit.css).
- */
+/* «Фаны»: the lists, the fan's card and his panel. The kit draws the parts; here is only how they stand together. */
+@layer components {
+  /* ------------------------------------------------ Words */
 
-/* The AI's notes about a fan (moved with the card from the console's globals.css). */
-.fan-intelligence-markdown {
-  color: var(--ui-text);
-  font-size: 15px;
-  line-height: 24px;
-}
-
-/* The spaces are this block's own, not the shared Markdown's. */
-.fan-intelligence-markdown :where(*) {
-  margin: 0;
-}
-
-.fan-intelligence-markdown > * + * {
-  margin-top: 12px;
-}
-
-.fan-intelligence-markdown h1,
-.fan-intelligence-markdown h2,
-.fan-intelligence-markdown h3,
-.fan-intelligence-markdown h4 {
-  color: var(--ui-text);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  line-height: 24px;
-}
-
-.fan-intelligence-markdown h1,
-.fan-intelligence-markdown h2 {
-  font-size: 17px;
-}
-
-.fan-intelligence-markdown h3,
-.fan-intelligence-markdown h4 {
-  font-size: 15px;
-}
-
-.fan-intelligence-markdown p,
-.fan-intelligence-markdown li {
-  color: var(--ui-text-2);
-}
-
-.fan-intelligence-markdown strong {
-  color: var(--ui-text);
-  font-weight: 600;
-}
-
-.fan-intelligence-markdown ul,
-.fan-intelligence-markdown ol {
-  margin-left: 1.25rem;
-  padding-left: 0.25rem;
-}
-
-.fan-intelligence-markdown ul {
-  list-style: disc;
-}
-
-.fan-intelligence-markdown ol {
-  list-style: decimal;
-}
-
-.fan-intelligence-markdown li + li {
-  margin-top: 4px;
-}
-
-.fan-intelligence-markdown hr {
-  margin: 24px 0;
-  border: 0;
-  border-top: 1px solid var(--ui-line);
-}
-
-.fan-intelligence-markdown code {
-  border-radius: 4px;
-  background: var(--ui-hover);
-  padding: 2px 4px;
-  font-size: 14px;
-}
-
-.fan-intelligence-markdown pre {
-  overflow-x: auto;
-  border-radius: var(--ui-radius);
-  background: var(--ui-hover-soft);
-  padding: 12px 16px;
-}
-
-/* «Кто с ним работал»: the shifts under the people. */
-.fan-worked-shifts {
-  margin-top: 16px;
-  margin-bottom: 8px;
-}
-
-/* The fan's tier after the name (Whale, Prime …): a label every row has, so quiet text in the second line's size,
-   not a pill on each of a hundred rows. */
-.fan-tier {
-  color: var(--ui-text-3);
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-/* «Платящие»'s platform and filter as lists: as wide as their words (a form's list is the field's whole width). */
-.fan-toolbar .ui-select-wrap {
-  width: auto;
-  flex: none;
-}
-.fan-toolbar .ui-select {
-  width: auto;
-}
-
-/* The fan card's link to the chat: its short words from 1360 px; below, the 36 px icon button (its label and tooltip
-   keep the full words), so the header stays one row beside the back button, the menu and the period. */
-@media (max-width: 1359.98px) {
-  .fan-chat-link {
-    width: 36px;
-    padding: 0;
+  .fan-strong {
+    color: var(--ui-text);
+    font-weight: 500;
   }
-  .fan-chat-words {
-    display: none;
+
+  /* The quiet line: a second line of a cell, a count, a note. */
+  .fan-sub {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    font-variant-numeric: tabular-nums;
   }
-}
 
-/*
- * The card's header stays one row with a long name too: the name gives way (an ellipsis), not the row. Only where the
- * row has room for a name at all: in a narrower window the controls would squeeze the name to nothing, so there the row
- * wraps as every other header does.
- */
-@media (min-width: 1100px) {
-  .fan-card-screen .wb-header__bar {
-    flex-wrap: nowrap;
+  /* The nick and «Ждёт ответа»: side by side when they fit, one under the other when not. */
+  .fan-sub--pair {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
   }
-  .fan-card-screen .wb-header__controls {
-    flex-shrink: 0;
+
+  .fan-dotted {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
   }
-  .fan-card-screen .wb-header .wb-back {
-    flex-shrink: 0;
+
+  /* The fan's tier after the name (Whale, Prime …): a label every row has, so quiet text in the second line's size,
+     not a pill on each of a hundred rows. */
+  .fan-tier {
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    font-weight: 400;
+    white-space: nowrap;
   }
-}
 
-/* The card's two lines of «who this is» stand together: the back link that stood between them is in the header now. */
-.fan-card-screen .wb-meta + .fan-facts {
-  margin-top: -16px;
-}
+  /* Facts in one line, a dot between them; a mark has its own ground and needs none. */
+  .fan-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
 
-@media (max-width: 767px) {
-  .fan-card-screen .card[aria-labelledby="fan-money-title"] .data-table :is(th, td) { padding-inline: 8px; }
-  .fan-card-screen .card[aria-labelledby="fan-money-title"] .data-table td:first-child { white-space: normal; }
-}
+  .fan-line > * + *::before {
+    content: "·";
+    margin: 0 6px;
+    color: var(--ui-text-3);
+  }
 
-.fan-trend-chart .chart-tooltip { min-width: min(196px, 100%); }
+  .fan-line > .ui-badge {
+    margin-left: 8px;
+  }
 
-@media (max-width: 375px) {
-  .fan-card-screen .wb-header__actions { flex-wrap: wrap; }
-  .fan-card-screen .wb-header .segmented { width: 100%; }
-}
+  .fan-line > .ui-badge::before {
+    content: none;
+  }
 
-/*
- * From the width where every list fits its card the page scrolls the rows, not a box around them: the head stays in
- * view. In a narrower window a wide list scrolls sideways inside its card.
- */
-@media (min-width: 1280px) {
-  .console-kit .table-wrap:has(> .fan-table.data-table-sticky) {
+  .fan-how {
+    display: grid;
+    gap: 8px;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  /* What has not come holds the place it will take: a line of its text's height. */
+  .fan-wait,
+  :is(.fan-tiles, .fan-trend) :is(.wb-tile__value, .wb-tile__sub):has(> .ui-skel) {
+    display: flex;
+    align-items: center;
+    min-height: 1lh;
+  }
+
+  /* ------------------------------------------------ Lists */
+
+  /* The filters (or the count) on the left, the search on the right. */
+  .fan-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+
+  .fan-toolbar > .fan-sub {
+    max-width: var(--ui-measure);
+  }
+
+  .fan-toolbar > .ui-link {
+    flex: none;
+    font-size: var(--ui-fs-14);
+  }
+
+  .fan-toolbar > .fan-search {
+    flex: 0 0 240px;
+  }
+
+  .fan-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    min-width: 0;
+  }
+
+  /* As wide as their words (a form's list is the field's whole width). */
+  .fan-filters .ui-select-wrap,
+  .fan-filters .ui-select {
+    width: auto;
+  }
+
+  .fan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  /* One, two or three lines in a cell: every cell of a row starts on the first one. */
+  .wb-main .ui-table.fan-table td {
+    height: auto;
+    padding-block: 12px;
+    vertical-align: top;
+  }
+
+  .fan-table td > div + .fan-sub {
+    margin-top: 2px;
+  }
+
+  .fan-table .ui-table__num > .ui-skel {
+    margin-block: 6px;
+    margin-left: auto;
+  }
+
+  .fan-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .fan-pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .fan-dm {
+    max-width: 280px;
+  }
+
+  .fan-preview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .wb-main .ui-table.fan-table .fan-menu {
+    padding-block: 8px;
+    vertical-align: middle;
+    text-align: right;
+  }
+
+  /*
+   * From the width where every list fits its frame the page scrolls the rows, not a box around them: the head stays in
+   * view. In a narrower window a wide list scrolls sideways inside its frame.
+   */
+  .fan-payers td:nth-child(2) {
+    min-width: 180px;
+  }
+
+  @media (min-width: 1280px) {
+    .fan-list > .ui-table-wrap {
+      overflow: clip;
+    }
+
+    .fan-list .ui-table th {
+      position: sticky;
+    }
+
+    /* «Платящие»: columns of a set width. «Страницы» and «Подписка» come with a second read, and every order brings other
+       rows: neither moves a column nor breaks a line anew. The fan's name takes what is left. */
+    .fan-payers {
+      table-layout: fixed;
+    }
+    .fan-payers-rank { width: 52px; }
+    .fan-payers-pages { width: 13.4%; }
+    .fan-payers-window { width: 158px; }
+    .fan-payers-lifetime { width: 136px; }
+    .fan-payers-menu { width: 72px; }
+  }
+
+  @media (min-width: 1400px) {
+    .fan-payers-pages { width: 15.3%; }
+    .fan-payers-window { width: 15.9%; }
+    .fan-payers-lifetime { width: 12.7%; }
+    /* «ещё 15 дней, без автопродления» on one line. */
+    .fan-payers-subscription { width: 22.1%; }
+    .fan-payers .fan-subscription { padding-right: 4px; }
+    .fan-payers-last { width: 20.7%; }
+    .fan-payers-pages ~ .fan-payers-last { width: 23.7%; }
+    .fan-payers-menu { width: 76px; }
+  }
+
+  @media (max-width: 767px) {
+    .fan-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .fan-toolbar > .fan-search {
+      flex: none;
+    }
+
+    .fan-toolbar > .fan-filters {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .fan-filters .ui-select-wrap,
+    .fan-filters .ui-select {
+      width: 100%;
+    }
+
+    .fan-table :is(th, td) {
+      padding-inline: 8px;
+      white-space: nowrap;
+    }
+
+    .fan-table :is(th, td):first-child {
+      padding-left: 16px;
+    }
+
+    .fan-dm {
+      max-width: none;
+    }
+
+    /* The period fits the header, every value in sight: scrolling a strip to pick a date hides the others. */
+    .wb-header__slot:has(.fan-period) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wb-header__actions:has(> .fan-period) {
+      flex-wrap: wrap;
+    }
+
+    .fan-period {
+      flex: 1 0 100%;
+      flex-wrap: wrap;
+      height: auto;
+    }
+
+    .fan-period:has(> :nth-child(6):last-child) {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .fan-period .ui-seg__item {
+      flex: 1 0 auto;
+      justify-content: center;
+      padding-inline: 8px;
+    }
+  }
+
+  /* ------------------------------------------------ The fan's card */
+
+  /*
+   * The header stays one row with a long name too: the name gives way (an ellipsis), not the row. Only where the row has
+   * room for a name at all: in a narrower window the controls would squeeze the name to nothing, so there the row wraps
+   * as every other header does.
+   */
+  @media (min-width: 1100px) {
+    .fan-card .wb-header__bar {
+      flex-wrap: nowrap;
+    }
+    .fan-card .wb-header__controls,
+    .fan-card .wb-back {
+      flex-shrink: 0;
+    }
+  }
+
+  /* The link to the chat: its short words from 1360 px; below, the 36 px icon alone (its label and tooltip keep the full
+     words), so the header stays one row beside the back button, the menu and the period. */
+  @media (max-width: 1359.98px) {
+    .fan-chat-link {
+      width: 36px;
+      padding: 0;
+    }
+    .fan-chat-link > span {
+      display: none;
+    }
+  }
+
+  /* The second line of «who this is» stands by the first, the header's. */
+  .fan-facts {
+    margin-top: calc(8px - var(--wb-gap));
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .fan-tiles .wb-tile__sub {
+    white-space: normal;
+  }
+
+  @media (min-width: 1101px) {
+    .fan-tiles .wb-tiles {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .fan-card-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    align-items: start;
+    gap: var(--wb-gap);
+  }
+
+  .fan-card-main,
+  .fan-card-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--wb-gap);
+    min-width: 0;
+  }
+
+  @media (max-width: 1279px) {
+    .fan-card-grid {
+      grid-template-columns: minmax(0, 1fr) 320px;
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .fan-card-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 767px) {
+    .fan-kinds td:first-child {
+      white-space: normal;
+    }
+  }
+
+  .fan-by-day {
+    padding: 16px var(--ui-card-pad, 24px) 24px;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .fan-subtitle {
+    margin-bottom: 8px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+    font-weight: 600;
+  }
+
+  .fan-count {
+    margin-left: 4px;
+    color: var(--ui-text-2);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A list of short records with a hairline between them; a record's head is its name and, on the right, its number. */
+  .fan-rows > li {
+    padding: 12px 0;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .fan-rows > li:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .fan-rows > li:last-child {
+    padding-bottom: 0;
+  }
+
+  .fan-rows + .fan-subtitle {
+    margin-top: 16px;
+  }
+
+  .fan-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .fan-row__sum {
+    margin-left: auto;
+    color: var(--ui-text);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fan-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .fan-notes > .ui-btn {
+    align-self: flex-end;
+  }
+
+  .fan-note-text {
+    margin-top: 4px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .fan-memory-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 24px 32px;
+  }
+
+  .fan-memory-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .fan-memory-list .fan-row {
+    justify-content: space-between;
+  }
+
+  .fan-quote {
+    margin-top: 4px;
+    padding-left: 12px;
+    border-left: 1px solid var(--ui-line-strong);
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  /* A folded card: its line, all of it, is the card's title. */
+  .fan-dossier-fold > summary {
+    display: flex;
+    padding: 16px var(--ui-card-pad, 24px);
+    border-radius: var(--ui-radius-lg);
+    color: var(--ui-text);
+    font-size: var(--ui-fs-16);
+    line-height: var(--ui-lh-16);
+    font-weight: 600;
+  }
+
+  .fan-dossier-fold > summary:hover {
+    background: var(--ui-hover-soft);
+  }
+
+  .fan-dossier-fold > .ui-disclosure__body {
+    padding: 0 var(--ui-card-pad, 24px) 24px;
+  }
+
+  .fan-dossier-fold > summary .ui-disclosure__hint {
+    font-size: var(--ui-fs-14);
+  }
+
+  .fan-dossier {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .fan-versions {
+    overflow: hidden;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+  }
+
+  .fan-versions > li + li {
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .fan-versions button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  .fan-versions button:hover {
+    background: var(--ui-hover-soft);
+  }
+
+  .fan-versions button[aria-pressed="true"] {
+    background: var(--ui-accent-soft);
+  }
+
+  /* The next operations of a fan are read from the head of their card. */
+  .fan-history {
+    min-width: 0;
+    scroll-margin-top: var(--ui-sticky-top);
+  }
+
+  .fan-folds {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* The AI's notes about a fan. */
+  .fan-intelligence-markdown {
+    color: var(--ui-text);
+    font-size: 15px;
+    line-height: 24px;
+  }
+
+  /* The spaces are this block's own, not the shared Markdown's. */
+  .fan-intelligence-markdown :where(*) {
+    margin: 0;
+  }
+
+  .fan-intelligence-markdown > * + * {
+    margin-top: 12px;
+  }
+
+  .fan-intelligence-markdown h1,
+  .fan-intelligence-markdown h2,
+  .fan-intelligence-markdown h3,
+  .fan-intelligence-markdown h4 {
+    color: var(--ui-text);
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    line-height: 24px;
+  }
+
+  .fan-intelligence-markdown h1,
+  .fan-intelligence-markdown h2 {
+    font-size: 17px;
+  }
+
+  .fan-intelligence-markdown h3,
+  .fan-intelligence-markdown h4 {
+    font-size: 15px;
+  }
+
+  .fan-intelligence-markdown p,
+  .fan-intelligence-markdown li {
+    color: var(--ui-text-2);
+  }
+
+  .fan-intelligence-markdown strong {
+    color: var(--ui-text);
+    font-weight: 600;
+  }
+
+  .fan-intelligence-markdown ul,
+  .fan-intelligence-markdown ol {
+    margin-left: 1.25rem;
+    padding-left: 0.25rem;
+  }
+
+  .fan-intelligence-markdown ul {
+    list-style: disc;
+  }
+
+  .fan-intelligence-markdown ol {
+    list-style: decimal;
+  }
+
+  .fan-intelligence-markdown li + li {
+    margin-top: 4px;
+  }
+
+  .fan-intelligence-markdown hr {
+    margin: 24px 0;
+    border: 0;
+    border-top: 1px solid var(--ui-line);
+  }
+
+  .fan-intelligence-markdown code {
+    border-radius: 4px;
+    background: var(--ui-hover);
+    padding: 2px 4px;
+    font-size: 14px;
+  }
+
+  .fan-intelligence-markdown pre {
+    overflow-x: auto;
+    border-radius: var(--ui-radius);
+    background: var(--ui-hover-soft);
+    padding: 12px 16px;
+  }
+
+  /* ------------------------------------------------ The fan's panel, and what the card shows of the same */
+
+  .fan-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Five columns in a panel's width: a date and a kind stay on one line. */
+  .fan-panel .ui-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .fan-panel .ui-table :is(th, td):first-child {
+    padding-left: 12px;
+  }
+
+  .fan-panel .ui-table :is(th, td):last-child {
+    padding-right: 12px;
+  }
+
+  .fan-panel .ui-table td {
+    white-space: nowrap;
+  }
+
+  .fan-trend {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .fan-trend .fan-subtitle {
+    margin-bottom: -8px;
+  }
+
+  @media (min-width: 641px) {
+    .fan-trend .wb-tiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .fan-chart {
+    display: flex;
+    /* Half of the last date's label: it stands on the last point, at the plot's edge. */
+    padding-right: 28px;
+  }
+
+  /* As wide as its widest label: the labels lie on one another in one cell. */
+  .fan-chart__money {
+    display: grid;
+    flex: none;
+    justify-items: end;
+    align-items: start;
+    padding-right: 12px;
+    color: var(--ui-text-3);
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  .fan-chart__money > span {
+    position: relative;
+    grid-area: 1 / 1;
+    white-space: nowrap;
+  }
+
+  .fan-chart__plot {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    touch-action: pan-y;
+    cursor: crosshair;
+  }
+
+  .fan-chart__plot > svg {
+    display: block;
     overflow: visible;
+    fill: var(--ui-text-3);
+    font-size: 13px;
   }
-  .console-kit .fan-table.data-table-sticky th {
-    top: var(--ui-sticky-top);
+
+  .fan-chart__tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    min-width: min(196px, 100%);
+    max-width: 100%;
   }
 
-  /* «Платящие»: columns of a set width. «Страницы» and «Подписка» come with a second read, and every order brings other
-     rows: neither moves a column nor breaks a line anew. The fan's name takes what is left. */
-  .fan-payers { table-layout: fixed; }
-  .fan-payers-rank { width: 52px; }
-  .fan-payers-pages { width: 13.4%; }
-  .fan-payers-window { width: 158px; }
-  .fan-payers-lifetime { width: 136px; }
-  .fan-payers-menu { width: 72px; }
-}
-@media (min-width: 1400px) {
-  .fan-payers-pages { width: 15.3%; }
-  .fan-payers-window { width: 15.9%; }
-  .fan-payers-lifetime { width: 12.7%; }
-  /* «ещё 15 дней, без автопродления» on one line. */
-  .fan-payers-subscription { width: 22.1%; }
-  .fan-payers td.fan-subscription { padding-right: 4px; }
-  .fan-payers-last { width: 20.7%; }
-  .fan-payers-pages ~ .fan-payers-last { width: 23.7%; }
-  .fan-payers-menu { width: 76px; }
-}
+  .fan-chat {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
 
-/* What has not come holds the place it will take: a line of its text's height, the chart's block, the window of messages. */
-.fan-wait,
-.fan-trend-note:has(> .skeleton),
-:is(.fan-tiles, .fan-trend) :is(.stat-value, .stat-meta):has(> .skeleton) {
-  display: flex;
-  align-items: center;
-  min-height: 1lh;
-}
-.fan-wait-block {
-  height: 100%;
-}
-.fan-chat-wait {
-  min-height: 420px;
-}
-.fan-table td.num > .skeleton {
-  margin-block: 6px;
-  margin-left: auto;
-}
+  .fan-chat--wait {
+    min-height: 420px;
+  }
 
-/* The next operations of a fan are read from the head of their card. */
-.fan-history {
-  scroll-margin-top: var(--ui-sticky-top);
+  .fan-chat__messages {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 420px;
+    padding-right: 4px;
+    overflow-y: auto;
+  }
+
+  .fan-chat__row {
+    display: flex;
+  }
+
+  .fan-chat__row--model {
+    justify-content: flex-end;
+  }
+
+  .fan-chat__bubble {
+    max-width: 80%;
+    padding: 8px 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .fan-chat__row--model > .fan-chat__bubble {
+    border-color: transparent;
+    background: var(--ui-hover);
+  }
+
+  .fan-chat__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin-top: 4px;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fan-chat__mark {
+    color: var(--ui-warn-text);
+  }
+
+  .fan-chat__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-line-soft);
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
 }

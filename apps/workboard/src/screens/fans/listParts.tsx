@@ -1,11 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
-export { useViewerOfapi } from "@/screens/fans/frame";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-export { useListParams } from "@agency_hub_core/ui/console/listParams";
-import { OFAPI_FEED_NOTE } from "@agency_hub_core/ui/console/statusWords";
+import { Button, Disclosure, EmptyState, ErrorState, Pagination, QueryNotice, TableSkeleton, cx } from "@agency_hub_core/ui";
+import { OFAPI_FEED_NOTE } from "@agency_hub_core/ui/statusWords";
+
+/** Rows on one page of every list of «Фаны». */
+export const LIST_LIMIT = 50;
 
 /**
  * What a list says of the rows on screen: their count, the period their sums are of. While the next answer is `waiting`
@@ -19,36 +17,52 @@ export function useKept<Value>(value: Value, waiting: boolean): Value {
   return waiting ? kept.current : value;
 }
 
-/** The rows of a list: while the next answer is `waiting`, those of the one before, out of reach (their paleness is the wrapper's). */
+/** The rows of a list: while the next answer is `waiting`, those of the one before, out of reach (their paleness is the table's). */
 export function ListBody({ waiting, children }: { waiting: boolean; children: ReactNode }) {
   const rows = useKept(children, waiting);
   return <tbody inert={waiting} aria-busy={waiting}>{rows}</tbody>;
 }
 
-/** The foot of a list. Another page of it is read from the top, not from where its button stands. */
-export function ListPages({ offset, limit, total, onOffset }: { offset: number; limit: number; total: number; onOffset: (offset: number) => void }) {
+/** A list: its table and, under it, the way through its pages. Another page is read from the top, not from where its button stands. */
+export function ListTable({ label, className, refreshing, offset, total, onOffset, children }: {
+  label: string;
+  className?: string;
+  /** Read again: the rows on screen are pale. */
+  refreshing: boolean;
+  offset: number;
+  total: number;
+  onOffset: (offset: string | null) => void;
+  /** The columns, the head and a `ListBody`. */
+  children: ReactNode;
+}) {
   return (
-    <Pagination
-      offset={offset}
-      limit={limit}
-      total={total}
-      onPageChange={(next) => {
-        onOffset(next);
-        window.scrollTo(0, 0);
-      }}
-    />
+    <section aria-label={label} className="fan-list">
+      <div className="ui-table-wrap">
+        <table className={cx("ui-table fan-table", refreshing && "ui-table--refreshing", className)}>{children}</table>
+      </div>
+      {total > 0 && (
+        <Pagination
+          offset={offset}
+          limit={LIST_LIMIT}
+          total={total}
+          onPageChange={(next) => {
+            onOffset(next === 0 ? null : String(next));
+            window.scrollTo(0, 0);
+          }}
+        />
+      )}
+    </section>
   );
 }
 
 /** First load, no answer, or the list. If rows were there they stay, under a notice. */
 export function ListGate({ query, columns, children }: {
-  query: { data: unknown; isLoading: boolean; isError: boolean; refetch: () => unknown; dataUpdatedAt?: number };
+  query: { data: unknown; isError: boolean; refetch: () => unknown; dataUpdatedAt: number };
   columns: number;
   children: ReactNode;
 }) {
-  if (query.data === undefined || query.data === null) {
-    if (query.isError) return <NoAnswerPanel retry={query.refetch} />;
-    return <TableSkeleton rows={8} columns={columns} />;
+  if (query.data === undefined) {
+    return query.isError ? <ErrorState onRetry={query.refetch} /> : <TableSkeleton rows={8} columns={columns} />;
   }
   return (
     <>
@@ -58,39 +72,22 @@ export function ListGate({ query, columns, children }: {
   );
 }
 
+/** The one row of an empty table. */
+export function EmptyRow({ colSpan, title, action }: { colSpan: number; title: string; action?: ReactNode }) {
+  return <tr className="ui-table__empty"><td colSpan={colSpan}><EmptyState compact title={title} action={action} /></td></tr>;
+}
+
 /** Rows that were asked for past the end of the list. */
 export function PastTheEnd({ colSpan, onBack }: { colSpan: number; onBack: () => void }) {
-  return (
-    <tr>
-      <td colSpan={colSpan} className="fan-empty-row">
-        <EmptyInside title="На этой странице списка записей нет." action={<button type="button" className="btn btn-sm" onClick={onBack}>К началу списка</button>} />
-      </td>
-    </tr>
-  );
+  return <EmptyRow colSpan={colSpan} title="На этой странице списка записей нет." action={<Button size="sm" onClick={onBack}>К началу списка</Button>} />;
 }
 
-/** The one row of an empty table. */
-export function EmptyRow({ colSpan, title, description, action }: { colSpan: number; title: string; description?: string; action?: ReactNode }) {
-  return (
-    <tr>
-      <td colSpan={colSpan} className="fan-empty-row">
-        <EmptyInside title={title} description={description} action={action} />
-      </td>
-    </tr>
-  );
-}
-
-function EmptyInside({ title, description, action }: { title: string; description?: string | undefined; action?: ReactNode }) {
-  return (
-    <div className="empty">
-      <p className="empty-title">{title}</p>
-      {description && <p className="empty-text">{description}</p>}
-      {action && <div className="empty-actions">{action}</div>}
-    </div>
-  );
+/** «Как это считается» of a list or a card: one paragraph a rule. */
+export function HowItCounts({ children }: { children: ReactNode }) {
+  return <Disclosure><div className="fan-how wb-readable">{children}</div></Disclosure>;
 }
 
 /** A switched-off API: what is frozen is grey, the feed goes on. */
 export function FeedNote() {
-  return <p className="fan-footnote">{OFAPI_FEED_NOTE}</p>;
+  return <p className="fan-sub">{OFAPI_FEED_NOTE}</p>;
 }

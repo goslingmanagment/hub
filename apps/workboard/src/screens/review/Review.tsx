@@ -1,12 +1,12 @@
 import { memo, useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode, type RefObject } from "react";
-import { ArrowLeftRight, ChevronRight, RefreshCw, TrendingUp } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, RefreshCw, RotateCw, TrendingUp } from "lucide-react";
 import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
+import { Button, Card, EmptyState, IconButton, Tabs } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { useMe } from "@/shared/useMe";
 import { useOwnNumbers } from "@/shared/ownNumbers";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
-import { Empty, Tabs } from "@/shared/ui/ui";
 import { day, money } from "@/shared/format";
 import { useShiftReview, type ReviewModel } from "./data";
 import { Workspace } from "./Workspace";
@@ -20,7 +20,7 @@ import { useAlign, usePlotHeight, type Reading } from "./pinned";
 import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
 import type { Brush } from "./useBrush";
 import { minuteOf, focusTime, parseReview, reviewQuery, type Selection, type Moment, type Filter } from "./conversation";
-import { tabFrom } from "./tab";
+import { reviewTabs, tabFrom } from "./tab";
 import type { Tab, ShiftSale } from "./types";
 import "./board.css";
 import "./desk.css";
@@ -248,30 +248,19 @@ function Review({ data, model, back, refresh, fetching, error, description, read
         {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
       </ReviewHeader>
       <div className="review-toolbar">
-        <Tabs<Tab>
-          label="Раздел смены"
-          active={tab}
-          onChange={move}
-          items={[
-            ["pulse", "Обзор"],
-            ["chats", <>Переписки{c && <span className="cNum">{c.threads.length}</span>}</>],
-            ["quality", "Качество"],
-            ["sales", "Продажи · " + s.sales.length],
-            ["report", "Отчёт"],
-          ]}
-        />
-
-        <div className="row gap8">
+        <Tabs label="Раздел смены" items={reviewTabs(tab, move, { chats: c.threads.length, sales: s.sales.length })} />
+        <div className="ml-auto flex items-center gap-2">
           {shift.previousAt && (tab === "pulse" || tab === "quality" || tab === "chats") && (
-            <button
-              className="all"
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={ArrowLeftRight}
               aria-pressed={compare}
               onClick={() => {
                 if (compare && previous.query.isError) void previous.query.refetch();
                 else wantComparison(!compare);
               }}
             >
-              <ArrowLeftRight size={15} />
               {compare
                 ? previous.query.isError
                   ? "Повторить сравнение"
@@ -279,23 +268,22 @@ function Review({ data, model, back, refresh, fetching, error, description, read
                     ? "Прошлая · " + day(prev.start)
                     : "Сравниваем…"
                 : "Сравнить с прошлой"}
-            </button>
+            </Button>
           )}
-          <button
-            className="iconbtn"
-            aria-label="Обновить смену"
+          <IconButton
+            size="sm"
+            icon={RefreshCw}
+            label="Обновить смену"
+            title={"Данные на " + formatTimeOfDay(p.asOf) + " МСК"}
             disabled={fetching}
             onClick={refresh}
-            title={"Данные на " + formatTimeOfDay(p.asOf) + " МСК"}
-          >
-            <RefreshCw size={16} />
-          </button>
+          />
         </div>
       </div>
       {error && (
-        <button className="all" onClick={refresh}>
+        <Button size="sm" variant="ghost" icon={RotateCw} className="self-start" onClick={refresh}>
           Не удалось обновить смену. Повторить
-        </button>
+        </Button>
       )}
       {p && tab === "pulse" && (
         <>
@@ -402,9 +390,7 @@ function Review({ data, model, back, refresh, fetching, error, description, read
         description={description} />}
       {tab === "report" && <ShiftReport shift={shift} s={s} notes={!showNotes} sales={() => move("sales")} />}
       {!p.points.length && (tab === "pulse" || tab === "chats") && (
-        <section className="card">
-          <Empty title="Нет поминутного среза" text="Можно посмотреть продажи и отчёт." />
-        </section>
+        <Card><EmptyState compact title="Нет поминутного среза">Можно посмотреть продажи и отчёт.</EmptyState></Card>
       )}
     </div>
   );

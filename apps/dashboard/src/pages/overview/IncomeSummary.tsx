@@ -3,13 +3,13 @@ import { ArrowRight, UsersRound, UserRoundCheck } from "lucide-react";
 import type { OverviewRevenueResponse } from "@agency_hub_core/contracts";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { Stat } from "@agency_hub_core/ui/console/StatGrid";
-import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 import { scopedTraffic } from "@/lib/trafficNavigation";
 import { Initials } from "@/components/ui/Initials";
 import { FreeAudienceLink, PaidSubscribersLink } from "./PageSources";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { buildPageCollectionRoute, buildPageSectionRoute } from "@/lib/navigation";
-import type { PeriodOption } from "@agency_hub_core/ui/console/periodStore";
+import type { PeriodOption } from "@agency_hub_core/ui/periodStore";
 import { biggestMovers, type PageRow, type RevenuePage } from "./presentation.js";
 
 /** Select the page below the agency chart without changing the remembered page filter. */

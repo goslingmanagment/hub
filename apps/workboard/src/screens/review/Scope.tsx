@@ -20,6 +20,7 @@ import {
   Link2,
   Check,
 } from "lucide-react";
+import { Button } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import type { Pulse, Shift } from "./types";
@@ -179,7 +180,7 @@ function ClockEditor({ p, sel, change, clockButton }: Pick<Args, "p" | "sel" | "
       >
         <div>
           <header>
-            <h2>Выделить время</h2>
+            <h2 className="ui-card__title">Выделить время</h2>
             <button className="cIco" onClick={() => ref.current?.close()} aria-label="Закрыть выбор времени">
               <X />
             </button>
@@ -223,18 +224,15 @@ function ClockEditor({ p, sel, change, clockButton }: Pick<Args, "p" | "sel" | "
               : "Проверьте время в пределах смены"}
           </p>
           <footer>
-            <button
-              className="btn quiet"
+            <Button
               onClick={() => {
                 change({ span: null, show: "all" });
                 ref.current?.close();
               }}
             >
               Вся смена
-            </button>
-            <button className="btn primary" disabled={!span} onClick={apply}>
-              Показать чаты
-            </button>
+            </Button>
+            <Button variant="primary" disabled={!span} onClick={apply}>Показать чаты</Button>
           </footer>
         </div>
       </dialog>
@@ -405,7 +403,7 @@ export function Scope({
                 title={"В среднем за " + width + " мин выбранного отрезка. Открыть исходящие без Hi"}
               >
                 <span>
-                  <i className="dot peach" />
+                  <i className="tone-dot tone-accent" />
                   Темп{" "}
                   <span className="dPeriod">
                     {compact ? "·" : "за"} {width} мин
@@ -425,7 +423,7 @@ export function Scope({
                 title="Медиана всех ответов в выделенном отрезке. Открыть ответы по длительности"
               >
                 <span>
-                  <i className="dot purple" />
+                  <i className="tone-dot tone-purple" />
                   Медиана <span className="dPeriod">ответа</span>
                 </span>
                 <div>
@@ -462,7 +460,7 @@ export function Scope({
                 title="Кто ждал ответа в середине последней минуты отрезка"
               >
                 <span>
-                  <i className="dot mint" />
+                  <i className="tone-dot tone-good" />
                   Ждали <span className="dPeriod">в {formatTimeOfDay(p.start + (w.b - 1) * 60000)}</span>
                 </span>
                 <div>

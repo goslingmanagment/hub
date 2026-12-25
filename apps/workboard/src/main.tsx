@@ -1,3 +1,6 @@
+// First: app.css names the order of the layers, and the first sheet that names a layer settles it.
+import "./app.css";
+import "./app/site.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
@@ -9,8 +12,6 @@ import { watchSpeed } from "./app/speed.js";
 import { queryClient } from "./shared/hub.js";
 import { startRows } from "./shared/rows/start.js";
 import { viewerComing } from "./shared/useMe.js";
-import "./app.css";
-import "./app/site.css";
 
 reloadOnLostChunk(window);
 markDocument();

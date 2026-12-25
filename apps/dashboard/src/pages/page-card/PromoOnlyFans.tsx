@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { sumMills } from "@agency_hub_core/shared";
-import { useListParams } from "@agency_hub_core/ui/console/listParams";
+import { useListParams } from "@agency_hub_core/ui/listParams";
 import { useOfLinks } from "@/api/ofLinks";
 import { useAuthMe } from "@/api/auth";
 import { useOfapiStatus } from "@/api/waiting";

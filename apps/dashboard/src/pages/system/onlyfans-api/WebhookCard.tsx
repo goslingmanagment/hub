@@ -4,7 +4,7 @@ import { KeyValue } from "@/components/ui/KeyValue";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatCount, formatDateTime } from "@agency_hub_core/look/format";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { webhookOperationLabel, webhookStateLabel } from "./rules/collectionCopyRu.js";
 import { groupWebhookEvents, maskWebhookId, utcDateTime } from "./rules/collectionModel.js";
 

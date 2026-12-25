@@ -1,19 +1,16 @@
 import { memo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
-import { RowGlide } from "@agency_hub_core/ui";
+import { Avatar, Delta, RowGlide, StatusDot } from "@agency_hub_core/ui";
 import { formatDuration } from "@agency_hub_core/look/format";
 import { day, money } from "@/shared/format";
-import { Avatar } from "@/shared/ui/ui";
 import { dayCaption, displayAmount, hasOverview, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
 
-function Delta({ value, old, prior }: { value: number | null; old: number | null | undefined; prior: string }) {
+function Change({ value, old, prior }: { value: number | null; old: number | null | undefined; prior: string }) {
   if (old == null || value == null || old <= 0) return null;
-  const change = Math.round(((value - old) * 100) / old);
   return (
-    <small className={"dailyDelta " + (change > 0 ? "dsUp" : change < 0 ? "dsDown" : "")} title={prior + " · " + money(old)}>
-      <span className="sr">{"Было " + money(old) + " · "}</span>
-      {change > 0 ? "+" : change < 0 ? "−" : ""}
-      {Math.abs(change)}%
+    <small className="dailyDelta" title={prior + " · " + money(old)}>
+      <span className="ui-sr-only">{"Было " + money(old) + " · "}</span>
+      <Delta pct={((value - old) * 100) / old} />
     </small>
   );
 }
@@ -21,17 +18,15 @@ function RowName({ row, me }: { row: Row; me: boolean }) {
   const name = row.personName;
   return (
     <span className="dailyName">
-      {name ? <Avatar className="dailyInitial" name={name} live={row.live} /> : (
-        <span className="dailyInitial dailyTeamIcon" aria-hidden>
-          <Users size={16} />
-          {row.live && <i className="dot mint" />}
-        </span>
-      )}
+      <span className="dailyInitial" aria-hidden>
+        {name ? <Avatar name={name} tinted /> : <Avatar name="" letters={<Users size={16} />} className="dailyTeamIcon" />}
+        {row.live && <StatusDot tone="success" />}
+      </span>
       <span>
         <b>{me ? "Мои продажи" : (name ?? "Вся команда")}</b>
         <small>{rowCaption(row.total)}</small>
       </span>
-      {row.live && <span className="sr">На смене</span>}
+      {row.live && <span className="ui-sr-only">На смене</span>}
     </span>
   );
 }
@@ -114,7 +109,7 @@ function Totals({ row, prior, hour = false, pick }: { row: Row; prior: string; h
   return (
     <button className={"dailyValue " + (hour ? "dailyHour" : "dailyNet")} onClick={(event) => pick(row, undefined, event.currentTarget)} title={tip}>
       <span>{money(total)}</span>
-      <Delta value={total} old={before} prior={prior} />
+      <Change value={total} old={before} prior={prior} />
     </button>
   );
 }
@@ -301,11 +296,11 @@ export const SmallSales = memo(function SmallSales({
             <RowName row={{ ...row, total: v, live: row.live && (!col || col.today) }} me={me} />
             <strong>
               {displayAmount(v)}
-              {!col && <Delta value={v.salesNetMills} old={row.previous?.salesNetMills} prior={prior} />}
+              {!col && <Change value={v.salesNetMills} old={row.previous?.salesNetMills} prior={prior} />}
             </strong>
             <span>
               {money(v.perHourMills)}
-              {!col && <Delta value={v.perHourMills} old={row.previous?.perHourMills} prior={prior} />}
+              {!col && <Change value={v.perHourMills} old={row.previous?.perHourMills} prior={prior} />}
             </span>
           </button>
         );

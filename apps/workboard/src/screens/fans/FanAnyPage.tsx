@@ -1,19 +1,16 @@
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Navigate, useLocation, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { EmptyState, ErrorState, LinkButton, Skeleton } from "@agency_hub_core/ui";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { kernel } from "@/shared/hub";
-import { ScreenFallback } from "./frame.js";
 
-/**
- * «Фаны»: a fan with no page in the address (moved from the console, products package M). Hub answers the fan's
- * pages by the viewer's teams, so the page picked is always one the viewer sees.
- */
 const FAN_PLATFORMS: ReadonlySet<string> = new Set(["fansly", "onlyfans", "telegram"]);
 
-/** A fan with no page in the address: opens the page where they spent the most.
- *  Writes nothing; the address's `?period=` and the state go on. */
+/**
+ * A fan with no page in the address: opens the page where they spent the most. Hub answers the fan's pages by the
+ * viewer's teams, so it is always one the viewer sees. The address's `?period=` and the state go on.
+ */
 export function FanAnyPageScreen() {
   const { platform = "", platformUserId = "" } = useParams<{ platform: string; platformUserId: string }>();
   const location = useLocation();
@@ -25,10 +22,10 @@ export function FanAnyPageScreen() {
     retry: false,
     enabled: known,
   });
-  if (!known) return <StatusPanel title="Такой страницы нет" action={<Link to="/" className="btn btn-sm">На главную</Link>} />;
-  if (detail.isLoading) return <ScreenFallback />;
+  if (!known) return <EmptyState title="Такой страницы нет" action={<LinkButton to="/" size="sm">На главную</LinkButton>} />;
+  if (detail.isLoading) return <Skeleton width={320} />;
   const missing = detail.error instanceof KernelApiError && detail.error.status === 404;
-  if (detail.isError && !missing) return <NoAnswerPanel retry={detail.refetch} />;
+  if (detail.isError && !missing) return <ErrorState onRetry={detail.refetch} />;
   // The most money first; a tie keeps the answer's order.
   const top = (detail.data?.pages ?? []).reduce<{ pageLabel: string; totalCreatorNetMills: number } | null>(
     (best, page) => (best === null || page.totalCreatorNetMills > best.totalCreatorNetMills ? page : best),
@@ -36,13 +33,10 @@ export function FanAnyPageScreen() {
   );
   if (!top) {
     return (
-      <StatusPanel
-        title="Такого фана нет на ваших страницах"
-        description="Он мог удалить аккаунт. Операции такого фана остаются в истории."
-        action={<Link to="/fans" className="btn btn-sm">К фанам</Link>}
-      />
+      <EmptyState title="Такого фана нет на ваших страницах" action={<LinkButton to="/fans" size="sm">К фанам</LinkButton>}>
+        Он мог удалить аккаунт. Операции такого фана остаются в истории.
+      </EmptyState>
     );
   }
   return <Navigate to={`${buildFanProfileNavigation(top.pageLabel, platform, platformUserId, "/fans").to}${location.search}`} state={location.state ?? { backTo: "/fans" }} replace />;
 }
-

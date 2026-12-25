@@ -7,7 +7,7 @@ import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { COLLECTION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { COLLECTION_STATUS } from "@agency_hub_core/ui/statusWords";
 import { SYNC_LEVER_LABELS } from "@/pages/settings/sync/syncVocabulary";
 import {
   ENGINE_BLOCK_NOT_READ,
@@ -210,7 +210,7 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
     const block = page.blocks[key];
     if (!isEngineBlock(block)) return true;
     const { tone } = engineBlockWord(block, now).word;
-    return tone === "broken" || tone === "attention";
+    return tone === "danger" || tone === "warning";
   });
   const visible = cut === "all" ? blocks : attention;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());

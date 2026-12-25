@@ -1,7 +1,7 @@
 import type { AssignedPage, ConnectionItem, SyncBlocksPage } from "@agency_hub_core/contracts";
 import { syncStatusWord } from "@/components/shared/syncUxDisplay";
 import { formatDateTime, formatMomentAgo } from "@agency_hub_core/look/format";
-import { COLLECTION_STATUS, collectionWord, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { COLLECTION_STATUS, collectionWord, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import type { EngineStatusState } from "../engine/engineDisplay.js";
 import { enginePageStatus } from "../engine/enginePageSummary.js";
 

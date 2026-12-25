@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
-import { Modal, Skeleton } from "@agency_hub_core/ui";
+import { Button, IconButton, Modal, Skeleton } from "@agency_hub_core/ui";
 import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
 import { previewId } from "@/app/document";
@@ -199,10 +199,10 @@ export function TodaySales({
           close={closeOverview}
         />
       )}
-      <section className={"card dailyCard" + (collapsed ? " isFolded" : "")} aria-label="Продажи по дням">
+      <section className={"ui-card dailyCard" + (collapsed ? " isFolded" : "")} aria-label="Продажи по дням">
         <div className="dailyTop">
           <div className="dailyTitle">
-            <h2>{n > 8 ? "Продажи по неделям" : "Продажи по дням"}</h2>
+            <h2 className="ui-card__title">{n > 8 ? "Продажи по неделям" : "Продажи по дням"}</h2>
             {!collapsed && (
               <button
                 className="dailyExplain"
@@ -231,15 +231,15 @@ export function TodaySales({
           ) : (
             filters
           )}
-          <button
-            className="iconbtn dsFold"
-            disabled={personal?.saving}
+          <IconButton
+            size="sm"
+            className="dsFold"
+            icon={collapsed ? ChevronDown : ChevronUp}
+            label={collapsed ? "Развернуть продажи и журнал" : "Свернуть продажи и журнал"}
             aria-expanded={!collapsed}
-            aria-label={collapsed ? "Развернуть продажи и журнал" : "Свернуть продажи и журнал"}
+            disabled={personal?.saving}
             onClick={() => collapse(!collapsed)}
-          >
-            {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-          </button>
+          />
         </div>
         {!collapsed && (
           <>
@@ -256,9 +256,9 @@ export function TodaySales({
               <footer>
                 <span>{rows.some((r) => r.previous) ? prevLabel : "Сравнение за этот период недоступно"}</span>
                 {me && !!offTotal ? (
-                  <button className="all" onClick={() => setExplain(true)}>
-                    В итоге учтены {money(offTotal)} вне смен <ChevronRight size={14} />
-                  </button>
+                  <Button size="sm" variant="ghost" onClick={() => setExplain(true)}>
+                    В итоге учтены {money(offTotal)} вне смен <ChevronRight size={16} />
+                  </Button>
                 ) : (
                   <span className="dailyHelp">
                     {columns.some((c) => c.from !== c.to)
@@ -274,8 +274,8 @@ export function TodaySales({
       </section>
       {!collapsed && (waiting || journal.length > 0) && (
         waiting ? (
-          <section className="dailyJournal card dailyJournalWaits" aria-label="Журнал смен" aria-busy>
-            <header><h2>Журнал смен</h2></header>
+          <section className="ui-card dailyJournal dailyJournalWaits" aria-label="Журнал смен" aria-busy>
+            <header><h2 className="ui-card__title">Журнал смен</h2></header>
           </section>
         ) : (
           <HomeJournal
@@ -295,9 +295,7 @@ export function TodaySales({
       )}
       {explain && explanation && (
         <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>
-          <div className="wb-studio">
-            <div className="dailyDialogBody">{explanation}</div>
-          </div>
+          <div className="wb-studio grid gap-4 text-14 text-ink-2">{explanation}</div>
         </Modal>
       )}
     </div>

@@ -8,7 +8,7 @@ import { ofapiExportActions, ofapiExportJobsQueryOptions, readOfapiExportJobsFor
 import { Field } from "@/components/shared/Field";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { OFAPI_FROZEN_NOTE, OFAPI_OFF_WORD } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_FROZEN_NOTE, OFAPI_OFF_WORD } from "@agency_hub_core/ui/statusWords";
 import { useOfapi } from "../shared.js";
 import { OfapiOffBar } from "./OfapiOffBar.js";
 import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";

@@ -14,11 +14,11 @@ import {
   yAxisProps,
   type ChartTooltipRenderProps,
 } from "@agency_hub_core/ui/console/charts/ChartKit";
-import { evenTickIndices, linearTicks } from "@agency_hub_core/ui/console/charts/scale";
+import { evenTickIndices, linearTicks } from "@agency_hub_core/ui/chartScale";
 import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
 import { credits, creditsToUsd, creditsWord, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 
 export const LEDGER_PAGE_SIZE = 50;
 export const CHART_DAYS = 30;

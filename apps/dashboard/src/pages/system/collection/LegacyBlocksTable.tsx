@@ -6,7 +6,7 @@ import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import { SyncBlockProgress } from "@/pages/settings/sync/SyncBlockRow";
 import { getSyncBlockActionPresentation } from "@/pages/settings/sync/SyncBlockActions";
 import {

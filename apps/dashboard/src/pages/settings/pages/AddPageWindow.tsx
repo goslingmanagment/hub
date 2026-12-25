@@ -2,7 +2,7 @@ import { useNavigate } from "react-router";
 import { ChevronRight } from "lucide-react";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { browserDraftRoute } from "@/lib/navigation";
-import { OFAPI_OFF_REASON, OFAPI_UNKNOWN_REASON, type OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_OFF_REASON, OFAPI_UNKNOWN_REASON, type OfapiStatus } from "@agency_hub_core/ui/statusWords";
 
 /**
  * «Добавить страницу»: the platform first. Fansly is only a move to the connecting

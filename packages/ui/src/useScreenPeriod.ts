@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { periodDays, periodParam, resolvePeriod, type PeriodKey, type ResolvedPeriod } from "./period.js";
-import { forcedPeriodOf, type ForcedPeriod, type ScreenPeriod } from "../screens.js";
+import { periodDays, periodParam, resolvePeriod, type PeriodKey, type ResolvedPeriod } from "./screenPeriod.js";
+import { forcedPeriodOf, type ForcedPeriod, type ScreenPeriod } from "./screens.js";
 import { useScreenRow } from "./useScreenRow.js";
 import { usePeriodStore, type Period } from "./periodStore.js";
 

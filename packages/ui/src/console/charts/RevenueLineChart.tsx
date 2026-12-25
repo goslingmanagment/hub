@@ -15,8 +15,8 @@ import {
   type ChartSeries,
   type ChartTooltipRenderProps,
 } from "./ChartKit.js";
-import { usdAxisFormatter } from "./format.js";
-import { evenTickIndices, linearTicks } from "./scale.js";
+import { usdAxisFormatter } from "../../chartFormat.js";
+import { evenTickIndices, linearTicks } from "../../chartScale.js";
 
 export interface RevenueLinePoint {
   /** The x value: a day (`YYYY-MM-DD`) or a month's first day. */

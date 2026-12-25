@@ -11,11 +11,11 @@ import { usePeopleIndex } from "@/api/people";
 import { useLogout } from "@/api/auth";
 import { contentopsScreen } from "@/lib/contentops";
 import { ACCOUNT_SCREEN, SIGNED_OUT_LOGIN, workboardHere } from "@/lib/navigation";
-import { ALL_PAGES_PARAM, pageFromSearch } from "@agency_hub_core/ui/console/pageParam";
-import { isPeriodKey, periodParam } from "@agency_hub_core/ui/console/period";
+import { ALL_PAGES_PARAM, pageFromSearch } from "@agency_hub_core/ui/pageParam";
+import { isPeriodKey, periodParam } from "@agency_hub_core/ui/screenPeriod";
 import { clearDashboardSession } from "@/lib/queryClient";
 import { usePageFilterStore } from "@/stores/pageFilterStore";
-import { usePeriodStore } from "@agency_hub_core/ui/console/periodStore";
+import { usePeriodStore } from "@agency_hub_core/ui/periodStore";
 
 const DEMO = import.meta.env.MODE === "demo";
 

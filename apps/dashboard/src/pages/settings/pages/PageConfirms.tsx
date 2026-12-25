@@ -3,7 +3,7 @@ import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
 import { useAdminDeleteModel, useAdminDeletePage } from "@/api/adminPages";
 import { useDeletePageBrowserDraft } from "@/api/pageBrowserDrafts";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { UNKNOWN_OUTCOME, isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
+import { UNKNOWN_OUTCOME, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
 import { platformWord as platformName } from "@agency_hub_core/look/words";
 
 /** A write's refusal in the window's words; no answer means the outcome is unknown. */

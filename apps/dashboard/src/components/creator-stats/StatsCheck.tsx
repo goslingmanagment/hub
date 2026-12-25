@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatCount, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
-import { FANSLY_RECONCILIATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { FANSLY_RECONCILIATION_STATUS } from "@agency_hub_core/ui/statusWords";
 
 import { Parts } from "./StatsCard.js";
 import type { CheckState, RefundState } from "./creator-stats-money.js";
@@ -33,18 +33,18 @@ export function CheckWord({ check, compact = false, retry }: { check: CheckState
     case "uncovered":
       return <StatusBadge bare status={FANSLY_RECONCILIATION_STATUS.uncovered} />;
     case "same":
-      return <StatusBadge bare tone="good">{`${FANSLY_RECONCILIATION_STATUS.same.word}${suffix}`}</StatusBadge>;
+      return <StatusBadge bare tone="success">{`${FANSLY_RECONCILIATION_STATUS.same.word}${suffix}`}</StatusBadge>;
     case "counting":
       return (
         <>
-          <StatusBadge bare tone="moving">{FANSLY_RECONCILIATION_STATUS.counting.word}</StatusBadge>
+          <StatusBadge bare tone="info">{FANSLY_RECONCILIATION_STATUS.counting.word}</StatusBadge>
           {!compact && <span className="stats-check-note">Сегодняшний день ещё идёт: Hub читает Fansly раз в час.</span>}
         </>
       );
     case "differs":
       return (
         <>
-          <StatusBadge tone="attention">{`${FANSLY_RECONCILIATION_STATUS.differs.word}${suffix}`}</StatusBadge>
+          <StatusBadge tone="warning">{`${FANSLY_RECONCILIATION_STATUS.differs.word}${suffix}`}</StatusBadge>
           <span className="stats-check-note">Разница {formatSignedMills(check.difference)}</span>
         </>
       );
@@ -80,7 +80,7 @@ export function RefundLine({ refunds, pageLabel }: { refunds: RefundState; pageL
       <span className="stats-refund-state">
         {refunds.unlinkedCount > 0 || refunds.hasUnresolved ? (
           <>
-            <StatusBadge tone="attention">
+            <StatusBadge tone="warning">
               {refunds.unlinkedCount > 0 ? `Не привязано: ${formatCount(refunds.unlinkedCount)}` : "Сумма возвратов расходится"}
             </StatusBadge>
             <Link className="link" to={chargebacksRoute(pageLabel)}>Ждут вас: Чарджбэки</Link>
@@ -88,7 +88,7 @@ export function RefundLine({ refunds, pageLabel }: { refunds: RefundState; pageL
         ) : refunds.pendingCount > 0 ? (
           <span className="muted">связь ещё проверяется</span>
         ) : tied ? (
-          <StatusBadge bare tone="good">Все привязаны</StatusBadge>
+          <StatusBadge bare tone="success">Все привязаны</StatusBadge>
         ) : null}
       </span>
     </div>
