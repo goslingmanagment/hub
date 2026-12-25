@@ -83,8 +83,10 @@ export function change(now: Reading, before: Reading, running: boolean) {
   return Math.round((now.value - before.value) * 100 / before.value);
 }
 
-export function share(value: Reading, total: Reading) {
-  if (total.partial || value.partial || total.value === null || value.value === null ||
+/** A row's part of the page's total. One sweep reads all of a Fansly page's links through the same moment (`together`), so
+ *  an unfinished total still divides; each OnlyFans link has gaps of its own. */
+export function share(value: Reading, total: Reading, together: boolean) {
+  if ((!together && (total.partial || value.partial)) || total.value === null || value.value === null ||
       total.value <= 0 || value.value < 0 || value.value > total.value) return null;
   return value.value * 100 / total.value;
 }

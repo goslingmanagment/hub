@@ -197,7 +197,10 @@ function tiersOf(page: DemoPage, now: Date): Promo["tiers"] {
   ];
 }
 
-function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"]; days: Promo["trackingDays"] } {
+function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"]; days: Promo["trackingDays"]; readThrough: Date } {
+  // The daily sweep has read today's first hours; a second page's has not come today, so its yesterday is open.
+  const readThrough = hoursAgo(now, page.label.endsWith("-2") ? 15 : 5);
+  const openDay = isoDay(readThrough);
   const days = demoTrackingDays(page, now, 90);
   const links = demoTrackingLinks(page).map((link): Promo["trackingLinks"][number] => {
     const random = rng(`link-total:${page.label}:${link.linkRef}`);
@@ -238,8 +241,10 @@ function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"];
   });
   return {
     links,
-    days: days.flatMap((day) => (day.follows + day.subscriptions > 0
-      ? [{ day: day.day, linkRef: day.linkRef, follows: day.follows, subscriptions: day.subscriptions, grossMills: day.grossMills }]
+    readThrough,
+    // A day without a sale is a zero; an open day has no sum before its first sale.
+    days: days.flatMap((day) => (day.follows + day.subscriptions > 0 && day.day <= openDay
+      ? [{ day: day.day, linkRef: day.linkRef, follows: day.follows, subscriptions: day.subscriptions, grossMills: day.grossMills || (day.day < openDay ? 0 : null) }]
       : [])),
   };
 }
@@ -506,6 +511,7 @@ export const pageInsightHandlers: DemoHandlers = {
       recap: recapOf(page),
       polls: pollsOf(page, now),
       trackingDays: tracking.days,
+      trackingReadThrough: iso(tracking.readThrough),
       automations: automationsOf(page, now),
     };
   },

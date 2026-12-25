@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { Suspense, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowUpRight } from "lucide-react";
 import { routerPath } from "@/lib/hubEdition";
@@ -6,11 +6,13 @@ import { rememberTraffic } from "@/lib/trafficNavigation";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { SectionTabs } from "@/components/ui/SectionTabs";
+import { named } from "@/routes/screens/shared";
 import { ModelDirectory } from "./ModelDirectory";
 import { OnlyFansTraffic } from "./OnlyFansTraffic";
 import { FanslyTraffic } from "./FanslyTraffic";
 import { Empty } from "./elements";
+import { useRestore } from "./useRestore";
 import {
   DIRECTORY, directoryHref, groupPages, supported, target, type Patch,
 } from "./directory";
@@ -18,12 +20,16 @@ import "./reports.css";
 import "./directory.css";
 import "./page-report.css";
 
+const TrafficSourcesPage = named(() => import("../TrafficSourcesPage"), "TrafficSourcesPage");
+const ALL = DIRECTORY + "?all=1";
+
 export function TrafficDirectory() {
   const { pages, pageCatalogState, retryPageCatalog } = useDashboardShell();
   const { search } = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
   const scope = params.get("scope");
+  const all = params.has("all") && !scope;
   const models = groupPages(pages);
   const selected = pages.find((item) => item.label === scope && supported(item)) ?? null;
   const previous = useRef<string | null>(null);
@@ -49,17 +55,13 @@ export function TrafficDirectory() {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
   }, [selected?.label, pageCatalogState]);
+  useRestore("directory", !scope);
 
   function update(patch: Patch) {
     navigate(target(new URLSearchParams(window.location.search), patch), { replace: true, preventScrollReset: true });
   }
   const report = selected && (
-    <div key={selected.label} className="tc-report" id="tc-report" onClickCapture={(event) => {
-      const anchor = event.target instanceof Element ? event.target.closest("a") : null;
-      if (anchor?.origin !== window.location.origin) return;
-      const path = routerPath(anchor.pathname);
-      if (path !== DIRECTORY && path.startsWith("/traffic")) rememberTraffic(search);
-    }}>
+    <div key={selected.label} className="tc-report" id="tc-report">
       {selected.platform === "fansly"
         ? <FanslyTraffic account={selected} params={params} update={update} />
         : <OnlyFansTraffic account={selected} params={params} update={update} />}
@@ -77,27 +79,30 @@ export function TrafficDirectory() {
     </div>
   );
   return (
-    <div className="tc-shell" ref={container}>
-      <PageHeader actions={
-        <nav className="hub-traffic-links" aria-label="Ещё о трафике" onClickCapture={() => rememberTraffic(search)}>
-          <Link className="hub-drill" to="/traffic">Сводка агентства <ArrowUpRight size={14} aria-hidden /></Link>
-          <Link className="hub-drill" to={selected ? `/traffic/promo?page=${encodeURIComponent(selected.label)}` : "/traffic/promo"}>
-            Продвижение <ArrowUpRight size={14} aria-hidden />
-          </Link>
-        </nav>
-      } />
-      {pageCatalogState === "loading" ? <TableSkeleton rows={5} columns={3} />
-        : pageCatalogState === "error" ? <NoAnswerPanel retry={retryPageCatalog} />
-        : !models.length ? <div className="card"><Empty title="Нет доступных страниц" /></div>
-        : <>
-          {scope && !selected && <div className="tr-message">
-            <span>Для этой страницы нет статистики трафика. Выберите другую страницу.</span>
-            <Link to={directoryHref(params)}>Закрыть</Link>
-          </div>}
-          <ModelDirectory models={models} selected={selected} params={params} update={update}>
-            {report}
-          </ModelDirectory>
-        </>}
+    <div onClickCapture={(event) => {
+      const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+      if (anchor?.origin !== window.location.origin) return;
+      const path = routerPath(anchor.pathname);
+      if (path !== DIRECTORY && path.startsWith("/traffic")) rememberTraffic(search);
+    }}>
+      <SectionTabs sub label="Источники" current={all ? ALL : DIRECTORY}
+        items={[{ to: DIRECTORY, label: "По страницам" }, { to: ALL, label: "Все источники" }]} />
+      {all ? <Suspense fallback={<TableSkeleton rows={8} columns={3} />}><TrafficSourcesPage /></Suspense> : (
+        <div className="tc-shell" ref={container}>
+          {pageCatalogState === "loading" ? <TableSkeleton rows={5} columns={3} />
+            : pageCatalogState === "error" ? <NoAnswerPanel retry={retryPageCatalog} />
+            : !models.length ? <div className="card"><Empty title="Нет доступных страниц" /></div>
+            : <>
+              {scope && !selected && <div className="tr-message">
+                <span>Для этой страницы нет статистики трафика. Выберите другую страницу.</span>
+                <Link to={directoryHref(params)}>Закрыть</Link>
+              </div>}
+              <ModelDirectory models={models} selected={selected} params={params} update={update}>
+                {report}
+              </ModelDirectory>
+            </>}
+        </div>
+      )}
     </div>
   );
 }

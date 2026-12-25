@@ -38,7 +38,7 @@ export function ScreenFallback() {
 function linkTo(target: Screen, current: URLSearchParams): string {
   const query = new URLSearchParams();
   const { mode } = pageFilterOf(target);
-  const page = current.get("page");
+  const page = current.get("page") ?? current.get("scope");
   if (page && (mode === "any" || mode === "one")) query.set("page", page);
   const period = current.get("period");
   if (period && target.period?.class === "shared") query.set("period", period);
@@ -359,7 +359,7 @@ export function ScreenFrame() {
             <span ref={setWindowSlot} />
           </div>
         </div>
-        {section?.nav === "tabs" && !deep && !trafficDirectory && (
+        {section?.nav === "tabs" && !deep && (
           <SectionRow section={section} role={role} screen={screen} search={search} />
         )}
         {section?.nav === "side" && !deep && <AdminRow section={section} role={role} screen={screen} search={search} />}

@@ -184,6 +184,7 @@ export interface PagePromoTrackingLink {
   subscriptions: number | null;
   grossMills: number | null;
   netMills: number | null;
+  /** The first daily snapshot without the link (a deleted link drops out of Fansly's list); null: it is in the latest. */
   missingSince: string | null;
   lastSeenDay: string;
   /** Since the snapshot 7 / 30 days before the latest; null without one. */
@@ -227,13 +228,14 @@ async function readTrackingLinks(db: Database, pageId: number): Promise<PageProm
   const result = await db.execute<Record<string, unknown>>(sql`
     with snaps as (
       select link_ref, business_date, label, description, link_type, status, created_at_platform,
-             clicks, claims, follows, subscriptions, total_gross_mills, total_net_mills, missing_since
+             clicks, claims, follows, subscriptions, total_gross_mills, total_net_mills, captured_at
         from page_promo_links
        where page_id = ${pageId} and link_kind = 'tracking'
     ), latest as (
       select distinct on (link_ref) * from snaps order by link_ref, business_date desc
     )
     select l.*, l.business_date::text as day,
+           (select min(s.captured_at) from snaps s where s.business_date > l.business_date) as missing_since,
            w.business_date::text as w_day, w.clicks as w_clicks, w.claims as w_claims, w.follows as w_follows,
            w.subscriptions as w_subscriptions, w.total_gross_mills as w_gross,
            m.business_date::text as m_day, m.clicks as m_clicks, m.claims as m_claims, m.follows as m_follows,
@@ -342,7 +344,8 @@ export interface PagePromoCurrentRank {
   windowEnd: string | null;
 }
 
-/** One tracking link's day (0339). */
+/** One tracking link's day (0339). Null: Fansly's value could not be read, or
+ *  the day is not read to its end yet. */
 export interface PagePromoTrackingDay {
   day: string;
   linkRef: string;
@@ -363,6 +366,8 @@ export interface FanslyPagePromoRead {
   automations: PagePromoAutomation[];
   /** The tracking links' days of the last 90 UTC days (only days with activity). */
   trackingDays: PagePromoTrackingDay[];
+  /** The tracking links' days are read through this moment; null: no sweep has ended. */
+  trackingReadThrough: string | null;
 }
 
 /** The page's automated messages, those Fansly still lists first. */
@@ -413,27 +418,41 @@ export async function readFanslyPagePromo(db: Database, pageId: number): Promise
      where p.page_id = ${pageId}
      order by p.created_at_platform desc nulls last, p.poll_ref desc
   `);
+  const sweep = await db.execute<Record<string, unknown>>(sql`
+    select max((result ->> 'readThrough')::timestamptz) as read_through
+      from sync_work
+     where page_id = ${pageId} and resource = 'tracking-links.daily' and subject = '' and not shadow
+  `);
+  const trackingReadThrough = iso(sweep.rows[0]?.read_through);
   const trackingDays = await db.execute<Record<string, unknown>>(sql`
-    with days as (
-      select link_ref, day from fansly_tracking_link_days where page_id = ${pageId} and day > (now() at time zone 'utc')::date - 90
-      union
-      select link_ref, day from fansly_tracking_link_revenue_days where page_id = ${pageId} and day > (now() at time zone 'utc')::date - 90
+    with counters as (
+      select link_ref, day, follows, subscriptions, true as counted
+        from fansly_tracking_link_days
+       where page_id = ${pageId} and day > (now() at time zone 'utc')::date - 90
+    ), money as (
+      select link_ref, day, case when count(gross_mills) = count(*) then sum(gross_mills) end as gross_mills, true as sold
+        from fansly_tracking_link_revenue_days
+       where page_id = ${pageId} and day > (now() at time zone 'utc')::date - 90
+       group by link_ref, day
     )
-    select d.day::text as day, d.link_ref, s.follows, s.subscriptions,
-           (select sum(r.gross_mills) from fansly_tracking_link_revenue_days r
-             where r.page_id = ${pageId} and r.link_ref = d.link_ref and r.day = d.day) as gross_mills
-      from days d
-      left join fansly_tracking_link_days s on s.page_id = ${pageId} and s.link_ref = d.link_ref and s.day = d.day
-     order by d.day asc, d.link_ref asc
+    select day::text as day, link_ref, follows, subscriptions, gross_mills, counted, sold
+      from counters full join money using (link_ref, day)
+     order by day asc, link_ref asc
   `);
   return {
-    trackingDays: trackingDays.rows.map((row) => ({
-      day: String(row.day),
-      linkRef: String(row.link_ref),
-      follows: num(row.follows),
-      subscriptions: num(row.subscriptions),
-      grossMills: num(row.gross_mills),
-    })),
+    trackingReadThrough,
+    trackingDays: trackingDays.rows.map((row) => {
+      const day = String(row.day);
+      // Fansly sends no row for a half without activity: a zero once the UTC day is read to its end.
+      const absent = day < (trackingReadThrough ?? "").slice(0, 10) ? 0 : null;
+      return {
+        day,
+        linkRef: String(row.link_ref),
+        follows: row.counted ? num(row.follows) : absent,
+        subscriptions: row.counted ? num(row.subscriptions) : absent,
+        grossMills: row.sold ? num(row.gross_mills) : absent,
+      };
+    }),
     currentRank: rolling === null ? null : {
       topPercent: num(rolling.top_percent),
       maxTopPercent: num(rolling.max_top_percent),

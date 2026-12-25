@@ -1,4 +1,4 @@
-import { isHubBeta, routerPath } from "./hubEdition";
+import { isHubBeta, routerPath } from "./hubEdition.js";
 
 /** Preserve the report and its filtered list while exploring a traffic
  * source or link. Direct URLs and other sections always start fresh. */

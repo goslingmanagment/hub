@@ -116,6 +116,8 @@ interface PassDetail {
   sweep: Sweep | null;
   historyRead: string[];
   links: number;
+  /** When the sweep under way started. */
+  beforeMs: number;
   /** The link Fansly refused, when the pass is for a refusal. */
   refused: string | null;
 }
@@ -174,15 +176,16 @@ function revenueRows(served: readonly Record<string, unknown>[]): TrackingLinkRe
   });
 }
 
-/** The sweep's end: every link read or passed. */
-function sweepRead(links: number, historyRead: string[], now: Date): ApplyResult {
+/** The sweep's end: every link read or passed. The links' days are read
+ *  through the sweep's start, not its end: no request asks past `beforeMs`. */
+function sweepRead(links: number, beforeMs: number, historyRead: string[], now: Date): ApplyResult {
   return {
     work: {
       satisfiesRevision: true,
       close: "done",
       closeReason: "tracking_links_read",
       cursor: { sweep: null, historyRead } satisfies Cursor,
-      result: { links, completedAt: now.toISOString() },
+      result: { links, readThrough: new Date(beforeMs).toISOString(), completedAt: now.toISOString() },
     },
     followups: [],
     counters: { tracking_link_sweeps: 1 },
@@ -201,6 +204,7 @@ export const trackingLinksModule: ResourceModule = {
         sweep: atLiveLink(refused, refused.index + 1, live),
         historyRead: cursor.historyRead,
         links: refused.links.length,
+        beforeMs: refused.beforeMs,
         refused: refused.links[refused.index]!.ref,
       };
       return { kind: "local", reason: "tracking_link_refused", detail };
@@ -208,7 +212,7 @@ export const trackingLinksModule: ResourceModule = {
     if (cursor.sweep !== null) {
       const sweep = atLiveLink(cursor.sweep, cursor.sweep.index, live);
       if (sweep === cursor.sweep) return { kind: "request", request: requestOf(sweep, cursor.historyRead) };
-      const detail: PassDetail = { sweep, historyRead: cursor.historyRead, links: cursor.sweep.links.length, refused: null };
+      const detail: PassDetail = { sweep, historyRead: cursor.historyRead, links: cursor.sweep.links.length, beforeMs: cursor.sweep.beforeMs, refused: null };
       return { kind: "local", reason: "tracking_link_gone", detail };
     }
     if (links.length === 0) return { kind: "done", reason: "no_tracking_links", cursor: cursor satisfies Cursor };
@@ -235,7 +239,7 @@ export const trackingLinksModule: ResourceModule = {
     const links = int(detail.links) ?? 0;
     const counters = { [detail.refused === null ? "tracking_link_gone" : "tracking_link_refused"]: 1 };
     if (detail.sweep === null) {
-      const read = sweepRead(links, historyRead, input.now);
+      const read = sweepRead(links, int(detail.beforeMs) ?? 0, historyRead, input.now);
       return { ...read, counters: { ...read.counters, ...counters } };
     }
     const sweep = parseSweep(detail.sweep);
@@ -268,6 +272,6 @@ export const trackingLinksModule: ResourceModule = {
     if (next < sweep.links.length) {
       return { work: { satisfiesRevision: false, nextDueAt: input.now, cursor: { sweep: { ...sweep, index: next, half: 0, untilMs: null }, historyRead: nowRead } }, followups: [] };
     }
-    return sweepRead(sweep.links.length, nowRead, input.now);
+    return sweepRead(sweep.links.length, sweep.beforeMs, nowRead, input.now);
   },
 };

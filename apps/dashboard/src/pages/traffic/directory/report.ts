@@ -4,8 +4,8 @@ import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
 import { scopedTraffic } from "@/lib/trafficNavigation";
 import { ruPlural } from "@/lib/plural";
 import { formatCount, formatDayRange, formatMills } from "@/lib/format";
-import { counterSeries, linkDays, type Channel, type Term } from "../sourcesView";
-import { daySlots, linkPagePath, sourcePagePath, sumKnown, type DaySlot } from "../trafficDays";
+import { counterSeries, linkDays, type Channel, type Term } from "../sourcesView.js";
+import { daySlots, linkPagePath, sourcePagePath, sumKnown, type DaySlot } from "../trafficDays.js";
 
 export const METRICS = ["fans", "clicks", "spenders", "money"] as const;
 export type Metric = (typeof METRICS)[number];

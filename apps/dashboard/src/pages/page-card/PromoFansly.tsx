@@ -92,14 +92,15 @@ function linkDays(days: Promo["trackingDays"], links: Promo["trackingLinks"]) {
 }
 
 function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: Promo["trackingDays"] }) {
-  const live = links.filter((link) => link.missingSince === null);
   const [find, setFind] = useState("");
   const [order, setOrder] = useState<"paid" | "subs" | "clicks">("subs");
   const field = order === "paid" ? "grossMills" : order === "subs" ? "subscriptions" : "clicks";
-  const shown = !isHubBeta ? live : live.filter((link) => [link.label, link.linkRef].join(" ").toLowerCase().includes(find.trim().toLowerCase()))
-    .sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
-  const refs = new Set(shown.map((link) => link.linkRef));
-  const chart = !isHubBeta ? linkDays(days, live) : linkDays(days.filter((row) => refs.has(row.linkRef)), shown);
+  const live = links.filter((link) => link.missingSince === null);
+  const found = links.filter((link) => [link.label, link.linkRef].join(" ").toLowerCase().includes(find.trim().toLowerCase()));
+  const shown = !isHubBeta ? live : found.filter((link) => live.includes(link)).sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
+  // A deleted link leaves the table; the days it brought stay in the chart.
+  const refs = new Set(found.map((link) => link.linkRef));
+  const chart = linkDays(days.filter((row) => refs.has(row.linkRef)), found);
   return (
     <section className="card" aria-labelledby="promo-tracking-title">
       {isHubBeta ? (

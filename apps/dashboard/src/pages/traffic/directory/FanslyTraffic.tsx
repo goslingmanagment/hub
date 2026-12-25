@@ -32,8 +32,9 @@ export function FanslyTraffic(props: PageProps) {
             <p>Сравнение с {period.dates.previous}. Пропущенные измерения отмечены прочерком, неполные итоги подчёркнуты пунктиром. Процент изменения доступен для завершённых периодов с полными данными и ненулевой базой.</p>
           </div>
         </details>
-        <div className="tc-fresh"><PageFresh at={promo.dataUpdatedAt} refreshing={promo.isFetching}
-          onRefresh={() => void promo.refetch()} /></div>
+        {data?.trackingReadThrough && <div className="tc-fresh">
+          <PageFresh at={data.trackingReadThrough} refreshing={promo.isFetching} onRefresh={() => void promo.refetch()} />
+        </div>}
       </>}
     </div>
   );
