@@ -1089,6 +1089,9 @@
     scroll-margin-bottom: 16px;
   }
   @media (max-width: 767px) {
+    [data-wb-site] .wb-content.cf {
+      padding-top: 16px;
+    }
     :root[data-wb-site]:not([data-ui-full-window]) .cf-card {
       scroll-margin-bottom: calc(81px + env(safe-area-inset-bottom));
     }

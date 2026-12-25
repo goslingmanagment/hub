@@ -54,6 +54,7 @@
   [data-wb-site] .wb-main :where(.ui-card, .today-work .today-card) { box-shadow: var(--wb-card-shadow); }
   [data-wb-site] .wb-main :is(.ui-seg__item,.ui-chip,.wb-back) { font-weight: 490; }
   /* The text of «Сегодня», the sales and a shift's review; any class of theirs wins over it. */
+  :where(.wb-studio) { font-variant-numeric: tabular-nums; }
   :where(.wb-studio) :is(b, strong) { font-weight: 600; }
   :where(.wb-studio) small { color: var(--ui-text-3); font-size: 13px; font-weight: 430; }
   :where(.wb-studio) svg { flex: none; }
