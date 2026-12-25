@@ -279,10 +279,12 @@ function olderInAt({ chat, olderIn }: FanReading, talk: PulseChat | null): Date 
   return said === undefined ? olderIn : new Date(said[0]);
 }
 
-/** And the team's, with its author. */
+/** Keep the last confirmed send before the remaining tail as it rolls forward,
+ * including when a later send is still in the tail. */
 function olderOutAt({ chat, olderOut }: FanReading, talk: PulseChat | null): FanReading["olderOut"] {
-  if (talk?.events.some((event) => event[1] === "out")) return null;
-  const said = chat?.events.findLast((event) => event[1] === "out" && !event[5]);
+  const start = talk?.events[0]?.[0] ?? Infinity;
+  if (!chat?.events.length || chat.events[0]![0] >= start) return olderOut;
+  const said = chat.events.findLast((event) => event[0] < start && event[1] === "out" && !event[5]);
   return said === undefined ? olderOut : { at: new Date(said[0]), author: said[2] };
 }
 
