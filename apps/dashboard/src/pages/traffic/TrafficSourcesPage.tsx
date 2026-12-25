@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { useOfLinkChannels } from "@/api/ofLinks";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { formatMills } from "@/lib/format";
+import { formatMills } from "@agency_hub_core/look/format";
 import { DayLine } from "./DayLine.js";
 import { PaidWords } from "./PaidWords.js";
 import { coverageLine, SLOT_COUNT, sourcesRange, sourcesView, type RestLine, type SourceView } from "./sourcesView.js";

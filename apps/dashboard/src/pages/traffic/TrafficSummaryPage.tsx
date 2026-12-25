@@ -3,9 +3,9 @@ import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AgentReportCard } from "@/components/shared/AgentReportCard";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 
 /** The slug the traffic routine publishes its daily summary under. */
 export const TRAFFIC_REPORT_SLUG = "traffic";

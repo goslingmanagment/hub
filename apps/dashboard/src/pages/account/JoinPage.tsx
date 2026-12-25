@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
-import { useInspectAccountLink, useRedeemAccountLink } from "@/api/queries";
+import { useInspectAccountLink, useRedeemAccountLink } from "@/api/account";
 import { KernelApiError } from "@/api/sdk";
 import { WORKBOARD_HOME, workboardHere } from "@/lib/navigation";
 import {
@@ -16,7 +16,7 @@ import {
   readErrorReason,
   readLinkToken,
   redeemFailureMessage,
-} from "./accountView.js";
+} from "@agency_hub_core/ui/account";
 
 // The first screen a new chatter ever sees. It lives OUTSIDE
 // ProtectedLayout — there is no session yet, and the whole point of the page is

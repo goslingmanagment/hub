@@ -2,8 +2,8 @@ import { ArrowUp, X } from "lucide-react";
 import { platformWord } from "@agency_hub_core/look/words";
 import { IconButton } from "../components/Button.js";
 import { Checkbox, TextInput } from "../components/Field.js";
-import { ruPlural } from "../plural.js";
-import { moscowToday } from "../moscow.js";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { pagesByModel, type AdminPage } from "./registry.js";
 import { WEEKDAY_ORDER, WEEKDAY_WORD, isNightStart, nightSlotPreview, type Weekday } from "./words.js";
 

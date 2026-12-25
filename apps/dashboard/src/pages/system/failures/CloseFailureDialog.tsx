@@ -1,8 +1,8 @@
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import { useResolveIncident } from "@/api/queries";
+import { useResolveIncident } from "@/api/adminNotifications";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { failureKindLabel } from "@/lib/failures";
 
 export function CloseFailureDialog({ item, onDone }: {

@@ -36,10 +36,10 @@ interface Spec {
   ranAgo: number | null;
   result: Routine["lastResult"];
   /** How long ago it last succeeded, when not its last run. */
-  okAgo?: number;
+  okAgo?: number | undefined;
   detail?: string;
   failed?: number;
-  emptyFor?: number;
+  emptyFor?: number | undefined;
   emptyLimit?: number;
   reporter: string;
   by: string | null;

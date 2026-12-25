@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { OwnShiftRow, ShiftReportResponse } from "@agency_hub_core/contracts";
 import { Badge, Button, LinkButton, Money, PageLabel, Skeleton, Tooltip } from "@agency_hub_core/ui";
-import { formatCount, formatMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { kindWord } from "@agency_hub_core/ui/shiftReports";
 import { kernel } from "@/shared/hub";
 import { useBackState } from "@/shared/links";

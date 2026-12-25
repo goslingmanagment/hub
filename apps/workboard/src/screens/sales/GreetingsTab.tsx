@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, useMemo, useState } from "react";
 import { Button, Card, Disclosure, Drawer, EmptyState, Facts, HeatGrid, Mark, Money, RateBar, Section, Table, TimeMsk, Tooltip, type Column, type HeatStep } from "@agency_hub_core/ui";
-import { formatCount, formatDay, formatDuration, formatOf, formatPercent } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatDay, formatDuration, formatOf, formatPercent } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";

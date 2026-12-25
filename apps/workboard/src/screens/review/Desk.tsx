@@ -16,7 +16,7 @@ import {
   Inbox,
   Sparkles,
 } from "lucide-react";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import type { Pulse, Shift } from "./types";
 import { useWorkspace } from "./Workspace";
 import { atSecond, edgeClock, money, secs } from "@/shared/format";

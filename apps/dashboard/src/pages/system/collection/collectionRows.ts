@@ -1,5 +1,5 @@
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
-import { collectionWord, COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@/lib/statusWords";
+import { collectionWord, COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 import type { EngineStatusState } from "@/pages/settings/engine/engineDisplay";
 import { enginePageStatus } from "@/pages/settings/engine/enginePageSummary";
 import { syncPageStatus } from "@/pages/settings/sync/syncBlockDisplay";

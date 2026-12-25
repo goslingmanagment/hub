@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { Link, Route, useParams } from "react-router";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { ScreenFallback } from "@/components/layout/ScreenFrame";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { pathSegment } from "@agency_hub_core/ui/path";
 import { Tabs } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";

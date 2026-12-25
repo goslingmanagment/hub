@@ -12,9 +12,9 @@
  * Nothing while a shift of the day goes on, before the rule, without a report, or when the ledger did not answer.
  */
 import type { ShiftReportNote, ShiftReportNoteSale } from "@agency_hub_core/contracts";
-import { formatDateTime, formatMills, formatSignedMills } from "@agency_hub_core/ui/format";
-import { shiftReportDay } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDateTime, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
+import { shiftReportDay } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { kindWord } from "@agency_hub_core/ui/shiftReports";
 
 /** What a journal row brings: a shift. `userId` null — the viewer's own («Мои смены»: every note there is theirs). */

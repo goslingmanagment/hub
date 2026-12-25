@@ -5,8 +5,8 @@ import {
   Twitter, Youtube,
 } from "lucide-react";
 import { Link } from "react-router";
-import { Segmented } from "@/components/ui/Segmented";
-import { ruPlural } from "@/lib/plural";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { METRIC, METRICS, metricText, type Figures, type Metric, type Report, type Series, type Source, type TrafficLink } from "./report";
 import type { Workspace } from "./OnlyFansTraffic";
 

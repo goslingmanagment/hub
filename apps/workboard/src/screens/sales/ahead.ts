@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { FetchQueryOptions, QueryKey } from "@tanstack/react-query";
 import type { TeamSaleHomeFilterWire } from "@agency_hub_core/contracts";
-import { daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { daysInRange, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { PERIOD_DAY_OPTIONS, currentWeek, resolvePeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { queryClient } from "@/shared/hub";
 import { quietly } from "@/shared/quietly";

@@ -9,16 +9,16 @@ import type {
 import { ArrowDown, ExternalLink, Activity, Server, HardDrive, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useSystemState } from "@/api/systemState";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAgo, formatBytes, formatSeconds } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatAgo, formatBytes, formatSeconds } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { freshOf, MomentCell, RowChevron } from "../shared.js";
 import {
   COPY_WORD,

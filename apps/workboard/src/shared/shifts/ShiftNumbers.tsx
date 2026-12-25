@@ -6,8 +6,8 @@
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Tooltip } from "@agency_hub_core/ui";
-import { formatCount, formatMills } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatMills } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { METRICS, PER_SHIFT_HINT, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { SkeletonLine } from "@/shared/SkeletonLine";
 import "./shift-numbers.css";

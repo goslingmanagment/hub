@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo } from "reac
 import { useLocation, useSearchParams } from "react-router";
 import { tabKey } from "@/app/document";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
-import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
 import { hasPeriodParams, parsePeriod, periodParams, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 
 /** Effective search while the router writes the remembered period into a bare address. */

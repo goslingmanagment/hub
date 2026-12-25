@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { formatDateTime } from "@agency_hub_core/ui/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { kernel } from "@/shared/hub";
 
 /**

@@ -1,4 +1,4 @@
-import { formatAgo, formatDateTime, formatDay, formatTimeOfDay, formatWeekdayDay } from "../format.js";
+import { formatAgo, formatDateTime, formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { cx } from "./cx.js";
 import { useHalfMinute } from "./ticker.js";
 

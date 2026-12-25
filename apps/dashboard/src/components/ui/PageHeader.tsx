@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { RefreshCw } from "lucide-react";
-import { formatChecked, formatTimeOfDay, formatUpdated } from "@/lib/format";
+import { formatChecked, formatTimeOfDay, formatUpdated } from "@agency_hub_core/look/format";
 import { useScreenFrame } from "./screenFrame.js";
 
 export interface PageFreshness {

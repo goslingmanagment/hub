@@ -1,4 +1,4 @@
-import { Tooltip } from "@/components/shared/Tooltip";
+import { Tooltip } from "@agency_hub_core/ui/console/Tooltip";
 import type { DaySlot } from "./trafficDays.js";
 
 /** The heights of a chart: a large row, a small row of a source, the page of one link. */

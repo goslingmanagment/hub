@@ -1,8 +1,8 @@
 import { FANSLY_PAUSE_MIN_MS } from "@agency_hub_core/shared";
 import { Link } from "react-router";
 import { useAdminConfig } from "@/api/adminConfig";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { formatCount } from "@/lib/format";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { formatCount } from "@agency_hub_core/look/format";
 import { ConfigEditor } from "@/pages/settings/ConfigurationEditors";
 import { RunningCell } from "@/pages/settings/ConfigurationTab";
 

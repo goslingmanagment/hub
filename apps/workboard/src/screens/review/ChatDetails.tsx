@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Money, Tooltip } from "@agency_hub_core/ui";
-import { formatCount, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatCount, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
 import type { ReviewChatRow, ReviewShift } from "./data.js";
 

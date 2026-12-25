@@ -1,11 +1,11 @@
 import { Bell, ChevronDown, Eye, ShieldAlert, SquareCheckBig, Users, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { CONTENTOPS_ORIGIN, WAITING_PRODUCTS, type Matter } from "@agency_hub_core/contracts";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import type { Proposal } from "@agency_hub_core/ui/people/registry";
 import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
 import { waitingLineOf, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
-import { formatBusinessDateShort, formatDateTime, formatDayRange } from "@/lib/format";
+import { formatBusinessDateShort, formatDateTime, formatDayRange } from "@agency_hub_core/look/format";
 import { contentopsScreen } from "@/lib/contentops";
 import { inboxCount, scheduledAt, SECTION_NAMES, topicOf, topicsOf, type InboxItem, type InboxSection as Section } from "@/lib/ownerInbox";
 import { ProposalRow, proposalLines } from "../people/PersonBlocks";

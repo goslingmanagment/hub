@@ -3,7 +3,7 @@ import { matchRoutes, useLocation, type createBrowserRouter } from "react-router
 import { kernelOperations } from "@kernel/sdk";
 import type { WorkboardSpeedBody } from "@agency_hub_core/contracts";
 import { ownDayPeriod } from "@agency_hub_core/shared";
-import { mondayOf, moscowToday } from "@agency_hub_core/ui/moscow";
+import { mondayOf, moscowToday } from "@agency_hub_core/look/moscow";
 import { hasPeriodParams, parsePeriod } from "@agency_hub_core/ui/period";
 import { carryParams } from "@/shared/links";
 

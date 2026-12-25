@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { PeriodControl, Spinner, useFullWindow } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import type { PeriodSpec } from "@agency_hub_core/ui/period";
 import { productName } from "@agency_hub_core/ui/place";
 import { BackLink, type BackTarget } from "./links.js";

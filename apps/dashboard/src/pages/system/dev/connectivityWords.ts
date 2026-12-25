@@ -1,5 +1,5 @@
 import type { ConnectivityCorrelationState, ConnectivityReportHead, DiagPreset } from "@agency_hub_core/contracts";
-import { formatSeconds } from "@/lib/format";
+import { formatSeconds } from "@agency_hub_core/look/format";
 
 /**
  * «Связь и обрывы» in words. What a report found is the report's own text; here are only the words of what surrounds

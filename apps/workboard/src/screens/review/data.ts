@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import type { ShiftReportResponse, ShiftReviewChatAsk } from "@agency_hub_core/contracts";
 import { shiftReportBuilder, shiftReportsListBuilder, teamShiftsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { kernel } from "@/shared/hub";
 import { reportKey } from "@/shared/reportKey";

@@ -20,7 +20,7 @@ import {
   toast,
   type Column,
 } from "@agency_hub_core/ui";
-import { formatDay } from "@agency_hub_core/ui/format";
+import { formatDay } from "@agency_hub_core/look/format";
 import { kernel } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
 import { useMoneyOff } from "@/shared/rows/useBuilt";

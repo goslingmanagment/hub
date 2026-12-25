@@ -14,7 +14,7 @@ import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/screens/fans/frame";
 import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { formatDate, formatDateTime } from "@agency_hub_core/ui/format";
+import { formatDate, formatDateTime } from "@agency_hub_core/look/format";
 import { buildFansRoute, isSafeInAppPath, resolveFanProfileBackTarget } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";

@@ -4,8 +4,8 @@ import { ArrowUpRight, ChevronDown, ChevronUp, CircleHelp, Eye } from "lucide-re
 import type { TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
-import { formatDayRange, formatWeekdayDay, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { mondayOf, moscowToday } from "@agency_hub_core/ui/moscow";
+import { formatDayRange, formatWeekdayDay, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { mondayOf, moscowToday } from "@agency_hub_core/look/moscow";
 import { previewHref } from "@/app/document";
 import { useChatters } from "@/app/Preview";
 import { money } from "@/shared/format";

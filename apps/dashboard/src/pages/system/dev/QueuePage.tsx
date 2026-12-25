@@ -1,13 +1,13 @@
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { useAdminQueueJobs } from "@/api/queries";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { useAdminQueueJobs } from "@/api/dev";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@/components/ui/Segmented";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { freshOf, MomentCell } from "../shared.js";
 import { useLogPage } from "./useLogPage";
 

@@ -1,20 +1,20 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { AgentHydrationRequest, AgentHydrationRequestDecideBody } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
-import { hydrationRequestTakesApproval, useAgentHydrationRequests, useDecideAgentHydrationRequest } from "@/api/queries";
+import { hydrationRequestTakesApproval, useAgentHydrationRequests, useDecideAgentHydrationRequest } from "@/api/agentHydration";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@/components/ui/Notice";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateTime } from "@/lib/format";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { buildPageRoute } from "@/lib/navigation";
-import { ruPlural } from "@/lib/plural";
-import { HISTORY_REQUEST_STATUS, OFAPI_OFF_REASON } from "@/lib/statusWords";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { HISTORY_REQUEST_STATUS, OFAPI_OFF_REASON } from "@agency_hub_core/ui/console/statusWords";
 import { platformName, RowChevron, WhenCell, type OfapiView } from "../shared.js";
 
 /**

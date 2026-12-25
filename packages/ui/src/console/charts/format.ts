@@ -1,4 +1,4 @@
-import { formatDuration, formatSeconds } from "../../format.js";
+import { formatDuration, formatSeconds } from "@agency_hub_core/look/format";
 
 /** Axis labels for money in mills. Presentation only — the exact amount is in
  *  the tooltip, formatted by the ledger's own `formatUsdFromMills`. */

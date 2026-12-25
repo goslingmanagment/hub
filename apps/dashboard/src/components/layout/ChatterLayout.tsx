@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from "react-router";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import { KernelApiError } from "@/api/sdk";
 import { ACCOUNT_SCREEN, buildLoginRoute, cabinetRedirect, workboardHere } from "@/lib/navigation";
 import { LeaveForWorkboard } from "@/routes/ToWorkboard";

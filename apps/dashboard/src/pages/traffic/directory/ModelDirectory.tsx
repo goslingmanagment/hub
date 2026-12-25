@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { ArrowLeftRight, ChevronRight, ChevronUp, Heart, KeyRound, Send } from "lucide-react";
 import { Initials } from "@/components/ui/Initials";
 import { Search } from "./Period";
-import { Segmented } from "@/components/ui/Segmented";
-import { PLATFORM_WORD } from "@/components/shared/PlatformBadge";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
 import { Empty } from "./elements";
 import {
   accountName, directoryHref, pagesText, supported, visibleModels,

@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@/components/ui/Segmented";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { useRoutePageLabel } from "@/components/layout/usePageFilter";
 import type { PagePromoResponse } from "@agency_hub_core/contracts";
 import { usePagePromo } from "@/api/page-promo";
-import { ChartTable } from "@/components/charts/ChartTable";
+import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { formatBusinessDateShort, formatCount, formatDate, formatDayRange, formatMills } from "@/lib/format";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { formatBusinessDateShort, formatCount, formatDate, formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import { decodeRouteSegment } from "@/lib/navigation";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { formatMonth } from "@/components/creator-stats/creator-stats-model";
 
 type Promo = PagePromoResponse;

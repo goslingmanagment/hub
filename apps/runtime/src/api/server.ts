@@ -913,8 +913,18 @@ export async function buildApiServer(appContext: AppContext) {
     const isPlainPath = (path: string) => !/\/\/|(^|\/)\.|\0|\\/.test(path);
     const allowedPath = (pathname: string, _root: string, request: FastifyRequest) =>
       isPlainPath(pathname) && (!pathname.startsWith("/") || isPlainPath(request.url.split("?")[0] ?? ""));
+    // Both builds hold a `.br` / `.gz` beside each asset (packages/ui/vite/precompressAssets.ts).
     if (dashboardDist) {
-      await server.register(fastifyStatic, { root: dashboardDist, prefix: "/", allowedPath });
+      const assetsDir = join(dashboardDist, "assets", sep);
+      await server.register(fastifyStatic, {
+        root: dashboardDist,
+        prefix: "/",
+        allowedPath,
+        preCompressed: true,
+        setHeaders: (res, path) => {
+          if (path.startsWith(assetsDir)) res.setHeader("vary", "Accept-Encoding");
+        },
+      });
     }
     if (workboardDist) {
       const assetsDir = join(workboardDist, "assets", sep);
@@ -924,7 +934,6 @@ export async function buildApiServer(appContext: AppContext) {
         allowedPath,
         // The console's registration decorates reply.sendFile; this one must not again.
         decorateReply: !dashboardDist,
-        // The build's `.br` / `.gz` beside each asset (packages/ui/vite/precompressAssets.ts).
         preCompressed: true,
         // A file under assets/ carries its content's hash in its name: kept for good. It is called for a file that is
         // sent alone, so a 404 stays `no-store` (below). The rest (the icon, index.html) asks again each time, as before.

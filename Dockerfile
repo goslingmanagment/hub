@@ -66,7 +66,7 @@ RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepac
     && pnpm install --frozen-lockfile \
     && pnpm rebuild --pending
 
-COPY tsconfig.base.json tsconfig.json vitest.config.ts ./
+COPY tsconfig.base.json tsconfig.json tsconfig.web.json vitest.config.ts ./
 COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts

@@ -2,7 +2,7 @@ import { pathSegment } from "@agency_hub_core/ui/path";
 import { isSafeInAppPath, withQuery } from "@agency_hub_core/ui/fanLinks";
 export { buildFanProfileNavigation, buildFansRoute, decodeRouteSegment, isSafeInAppPath, type FanProfileNavigationState } from "@agency_hub_core/ui/fanLinks";
 import { NO_SILENT_SIGNIN, contentopsEntryHref, isChatterSite, isConsoleSite, peerSiteOrigin, signInHopHref, silentSignInHref, silentSignInNames, workboardEntryHref } from "./sites.js";
-import type { Period, PeriodOption } from "../stores/periodStore.js";
+import type { Period, PeriodOption } from "@agency_hub_core/ui/console/periodStore";
 
 /**
  * The period a revenue report shows for the console's period. Revenue is

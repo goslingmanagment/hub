@@ -10,9 +10,9 @@ import type {
 import { saleKindWord } from "@agency_hub_core/look/words";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Badge, Button, Money, Notice, TextInput, toast } from "@agency_hub_core/ui";
-import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
+import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/look/format";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { kernel } from "@/shared/hub";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { ChainMoney } from "@/shared/saleChain";

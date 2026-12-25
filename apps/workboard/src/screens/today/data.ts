@@ -1,6 +1,6 @@
 import type { WorkboardTodayResponse } from "@agency_hub_core/contracts";
 import { accountPotsBuilder, ownJournalOf, ownShiftsWindow, ownStatsFromRows, workboardTodayBuilder, type WbBuilder } from "@agency_hub_core/shared";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 import { useOwnNumbers } from "@/shared/ownNumbers";
 import { shiftJournal } from "@/shared/reads";

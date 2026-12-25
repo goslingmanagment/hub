@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAdminOfapiStoredReads } from "@/api/adminOfapiStoredReads";
-import { formatDateTime, formatMills } from "@/lib/format";
+import { formatDateTime, formatMills } from "@agency_hub_core/look/format";
 const label: Record<string, string> = {
   ofapi_read_user_lists: "Пользовательские списки",
   ofapi_read_user_list: "Сведения о списке",

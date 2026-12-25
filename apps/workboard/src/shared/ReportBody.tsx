@@ -1,8 +1,8 @@
 import { useLayoutEffect, type CSSProperties, type RefObject } from "react";
 import type { AccountReport, AccountReportLine, AccountShiftReport } from "@agency_hub_core/contracts";
 import { Badge, Fan, Mark, Money, PageLabel } from "@agency_hub_core/ui";
-import { formatDateTime } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { clockOf, kindWord, reasonText, savedLine, splitLines } from "@agency_hub_core/ui/shiftReports";
 import "./report.css";
 

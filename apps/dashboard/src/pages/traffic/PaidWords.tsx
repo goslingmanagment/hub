@@ -1,4 +1,4 @@
-import { formatMills } from "@/lib/format";
+import { formatMills } from "@agency_hub_core/look/format";
 import type { PaidFigure } from "./sourcesView.js";
 
 /** «заплачено $900» with its quiet words: «по всем его источникам», «часть в другой валюте»; «журнал не отвечает»

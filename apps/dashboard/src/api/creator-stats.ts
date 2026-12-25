@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 
 import { kernel } from "./sdk.js";
 

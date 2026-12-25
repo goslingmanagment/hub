@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, Target, X } from "lucide-react";
-import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { salesByDay } from "./byPerson";
 import { Trend } from "@/shared/ui/Trend";
 import { PreviewLink } from "@/app/Preview";

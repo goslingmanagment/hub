@@ -1,6 +1,6 @@
 import type { SyncBlockStatus, SyncBlocksPage, SyncDiagnosis } from "@agency_hub_core/contracts";
-import { formatRelativeTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatRelativeTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { PageStatus } from "./SyncPageParts.js";
 import { SYNC_BLOCK_LABELS, syncCadenceText, syncStreamLabel } from "./syncVocabulary.js";
 

@@ -1,6 +1,6 @@
 import type { OfLinkChannelsResponse } from "@agency_hub_core/contracts";
-import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import { formatMills } from "@/lib/format";
+import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatMills } from "@agency_hub_core/look/format";
 import {
   arrivalOf,
   clicksWord,

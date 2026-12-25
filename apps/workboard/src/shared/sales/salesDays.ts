@@ -1,6 +1,6 @@
-import { formatDuration } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDuration } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { day, money, span } from "@/shared/format";
 import type { ShiftQuality } from "@/shared/metrics";
 import type { PlacedNote } from "@/shared/reportNotes";

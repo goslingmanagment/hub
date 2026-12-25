@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { TeamLedgerReportPost } from "@agency_hub_core/contracts";
-import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/look/format";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { POST_FLAG_HINTS, postFlagWord } from "@agency_hub_core/ui/shiftReports";
 import "./report.css";
 

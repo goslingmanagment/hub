@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { useOfapiWebhookRecovery, ofapiWebhookRecoveryActions } from "@/api/adminOfapiWebhookRecovery";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
-import { formatDateTime } from "@/lib/format";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { formatDateTime } from "@agency_hub_core/look/format";
 
 export interface WebhookSelectionDraft {
   version: number;

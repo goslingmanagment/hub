@@ -1,5 +1,5 @@
 import { Disclosure } from "@agency_hub_core/ui";
-import { formatDay, formatDuration } from "@agency_hub_core/ui/format";
+import { formatDay, formatDuration } from "@agency_hub_core/look/format";
 import {
   CHATTER_SHIFT_CLOSED_GRACE_MINUTES,
   CHATTER_SHIFT_EDGE_NEAR_MINUTES,

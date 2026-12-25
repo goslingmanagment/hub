@@ -6,7 +6,7 @@
  * and their sums to that page.
  */
 import type { AccountReport, TeamLedgerReportDay, TeamLedgerReportPage, TeamLedgerReportPerson, TeamLedgerReportPost, TeamLedgerReportsResponse } from "@agency_hub_core/contracts";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { postOnPage } from "@agency_hub_core/ui/shiftReports";
 
 /**

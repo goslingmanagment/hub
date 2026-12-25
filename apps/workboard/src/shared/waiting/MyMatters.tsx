@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
-import { formatDateTime } from "@agency_hub_core/ui/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { previewId } from "@/app/document";
 import { useMe } from "@/shared/useMe";
 import { kernel } from "@/shared/hub";

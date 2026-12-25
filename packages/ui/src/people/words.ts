@@ -5,9 +5,9 @@
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import type { PersonStatus } from "../components/Person.js";
-import { formatDay, formatPercent, formatTimeOfDay, formatWeekdayDay } from "../format.js";
-import { addDays, isMoscowDay, moscowDayOf, weekdayIndex, type MoscowDay } from "../moscow.js";
-import { ruPlural } from "../plural.js";
+import { formatDay, formatPercent, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { addDays, isMoscowDay, moscowDayOf, weekdayIndex, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { ResolvedPeriod } from "../period.js";
 
 /** The kind of a sale in a shift (`teamChatterStats`). */

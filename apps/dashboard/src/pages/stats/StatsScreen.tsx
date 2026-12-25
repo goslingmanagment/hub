@@ -2,13 +2,13 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
 
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { formatMomentAgo } from "@/lib/format";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { formatMomentAgo } from "@agency_hub_core/look/format";
 import { buildPageCollectionRoute } from "@/lib/navigation";
 import {
   formatStatsDay,

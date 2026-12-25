@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { changedStretch, diffRows, type DiffRow } from "@/lib/textDiff";
 
 /** A changed line: only the stretch between the common start and end is marked. */

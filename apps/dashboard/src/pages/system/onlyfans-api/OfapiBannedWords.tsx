@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { kernel } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { formatDateTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 /**
  * The OnlyFans API's banned-words dictionary: a bounded, explicit download. The

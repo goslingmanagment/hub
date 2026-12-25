@@ -1,8 +1,8 @@
 import { useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button, Drawer, Facts, Money, Notice, Person, Skeleton, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatAgo, formatDay, formatDayRange, formatSignedMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatAgo, formatDay, formatDayRange, formatSignedMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { PersonLink } from "@/shared/links";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import type { LedgerDayState, TeamLedgerPayoutPerson, TeamLedgerPayoutPersonResponse } from "@agency_hub_core/contracts";

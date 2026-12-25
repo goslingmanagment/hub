@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { AccountStartResponse } from "@agency_hub_core/contracts";
 import { PAYOUT_DETAILS_MAX_LENGTH } from "@agency_hub_core/contracts";
 import { Button, Textarea } from "@agency_hub_core/ui";
-import { formatDate } from "@agency_hub_core/ui/format";
+import { formatDate } from "@agency_hub_core/look/format";
 import { PasswordWayIn } from "./PasswordWayIn.js";
 import { kernel } from "./hub.js";
 import { START_KEY } from "./start.js";

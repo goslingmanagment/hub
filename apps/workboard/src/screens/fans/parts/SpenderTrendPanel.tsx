@@ -5,7 +5,7 @@ import { DayLineChart, type DayLinePoint } from "@agency_hub_core/ui/console/cha
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
-import { formatBusinessDateShort, formatCount, formatMills } from "@agency_hub_core/ui/format";
+import { formatBusinessDateShort, formatCount, formatMills } from "@agency_hub_core/look/format";
 import { spendingDates } from "../fanWords";
 
 const CHART_HEIGHT = 220;

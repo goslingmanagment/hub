@@ -1,6 +1,6 @@
 import { Button, Card, EmptyState, ErrorState, Hint, RateBar, Skeleton } from "@agency_hub_core/ui";
-import { formatCount, formatDayRange } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatDayRange } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";

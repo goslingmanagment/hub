@@ -1,7 +1,7 @@
 import { usePageFilter } from "@/components/layout/usePageFilter";
-import { useScreenPeriod } from "@/components/layout/useScreenPeriod";
+import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { statsDays, type CreatorStatsDays } from "@/api/creator-stats";
-import type { PeriodKey } from "@/lib/period";
+import type { PeriodKey } from "@agency_hub_core/ui/console/period";
 
 export interface StatsPage {
   /** The Fansly page shown. The frame (PageScopeGate) renders a screen only once

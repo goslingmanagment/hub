@@ -1,5 +1,5 @@
 import type { AdminClientHealthResponse } from "@agency_hub_core/contracts";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@agency_hub_core/look/format";
 
 /**
  * The owner's client-health page as rows ready to print (chat-extension H-11c).

@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 
 /** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90, TEAM_SALES_LIST_MAX_DAYS). */

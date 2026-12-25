@@ -1,9 +1,9 @@
 import { Link, useLocation, useParams } from "react-router";
 import { useAdminConfig } from "@/api/adminConfig";
-import { StatusPanel } from "@/components/shared/StatusPanel";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { KeyValue } from "@/components/ui/KeyValue";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { ConfigurationView } from "../ConfigurationTab.js";
 import { featureReturnHref, findHubFeature } from "../featureCatalog.js";
 import { featureState, featureStatus } from "../featuresView.js";

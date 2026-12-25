@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { NotificationsSettingsResponse } from "@agency_hub_core/contracts";
-import type { useUpdateNotificationsSettings } from "@/api/queries";
+import type { useUpdateNotificationsSettings } from "@/api/adminNotifications";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Switch } from "@/components/ui/Switch";
-import { toastError } from "../settingsFeedback.js";
+import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
 
 /**
  * What failures are sent. «Сбои, кроме ИИ» is honest about what it covers: the

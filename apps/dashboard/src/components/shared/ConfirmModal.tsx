@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Notice } from "@/components/ui/Notice";
-import { Spinner } from "@/components/ui/Skeleton";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { ModalShell } from "./ModalShell.js";
 
 export interface ConfirmFact {

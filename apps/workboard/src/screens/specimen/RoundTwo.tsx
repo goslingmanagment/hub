@@ -1,7 +1,7 @@
 import { ChevronDown, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Card, Delta, Facts, Money, PeriodControl, Section, Switch, Table, type Column } from "@agency_hub_core/ui";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { currentWeek, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { METRICS } from "@/shared/metrics";
 import { PageFilterSlot } from "@/shared/PageFilter";

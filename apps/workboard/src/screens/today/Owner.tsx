@@ -25,9 +25,9 @@ import {
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
 import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
-import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/shared/ui/ui";

@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { useAdminDbStats } from "@/api/queries";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
+import { useAdminDbStats } from "@/api/dev";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
-import { formatBytes, formatCount, formatDateTime } from "@/lib/format";
+import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { formatBytes, formatCount, formatDateTime } from "@agency_hub_core/look/format";
 import { freshOf } from "../shared.js";
 
 /** The largest tables shown before «Показать все» (the server lists them largest first). */

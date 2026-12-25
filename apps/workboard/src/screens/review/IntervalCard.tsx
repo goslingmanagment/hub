@@ -1,7 +1,7 @@
 import { useRef, useMemo, useState, type ReactNode } from "react";
 import { Download, X } from "lucide-react";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { edgeClock, day, fmt, secs, exactTime } from "@/shared/format";
 import {
   answerOrder,

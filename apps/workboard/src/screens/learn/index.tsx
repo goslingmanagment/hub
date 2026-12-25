@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import type { LearnPageMeta } from "@agency_hub_core/contracts";
 import { EmptyState, ErrorState, Markdown, Skeleton, Switch, toast } from "@agency_hub_core/ui";
-import { formatDay } from "@agency_hub_core/ui/format";
+import { formatDay } from "@agency_hub_core/look/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { learnPagesQuery } from "@/shared/learn";
 import { kernel } from "@/shared/hub";

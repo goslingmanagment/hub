@@ -4,10 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { PageBrowserDraftView, PageBrowserEnvBody, PageBrowserProxyCheckBody } from "@agency_hub_core/contracts";
 import type { PastedProxyOrder } from "@agency_hub_core/shared";
 
-import { savePageBrowserDraft, usePageBrowserDrafts } from "@/api/queries";
-import { Notice } from "@/components/ui/Notice";
+import { savePageBrowserDraft, usePageBrowserDrafts } from "@/api/pageBrowserDrafts";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Spinner } from "@/components/ui/Skeleton";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { ServerAdminCommand } from "@/components/shared/ServerAdminCommand";
 import { ConnectSteps } from "./ConnectSteps.js";
 import { Card } from "./loginParts.js";

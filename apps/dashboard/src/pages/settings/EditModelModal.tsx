@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { ModelListItem, UpdateModelBody } from "@agency_hub_core/contracts";
-import { useAdminUpdateModel } from "@/api/queries";
+import { useAdminUpdateModel } from "@/api/adminPages";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { toast } from "sonner";
-import { isConflict, toastWriteError } from "./settingsFeedback.js";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
 
 /**
  * «Переименовать модель»: the name in front, the short name folded under

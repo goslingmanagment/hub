@@ -1,6 +1,6 @@
 import type { AccountStartResponse, PersonStart, PersonStartStepId } from "@agency_hub_core/contracts";
-import { formatDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { platformWord } from "@agency_hub_core/look/words";
 import { deviceWords } from "@/shared/words";
 

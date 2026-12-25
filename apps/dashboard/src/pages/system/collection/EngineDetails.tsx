@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue, type KeyValueRow } from "@/components/ui/KeyValue";
 import { buildPageSectionRoute } from "@/lib/navigation";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import {
   browserAlarmText,
   browserBufferText,

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { formatOf, formatPercent } from "../format.js";
+import { formatOf, formatPercent } from "@agency_hub_core/look/format";
 import { Bar } from "./Bar.js";
 import { cx } from "./cx.js";
 import { Tooltip } from "./Tooltip.js";

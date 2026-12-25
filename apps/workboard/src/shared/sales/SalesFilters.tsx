@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
 import { currentWeek, stepWeek, type PeriodSpec } from "@agency_hub_core/ui/period";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { PageFilter } from "@/shared/PageFilter";
 import { SHIFT_READS_MAX_DAYS } from "@/shared/shiftsWindow";
 import { changeEnd, lengthOf, type DayRange } from "./salesDays";

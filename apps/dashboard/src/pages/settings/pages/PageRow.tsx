@@ -1,13 +1,13 @@
 import { Link, useNavigate } from "react-router";
 import type { AssignedPage } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import { useAdminVerifyPage } from "@/api/queries";
-import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useAdminVerifyPage } from "@/api/adminPages";
+import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
-import { platformName } from "@/lib/platformUrls";
-import { errorCode, errorStatus, toastError } from "../settingsFeedback.js";
+import { platformWord as platformName } from "@agency_hub_core/look/words";
+import { errorCode, errorStatus, toastError } from "@agency_hub_core/ui/console/settingsFeedback";
 import type { PageCollection } from "./pageCollection.js";
 import { personHref } from "@/lib/workboard";
 

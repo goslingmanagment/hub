@@ -1,6 +1,6 @@
 import type { PaceCounts } from "@agency_hub_core/shared";
-import { formatPercent } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatPercent } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
 
 /**

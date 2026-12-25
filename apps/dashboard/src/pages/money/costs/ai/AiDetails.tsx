@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { AdminAiSpendResponse, AdminChatterUsageResponse, AiSpendRow } from "@agency_hub_core/contracts";
-import { formatAiUnitPrice, formatAiUsd, formatCount, formatDateTime } from "@/lib/format";
+import { formatAiUnitPrice, formatAiUsd, formatCount, formatDateTime } from "@agency_hub_core/look/format";
 import { CONFIG_COPY_RU } from "@/pages/settings/configCopyRu";
 import { modelWord } from "@/pages/settings/ai/tuningView";
 import { anyFeatureLabel, compact, sharePct } from "./aiShared.js";

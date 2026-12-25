@@ -7,19 +7,15 @@ import type {
   AdminAiPersonaOpenerOutcome,
 } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import {
-  useAdminAiPersonaOpeners,
-  useAdminCreateAiPersonaOpener,
-  useAdminSetAiPersonaOpenerEnabled,
-} from "@/api/queries";
+import { useAdminAiPersonaOpeners, useAdminCreateAiPersonaOpener, useAdminSetAiPersonaOpenerEnabled } from "@/api/adminAiPersonas";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Segmented } from "@/components/ui/Segmented";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Switch } from "@/components/ui/Switch";
-import { formatMills } from "@/lib/format";
-import { isUnknownOutcome, UNKNOWN_OUTCOME } from "../settingsFeedback.js";
+import { formatMills } from "@agency_hub_core/look/format";
+import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
 
 // Hi's first messages of a persona (hub 0320, owner 2026-10-25): the texts Hi
 // draws from on an empty chat, and how the fans each one went to answered. The

@@ -54,10 +54,10 @@ import {
   type HeatGridRow,
   type PersonStatus,
 } from "@agency_hub_core/ui";
-import { formatOf, formatPercent } from "@agency_hub_core/ui/format";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { formatOf, formatPercent } from "@agency_hub_core/look/format";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { currentWeek, type PeriodSpec } from "@agency_hub_core/ui/period";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useBackState } from "@/shared/links";
 import { METRICS } from "@/shared/metrics";
 import { ScreenHeader } from "@/shared/ScreenHeader";

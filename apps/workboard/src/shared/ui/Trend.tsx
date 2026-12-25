@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { formatDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { display, metrics, type Metric, type Values } from "@/shared/personalMetrics";
 import "./trend.css";
 

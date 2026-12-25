@@ -8,7 +8,7 @@ import { screenCommands, themeCommands, type Command as PlaceCommand } from "@ag
 import { pagePlaces, type Role } from "@agency_hub_core/ui/screens";
 import { configHomeHref } from "@/pages/settings/featureCatalog";
 import { buildFanProfileNavigation, buildFansRoute, buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute, type FanProfileNavigationState } from "./navigation.js";
-import { platformName } from "./platformUrls.js";
+import { platformWord as platformName } from "@agency_hub_core/look/words";
 import { contentopsScreen } from "./contentops.js";
 
 export { groupCommands, searchCommands } from "@agency_hub_core/ui/palette";

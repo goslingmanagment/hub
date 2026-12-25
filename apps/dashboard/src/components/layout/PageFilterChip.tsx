@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useNavigate } from "react-router";
-import { PLATFORM_WORD } from "@/components/shared/PlatformBadge";
+import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
 import type { Screen } from "@agency_hub_core/ui/screens";
 import { useDashboardShell } from "./DashboardShellContext.js";
 import { usePageFilter } from "./usePageFilter.js";

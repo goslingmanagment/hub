@@ -3,7 +3,7 @@
  * and what they render.
  */
 import { Navigate, Route, useLocation } from "react-router";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import type { LegacyRule } from "@/lib/redirects";
 import { Legacy } from "../legacy.js";
 import { named, Owner } from "./shared.js";

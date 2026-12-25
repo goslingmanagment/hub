@@ -1,7 +1,7 @@
 import { memo, useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode, type RefObject } from "react";
 import { ArrowLeftRight, ChevronRight, RefreshCw, TrendingUp } from "lucide-react";
 import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { useMe } from "@/shared/useMe";
 import { useOwnNumbers } from "@/shared/ownNumbers";
 import { usePeopleIndex } from "@/shared/people";

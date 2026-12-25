@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Platform } from "@agency_hub_core/shared";
-import { ALL_PAGES_PARAM, pageFromSearch } from "@/lib/pageParam";
+import { ALL_PAGES_PARAM, pageFromSearch } from "@agency_hub_core/ui/console/pageParam";
 import { matchScreen, pageFilterOf, type OnePageWay, type PageFilterMode, type Screen } from "@agency_hub_core/ui/screens";
 import { usePageFilterStore } from "@/stores/pageFilterStore";
 import { useDashboardShell } from "./DashboardShellContext.js";
@@ -35,7 +35,7 @@ export interface PageFilterView {
  * The page filter as a screen reads it. It only narrows what is shown: a write
  * never takes its page from here (design/ia.md §0). The address wins over the
  * memory, the memory over «Все страницы»; only a choice by hand is remembered.
- * `?page=all` is every page by link, whatever the memory says (lib/pageParam.ts).
+ * `?page=all` is every page by link, whatever the memory says (`ALL_PAGES_PARAM`).
  */
 export function usePageFilter(): PageFilterView {
   const location = useLocation();

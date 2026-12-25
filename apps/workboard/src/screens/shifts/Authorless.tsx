@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { Badge, Button, Drawer, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatCount, formatPercent, formatWeekdayDay, formatWindowRange } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatPercent, formatWeekdayDay, formatWindowRange } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import {
   AUTHORSHIP_GOAL_PERCENT,
   aboveGoal,

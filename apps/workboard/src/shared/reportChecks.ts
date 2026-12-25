@@ -1,6 +1,6 @@
 import type { ShiftReportBoard } from "@agency_hub_core/contracts";
-import { formatMills } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatMills } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 type Candidate = NonNullable<ShiftReportBoard["candidate"]>;
 

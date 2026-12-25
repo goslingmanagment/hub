@@ -15,6 +15,15 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
   fixture in `packages/demo/fixtures/`.
 - Seed, tokens, sample requests, AI without spending, more on the demo: `docs/runbooks/client-dev-hub.md`.
 
+## Frontend
+- Two apps (`apps/dashboard`, `apps/workboard`), one kit: `packages/ui`. A new look is a prop of its component, never a second
+  component. Values of colour, size and radius live in `packages/look/src/tokens.ts`; the CSS copies are generated.
+- A file stands with its user: one screen's in its folder, two screens' in `shared/`, both apps' in `packages/ui`. No files that
+  only re-export. ESLint holds the walls: app ↔ app, `packages/ui` → an app, Workboard's screen → another screen.
+- Workboard's first files of screens are listed in `apps/runtime/src/workboard/screens.ts`: rename them together.
+- `packages/ui/src/console/report` is copied whole into ChatGoose Doctor: `react` and its own `.js` files only, plain text.
+- A sum stands only under the period and filter it was read for.
+
 ## Check
 - `pnpm typecheck`, `pnpm exec eslint <files>`, `HUB_TEST_POSTGRES=off pnpm exec vitest run <unit files>`.
   `*.integration.test.ts` needs Docker: leave it to CI. `vitest run -u <file>` updates the whole suite: the path goes before `-u`.

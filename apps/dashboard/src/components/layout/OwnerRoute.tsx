@@ -1,8 +1,8 @@
 import { FileQuestion, LockKeyhole } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useAuthMe } from "@/api/queries";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { useAuthMe } from "@/api/auth";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 
 function Unavailable({ forbidden = false }: { forbidden?: boolean }) {
   const Icon = forbidden ? LockKeyhole : FileQuestion;

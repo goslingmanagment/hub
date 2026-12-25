@@ -3,12 +3,12 @@ import { MOSCOW_TIME_ZONE } from "@agency_hub_core/shared";
 import { ReportView } from "@agency_hub_core/ui/console/report";
 import { roleLabel } from "@agency_hub_core/ui/account";
 import { KernelApiError } from "@/api/sdk";
-import { useConnectivityReport } from "@/api/queries";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Drawer } from "@/components/ui/Drawer";
+import { useConnectivityReport } from "@/api/dev";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Drawer } from "@agency_hub_core/ui/console/Drawer";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { momentOr } from "../shared.js";
 import { CORRELATION_WORDS, correlationLabel, PHASE_WORDS, PLATFORM_WORDS, SOURCE_WORDS, suiteWord } from "./connectivityWords.js";
 

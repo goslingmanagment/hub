@@ -4,8 +4,8 @@ import { ArrowUpRight, Check, ChevronRight, Mountain, Palmtree, Trophy } from "l
 import type { WeeklyGuide } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Modal } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange, formatMills, formatTimeOfDay, formatWeekdayDay, formatDuration } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDay, formatDayRange, formatMills, formatTimeOfDay, formatWeekdayDay, formatDuration } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPath, useBackState } from "@/shared/links";
 import { goalPercent } from "@/shared/format";
 import type { Stats } from "@/shared/personalMetrics";

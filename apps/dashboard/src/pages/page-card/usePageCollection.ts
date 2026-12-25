@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Platform } from "@agency_hub_core/shared";
-import { useOverview } from "@/api/queries";
+import { useOverview } from "@/api/overview";
 import { kernel } from "@/api/sdk";
 import { useOfapiStatus } from "@/api/waiting";
 import { syncStatusWord } from "@/components/shared/syncUxDisplay";
 import { enginePageStatus } from "@/pages/settings/engine/enginePageSummary";
 import { engineStatusState } from "@/pages/settings/engine/engineDisplay";
-import { collectionWord, COLLECTION_STATUS, type StatusWord } from "@/lib/statusWords";
+import { collectionWord, COLLECTION_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 
 const MINUTE = 60_000;
 

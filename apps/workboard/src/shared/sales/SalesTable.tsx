@@ -1,7 +1,7 @@
 import { memo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
 import { RowGlide } from "@agency_hub_core/ui";
-import { formatDuration } from "@agency_hub_core/ui/format";
+import { formatDuration } from "@agency_hub_core/look/format";
 import { day, money } from "@/shared/format";
 import { Avatar } from "@/shared/ui/ui";
 import { dayCaption, displayAmount, hasOverview, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";

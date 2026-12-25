@@ -4,9 +4,9 @@
  * the same thing.
  */
 import type { CopyState, RoutineState, SystemPlace, SystemStateRoutine } from "@agency_hub_core/contracts";
-import { formatAgo, formatDateTime, formatTimeOfDay } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
-import type { StatusTone } from "@/lib/statusWords";
+import { formatAgo, formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import type { StatusTone } from "@agency_hub_core/ui/console/statusWords";
 
 export const PLACE_TITLE: Readonly<Record<SystemPlace, string>> = { server: "Сервер", mac: "Мак", pc: "ПК" };
 export const PLACES: readonly SystemPlace[] = ["server", "mac", "pc"];

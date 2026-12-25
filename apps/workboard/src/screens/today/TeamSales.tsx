@@ -1,5 +1,5 @@
 import { Notice } from "@agency_hub_core/ui";
-import { formatDayRange } from "@agency_hub_core/ui/format";
+import { formatDayRange } from "@agency_hub_core/look/format";
 import { PeriodSales } from "@/shared/sales/PeriodSales";
 import { usePeriodSales } from "@/shared/sales/usePeriodSales";
 import { SHIFT_READS_MAX_DAYS } from "@/shared/shiftsWindow";

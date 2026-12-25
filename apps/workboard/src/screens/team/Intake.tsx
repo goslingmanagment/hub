@@ -2,7 +2,7 @@ import { Check, ExternalLink } from "lucide-react";
 import type { PersonStartStepId } from "@agency_hub_core/contracts";
 import { Button, Card, cx } from "@agency_hub_core/ui";
 import { hubPersonPath } from "@agency_hub_core/contracts";
-import { formatDay } from "@agency_hub_core/ui/format";
+import { formatDay } from "@agency_hub_core/look/format";
 import { hubHref } from "@/shared/links";
 import { sentence } from "@/shared/words";
 import { deviceWords } from "@/shared/words";

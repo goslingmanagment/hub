@@ -2,7 +2,7 @@ import { ArrowUpRight, Camera, CheckCheck, CircleAlert, FileText, Film, Pause, P
 import { Fragment } from "react";
 import type { CustomBoardOrder, CustomOrderDetailResponse, CustomOrderFacts } from "@agency_hub_core/contracts";
 import { cx } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { telegramHref } from "./data";
 import { elapsed, factWords, FACT_STEPS, moveWords, shortDay, toneOf, type FactsOrder } from "./facts-words";
 

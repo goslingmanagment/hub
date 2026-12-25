@@ -1,15 +1,15 @@
 import { Link, useSearchParams } from "react-router";
 import { ArrowRight, UsersRound, UserRoundCheck } from "lucide-react";
 import type { OverviewRevenueResponse } from "@agency_hub_core/contracts";
-import { MoneyDelta } from "@/components/money/Delta";
-import { Stat } from "@/components/ui/StatGrid";
-import { ALL_PAGES_PARAM } from "@/lib/pageParam";
+import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
+import { Stat } from "@agency_hub_core/ui/console/StatGrid";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
 import { scopedTraffic } from "@/lib/trafficNavigation";
 import { Initials } from "@/components/ui/Initials";
 import { FreeAudienceLink, PaidSubscribersLink } from "./PageSources";
-import type { OfapiStatus } from "@/lib/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { buildPageCollectionRoute, buildPageSectionRoute } from "@/lib/navigation";
-import type { PeriodOption } from "@/stores/periodStore";
+import type { PeriodOption } from "@agency_hub_core/ui/console/periodStore";
 import { biggestMovers, type PageRow, type RevenuePage } from "./presentation.js";
 
 /** Select the page below the agency chart without changing the remembered page filter. */

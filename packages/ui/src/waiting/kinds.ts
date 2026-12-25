@@ -1,5 +1,5 @@
 import { WAITING_GROUPS, waitingGroupOf, type WaitingGroupId } from "@agency_hub_core/contracts";
-import { ruPlural } from "../plural.js";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { contentopsHref } from "../sites.js";
 
 /**

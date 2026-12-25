@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { platformWord } from "@agency_hub_core/look/words";
 import { Button, Disclosure, Fan, Field, Modal, Notice, Textarea, TextInput, TimeMsk, Tooltip, toast } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import {
   EMPTY_RESOLVE_DRAFT,
   NOT_SENT_OUTCOME_HINT,

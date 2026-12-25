@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   useInspectAccountLink: vi.fn(),
   useRedeemAccountLink: vi.fn(),
 }));
-vi.mock("../apps/dashboard/src/api/queries.ts", () => mocks);
+vi.mock("../apps/dashboard/src/api/account.ts", () => mocks);
 vi.mock("../apps/dashboard/src/api/sdk.ts", () => ({
   KernelApiError: class extends Error {
     constructor(
@@ -25,9 +25,7 @@ vi.mock("../apps/dashboard/src/api/sdk.ts", () => ({
 }));
 
 import { JoinPage } from "../apps/dashboard/src/pages/account/JoinPage.tsx";
-import {
-  readLinkToken,
-} from "../apps/dashboard/src/pages/account/accountView.ts";
+import { readLinkToken } from "@agency_hub_core/ui/account";
 import { buildLoginRoute, resolveLoginReturnPath } from "../apps/dashboard/src/lib/navigation.ts";
 
 const SECRET = "7f3a9c1e5b2d4a6f8c0e2a4b6d8f0a1c";

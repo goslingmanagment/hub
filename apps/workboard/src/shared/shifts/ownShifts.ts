@@ -6,8 +6,8 @@
  * nothing here is pay.
  */
 import type { ChatterStats, OwnShiftRow } from "@agency_hub_core/contracts";
-import { formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { moscowDayOf, moscowDayStart } from "@agency_hub_core/ui/moscow";
+import { formatMills, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { moscowDayOf, moscowDayStart } from "@agency_hub_core/look/moscow";
 import { REPORT_DRAFT_NEXT, reportStatusWord } from "@agency_hub_core/ui/shiftReports";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 

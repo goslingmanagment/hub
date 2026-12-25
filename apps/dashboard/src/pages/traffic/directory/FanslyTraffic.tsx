@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { ChevronDown } from "lucide-react";
 import { usePagePromo } from "@/api/page-promo";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { PageFresh } from "@/components/ui/PageHeader";
 import { Period, usePeriod, type PageProps } from "./Period";
 import { fanslyReport } from "./fanslyReport";

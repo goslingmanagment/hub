@@ -1,5 +1,5 @@
 import { Notice } from "./Notice.js";
-import { formatTimeOfDay } from "../format.js";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 
 /** «Не удалось обновить. Показаны данные на 23:15.», or without the time when it is not known. */
 export function staleDataText(at?: string | number | Date | undefined): string {

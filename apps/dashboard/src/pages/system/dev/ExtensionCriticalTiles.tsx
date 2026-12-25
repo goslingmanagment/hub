@@ -1,6 +1,6 @@
 import type { AdminClientHealthResponse } from "@agency_hub_core/contracts";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
-import { formatCount } from "@/lib/format";
+import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { formatCount } from "@agency_hub_core/look/format";
 
 /** The four critical counters, the same number as the row of «Ждут вас» at 7 days. */
 export const CRITICAL_COUNTERS: ReadonlyArray<readonly [code: string, label: string]> = [

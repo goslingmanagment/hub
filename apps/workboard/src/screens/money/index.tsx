@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from "react-router";
 import { EmptyState, Hint, Money, Section, Table, type Column } from "@agency_hub_core/ui";
-import { formatDay, formatSignedMills } from "@agency_hub_core/ui/format";
+import { formatDay, formatSignedMills } from "@agency_hub_core/look/format";
 import type { AccountPay } from "@agency_hub_core/contracts";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useSectionPath } from "@/shared/links";

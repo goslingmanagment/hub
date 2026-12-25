@@ -1,7 +1,7 @@
 import type { AgentHistoryRequest, AgentSyncPageStatus, SyncEngineStop } from "@agency_hub_core/contracts";
 
-import { formatDateTime, formatTimeOfDay } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 // The words of the Fansly screen (System → «Сбор данных → Fansly»): the Fansly Sync Engine's page status
 // (`/api/v1/sync/pages`) and its history requests

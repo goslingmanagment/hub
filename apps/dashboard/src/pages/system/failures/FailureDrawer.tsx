@@ -1,13 +1,13 @@
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
-import { Drawer } from "@/components/ui/Drawer";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Drawer } from "@agency_hub_core/ui/console/Drawer";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { formatDateTime, formatAgo } from "@/lib/format";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
 import { deliveryReason, deliveryWord, failureKindLabel, failureWords } from "@/lib/failures";
 import { buildPageRoute } from "@/lib/navigation";
-import { FAILURE_CLOSED } from "@/lib/statusWords";
+import { FAILURE_CLOSED } from "@agency_hub_core/ui/console/statusWords";
 import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 
 function when(at: string | null): string | null {

@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { useOfLinkChannels } from "@/api/ofLinks";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { PageFresh } from "@/components/ui/PageHeader";
 import { buildReport, METRICS, type Metric, type Report } from "./report";
 import { Coverage } from "./Coverage";

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Search as SearchIcon, X } from "lucide-react";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { dayMonth } from "../trafficDays";
 import { Search } from "./Period";
 import { Amount, Change, Portion, type ReportProps } from "./MetricStrip";

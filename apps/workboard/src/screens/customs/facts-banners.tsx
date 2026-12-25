@@ -8,7 +8,7 @@ import {
 import {
   Button, Confirm, cx, Field, Menu, Modal, Notice, Select, Textarea, TextInput, toast,
 } from "@agency_hub_core/ui";
-import { formatAgo, formatDateTime } from "@agency_hub_core/ui/format";
+import { formatAgo, formatDateTime } from "@agency_hub_core/look/format";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { usePages } from "@/shared/usePages";
 import { FanChatLink, FanLabel } from "./facts-chat";

@@ -1,7 +1,7 @@
 import type { OfLinkChannelsResponse } from "@agency_hub_core/contracts";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
 import { scopedTraffic } from "@/lib/trafficNavigation";
-import { formatDayRange } from "@/lib/format";
+import { formatDayRange } from "@agency_hub_core/look/format";
 import type { Term } from "../sourcesView";
 import { dayMonth, sourcePagePath } from "../trafficDays";
 import { activeOn, byNumber, combine, matches, rollup, type Report, type Series, type Source } from "./report";

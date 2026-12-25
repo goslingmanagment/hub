@@ -1,8 +1,8 @@
 import type { CustomBoardOrder, CustomFact, CustomOrderFacts, CustomSelfChange } from "@agency_hub_core/contracts";
 import { millsFromDollars } from "@agency_hub_core/shared";
-import { formatDay, formatWeekdayDay, formatMills } from "@agency_hub_core/ui/format";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDay, formatWeekdayDay, formatMills } from "@agency_hub_core/look/format";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 /**
  * The facts screen of «Кастомы» (customs facts spec §13) in words: an order's deadline, its tone,

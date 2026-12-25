@@ -2,19 +2,19 @@ import { Link, useNavigate } from "react-router";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { useModelApplications } from "@/api/modelApplications";
 import { useListState } from "@/components/layout/ListHistory";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { FindField } from "@/components/ui/FindField";
 import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@/components/ui/Segmented";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateTime, formatMomentAgo } from "@/lib/format";
-import { isPlainRowClick } from "@/lib/rowClick";
-import { MODEL_APPLICATION_STATUS } from "@/lib/statusWords";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatDateTime, formatMomentAgo } from "@agency_hub_core/look/format";
+import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { MODEL_APPLICATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
 
 /**
  * Команда → Анкеты: the agency site's model questionnaire, followed live (every

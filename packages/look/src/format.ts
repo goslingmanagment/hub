@@ -3,8 +3,7 @@
  * printed it (packages/shared/src/money.ts underneath, a real minus on top),
  * counts and percents the Russian way («9 840», «2,5 %»), dates «12 нояб., 06:27»,
  * ranges «28 окт. – 3 нояб.», durations «5 ч 7 мин», all in Moscow time. Pure
- * functions without React: the console and Workboard read them through
- * `@agency_hub_core/ui/format`, the runtime and the vendored clients directly.
+ * functions without React, for both web apps, the runtime and the vendored clients.
  */
 import {
   formatUsdFromMicroUsd,

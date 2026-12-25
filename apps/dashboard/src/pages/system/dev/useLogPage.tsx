@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pagination } from "@/components/shared/Pagination";
+import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 
 /** Slice the fetched history only after searching the full response. */
 export function useLogPage(scope: string, total: number) {

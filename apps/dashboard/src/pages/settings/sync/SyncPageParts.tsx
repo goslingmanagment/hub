@@ -1,6 +1,6 @@
 // What the collection screens share of a page: its one status line, as
 // `enginePageStatus` (Fansly) and `syncPageStatus` (OnlyFans) answer it. The word
-// on screen comes from `collectionWord` (lib/statusWords.ts) by `kind`.
+// on screen comes from `collectionWord` by `kind`.
 
 export type PageStatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 

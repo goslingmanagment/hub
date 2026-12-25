@@ -8,7 +8,6 @@ import type { PastedProxyOrder } from "@agency_hub_core/shared";
 import {
   pageBrowserProfileScreenshotUrl,
   sendPageBrowserProfileProxy,
-  useAdminModels,
   useClosePageBrowserProfile,
   useCreatePageThroughBrowser,
   useFinishPageBrowserProfileLogin,
@@ -17,13 +16,14 @@ import {
   usePinPageBrowserProfile,
   useStartPageBrowserProfileLogin,
   useVerifyPageBrowserProfile,
-} from "@/api/queries";
+} from "@/api/pageBrowserOnboarding";
+import { useAdminModels } from "@/api/adminPages";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton, Spinner } from "@/components/ui/Skeleton";
+import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { buildPageRoute } from "@/lib/navigation";
 import { ServerAdminCommand } from "@/components/shared/ServerAdminCommand";
 import { Card, Chip, LiveScreenshot, LoginForm, OpenLoginDialog, ToneChip } from "./loginParts.js";

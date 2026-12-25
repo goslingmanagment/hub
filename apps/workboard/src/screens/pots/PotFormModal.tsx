@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { PotFormula, PotParticipantPeriod, PotSummary, PotsListResponse } from "@agency_hub_core/contracts";
 import { Button, Checkbox, Field, Modal, Notice, Select, TextInput, toast } from "@agency_hub_core/ui";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 import { useMoneyOff } from "@/shared/rows/useBuilt";
 

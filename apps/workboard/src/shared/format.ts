@@ -1,7 +1,7 @@
-import { formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatMills, formatTimeOfDay } from "@agency_hub_core/look/format";
 
 /** Numbers and days as the shift's tables, charts and review write them, where the design system's own words differ
- * (`@agency_hub_core/ui/format`): no dot after a month, no space before «%», every wait to the second. */
+ * (`@agency_hub_core/look/format`): no dot after a month, no space before «%», every wait to the second. */
 
 export const money = (mills: number | null | undefined) => (mills == null ? "—" : formatMills(mills));
 /** Formatters are kept: the browser builds one for every `toLocaleString` with options, dozens of times the cost of using it. */

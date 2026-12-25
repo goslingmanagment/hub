@@ -1,6 +1,13 @@
 import { resolveFanLabelForScope, spenderTierOf, type SpenderTierName } from "@agency_hub_core/shared";
-import { daysRemaining, formatBusinessDateShort, formatDate, formatDateTime, formatDuration, transactionTypeLabel } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import {
+  daysRemaining,
+  formatBusinessDateShort,
+  formatDate,
+  formatDateTime,
+  formatDuration,
+  transactionTypeLabel,
+} from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 /** The words of a fan, one set for every list of the section (design/screens/fans-page.md §0.4). */
 

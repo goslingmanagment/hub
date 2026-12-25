@@ -1,4 +1,4 @@
-import { formatAgo, formatDay } from "../format.js";
+import { formatAgo, formatDay } from "@agency_hub_core/look/format";
 
 const DAY_MS = 86_400_000;
 

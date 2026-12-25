@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
 import { FindField } from "@/components/ui/FindField";
 import { datesFor } from "./report";
 import type { Account, Navigation } from "./directory";

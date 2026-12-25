@@ -3,12 +3,13 @@ import { ChevronRight } from "lucide-react";
 import { FindField } from "@/components/ui/FindField";
 import { Initials } from "@/components/ui/Initials";
 import { Link, useSearchParams } from "react-router";
-import { useAuthMe, useOverview } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
+import { useOverview } from "@/api/overview";
 import { useOfapiStatus } from "@/api/waiting";
-import { PLATFORM_WORD, PlatformBadge } from "@/components/shared/PlatformBadge";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { OFAPI_FROZEN_NOTE } from "@/lib/statusWords";
+import { PLATFORM_WORD, PlatformBadge } from "@agency_hub_core/ui/console/PlatformBadge";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/console/statusWords";
 import { useDashboardShell } from "./DashboardShellContext.js";
 import { usePageFilter } from "./usePageFilter.js";
 

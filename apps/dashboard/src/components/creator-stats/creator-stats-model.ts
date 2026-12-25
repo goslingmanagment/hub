@@ -1,8 +1,8 @@
 import type { CreatorStatsOverviewResponse } from "@agency_hub_core/contracts";
 import { millsDividedBy, type Mills } from "@agency_hub_core/shared";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 
-import { formatBusinessDateShort, formatDuration, formatSeconds } from "@/lib/format";
+import { formatBusinessDateShort, formatDuration, formatSeconds } from "@agency_hub_core/look/format";
 
 // The shapes «Статистика» draws, built from Fansly's own answers. Fansly sends a
 // row only for a day with activity: inside the span Hub has read, a day without a

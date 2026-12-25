@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronRight, Flame, Medal, Trophy } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
-import { formatDay, formatMills } from "@agency_hub_core/ui/format";
+import { formatDay, formatMills } from "@agency_hub_core/look/format";
 import { shiftPath, useBackState } from "@/shared/links";
 import { perHourMills, shiftPace } from "@/shared/metrics";
 import { normsOfQuality } from "@/shared/shiftNorms";

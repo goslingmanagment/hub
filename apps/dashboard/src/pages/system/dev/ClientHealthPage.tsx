@@ -1,16 +1,16 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
-import { useAdminClientHealth } from "@/api/queries";
-import { useScreenPeriod } from "@/components/layout/useScreenPeriod";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Segmented } from "@/components/ui/Segmented";
-import { Notice } from "@/components/ui/Notice";
+import { useAdminClientHealth } from "@/api/dev";
+import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { formatDayRange } from "@/lib/format";
+import { formatDayRange } from "@agency_hub_core/look/format";
 import {
   clientHealthPageModel,
   clientHealthRange,

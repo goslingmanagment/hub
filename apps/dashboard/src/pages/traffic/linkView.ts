@@ -1,7 +1,7 @@
 import type { OfLink, OfLinkHistoryResponse } from "@agency_hub_core/contracts";
-import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import { formatDayRange, formatMills, formatWeekdayDay } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatDayRange, formatMills, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { linkStateView } from "@/pages/marketing/ofLinksView";
 import { arrivalOf, clicksWord, dayHint, dayMonth, daySlots, fansWord, unreadWords, weekFigure, weekText, type DaySlot } from "./trafficDays.js";
 

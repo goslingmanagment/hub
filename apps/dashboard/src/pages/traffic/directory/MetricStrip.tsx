@@ -1,5 +1,5 @@
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { formatSignedPercent } from "@/lib/format";
+import { formatSignedPercent } from "@agency_hub_core/look/format";
 import { change, share, type Column, type PageData, type Reading } from "./pageMetrics";
 import type { Navigation } from "./directory";
 

@@ -1,5 +1,5 @@
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { Notice } from "@/components/ui/Notice";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 
 /** «Не удалось обновить. Показаны данные на 23:15.» with «Повторить»: the data stay. */
 export function StaleNotice({ at, retry, extra }: { at: number | string | undefined; retry: () => unknown; extra?: string }) {

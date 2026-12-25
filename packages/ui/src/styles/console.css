@@ -642,7 +642,7 @@
     .data-table td { white-space: nowrap; }
   }
 
-  /* ── Badges: six tones, the word from lib/statusWords.ts ─────────────── */
+  /* ── Badges: six tones, the word from console/statusWords.ts ─────────────── */
   .badge {
     display: inline-flex;
     align-items: center;

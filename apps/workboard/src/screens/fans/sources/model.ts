@@ -1,6 +1,6 @@
 import type { FanSourceRow, FanSourceView } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { formatMills } from "@agency_hub_core/ui/format";
+import { formatMills } from "@agency_hub_core/look/format";
 import { sumMills } from "@agency_hub_core/shared";
 
 export type Row = FanSourceRow;

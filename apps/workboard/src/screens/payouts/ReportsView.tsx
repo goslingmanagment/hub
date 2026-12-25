@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Badge, Chip, EmptyState, Facts, Mark, Money, PageLabels, Person, Table, Tooltip, type Column, type FactItem } from "@agency_hub_core/ui";
 import type { TeamLedgerReportsResponse } from "@agency_hub_core/contracts";
-import { formatDayRange, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatDayRange, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { postFlagWord } from "@agency_hub_core/ui/shiftReports";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { PersonLink } from "@/shared/links";

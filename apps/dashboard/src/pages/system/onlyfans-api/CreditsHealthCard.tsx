@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
-import { useAdminOfapiCreditsSummary, useAdminOfapiSpendComparison } from "@/api/queries";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { useAdminOfapiCreditsSummary, useAdminOfapiSpendComparison } from "@/api/adminOfapiCredits";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { formatDateTime, formatDay } from "@/lib/format";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { formatDateTime, formatDay } from "@agency_hub_core/look/format";
 import { credits, creditsToUsd, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
-import { ruPlural } from "@/lib/plural";
-import type { OfapiStatus } from "@/lib/statusWords";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 
 // The credit health of «Состояние»: the old «Состояние системы» and «Точность
 // проекций» of /ofapi-credits (design/screens/system.md §8, block 5).

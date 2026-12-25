@@ -1,4 +1,4 @@
-import { StatusPanel } from "@/components/shared/StatusPanel";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 
 /** When the current subset is empty, the user can keep the search and
  * widen just that filter. A search with no hits still offers a clean reset. */

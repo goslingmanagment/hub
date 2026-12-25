@@ -1,5 +1,5 @@
 import { CHATTER_SHIFT_END_IDLE_MINUTES, CHATTER_SHIFT_IDLE_PAUSE_MINUTES, CLIENT_ACTIVITY_LOST_MINUTES } from "@agency_hub_core/contracts";
-import { formatDuration, formatTimeOfDay } from "./format.js";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 
 /**
  * A shift going on, in words, by the hub's clock (`serverNow` of the read). A

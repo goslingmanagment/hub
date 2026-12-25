@@ -1,6 +1,6 @@
 import type { ConfigItem, ConfigViewResponse } from "@agency_hub_core/contracts";
 import type { AI_SETTINGS_EFFORTS, AiSettingsFeature } from "@agency_hub_core/shared";
-import { featureLabel } from "@/pages/account/accountView";
+import { featureLabel } from "@agency_hub_core/ui/account";
 import { seedValue } from "../ConfigurationEditors.js";
 import { parseTuning, TUNING_KEYS, type TuningKind } from "./featureSettingPatch.js";
 

@@ -1,21 +1,21 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import { useOfapiExportPages } from "@/api/ofapiExports";
 import { ofapiMediaActions, useOfapiMedia } from "@/api/ofapiMedia";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { Notice } from "@/components/ui/Notice";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@/components/ui/RowMenu";
-import { OFAPI_OFF_WORD } from "@/lib/statusWords";
+import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
+import { OFAPI_OFF_WORD } from "@agency_hub_core/ui/console/statusWords";
 import { useOfapi } from "../shared.js";
 import { OfapiOffBar } from "./OfapiOffBar.js";
-import { Segmented } from "@/components/ui/Segmented";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { FindField } from "@/components/ui/FindField";
 import { OfapiVaultListsCard } from "./OfapiVaultListsCard.js";
-import { formatBytes, formatDateTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatBytes, formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 const ready = (value: boolean | null) =>
   value === true ? "Готово" : value === false ? "Обрабатывается" : "Неизвестно";

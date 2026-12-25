@@ -6,7 +6,7 @@ import {
   checkNewPassword,
   previousBusinessDate,
 } from "@agency_hub_core/shared";
-import { ruPlural } from "./plural.js";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { CHATTER_SITE_ORIGIN } from "./sites.js";
 
 // One copy for the console's /join and Workboard's «Аккаунт и устройства»

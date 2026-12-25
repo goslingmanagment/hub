@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { kernel } from "@/shared/hub";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 const PAGE = 200;
 

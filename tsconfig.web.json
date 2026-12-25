@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["vite/client"],
+    "paths": {
+      "@/*": ["${configDir}/src/*"],
+      "@agency_hub_core/contracts": ["./packages/contracts/src/index.ts"],
+      "@agency_hub_core/look": ["./packages/look/src/index.ts"],
+      "@agency_hub_core/look/*": ["./packages/look/src/*"],
+      "@agency_hub_core/shared": ["./packages/shared/src/browser.ts"],
+      "@agency_hub_core/ui": ["./packages/ui/src/index.ts"],
+      "@agency_hub_core/ui/*": ["./packages/ui/src/*"],
+      "@kernel/sdk": ["./packages/sdk/src/index.ts"]
+    }
+  }
+}

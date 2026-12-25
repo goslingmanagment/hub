@@ -7,7 +7,7 @@ import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { pathSegment } from "@agency_hub_core/ui/path";
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
-import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/ui/format";
+import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/look/format";
 
 interface ChatPreviewPanelProps {
   pageLabel: string;

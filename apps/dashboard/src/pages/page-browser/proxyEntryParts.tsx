@@ -3,7 +3,7 @@ import { CheckCircle2, CircleAlert, RefreshCw, TriangleAlert } from "lucide-reac
 import type { PageBrowserEnvBody, PageBrowserProxyCheckBody, PageBrowserProxyCheckResponse } from "@agency_hub_core/contracts";
 import type { PastedProxyOrder } from "@agency_hub_core/shared";
 
-import { checkPageBrowserProxy } from "@/api/queries";
+import { checkPageBrowserProxy } from "@/api/pageBrowserDrafts";
 import { TONE_NOTICE } from "./loginParts.js";
 import { pageBrowserErrorText } from "./pageBrowserErrors.js";
 import { checkViewOf, envLine, maskedRows, proxyPreviewOf, type EnvFields } from "./proxyEntryView.js";
