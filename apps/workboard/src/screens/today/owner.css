@@ -1,3 +1,4 @@
+/* The sales above this board load personal-studio.css: how .cardhead, .listrow and .itemtitle change with the window is there. */
 .wb-studio .schedule {
   container-type: inline-size;
 }
@@ -197,23 +198,6 @@
   display: flex;
   flex-direction: column;
 }
-.wb-studio .overview .rows {
-  display: grid;
-  grid-template-rows: repeat(4, 1fr);
-  flex: 1;
-}
-.wb-studio .overview .listrow {
-  min-height: 59px;
-  font-size: 14px;
-  font-weight: 480;
-}
-.wb-studio .overview .listrow strong {
-  font-size: 20px;
-}
-.wb-studio .overview .itemtitle small {
-  font-size: 12px;
-  margin-top: 1px;
-}
 .wb-studio .remaining {
   color: var(--muted);
   font-size: 13px;
@@ -379,11 +363,6 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .wb-studio .overview .rows {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    column-gap: 32px;
-  }
 }
 @media (max-width: 690px) {
   .wb-studio .ownergrid .overview {
@@ -393,61 +372,14 @@
     display: flex;
     order: 2;
   }
-  .wb-studio .overview .rows {
-    display: block;
-  }
-}
-
-@media (min-width: 1600px) {
-  .wb-studio .homegrid {
-    grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr);
-  }
 }
 @media (max-width: 1150px) {
-  .wb-studio .homegrid {
-    grid-template-columns: minmax(0, 1.9fr) minmax(287px, 1fr);
-  }
-  .wb-studio .listrow {
-    gap: 10px;
-  }
-  .wb-studio .intro {
-    margin-bottom: 20px;
-  }
   .wb-studio .btn {
     font-size: 13px;
     padding: 8px 11px;
   }
 }
-@media (max-width: 1040px) {
-  .wb-studio .content {
-    padding-top: 23px;
-  }
-}
-@media (max-width: 820px) {
-  .wb-studio .homegrid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .wb-studio .inbox,
-  .wb-studio .quality {
-    grid-column: 1/-1;
-  }
-  .wb-studio .inbox {
-    grid-row: 2;
-  }
-  .wb-studio .actions {
-    gap: 7px;
-  }
-}
 @media (max-width: 690px) {
-  .wb-studio .content {
-    padding: 20px var(--gutter) calc(88px + env(safe-area-inset-bottom));
-  }
-  .wb-studio .intro {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 15px;
-    margin-bottom: 17px;
-  }
   .wb-studio .actions .btn {
     flex: 1;
     min-height: 41px;
@@ -455,24 +387,8 @@
     padding-inline: 8px;
     gap: 6px;
   }
-  .wb-studio .homegrid {
-    display: flex;
-    flex-direction: column;
-  }
-  .wb-studio .inbox {
-    order: -1;
-  }
-  .wb-studio .status {
-    font-size: 13px;
-  }
-  .wb-studio .cardhead .all {
-    font-size: 12px;
-  }
 }
 @media (max-width: 480px) {
-  .wb-studio .cardhead {
-    gap: 5px;
-  }
   .wb-studio .taskrow {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -506,12 +422,6 @@
   .wb-studio .taskrow .chev {
     display: none;
   }
-  .wb-studio .quality .cardhead {
-    flex-wrap: wrap;
-  }
-  .wb-studio .intro h1 {
-    font-size: 26px;
-  }
 }
 @media (max-width: 375px) {
   .wb-studio .actions .btn {
@@ -520,56 +430,9 @@
   .wb-studio .actions .btn svg {
     display: none;
   }
-  .wb-studio .status {
-    font-size: 12px;
-    gap: 6px;
-  }
   .wb-studio .taskrow .itemtitle small,
   .wb-studio .taskrow .when {
     font-size: 11px;
-  }
-}
-@media (max-width: 690px) {
-  .wb-studio .intro .status {
-    margin-top: 5px;
-  }
-}
-@media (max-height: 800px) and (min-width: 1041px) {
-  .wb-studio .content {
-    padding-top: 21px;
-  }
-  .wb-studio .intro {
-    margin-bottom: 19px;
-  }
-  .wb-studio .listrow {
-    min-height: 62px;
-    padding-block: 10px;
-  }
-  .wb-studio .inbox {
-    padding-block: 14px 7px;
-  }
-  .wb-studio .inbox .rows {
-    margin-top: 6px;
-  }
-}
-@media (min-width: 1400px) {
-  .wb-studio .itemtitle b {
-    font-size: 14.5px;
-  }
-  .wb-studio .all {
-    font-size: 13.5px;
-  }
-}
-@media (min-width: 1600px) {
-  .wb-studio .itemtitle b {
-    font-size: 15px;
-  }
-  .wb-studio .when,
-  .wb-studio .itemtitle small {
-    font-size: 13px;
-  }
-  .wb-studio .status {
-    font-size: 14px;
   }
 }
 
@@ -855,7 +718,6 @@
 .wb-studio .rSchedule .block.rNoSchedule { grid-column:1/-1 }
 .wb-studio .rSchedule .track { min-width: 0 }
 .wb-studio #home-schedule, .wb-studio #home-reviews { scroll-margin-top: 20px }
-.wb-studio .dailyDialogBody { display:grid; gap:15px; font-size:14px; color:var(--secondary) }
 @media(max-width: 1100px){
   .wb-studio .homegrid.ownergrid { grid-template-columns: minmax(0,1fr) }
   .wb-studio .homegrid.ownergrid > * { grid-column:1/-1 }

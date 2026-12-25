@@ -1133,23 +1133,6 @@
     min-width: 25px;
   }
 }
-@media (min-width: 1041px) and (max-height: 760px) {
-  .wb-studio .side .brandrow {
-    min-height: 60px;
-  }
-  .wb-studio .side .searchBar {
-    margin-block: 6px 15px;
-  }
-  .wb-studio .side .rule {
-    margin-block: 11px;
-  }
-  .wb-studio .side .sideFoot {
-    padding-top: 12px;
-  }
-  .wb-studio .side .profile {
-    padding-block: 12px;
-  }
-}
 @media (max-height: 680px) {
   .wb-studio .dLocked {
     --thread-min: 225px;

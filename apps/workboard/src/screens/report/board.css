@@ -343,7 +343,7 @@
 .rb .more{margin:-2px -8px -2px auto;padding:2px 8px;border-radius:6px;font-size:13px;line-height:20px;font-weight:500;color:var(--l2)}
 .rb .more:hover,.rb .more[aria-expanded="true"]{background:var(--fill);color:var(--l1)}
 .rb .sum-v{margin-top:4px;font:600 36px/44px var(--display);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
-.rb .sum-was,.rb .sum-s{font-size:15px;line-height:22px;color:var(--l2);font-variant-numeric:tabular-nums}
+.rb .sum-s{font-size:15px;line-height:22px;color:var(--l2);font-variant-numeric:tabular-nums}
 .rb .sum-s{margin-top:2px}
 .rb .sum-s s{color:var(--l3)}
 .rb .sum-s .lk{font-size:inherit}

@@ -31,7 +31,6 @@
 .wb-studio .dailyJournal > header,
 .wb-studio .dailyFoldTotal,
 .wb-studio .dailyReturn,
-.wb-studio .dailyDialog header,
 .wb-studio .dailyActions,
 .wb-studio .dailyLines > div,
 .wb-studio .dsMore,
@@ -616,36 +615,6 @@
 .wb-studio .dsMore span {
   margin-right: auto;
 }
-.wb-studio .dailyDialog {
-  color: var(--text);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  box-shadow: 0 12px 64px #0003;
-  width: min(460px, calc(100vw - 28px));
-  padding: 0;
-  max-height: 88dvh;
-  overscroll-behavior: contain;
-}
-.wb-studio .dailyDialog::backdrop {
-  background: #0b0b1190;
-  backdrop-filter: blur(4px);
-}
-.wb-studio .dailyDialog > div {
-  padding: var(--pad);
-}
-.wb-studio .dailyDialog header {
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.wb-studio .dailyDialog header .iconbtn {
-  margin-right: -6px;
-}
-.wb-studio .dailyDialog h3 {
-  margin-top: 18px;
-  font-size: 14px;
-}
 .wb-studio .dailyLines {
   margin: 10px 0 13px;
 }
@@ -676,14 +645,6 @@
   color: var(--muted);
   font-size: 12.5px;
 }
-.wb-studio .dailyDialog p {
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.51;
-}
-.wb-studio .dailyDialog p + p {
-  margin-top: 9px;
-}
 .wb-studio .dailyDates {
   display: flex;
   gap: 12px;
@@ -706,9 +667,6 @@
   background: var(--inset);
   padding: 10px;
   font-size: 14px;
-}
-.wb-studio .dailyDialog p[role='alert'] {
-  color: var(--red);
 }
 .wb-studio .dailyActions {
   justify-content: flex-end;
@@ -1397,9 +1355,6 @@
   }
   .wb-studio .dsMore span {
     display: none;
-  }
-  .wb-studio .dailyDialog > div {
-    padding: 16px;
   }
 }
 @media (max-width: 690px) {
