@@ -165,6 +165,14 @@ export class PulseFans {
     const thread = async (page: PulsePageName, fan: PulseFanName) =>
       Number(((await teams.query("select id from page_dm_threads where platform_account_id=$1 and fan_id=$2", [pages[page], fans[fan]])).rows[0] as { id: string }).id);
     const [alex, cole, dan] = [await thread("mia-1", "alex"), await thread("mia-1", "cole"), await thread("mia-1", "dan")];
+    // Both paths to a live hand: a working chatter with a page grant and the team's lead.
+    // Changes to the person, the login, the grant or the team must retire the hand on every sibling.
+    for (const [member, chat, user] of [[fans.alex, alex, users.anna], [fans.dan, dan, users.lena], [fans.ben, await thread("mia-1", "ben"), users.carl]] as const) {
+      await this.insert("fan_contact_entries", {
+        model_id: teams.models.mia, page_id: pages["mia-1"], thread_id: chat, fan_id: member, slot: "holder",
+        revision: 1, changed_by: user, holder: user, changed_at: ago(0.1),
+      });
+    }
     await this.insert("fan_pulse_dates", { page_id: pages["mia-1"], thread_id: alex, fan_id: fans.alex, revision: 1, changed_by: users.anna, review_day: "2026-12-20", purpose: "topic", changed_at: ago(5) });
     await this.insert("fan_pulse_reviews", {
       page_id: pages["mia-1"], thread_id: alex, fan_id: fans.alex, reviewed_at: ago(4), assessment: {

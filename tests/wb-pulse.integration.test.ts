@@ -90,6 +90,7 @@ describe("the rows of «Пульс»", () => {
   it("give each reader these fields and no others", async (context) => {
     if (!testDb) return context.skip();
     const of = (group: string, ...fields: string[]) => fields.map((field) => `${group}.${field}`);
+    const turn = ["count", "last", "media", "question", "questions", "since"];
     const pulse = [
       ...of("access", "attemptedAt", "issue", "missingSince", "publicCheckedAt", "signal", "signalAt"), "historyPaused", "stopAt",
       "account", "acknowledged", "acknowledgedAt", "answered", "attempts", "author", "caution", "checkedAt", "conversation", "cue", "daily[]", "dispatch", "dispatchedAt", "dispatchedBy",
@@ -99,6 +100,11 @@ describe("the rows of «Пульс»", () => {
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
       ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
+      ...of("reading", "asked.match", "asked.ref", "attempts", "event.day", "event.kind", "event.ref", "gap", "latest",
+        "nuances[]", "order", "other", "questions", "signature", "starts[]", "topic.kind", "topic.ref"),
+      ...of("reading.lines[]", "at", "author", "media", "ref", "side", "text"),
+      ...of("reading.fan", ...turn), ...of("reading.us", ...turn),
+      ...of("reading.work.holder", "revision", "active", "mine", "name", "at", "page"),
       ...of("metrics", "active28", "baseDays", "careDays", "contactDays", "days", "declining", "earlyDays", "hour", "hourHits", "lastPurchase", "lastTipMills", "payDays", "payDrop", "payThreshold", "pendingSince",
         "prior30Mills", "regular", "replyHours", "returnGapHours", "spend30Mills", "startDays", "starts[]", "tip7Mills", "upper", "usualReplyMinutes"),
       "review", ...of("review", "at", "caution", "changed", "disposition", "expired", "guarded", "scope"), ...of("review.checkpoint", "at", "author", "fan", "first", "fundraiser", "outcome", "prior", "team"),
@@ -122,6 +128,11 @@ describe("the rows of «Пульс»", () => {
     await hide(true);
     try {
       expect((await fansOf("carl")).eve).toMatchObject({ historyPaused: true, access: { issue: "hidden" }, shift: false });
+      expect((await fansOf("carl")).eve.reading).toBeUndefined();
+      const { alex, dan, ben } = await fansOf("anna");
+      expect(alex.reading?.work.holder).toMatchObject({ active: true, mine: true });
+      expect(dan.reading?.work.holder).toMatchObject({ active: true, mine: false });
+      expect(ben.reading?.work.holder).toMatchObject({ active: true, mine: false });
       for (const login of ["boss", "lena", "anna"] as const) {
         const viewer = await viewerOf(login);
         for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen(login)[kind]);
