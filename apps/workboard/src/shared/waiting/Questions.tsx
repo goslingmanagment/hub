@@ -10,6 +10,7 @@ import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { useTeamPeople } from "@/shared/people";
 import { useTeamQuestion, useTeamQuestions } from "./myQuestions";
+import "./waiting.css";
 
 /**
  * Вопросы тому, кто решает (products plan §4.6), Workboard's door: «Спросить» in «Ждут вас» asks the decider of the

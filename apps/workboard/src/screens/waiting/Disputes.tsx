@@ -13,6 +13,8 @@ import { ChainMoney } from "@/shared/saleChain";
 import { useMe } from "@/shared/useMe";
 import { useNobodySales, useOffPlatform, useUnlinkedDecisions } from "./data";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
+import "@/shared/waiting/waiting.css";
+import "./disputes.css";
 
 /**
  * «Ждут вас» of the owner, package G: the dispute of a sale (both statements,

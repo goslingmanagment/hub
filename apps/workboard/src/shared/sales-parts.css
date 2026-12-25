@@ -3,6 +3,11 @@
  * chatter's own «Смены → Мои» both draw (shared/SalesParts.tsx). Tokens only.
  */
 @layer components {
+  .people-kind .ui-page,
+  .people-fan .ui-page {
+    font-variant-numeric: normal;
+  }
+
   .people-kinds {
     display: flex;
     flex-direction: column;

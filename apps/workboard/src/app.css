@@ -432,7 +432,7 @@
    * line under it: on Workboard the accent is clay, a hue next to the error red, and stays for where one is (the
    * current menu item, tabs, the main button, focus, a picked chip). Hub's console keeps its own links.
    */
-  :root[data-product="workboard"] :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link) {
+  :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link) {
     color: var(--ui-text);
     text-decoration: underline;
     text-decoration-color: var(--ui-line-strong);
@@ -440,7 +440,7 @@
     text-underline-offset: 3px;
   }
 
-  :root[data-product="workboard"] :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link):hover {
+  :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link):hover {
     text-decoration-color: currentColor;
   }
 

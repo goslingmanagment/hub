@@ -1,0 +1,522 @@
+/* The windows that decide whose a sale is (Disputes.tsx): the two sides, the split, a sale past the platform. Tokens only. */
+@layer components {
+  .wt-modal__block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-2);
+  }
+
+  .wt-modal__title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-2);
+    margin: 0;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+    font-weight: 600;
+  }
+
+  .wt-modal__hint {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  /* The sale: page, fan, kind, when, and its net on the right. */
+  .wt-sale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-1) var(--ui-space-3);
+    margin: 0;
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border-radius: var(--ui-radius);
+    background: var(--ui-hover-soft);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .wt-sale__kind,
+  .wt-sale__when {
+    color: var(--ui-text-2);
+  }
+
+  .wt-sale__money {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-home {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-home__label {
+    color: var(--ui-text);
+    font-weight: 500;
+  }
+
+  /*
+   * The two sides of a dispute: Workboard's clay and the series blue, of a near brightness (neither side looks heavier).
+   * Local names on the two blocks (the window is a portal in <body>), never new tokens; only dots and the bar take them.
+   */
+  .wt-parties,
+  .wt-split-card {
+    --side-a: var(--ui-accent);
+    --side-b: var(--ui-series-1);
+  }
+
+  .wt-side-dot {
+    flex: none;
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--ui-space-2);
+    border-radius: 50%;
+    vertical-align: 1px;
+  }
+
+  .wt-side-dot.is-a {
+    background: var(--side-a);
+  }
+
+  .wt-side-dot.is-b {
+    background: var(--side-b);
+  }
+
+  /* The two people side by side: what each said, what their report counts. */
+  .wt-parties {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--ui-space-3);
+  }
+
+  .wt-party {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-1);
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+  }
+
+  .wt-party__name {
+    margin: 0;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+    font-weight: 600;
+  }
+
+  .wt-party__says {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ui-text);
+  }
+
+  .wt-party__counted {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-facts {
+    margin: 0;
+    padding: var(--ui-space-2) var(--ui-space-3);
+    border-radius: var(--ui-radius);
+    background: var(--ui-hover-soft);
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    list-style: none;
+  }
+
+  .wt-facts li + li {
+    margin-top: 2px;
+  }
+
+  /* The answers: each says what it gives under its name. */
+  .wt-outcomes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--ui-space-2);
+  }
+
+  .wt-outcome {
+    height: auto;
+    min-height: 52px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    padding-block: var(--ui-space-2);
+    text-align: left;
+    white-space: normal;
+  }
+
+  .wt-outcome__label {
+    font-weight: 600;
+  }
+
+  .wt-outcome__gives {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-warn {
+    padding: var(--ui-space-2) var(--ui-space-3);
+    border: 1px solid var(--ui-warn-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-warn-soft);
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  /* «Своя пропорция»: presets, a field a side, the slider over the two-coloured bar, the press that names both. */
+  .wt-split-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px var(--ui-space-4) var(--ui-space-4);
+    border: 1px solid var(--ui-line);
+    border-radius: 12px;
+    background: var(--ui-hover-soft);
+    color: var(--ui-text);
+  }
+
+  .wt-split-h {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-3);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .wt-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wt-pct:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+
+  .wt-sides {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-4);
+  }
+
+  .wt-side {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-2);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .wt-side .wt-side-dot {
+    margin-right: 0;
+  }
+
+  .wt-nm {
+    font-weight: 600;
+  }
+
+  .wt-u {
+    color: var(--ui-text-2);
+  }
+
+  .wt-pct {
+    width: 56px;
+    height: 36px;
+    padding: 0 6px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-pct[aria-invalid="true"] {
+    border-color: var(--ui-warn-line);
+    box-shadow: 0 0 0 3px var(--ui-warn-soft);
+  }
+
+  .wt-usd {
+    min-width: 7ch;
+    color: var(--ui-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-side.is-b .wt-usd {
+    text-align: right;
+  }
+
+  .wt-usd.is-dim {
+    color: var(--ui-text-3);
+  }
+
+  /* The bar under the slider: side A's part, 2 px of the window's own colour, side B's. */
+  .wt-track {
+    --th: 20px;
+    position: relative;
+    height: 24px;
+  }
+
+  .wt-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 8px;
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    transition: opacity 0.18s;
+  }
+
+  .wt-bar .a {
+    flex: none;
+    width: calc(var(--th) / 2 + (100% - var(--th)) * var(--p) - 1px);
+    border-radius: 4px 2px 2px 4px;
+    background: var(--side-a);
+  }
+
+  .wt-bar .b {
+    flex: 1;
+    border-radius: 2px 4px 4px 2px;
+    background: var(--side-b);
+  }
+
+  .wt-track.is-dim .wt-bar {
+    opacity: 0.35;
+  }
+
+  .wt-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .wt-range::-webkit-slider-runnable-track {
+    height: 24px;
+    border: 0;
+    background: transparent;
+  }
+
+  .wt-range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: var(--ui-raised);
+    box-shadow: 0 0 0 2px var(--ui-text-2), 0 1px 3px rgb(0 0 0 / 0.25);
+    appearance: none;
+  }
+
+  .wt-range::-moz-range-track {
+    height: 24px;
+    border: 0;
+    background: transparent;
+  }
+
+  .wt-range::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ui-raised);
+    box-shadow: 0 0 0 2px var(--ui-text-2), 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  .wt-range:focus {
+    outline: 0;
+  }
+
+  .wt-range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 6px var(--ui-accent-soft);
+  }
+
+  .wt-range:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 6px var(--ui-accent-soft);
+  }
+
+  .wt-split-msg {
+    min-height: 20px;
+    margin-top: -2px;
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .wt-split-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-4);
+  }
+
+  .wt-sum {
+    flex: 1 1 220px;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-sum.is-rule {
+    color: var(--ui-warn-text);
+  }
+
+  .wt-split-go {
+    min-width: 30ch;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 559px) {
+    .wt-side,
+    .wt-side.is-b {
+      flex: 1 1 100%;
+    }
+
+    .wt-side.is-b {
+      justify-content: flex-end;
+    }
+
+    .wt-split-go {
+      min-width: 0;
+      width: 100%;
+    }
+  }
+
+  /* «Мимо площадки»: a line, the page it counts on, the two answers. */
+  .wt-off__head {
+    margin: 0;
+  }
+
+  .wt-off__total {
+    color: var(--ui-text-2);
+  }
+
+  .wt-offs {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .wt-off {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-3);
+    padding: var(--ui-space-3) 0;
+    border-bottom: 1px solid var(--ui-line-soft);
+  }
+
+  .wt-off__what,
+  .wt-off__why {
+    margin: 0;
+  }
+
+  .wt-off__why {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-off__act {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+  }
+
+  /* A list of sales: when, what, how much (and an action). */
+  .wt-nobody {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .wt-nobody__line {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    gap: var(--ui-space-3);
+    padding: var(--ui-space-2) 0;
+    border-bottom: 1px solid var(--ui-line-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-nobody__line--rich {
+    grid-template-columns: 132px minmax(0, 1fr) auto;
+    row-gap: var(--ui-space-2);
+  }
+
+  .wt-nobody__act {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+  }
+
+  .wt-nobody__pick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-2);
+  }
+
+  .wt-nobody__when {
+    color: var(--ui-text-3);
+  }
+
+  .wt-nobody__what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--ui-space-3);
+    min-width: 0;
+  }
+
+  .wt-nobody__why {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-nobody__total {
+    margin: 0;
+    text-align: right;
+  }
+
+  .wt-unlinked__id {
+    align-self: center;
+  }
+}
