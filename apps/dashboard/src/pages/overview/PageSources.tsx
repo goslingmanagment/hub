@@ -27,7 +27,7 @@ function AudienceCount({ value, available, to, title, frozen }: {
   title: string;
   frozen: boolean;
 }) {
-  if (!available || value == null) return <span className="text-text-muted" title="Значения нет">—</span>;
+  if (!available || value == null) return <span className="text-ink-3" title="Значения нет">—</span>;
   return (
     <span className="audience-cell">
       <Link className="money-link" to={to} title={title}>{formatCount(value)}</Link>
@@ -70,11 +70,11 @@ function AudienceNow({ page, backTo, ofapi }: { page: PageRow; backTo: string; o
   const fansly = page.catalog?.platform === "fansly";
   const count = (metric: typeof paid) => (metric?.available && metric.value !== null ? formatCount(metric.value) : "—");
   return (
-    <span className="text-text-secondary">
+    <span className="text-ink-2">
       Сейчас:{" "}
-      <Link className="money-link text-text-primary" to={buildSubscriberRoute(page.pageLabel, "paid", backTo)}>{count(paid)} платных</Link>
+      <Link className="money-link text-ink" to={buildSubscriberRoute(page.pageLabel, "paid", backTo)}>{count(paid)} платных</Link>
       {" · "}
-      <Link className="money-link text-text-primary" to={fansly ? buildFansRoute("followers", page.pageLabel) : buildSubscriberRoute(page.pageLabel, "free", backTo)}>
+      <Link className="money-link text-ink" to={fansly ? buildFansRoute("followers", page.pageLabel) : buildSubscriberRoute(page.pageLabel, "free", backTo)}>
         {count(free)} бесплатных
       </Link>
       {frozenAudience(page.catalog?.platform ?? page.platform, ofapi) && `, ${OFAPI_FROZEN_NOTE}`}

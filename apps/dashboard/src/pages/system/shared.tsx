@@ -74,11 +74,11 @@ export function freshOf(query: { dataUpdatedAt: number; isFetching: boolean; ref
 
 /** «3 нояб., 14:05» over «8 ч назад»: an instant in a cell. */
 export function WhenCell({ at }: { at: string | null | undefined }) {
-  if (!at) return <span className="text-text-secondary">—</span>;
+  if (!at) return <span className="text-ink-2">—</span>;
   return (
     <>
-      <span className="block whitespace-nowrap">{formatDateTime(at, { yearUnlessCurrent: true })}</span>
-      <span className="cell-second whitespace-nowrap">{formatAgo(at)}</span>
+      <span className="block md:whitespace-nowrap">{formatDateTime(at, { yearUnlessCurrent: true })}</span>
+      <span className="cell-second">{formatAgo(at)}</span>
     </>
   );
 }
@@ -111,13 +111,13 @@ export { platformName };
 
 /** «23:41» over «5 мин назад»: a moment in a narrow cell. */
 export function MomentCell({ at, empty = "—" }: { at: string | null | undefined; empty?: string }) {
-  if (!at) return <span className="text-text-secondary">{empty}</span>;
+  if (!at) return <span className="text-ink-2">{empty}</span>;
   const text = formatMomentAgo(at);
   const cut = text.lastIndexOf(", ");
   return (
     <>
-      <span className="block whitespace-nowrap">{text.slice(0, cut)}</span>
-      <span className="cell-second whitespace-nowrap">{text.slice(cut + 2)}</span>
+      <span className="block md:whitespace-nowrap">{text.slice(0, cut)}</span>
+      <span className="cell-second">{text.slice(cut + 2)}</span>
     </>
   );
 }

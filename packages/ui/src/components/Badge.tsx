@@ -34,12 +34,3 @@ export function Badge({ tone, bare = false, title, className, children }: {
 export function StatusDot({ tone, label }: { tone: Tone; label?: string }) {
   return <span role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} title={label} className={cx("ui-dot", `ui-dot--${tone}`)} />;
 }
-
-/** The number of what waits for the owner (the menu's count). `quiet`: a count, not a call. */
-export function CountBadge({ value, quiet = false, label }: { value: number; quiet?: boolean; label?: string }) {
-  return (
-    <span className={cx("ui-count", quiet && "ui-count--quiet")} aria-label={label} title={label}>
-      {value > 99 ? "99+" : value.toLocaleString("ru-RU")}
-    </span>
-  );
-}

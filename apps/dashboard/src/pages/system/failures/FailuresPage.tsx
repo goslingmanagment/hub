@@ -45,7 +45,7 @@ function FailureDot({ item, off }: { item: NotificationsIncidentItem; off: boole
 function DeliveryCell({ item }: { item: NotificationsIncidentItem }) {
   const word = deliveryWord(item);
   if (word.look === "warning") return <span className="badge badge-bare badge-warning">{word.text}</span>;
-  return <span className={word.look === "quiet" ? "text-text-secondary" : undefined}>{word.text}</span>;
+  return <span className={word.look === "quiet" ? "text-ink-2" : undefined}>{word.text}</span>;
 }
 
 function FailureRows({ items, off, onOpen, onClose, closing }: {
@@ -94,18 +94,18 @@ function FailureRows({ items, off, onOpen, onClose, closing }: {
                   <span className="cell-second sys-clamp">{second}</span>
                   {item.stream && <span className="cell-second">поток: {syncStreamLabel(item.stream)}</span>}
                 </td>
-                <td className="whitespace-nowrap">
+                <td className="md:whitespace-nowrap">
                   {item.pageLabel
-                    ? <Link to={buildPageRoute(item.pageLabel)} className="sys-row-link font-medium">{item.pageLabel}</Link>
-                    : <span className="text-text-secondary">Вся система</span>}
+                    ? <Link to={buildPageRoute(item.pageLabel)} className="sys-row-link">{item.pageLabel}</Link>
+                    : <span className="text-ink-2">Вся система</span>}
                 </td>
                 <td className="sys-col-opened">
                   <WhenCell at={item.openedAt} />
                   {!open && item.resolvedAt && (
-                    <span className="cell-second whitespace-nowrap">закрыт {formatDateTime(item.resolvedAt, { yearUnlessCurrent: true })}</span>
+                    <span className="cell-second">закрыт {formatDateTime(item.resolvedAt, { yearUnlessCurrent: true })}</span>
                   )}
                 </td>
-                <td className="sys-col-telegram whitespace-nowrap"><DeliveryCell item={item} /></td>
+                <td className="sys-col-telegram md:whitespace-nowrap"><DeliveryCell item={item} /></td>
                 <td className="sys-actions">
                   <div className="sys-actions-inner">
                     {fix

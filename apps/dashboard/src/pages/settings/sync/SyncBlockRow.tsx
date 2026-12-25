@@ -23,7 +23,7 @@ export function SyncBlockProgress({ block }: { block: SyncBlockStatus }) {
           )
           : <div className={`h-full w-[35%] animate-pulse rounded-full ${getBlockProgressFillClass(block)}`} />}
       </div>
-      {caption && <span className="text-xs text-text-muted">{caption}</span>}
+      {caption && <span className="text-13 text-ink-3">{caption}</span>}
     </div>
   );
 }

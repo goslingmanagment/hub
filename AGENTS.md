@@ -17,7 +17,8 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
 
 ## Frontend
 - Two apps (`apps/dashboard`, `apps/workboard`), one kit: `packages/ui`. A new look is a prop of its component, never a second
-  component. Values of colour, size and radius live in `packages/look/src/tokens.ts`; the CSS copies are generated.
+  component. Values of colour, size and radius live in `packages/look/src/tokens.ts`; the CSS is generated from them, the one
+  Tailwind theme too (`text-14`, `text-ink-2`): a stock class (`text-sm`, `max-w-md`, `bg-blue-500`) draws nothing.
 - A file stands with its user: one screen's in its folder, two screens' in `shared/`, both apps' in `packages/ui`. No files that
   only re-export. ESLint holds the walls: app ↔ app, `packages/ui` → an app, Workboard's screen → another screen.
 - Workboard's first files of screens are listed in `apps/runtime/src/workboard/screens.ts`: rename them together.

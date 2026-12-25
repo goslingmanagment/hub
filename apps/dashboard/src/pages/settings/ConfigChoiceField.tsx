@@ -30,20 +30,20 @@ function ConfigPageChoices(props: ConfigChoiceProps) {
   // Unknown/retired labels are retained until the owner deliberately removes them.
   const choices = [...new Set([...labels, ...selected])];
   const unavailable = !query.data || query.isError;
-  return <div className="min-w-0 w-full"><fieldset className="rounded-[var(--radius-button)] border border-border p-3" disabled={props.disabled || unavailable} aria-invalid={props.invalid}>
-    <legend className="px-1 text-sm font-medium">Выбранные страницы</legend>
+  return <div className="min-w-0 w-full"><fieldset className="rounded-[var(--ui-radius)] border border-line p-3" disabled={props.disabled || unavailable} aria-invalid={props.invalid}>
+    <legend className="px-1 text-14 font-medium">Выбранные страницы</legend>
     <div className="max-h-52 space-y-1 overflow-y-auto">
-      {choices.map((label) => <label key={label} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-text-primary">
+      {choices.map((label) => <label key={label} className="flex min-h-9 cursor-pointer items-center gap-2 text-14 text-ink">
         <input type="checkbox" className="size-4 accent-accent" checked={selected.includes(label)} onChange={(event) => props.onChange(serializeConfigPages(props.configKey, event.target.checked ? [...selected, label] : selected.filter((entry) => entry !== label)))} />
-        <span>{label}{query.data && !labels.includes(label) && <span className="text-text-secondary"> · нет в текущем каталоге</span>}</span>
+        <span>{label}{query.data && !labels.includes(label) && <span className="text-ink-2"> · нет в текущем каталоге</span>}</span>
       </label>)}
     </div>
-    {query.isLoading && <p role="status" className="text-sm text-text-secondary">Загружаем страницы…</p>}
-    {query.isError && <p role="alert" className="text-sm text-danger">Не удалось обновить каталог. Ваш выбор не потерян.</p>}
-    {!unavailable && choices.length === 0 && <p className="text-sm text-text-secondary">В каталоге нет страниц Fansly.</p>}
-    {!unavailable && !selected.length && <p className="mt-2 text-sm text-text-secondary">{scope.none ? "Ни одной страницы: сохранение выключит эту проверку." : "Чтобы отключить функцию, используйте её переключатель. Для сохранения списка выберите хотя бы одну страницу."}</p>}
+    {query.isLoading && <p role="status" className="text-14 text-ink-2">Загружаем страницы…</p>}
+    {query.isError && <p role="alert" className="text-14 text-bad">Не удалось обновить каталог. Ваш выбор не потерян.</p>}
+    {!unavailable && choices.length === 0 && <p className="text-14 text-ink-2">В каталоге нет страниц Fansly.</p>}
+    {!unavailable && !selected.length && <p className="mt-2 text-14 text-ink-2">{scope.none ? "Ни одной страницы: сохранение выключит эту проверку." : "Чтобы отключить функцию, используйте её переключатель. Для сохранения списка выберите хотя бы одну страницу."}</p>}
     {includesFuturePages && (
-      <p className="mt-2 text-sm text-text-secondary">
+      <p className="mt-2 text-14 text-ink-2">
         {props.isDraft ? "Этот список разрешает" : "Сейчас разрешены"} все страницы, включая будущие. После выбора сохранится только конкретный список.
       </p>
     )}

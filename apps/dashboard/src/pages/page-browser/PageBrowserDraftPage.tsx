@@ -207,14 +207,14 @@ export function PageBrowserDraftPage() {
                 <p role="alert" className="field-error">У страницы {chosenPage.label} нет прокси, а задать его из консоли сейчас нельзя. Это делает администратор сервера.</p>
               ) : (
                 <p className="login-text">
-                  Прокси страницы: <span className="font-mono text-text-primary">{maskedLine(chosenPage.proxy)}</span>. Браузер выйдет через неё.
+                  Прокси страницы: <span className="font-mono text-ink">{maskedLine(chosenPage.proxy)}</span>. Браузер выйдет через неё.
                 </p>
               )
             ) : (
               <>
                 {storedProxy !== null && (
                   <div className="connect-saved">
-                    <span>Сохранена: <span className="font-mono text-text-primary">{maskedLine(storedProxy)}</span></span>
+                    <span>Сохранена: <span className="font-mono text-ink">{maskedLine(storedProxy)}</span></span>
                     <button type="button" className="btn btn-sm" onClick={() => { setReplacing(!replacing); setText(""); check.reset(); }}>{replacing ? "Оставить сохранённую" : "Заменить"}</button>
                   </div>
                 )}

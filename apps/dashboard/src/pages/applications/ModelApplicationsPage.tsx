@@ -104,15 +104,15 @@ export function ModelApplicationsPage() {
                   {rows.map((item) => (
                     <tr key={item.ref} className="team-row-link" onClick={(event) => open(event, item.ref)}>
                       <td>
-                        <Link to={`/team/applications/${item.ref}`} className="hub-person team-link font-medium">
+                        <Link to={`/team/applications/${item.ref}`} className="hub-person team-link">
                           <Initials name={item.name || "?"} />
                           {item.name ?? "Без имени"}
                         </Link>
                       </td>
                       <td><FillingProgress item={item} /></td>
                       <td className="team-text-cell">{item.section ?? <span className="team-muted">—</span>}</td>
-                      <td className="muted whitespace-nowrap">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
-                      <td className="muted whitespace-nowrap" title={formatDateTime(item.updatedAt)}>{formatMomentAgo(item.updatedAt, now)}</td>
+                      <td className="muted">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
+                      <td className="muted" title={formatDateTime(item.updatedAt)}>{formatMomentAgo(item.updatedAt, now)}</td>
                       <td className="status-col"><StatusBadge status={applicationStatusWord(item)} /></td>
                     </tr>
                   ))}

@@ -56,7 +56,7 @@ export function Tooltip({ content, children, className = "", focusable = false }
             <div
               id={tooltipId}
               role="tooltip"
-              className="chart-tooltip max-w-xs whitespace-normal"
+              className="chart-tooltip whitespace-normal"
             >
               {content}
             </div>

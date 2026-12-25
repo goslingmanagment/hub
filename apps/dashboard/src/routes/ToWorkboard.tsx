@@ -12,7 +12,7 @@ export function LeaveForWorkboard({ href, words = "Открываем Workboard�
   useLayoutEffect(() => {
     window.location.replace(href);
   }, [href]);
-  return <div role="status" className="flex items-center justify-center h-full py-20 text-text-muted">{words}</div>;
+  return <div role="status" className="flex items-center justify-center h-full py-20 text-ink-3">{words}</div>;
 }
 
 /** An old address of «Команда» (`/team/*`, `/held-sends`): its Workboard screen (lib/workboard.ts), on the team's name. */

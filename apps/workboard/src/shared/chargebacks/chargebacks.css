@@ -195,7 +195,7 @@
   }
 
   .cb-partial__err {
-    color: var(--ui-bad-text, var(--ui-warn-text));
+    color: var(--ui-bad-text);
     font-size: var(--ui-fs-13);
   }
 

@@ -16,7 +16,7 @@ export function Stat({ label, value, meta, to }: {
       {meta && <p className="stat-meta">{meta}</p>}
     </>
   );
-  return to ? <Link to={to} className="stat block">{body}</Link> : <div className="stat">{body}</div>;
+  return to ? <Link to={to} className="stat">{body}</Link> : <div className="stat">{body}</div>;
 }
 
 /** One strip with hairlines, not a row of frames. The first tile answers the

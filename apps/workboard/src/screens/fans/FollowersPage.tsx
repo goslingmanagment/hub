@@ -116,10 +116,10 @@ export function FollowersPage() {
                               ? <div className="fan-cell-sub">без автопродления с {formatDate(follower.autoRenewOffDetectedAt)}</div>
                               : sub.second && <div className="fan-cell-sub">{sub.second}</div>}
                           </>
-                        ) : <span className="text-text-muted">Не подписан</span>}
+                        ) : <span className="text-ink-3">Не подписан</span>}
                       </td>
                       <td className="num">
-                        <div className={follower.totalSpentCents === 0 ? "text-text-muted" : undefined}>{formatUsdFromCents(follower.totalSpentCents)}</div>
+                        <div className={follower.totalSpentCents === 0 ? "text-ink-3" : undefined}>{formatUsdFromCents(follower.totalSpentCents)}</div>
                         {follower.totalSpentCents > 0 && follower.lastTransactionAt && <div className="fan-cell-sub">{formatAgo(follower.lastTransactionAt)}</div>}
                       </td>
                       <td className="fan-dm">
@@ -131,14 +131,14 @@ export function FollowersPage() {
                             </div>
                             {dm.lastMessagePreview && <div className="fan-cell-sub fan-preview" title={dm.lastMessagePreview}>{dm.lastMessagePreview}</div>}
                           </>
-                        ) : <span className="text-text-muted">Нет переписки</span>}
+                        ) : <span className="text-ink-3">Нет переписки</span>}
                       </td>
                       <td>
                         {follower.presence.status === "active_now"
                           ? <span className="fan-online"><span className="status-dot status-dot-ok" aria-hidden="true" />Онлайн</span>
                           : follower.presence.status === "recently_active"
                             ? "Недавно"
-                            : follower.presence.lastSeenAt ? formatAgo(follower.presence.lastSeenAt) : <span className="text-text-muted">Нет данных</span>}
+                            : follower.presence.lastSeenAt ? formatAgo(follower.presence.lastSeenAt) : <span className="text-ink-3">Нет данных</span>}
                       </td>
                     </tr>
                   );

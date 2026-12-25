@@ -268,7 +268,7 @@ export function TelegramCard({ settings, isError, update, sendTest }: {
         </section>
       ) : (
         <section className="card" aria-labelledby="telegram-title">
-          <div className="card-header settings-telegram-head">
+          <div className="card-header">
             <div className="min-w-0">
               <div className="settings-title-line">
                 <h2 id="telegram-title" className="card-title">Telegram</h2>

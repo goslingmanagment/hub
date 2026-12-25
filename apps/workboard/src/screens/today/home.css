@@ -44,7 +44,7 @@
     padding-left: var(--wb-gap);
   }
 }
-.today-work .today-card { padding: var(--wb-gap) var(--wb-pad); border-radius: var(--wb-radius); }
+.today-work .today-card { padding: var(--wb-gap) var(--wb-pad); border-radius: var(--ui-radius-lg); }
 .today-work .today-card__title, .today-work .wt-strip__title {
   margin: 0;
   font-size: 18px;

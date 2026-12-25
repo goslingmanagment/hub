@@ -90,7 +90,7 @@ function Breakdown({ period, rows }: { period: string; rows: PanelFan["breakdown
   if (rows === null || shown.length === 0) return null;
   return (
     <p className="drawer-breakdown">
-      <span className="text-text-secondary">{periodColumn(period)}:</span>{" "}
+      <span className="text-ink-2">{periodColumn(period)}:</span>{" "}
       {shown.map((row, index) => (
         <span key={row.canonicalType}>
           {index > 0 && " · "}

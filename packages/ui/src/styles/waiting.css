@@ -856,7 +856,7 @@
   }
 
   .wt-question__yes {
-    color: var(--ui-good-text, var(--ui-text));
+    color: var(--ui-good-text);
     font-weight: 600;
   }
 

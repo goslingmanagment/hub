@@ -254,7 +254,7 @@
   justify-content: space-between;
 }
 .wb-studio .dailyChartHint {
-  color: light-dark(var(--wb-compare), color-mix(in srgb, var(--muted) 55%, transparent));
+  color: light-dark(var(--ui-series-compare), color-mix(in srgb, var(--muted) 55%, transparent));
 }
 .wb-studio .dailyTable th button:is(:hover, :focus-visible, [aria-expanded=true]) .dailyChartHint {
   color: var(--accent);

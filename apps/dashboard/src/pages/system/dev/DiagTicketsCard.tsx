@@ -59,13 +59,13 @@ export function DiagTicketsCard() {
         <button type="button" className="btn btn-primary btn-sm" disabled={!data} onClick={() => setIssuing(true)}>Выдать билет</button>
       </div>
       {data && !data.doctorEnabled && (
-        <div className="card-body sys-card-notice">
+        <div className="card-body">
           <Notice tone="off" action={<Link to="/system/dev#config-connectionDoctorEnabled" className="btn btn-sm">Открыть параметр</Link>}>
             ChatGoose Doctor выключен: билет выдать можно, но Hub его пока не примет.
           </Notice>
         </div>
       )}
-      <div className="card-body sys-card-notice">
+      <div className="card-body">
         <Segmented
           label="Какие билеты показать"
           value={all ? "all" : "live"}
@@ -97,7 +97,7 @@ export function DiagTicketsCard() {
                   <tr key={ticket.id} className={state.live ? undefined : "sys-mute"}>
                     <td>
                       <span className="font-medium">{subjectName(ticket)}</span>
-                      <span className="cell-second">{ticket.subject.kind === "guest" ? "гость" : ticket.subject.username} · <code className="sys-code whitespace-nowrap">{ticket.codePrefix}…</code></span>
+                      <span className="cell-second">{ticket.subject.kind === "guest" ? "гость" : ticket.subject.username} · <code className="sys-code md:whitespace-nowrap">{ticket.codePrefix}…</code></span>
                     </td>
                     <td>
                       {presetWord(ticket.preset)}
@@ -106,8 +106,8 @@ export function DiagTicketsCard() {
                     <td className="status-col"><span className={state.badge}>{state.label}</span></td>
                     <td className="num"><span className="hub-duration">Отчётов </span>{ticket.usedCount} из {ticket.maxReports}</td>
                     <td className="muted">
-                      <span className="block whitespace-nowrap"><span className="hub-duration">До </span>{formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}</span>
-                      <span className="cell-second whitespace-nowrap">выдан {TICKET_ORIGIN_WORDS[ticket.origin]} {formatDateTime(ticket.createdAt, { yearUnlessCurrent: true })}</span>
+                      <span className="block md:whitespace-nowrap"><span className="hub-duration">До </span>{formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}</span>
+                      <span className="cell-second">выдан {TICKET_ORIGIN_WORDS[ticket.origin]} {formatDateTime(ticket.createdAt, { yearUnlessCurrent: true })}</span>
                     </td>
                     <td className="sys-actions">
                       {state.live && <button type="button" className="btn btn-sm" onClick={() => setRevoking(ticket)}>Отозвать</button>}

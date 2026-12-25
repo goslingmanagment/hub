@@ -199,7 +199,7 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
   }
 
   return (
-    <section id="pm-form" className="card scroll-mt-16" aria-labelledby="pm-form-title">
+    <section id="pm-form" className="card" aria-labelledby="pm-form-title">
       <div className="card-header">
         <div>
           <h2 id="pm-form-title" className="card-title">Изменить страницу</h2>

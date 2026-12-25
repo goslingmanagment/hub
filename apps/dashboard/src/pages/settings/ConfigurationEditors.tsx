@@ -193,9 +193,9 @@ function ReceiptReconciliation({ receipt, onVerified }: { receipt: ConfigWriteRe
     else setFailed(true);
   }
   return (
-    <div className="space-y-2 text-xs text-text-secondary">
+    <div className="space-y-2 text-13 text-ink-2">
       <p role="status">{receipt.action === "save" ? `Сервер сохранил: ${displayValue(receipt.value)}.` : "Сервер убрал ручное значение."} Актуальное состояние ещё не подтверждено. Следующее изменение доступно после проверки.</p>
-      {failed && <p role="alert" className="text-danger">Не удалось получить актуальное состояние. Сохранённое изменение не потеряно.</p>}
+      {failed && <p role="alert" className="text-bad">Не удалось получить актуальное состояние. Сохранённое изменение не потеряно.</p>}
       <button type="button" className={secondaryButton} disabled={query.isFetching} onClick={() => void refresh()}>
         {query.isFetching ? "Проверяем…" : "Проверить состояние"}
       </button>
@@ -266,9 +266,9 @@ function MutationStatus({ pending, pendingApply, error, success, conflict }: {
   if (!message && !visibleError) return null;
   return (
     <>
-      {message && <p role="status" aria-live="polite" className="text-xs text-text-muted">{message}</p>}
+      {message && <p role="status" aria-live="polite" className="text-13 text-ink-3">{message}</p>}
       {visibleError && (
-        <div role="alert" className="text-xs text-danger">
+        <div role="alert" className="text-13 text-bad">
           <p>{saveFailureWords(error)}</p>
           {saveFailureReason(error) !== null && <Disclosure label="Подробнее"><p>{saveFailureReason(error)}</p></Disclosure>}
         </div>
@@ -364,7 +364,7 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
   return (
     <div className="settings-editor space-y-2">
       <div className="settings-editor-controls">
-        <div className="settings-editor-field flex min-w-0 items-center gap-2">
+        <div className="settings-editor-field">
           {useChoices ? <ConfigChoiceField configKey={item.key} label={label} value={input} disabled={pending} invalid={draft !== null && !parsed.valid} isDraft={draft !== null} onChange={changeInput} /> : <input
             type={item.kind === "string" ? "text" : "number"}
             aria-label={`${label}${unit ? `, ${unit}` : ""} значение`}
@@ -373,7 +373,7 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
             value={input}
             disabled={pending}
             onChange={(event) => changeInput(event.target.value)}
-            className={`input min-w-0 flex-1 ${item.kind === "string" ? "font-mono text-xs" : "tabular-nums"}`}
+            className={`input min-w-0 flex-1 ${item.kind === "string" ? "font-mono text-13" : "tabular-nums"}`}
             style={unit ? { paddingRight: Math.min(106, 20 + unit.length * 6) } : undefined}
           />}
           {unit && <span className="settings-unit" aria-hidden="true">{unit}</span>}
@@ -388,7 +388,7 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
         </button>
       </div>
       {(showCancel || item.source === "override") && (
-        <div className="settings-editor-actions flex flex-wrap items-center gap-2">
+        <div className="settings-editor-actions">
           {showCancel && (
             <button type="button" onClick={resetDraft} disabled={pending} className={secondaryButton}>
               Отмена
@@ -407,8 +407,8 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
           )}
         </div>
       )}
-      {draft !== null && !parsed.valid && <p role="alert" className="text-xs text-danger">{parsed.message}</p>}
-      {dirty && !needsReview && <p className="text-xs text-text-muted">Изменение ещё не сохранено.</p>}
+      {draft !== null && !parsed.valid && <p role="alert" className="text-13 text-bad">{parsed.message}</p>}
+      {dirty && !needsReview && <p className="text-13 text-ink-3">Изменение ещё не сохранено.</p>}
       {needsReview && (
         <div role="alert" className="notice notice-warning flex-col gap-2">
           <p>Пока вы редактировали, настройку изменили. Сравните значения и выберите, что оставить.</p>
@@ -524,7 +524,7 @@ export function BooleanConfigEditor({ item, alwaysConfirm = false }: { item: Con
             disabled={pending || needsReview}
             className="switch"
           />
-          <span className="text-sm text-text-primary">{current ? "Включено" : "Выключено"}</span>
+          <span className="text-14 text-ink">{current ? "Включено" : "Выключено"}</span>
         </div>
         {confirm?.action === "save" && !needsReview && (
           <button type="button" onClick={toggle} disabled={pending} className={confirmButton}>
@@ -533,7 +533,7 @@ export function BooleanConfigEditor({ item, alwaysConfirm = false }: { item: Con
         )}
       </div>
       {(item.source === "override" || (confirm !== null && !needsReview)) && (
-        <div className="settings-editor-actions flex flex-wrap items-center gap-2">
+        <div className="settings-editor-actions">
           {item.source === "override" && (
             <button
               type="button"

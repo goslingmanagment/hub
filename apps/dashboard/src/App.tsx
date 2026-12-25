@@ -24,7 +24,7 @@ const LoginPage = lazy(() => import("./pages/LoginPage.js").then((m) => ({ defau
 const JoinPage = lazy(() => import("./pages/account/JoinPage.js").then((m) => ({ default: m.JoinPage })));
 
 function LazyFallback() {
-  return <div role="status" className="flex items-center justify-center h-full py-20 text-text-muted">Загружаем экран…</div>;
+  return <div role="status" className="flex items-center justify-center h-full py-20 text-ink-3">Загружаем экран…</div>;
 }
 
 export function App() {

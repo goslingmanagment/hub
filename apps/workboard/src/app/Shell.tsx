@@ -1,7 +1,7 @@
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useNavigation, type UIMatch } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { PlaceFrame, PlaceOutline } from "@agency_hub_core/ui/components/Place";
+import { PlaceFrame, PlaceOutline, type PlaceFold } from "@agency_hub_core/ui/components/Place";
 import { crossHref, productLinks, productName } from "@agency_hub_core/ui/place";
 import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
@@ -53,11 +53,14 @@ export function ScreenFallback() {
   );
 }
 
+/** Kept under its first name: another one would unfold the menu of everybody who folded it. A preview's menu does not fold. */
+const FOLD: PlaceFold | undefined = previewId === null ? { key: "workboard-beta-compact" } : undefined;
+
 /** The frame while nobody is known yet (AuthGate): its places, the bar over the screen included, so nothing moves when they fill. */
 export function FrameOutline() {
   return (
     <div className="wb-frame">
-      <PlaceOutline brand={productName("workboard")}>
+      <PlaceOutline brand={productName("workboard")} fold={FOLD}>
         {previewId === null && <div className="wb-boardbar"><div /></div>}
         <main className="wb-main"><ScreenFallback /></main>
       </PlaceOutline>
@@ -115,8 +118,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         home={PRODUCT_BASE + (boardHome(role, nav) ?? "/")}
         products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
         groupStarts={GROUP_STARTS}
-        searchLabel="Поиск"
         dock={DOCK}
+        fold={FOLD}
         tools={preview ? <PreviewFoot /> : <MenuTools canPreview={me.isOwner} />}
         menu={menu}
         current={lit}

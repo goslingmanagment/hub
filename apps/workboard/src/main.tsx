@@ -4,7 +4,6 @@ import { RouterProvider } from "react-router/dom";
 import { Toaster } from "@agency_hub_core/ui";
 import { frameDocument, markDocument, previewId, routerBase } from "./app/document.js";
 import { reloadOnLostChunk } from "./app/lostChunk.js";
-import { markMenuFolded, menuFolded } from "./app/menuFold.js";
 import { createWorkboardRouter } from "./app/routes.js";
 import { watchSpeed } from "./app/speed.js";
 import { queryClient } from "./shared/hub.js";
@@ -15,8 +14,6 @@ import "./app/site.css";
 
 reloadOnLostChunk(window);
 markDocument();
-// Before the menu itself is drawn: its place is as wide from the first frame. A preview's menu does not fold.
-if (!frameDocument && previewId === null) markMenuFolded(menuFolded());
 // The rows the page came with, before anything is drawn: the first drawing has the numbers.
 const page = startRows();
 const root = document.getElementById("root")!;

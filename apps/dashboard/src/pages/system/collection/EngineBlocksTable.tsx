@@ -178,13 +178,13 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
                   const subState = engineSubstreamState(block, substream);
                   return (
                     <tr key={substream.stream}>
-                      <td className="whitespace-nowrap">{engineStreamLabel(substream.stream)}</td>
+                      <td className="md:whitespace-nowrap">{engineStreamLabel(substream.stream)}</td>
                       <td>{engineSubstreamStateText(block, substream)}</td>
-                      <td className="muted whitespace-nowrap">{momentOr(substream.succeededAt, "ещё не было")}</td>
-                      <td className="muted whitespace-nowrap">
+                      <td className="muted md:whitespace-nowrap">{momentOr(substream.succeededAt, "ещё не было")}</td>
+                      <td className="muted md:whitespace-nowrap">
                         {NOTHING_DUE.has(subState) || substream.nextDueAt === null ? "—" : engineDueText(substream.nextDueAt, now)}
                       </td>
-                      <td className="muted whitespace-nowrap">{substream.cadenceSeconds > 0 ? engineCadenceText(substream.cadenceSeconds) : "—"}</td>
+                      <td className="muted md:whitespace-nowrap">{substream.cadenceSeconds > 0 ? engineCadenceText(substream.cadenceSeconds) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -286,7 +286,7 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
                     <td className="sys-col-next muted">
                       {NOTHING_DUE.has(state) || block.nextDueAt === null ? "—" : engineDueText(block.nextDueAt, now)}
                     </td>
-                    <td className="sys-col-cadence muted whitespace-nowrap">{first ? engineCadenceText(first.cadenceSeconds) : "—"}</td>
+                    <td className="sys-col-cadence muted md:whitespace-nowrap">{first ? engineCadenceText(first.cadenceSeconds) : "—"}</td>
                     <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
                       <BlockLevers pageLabel={page.pageLabel} block={block} />
                     </td>

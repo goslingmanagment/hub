@@ -69,7 +69,7 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
           {editing === "topup" ? `Сколько положили на ${account.label}` : `Остаток ${account.label} из консоли Anthropic`}
         </span>
         <span className="flex items-center justify-end gap-2">
-          <span className="text-text-secondary">$</span>
+          <span className="text-ink-2">$</span>
           <input
             className="input w-28 text-right"
             inputMode="decimal"
@@ -92,14 +92,14 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
   const { balance } = account;
   if (balance.unknownTopUp) {
     return (
-      <div className="text-right">
+      <div className="md:text-right">
         <button type="button" className="btn btn-sm" onClick={onEdit} disabled={busy}>Указать остаток</button>
         <div className="ai-sub ai-warn">снова работает, сколько положили — неизвестно</div>
       </div>
     );
   }
   return (
-    <div className="text-right">
+    <div className="md:text-right">
       <button type="button" className="ai-balance" title="Уточнить: введите остаток из консоли Anthropic" onClick={onEdit} disabled={busy}>
         ≈ {formatAiUsd(balance.estimatedMicroUsd)}
       </button>
@@ -131,13 +131,13 @@ function VoiceLine() {
   let content;
   if (!data) {
     content = query.isError
-      ? <span className="text-text-secondary">Голосовые: Hub не ответил. <button type="button" className="link" onClick={() => void query.refetch()}>Повторить</button></span>
-      : <span className="text-text-secondary">Проверяем…</span>;
+      ? <span className="text-ink-2">Голосовые: Hub не ответил. <button type="button" className="link" onClick={() => void query.refetch()}>Повторить</button></span>
+      : <span className="text-ink-2">Проверяем…</span>;
   } else if (!data.configured) {
-    content = <span className="text-text-secondary">Голосовые не настроены на сервере.</span>;
+    content = <span className="text-ink-2">Голосовые не настроены на сервере.</span>;
   } else if (!data.check) {
     content = (
-      <span className="text-text-secondary">
+      <span className="text-ink-2">
         {data.enabled ? "Аккаунт ещё не проверялся: первая проверка в течение получаса." : "Голосовые выключены: Hub не проверяет аккаунт."}
       </span>
     );
@@ -151,7 +151,7 @@ function VoiceLine() {
         <div className="ai-voice-main">
           {word && <StatusBadge status={word} title={VOICE_HINT[check.state]} />}
           {left !== null && <span>Осталось {formatCount(left)} символов из {formatCount(check.charactersLimit)}</span>}
-          {check.nextResetAt && <span className="text-text-secondary">Сброс {formatDateTime(check.nextResetAt)}</span>}
+          {check.nextResetAt && <span className="text-ink-2">Сброс {formatDateTime(check.nextResetAt)}</span>}
         </div>
         <p className="ai-sub">
           {!data.enabled && "Голосовые выключены: Hub не проверяет аккаунт. Ниже последнее, что он видел. "}
@@ -200,7 +200,7 @@ export function AiMoneyBlock() {
   } else if (data.accounts.length === 0) {
     content = (
       <div className="card-body space-y-3">
-        <p className="text-text-secondary">Ключи Anthropic не заданы на сервере.</p>
+        <p className="text-ink-2">Ключи Anthropic не заданы на сервере.</p>
         <Disclosure label="Подробнее"><p>Hub читает ключи из переменных ANTHROPIC_API_KEYS или ANTHROPIC_API_KEY.</p></Disclosure>
       </div>
     );
@@ -246,7 +246,7 @@ export function AiMoneyBlock() {
             </Notice>
           </div>
         )}
-        <div className="table-wrap mt-4">
+        <div className="table-wrap">
           <table className="data-table hub-records" aria-label="Счета Anthropic">
             <thead>
               <tr>

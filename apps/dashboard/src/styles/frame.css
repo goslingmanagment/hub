@@ -1,0 +1,126 @@
+@layer components {
+  /* What Hub adds to the menu's foot (ConsoleFrame.tsx). */
+  .hub-appearance {
+    display: flex;
+    padding: 3px;
+    gap: 2px;
+    margin: 0 7px;
+    background: var(--ui-hover-soft);
+    border: 1px solid var(--ui-line);
+    border-radius: 10px;
+  }
+  .hub-appearance button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    height: 30px;
+    color: var(--ui-text-3);
+    border-radius: 7px;
+  }
+  .hub-appearance button:hover { color: var(--ui-text); background: var(--ui-hover); }
+  .hub-appearance button[aria-pressed=true] {
+    color: var(--ui-accent);
+    background: var(--ui-picked);
+    box-shadow: var(--ui-shadow-raised), inset 0 0 0 1px var(--ui-line);
+  }
+  /* The menu folded to its icons: the theme is in the account's menu too. */
+  @container place-tools (max-width: 60px) { .hub-appearance { display: none; } }
+
+  /* The head of a screen: the way back, the name, the period and the tabs. */
+  .page-crumbs { gap: 6px; font-size: 13px; margin-bottom: 5px; color: var(--ui-text-3); }
+  .page-crumbs a:hover { color: var(--ui-accent); }
+  .page-bar { gap: 10px 20px; }
+  .hub-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hub-heading .page-title {
+    font-size: clamp(27px, 2.12vw, 33px);
+    line-height: 1.22;
+    font-weight: 645;
+    letter-spacing: -.041em;
+    overflow-wrap: anywhere;
+  }
+  .hub-help { flex: none; display: flex; }
+  .hub-help button { display: grid; place-items: center; width: 24px; height: 30px; color: var(--ui-text-3); }
+  .hub-help button:is(:hover, [aria-expanded=true]) { color: var(--ui-accent); }
+  .hub-help [role=status] {
+    position: absolute; left: 0; top: 95%; z-index: 20; padding: 14px 16px;
+    max-width: min(390px, 100%); background: var(--ui-raised); color: var(--ui-text-2);
+    border-radius: 11px; box-shadow: var(--ui-shadow-float); border: 1px solid var(--ui-line);
+  }
+  .hub-screen > .page-meta { margin-block: -2px 21px; gap: 6px 24px; }
+  .hub-screen > .page-meta:not(:has(.page-window > :not(:empty), .page-subtitle:not(:empty))) { margin-top: -6px; }
+  .page-meta > .page-subtitle:empty { display: none; }
+  .hub-screen > .page-meta .page-window { flex: 1 1 auto; margin: 0; text-align: left; }
+  .hub-screen .page-window, .hub-screen .page-subtitle { font-size: 13px; color: var(--ui-text-3); line-height: 1.5; }
+  .page-window > span:not(.page-window-note) { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; }
+  .page-window .hub-window { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .page-window .hub-window + .page-fresh { margin-left: auto; }
+  .page-fresh { font-size: 12.5px; gap: 7px; }
+  .fresh-clock { display: none; }
+  .page-fresh:is(:hover,:focus-visible), .page-fresh:hover svg { color: var(--ui-accent); }
+  .page-controls { gap: 12px; }
+  .page-controls:empty { display: none; }
+  .page-controls > .page-scope { font-size: 13px; }
+  .hub-auto-page { color: var(--ui-text-3); font-size: 12.5px; }
+  .hub-screen .page-controls:has(> .page-actions:empty):not(:has(> :not(.page-actions))) { display: none; }
+  .section-tabs { gap: 25px; margin-bottom: var(--hub-gap); border-color: var(--ui-line); }
+  .hub-screen > .page-meta:has(+ .section-tabs) { margin-bottom: 9px; }
+  .section-tab {
+    font-size: 14px;
+    font-weight: 510;
+    color: var(--ui-text-3);
+    padding-block: 11px 13px;
+  }
+  .section-tab:hover { color: var(--ui-text-3); }
+  .section-tab[aria-current=page], .section-tab[aria-selected=true] { color: var(--ui-accent); font-weight: 590; }
+  .section-tab:is([aria-current=page], [aria-selected=true])::after { height: 2.5px; border-radius: 4px 4px 0 0; }
+  .section-tabs :is(a,button):focus-visible { outline-offset: -2px; }
+  .section-outside .section-tab { font-size: 13px; gap: 4px; }
+  .section-subnav { margin-top: 0; margin-bottom: var(--hub-gap); }
+  .section-subtab { font-size: 13.5px; }
+  .section-subtab[aria-current=page] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+  @media (max-width: 960px) {
+    .page-bar { position: relative; }
+    .page-controls { margin-left: 0; justify-content: flex-start; }
+    .page-controls > .segmented { max-width: 100%; overflow-x: auto; }
+  }
+  @media (max-width: 767px) {
+    .app-main { padding: 12px 14px 28px; }
+    .hub-heading .page-title { font-size: 25px; }
+    .page-controls { gap: 9px; max-width: 100%; }
+    .page-controls .chip-wrap { position: static; }
+    .page-controls .menu-floating { max-width: 100%; width: min(340px,100%); max-height: 56dvh; }
+    .page-bar { gap: 14px; margin-bottom: 4px; }
+    .hub-screen > .page-meta { margin-bottom: 14px; }
+    .page-window .hub-window + .page-fresh { margin-left: 0; }
+    .page-window .hub-window { display: inline; }
+    .section-tabs { gap: 21px; }
+    .section-tab { font-size: 13.5px; padding-block: 9px 11px; }
+  }
+  .hub-screen .stack { grid-template-columns: minmax(0, 1fr); }
+  .hub-screen .stack > * { min-width: 0; }
+
+  .hub-unavailable {
+    max-width: 560px; margin: 12vh auto 0; padding: 46px var(--hub-pad);
+    display: grid; justify-items: center; gap: 14px; text-align: center;
+  }
+  .hub-unavailable .hub-glyph { width: 50px; height: 50px; }
+  .hub-unavailable p { color: var(--ui-text-2); }
+  .hub-unavailable a { margin-top: 10px; }
+  .hub-section-picker.btn { display: none; }
+  @media (max-width: 800px) {
+    .section-tabs:has(> .hub-section-picker) {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; border: 0;
+      overflow: visible; margin-block: 14px 17px;
+    }
+    .section-tabs:has(> .hub-section-picker) > .section-tab { display: none; }
+    .section-tabs .hub-section-picker.btn {
+      display: inline-flex; flex: 1 1 135px; justify-content: space-between;
+      padding: 8px 13px; font-size: 14px; font-weight: 560; min-width: 0; min-height: 41px;
+    }
+    .section-outside { margin-left: 0; padding-left: 0; }
+    .section-outside .section-tab { padding: 6px 0; min-height: 38px; }
+    .section-tabs:not(:has(> .hub-section-picker)) { justify-content: space-between; gap: 8px; }
+    .section-subnav { gap: 3px; flex-wrap: wrap; }
+    .section-subnav .section-subtab { font-size: 13px; padding-inline: 9px; }
+  }
+}

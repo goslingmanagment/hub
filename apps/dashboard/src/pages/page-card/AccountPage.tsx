@@ -124,10 +124,10 @@ function LooksBlock({ query }: { query: ReturnType<typeof usePageProfile> }) {
             <dl className="kv">
               <dt>Имя</dt><dd>{current.displayName ?? "—"}</dd>
               <dt>Ник</dt><dd>{current.username ? `@${current.username}` : "—"}</dd>
-              <dt>Локация</dt><dd>{current.location || <span className="text-text-muted">не указана</span>}</dd>
+              <dt>Локация</dt><dd>{current.location || <span className="text-ink-3">не указана</span>}</dd>
               <dt>Соцсети</dt>
               <dd>
-                {current.socials.length === 0 ? <span className="text-text-muted">не указаны</span> : (
+                {current.socials.length === 0 ? <span className="text-ink-3">не указаны</span> : (
                   <ul className="account-socials">
                     {current.socials.map((social) => {
                       const url = SOCIAL_PROVIDERS[social.providerId]?.url?.(social.handle);
@@ -136,7 +136,7 @@ function LooksBlock({ query }: { query: ReturnType<typeof usePageProfile> }) {
                   </ul>
                 )}
               </dd>
-              <dt>Описание</dt><dd className="whitespace-pre-wrap">{current.about || <span className="text-text-muted">пусто</span>}</dd>
+              <dt>Описание</dt><dd className="whitespace-pre-wrap">{current.about || <span className="text-ink-3">пусто</span>}</dd>
             </dl>
             <div className="account-badges">
               <h3 className="fan-subtitle">Бейджи</h3>
@@ -181,7 +181,7 @@ function Walls({ profile }: { profile: Version }) {
                     </td>
                     <td data-field="Видна">{wall.private ? "скрыта" : "всем"}</td>
                     <td data-field="Закреплено">
-                      {pins.length === 0 ? <span className="text-text-muted">—</span> : (
+                      {pins.length === 0 ? <span className="text-ink-3">—</span> : (
                         <span className="account-pins">
                           {pins.map((pin) => (
                             <a key={pin.postRef} className="link" href={`https://fansly.com/post/${pin.postRef}`} target="_blank" rel="noreferrer">
@@ -229,11 +229,11 @@ function CountersBlock({ profile, settings }: { profile: ReturnType<typeof usePa
       <p className="fan-muted-line">Последнее значение за день, по данным Fansly. В доход на Главной баланс не входит.</p>
       <Disclosure label={`Как менялось за ${DAYS} дней`} lazy>
         <div className="account-charts">
-          <div><h3 className="fan-subtitle">Фолловеры</h3><DayChart rows={rows} series={[{ key: "followers", label: "Фолловеры", color: "var(--color-chart-blue)" }]} height={200} /></div>
-          <div><h3 className="fan-subtitle">Подписчики</h3><DayChart rows={rows} series={[{ key: "subscribers", label: "Подписчики", color: "var(--color-chart-blue)" }]} height={200} /></div>
+          <div><h3 className="fan-subtitle">Фолловеры</h3><DayChart rows={rows} series={[{ key: "followers", label: "Фолловеры", color: "var(--ui-series-1)" }]} height={200} /></div>
+          <div><h3 className="fan-subtitle">Подписчики</h3><DayChart rows={rows} series={[{ key: "subscribers", label: "Подписчики", color: "var(--ui-series-1)" }]} height={200} /></div>
           <div className="account-charts-wide">
             <h3 className="fan-subtitle">Лайки</h3>
-            <DayChart rows={rows} series={[{ key: "postLikes", label: "Лайки постов", color: "var(--color-chart-blue)" }, { key: "mediaLikes", label: "Лайки медиа", color: "var(--color-chart-orange)" }]} height={200} />
+            <DayChart rows={rows} series={[{ key: "postLikes", label: "Лайки постов", color: "var(--ui-series-1)" }, { key: "mediaLikes", label: "Лайки медиа", color: "var(--ui-series-2)" }]} height={200} />
           </div>
         </div>
         <ChartTable
@@ -258,7 +258,7 @@ function SettingsBlock({ query }: { query: ReturnType<typeof usePageSettings> })
   const byRoute = new Map(routes.map((row) => [row.route, row]));
   const checked = routes.reduce<string | null>((newest, row) => (newest === null || row.current.lastSeenAt > newest ? row.current.lastSeenAt : newest), null);
   return (
-    <section id="fansly-settings" className="card scroll-mt-16" aria-labelledby="fansly-settings-title">
+    <section id="fansly-settings" className="card" aria-labelledby="fansly-settings-title">
       <div className="card-header">
         <div>
           <h2 id="fansly-settings-title" className="card-title">Настройки Fansly</h2>
@@ -279,7 +279,7 @@ function SettingsBlock({ query }: { query: ReturnType<typeof usePageSettings> })
                 return (
                   <tr key={route}>
                     <td className="account-setting-name">{label}</td>
-                    <td data-field="Сейчас" className="account-setting-value">{row ? fanslySettingWords(row.current.summary) : <span className="text-text-muted">ещё не прочитано</span>}</td>
+                    <td data-field="Сейчас" className="account-setting-value">{row ? fanslySettingWords(row.current.summary) : <span className="text-ink-3">ещё не прочитано</span>}</td>
                     <td data-field="С какого дня" className="account-setting-day">{row ? day(row.current.firstSeenAt) : ""}</td>
                   </tr>
                 );

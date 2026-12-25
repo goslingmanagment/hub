@@ -19,7 +19,7 @@ function ShowAll({ total, shown, open, onToggle }: { total: number; shown: numbe
   if (total <= shown) return null;
   return (
     <div className="card-footer">
-      <span className="text-text-secondary">{open ? `Показаны все: ${total}` : `Показано ${shown} из ${total}`}</span>
+      <span className="text-ink-2">{open ? `Показаны все: ${total}` : `Показано ${shown} из ${total}`}</span>
       <button type="button" className="btn btn-ghost btn-sm" onClick={onToggle} aria-expanded={open}>
         {open ? "Свернуть" : "Показать все"}
       </button>
@@ -103,7 +103,7 @@ export function DbStatsPage() {
             <tbody>
               {foundTables.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="text-center text-text-secondary">{tableFilter.trim() ? "Таблица не найдена." : "Данных о таблицах нет."}</td>
+                  <td colSpan={4} className="text-ink-2 md:text-center">{tableFilter.trim() ? "Таблица не найдена." : "Данных о таблицах нет."}</td>
                 </tr>
               )}
               {shownTables.map((t) => (
@@ -144,13 +144,13 @@ export function DbStatsPage() {
             <tbody>
               {foundMigrations.length === 0 && (
                 <tr>
-                  <td colSpan={2} className="text-center text-text-secondary">{migrationFilter.trim() ? "Миграция не найдена." : "Миграций нет."}</td>
+                  <td colSpan={2} className="text-ink-2 md:text-center">{migrationFilter.trim() ? "Миграция не найдена." : "Миграций нет."}</td>
                 </tr>
               )}
               {shownMigrations.map((m) => (
                 <tr key={m.name ?? "unknown-migration"}>
                   <td><span className="sys-code sys-code-strong">{m.name ?? "—"}</span></td>
-                  <td data-field="Применена" data-cell="wide" className="muted whitespace-nowrap">{m.appliedAt ? formatDateTime(m.appliedAt, { yearUnlessCurrent: true }) : "—"}</td>
+                  <td data-field="Применена" data-cell="wide" className="muted md:whitespace-nowrap">{m.appliedAt ? formatDateTime(m.appliedAt, { yearUnlessCurrent: true }) : "—"}</td>
                 </tr>
               ))}
             </tbody>

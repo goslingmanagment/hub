@@ -1,0 +1,47 @@
+@layer components {
+  /* Sign-in and the invitation: one card in the middle */
+  .entry-screen {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+    min-height: 100dvh; padding: 36px 16px;
+    background: radial-gradient(ellipse at 50% 32%, var(--ui-accent-soft), transparent 58%), var(--ui-bg);
+  }
+  .entry-logo {
+    display: flex; gap: 11px; align-items: center; font-size: 24px; font-weight: 685; line-height: 32px;
+    letter-spacing: -.045em; color: var(--ui-text);
+  }
+  .entry-logo svg { color: var(--ui-accent-fill); }
+  .entry-logo[data-place=workboard] svg { color: #be4d21; }
+  .entry-card {
+    width: 100%; max-width: 402px; padding: clamp(24px, 5vw, 34px); border: 1px solid var(--ui-line);
+    border-radius: 20px; background: var(--ui-surface);
+    box-shadow: var(--hub-shadow), 0 14px 42px rgb(22 39 85 / .05);
+  }
+  .entry-card-wide { max-width: 440px; }
+  .entry-card .dialog-title { font-size: 21px; line-height: 1.33; letter-spacing: -.034em; font-weight: 625; }
+  .entry-card:not(.entry-card-wide) .dialog-title { margin-bottom: 24px; }
+  .entry-card .field-label { margin-bottom: 0; font-size: 14px; letter-spacing: -.01em; font-weight: 535; }
+  .entry-card .input { height: 45px; font-size: 16px; }
+  .entry-password { position: relative; }
+  .entry-password input { width: 100%; padding-right: 46px; }
+  .entry-password button {
+    position: absolute; right: 3px; inset-block: 3px; width: 40px; color: var(--ui-text-3); border-radius: 8px;
+    display: grid; place-items: center;
+  }
+  .entry-password button:hover { color: var(--ui-text); background: var(--ui-hover-soft); }
+  .entry-text { text-align: center; font-size: 14px; letter-spacing: -.01em; color: var(--ui-text-2); }
+  .entry-sub { margin-top: 8px; font-size: 14px; letter-spacing: -.01em; color: var(--ui-text-2); }
+  .entry-caption {
+    margin-top: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--ui-text-2);
+  }
+  .entry-login {
+    margin-top: 4px; text-align: center; font-size: 28px; line-height: 36px; font-weight: 600;
+    word-break: break-all;
+  }
+  .entry-hint {
+    margin-top: 8px; text-align: center; font-size: 14px; line-height: 20px; color: var(--ui-text-2);
+  }
+  .entry-login-help { margin-top: -8px; max-width: 380px; }
+  .entry-after { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ui-line-soft); }
+  .entry-submit { width: 100%; min-height: 45px; }
+  .entry-card form .entry-submit { margin-top: 6px; }
+}

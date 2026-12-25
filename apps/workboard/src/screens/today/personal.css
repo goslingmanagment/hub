@@ -1,5 +1,5 @@
 .wb-personal-card {
-  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
+  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg); min-width: 0;
   padding: var(--wb-pad);
   box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));
 }

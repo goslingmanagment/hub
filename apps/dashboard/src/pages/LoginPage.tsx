@@ -13,7 +13,7 @@ function LeaveFor({ href }: { href: string }) {
   }, [href]);
   return (
     <div className="entry-screen">
-      <div role="status" className="text-sm text-text-secondary">{isWorkboardPathOnly(href) ? "Открываем Workboard…" : "Входим…"}</div>
+      <div role="status" className="text-14 text-ink-2">{isWorkboardPathOnly(href) ? "Открываем Workboard…" : "Входим…"}</div>
     </div>
   );
 }
@@ -42,7 +42,7 @@ export function LoginPage() {
   if (authLoading) {
     return (
       <div className="entry-screen">
-        <div role="status" className="text-sm text-text-secondary">Проверяем вход…</div>
+        <div role="status" className="text-14 text-ink-2">Проверяем вход…</div>
       </div>
     );
   }
@@ -96,7 +96,7 @@ export function LoginPage() {
         {authQuery.isError && !(authQuery.error instanceof KernelApiError && authQuery.error.status === 401) && <p role="alert" className="notice notice-warning mb-4">Не удалось проверить текущую сессию. Можно повторить вход.</p>}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-busy={login.isPending}>
           <div className="flex flex-col gap-2">
-            <label htmlFor="username" className="field-label mb-0">
+            <label htmlFor="username" className="field-label">
               Логин
             </label>
             <input
@@ -115,7 +115,7 @@ export function LoginPage() {
           </div>
 
           <div className="flex flex-col gap-2">
-            <label htmlFor="password" className="field-label mb-0">
+            <label htmlFor="password" className="field-label">
               Пароль
             </label>
             <PasswordInput

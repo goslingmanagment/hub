@@ -1,28 +1,16 @@
 /*
  * A page an agent wrote (components/Markdown.tsx), in the app's own type.
  *
- * Both apps draw it: Workboard reads the shared `--ui-*` tokens, the console
- * (which does not load tokens.css) its own `--color-*`, so every value names
- * both. Reading text is 15 on 22, headings step up from it, a table is the
- * apps' data table with hairlines and scrolls inside its frame, code is the
- * monospace of the console's ids.
+ * Reading text is 15 on 22, headings step up from it, a table is the apps'
+ * data table with hairlines and scrolls inside its frame.
  */
 @layer ui {
   .ui-md {
-    --md-text: var(--ui-text, var(--color-text-primary));
-    --md-text-2: var(--ui-text-2, var(--color-text-secondary));
-    --md-line: var(--ui-line, var(--color-border));
-    --md-line-soft: var(--ui-line-soft, var(--color-border-light));
-    --md-line-strong: var(--ui-line-strong, var(--color-border-strong));
-    --md-ground: var(--ui-bg, var(--color-bg));
-    --md-hover: var(--ui-hover-soft, var(--color-hover-alt));
-    --md-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-
     min-width: 0;
     max-width: 100%;
     font-size: 15px;
     line-height: 22px;
-    color: var(--md-text);
+    color: var(--ui-text);
     overflow-wrap: break-word;
   }
 
@@ -36,12 +24,12 @@
     margin: 24px 0 8px;
     font-weight: 600;
     letter-spacing: -0.005em;
-    color: var(--md-text);
+    color: var(--ui-text);
   }
   .ui-md :where(.ui-md__h1) { font-size: 20px; line-height: 28px; }
   .ui-md :where(.ui-md__h2) { font-size: 17px; line-height: 24px; }
   .ui-md :where(.ui-md__h3) { margin-top: 16px; font-size: 15px; line-height: 22px; }
-  .ui-md :where(.ui-md__h4, .ui-md__h5, .ui-md__h6) { margin-top: 16px; font-size: 15px; line-height: 22px; color: var(--md-text-2); }
+  .ui-md :where(.ui-md__h4, .ui-md__h5, .ui-md__h6) { margin-top: 16px; font-size: 15px; line-height: 22px; color: var(--ui-text-2); }
 
   .ui-md p { margin: 0 0 12px; }
 
@@ -54,17 +42,17 @@
   .ui-md li { margin: 4px 0; }
   .ui-md li > ul,
   .ui-md li > ol { margin: 4px 0 0; }
-  .ui-md li::marker { color: var(--md-text-2); }
+  .ui-md li::marker { color: var(--ui-text-2); }
 
   /* ── Inline ──────────────────────────────────────────────────────────── */
   .ui-md strong { font-weight: 600; }
   .ui-md em { font-style: italic; }
-  .ui-md del { color: var(--md-text-2); }
+  .ui-md del { color: var(--ui-text-2); }
   /* Not the accent: links inside text, as the console's `.link`. */
   .ui-md a {
-    color: var(--md-text);
+    color: var(--ui-text);
     text-decoration: underline;
-    text-decoration-color: var(--md-line-strong);
+    text-decoration-color: var(--ui-line-strong);
     text-underline-offset: 3px;
     transition: text-decoration-color 150ms;
   }
@@ -72,8 +60,8 @@
   .ui-md code {
     padding: 1px 4px;
     border-radius: 4px;
-    background: var(--md-ground);
-    font-family: var(--md-mono);
+    background: var(--ui-bg);
+    font-family: var(--ui-font-mono);
     font-size: 14px;
     line-height: 20px;
   }
@@ -83,9 +71,9 @@
     margin: 0 0 12px;
     padding: 12px 16px;
     overflow-x: auto;
-    border: 1px solid var(--md-line);
+    border: 1px solid var(--ui-line);
     border-radius: 8px;
-    background: var(--md-ground);
+    background: var(--ui-bg);
   }
   .ui-md pre code {
     padding: 0;
@@ -95,13 +83,13 @@
   .ui-md blockquote {
     margin: 0 0 12px;
     padding-left: 12px;
-    border-left: 3px solid var(--md-line-strong);
-    color: var(--md-text-2);
+    border-left: 3px solid var(--ui-line-strong);
+    color: var(--ui-text-2);
   }
   .ui-md hr {
     margin: 24px 0;
     border: 0;
-    border-top: 1px solid var(--md-line);
+    border-top: 1px solid var(--ui-line);
   }
 
   /* ── Tables: the data table, scrolling inside its own frame ──────────── */
@@ -109,7 +97,7 @@
     max-width: 100%;
     margin: 0 0 16px;
     overflow-x: auto;
-    border: 1px solid var(--md-line);
+    border: 1px solid var(--ui-line);
     border-radius: 8px;
   }
   .ui-md table {
@@ -120,22 +108,22 @@
   }
   .ui-md th {
     padding: 8px 12px;
-    border-bottom: 1px solid var(--md-line);
+    border-bottom: 1px solid var(--ui-line);
     font-size: 14px;
     font-weight: 500;
     line-height: 20px;
     text-align: left;
     white-space: nowrap;
-    color: var(--md-text-2);
+    color: var(--ui-text-2);
   }
   .ui-md td {
     padding: 8px 12px;
-    border-top: 1px solid var(--md-line-soft);
+    border-top: 1px solid var(--ui-line-soft);
     vertical-align: top;
-    color: var(--md-text);
+    color: var(--ui-text);
   }
   .ui-md tbody tr:first-child td { border-top: 0; }
-  .ui-md tbody tr:hover td { background: var(--md-hover); }
+  .ui-md tbody tr:hover td { background: var(--ui-hover-soft); }
   .ui-md th:first-child,
   .ui-md td:first-child { padding-left: 16px; }
   .ui-md th:last-child,

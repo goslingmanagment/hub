@@ -167,7 +167,7 @@ function DaysTable({ history }: { history: NonNullable<ReturnType<typeof useOfLi
               <tr key={row.date}>
                 <td>{row.label}</td>
                 {row.missing
-                  ? <td className="num tl-missing" colSpan={4}>{row.missing}</td>
+                  ? <td className="num muted" colSpan={4}>{row.missing}</td>
                   : <>
                     <td className="num">{row.clicks}</td>
                     <td className="num">{row.fans}</td>

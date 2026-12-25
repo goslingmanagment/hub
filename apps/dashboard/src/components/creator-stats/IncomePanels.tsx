@@ -45,7 +45,7 @@ import {
 type Query<T> = { data: T | undefined; isPending: boolean; isError: boolean; refetch: () => unknown };
 
 /** Refunds drawn down, muted: what came back, not a kind of sale. */
-const REFUND_COLOR = "var(--color-text-muted)";
+const REFUND_COLOR = "var(--ui-text-3)";
 
 function hubRoute(pageLabel: string, from: string | null, to: string | null, backTo: string): string {
   return buildRevenueTransactionsRoute({ pageLabel, from, to, backTo });
@@ -251,7 +251,7 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
               </table>
             </div>
           </div>
-          <div className="card-body stats-table-after">
+          <div className="card-body">
             <ChartTable
               caption={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
               rows={bars.rows}
@@ -381,7 +381,7 @@ export function MonthsPanel({ months, pageLabel }: { months: Query<MoneyRevenueM
           <span>{rollupTitle(rollup)}, скользящий итог — не складывается с месяцами:</span>
           <span className="tabular-nums">
             до комиссии {moneyOrDash(rollup.totalGrossMills)}, после комиссии{" "}
-            <span className="font-medium text-text-primary">{moneyOrDash(rollup.totalNetMills)}</span>
+            <span className="font-medium text-ink">{moneyOrDash(rollup.totalNetMills)}</span>
           </span>
         </div>
       ) : undefined}

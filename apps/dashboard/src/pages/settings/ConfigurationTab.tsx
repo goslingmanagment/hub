@@ -56,7 +56,7 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
   // (the full list keeps the raw CSV the expert editor writes).
   const human = friendly || Boolean(CONFIG_MODE_CHOICES[item.key]);
   if (item.running.length === 0) {
-    return <span className="text-text-muted">Нет сигнала от процессов</span>;
+    return <span className="text-ink-3">Нет сигнала от процессов</span>;
   }
 
   if (item.secret || item.running[0]?.masked) {
@@ -68,8 +68,8 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
       return (
         <div className="flex flex-col gap-0.5">
           {item.running.map((r) => (
-            <span key={`${r.role}:${r.instanceId}`} className="text-xs">
-              <span className="text-text-muted">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
+            <span key={`${r.role}:${r.instanceId}`} className="text-13">
+              <span className="text-ink-3">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
               <Badge tone={stateTone(r.state)}>{r.state === "set" ? "задан" : r.state === "unknown" ? "нет данных" : "не задан"}</Badge>
             </span>
           ))}
@@ -88,10 +88,10 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
     return (
       <div className="flex flex-col gap-0.5">
         {item.running.map((r) => (
-          <span key={`${r.role}:${r.instanceId}`} className="text-xs">
-            <span className="text-text-muted">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
+          <span key={`${r.role}:${r.instanceId}`} className="text-13">
+            <span className="text-ink-3">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
             {r.state === "unknown" ? (
-              <span className="text-warning-dark">Нет актуального значения</span>
+              <span className="text-warn-text">Нет актуального значения</span>
             ) : (
               <span className="font-mono">{formatScalar(r.value)}</span>
             )}
@@ -104,13 +104,13 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
   const value = item.running[0]!.value;
   // A sum stored in millionths reads as dollars; the raw number stays in the title.
   if (typeof value === "number" && isMicroDollars(item.key)) {
-    return <span className="font-medium tabular-nums text-text-primary" title={`${formatCount(value)} микродолларов`}>{formatAiUsd(value)}</span>;
+    return <span className="font-medium tabular-nums text-ink" title={`${formatCount(value)} микродолларов`}>{formatAiUsd(value)}</span>;
   }
-  if (typeof value === "number") return <span className="font-medium tabular-nums text-text-primary">{formatCount(value)}</span>;
-  if (typeof value === "boolean") return <span className="font-medium text-text-primary">{humanConfigValue(item.key, value)}</span>;
+  if (typeof value === "number") return <span className="font-medium tabular-nums text-ink">{formatCount(value)}</span>;
+  if (typeof value === "boolean") return <span className="font-medium text-ink">{humanConfigValue(item.key, value)}</span>;
   return human
-    ? <span className="font-medium text-text-primary" title={formatScalar(value)}>{humanConfigValue(item.key, value)}</span>
-    : <span className="font-mono text-text-primary">{formatScalar(value)}</span>;
+    ? <span className="font-medium text-ink" title={formatScalar(value)}>{humanConfigValue(item.key, value)}</span>
+    : <span className="font-mono text-ink">{formatScalar(value)}</span>;
 }
 
 const isMicroDollars = (key: string) => CONFIG_COPY_RU[key]?.unit?.startsWith("микродоллар") === true;
@@ -119,20 +119,20 @@ function SettingLabel({ item }: { item: ConfigItem }) {
   const copy = CONFIG_COPY_RU[item.key];
   return (
     <>
-      <div className="break-words text-sm font-semibold leading-6 text-text-primary">{settingTitle(item)}</div>
-      {copy?.short && <p id={`config-description-${item.key}`} className="mt-1 text-xs leading-relaxed text-text-secondary">{copy.short}</p>}
+      <div className="break-words text-14 font-semibold leading-6 text-ink">{settingTitle(item)}</div>
+      {copy?.short && <p id={`config-description-${item.key}`} className="mt-1 text-13 leading-[1.625] text-ink-2">{copy.short}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
         {configRiskBadges(item).map((badge) => <Badge key={badge.text} tone={badge.tone}>{badge.text}</Badge>)}
       </div>
-      {item.destructive && <p className="mt-1 text-xs text-text-secondary">Снижение или очистка безвозвратно удаляет данные.</p>}
+      {item.destructive && <p className="mt-1 text-13 text-ink-2">Снижение или очистка безвозвратно удаляет данные.</p>}
       <details className="help mt-2">
         <summary aria-label={`Подробнее: ${settingTitle(item)}`}>Подробнее</summary>
         <div className="help-body">
           {copy?.long && <p>{copy.long}</p>}
-          {item.costWarning && <p className="text-warning-dark">{copy?.warning ?? item.costWarning}</p>}
+          {item.costWarning && <p className="text-warn-text">{copy?.warning ?? item.costWarning}</p>}
           <details className="help">
             <summary>Подробнее</summary>
-            <div className="help-body text-xs">
+            <div className="help-body text-13">
               <p>{item.label}</p>
               {item.note && <p>{item.note}</p>}
               <div className="break-all font-mono">{item.envName}</div>
@@ -154,7 +154,7 @@ function SettingRow({ item, friendly = false, alwaysConfirm = false }: { item: C
     <div
       id={`config-${item.key}`}
       tabIndex={-1}
-      className={`config-setting${item.runtimeApply === "none" ? " config-setting-server" : ""}`}
+      className="config-setting"
     >
       <div className="config-setting-main">
         <SettingLabel item={item} />
@@ -174,9 +174,9 @@ function SettingRow({ item, friendly = false, alwaysConfirm = false }: { item: C
         {editorKind === "boolean" && (
           <BooleanConfigEditor item={item} alwaysConfirm={alwaysConfirm} />
         )}
-        {!editorKind && <p className="text-xs leading-relaxed text-text-muted">Меняется в настройках сервера.</p>}
+        {!editorKind && <p className="text-13 leading-[1.625] text-ink-3">Меняется в настройках сервера.</p>}
         {editorKind && item.runtimeApply === "boot" && (
-          <p className="text-xs leading-relaxed text-text-muted">
+          <p className="text-13 leading-[1.625] text-ink-3">
             {item.pendingApply ? "Сохранено. Начнёт работать после перезапуска Hub." : "Новое значение начинает работать после перезапуска Hub."}
           </p>
         )}
@@ -224,7 +224,7 @@ function RestartPendingBanner({ data, onReveal }: { data: ConfigViewResponse; on
             </ul>
             <details className="help mt-2">
               <summary>Подробнее</summary>
-              <ul className="help-body break-all font-mono text-xs">
+              <ul className="help-body break-all font-mono text-13">
                 {skipped.map((s) => <li key={`${s.role}:${s.key}`}>{s.role}: {s.key} — {s.reason}</li>)}
               </ul>
             </details>
@@ -334,7 +334,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
       {!feature && <PageHeader fresh={{ at: data.generatedAt, refreshing: isFetching, onRefresh: () => void refetch() }} />}
       {feature && featureHeader && (
         <div className="card card-body">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-14">
             <Link
               ref={featureBackRef}
               className="link"
@@ -351,10 +351,10 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
             </Link>
           </div>
           <h3 className="section-title mt-3">{feature.title}</h3>
-          <p className="mt-1 max-w-3xl text-sm text-text-secondary">
-            <strong className="font-medium text-text-primary">Если отключить:</strong> {feature.consequence}
+          <p className="mt-1 max-w-[768px] text-14 text-ink-2">
+            <strong className="font-medium text-ink">Если отключить:</strong> {feature.consequence}
           </p>
-          <p className="mt-2 text-xs text-text-muted">
+          <p className="mt-2 text-13 text-ink-3">
             {scopeExpanded
               ? "Показаны также связанные настройки, необходимые для проверки зависимостей."
               : "Здесь собраны только настройки этой возможности. Сохраняйте изменения по одному."}
@@ -374,16 +374,16 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
           {". Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить."}
         </div>
       )}
-      {!feature && <div ref={filtersStart} className="hub-config-start" aria-hidden />}
+      {!feature && <div ref={filtersStart} className="m-0" aria-hidden />}
       <div className={feature ? "space-y-3" : "space-y-3 hub-config-filters"} hidden={feature !== null && !scopeExpanded}
         onChangeCapture={() => {
           const top = filtersStart.current;
           if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
         }}>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="relative min-w-0 flex-1 basis-64">
+        <div className="config-find">
+          <label className="relative">
             <span className="sr-only">Поиск настроек</span>
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
             <input
               ref={searchRef}
               type="search"
@@ -411,7 +411,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
             options={CONFIG_FILTERS.map((entry) => ({ value: entry.key, label: entry.label, count: filterCounts[entry.key] }))}
             onChange={(key) => setFilter(key)}
           /></div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+          <div className="flex flex-wrap items-center gap-2 text-13 text-ink-2">
             <span className="shrink-0" role="status" aria-live="polite">Показано {visibleKeys.size} из {allItems.length}</span>
             {(query || subsystem || filter !== defaultFilter) && <button type="button" onClick={resetFilters} className="btn btn-ghost btn-sm"><X size={14} aria-hidden="true" />Сбросить фильтры</button>}
             {feature && (
@@ -422,7 +422,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
             )}
           </div>
         </div>
-        {!query && filter === "editable" && <p className="text-xs text-text-secondary">Изменения в этом списке начнут работать без перезапуска, обычно в течение минуты.</p>}
+        {!query && filter === "editable" && <p className="text-13 text-ink-2">Изменения в этом списке начнут работать без перезапуска, обычно в течение минуты.</p>}
       </div>
 
       <RestartPendingBanner data={data} onReveal={reveal} />
@@ -447,11 +447,11 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
                 <h2 className="card-title">Параметры</h2>
               </div>
             ) : (
-            <div className="card-header bg-hover-alt">
+            <div className="card-header bg-hover-soft">
               <div className="min-w-0">
                 <h3 className="card-title">
                   {CONFIG_SUBSYSTEM_LABELS[group.subsystem] ?? group.subsystem}
-                  <span className="ml-2 text-xs font-normal tabular-nums text-text-muted">
+                  <span className="ml-2 text-13 font-normal tabular-nums text-ink-3">
                     {group.items.filter((item) => visibleKeys.has(item.key)).length}
                   </span>
                 </h3>
@@ -475,7 +475,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
       </div>
       {feature && !featureHeader && (
         <div className="settings-bottom">
-          <p className="text-sm text-text-secondary">
+          <p className="text-14 text-ink-2">
             {scopeExpanded
               ? "Показаны также связанные настройки, необходимые для проверки зависимостей."
               : "Здесь собраны только настройки этой функции. Сохраняйте изменения по одному."}
@@ -493,7 +493,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
             <ul className="space-y-1">
               {data.instances.map((instance) => (
                 <li key={`${instance.role}:${instance.instanceId}`}>
-                  <span className="font-medium text-text-primary">{ROLE_LABELS[instance.role] ?? instance.role}</span> · {ROLE_STATUS_RU[instance.status] ?? instance.status} · сигнал {formatSeen(instance.lastSeenAt)}
+                  <span className="font-medium text-ink">{ROLE_LABELS[instance.role] ?? instance.role}</span> · {ROLE_STATUS_RU[instance.status] ?? instance.status} · сигнал {formatSeen(instance.lastSeenAt)}
                 </li>
               ))}
             </ul>
@@ -501,7 +501,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
           {data.instances.length > 0 && (
             <details className="help">
               <summary>Подробнее</summary>
-              <ul className="help-body break-all font-mono text-xs">
+              <ul className="help-body break-all font-mono text-13">
                 {data.instances.map((instance) => (
                   <li key={`${instance.role}:${instance.instanceId}`}>{instance.role} · {instance.instanceId}{instance.imageTag ? ` · ${instance.imageTag}` : ""}</li>
                 ))}

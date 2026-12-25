@@ -61,8 +61,8 @@ export function OfapiStoredReads({
     "ofapi_read_user_list_pinned_users",
   ].includes(snapshot?.operation ?? "");
   return (
-    <div className="space-y-4 text-sm">
-      <p className="text-text-secondary">
+    <div className="space-y-4 text-14">
+      <p className="text-ink-2">
         Просмотр читает только базу Hub. Выберите страницу и сохранённый ответ. Сбор и действия с участниками отсюда не
         запускаются.
       </p>
@@ -109,13 +109,13 @@ export function OfapiStoredReads({
           Обновить
         </button>
       </div>
-      {pages.length === 0 && <p className="text-text-secondary">Добавьте страницу OnlyFans, чтобы просматривать её сохранённые ответы.</p>}
+      {pages.length === 0 && <p className="text-ink-2">Добавьте страницу OnlyFans, чтобы просматривать её сохранённые ответы.</p>}
       {query.isError && (
         <p role="alert" className="notice notice-warning">Не удалось обновить данные. Повторите чтение; ниже остаётся предыдущий снимок, если он был загружен.</p>
       )}
-      {query.isLoading && <p className="text-text-secondary">Читаем сохранённые данные…</p>}
+      {query.isLoading && <p className="text-ink-2">Читаем сохранённые данные…</p>}
       {query.data && !query.data.snapshots.length && (
-        <p className="text-text-secondary">
+        <p className="text-ink-2">
           Сохранённых ответов пока нет. Нужный сбор включается в «Сбор OnlyFans» или разовой задачей.
         </p>
       )}
@@ -135,8 +135,8 @@ export function OfapiStoredReads({
       )}
       {snapshot && (
         <>
-          <p className="text-text-secondary">
-            <strong className="text-text-primary">
+          <p className="text-ink-2">
+            <strong className="text-ink">
               {label[snapshot.operation] ?? snapshot.operation}
             </strong>{" "}
             · получено <Instant raw={snapshot.observedAt} /> · полнота ответа:{" "}
@@ -147,13 +147,13 @@ export function OfapiStoredReads({
               : ""}
           </p>
           {listPreview && (
-            <p className="text-text-secondary">
+            <p className="text-ink-2">
               Вложенные пользователи — превью, не полный состав. Число пользователей — отдельное число OnlyFans API. Полный
               состав читается отдельным ограниченным заданием участников.
             </p>
           )}
           {members && (
-            <p className="text-text-secondary">
+            <p className="text-ink-2">
               {snapshot.operation === "ofapi_read_user_list_pinned_users"
                 ? "Только закреплённые участники. "
                 : "Участники в этом ответе. "}
@@ -162,7 +162,7 @@ export function OfapiStoredReads({
           )}
           <details className="help">
             <summary>Подробнее</summary>
-            <div className="help-body max-w-none text-xs">
+            <div className="help-body max-w-none text-13">
               <p>
                 OnlyFansAPI · источник #{snapshot.observationId} · возраст {snapshot.ageSeconds} с · полнота{" "}
                 <span className="font-mono">{snapshot.coverage.state}</span>
@@ -193,7 +193,7 @@ export function OfapiStoredReads({
                   return (
                     <tr key={`${value(row.nativeId)}:${index}`}>
                       <td className="align-top">
-                        <span className="font-mono text-xs">{value(row.nativeId)}</span>
+                        <span className="font-mono text-13">{value(row.nativeId)}</span>
                         <span className="block">
                           {value(
                             row.listName ??
@@ -211,7 +211,7 @@ export function OfapiStoredReads({
                             ? <> · <Labeled raw={row.membershipScope} labels={membershipLabels} /></>
                             : ""}
                       </td>
-                      <td className="max-w-md align-top">
+                      <td className="align-top md:max-w-[448px]">
                         {typeof row.text === "string" && (
                           <p className="whitespace-pre-wrap">
                             {row.text.slice(0, 500)}
@@ -250,7 +250,7 @@ export function OfapiStoredReads({
             </table>
           </div>
           {snapshot.items.length > 100 && (
-            <p className="text-text-secondary">Показаны первые 100 строк этого ответа.</p>
+            <p className="text-ink-2">Показаны первые 100 строк этого ответа.</p>
           )}
         </>
       )}

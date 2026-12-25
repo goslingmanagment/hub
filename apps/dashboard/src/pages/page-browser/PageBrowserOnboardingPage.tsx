@@ -163,7 +163,7 @@ function PinStep({ data, state, suggested }: { data: PageBrowserProfileResponse;
         </Disclosure>
       )}
       {data.profile.pinnedExitIp !== null && (
-        <p className="login-text">Закреплён: <span className="font-mono text-text-primary">{data.profile.pinnedExitIp}</span></p>
+        <p className="login-text">Закреплён: <span className="font-mono text-ink">{data.profile.pinnedExitIp}</span></p>
       )}
       {editable && (
         <form

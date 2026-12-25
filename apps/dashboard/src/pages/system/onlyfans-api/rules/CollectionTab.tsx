@@ -110,12 +110,12 @@ function useBlocked(): string | null {
 // registry in the GET — the UI decides nothing about what a category can do.
 
 const TONE_TEXT: Record<RowTone, string> = {
-  ok: "text-green",
-  warning: "text-warning-dark",
-  danger: "text-danger",
+  ok: "text-good",
+  warning: "text-warn-text",
+  danger: "text-bad",
   accent: "text-accent",
-  muted: "text-text-secondary",
-  off: "text-text-muted",
+  muted: "text-ink-2",
+  off: "text-ink-3",
 };
 
 const TONE_DOT: Record<RowTone, string> = {
@@ -124,7 +124,7 @@ const TONE_DOT: Record<RowTone, string> = {
   danger: "status-dot status-dot-error",
   accent: "status-dot bg-accent",
   muted: "status-dot",
-  off: "status-dot border border-text-muted bg-transparent",
+  off: "status-dot border border-ink-3 bg-transparent",
 };
 
 /** Job states that still need the server or a person: the jobs card opens for them. */
@@ -414,7 +414,7 @@ function RulesScreen() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ScopeSelect snapshot={snapshot} scope={scope} onChange={setScope} />
         <div className="flex flex-wrap items-center gap-2">
-          <span data-testid="policy-pill" className="mr-1 inline-flex items-center gap-2 text-text-secondary">
+          <span data-testid="policy-pill" className="mr-1 inline-flex items-center gap-2 text-ink-2">
             <Dot tone={off && pill.tone === "danger" ? "off" : pill.tone} />
             {pill.text}
           </span>
@@ -609,7 +609,7 @@ function RulesScreen() {
       )}
       {modal?.kind === "conflict" && !draft && (
         <ModalShell title="Изменения в другом окне" onClose={() => setModal(null)}>
-          <p className="text-sm text-text-secondary">
+          <p className="text-14 text-ink-2">
             Черновика нет; экран показывает актуальные настройки.
           </p>
           <div className="mt-6 flex justify-end">
@@ -644,7 +644,7 @@ function ScopeSelect(props: {
   const value = props.scope.kind === "all" ? "all" : String(props.scope.pageId);
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor={id} className="shrink-0 text-sm font-medium text-text-secondary">Страница</label>
+      <label htmlFor={id} className="shrink-0 text-14 font-medium text-ink-2">Страница</label>
       <select
         id={id}
         className="select w-auto min-w-[200px] max-w-full"
@@ -809,8 +809,8 @@ function GroupRow(props: { group: CategoryGroup; paused: boolean; columns: numbe
   return (
     <tr>
       <td colSpan={props.columns} className="sys-rowgroup-cell">
-        <span className="font-medium text-text-primary">{copyEntry.title}</span>
-        <span className="ml-2 text-text-secondary">
+        <span className="font-medium text-ink">{copyEntry.title}</span>
+        <span className="ml-2 text-ink-2">
           {props.paused && copyEntry.pausedHint ? copyEntry.pausedHint : copyEntry.hint}
         </span>
       </td>
@@ -898,7 +898,7 @@ function CategoryRow(props: {
                     event.stopPropagation();
                     props.onToggle();
                   }}
-                  className="-ml-1 mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-muted hover:text-text-primary"
+                  className="-ml-1 mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-ink-3 hover:text-ink"
                 >
                   <ChevronRight size={16} aria-hidden="true" className={`transition-transform ${props.expanded ? "rotate-90" : ""}`} />
                 </button>
@@ -906,7 +906,7 @@ function CategoryRow(props: {
               : <span className="h-5 w-5 shrink-0" aria-hidden="true" />}
             <div className="min-w-0">
               <div className="font-medium" title={consumers.length > 0 ? `Кто использует: ${consumers.join(", ")}` : undefined}>{label}</div>
-              {why && !expandable && <div className="mt-0.5 text-xs leading-snug text-text-secondary">{why}</div>}
+              {why && !expandable && <div className="mt-0.5 text-13 leading-[1.375] text-ink-2">{why}</div>}
             </div>
           </div>
         </td>
@@ -914,14 +914,14 @@ function CategoryRow(props: {
           {view.group === "one_off"
             ? <ModeBadge mode="off" job />
             : view.group === "unavailable"
-              ? <span className="text-sm text-text-muted">ещё не реализовано</span>
+              ? <span className="text-14 text-ink-3">ещё не реализовано</span>
               : legacy
-                ? <span className="text-sm text-text-secondary" title={sourceTitle}>Прежние настройки</span>
+                ? <span className="text-14 text-ink-2" title={sourceTitle}>Прежние настройки</span>
                 : <ModeBadge mode={modeForBadge} draft={draftEntry !== null} title={sourceTitle} />}
-          {subline && <div className="mt-1 text-xs leading-snug text-text-muted">{subline}</div>}
+          {subline && <div className="mt-1 text-13 leading-[1.375] text-ink-3">{subline}</div>}
           {off && oneOffAction && <div className="mt-2">{oneOffAction}</div>}
         </td>
-        <td data-field="Последние данные" className="whitespace-nowrap align-top">
+        <td data-field="Последние данные" className="md:whitespace-nowrap align-top">
           <div title={view.lastCapturedAt ? localDateTime(view.lastCapturedAt) : undefined}>{relativeAge(view.lastCapturedAt)}</div>
         </td>
         <td data-field="Кредитов сегодня"
@@ -989,20 +989,20 @@ export function CategoryEditor(props: {
     : [...INTERVAL_OPTIONS_MINUTES, settings.intervalMinutes].sort((a, b) => a - b);
 
   return (
-    <div className="grid gap-6 text-sm lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+    <div className="grid gap-6 text-14 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <div className="min-w-0">
         {view.supportsToggle
           ? (
             <fieldset disabled={!editable} className="min-w-0">
               {blocked !== null && <p className="cell-second">Правки откроются, когда OnlyFans API вернётся.</p>}
-              <legend id={legendId} className="mb-2 font-semibold text-text-primary">
+              <legend id={legendId} className="mb-2 font-semibold text-ink">
                 Режим · {scopeLabel(pageId, snapshot.pages)}
               </legend>
               {snapshot.backgroundPaused && (
-                <p className="mb-2 text-danger">Глобальная пауза: режимы сохранены, правки откроются после возобновления.</p>
+                <p className="mb-2 text-bad">Глобальная пауза: режимы сохранены, правки откроются после возобновления.</p>
               )}
               {modes.map((mode) => (
-                <label key={mode} className="grid cursor-pointer grid-cols-[16px_1fr] gap-2 py-2 text-text-primary">
+                <label key={mode} className="grid cursor-pointer grid-cols-[16px_1fr] gap-2 py-2 text-ink">
                   <input
                     type="radio"
                     name={`${legendId}-mode`}
@@ -1013,7 +1013,7 @@ export function CategoryEditor(props: {
                   />
                   <span>
                     <span className="block font-medium">{modeLabel(mode)}</span>
-                    <span className="block text-xs text-text-secondary">{MODE_DESCRIPTIONS_RU[mode]}</span>
+                    <span className="block text-13 text-ink-2">{MODE_DESCRIPTIONS_RU[mode]}</span>
                   </span>
                 </label>
               ))}
@@ -1060,7 +1060,7 @@ export function CategoryEditor(props: {
                     />
                     <span className="field-hint block">На лимите сервер остановит новые запросы; ответы незавершённых запросов сохранятся.</span>
                   </label>
-                  <label className="flex items-start gap-2 text-text-primary sm:pt-6">
+                  <label className="flex items-start gap-2 text-ink sm:pt-6">
                     <input
                       type="checkbox"
                       checked={settings.includeDetails}
@@ -1078,14 +1078,14 @@ export function CategoryEditor(props: {
           )
           : view.entry.id === "vault_files" ? (
             <div>
-              <div className="mb-1 font-semibold text-text-primary">Загрузка своего файла</div>
-              <p className="text-text-secondary">Файл, страницу и назначение выбирают на отдельном экране. Перед отправкой проверьте источник и потолок кредитов; готовый результат можно передать в чат.</p>
+              <div className="mb-1 font-semibold text-ink">Загрузка своего файла</div>
+              <p className="text-ink-2">Файл, страницу и назначение выбирают на отдельном экране. Перед отправкой проверьте источник и потолок кредитов; готовый результат можно передать в чат.</p>
               <Link className="btn btn-sm mt-3" to="/system/onlyfans-api#media">Загрузить свой файл…</Link>
             </div>
           ) : (
             <div>
-              <div className="mb-1 font-semibold text-text-primary">Только разовые задачи</div>
-              <p className="text-text-secondary">
+              <div className="mb-1 font-semibold text-ink">Только разовые задачи</div>
+              <p className="text-ink-2">
                 Для этой категории нет ни расписания, ни режима «по запросу». Каждая задача ограничена потолком кредитов,
                 запросов и объёма и подтверждается отдельно.
               </p>
@@ -1100,46 +1100,46 @@ export function CategoryEditor(props: {
             </div>
           )}
         {view.entry.noScheduledReads && (
-          <div className="mt-4 space-y-1 text-xs">
-            <p className="text-text-secondary">{noScheduledReadsNote(view.entry.id).text}</p>
+          <div className="mt-4 space-y-1 text-13">
+            <p className="text-ink-2">{noScheduledReadsNote(view.entry.id).text}</p>
             {noScheduledReadsNote(view.entry.id).keep && (
-              <p className="text-warning-dark">{noScheduledReadsNote(view.entry.id).keep}</p>
+              <p className="text-warn-text">{noScheduledReadsNote(view.entry.id).keep}</p>
             )}
           </div>
         )}
         {legacy && view.supportsToggle && (
-          <p className="mt-4 text-xs text-warning-dark">
+          <p className="mt-4 text-13 text-warn-text">
             Категория работает по прежней конфигурации. Первое применение переведёт её на лимиты этого экрана; прежняя
             настройка перестанет управлять сбором.
           </p>
         )}
         {props.scope.kind === "all" && overrideLabels.length > 0 && (
-          <p className="mt-4 text-xs text-text-secondary">
+          <p className="mt-4 text-13 text-ink-2">
             Своя настройка есть у: {overrideLabels.join(", ")}. Общее изменение её не перекроет — выберите эту страницу
             вверху, чтобы изменить её отдельно.
           </p>
         )}
         {!view.uniform && view.policies.length > 1 && (
-          <div className="mt-4 text-xs text-text-secondary">
-            <div className="font-medium text-text-primary">Сейчас по страницам</div>
+          <div className="mt-4 text-13 text-ink-2">
+            <div className="font-medium text-ink">Сейчас по страницам</div>
             <ul className="mt-1 space-y-0.5">
               {view.policies.map((policy) => (
                 <li key={policy.pageId ?? "default"} className="flex flex-wrap justify-between gap-x-3">
                   <span>{scopeLabel(policy.pageId, snapshot.pages)}</span>
-                  <span className="text-text-muted">{describeSettings(policy)} · {sourceLabel(policy.source)}</span>
+                  <span className="text-ink-3">{describeSettings(policy)} · {sourceLabel(policy.source)}</span>
                 </li>
               ))}
             </ul>
           </div>
         )}
       </div>
-      <dl className="grid content-start gap-3 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+      <dl className="grid content-start gap-3 border-t border-line pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
         <InfoItem title="Оценка расхода">
           {settings.mode === "off"
             ? "Новых запросов не будет."
             : <>
               <span className="badge mr-2">не измерена</span>
-              <span className="text-text-secondary">
+              <span className="text-ink-2">
                 Сервер не даёт прогноза по этой категории; цена — {PRICE_UNIT_LABELS_RU[view.entry.priceUnit] ?? view.entry.priceUnit}.
                 Ограничитель — дневной лимит {fmtCredits(settings.dailyCreditLimit)} {creditsWord(settings.dailyCreditLimit)}
                 {settings.mode === "scheduled" ? ` и не более ${settings.maxCallsPerRun} запросов за запуск` : ""}. Неизвестная
@@ -1148,9 +1148,9 @@ export function CategoryEditor(props: {
             </>}
         </InfoItem>
         <InfoItem title="Кто использует">
-          {consumers.length > 0 ? consumers.join(", ") : <span className="text-text-secondary">Не указано.</span>}
+          {consumers.length > 0 ? consumers.join(", ") : <span className="text-ink-2">Не указано.</span>}
           {view.entry.prerequisites.length > 0 && (
-            <span className="mt-0.5 block text-xs text-text-muted">
+            <span className="mt-0.5 block text-13 text-ink-3">
               Требуется: {view.entry.prerequisites.map(prerequisiteLabel).join(", ")}.
             </span>
           )}
@@ -1168,7 +1168,7 @@ export function CategoryEditor(props: {
         {view.entry.supportsOneOff && view.supportsToggle && (
           <InfoItem title="Разовые задачи">
             {props.jobs.length === 0
-              ? <span className="text-text-secondary">Задач не было.</span>
+              ? <span className="text-ink-2">Задач не было.</span>
               : (
                 <ul className="space-y-1">
                   {props.jobs.slice(0, 3).map((job) => (
@@ -1196,8 +1196,8 @@ export function CategoryEditor(props: {
 function InfoItem(props: { title: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-xs font-medium text-text-secondary">{props.title}</dt>
-      <dd className="mt-0.5 text-xs text-text-primary">{props.children}</dd>
+      <dt className="text-13 font-medium text-ink-2">{props.title}</dt>
+      <dd className="mt-0.5 text-13 text-ink">{props.children}</dd>
     </div>
   );
 }
@@ -1251,7 +1251,7 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
       headingId="collection-jobs-heading"
     >
       <div className="sys-row-between px-6 py-3">
-        <label className="sys-inline-field text-text-secondary">
+        <label className="sys-inline-field text-ink-2">
           <span>Показать</span>
           <select
             aria-label="Фильтр задач по состоянию"
@@ -1262,11 +1262,11 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
             {JOB_STATE_FILTER_OPTIONS_RU.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         </label>
-        <span className="text-text-secondary">{compact ? `На экране ${visibleJobs.length} из ${total}` : countText}</span>
+        <span className="text-ink-2">{compact ? `На экране ${visibleJobs.length} из ${total}` : countText}</span>
       </div>
       {resume.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось продолжить задачу.</p>}
       {own && filtered.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось загрузить задачи.</p>}
-      {own && !filtered.isPending && jobs.length === 0 && <p className="px-6 pb-6 text-text-secondary">Задач в этом состоянии нет.</p>}
+      {own && !filtered.isPending && jobs.length === 0 && <p className="px-6 pb-6 text-ink-2">Задач в этом состоянии нет.</p>}
       {jobs.length > 0 && <div className="table-wrap sys-table-top">
         <table className="data-table hub-records">
           <thead>
@@ -1283,7 +1283,7 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
               <tr key={job.id}>
                 <td className="align-top">{categoryLabel(job.category)}</td>
                 <td data-cell="wide" className="muted align-top">{scopeLabel(job.pageId, props.snapshot.pages)}</td>
-                <td data-cell="wide" className="min-w-[160px] whitespace-normal align-top">
+                <td data-cell="wide" className="whitespace-normal align-top md:min-w-[160px]">
                   <span className="font-medium">{jobStateLabel(job.state)}</span>
                   {jobReasonText(job) && <div className="cell-second">{jobReasonText(job)}</div>}
                   <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
@@ -1316,7 +1316,7 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
                     )}
                   </div>
                 </td>
-                <td data-field="Использовано" className="muted min-w-[130px] whitespace-normal align-top tabular-nums">{jobProgress(job)}</td>
+                <td data-field="Использовано" className="muted whitespace-normal align-top tabular-nums md:min-w-[130px]">{jobProgress(job)}</td>
                 <td data-field="Создана" className="muted align-top tabular-nums">{localDateTime(job.createdAt)}</td>
               </tr>
             ))}
@@ -1369,9 +1369,9 @@ export function FinishIncompleteRunModal(props: {
   onClose: () => void; onConfirm: () => void;
 }) {
   return <ModalShell title="Завершить неполный запуск?" onClose={props.onClose}>
-    <p className="text-sm text-text-primary">{categoryLabel(props.job.category)} · {props.pageLabel}</p>
-    <p className="mt-3 text-sm text-text-secondary">Сохранённые данные, курсор и учёт неподтверждённых списаний останутся. Этот запуск завершится как неполный. Новых запросов сейчас не будет; следующий проход начнётся по штатному расписанию, если сбор включён.</p>
-    {props.error && <p role="alert" className="mt-3 text-sm text-danger">{props.error}</p>}
+    <p className="text-14 text-ink">{categoryLabel(props.job.category)} · {props.pageLabel}</p>
+    <p className="mt-3 text-14 text-ink-2">Сохранённые данные, курсор и учёт неподтверждённых списаний останутся. Этот запуск завершится как неполный. Новых запросов сейчас не будет; следующий проход начнётся по штатному расписанию, если сбор включён.</p>
+    {props.error && <p role="alert" className="mt-3 text-14 text-bad">{props.error}</p>}
     <div className="mt-6 flex flex-wrap justify-end gap-2">
       <button type="button" className="btn" disabled={props.pending} onClick={props.onClose}>Оставить на паузе</button>
       <button type="button" className="btn btn-primary" disabled={props.pending} onClick={props.onConfirm}>{props.pending ? "Завершаем…" : "Завершить неполный запуск"}</button>
@@ -1391,17 +1391,17 @@ function AuditCard(props: { snapshot: OfapiCollectionSnapshot; actorName: (userI
         : `${rows.length} ${ruPlural(rows.length, "запись", "записи", "записей")} · последняя ${localDateTime(latest.createdAt)} · ${props.actorName(latest.actorUserId)}`}
     >
       {rows.length === 0
-        ? <p className="px-6 py-4 text-sm text-text-secondary">Записей нет: настройки сбора ещё не менялись (версия {props.snapshot.revision}).</p>
+        ? <p className="px-6 py-4 text-14 text-ink-2">Записей нет: настройки сбора ещё не менялись (версия {props.snapshot.revision}).</p>
         : (
-          <ul className="divide-y divide-border-light">
+          <ul className="divide-y divide-line-soft">
             {rows.map((row) => (
-              <li key={row.revision} className="grid gap-1 px-6 py-3 text-sm sm:grid-cols-[160px_1fr]">
-                <div className="text-xs text-text-secondary tabular-nums">
-                  <div className="font-semibold text-text-primary">Версия {row.revision}</div>
+              <li key={row.revision} className="grid gap-1 px-6 py-3 text-14 sm:grid-cols-[160px_1fr]">
+                <div className="text-13 text-ink-2 tabular-nums">
+                  <div className="font-semibold text-ink">Версия {row.revision}</div>
                   <div>{localDateTime(row.createdAt)}</div>
                   <div>{props.actorName(row.actorUserId)}</div>
                 </div>
-                <div className="text-text-primary">{summarizeAudit(row, props.snapshot.pages)}</div>
+                <div className="text-ink">{summarizeAudit(row, props.snapshot.pages)}</div>
               </li>
             ))}
           </ul>
@@ -1427,27 +1427,27 @@ export function DraftBar(props: {
     <div
       role="region"
       aria-label="Черновик изменений"
-      className="card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-lg"
+      className="card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-primary">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-14 text-ink">
         <strong className="whitespace-nowrap font-semibold">
           {count} {ruPlural(count, "изменение", "изменения", "изменений")} в черновике
         </strong>
         {entries.map((entry) => (
           <span
             key={draftKey(entry.settings.pageId, entry.settings.category)}
-            className="max-w-full truncate rounded-md bg-hover px-2 py-0.5 text-xs text-text-secondary sm:max-w-[420px]"
+            className="max-w-full truncate rounded-sm bg-hover px-2 py-0.5 text-13 text-ink-2 sm:max-w-[420px]"
             title={`${categoryLabel(entry.settings.category)} · ${scopeLabel(entry.settings.pageId, props.snapshot.pages)}`}
           >
-            <strong className="font-semibold text-text-primary">{categoryLabel(entry.settings.category)}</strong>
+            <strong className="font-semibold text-ink">{categoryLabel(entry.settings.category)}</strong>
             {": "}
             {entry.base ? modeLabel(entry.base.mode) : "различалось"} → {describeSettings(entry.settings)}
             {entry.settings.pageId === null ? " · все страницы" : ` · ${scopeLabel(entry.settings.pageId, props.snapshot.pages)}`}
           </span>
         ))}
-        {props.blockReason && <span className="basis-full text-xs text-warning-dark">{props.blockReason}</span>}
+        {props.blockReason && <span className="basis-full text-13 text-warn-text">{props.blockReason}</span>}
         {props.conflict && (
-          <span className="basis-full text-xs text-accent">
+          <span className="basis-full text-13 text-accent">
             Черновик собран против v{props.draft.revision}, сервер уже на v{props.snapshot.revision}. Сравните перед применением.
           </span>
         )}
@@ -1480,8 +1480,8 @@ export function DraftBar(props: {
 
 function ModalSection(props: { title: string; children: ReactNode }) {
   return (
-    <div className="border-t border-border-light py-3">
-      <div className="mb-2 text-xs font-semibold text-text-secondary">{props.title}</div>
+    <div className="border-t border-line-soft py-3">
+      <div className="mb-2 text-13 font-semibold text-ink-2">{props.title}</div>
       {props.children}
     </div>
   );
@@ -1491,23 +1491,23 @@ function CostSection(props: { preview: OfapiCollectionPreview; enabling: boolean
   const { preview } = props;
   return (
     <ModalSection title="Расход">
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[180px_1fr]">
-        <dt className="text-text-secondary">Периодический</dt>
-        <dd className="text-text-primary">
+      <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
+        <dt className="text-ink-2">Периодический</dt>
+        <dd className="text-ink">
           {preview.cost.maximumNewCreditsPerDay > 0
             ? <>не более <strong className="font-semibold">{fmtCredits(preview.cost.maximumNewCreditsPerDay)} кредитов в сутки</strong> новых запросов по расписанию (сумма дневных лимитов)</>
             : props.enabling
               ? "по расписанию ничего не добавляется; режим «по запросу» тратит только по явному действию в пределах своего лимита"
               : "новых периодических запросов нет"}
         </dd>
-        <dt className="text-text-secondary">Оценка</dt>
-        <dd className="text-text-primary">
+        <dt className="text-ink-2">Оценка</dt>
+        <dd className="text-ink">
           {preview.cost.estimatedCredits === null
-            ? <><span className="badge">не измерена</span> <span className="text-text-secondary">— сервер не даёт прогноза; пустая оценка не означает «0»</span></>
+            ? <><span className="badge">не измерена</span> <span className="text-ink-2">— сервер не даёт прогноза; пустая оценка не означает «0»</span></>
             : `≈ ${fmtCredits(preview.cost.estimatedCredits)} кредитов`}
         </dd>
-        <dt className="text-text-secondary">Источник оценки</dt>
-        <dd className="text-text-primary">{preview.cost.source === "unknown" ? "неизвестен · ограничитель — лимиты выше" : preview.cost.source}</dd>
+        <dt className="text-ink-2">Источник оценки</dt>
+        <dd className="text-ink">{preview.cost.source === "unknown" ? "неизвестен · ограничитель — лимиты выше" : preview.cost.source}</dd>
       </dl>
     </ModalSection>
   );
@@ -1516,7 +1516,7 @@ function CostSection(props: { preview: OfapiCollectionPreview; enabling: boolean
 function InFlightSection(props: { inFlight: number }) {
   return (
     <ModalSection title="Сейчас у OnlyFans API">
-      <p className="text-sm text-text-primary">
+      <p className="text-14 text-ink">
         {props.inFlight > 0
           ? `Ещё выполняются ${props.inFlight} ${ruPlural(props.inFlight, "запрос", "запроса", "запросов")}. Они завершатся и могут списать кредиты независимо от этого изменения.`
           : "Незавершённых запросов нет. Уже принятые OnlyFans API экспорты и загрузки всё равно могут завершиться и списать кредиты."}
@@ -1529,7 +1529,7 @@ function InFlightSection(props: { inFlight: number }) {
 function ServerNotesSection(props: { consequences: string[] }) {
   if (props.consequences.length === 0) return null;
   return (
-    <div className="border-t border-border-light py-3">
+    <div className="border-t border-line-soft py-3">
       <details className="help">
         <summary>Подробнее: ответ сервера</summary>
         <ul className="help-body list-disc pl-5" lang="en">
@@ -1563,14 +1563,14 @@ export function PreviewModal(props: {
           {preview.changes.map((change) => {
             const base = baseFor(change);
             return (
-              <li key={draftKey(change.pageId, change.category)} className="text-sm">
-                <div className="font-medium text-text-primary">{categoryLabel(change.category)}</div>
-                <div className="text-text-secondary">
+              <li key={draftKey(change.pageId, change.category)} className="text-14">
+                <div className="font-medium text-ink">{categoryLabel(change.category)}</div>
+                <div className="text-ink-2">
                   {base ? describeSettings(base) : "различалось по страницам"}
-                  <span className="mx-2 text-text-muted">→</span>
-                  <span className="text-text-primary">{describeSettings(change)}</span>
+                  <span className="mx-2 text-ink-3">→</span>
+                  <span className="text-ink">{describeSettings(change)}</span>
                 </div>
-                <div className="text-xs text-text-muted">
+                <div className="text-13 text-ink-3">
                   {scopeLabel(change.pageId, snapshot.pages)} · приём событий не меняется
                 </div>
               </li>
@@ -1580,9 +1580,9 @@ export function PreviewModal(props: {
       </ModalSection>
       <ModalSection title="Перестанет обновляться">
         {turnedOff.length === 0
-          ? <p className="text-sm text-text-secondary">Ничего: категории включаются или меняют лимиты, а не выключаются.</p>
+          ? <p className="text-14 text-ink-2">Ничего: категории включаются или меняют лимиты, а не выключаются.</p>
           : (
-            <ul className="space-y-1 text-sm text-text-primary">
+            <ul className="space-y-1 text-14 text-ink">
               {turnedOff.map((change) => {
                 const entry = snapshot.catalog.find((candidate) => candidate.id === change.category);
                 return (
@@ -1590,7 +1590,7 @@ export function PreviewModal(props: {
                     <span className="font-medium">{categoryLabel(change.category)}</span>
                     {": "}
                     {entry && entry.consumers.length > 0 ? entry.consumers.map(consumerLabel).join(", ") : "потребители не указаны"}
-                    <span className="text-text-secondary"> — собранное остаётся и показывается с реальной свежестью</span>
+                    <span className="text-ink-2"> — собранное остаётся и показывается с реальной свежестью</span>
                   </li>
                 );
               })}
@@ -1600,8 +1600,8 @@ export function PreviewModal(props: {
       <CostSection preview={preview} enabling={enabling} />
       <InFlightSection inFlight={preview.inFlight} />
       <ServerNotesSection consequences={preview.consequences} />
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-border-light pt-4">
-        <span className="text-text-secondary">Версия настроек {preview.revision} → {preview.revision + 1}</span>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
+        <span className="text-ink-2">Версия настроек {preview.revision} → {preview.revision + 1}</span>
         <div className="flex gap-2">
           <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Назад</button>
           <button type="button" className="btn btn-primary" onClick={props.onApply} disabled={props.pending}>
@@ -1630,36 +1630,36 @@ export function PauseModal(props: {
   return (
     <ModalShell title={props.resume ? "Возобновить фоновый сбор?" : "Остановить фоновый сбор?"} onClose={props.onClose}>
       <ModalSection title={props.resume ? "Возобновится" : "Остановится"}>
-        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[180px_1fr]">
-          <dt className="text-text-secondary">Категории по расписанию</dt>
-          <dd className="text-text-primary">{list(summary.scheduled)}</dd>
-          <dt className="text-text-secondary">Категории по запросу</dt>
-          <dd className="text-text-primary">{list(summary.onDemand)}</dd>
-          <dt className="text-text-secondary">Разовые задачи</dt>
-          <dd className="text-text-primary">
+        <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
+          <dt className="text-ink-2">Категории по расписанию</dt>
+          <dd className="text-ink">{list(summary.scheduled)}</dd>
+          <dt className="text-ink-2">Категории по запросу</dt>
+          <dd className="text-ink">{list(summary.onDemand)}</dd>
+          <dt className="text-ink-2">Разовые задачи</dt>
+          <dd className="text-ink">
             {props.resume ? "снова принимаются к выполнению" : "новые запросы задач не отправляются; принятые результаты сохраняются"}
           </dd>
         </dl>
       </ModalSection>
       <ModalSection title="Продолжит работать и списывать">
-        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[180px_1fr]">
-          <dt className="text-text-secondary">События OnlyFans API</dt>
-          <dd className="text-text-primary">приходят и учитываются как прежде; отписка — отдельное действие, здесь не выполняется</dd>
-          <dt className="text-text-secondary">Действия чаттеров</dt>
-          <dd className="text-text-primary">интерактивные запросы не блокируются паузой · свой бюджет</dd>
-          <dt className="text-text-secondary">Ещё выполняются</dt>
-          <dd className="text-text-primary">
+        <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
+          <dt className="text-ink-2">События OnlyFans API</dt>
+          <dd className="text-ink">приходят и учитываются как прежде; отписка — отдельное действие, здесь не выполняется</dd>
+          <dt className="text-ink-2">Действия чаттеров</dt>
+          <dd className="text-ink">интерактивные запросы не блокируются паузой · свой бюджет</dd>
+          <dt className="text-ink-2">Ещё выполняются</dt>
+          <dd className="text-ink">
             {props.preview.inFlight} {ruPlural(props.preview.inFlight, "запрос", "запроса", "запросов")} — завершение и списание кредитов возможны
           </dd>
         </dl>
       </ModalSection>
       <ServerNotesSection consequences={props.preview.consequences} />
-      <p className="border-t border-border-light pt-3 text-xs text-text-secondary">
+      <p className="border-t border-line-soft pt-3 text-13 text-ink-2">
         Собранные данные остаются. Возобновление продолжает с места остановки и не догружает пропущенное автоматически.
         Пауза хранится на сервере и переживает перезапуск и переподключение аккаунтов.
       </p>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-light pt-4">
-        <span className="text-text-secondary">Версия настроек {props.preview.revision} → {props.preview.revision + 1} · запись в журнал</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
+        <span className="text-ink-2">Версия настроек {props.preview.revision} → {props.preview.revision + 1} · запись в журнал</span>
         <div className="flex gap-2">
           <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Отмена</button>
           <button
@@ -1688,32 +1688,32 @@ export function ConflictModal(props: {
   const changedElsewhere = rows.filter((row) => row.changedElsewhere);
   return (
     <ModalShell title="Изменения в другом окне" onClose={props.onClose}>
-      <p className="text-sm text-text-secondary">
+      <p className="text-14 text-ink-2">
         Черновик собран против v{props.draft.revision}; сервер сейчас на v{props.snapshot.revision}
         {props.refreshing ? " (обновляем…)" : ""}. Ничего не перетёрто: ниже «было», «сейчас на сервере» и ваш черновик.
       </p>
       <ModalSection title={`Сравнение · ${rows.length}`}>
         <ul className="space-y-3">
           {rows.map((row) => (
-            <li key={row.key} className="text-xs">
-              <div className="font-medium text-text-primary">
+            <li key={row.key} className="text-13">
+              <div className="font-medium text-ink">
                 {categoryLabel(row.category)} · {scopeLabel(row.pageId, props.snapshot.pages)}
                 {row.changedElsewhere && <span className="badge badge-accent ml-2">изменено там</span>}
               </div>
               <dl className="mt-1 grid gap-x-3 gap-y-0.5 sm:grid-cols-[140px_1fr]">
-                <dt className="text-text-muted">было</dt>
-                <dd className="text-text-secondary">{row.base ? describeSettings(row.base) : "различалось по страницам"}</dd>
-                <dt className="text-text-muted">сейчас на сервере</dt>
-                <dd className={row.changedElsewhere ? "text-accent" : "text-text-secondary"}>{row.current ? describeSettings(row.current) : "различается по страницам"}</dd>
-                <dt className="text-text-muted">черновик</dt>
-                <dd className="text-text-primary">{describeSettings(row.draft)}</dd>
+                <dt className="text-ink-3">было</dt>
+                <dd className="text-ink-2">{row.base ? describeSettings(row.base) : "различалось по страницам"}</dd>
+                <dt className="text-ink-3">сейчас на сервере</dt>
+                <dd className={row.changedElsewhere ? "text-accent" : "text-ink-2"}>{row.current ? describeSettings(row.current) : "различается по страницам"}</dd>
+                <dt className="text-ink-3">черновик</dt>
+                <dd className="text-ink">{describeSettings(row.draft)}</dd>
               </dl>
             </li>
           ))}
         </ul>
       </ModalSection>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-border-light pt-4">
-        <span className="text-xs text-text-muted">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
+        <span className="text-13 text-ink-3">
           {changedElsewhere.length > 0
             ? `Изменено другим окном: ${changedElsewhere.length} из ${rows.length}`
             : "затронутые строки на сервере не менялись"}
@@ -1773,12 +1773,12 @@ export function JobModal(props: {
     <ModalShell title={categoryLabel(props.category, entry?.label)} onClose={props.onClose}>
       {props.category === "vault_files"
         ? <Link className="btn" to="/system/onlyfans-api#media">Загрузить свой файл…</Link>
-        : <p className="text-sm text-text-secondary">Для этой категории настройте действующий сбор. Разовые задачи недоступны.</p>}
+        : <p className="text-14 text-ink-2">Для этой категории настройте действующий сбор. Разовые задачи недоступны.</p>}
     </ModalShell>
   );
   return (
     <ModalShell title={`Разовая задача · ${categoryLabel(props.category, entry?.label)}`} onClose={props.onClose}>
-      <p className="text-sm text-text-secondary">
+      <p className="text-14 text-ink-2">
         Одна ограниченная задача: сервер не отправит ни одного запроса сверх потолков ниже. Задача привязана к текущей
         версии настроек; она не включает категорию и не меняет расписание.
         {entry && entry.prerequisites.length > 0 ? ` Требуется: ${entry.prerequisites.map(prerequisiteLabel).join(", ")}.` : ""}
@@ -1816,7 +1816,7 @@ export function JobModal(props: {
           <label className="block">
             <span className="field-label">Период по (необязательно)</span>
             <input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} className="input" />
-            {windowInvalid && <span className="field-hint block text-danger">Начало периода должно быть раньше конца.</span>}
+            {windowInvalid && <span className="field-hint block text-bad">Начало периода должно быть раньше конца.</span>}
           </label>
         </div>
         <label className="block sm:col-span-2">
@@ -1829,12 +1829,12 @@ export function JobModal(props: {
             value={selectionRaw}
             onChange={(event) => setSelectionRaw(event.target.value)}
             rows={3}
-            className="textarea font-mono text-xs"
+            className="textarea font-mono text-13"
           />
           <span className="field-hint block">{selection.length} из 100 элементов.</span>
         </label>
       </div>
-      <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-border-light pt-4">
+      <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-4">
         <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Отмена</button>
         <Tooltip focusable content="Сервер проверит потолки и версию настроек; задача попадёт в очередь только при совпадении версии.">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={!canSubmit}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import {
   Banknote,
@@ -19,6 +19,8 @@ import {
   Moon,
   Newspaper,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   Smartphone,
@@ -30,8 +32,6 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { CountBadge } from "./Badge.js";
-import { Kbd } from "./Kbd.js";
 import { Menu, type MenuEntry } from "./Menu.js";
 import { useFocusScope } from "./focus.js";
 import { Leave } from "./leave.js";
@@ -42,12 +42,13 @@ import { THEME_OPTIONS, useThemeStore, type ThemePreference } from "../theme.js"
 
 /**
  * A product's frame (products plan §2.1): one sidebar for Hub and for Workboard,
- * the same component with the product's own name, accent (tokens.css,
- * `[data-product]`) and menu — the brand line that opens the products' switcher
- * when the person has more than one, the search field, the product's menu of
- * screens.ts, the account at the foot. An item of the app drawing it is a router
- * link; an item of the other product is a page load to its own name.
- * Below 768 px the sidebar is a drawer behind ☰ in a strip over the screen.
+ * the same component with the product's own name, colours (place.css, `--place-*`)
+ * and menu — the brand line that opens the products' switcher when the person has
+ * more than one, the search field, the product's menu of screens.ts, the product's
+ * tools, the account at the foot. An item of the app drawing it is a router link;
+ * an item of the other product is a page load to its own name. It folds to its
+ * icons; below 768 px it is a drawer behind ☰ in a strip over the screen, with a
+ * dock of the main items under it.
  */
 
 const ICONS: Readonly<Record<MenuIcon, LucideIcon>> = {
@@ -92,7 +93,15 @@ export interface PlaceAccount {
   onAccount?: () => void;
 }
 
-export interface PlaceSidebarProps {
+/** The menu folded to its icons, as this browser left it. */
+export interface PlaceFold {
+  /** The choice's name in localStorage. */
+  key: string;
+  /** Folded in a window under 1100 px until the person chooses. */
+  narrow?: boolean;
+}
+
+interface PlaceSidebarProps {
   here: PlaceHere;
   /** The brand line: the product's name (place.ts `productName`). */
   brand: string;
@@ -100,12 +109,10 @@ export interface PlaceSidebarProps {
   home: string;
   /** The products' switcher under the brand line (place.ts `productLinks`); empty: the brand is a link home. */
   products: readonly ProductLink[];
-  /** The words of the search field («Найти» when absent). */
-  searchLabel?: string;
-  /** Optional product controls between navigation and account. */
-  tools?: ReactNode;
+  /** The product's own tools between the menu and the account; folded, their box is 51 px wide (place.css). */
+  tools: ReactNode;
   /** Visual breaks in the same list, without introducing a second menu registry. */
-  groupStarts?: readonly string[];
+  groupStarts: readonly string[];
   menu: { upper: readonly MenuItem[]; lower: readonly MenuItem[] };
   /** The item the address lights (screens.ts `menuItemAt`). */
   current: string | null;
@@ -196,7 +203,7 @@ function ItemCount({ view, label }: { view: MenuCountView | null | undefined; la
   ].filter((part): part is string => part !== null).join(". ");
   return (
     <span className="ui-side__count" aria-label={said} title={said}>
-      {view.value > 0 && <CountBadge value={view.value} />}
+      {view.value > 0 && <span className="ui-side__number">{view.value > 99 ? "99+" : view.value}</span>}
       {view.unknown && <span className="ui-side__unknown" aria-hidden>?</span>}
     </span>
   );
@@ -206,11 +213,11 @@ function Items({ items, props }: { items: readonly MenuItem[]; props: PlaceSideb
   const rows: ReactNode[] = [];
   for (const item of items) {
     const Icon = ICONS[item.icon];
-    if (rows.length && props.groupStarts?.includes(item.id)) {
+    if (rows.length && props.groupStarts.includes(item.id)) {
       rows.push(<div key={"before-" + item.id} className="ui-side__rule" role="separator" />);
     }
     rows.push(
-      <PlaceLink key={item.id} here={props.here} app={item.app} title={props.tools ? item.label : undefined} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
+      <PlaceLink key={item.id} here={props.here} app={item.app} title={item.label} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
         <Icon size={18} strokeWidth={1.75} aria-hidden className="ui-side__icon" />
         <span className="ui-side__label">{item.label}</span>
         {item.count && <ItemCount view={props.counts[item.count]} label={item.label} />}
@@ -257,16 +264,57 @@ function Account({ account }: { account: PlaceAccount }) {
   );
 }
 
-/** The sidebar itself: brand, search, the menu above and under the rule, the account. */
-export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }) {
+const narrowWindow = () => window.matchMedia("(max-width: 1099px)");
+function onNarrow(changed: () => void) {
+  const media = narrowWindow();
+  media.addEventListener("change", changed);
+  return () => media.removeEventListener("change", changed);
+}
+
+/** Read at the first drawing, so the menu's place is as wide from the first frame. Without `fold` the menu stays whole. */
+function useFold(fold: PlaceFold | undefined): [folded: boolean, toggle: () => void] {
+  const narrow = useSyncExternalStore(onNarrow, () => narrowWindow().matches, () => false);
+  const [chosen, setChosen] = useState(() => {
+    try {
+      const saved = fold ? localStorage.getItem(fold.key) : null;
+      // «yes»: the word Hub kept it by first.
+      return saved === null ? null : saved === "1" || saved === "yes";
+    } catch {
+      return null;
+    }
+  });
+  const folded = chosen ?? (narrow && fold?.narrow === true);
+  function toggle() {
+    setChosen(!folded);
+    try {
+      if (fold) localStorage.setItem(fold.key, folded ? "0" : "1");
+    } catch {
+      /* Per tab only. */
+    }
+  }
+  return [folded, toggle];
+}
+
+function FoldButton({ folded, onToggle }: { folded: boolean; onToggle: () => void }) {
+  const label = folded ? "Развернуть меню" : "Свернуть меню";
+  const Icon = folded ? PanelLeftOpen : PanelLeftClose;
+  return (
+    <button type="button" className="ui-side__fold" title={label} aria-label={label} aria-expanded={!folded} onClick={onToggle}>
+      <Icon size={17} aria-hidden />
+    </button>
+  );
+}
+
+/** The sidebar itself: brand, search, the menu above and under the rule, the tools, the account. */
+function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void; foldButton?: ReactNode }) {
   const { menu } = props;
   return (
     <aside className="ui-side">
       {props.products.length > 1 ? <Switcher brand={props.brand} products={props.products} /> : <Brand here={props.here} brand={props.brand} home={props.home} />}
       <button type="button" className="ui-side__search" onClick={props.onSearch} aria-keyshortcuts={PALETTE_ARIA_SHORTCUT} title={`Найти (${PALETTE_SHORTCUT})`}>
         <Search size={16} strokeWidth={1.75} aria-hidden />
-        <span>{props.searchLabel ?? "Найти"}</span>
-        <Kbd>{PALETTE_SHORTCUT}</Kbd>
+        <span>Поиск</span>
+        <kbd className="ui-side__key">{PALETTE_SHORTCUT}</kbd>
       </button>
       <nav aria-label="Разделы" className="ui-side__nav">
         <Items items={menu.upper} props={props} />
@@ -277,7 +325,8 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
           </>
         )}
       </nav>
-      {props.tools}
+      {props.foldButton}
+      <div className="ui-side__tools">{props.tools}</div>
       {props.account && <Account account={props.account} />}
     </aside>
   );
@@ -335,8 +384,10 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
 }
 
 export interface PlaceFrameProps extends PlaceSidebarProps {
-  /** Optional direct links on a phone, restricted to items already in the menu. */
-  dock?: readonly string[];
+  /** Direct links on a phone, restricted to items already in the menu. */
+  dock: readonly string[];
+  /** Absent: the menu does not fold. */
+  fold?: PlaceFold;
   /** The search (the app's palette) is open: ⌘K closes it again. */
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
@@ -348,10 +399,11 @@ export interface PlaceFrameProps extends PlaceSidebarProps {
  * The frame before the app knows who opened it: the same columns with the product's name alone, so the menu and the
  * screen come into places that are there already.
  */
-export function PlaceOutline({ brand, children }: { brand: string; children: ReactNode }) {
+export function PlaceOutline({ brand, fold, children }: { brand: string; fold?: PlaceFold; children: ReactNode }) {
+  const [folded] = useFold(fold);
   const name = <div className="ui-side__brand"><Mark /><span>{brand}</span></div>;
   return (
-    <div className="ui-place">
+    <div className="ui-place" data-folded={folded || undefined}>
       <aside className="ui-side">{name}</aside>
       <div className="ui-place__column">
         <div className="ui-strip">
@@ -368,8 +420,9 @@ export function PlaceOutline({ brand, children }: { brand: string; children: Rea
  * The whole frame: the sidebar on the left (sticky, full height), the screen
  * on the right; ⌘K opens the app's search from anywhere.
  */
-export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sidebar }: PlaceFrameProps) {
+export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, fold, ...sidebar }: PlaceFrameProps) {
   const location = useLocation();
+  const [folded, toggleFold] = useFold(fold);
   const [drawer, setDrawer] = useState(false);
   const searchOpenNow = useRef(searchOpen);
   searchOpenNow.current = searchOpen;
@@ -390,8 +443,8 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sideb
   };
   const closeDrawer = () => setDrawer(false);
   return (
-    <div className="ui-place">
-      <PlaceSidebar {...sidebar} onSearch={openSearch} />
+    <div className="ui-place" data-folded={folded || undefined}>
+      <PlaceSidebar {...sidebar} onSearch={openSearch} foldButton={fold && <FoldButton folded={folded} onToggle={toggleFold} />} />
       <div className="ui-place__column">
         <div className="ui-strip">
           <button type="button" className="ui-strip__button" aria-label="Открыть меню" onClick={() => setDrawer(true)}>
@@ -403,12 +456,12 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sideb
           </button>
         </div>
         {children}
-        {dock && <nav className="ui-place__dock" aria-label="Быстрый доступ">
-          <Items items={sidebar.menu.upper.filter((item) => dock.includes(item.id))} props={sidebar} />
+        <nav className="ui-place__dock" aria-label="Быстрый доступ">
+          <Items items={sidebar.menu.upper.filter((item) => dock.includes(item.id))} props={{ ...sidebar, groupStarts: [] }} />
           <button type="button" className="ui-side__item" onClick={() => setDrawer(true)}>
             <Burger size={18} strokeWidth={1.75} aria-hidden /> Меню
           </button>
-        </nav>}
+        </nav>
       </div>
       {drawer && (
         <Drawer onClose={closeDrawer}>

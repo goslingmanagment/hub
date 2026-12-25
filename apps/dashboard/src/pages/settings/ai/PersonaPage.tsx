@@ -205,7 +205,7 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
             </dl>
           )}
           {systemBlock === base.systemBlock
-            ? <p className="text-text-secondary">Инструкция не менялась.</p>
+            ? <p className="text-ink-2">Инструкция не менялась.</p>
             : <PersonaDiff before={base.systemBlock} after={systemBlock} />}
         </div>
         {leaveGuard}

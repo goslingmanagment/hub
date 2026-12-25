@@ -22,14 +22,14 @@ export function DisclosureCard(props: {
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-[var(--radius-card)] px-6 py-4 hover:bg-hover-alt group-open:rounded-b-none group-open:border-b group-open:border-border [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-[var(--ui-radius-lg)] px-6 py-4 hover:bg-hover-soft group-open:rounded-b-none group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden">
         <div className="min-w-0">
           <h3 id={props.headingId} className="card-title">{props.title}</h3>
           {props.description && <p className="card-description">{props.description}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {props.meta && <span className="hidden text-sm text-text-secondary sm:inline">{props.meta}</span>}
-          <ChevronDown size={18} aria-hidden="true" className="text-text-muted transition-transform group-open:rotate-180" />
+          {props.meta && <span className="hidden text-14 text-ink-2 sm:inline">{props.meta}</span>}
+          <ChevronDown size={18} aria-hidden="true" className="text-ink-3 transition-transform group-open:rotate-180" />
         </div>
       </summary>
       {props.children}

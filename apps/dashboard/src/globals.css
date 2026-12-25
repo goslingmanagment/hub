@@ -1,87 +1,53 @@
-/* The shared design system's layer sits between the reset and the console's own, as in Workboard. */
+/* Hub's styles: layout by Tailwind, everything else by the shared design system (packages/ui), as in Workboard. */
 @layer theme, base, ui, components, utilities;
-@import "tailwindcss";
-@import "../../../packages/ui/src/styles/fonts/inter.css";
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "../../../packages/ui/src/styles.css";
+@import "../../../packages/ui/src/styles/theme.css" layer(theme);
+/* The old console kit, until the last screen leaves it. */
 @import "../../../packages/ui/src/styles/console-tokens.css";
-/* The frame of the owner's place is packages/ui's, the same file as Workboard's: its tokens, its components, its frame. */
-@import "../../../packages/ui/src/styles/tokens.css";
-@import "../../../packages/ui/src/styles/components.css";
-@import "../../../packages/ui/src/styles/place.css";
-@import "../../../packages/ui/src/styles/waiting.css";
 @import "../../../packages/ui/src/styles/console.css";
-@import "../../../packages/ui/src/styles/people.css";
-@import "../../../packages/ui/src/styles/people-messages.css";
-@import "./pages/settings/settings-ui.css";
-@import "./styles/screens/home-money.css";
 @import "../../../packages/ui/src/styles/console-pages.css";
 @import "../../../packages/ui/src/console/report/report.css" layer(components);
-@import "./styles/screens/stats.css";
-@import "./styles/screens/team.css";
-@import "./styles/screens/settings.css";
-@import "./styles/screens/system.css";
-@import "./styles/screens/traffic.css";
-@import "./styles/screens/traffic-link.css";
-/* The owner's look: after everything above, which it dresses. */
-@import "./styles/owner/theme.css";
-@import "./styles/owner/frame.css";
-@import "./styles/owner/controls.css";
-@import "./styles/owner/overview.css";
-@import "./styles/owner/waiting.css";
-@import "./styles/owner/money.css";
-@import "./styles/owner/stats.css";
-@import "./styles/owner/traffic.css";
-@import "./styles/owner/team.css";
-@import "./styles/owner/settings.css";
-@import "./styles/owner/system.css";
+/* Hub's own: the console kit's classes in Hub's density, the frame, what the screens share, then a file per area. */
+@import "./styles/controls.css";
+@import "./styles/frame.css";
+@import "./styles/shared.css";
+@import "./styles/home.css";
+@import "./styles/waiting.css";
+@import "./styles/money.css";
+@import "./styles/stats.css";
+@import "./styles/traffic.css";
+@import "./styles/people.css";
+@import "./styles/page-card.css";
+@import "./styles/settings.css";
+@import "./styles/config.css";
+@import "./styles/system.css";
+@import "./styles/sign-in.css";
 
-/*
- * The console's tokens (colours, the type scale, radii, the two shadows) are
- * generated from packages/look/src/tokens.ts into packages/ui/src/styles/console-tokens.css, imported
- * above: one source with Workboard's copy. Every colour is light-dark(light,
- * dark); `color-scheme` on :root picks the side (the system's, or the account
- * menu's choice).
- */
+/* Hub's own measures, and its text. */
+@layer components {
+  :root {
+    --bar-height: 56px;
+    --content-max: 1480px;
+    --gutter: clamp(24px, 2.85vw, 52px);
+    --hub-pad: clamp(18px, 1.65vw, 26px);
+    --hub-gap: clamp(16px, 1.4vw, 22px);
+    --hub-shadow: 0 1px 2px light-dark(rgb(26 49 83 / .03), #0001), 0 4px 16px -6px light-dark(rgb(26 49 83 / .09), #0001);
+    /* The menu's ground (packages/ui, place.css). */
+    --place-side: light-dark(#fff, #16191f);
+  }
 
-:root {
-  color-scheme: light dark;
-  --bar-height: 56px;
-  --content-max: 1480px;
-  --gutter: clamp(24px, 2.85vw, 52px);
-}
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+  @media (max-width: 767px) {
+    :root {
+      --hub-pad: 16px;
+      --hub-gap: 14px;
+    }
+  }
 
-html {
-  scrollbar-gutter: stable;
-}
-
-body {
-  font: 430 14px/1.48 var(--ui-font);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.012em;
-  background: var(--color-bg);
-  color: var(--color-text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* In the base layer, so a field that draws its own focus ring (.input, the
-   palette's field) replaces this one instead of getting both. */
-@layer base {
-  :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
+  body {
+    font: 430 14px/1.48 var(--ui-font);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.012em;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-

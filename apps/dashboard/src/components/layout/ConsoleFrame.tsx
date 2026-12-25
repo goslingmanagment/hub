@@ -1,8 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
+import type { ReactNode } from "react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useThemeStore, THEME_OPTIONS } from "@agency_hub_core/ui/theme";
 import { useLocation } from "react-router";
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useOwnerInbox } from "@/api/ownerInbox";
 import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
 import type { Product } from "@agency_hub_core/contracts";
@@ -18,35 +17,20 @@ import { clearDashboardSession } from "@/lib/queryClient";
 import { usePageFilterStore } from "@/stores/pageFilterStore";
 import { usePeriodStore } from "@agency_hub_core/ui/console/periodStore";
 
-const COMPACT_WIDTH = "(min-width: 768px) and (max-width: 1090px)";
+const DEMO = import.meta.env.MODE === "demo";
 
-function savedFold() {
-  try {
-    const saved = localStorage.getItem("hub-side-fold");
-    if (saved !== null) return saved === "yes";
-  } catch { /* Local preferences are optional. */ }
-  return null;
-}
-
-function MenuTools({ folded, toggle }: { folded: boolean; toggle: () => void }) {
+function Appearance() {
   const { theme, setTheme } = useThemeStore();
-  const label = folded ? "Развернуть меню" : "Свернуть меню";
-  const Toggle = folded ? PanelLeftOpen : PanelLeftClose;
   return (
-    <div className="hub-menu-tools">
-      <button type="button" className="hub-fold" title={label} aria-label={label} aria-expanded={!folded} onClick={toggle}>
-        <Toggle size={17} />
-      </button>
-      <div className="hub-appearance" role="group" aria-label="Тема оформления">
-        {THEME_OPTIONS.map(({ value, label }) => {
-          const Icon = value === "system" ? Monitor : value === "light" ? Sun : Moon;
-          return (
-            <button type="button" key={value} title={label} aria-label={label} aria-pressed={theme === value} onClick={() => setTheme(value)}>
-              <Icon size={16} />
-            </button>
-          );
-        })}
-      </div>
+    <div className="hub-appearance" role="group" aria-label="Тема оформления">
+      {THEME_OPTIONS.map(({ value, label }) => {
+        const Icon = value === "system" ? Monitor : value === "light" ? Sun : Moon;
+        return (
+          <button type="button" key={value} title={label} aria-label={label} aria-pressed={theme === value} onClick={() => setTheme(value)}>
+            <Icon size={16} />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -67,13 +51,6 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
   children: ReactNode;
 }) {
   const location = useLocation();
-  const [preference, setFolded] = useState(savedFold);
-  const compact = useMediaQuery(COMPACT_WIDTH);
-  const folded = preference ?? compact;
-  function toggle() {
-    try { localStorage.setItem("hub-side-fold", folded ? "no" : "yes"); } catch { /* Still folds for this visit. */ }
-    setFolded(!folded);
-  }
   const logout = useLogout();
   const remembered = usePageFilterStore((state) => state.page);
   const storedPeriod = usePeriodStore((state) => state.period);
@@ -98,7 +75,7 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
   // The local switcher stays on the demo host. Tasks and Monitor are external
   // tools only. Hub's ContentOps hand-off explains where its demo tasks live.
   const places = productLinks(products, "hub", origin);
-  const localPlaces = import.meta.env.MODE === "demo"
+  const localPlaces = DEMO
     ? places.filter((place) => !place.quiet).map((place) => place.id === "contentops"
       ? { ...place, href: contentopsScreen("publications") } : place)
     : places;
@@ -113,34 +90,32 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
   }
 
   return (
-    <div className="hub-shell" data-fold={folded} data-demo={import.meta.env.MODE === "demo"}>
-      <PlaceFrame
-        here={{ app: "console", basename: "" }}
-        brand={productName("hub")}
-        home={productHome("hub")}
-        products={localPlaces}
-        searchLabel="Поиск"
-        menu={productMenu("hub", user.role)}
-        groupStarts={["money", "applications"]}
-        dock={["home", "waiting", "money", "stats"]}
-        tools={<MenuTools folded={folded} toggle={toggle} />}
-        current={menuItemAt(location.pathname)}
-        hrefOf={hrefOf}
-        counts={{ waiting: badge }}
-        account={{
-          name: people.nameOf(user.id, user.username),
-          role: user.role,
-          signOut: () => void signOut(),
-          signingOut: logout.isPending,
-          signOutFailed: logout.isError,
-          // Workboard's screen: a page load, on the team's name.
-          onAccount: () => window.location.assign(workboardHere(ACCOUNT_SCREEN)),
-        }}
-        searchOpen={searchOpen}
-        setSearchOpen={setSearchOpen}
-      >
-        {children}
-      </PlaceFrame>
-    </div>
+    <PlaceFrame
+      here={{ app: "console", basename: "" }}
+      brand={DEMO ? `${productName("hub")} Демо` : productName("hub")}
+      home={productHome("hub")}
+      products={localPlaces}
+      menu={productMenu("hub", user.role)}
+      groupStarts={["money", "applications"]}
+      dock={["home", "waiting", "money", "stats"]}
+      tools={<Appearance />}
+      fold={{ key: "hub-side-fold", narrow: true }}
+      current={menuItemAt(location.pathname)}
+      hrefOf={hrefOf}
+      counts={{ waiting: badge }}
+      account={{
+        name: people.nameOf(user.id, user.username),
+        role: user.role,
+        signOut: () => void signOut(),
+        signingOut: logout.isPending,
+        signOutFailed: logout.isError,
+        // Workboard's screen: a page load, on the team's name.
+        onAccount: () => window.location.assign(workboardHere(ACCOUNT_SCREEN)),
+      }}
+      searchOpen={searchOpen}
+      setSearchOpen={setSearchOpen}
+    >
+      {children}
+    </PlaceFrame>
   );
 }

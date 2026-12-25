@@ -60,7 +60,7 @@ function lineDot(rows: readonly DayPoint[], key: string, color: string, unfinish
     const row = rows[props.index];
     if (unfinished && row && unfinished(row) && typeof row[key] === "number" && props.cx != null && props.cy != null) {
       return (
-        <circle key={`${key}-${props.index}`} cx={props.cx} cy={props.cy} r={3.5} fill="var(--color-card)" stroke={color} strokeWidth={1.5} />
+        <circle key={`${key}-${props.index}`} cx={props.cx} cy={props.cy} r={3.5} fill="var(--ui-surface)" stroke={color} strokeWidth={1.5} />
       );
     }
     return isolated(props);

@@ -132,7 +132,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
       setMessage("Повторное чтение не удалось; результат остаётся неизвестным.");
     } finally { busyRef.current = false; setBusy(false); }
   }
-  if (query.isPending) return <p className="text-text-secondary">Загружаем историю событий…</p>;
+  if (query.isPending) return <p className="text-ink-2">Загружаем историю событий…</p>;
   if (!query.data) return (
     <Notice tone="warning" role="alert" action={<button type="button" className={button} onClick={() => void query.refetch()}>Повторить</button>}>
       Не удалось прочитать состояние событий.
@@ -182,10 +182,10 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
         </div>}
       </div>
     </div>}
-    {receipt && <p role="status" className="text-text-secondary">Сервер вернул выбор версии {receipt.version}. Ниже показан этот ответ; независимое чтение ещё не подтверждено.</p>}
+    {receipt && <p role="status" className="text-ink-2">Сервер вернул выбор версии {receipt.version}. Ниже показан этот ответ; независимое чтение ещё не подтверждено.</p>}
 
     <section className="sys-stack-16" aria-label="Дополнительные события">
-      <p className="text-text-secondary sys-measure">Базовый поток сохраняется. Дополнительные события включайте по одному: сохраните выбор и примените его у OnlyFans API.</p>
+      <p className="text-ink-2 sys-measure">Базовый поток сохраняется. Дополнительные события включайте по одному: сохраните выбор и примените его у OnlyFans API.</p>
       <p className="cell-second">Отключения аккаунта (<span className="sys-code">accounts.disconnected</span>): в базовом наборе.</p>
       <div className="sys-two-checks">
         {saved.groups.map(group => <label key={group.id} className="sys-check">
@@ -213,7 +213,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
           return "Выбор сохранён. Примените дополнительные события у OnlyFans API отдельным действием.";
         })}>Сохранить выбор</button>
         <button type="button" className={button} title={why} disabled={unavailable || query.isFetching || dirty || webhookApplyIsRunning(saved.applyState)} onClick={() => setConfirmApply(true)}>{saved.applyState === "applied" ? "Проверить и восстановить события · платный поток" : "Применить события · платный поток"}</button>
-        <span className={off ? "text-text-muted" : "text-text-secondary"}>
+        <span className={off ? "text-ink-3" : "text-ink-2"}>
           Состояние: {applyStateLabel(saved.applyState)}
         </span>
       </div>
@@ -265,8 +265,8 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
               {attempt.captureState ? captureStateLabels[attempt.captureState] ?? attempt.captureState : "—"}
               <span className="cell-second">обработка: {attempt.projectionStatus ? projectionLabels[attempt.projectionStatus] ?? attempt.projectionStatus : "—"} · {attempt.canonicalVersion === null ? "разбор ожидается" : `разбор, версия ${attempt.canonicalVersion}`}</span>
             </span>
-            : <span className="text-text-secondary">Запись в Hub не найдена</span>}</td>
-          <td className="align-top sys-actions">{attempt.localEventId ? <button type="button" className={button} title={why} disabled={unavailable} onClick={() => void run(async () => {
+            : <span className="text-ink-2">Запись в Hub не найдена</span>}</td>
+          <td className="sys-actions">{attempt.localEventId ? <button type="button" className={button} title={why} disabled={unavailable} onClick={() => void run(async () => {
             await ofapiWebhookRecoveryActions.replay({ body: { eventId: attempt.localEventId!, dryRun: false } });
             return "Локальная обработка выполнена; результат виден в колонке Hub.";
           })}>Повторить локально</button> : <button type="button" className={button} title={why} disabled={unavailable} onClick={() => void run(async () => {
@@ -276,7 +276,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
           })}>Проверить повтор</button>}</td>
         </tr>)}</tbody>
       </table></div>}
-      {!history.attempts.length && <p className="text-text-secondary">Сохранённых попыток пока нет. Прочитайте историю или включите её сбор.</p>}
+      {!history.attempts.length && <p className="text-ink-2">Сохранённых попыток пока нет. Прочитайте историю или включите её сбор.</p>}
     </section>
     {preview && !off && <div className="notice notice-warning">
       <div className="min-w-0 sys-stack-8">
@@ -287,7 +287,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
         }, `Платный повтор попытки ${preview.attemptId}`)}>Запросить платный повтор</button><button type="button" className={button} disabled={busy || readbackRequired !== null} onClick={() => setPreview(null)}>Отмена</button></div>
       </div>
     </div>}
-    {message && <p role="status" className="text-text-secondary">{message}</p>}
+    {message && <p role="status" className="text-ink-2">{message}</p>}
     {confirmApply && <ConfirmModal
       title="Применить события у OnlyFans API?"
       message="Hub изменит подписку на события и включит выбранные группы."

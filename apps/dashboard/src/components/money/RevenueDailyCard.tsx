@@ -239,7 +239,7 @@ export function RevenueDailyCard({
                 />
               </div>
               {compared && previous.isError && (
-                <p className="mt-2 text-xs text-text-secondary">
+                <p className="mt-2 text-13 text-ink-2">
                   Не удалось обновить график за прошлый период. <button type="button" className="link" onClick={() => void previous.refetch()}>Повторить</button>
                 </p>
               )}

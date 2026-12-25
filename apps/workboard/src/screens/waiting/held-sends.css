@@ -131,7 +131,7 @@
   }
 
   .decisions-mono {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-family: var(--ui-font-mono);
     font-size: var(--ui-fs-14);
     overflow-wrap: anywhere;
   }

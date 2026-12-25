@@ -120,7 +120,7 @@ export function CreatePageModal({
           />
         </Field>
 
-        <section className="space-y-4 border-t border-border-light pt-6" aria-label="Аккаунт">
+        <section className="space-y-4 border-t border-line-soft pt-6" aria-label="Аккаунт">
           <h3 className="card-title">Аккаунт</h3>
           <Field
             label="Имя пользователя на OnlyFans"
@@ -151,7 +151,7 @@ export function CreatePageModal({
               {verifyState === "verifying" ? "Проверяем…" : "Проверить аккаунт"}
             </button>
             {verifyState !== "verified" && verifyState !== "verify-failed" && (
-              <span className="text-sm text-text-secondary">Hub найдёт этот аккаунт в OnlyFans API.</span>
+              <span className="text-14 text-ink-2">Hub найдёт этот аккаунт в OnlyFans API.</span>
             )}
           </div>
           {verifyState === "verified" && verifyResult && (
@@ -170,7 +170,7 @@ export function CreatePageModal({
 
       <div className="dialog-actions items-center">
         {verifyState !== "verified" && (
-          <span className="mr-auto text-sm text-text-secondary">Создать можно после проверки аккаунта.</span>
+          <span className="mr-auto text-14 text-ink-2">Создать можно после проверки аккаунта.</span>
         )}
         <button type="button" onClick={onClose} className="btn">
           Отмена

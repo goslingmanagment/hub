@@ -92,7 +92,7 @@ export function UnconfirmedExportQuoteNotice({ quote, onReadJobs, onStartNew, re
       setAcknowledgedSnapshot(null);
       onReadJobs();
     }}>Прочитать выгрузки этой страницы</button></div>
-    {reviewSnapshot === null && <p className="text-xs">
+    {reviewSnapshot === null && <p className="text-13">
       Сначала успешно прочитайте выгрузки исходной страницы, затем проверьте список ниже.
       Прежний список или незавершённое обновление не подтверждают проверку.
     </p>}
@@ -109,7 +109,7 @@ export function UnconfirmedExportQuoteNotice({ quote, onReadJobs, onStartNew, re
     <div><button type="button" className="btn btn-sm" disabled={busy || !reviewed} onClick={() => {
       if (!busy && reviewed) onStartNew();
     }}>Подготовить новый запрос цены</button></div>
-    <p className="text-xs">Кнопка вернёт к форме оценки. Запрос цены не запускает выгрузку.</p>
+    <p className="text-13">Кнопка вернёт к форме оценки. Запрос цены не запускает выгрузку.</p>
   </section>;
 }
 export function OfapiExportsPage() {
@@ -223,7 +223,7 @@ export function OfapiExportsPage() {
     {pages.isError && !pages.data && <button type="button" className="btn" disabled={pages.isFetching} onClick={() => void pages.refetch()}>Повторить загрузку страниц</button>}
     {((jobs.isError && jobs.data) || (visitors.isError && visitors.data)) && <Notice tone="warning">Показаны прежние данные. Нажмите на время обновления, чтобы проверить текущее состояние.</Notice>}
     {notice && <Notice role="status">{notice}</Notice>}
-    {pages.isPending && <p role="status" className="text-text-secondary">Загружаем страницы…</p>}
+    {pages.isPending && <p role="status" className="text-ink-2">Загружаем страницы…</p>}
     {pages.data && !pages.isError && pages.data.pages.length === 0 && <div className="card"><StatusPanel title="Нет страниц OnlyFans" description={owner ? "Добавьте или привяжите страницу в правилах сбора." : "Страницы OnlyFans пока не добавлены."} action={owner ? <Link className="btn btn-sm" to="/system/onlyfans-api#collection">Правила сбора</Link> : undefined} /></div>}
     {windowError && <Notice tone="danger" role="alert">{windowError}</Notice>}
     {unbound && <Notice tone="warning">Страница не привязана к OnlyFans API: новые выгрузки для неё недоступны.</Notice>}
@@ -248,23 +248,23 @@ export function OfapiExportsPage() {
     <section className="card" aria-labelledby="export-visitors-title">
       <div className="card-header">
         <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">Категории могут пересекаться. Прочерк означает, что данных нет.</p></div>
-        <label className="flex items-center gap-2 text-sm text-text-secondary"><span>Источник</span><select disabled={busy} className="select w-auto min-h-[32px] py-1" value={source} onChange={e => setSource(e.target.value as typeof source)}><option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option></select></label>
+        <label className="flex items-center gap-2 text-14 text-ink-2"><span>Источник</span><select disabled={busy} className="select w-auto min-h-[32px] py-1" value={source} onChange={e => setSource(e.target.value as typeof source)}><option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option></select></label>
       </div>
-      {!windowError && pageId > 0 && visitors.isPending && <p role="status" className="px-6 py-4 text-text-secondary">Загружаем посетителей…</p>}
+      {!windowError && pageId > 0 && visitors.isPending && <p role="status" className="px-6 py-4 text-ink-2">Загружаем посетителей…</p>}
       <div className="table-wrap"><table className="data-table hub-records"><thead><tr><th>День</th><th className="num">Всего</th><th className="num">Гости</th><th className="num">Пользователи</th><th className="num">Подписчики</th><th className="num">Длительность</th><th>Полнота</th></tr></thead><tbody>
         {visitors.data?.days.map(row => <tr key={row.date}><td>{formatBusinessDateShort(row.date)}</td><td data-field="Всего" className="num">{metric(row.totalVisitors)}</td><td data-field="Гости" className="num">{metric(row.guestVisitors)}</td><td data-field="Пользователи" className="num">{metric(row.userVisitors)}</td><td data-field="Подписчики" className="num">{metric(row.subscriberVisitors)}</td><td data-field="Длительность" className="num">{metric(source === "export" ? row.avgViewDuration : row.chartDuration)}</td><td data-field="Полнота" className={row.availability === "complete" ? "" : "muted"} title={`${row.availability} · ${row.source}${row.observationId ? ` · наблюдение ${row.observationId} · ${row.observedAt}` : ""}`}>{availabilityLabels[row.availability] ?? row.availability}</td></tr>)}
       </tbody></table></div>
-      {visitors.data?.note && <div className="border-t border-border-light px-6 py-3"><details className="help"><summary>Подробнее</summary><div className="help-body"><p>{visitors.data.note}</p><p>Единицы длительности задаёт OnlyFans API.</p></div></details></div>}
+      {visitors.data?.note && <div className="border-t border-line-soft px-6 py-3"><details className="help"><summary>Подробнее</summary><div className="help-body"><p>{visitors.data.note}</p><p>Единицы длительности задаёт OnlyFans API.</p></div></details></div>}
     </section>
     <section className="card" aria-labelledby="export-jobs-title">
       <div className="card-header">
         <h2 id="export-jobs-title" className="card-title">Выгрузки</h2>
-        {owner && ofapi.status !== "off" && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
+        {owner && ofapi.status !== "off" && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-14 text-ink-2"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
       </div>
       {!validStartCredits && <div className="px-6 pt-4"><p role="alert" className="notice notice-danger">Лимит на запуск — целое число от 1 до 50.</p></div>}
-      {pageId > 0 && jobs.isPending && <p role="status" className="px-6 py-4 text-sm text-text-muted">Загружаем выгрузки…</p>}
+      {pageId > 0 && jobs.isPending && <p role="status" className="px-6 py-4 text-14 text-ink-3">Загружаем выгрузки…</p>}
       {jobs.data && !jobs.isError && !jobs.data.jobs.length && <div className="empty"><p className="empty-title">Выгрузок для этой страницы пока нет</p></div>}
-      {jobs.data && jobs.data.jobs.length > 0 && <ul className="divide-y divide-border-light">
+      {jobs.data && jobs.data.jobs.length > 0 && <ul className="divide-y divide-line-soft">
         {jobs.data.jobs.map(job => {
           const status = job.reason === "indeterminate" ? "indeterminate" : job.controlAction && job.state === "ready" ? "queued" : job.imported ? "imported" : job.vendorStatus ?? job.state;
           const rawStatus = [job.state, job.vendorStatus, job.imported ? "imported" : null].filter(Boolean).join(" · ");
@@ -275,17 +275,17 @@ export function OfapiExportsPage() {
           const isRetry = job.reason === "export_failed";
           const startShown = owner && approvedPreview?.jobId === job.jobId ? approvedPreview : null;
           const controlShown = owner && controlPreview?.sourceJobId === job.jobId ? controlPreview : null;
-          return <li key={job.jobId} className="space-y-3 px-6 py-4 text-sm">
+          return <li key={job.jobId} className="space-y-3 px-6 py-4 text-14">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="font-medium text-text-primary">{job.controlAction ? `${job.controlAction === "cancel" ? "Отмена" : "Повтор"} · ` : ""}{labels[job.profile]}</span>
+                <span className="font-medium text-ink">{job.controlAction ? `${job.controlAction === "cancel" ? "Отмена" : "Повтор"} · ` : ""}{labels[job.profile]}</span>
                 <span className={statusBadges[status] ?? "badge"} title={rawStatus}>{statusLabels[status] ?? status}</span>
               </div>
-              <span className="text-xs text-text-muted">{formatDateTime(job.createdAt)}</span>
+              <span className="text-13 text-ink-3">{formatDateTime(job.createdAt)}</span>
             </div>
-            <p className="text-text-secondary">Строк: {job.deliveredRows === null && job.totalRows === null ? "неизвестно" : `${metric(job.deliveredRows)} из ${metric(job.totalRows)}`} · Цена у OnlyFans API: {job.creditCost === null ? "—" : credits(job.creditCost)} · Учтено: {credits(job.spentCredits)}</p>
-            {job.reason && job.reason !== "indeterminate" && <p className="text-xs text-text-muted" title={job.reason}>{reasonLabels[job.reason] ?? job.reason.replaceAll("_", " ")}</p>}
-            {job.reason === "indeterminate" && <p className="text-xs text-warning-dark">{reasonLabels.indeterminate}</p>}
+            <p className="text-ink-2">Строк: {job.deliveredRows === null && job.totalRows === null ? "неизвестно" : `${metric(job.deliveredRows)} из ${metric(job.totalRows)}`} · Цена у OnlyFans API: {job.creditCost === null ? "—" : credits(job.creditCost)} · Учтено: {credits(job.spentCredits)}</p>
+            {job.reason && job.reason !== "indeterminate" && <p className="text-13 text-ink-3" title={job.reason}>{reasonLabels[job.reason] ?? job.reason.replaceAll("_", " ")}</p>}
+            {job.reason === "indeterminate" && <p className="text-13 text-warn-text">{reasonLabels.indeterminate}</p>}
             {(canResume || canPreviewStart || canImport || canControl) && <div className="flex flex-wrap gap-2">
               {canResume && <button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy || !pages.data || pages.data.backgroundPaused} onClick={() => void run(async () => { await ofapiExportActions.resume(job.jobId, { expectedRowVersion: job.rowVersion, expectedPolicyRevision: pages.data!.revision, reason: "Owner resumed original bounded export" }); setNotice("Выгрузка продолжена с прежним лимитом. Уже запущенная выгрузка проверяется без повторного запуска."); })}>Продолжить выгрузку</button>}
               {canPreviewStart && <button type="button" className={startShown ? "btn btn-sm" : "btn btn-sm btn-primary"} disabled={writeOff !== null || busy || !validStartCredits} onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: job.rowVersion, approvedMaxCredits: startCredits, reason: "Owner reviewed bounded export", dryRun: true }); setApprovedPreview({ jobId: job.jobId, rowVersion: job.rowVersion, credits: startCredits, pageId, pageLabel, profile: job.profile }); })}>Проверить запуск</button>}
@@ -310,12 +310,12 @@ export function OfapiExportsPage() {
                 setControlPreview({ ...snapshot, pageId, pageLabel, profile: job.profile });
               })}>{isRetry ? "Проверить платный повтор" : "Проверить отмену"}</button>}
             </div>}
-            {startShown && <div className="space-y-2 rounded-lg border border-border bg-hover-alt p-3 text-text-secondary" title={`Задача ${startShown.jobId}`}><p>{startShown.pageLabel} · {labels[startShown.profile]}. Запуск спишет не больше {credits(startShown.credits)}.</p><button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: startShown.rowVersion, approvedMaxCredits: startShown.credits, reason: "Owner approved bounded export", dryRun: false }); setApprovedPreview(null); setNotice("Запуск выгрузки подтверждён в пределах лимита задачи."); })}>Запустить · до {credits(startShown.credits)}</button></div>}
-            {controlShown && <div className="space-y-2 rounded-lg border border-border bg-hover-alt p-3 text-text-secondary" title={`Задача ${controlShown.sourceJobId}`}><p>{controlShown.pageLabel} · {labels[controlShown.profile]}. {controlShown.action === "retry" ? `Создаст новую выгрузку и сразу запустит её, не больше ${credits(controlShown.approvedMaxCredits)}. Прежние списания остаются учтёнными.` : "Отменит выгрузку, которая сейчас идёт у OnlyFans API. Прежние списания остаются учтёнными."}</p><button type="button" className={controlShown.action === "retry" ? "btn btn-sm btn-primary" : "btn btn-sm btn-danger"} disabled={writeOff !== null || busy} onClick={() => void run(async () => {
+            {startShown && <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${startShown.jobId}`}><p>{startShown.pageLabel} · {labels[startShown.profile]}. Запуск спишет не больше {credits(startShown.credits)}.</p><button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: startShown.rowVersion, approvedMaxCredits: startShown.credits, reason: "Owner approved bounded export", dryRun: false }); setApprovedPreview(null); setNotice("Запуск выгрузки подтверждён в пределах лимита задачи."); })}>Запустить · до {credits(startShown.credits)}</button></div>}
+            {controlShown && <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${controlShown.sourceJobId}`}><p>{controlShown.pageLabel} · {labels[controlShown.profile]}. {controlShown.action === "retry" ? `Создаст новую выгрузку и сразу запустит её, не больше ${credits(controlShown.approvedMaxCredits)}. Прежние списания остаются учтёнными.` : "Отменит выгрузку, которая сейчас идёт у OnlyFans API. Прежние списания остаются учтёнными."}</p><button type="button" className={controlShown.action === "retry" ? "btn btn-sm btn-primary" : "btn btn-sm btn-danger"} disabled={writeOff !== null || busy} onClick={() => void run(async () => {
               const { sourceJobId, pageId: _pageId, pageLabel: _pageLabel, profile: _profile, ...snapshot } = controlShown;
               await ofapiExportActions.control(sourceJobId, { ...snapshot, reason: "Owner approved provider export action", dryRun: false }); setControlPreview(null); setNotice("Действие отправлено в OnlyFans API один раз. Его результат появится здесь.");
             })}>{controlShown.action === "retry" ? "Запустить новую платную выгрузку" : "Отменить выгрузку"}</button></div>}
-            <details className="help"><summary>Подробнее</summary><div className="help-body break-all text-xs">
+            <details className="help"><summary>Подробнее</summary><div className="help-body break-all text-13">
               <p>Задача {job.jobId}{job.vendorExportId ? ` · выгрузка у OnlyFans API ${job.vendorExportId}` : ""}</p>
               <p>Состояние: {rawStatus}{job.reason ? ` · причина: ${job.reason}` : ""}</p>
               {job.sha256 && <p>SHA256 {job.sha256}{job.artifactBytes === null ? "" : ` · ${job.artifactBytes} байт`}</p>}
@@ -327,15 +327,15 @@ export function OfapiExportsPage() {
     </section>
     {selectedJob && <section className="card" aria-labelledby="export-rows-title">
       <div className="card-header"><div className="min-w-0"><h2 id="export-rows-title" className="card-title">Сохранённые строки</h2><p className="card-description">Первые 100 строк. Денежные значения — в единицах и смысле OnlyFans API.</p></div><button type="button" className="btn btn-sm" onClick={() => setSelectedJob("")}>Скрыть строки</button></div>
-      <div className="card-body overflow-auto text-xs text-text-secondary">{rows.isPending ? <p role="status">Загружаем строки…</p> : rows.error ? <p role="alert" className="sys-error">Строки не загрузились.</p> : <pre>{JSON.stringify(rows.data?.rows ?? [], null, 2)}</pre>}</div>
+      <div className="card-body overflow-auto text-13 text-ink-2">{rows.isPending ? <p role="status">Загружаем строки…</p> : rows.error ? <p role="alert" className="sys-error">Строки не загрузились.</p> : <pre>{JSON.stringify(rows.data?.rows ?? [], null, 2)}</pre>}</div>
     </section>}
     {owner && <details className="card group">
       <summary className="card-header flex-nowrap cursor-pointer list-none border-b-0 group-open:border-b [&::-webkit-details-marker]:hidden">
         <div className="min-w-0"><h2 className="card-title">Выгрузки у OnlyFans API</h2><p className="card-description">Список выгрузок в OnlyFans API · {inventory.data?.observedAt ? formatDateTime(inventory.data.observedAt) : inventory.isPending ? "загружаем…" : inventory.isError ? "недоступен" : "ещё не получен"}</p></div>
-        <ChevronDown size={18} className="shrink-0 text-text-muted transition-transform group-open:rotate-180" aria-hidden="true" />
+        <ChevronDown size={18} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
       <div className="card-body space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-text-secondary">Этот список не запускает и не импортирует выгрузки.</p><button type="button" className="btn btn-sm" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: 1, perPage: 25, type: profile }); setNotice("Получена одна бесплатная страница списка выгрузок."); })}>Обновить список · {labels[profile]}</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-14 text-ink-2">Этот список не запускает и не импортирует выгрузки.</p><button type="button" className="btn btn-sm" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: 1, perPage: 25, type: profile }); setNotice("Получена одна бесплатная страница списка выгрузок."); })}>Обновить список · {labels[profile]}</button></div>
         {inventory.error && <Notice tone="danger" role="alert">Список выгрузок не загрузился.</Notice>}
         <div className="table-wrap"><table className="data-table hub-records"><thead><tr><th>Выгрузка</th><th>Тип</th><th>Статус</th><th className="num">Строк</th><th className="num">Цена, кредитов</th></tr></thead><tbody>
           {inventory.data && !inventory.data.rows.length && <tr><td colSpan={5} className="muted">Список пуст.</td></tr>}
@@ -356,14 +356,14 @@ export function OfapiExportsPage() {
         </div>
         <p className="field-hint">Период — прошедшие дни по UTC, не больше 366. Одна задача — не больше 1 000 строк, 100 запросов и 4 МБ. Фаны выгружаются такими, какие они на момент выгрузки.</p>
         {!validMaxCredits && <p role="alert" className="notice notice-danger">Лимит на задачу — целое число от 2 до 50.</p>}
-        {preview && <div className="space-y-3 rounded-lg border border-border bg-hover-alt p-4 text-sm">
+        {preview && <div className="space-y-3 rounded-md border border-line bg-hover-soft p-4 text-14">
           <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-            <div><dt className="text-xs text-text-muted">Страница</dt><dd>{preview.pageLabel}</dd></div>
-            <div><dt className="text-xs text-text-muted">Что выгрузить</dt><dd>{labels[preview.body.profile]}{preview.body.profile === "fans" ? ` · ${fanTypeLabels[preview.body.fanType ?? "all"] ?? preview.body.fanType}` : ""}</dd></div>
-            <div><dt className="text-xs text-text-muted">Период</dt><dd>{day(preview.body.startDate)} — {day(preview.body.endDate)}</dd></div>
-            <div><dt className="text-xs text-text-muted">Строк</dt><dd>не больше {preview.receipt.maxRows.toLocaleString("ru-RU")}</dd></div>
-            <div><dt className="text-xs text-text-muted">Оценка выгрузки</dt><dd>{preview.receipt.estimatedCredits === null ? "неизвестна — дождитесь цены от OnlyFans API" : credits(preview.receipt.estimatedCredits)}</dd></div>
-            <div><dt className="text-xs text-text-muted">Лимит задачи</dt><dd>{credits(preview.receipt.maximumCredits)}</dd></div>
+            <div><dt className="text-13 text-ink-3">Страница</dt><dd>{preview.pageLabel}</dd></div>
+            <div><dt className="text-13 text-ink-3">Что выгрузить</dt><dd>{labels[preview.body.profile]}{preview.body.profile === "fans" ? ` · ${fanTypeLabels[preview.body.fanType ?? "all"] ?? preview.body.fanType}` : ""}</dd></div>
+            <div><dt className="text-13 text-ink-3">Период</dt><dd>{day(preview.body.startDate)} — {day(preview.body.endDate)}</dd></div>
+            <div><dt className="text-13 text-ink-3">Строк</dt><dd>не больше {preview.receipt.maxRows.toLocaleString("ru-RU")}</dd></div>
+            <div><dt className="text-13 text-ink-3">Оценка выгрузки</dt><dd>{preview.receipt.estimatedCredits === null ? "неизвестна — дождитесь цены от OnlyFans API" : credits(preview.receipt.estimatedCredits)}</dd></div>
+            <div><dt className="text-13 text-ink-3">Лимит задачи</dt><dd>{credits(preview.receipt.maximumCredits)}</dd></div>
           </dl>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void create(false)}>Запросить цену</button>
         </div>}

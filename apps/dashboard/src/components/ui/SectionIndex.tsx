@@ -85,7 +85,7 @@ export function SectionIndex({ label, items, rail = false }: { label: string; it
   }
 
   return (
-    <nav ref={nav} className={rail ? "hub-index is-rail" : "hub-index"} aria-label={label}>
+    <nav ref={nav} className={rail ? "hub-index is-rail -my-1.5" : "hub-index -my-1.5"} aria-label={label}>
       <div className="hub-index-links">
         {items.map((item, index) => (
           <Link key={item.id} to={{ search, hash: "#" + item.id }} replace preventScrollReset state={state}

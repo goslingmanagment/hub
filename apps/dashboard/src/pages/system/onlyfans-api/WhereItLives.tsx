@@ -59,7 +59,7 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
                 <td data-field="Где смотреть">
                   {place.where === "promo" ? (
                     promoPages.length === 0
-                      ? <span className="text-text-secondary">Продвижение страницы</span>
+                      ? <span className="text-ink-2">Продвижение страницы</span>
                       : (
                         <span className="sys-inline-links">
                           {promoPages.map((label) => (

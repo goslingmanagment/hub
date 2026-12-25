@@ -6,7 +6,6 @@ import {
   Card,
   Checkbox,
   Confirm,
-  CountBadge,
   Delta,
   Disclosure,
   Drawer,
@@ -490,11 +489,9 @@ export function SpecimenScreen() {
                 <Badge tone="info">Ждёт регистрации</Badge>
                 <Badge tone="accent">Ждёт решения</Badge>
               </Row>
-              <Row label="Точки и счётчики">
+              <Row label="Точки">
                 <span className="inline-flex items-center gap-2 text-15"><StatusDot tone="success" /> работает</span>
                 <span className="inline-flex items-center gap-2 text-15"><StatusDot tone="off" /> выключено</span>
-                <CountBadge value={3} label="Ждут решения: 3" />
-                <CountBadge value={12} quiet />
               </Row>
               <Row label="Свойства">
                 <KeyValue

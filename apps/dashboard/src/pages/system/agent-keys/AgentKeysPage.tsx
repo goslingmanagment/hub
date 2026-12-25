@@ -283,7 +283,7 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
         </div>
       )}
       {isError && keys && (
-        <div className="card-body sys-card-notice">
+        <div className="card-body">
           <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
             {staleDataText(query.dataUpdatedAt)}
           </Notice>
@@ -368,7 +368,7 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
                               <p className="sys-label">Чей ключ</p>
                               <p>{key.agent ? `${agentLine(key)}, код ${key.agent.code}` : agentLine(key)}</p>
                               {/* Other services know a key only by its agent (Hub's «кто этот ключ»): without one it is no agent there. */}
-                              {!key.agent && <p className="text-sm text-text-secondary">ключ без агента: в сервисах не действует</p>}
+                              {!key.agent && <p className="text-14 text-ink-2">ключ без агента: в сервисах не действует</p>}
                             </div>
                             {key.isActive && (key.replacedAt || pair) && (
                               <div>
@@ -378,7 +378,7 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
                                     ? `Ключу выпущена замена${pair ? ` («${pair.name}»)` : ""}. Этот работает до ${formatDateTime(key.expiresAt, { yearUnlessCurrent: true })} и отключится сам: срок больше не продлевается. Когда новый ключ поставлен, этот можно отозвать раньше.`
                                     : `Выпущен на замену ключу «${pair!.name}»: тот работает до ${formatDateTime(pair!.expiresAt, { yearUnlessCurrent: true })}.`}
                                 </p>
-                                {pair && <p className="text-sm text-text-secondary">Пока работают оба ключа, их права и страницы не меняются.</p>}
+                                {pair && <p className="text-14 text-ink-2">Пока работают оба ключа, их права и страницы не меняются.</p>}
                               </div>
                             )}
                             <div>
@@ -559,24 +559,24 @@ function CreateAgentKeyModal({
         <fieldset>
           <legend className="field-label">Страницы</legend>
           <p className="field-hint mb-2 mt-0">Только отмеченные: страница, добавленная позже, доступа не получит.</p>
-          {pagesLoading && !pages && <p className="text-sm text-text-muted">Загружаем страницы…</p>}
+          {pagesLoading && !pages && <p className="text-14 text-ink-3">Загружаем страницы…</p>}
           {pagesError && <div role="alert" className="notice notice-danger mb-2">
             <span>
               Страницы не загрузились. Выбор сохранён; обновите список перед выпуском ключа.
               <button type="button" disabled={pagesFetching} onClick={() => void refetchPages()} className="link ml-2">Повторить</button>
             </span>
           </div>}
-          {pages && pages.length === 0 && <p className="text-sm text-text-muted">Сначала добавьте страницу.</p>}
+          {pages && pages.length === 0 && <p className="text-14 text-ink-3">Сначала добавьте страницу.</p>}
           <div className="max-h-40 space-y-1 overflow-y-auto">
             {(pages ?? []).map((page) => (
-              <label key={page.label} className="flex items-center gap-2 text-sm text-text-primary">
+              <label key={page.label} className="flex items-center gap-2 text-14 text-ink">
                 <input
                   type="checkbox"
                   checked={pageLabels.includes(page.label)}
                   onChange={() => setPageLabels((current) => toggle(current, page.label))}
                 />
                 <span>{page.label}</span>
-                <span className="text-text-secondary">{platformName(page.platform)}</span>
+                <span className="text-ink-2">{platformName(page.platform)}</span>
               </label>
             ))}
           </div>
@@ -651,7 +651,7 @@ function EditAgentKeyCapabilitiesModal({
   return (
     <ModalShell title={`Права ключа «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть">
       <form className="space-y-6" onSubmit={handleSubmit}>
-        <p className="text-sm text-text-secondary">
+        <p className="text-14 text-ink-2">
           Новые права действуют со следующего запроса агента: выпускать ключ заново не нужно. Страницы ключа
           здесь не меняются: {agentKey.pageLabels.join(", ")}. Их тоже добавляют и убирают на месте, без нового ключа:
           командой <code className="sys-code">agent-keys:pages</code> на сервере, скажите агенту. Новый ключ нужен только
@@ -731,7 +731,7 @@ function ReplaceAgentKeyModal({
   return (
     <ModalShell title={`Замена ключа «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть" size="short">
       <form className="space-y-6" onSubmit={handleSubmit}>
-        <div className="space-y-2 text-sm text-text-secondary">
+        <div className="space-y-2 text-14 text-ink-2">
           <p>
             Новый ключ будет у того же агента{agentKey.agent ? ` (${agentKey.agent.displayName})` : ""}, с теми же правами и
             страницами: {agentKey.pageLabels.join(", ")}.
@@ -837,7 +837,7 @@ function LinkAgentKeyModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onCl
   return (
     <ModalShell title={`Чей ключ «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть" size="short">
       <form className="space-y-6" onSubmit={handleSubmit}>
-        <p className="text-sm text-text-secondary">
+        <p className="text-14 text-ink-2">
           Ключ остаётся тем же: его не нужно выпускать заново, права и страницы не меняются. Он появится в карточке агента в «Людях».
         </p>
         <Field label="Агент">
@@ -886,7 +886,7 @@ function TokenRevealModal({
           Ключ показывается один раз. Hub хранит только его отпечаток: потерянный ключ выпускают заново,
           восстановить его нельзя.
         </Notice>
-        {note && <p className="text-sm text-text-secondary">{note}</p>}
+        {note && <p className="text-14 text-ink-2">{note}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <code className="sys-token">
             {token}

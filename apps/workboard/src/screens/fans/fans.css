@@ -5,7 +5,7 @@
 
 /* The AI's notes about a fan (moved with the card from the console's globals.css). */
 .fan-intelligence-markdown {
-  color: var(--color-text-primary);
+  color: var(--ui-text);
   font-size: 15px;
   line-height: 24px;
 }
@@ -23,7 +23,7 @@
 .fan-intelligence-markdown h2,
 .fan-intelligence-markdown h3,
 .fan-intelligence-markdown h4 {
-  color: var(--color-text-primary);
+  color: var(--ui-text);
   font-weight: 600;
   letter-spacing: -0.005em;
   line-height: 24px;
@@ -41,11 +41,11 @@
 
 .fan-intelligence-markdown p,
 .fan-intelligence-markdown li {
-  color: var(--color-text-secondary);
+  color: var(--ui-text-2);
 }
 
 .fan-intelligence-markdown strong {
-  color: var(--color-text-primary);
+  color: var(--ui-text);
   font-weight: 600;
 }
 
@@ -70,20 +70,20 @@
 .fan-intelligence-markdown hr {
   margin: 24px 0;
   border: 0;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--ui-line);
 }
 
 .fan-intelligence-markdown code {
   border-radius: 4px;
-  background: var(--color-hover);
+  background: var(--ui-hover);
   padding: 2px 4px;
   font-size: 14px;
 }
 
 .fan-intelligence-markdown pre {
   overflow-x: auto;
-  border-radius: var(--radius-button);
-  background: var(--color-hover-alt);
+  border-radius: var(--ui-radius);
+  background: var(--ui-hover-soft);
   padding: 12px 16px;
 }
 
@@ -96,7 +96,7 @@
 /* The fan's tier after the name (Whale, Prime …): a label every row has, so quiet text in the second line's size,
    not a pill on each of a hundred rows. */
 .fan-tier {
-  color: var(--color-text-muted);
+  color: var(--ui-text-3);
   font-size: 14px;
   line-height: 20px;
   font-weight: 400;

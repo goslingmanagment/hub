@@ -216,7 +216,7 @@ export function FanCardPage() {
           <p>Уровень, как в расширении: по тому, что фан заплатил этой странице за всё время, до комиссии. Whale от $600, Top от $350, Prime от $150, Base от $50, Low от $25, Micro меньше.</p>
         </Disclosure>
         <Disclosure label="Подробнее">
-          <p>ID фана на площадке: <span className="tabular-nums text-text-primary">{platformUserId}</span></p>
+          <p>ID фана на площадке: <span className="tabular-nums text-ink">{platformUserId}</span></p>
         </Disclosure>
       </div>
     </div>

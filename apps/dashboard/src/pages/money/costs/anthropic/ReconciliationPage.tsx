@@ -78,7 +78,7 @@ function KeyOwnerControl({ orgId, apiKeyId, accountId, candidates, onChanged }: 
   const update = useAdminAiReconciliationKey();
   const save = (next: number | null) => update.mutate({ orgId, apiKeyId, accountId: next }, { onSuccess: () => onChanged?.(next) });
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+    <span className="inline-flex items-center gap-2 md:whitespace-nowrap">
       {candidates.length === 1 ? (
         <label className="inline-flex items-center gap-2">
           <input
@@ -101,7 +101,7 @@ function KeyOwnerControl({ orgId, apiKeyId, accountId, candidates, onChanged }: 
           {candidates.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
         </select>
       )}
-      {update.isError && <span className="ai-warn text-sm">Не сохранилось: {errorText(update.error)}</span>}
+      {update.isError && <span className="ai-warn text-14">Не сохранилось: {errorText(update.error)}</span>}
     </span>
   );
 }
@@ -202,11 +202,11 @@ function CsvUpload({ data }: { data: Data }) {
                 <tbody>
                   {result.keys.map((key) => (
                     <tr key={key.apiKeyId ?? "console"}>
-                      <td className="font-medium">{key.name ?? "—"}</td>
+                      <td className="md:font-medium">{key.name ?? "—"}</td>
                       <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId ?? "консоль"}</td>
                       <td data-field="В файле" className="num">{formatAiUsd(key.microUsd)}</td>
                       <td data-field="Чей ключ">
-                        {key.apiKeyId === null ? <span className="text-text-secondary">не Hub</span> : (
+                        {key.apiKeyId === null ? <span className="text-ink-2">не Hub</span> : (
                           <KeyOwnerControl
                             orgId={result.orgId}
                             apiKeyId={key.apiKeyId}
@@ -383,7 +383,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                       return (
                         <Fragment key={key}>
                           <tr className={index === 0 ? "rc-day-first" : undefined}>
-                            <td className="whitespace-nowrap">{index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                            <td className="md:whitespace-nowrap">{index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                             <td data-cell="wide">
                               <span className="font-medium">{row.label}</span>
                               {row.split && (
@@ -397,7 +397,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                             </td>
                             <td data-field="Разница" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffMicroUsd === null ? "—" : signedUsd(row.diffMicroUsd)}</td>
                             <td data-field="Разница, %" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffPct === null ? "—" : percent(row.diffPct)}</td>
-                            <td data-cell="wide" className="status-col whitespace-nowrap">
+                            <td data-cell="wide" className="status-col md:whitespace-nowrap">
                               {word && <StatusBadge status={word} title={STATUS_HINT[row.status]} />}
                             </td>
                             <td data-cell="action" className="rc-models-col">
@@ -416,7 +416,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     })}
                     {others.map((line, index) => (
                       <tr key={`${day}|${line.orgId}|${line.kind}|${line.apiKeyId ?? ""}`} className={`rc-other${rows.length === 0 && index === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td className="md:whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                         <td data-cell="wide" title={line.orgName ?? line.orgId}>
                           {OTHER_KIND[line.kind]}
                           {(line.kind === "key" || line.kind === "unknown") && ` «${line.keyName ?? line.apiKeyId}»`}
@@ -436,7 +436,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     ))}
                     {unattributed && (
                       <tr className={`rc-other${rows.length === 0 && others.length === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td className="md:whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                         <td data-cell="wide" title="Запросы Hub к Anthropic, где счёт не записан: до того, как Hub начал его отмечать">Hub без счёта</td>
                         <td data-field="Hub" className="num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
                         <td data-field="Anthropic" className="num">—</td>
@@ -478,8 +478,8 @@ function Sources({ data }: { data: Data }) {
             <div key={org.orgId} className="space-y-3">
               <p>
                 <span className="font-medium">{labelsOf(data, org)}</span>
-                {org.orgName && <span className="text-text-secondary">, {org.orgName}</span>}
-                <span className="block text-sm text-text-secondary">{sourceText(org)}</span>
+                {org.orgName && <span className="text-ink-2">, {org.orgName}</span>}
+                <span className="block text-14 text-ink-2">{sourceText(org)}</span>
               </p>
               {org.keys.length > 0 && (
                 <div className="table-wrap rc-keys">
@@ -490,15 +490,15 @@ function Sources({ data }: { data: Data }) {
                     <tbody>
                       {org.keys.map((key) => (
                         <tr key={key.apiKeyId}>
-                          <td className="font-medium">{key.name ?? "—"}</td>
+                          <td className="md:font-medium">{key.name ?? "—"}</td>
                           <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId}{key.hint && <div className="ai-sub">{key.hint}</div>}</td>
                           <td data-field="За период" className="num">{formatAiUsd(key.providerMicroUsd)}</td>
                           <td data-field="Чей ключ"><KeyOwnerControl orgId={org.orgId} apiKeyId={key.apiKeyId} accountId={key.decided ? key.accountId : null} candidates={candidates} /></td>
                           <td data-cell="wide" className="status-col">
                             {!key.decided
                               ? <StatusBadge tone="attention">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</StatusBadge>
-                              : key.source === "owner" ? <span className="text-text-secondary">вы отметили</span>
-                                : <span className="text-text-secondary">{key.source === "name" ? "по имени" : "по подсказке ключа"}</span>}
+                              : key.source === "owner" ? <span className="text-ink-2">вы отметили</span>
+                                : <span className="text-ink-2">{key.source === "name" ? "по имени" : "по подсказке ключа"}</span>}
                           </td>
                         </tr>
                       ))}
@@ -560,7 +560,7 @@ export function ReconciliationPage() {
           <CsvUpload data={data} />
           {!data.configured ? (
             <div className="space-y-3">
-              <p className="text-text-secondary">Данных Anthropic пока нет: загрузите CSV со страницы Cost консоли Anthropic.</p>
+              <p className="text-ink-2">Данных Anthropic пока нет: загрузите CSV со страницы Cost консоли Anthropic.</p>
               <Disclosure label="Подробнее"><p>Отчёты Anthropic Hub может читать и сам, если на сервере задан ключ ANTHROPIC_ADMIN_KEYS.</p></Disclosure>
             </div>
           ) : (

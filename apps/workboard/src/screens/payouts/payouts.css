@@ -315,10 +315,10 @@
     padding: 12px 14px;
     overflow-x: auto;
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius-md, 8px);
+    border-radius: 8px;
     background: var(--ui-surface);
     color: var(--ui-text);
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-family: var(--ui-font-mono);
     font-size: var(--ui-fs-13);
     line-height: 20px;
     white-space: pre-wrap;

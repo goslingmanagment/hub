@@ -95,7 +95,7 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
             <dt>{line.label}</dt>
             <dd>
               <span className={`status-dot ${line.tone === "ok" ? "status-dot-ok" : line.tone === "warn" ? "status-dot-warn" : "status-dot-error"}`} aria-hidden="true" />
-              {line.to ? <Link to={line.to} className="sys-row-link state-line-link">{line.value}</Link> : <span>{line.value}</span>}
+              {line.to ? <Link to={line.to} className="sys-row-link">{line.value}</Link> : <span>{line.value}</span>}
             </dd>
           </div>
         ))}

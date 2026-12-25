@@ -100,9 +100,9 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
       {open.isLoading && !open.data ? (
         <div className="card-body"><Skeleton width={240} /></div>
       ) : !open.data ? (
-        <p className="card-body text-text-secondary">Заявки не загрузились.</p>
+        <p className="card-body text-ink-2">Заявки не загрузились.</p>
       ) : list.length === 0 ? (
-        <p className="card-body text-text-secondary">Открытых заявок нет.</p>
+        <p className="card-body text-ink-2">Открытых заявок нет.</p>
       ) : (
         <EngineRequestsTable requests={list.slice(0, 2)} showPage={false} />
       )}
@@ -194,7 +194,7 @@ function Body({ pageLabel }: { pageLabel: string }) {
           {row?.word && page.platform !== "telegram" && (
             <div className="card sys-status-line hub-sync-status" data-page-status>
               <StatusBadge status={row.word} />
-              {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-text-secondary">{row.second}</span>}
+              {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-ink-2">{row.second}</span>}
               {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
             </div>
           )}

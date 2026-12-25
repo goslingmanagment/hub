@@ -30,7 +30,7 @@ interface Person {
 }
 
 function TodayCell({ limit }: { limit: AdminAiChatterLimit | undefined }) {
-  if (!limit) return <span className="text-text-muted">—</span>;
+  if (!limit) return <span className="text-ink-3">—</span>;
   return (
     <Link to="/settings/ai/limits" className="ai-limit-link" title="Лимиты меняются в «Настройки → ИИ → Лимиты»">
       <span>
@@ -60,8 +60,8 @@ function PersonDetail({ person, total, usageFailed, retry }: { person: Person; t
       </p>
       {!row ? (
         usageFailed
-          ? <p className="text-text-secondary">Подробности не пришли. <button type="button" className="link" onClick={retry}>Повторить</button></p>
-          : <p className="text-text-secondary">Подробностей нет: отчёт считает только вызовы чаттеров.</p>
+          ? <p className="text-ink-2">Подробности не пришли. <button type="button" className="link" onClick={retry}>Повторить</button></p>
+          : <p className="text-ink-2">Подробностей нет: отчёт считает только вызовы чаттеров.</p>
       ) : (
         <>
           <ul className="ai-feature-list">
@@ -73,13 +73,13 @@ function PersonDetail({ person, total, usageFailed, retry }: { person: Person; t
                   {feature.costMicroUsd > 0 && `, ${feature.costApproximate ? "≈ " : ""}${formatAiUsd(feature.costMicroUsd)}`}
                   {feature.regenerateRatePct > 0 && `, перегенерации ${Math.round(feature.regenerateRatePct)} %`}
                 </span>
-                <span className="text-text-secondary">
+                <span className="text-ink-2">
                   {compact(feature.tokenCounts.input)} на входе, {compact(feature.tokenCounts.output)} на выходе, {compact(feature.tokenCounts.cacheTotal)} из кэша
                 </span>
               </li>
             ))}
           </ul>
-          <p className="text-text-secondary">
+          <p className="text-ink-2">
             Всего токенов: {compact(row.tokenCounts.input)} на входе, {compact(row.tokenCounts.output)} на выходе, {compact(row.tokenCounts.cacheTotal)} из кэша.
             {row.gateway.requestCount > 0 && (
               <> Вызовы ИИ: {formatCount(row.gateway.requestCount)}, выполнено {formatCount(row.gateway.completedCount)}, с ошибкой {formatCount(row.gateway.failedCount)}
@@ -144,7 +144,7 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
             </p>
           )}
         </div>
-        <Link className="link text-sm" to="/settings/ai/limits">Изменить лимиты</Link>
+        <Link className="link text-14" to="/settings/ai/limits">Изменить лимиты</Link>
       </div>
       {limits.isError && (
         <div className="card-body pb-4">

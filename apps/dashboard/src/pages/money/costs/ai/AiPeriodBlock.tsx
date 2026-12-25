@@ -8,12 +8,12 @@ import { anyFeatureLabel, callsWord, sharePct, todayMoscow } from "./aiShared.js
 type Spend = AdminAiSpendResponse;
 
 const SERIES_COLORS = [
-  "var(--color-chart-blue)",
-  "var(--color-chart-orange)",
-  "var(--color-chart-aqua)",
-  "var(--color-chart-violet)",
-  "var(--color-chart-magenta)",
-  "var(--color-chart-lime)",
+  "var(--ui-series-1)",
+  "var(--ui-series-2)",
+  "var(--ui-series-3)",
+  "var(--ui-series-4)",
+  "var(--ui-series-5)",
+  "var(--ui-series-6)",
 ];
 
 const dollars = (value: number) => formatAiUsd(Math.round(value * 1_000_000));
@@ -30,7 +30,7 @@ function SpendChart({ data, mode }: { data: Spend; mode: UsagePeriod }) {
   const shown = features.slice(0, SERIES_COLORS.length);
   const series: StackedBarChartSeries[] = [
     ...shown.map((feature, index) => ({ key: feature, label: anyFeatureLabel(feature), color: SERIES_COLORS[index]! })),
-    ...(features.length > shown.length ? [{ key: "other", label: "Прочее", color: "var(--color-border-strong)" }] : []),
+    ...(features.length > shown.length ? [{ key: "other", label: "Прочее", color: "var(--ui-line-strong)" }] : []),
   ];
   let rows: Array<Record<string, string | number>>;
   if (byHour) {
@@ -70,7 +70,7 @@ function SpendChart({ data, mode }: { data: Spend; mode: UsagePeriod }) {
       markers={[...marks.entries()].map(([x, count]) => ({ x, label: `⚙${count}` }))}
       data={rows}
       xKey="x"
-      series={byHour ? [{ key: "total", label: "Траты", color: "var(--color-chart-blue)" }] : series}
+      series={byHour ? [{ key: "total", label: "Траты", color: "var(--ui-series-1)" }] : series}
       xTickFormatter={(value) => (byHour ? `${value}:00` : formatBusinessDateShort(value))}
       valueFormatter={dollars}
       height={260}

@@ -438,7 +438,7 @@ export function OfapiCostsPage() {
             tooltipValueFormatter={(value) => (priceKnown ? `${credits(value)} · ${usd(value)}` : credits(value))}
             yAxisWidth={56}
             height={260}
-            headerExtra={<span className="text-sm text-text-secondary">{chartWindow}</span>}
+            headerExtra={<span className="text-14 text-ink-2">{chartWindow}</span>}
           />
         </div>
       )}
@@ -504,7 +504,7 @@ export function OfapiCostsPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="table-wrap ofc-second">
+                <div className="table-wrap">
                   <table className="data-table hub-records" aria-label="Траты по страницам">
                     <thead>
                       <tr>
@@ -587,7 +587,7 @@ export function OfapiCostsPage() {
           <Disclosure label="Подробнее">
             <div className="tx-filters">
               {filterField("Код операции", (
-                <input className="input w-56" value={operationFilter} list={operationListId} placeholder="например, ofapi_chats" onChange={(event) => { setOperationFilter(event.target.value); setLedgerOffset(0); }} />
+                <input className="input md:w-56" value={operationFilter} list={operationListId} placeholder="например, ofapi_chats" onChange={(event) => { setOperationFilter(event.target.value); setLedgerOffset(0); }} />
               ))}
               <datalist id={operationListId}>{operationOptions.map((operation) => <option key={operation} value={operation} />)}</datalist>
               <label className="inline-flex items-center gap-2 pb-2">

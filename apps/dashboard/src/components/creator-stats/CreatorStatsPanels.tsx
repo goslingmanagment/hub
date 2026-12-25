@@ -395,8 +395,8 @@ function ConversionStrip({ stats, money }: {
 type ViewsMeasure = "views" | "split" | "watchMs" | "uniques";
 
 const SPLIT_SERIES: ChartSeries[] = [
-  { key: "video", label: "Видео", color: "var(--color-chart-blue)" },
-  { key: "photo", label: "Фото", color: "var(--color-chart-violet)" },
+  { key: "video", label: "Видео", color: "var(--ui-series-1)" },
+  { key: "photo", label: "Фото", color: "var(--ui-series-4)" },
 ];
 
 /** A photo line beside its source's video line: the same colour, quieter. */
@@ -498,7 +498,7 @@ function ViewsPanel({ stats, pageLabel, periodText, metric }: {
 type ProfileMeasure = "profileVisits" | "profileWatchMs" | "uniqueVisitors";
 
 /** The landings from outside: their own colour, never a shade of the feed's blue. */
-const LANDING_COLOR = "var(--color-chart-lime)";
+const LANDING_COLOR = "var(--ui-series-6)";
 /** Whole source 1 (unsplit days) beside its split timeline half: the same blue, lighter. */
 const WHOLE_PROFILE_OPACITY = 0.5;
 
@@ -604,8 +604,8 @@ function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorStats; p
 type AudienceMeasure = "followers" | "subscribers" | "follows";
 
 const FOLLOW_SERIES: ChartSeries[] = [
-  { key: "follows", label: "Новые фолловеры", color: "var(--color-chart-blue)" },
-  { key: "unfollows", label: "Ушли", color: "var(--color-chart-orange)" },
+  { key: "follows", label: "Новые фолловеры", color: "var(--ui-series-1)" },
+  { key: "unfollows", label: "Ушли", color: "var(--ui-series-2)" },
 ];
 
 export function FollowersPanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
@@ -613,8 +613,8 @@ export function FollowersPanel({ stats, pageLabel, periodText }: { stats: Creato
   const days = useWindowDays(stats.window);
   const level = measure === "subscribers" ? "subscribers" : "followers";
   const levelSeries: ChartSeries = measure === "subscribers"
-    ? { key: "subscribers", label: "Подписчики", color: "var(--color-chart-violet)" }
-    : { key: "followers", label: "Фолловеры", color: "var(--color-chart-blue)" };
+    ? { key: "subscribers", label: "Подписчики", color: "var(--ui-series-4)" }
+    : { key: "followers", label: "Фолловеры", color: "var(--ui-series-1)" };
   // A level is a reading, not a count of the day: a day without one is unknown, never a zero.
   const levelRows = useMemo(() => {
     const readings = new Map<string, number>();
@@ -697,10 +697,10 @@ export function FollowersPanel({ stats, pageLabel, periodText }: { stats: Creato
 // ── subscriptions ────────────────────────────────────────────────────────────
 
 const SUBSCRIPTION_SERIES: ChartSeries[] = [
-  { key: "new", label: "Новые", color: "var(--color-chart-blue)" },
-  { key: "renewed", label: "Продлённые", color: "var(--color-chart-aqua)" },
-  { key: "expired", label: "Истёкшие", color: "var(--color-chart-orange)" },
-  { key: "cancelled", label: "Отменённые", color: "var(--color-chart-magenta)" },
+  { key: "new", label: "Новые", color: "var(--ui-series-1)" },
+  { key: "renewed", label: "Продлённые", color: "var(--ui-series-3)" },
+  { key: "expired", label: "Истёкшие", color: "var(--ui-series-2)" },
+  { key: "cancelled", label: "Отменённые", color: "var(--ui-series-5)" },
 ];
 const SUBSCRIPTION_KEYS = SUBSCRIPTION_SERIES.map((entry) => entry.key);
 
@@ -812,9 +812,9 @@ export function TiersPanel({ stats, pageLabel, periodText }: { stats: CreatorSta
 // ── engagement ───────────────────────────────────────────────────────────────
 
 const ENGAGEMENT_SERIES: ChartSeries[] = [
-  { key: "media_likes", label: "Лайки медиа", color: "var(--color-chart-magenta)" },
-  { key: "post_likes", label: "Лайки постов", color: "var(--color-chart-blue)" },
-  { key: "comments", label: "Комментарии", color: "var(--color-chart-orange)" },
+  { key: "media_likes", label: "Лайки медиа", color: "var(--ui-series-5)" },
+  { key: "post_likes", label: "Лайки постов", color: "var(--ui-series-1)" },
+  { key: "comments", label: "Комментарии", color: "var(--ui-series-2)" },
 ];
 
 export function EngagementPanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
@@ -862,8 +862,8 @@ export function hourRows<R extends { hour: string; source: number }>(rows: reado
 type HoursMeasure = "views" | "revenue";
 
 const HOUR_MONEY_SERIES: ChartSeries[] = [
-  { key: HOUR_SALES_KEY, label: "Продажи", color: "var(--color-chart-green)" },
-  { key: HOUR_REFUNDS_KEY, label: "Возвраты", color: "var(--color-text-muted)" },
+  { key: HOUR_SALES_KEY, label: "Продажи", color: "var(--ui-series-green)" },
+  { key: HOUR_REFUNDS_KEY, label: "Возвраты", color: "var(--ui-text-3)" },
 ];
 
 export function LastHoursPanel({ stats, pageLabel }: {

@@ -23,7 +23,7 @@ function CommandLine({ command }: { command: string }) {
   };
   return (
     <div className="flex flex-wrap items-start gap-2">
-      <pre className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-hover-alt px-3 py-2 font-mono text-xs text-text-primary" data-draft-command>{command}</pre>
+      <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-hover-soft px-3 py-2 font-mono text-13 text-ink" data-draft-command>{command}</pre>
       <button type="button" className="btn btn-sm" onClick={copy}>{copied ? "Скопировано" : "Скопировать"}</button>
     </div>
   );

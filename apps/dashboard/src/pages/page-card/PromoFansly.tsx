@@ -16,7 +16,7 @@ import { formatMonth } from "@/components/creator-stats/creator-stats-model";
 
 type Promo = PagePromoResponse;
 
-const LINK_COLORS = ["var(--color-chart-blue)", "var(--color-chart-orange)", "var(--color-chart-aqua)", "var(--color-chart-violet)", "var(--color-chart-magenta)"];
+const LINK_COLORS = ["var(--ui-series-1)", "var(--ui-series-2)", "var(--ui-series-3)", "var(--ui-series-4)", "var(--ui-series-5)"];
 
 function money(value: number | null): string {
   return value === null ? "—" : formatMills(value);
@@ -50,14 +50,14 @@ function plus(value: number | null, one: string, few: string, many: string): str
 }
 
 function Growth({ growth }: { growth: Promo["trackingLinks"][number]["last7"] }) {
-  if (growth === null) return <span className="text-text-muted">—</span>;
+  if (growth === null) return <span className="text-ink-3">—</span>;
   const first = plus(growth.follows, "фоллов", "фоллова", "фолловов");
   const more = [
     plus(growth.subscriptions, "подписка", "подписки", "подписок"),
     growth.grossMills ? `+${formatMills(growth.grossMills)}` : null,
   ].filter(Boolean);
   const parts = first ? [first, more.join(", ")] : more;
-  return parts.every((part) => !part) ? <span className="text-text-muted">без изменений</span> : <>{parts.filter(Boolean).map((part, index) => <div key={index} className={index === 0 ? "whitespace-nowrap" : "fan-cell-sub whitespace-nowrap"}>{part}</div>)}</>;
+  return parts.every((part) => !part) ? <span className="text-ink-3">без изменений</span> : <>{parts.filter(Boolean).map((part, index) => <div key={index} className={index === 0 ? "md:whitespace-nowrap" : "fan-cell-sub md:whitespace-nowrap"}>{part}</div>)}</>;
 }
 
 /** Subscriptions a day over the last 90 days: the five links that brought the most, the rest together. */
@@ -85,7 +85,7 @@ function linkDays(days: Promo["trackingDays"], links: Promo["trackingLinks"]) {
   }
   const series = [
     ...top.map((ref, index) => ({ key: ref, label: label.get(ref) ?? ref, color: LINK_COLORS[index]! })),
-    ...(rows.some((row) => (row.other as number) > 0) ? [{ key: "other", label: "Остальные", color: "var(--color-chart-lime)" }] : []),
+    ...(rows.some((row) => (row.other as number) > 0) ? [{ key: "other", label: "Остальные", color: "var(--ui-series-6)" }] : []),
   ];
   return { rows, series };
 }
@@ -283,8 +283,8 @@ function Rank({ months, current }: { months: Promo["months"]; current: Promo["cu
               <tbody>
                 {ranked.map((row) => (
                   <tr key={`${row.year}-${row.month}`}>
-                    <td className="whitespace-nowrap">{formatMonth(row.year, row.month)}</td>
-                    <td className="whitespace-nowrap" data-field="Место">{topPercent(row.topPercent!)}</td>
+                    <td className="md:whitespace-nowrap">{formatMonth(row.year, row.month)}</td>
+                    <td className="md:whitespace-nowrap" data-field="Место">{topPercent(row.topPercent!)}</td>
                     <td className="num" data-field="После комиссии">{money(row.netMills)}</td>
                     <td className="num muted" data-field="До комиссии">{money(row.grossMills)}</td>
                   </tr>

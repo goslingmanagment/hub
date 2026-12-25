@@ -30,10 +30,10 @@ function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
     <div className="settings-workers">
       {shown.map((worker, index) => (
         <span key={worker.userId}>
-          <Link to={personHref(worker.userId, false, "pages")} className={`settings-link ${worker.invited ? "text-text-secondary" : ""}`}>
+          <Link to={personHref(worker.userId, false, "pages")} className={worker.invited ? "settings-link is-quiet" : "settings-link"}>
             {worker.username}
           </Link>
-          {worker.invited && <span className="text-text-secondary"> (приглашён)</span>}
+          {worker.invited && <span className="text-ink-2"> (приглашён)</span>}
           {index < shown.length - 1 ? ", " : ""}
         </span>
       ))}

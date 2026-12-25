@@ -1,34 +1,16 @@
-import { CircleHelp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { CircleHelp } from "lucide-react";
+import { useState } from "react";
 import { Modal } from "@agency_hub_core/ui";
-import { keepMenuFolded, markMenuFolded, menuFolded } from "./menuFold.js";
 import { PreviewButton } from "./Preview.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
 
-/** The menu's own tools at its foot: folding it, the help, and what the bar over the screen has no room for. */
+/** Workboard's tools at the menu's foot: the help, and what the bar over the screen has no room for. */
 export function MenuTools({ canPreview }: { canPreview: boolean }) {
-  const [compact, setCompact] = useState(menuFolded);
-  useLayoutEffect(() => markMenuFolded(compact), [compact]);
   const [help, setHelp] = useState(false);
-  const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
-  function toggle() {
-    setCompact(!compact);
-    keepMenuFolded(!compact);
-  }
   return (
     <div className="wb-tools">
       {canPreview && <PreviewButton />}
-      <button
-        type="button"
-        className="wb-rail-toggle"
-        onClick={toggle}
-        title={compact ? "Развернуть меню" : "Свернуть меню"}
-        aria-label={compact ? "Развернуть меню" : "Свернуть меню"}
-        aria-expanded={!compact}
-      >
-        <Toggle size={17} aria-hidden />
-      </button>
-      <button className="wb-rail-help" onClick={() => setHelp(true)} title="Помощь">
+      <button className="wb-help" onClick={() => setHelp(true)} title="Помощь">
         <CircleHelp size={18} aria-hidden />
         <span>Помощь</span>
       </button>

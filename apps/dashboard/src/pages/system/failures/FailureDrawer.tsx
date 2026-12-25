@@ -46,8 +46,8 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
             ? <span className={`status-dot ${off ? "status-dot-off" : item.kind === "ofapi_platform_notice" ? "status-dot-warn" : "status-dot-error"}`} aria-hidden="true" />
             : <span className="badge badge-off">{FAILURE_CLOSED.word}</span>}
           <span>{item.pageLabel ?? "Вся система"}</span>
-          <span className="text-text-secondary">· открыт {formatDateTime(item.openedAt, { yearUnlessCurrent: true })}</span>
-          {item.resolvedAt && <span className="text-text-secondary">· закрыт {formatDateTime(item.resolvedAt, { yearUnlessCurrent: true })}</span>}
+          <span className="text-ink-2">· открыт {formatDateTime(item.openedAt, { yearUnlessCurrent: true })}</span>
+          {item.resolvedAt && <span className="text-ink-2">· закрыт {formatDateTime(item.resolvedAt, { yearUnlessCurrent: true })}</span>}
         </p>
 
         <div className="space-y-3">

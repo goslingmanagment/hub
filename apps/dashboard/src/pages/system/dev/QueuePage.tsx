@@ -119,7 +119,7 @@ export function QueuePage() {
             <tbody>
               {jobs.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length} className="text-center text-text-secondary">
+                  <td colSpan={COLUMNS.length} className="text-ink-2 md:text-center">
                     {filter ? "Среди последних задач совпадений нет." : "Задач нет."}
                   </td>
                 </tr>

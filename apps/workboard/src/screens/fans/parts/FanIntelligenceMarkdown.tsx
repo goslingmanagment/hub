@@ -25,7 +25,7 @@ export function FanIntelligenceMarkdown({ body }: FanIntelligenceMarkdownProps) 
   return (
     <div>
       {preamble && <Body source={preamble} className="mb-3" />}
-      <div className="divide-y divide-border-light border-y border-border-light">
+      <div className="divide-y divide-line-soft border-y border-line-soft">
         {sections.map((section, index) => (
           <AccordionSection
             key={`${section.heading}-${index}`}
@@ -55,14 +55,14 @@ function AccordionSection({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm font-semibold text-text-primary transition-colors hover:text-accent"
+        className="flex w-full items-center justify-between gap-3 py-2 text-left text-15 font-semibold text-ink hover:text-accent"
         aria-expanded={open}
       >
         <span>{heading}</span>
         <ChevronDown
           size={16}
           aria-hidden="true"
-          className={`shrink-0 text-text-muted transition-transform ${open ? "rotate-180" : ""}`}
+          className={`shrink-0 text-ink-3 ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open && <Body source={content} className="pb-3" />}
