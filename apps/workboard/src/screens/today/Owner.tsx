@@ -140,7 +140,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
               </span>
             </button>
             {/* A column a block, each as wide as its part of the day: together they are the whole of it. */}
-            <div className="rTrack" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
+            <div className="scheduleTrack" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
               {!t.schedule || (t.noSchedule && !t.schedule.length) ? (
                 <button className="shiftBlock rNoSchedule" onClick={() => setDetail(t)}>
                   Нет графика

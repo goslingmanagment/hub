@@ -26,6 +26,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    white-space: nowrap;
   }
 
   /* The fan's tier after the name (Whale, Prime …): a label every row has, so quiet text in the second line's size,
@@ -169,6 +170,10 @@
    * From the width where every list fits its frame the page scrolls the rows, not a box around them: the head stays in
    * view. In a narrower window a wide list scrolls sideways inside its frame.
    */
+  .fan-payers td:nth-child(2) {
+    min-width: 180px;
+  }
+
   @media (min-width: 1280px) {
     .fan-list > .ui-table-wrap {
       overflow: clip;
@@ -240,7 +245,12 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
+    .wb-header__actions:has(> .fan-period) {
+      flex-wrap: wrap;
+    }
+
     .fan-period {
+      flex: 1 0 100%;
       flex-wrap: wrap;
       height: auto;
     }
@@ -337,7 +347,7 @@
   }
 
   .fan-by-day {
-    padding: 16px 24px 24px;
+    padding: 16px var(--ui-card-pad, 24px) 24px;
     border-top: 1px solid var(--ui-line-soft);
   }
 
@@ -428,20 +438,23 @@
     line-height: var(--ui-lh-14);
   }
 
-  /* A folded card: its line is the card's title. */
-  .fan-dossier-fold {
-    padding: 12px 24px;
-  }
-
-  .fan-dossier-fold[open] {
-    padding-bottom: 24px;
-  }
-
+  /* A folded card: its line, all of it, is the card's title. */
   .fan-dossier-fold > summary {
+    display: flex;
+    padding: 16px var(--ui-card-pad, 24px);
+    border-radius: var(--ui-radius-lg);
     color: var(--ui-text);
     font-size: var(--ui-fs-16);
     line-height: var(--ui-lh-16);
     font-weight: 600;
+  }
+
+  .fan-dossier-fold > summary:hover {
+    background: var(--ui-hover-soft);
+  }
+
+  .fan-dossier-fold > .ui-disclosure__body {
+    padding: 0 var(--ui-card-pad, 24px) 24px;
   }
 
   .fan-dossier-fold > summary .ui-disclosure__hint {

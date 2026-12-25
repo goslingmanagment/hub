@@ -61,7 +61,7 @@
     font-weight: 630;
     letter-spacing: -.03em;
   }
-  .rTrack { position: relative; display: grid; align-items: center; min-width: 0; padding-block: 9px; }
+  .scheduleTrack { position: relative; display: grid; align-items: center; min-width: 0; padding-block: 9px; }
   .shiftBlock {
     position: relative;
     display: flex;
@@ -152,7 +152,7 @@
     .scheduleRow { grid-template-columns: minmax(0, 1fr); gap: 6px; height: auto; margin-top: 12px; }
     .scheduleAxis > span, .pagelabel small, .nowLine { display: none; }
     .pagelabel { min-height: 23px; }
-    .rTrack { padding-block: 0; }
+    .scheduleTrack { padding-block: 0; }
     .shiftBlock { gap: 3px; height: 41px; font-size: 12px; }
     .shiftBlock.rWorking { justify-content: center; }
     .rWorking .tone-dot { display: inline-block; }
