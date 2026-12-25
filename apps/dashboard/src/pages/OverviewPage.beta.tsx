@@ -625,7 +625,7 @@ export function OverviewPage() {
   return (
     <div ref={root} className="space-y-6 overview-body" onFocusCapture={(event) => { if (event.target.id) lastFocus.current = event.target.id; }}>
       <PageHeader
-        window={report ? revenueWindowLabel({ windows: headerWindows, period, pageLabel }) : undefined}
+        window={report ? revenueWindowLabel({ windows: report.platformWindows, period }) : undefined}
         fresh={revenue.dataUpdatedAt ? {
           at: revenue.dataUpdatedAt,
           refreshing,

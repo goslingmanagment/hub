@@ -419,7 +419,7 @@ export function AiMoneyBlock() {
     <section id={isHubBeta ? "ai-wallet" : undefined} className={isHubBeta ? "card ai-wallet" : "card"} aria-label={isHubBeta ? "Счета ИИ" : undefined} aria-labelledby={isHubBeta ? undefined : "ai-money-title"}>
       {isHubBeta ? (
         <>
-          {data && <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />}
+          {data && isError && <div className="card-body pb-0"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
           {data && order.length > 0 ? (
             <details open={data.forecast.low || !!data.forecast.gap || data.forecast.missing.length > 0 || !order.some(working)}>
               {content}
