@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { platformWord } from "@agency_hub_core/look/words";
 import { useScreenShown } from "@agency_hub_core/ui";
 import { stickOf } from "./floating";
 import { CommentText, Memos } from "./Memo";
 import { Coupon, Receipt } from "./Receipt";
 import { Ico } from "./icons";
-import { bareRows, byModel, checkClock, fanOf, gengarFoundRows, offShiftOf, platformName, salesCount, signed, usd } from "./model";
+import { bareRows, byModel, checkClock, fanOf, gengarFoundRows, offShiftOf, salesCount, signed, usd } from "./model";
 import { reducedMotion, type BoardApi } from "./useBoard";
 import { checksOf, noticesOf, pressLineOf, sumLabelOf, type RailLine } from "./words";
 
@@ -181,7 +182,7 @@ function Pages({ api }: { api: BoardApi }) {
             <li key={column.pageLabel}>
               <button type="button" className={column.pageLabel === current.label ? "is-on" : undefined} aria-current={column.pageLabel === current.label ? "location" : undefined}
                 onClick={() => current.go(column.pageLabel)}>
-                <span className="n">{column.pageLabel}</span><span className="p">{platformName(column.platform)}</span>
+                <span className="n">{column.pageLabel}</span><span className="p">{platformWord(column.platform)}</span>
                 <span className={`v${column.sumMills === 0 ? " is-zero" : ""}`}>{usd(column.sumMills)}</span>
               </button>
             </li>

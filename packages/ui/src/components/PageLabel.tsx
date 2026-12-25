@@ -1,15 +1,8 @@
 import type { MouseEventHandler, ReactNode } from "react";
+import { platformWord } from "@agency_hub_core/look/words";
 import { Chip } from "./Chip.js";
 import { cx } from "./cx.js";
 import { Tooltip } from "./Tooltip.js";
-
-const PLATFORM_WORD: Readonly<Record<string, string>> = { fansly: "Fansly", onlyfans: "OnlyFans", telegram: "Telegram" };
-
-/** «Fansly», «OnlyFans»: a platform in plain words (no brand colours anywhere). */
-export function platformWord(platform: string | null | undefined): string | undefined {
-  if (!platform) return undefined;
-  return PLATFORM_WORD[platform] ?? platform;
-}
 
 export interface PageLabelProps {
   /** The page's label: «mia-1». */
@@ -36,7 +29,7 @@ export interface PageLabelProps {
  * switch (`onClick`), with a hover and a hint of what it does.
  */
 export function PageLabel({ label, platform, onClick, selected = false, hint, size = "sm", className }: PageLabelProps) {
-  const word = platformWord(platform);
+  const word = platform ? platformWord(platform) : undefined;
   if (onClick) {
     const chip = <Chip size={size} selected={selected} onClick={onClick} className={className}>{label}</Chip>;
     const tip = hint ?? (word ? `${label} · ${word}` : undefined);

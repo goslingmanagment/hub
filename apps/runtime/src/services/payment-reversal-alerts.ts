@@ -9,7 +9,7 @@ import {
   type LeasedPaymentReversalAlert,
   type PaymentReversalAlertOutcome,
 } from "@agency_hub_core/db";
-import { formatDateTimeMsk } from "@agency_hub_core/look";
+import { formatDateTimeMsk, platformWord } from "@agency_hub_core/look";
 import { formatUsdFromMills, sanitizeError } from "@agency_hub_core/shared";
 import type { PgBoss, Queue } from "pg-boss";
 
@@ -63,7 +63,6 @@ export function paymentReversalAlertRetryAt(attempts: number, now: Date): Date {
 }
 
 const KIND_WORD: Record<string, string> = { chargeback: "Чарджбэк", refund: "Возврат" };
-const PLATFORM_WORD: Record<string, string> = { onlyfans: "OnlyFans", fansly: "Fansly" };
 const BASIS_WORD: Record<string, string> = {
   platform: "дата площадки",
   day_bucket: "день по статистике площадки, UTC",
@@ -154,7 +153,7 @@ export function renderPaymentReversalAlert(
     | "reversedAt" | "reversedAtBasis" | "firstSeenAt" | "fanPlatformUserId" | "fanUsername" | "saleKind" | "metadata">,
   input: { customOrderId: number | null; workboardOrigin?: string },
 ): string {
-  const platform = PLATFORM_WORD[alert.platform] ?? alert.platform;
+  const platform = platformWord(alert.platform);
   const fanLink = alert.fanPlatformUserId === null
     ? null
     : `${input.workboardOrigin ?? WORKBOARD_ORIGIN}/workboard/fans/${encodeURIComponent(alert.pageLabel)}/${alert.platform}/${encodeURIComponent(alert.fanPlatformUserId)}`;

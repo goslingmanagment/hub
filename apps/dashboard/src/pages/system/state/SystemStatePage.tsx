@@ -18,11 +18,10 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAgo, formatSeconds } from "@/lib/format";
+import { formatAgo, formatBytes, formatSeconds } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
 import { freshOf, MomentCell, RowChevron } from "../shared.js";
 import {
-  bytesWords,
   COPY_WORD,
   moscowAt,
   periodWords,
@@ -291,7 +290,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
                     </span>
                     <span className="cell-second state-second">
                       {copy.source}, {copy.destination}
-                      {copy.bytes !== null && ` · ${bytesWords(copy.bytes)}`}
+                      {copy.bytes !== null && ` · ${formatBytes(copy.bytes)}`}
                       {copy.kept !== null && copy.kept > 0 && `, хранится ${copy.kept} ${ruPlural(copy.kept, "копия", "копии", "копий")}`}
                       {copy.state === "stale" && (copy.takenAt ? `. Старше ${limitHours} ч` : ". Копий нет")}
                     </span>
@@ -306,7 +305,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
                         <div><dt>Откуда</dt><dd>{copy.source}</dd></div>
                         <div><dt>Куда</dt><dd>{copy.destination}</dd></div>
                         <div><dt>Новейшая снята</dt><dd>{copy.takenAt ? `${moscowAt(copy.takenAt)}, ${formatAgo(copy.takenAt)}` : "нет ни одной"}</dd></div>
-                        <div><dt>Размер</dt><dd>{bytesWords(copy.bytes)}</dd></div>
+                        <div><dt>Размер</dt><dd>{formatBytes(copy.bytes)}</dd></div>
                         <div><dt>Хранится</dt><dd>{copy.kept === null ? "не известно" : `${copy.kept} ${ruPlural(copy.kept, "копия", "копии", "копий")}`}</dd></div>
                         {copy.detail && <div><dt>Подробности</dt><dd>{copy.detail}</dd></div>}
                         <div><dt>Прислал</dt><dd>{copy.reportedBy ?? "Hub сам"}, {formatAgo(copy.reportedAt)}</dd></div>

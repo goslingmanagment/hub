@@ -1,7 +1,7 @@
 import type { AccountStartResponse, PersonStart, PersonStartStepId } from "@agency_hub_core/contracts";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { platformWord } from "@agency_hub_core/ui";
+import { platformWord } from "@agency_hub_core/look/words";
 
 /**
  * «Начало» in words: what each step says done and to do, and «Как сдаётся
@@ -20,7 +20,7 @@ export function pagesWords(pages: PersonStart["pages"]): string[] {
   const byModel = new Map<string, PersonStart["pages"]>();
   for (const page of pages) byModel.set(page.modelName, [...(byModel.get(page.modelName) ?? []), page]);
   return [...byModel].map(([model, list]) => {
-    const platforms = [...new Set(list.map((page) => platformWord(page.platform) ?? page.platform))].join(", ");
+    const platforms = [...new Set(list.map((page) => platformWord(page.platform)))].join(", ");
     return `${model}: ${list.map((page) => page.pageLabel).join(", ")} (${platforms})`;
   });
 }

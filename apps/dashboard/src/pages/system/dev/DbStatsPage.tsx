@@ -8,10 +8,9 @@ import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
-import { formatCount, formatDateTime } from "@/lib/format";
+import { formatBytes, formatCount, formatDateTime } from "@/lib/format";
 import { freshOf } from "../shared.js";
 
-const UNITS = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
 /** The largest tables shown before «Показать все» (the server lists them largest first). */
 const TABLES_SHOWN = 15;
 /** The latest migrations shown before «Показать все» (the server lists them oldest first). */
@@ -29,14 +28,7 @@ function ShowAll({ total, shown, open, onToggle }: { total: number; shown: numbe
   );
 }
 
-/** A size the way a person reads it ("1,5 МБ"); an unknown one is a dash, never zero. */
-function formatBytes(bytes: number | null | undefined): string {
-  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
-  if (bytes === 0) return "0 Б";
-  const i = Math.min(UNITS.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-  const value = bytes / Math.pow(1024, i);
-  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: i === 0 ? 0 : 1 })} ${UNITS[i]}`;
-}
+const formatSize = (bytes: number | null | undefined) => formatBytes(bytes, { digits: 1 });
 
 /** System → «База данных»: table sizes and the migrations applied. */
 export function DbStatsPage() {
@@ -85,7 +77,7 @@ export function DbStatsPage() {
         </Notice>
       )}
       <StatGrid className="sys-tiles-3">
-        <Stat label="Размер базы" value={formatBytes(total)} meta={known.length < tables.length ? "без таблиц с неизвестным размером" : "все таблицы"} />
+        <Stat label="Размер базы" value={formatSize(total)} meta={known.length < tables.length ? "без таблиц с неизвестным размером" : "все таблицы"} />
         <Stat label="Таблиц" value={formatCount(tables.length)} />
         <Stat
           label="Миграций"
@@ -134,10 +126,10 @@ export function DbStatsPage() {
                         <meter min={0} max={total} value={t.totalBytes}
                           aria-label="Доля в известном объёме базы" title={`${(100 * t.totalBytes / total).toFixed(1)}%`} />
                       )}
-                      {formatBytes(t.totalBytes)}
+                      {formatSize(t.totalBytes)}
                     </div>
                   </td>
-                  <td data-field="Индексы" className="num">{formatBytes(t.indexBytes)}</td>
+                  <td data-field="Индексы" className="num">{formatSize(t.indexBytes)}</td>
                 </tr>
               ))}
             </tbody>

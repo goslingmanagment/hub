@@ -99,17 +99,3 @@ export function routineLine(routine: SystemStateRoutine, now: number = Date.now(
 function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-
-/** «1,2 ГБ», «230 МБ», «18 КБ». */
-export function bytesWords(bytes: number | null): string {
-  if (bytes === null) return "—";
-  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const digits = value >= 10 || unit === 0 ? 0 : 1;
-  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: digits })}\u00a0${units[unit]}`;
-}

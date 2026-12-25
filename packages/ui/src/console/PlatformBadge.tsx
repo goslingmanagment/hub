@@ -1,7 +1,7 @@
+import { PLATFORM_WORDS as PLATFORM_WORD } from "@agency_hub_core/look/words";
 import type { Platform } from "@agency_hub_core/shared";
-import { PLATFORM_DISPLAY_NAME } from "./platformUrls.js";
 
-export const PLATFORM_WORD: Readonly<Record<Platform, string>> = PLATFORM_DISPLAY_NAME;
+export { PLATFORM_WORD };
 
 interface PlatformBadgeProps {
   platform: Platform;

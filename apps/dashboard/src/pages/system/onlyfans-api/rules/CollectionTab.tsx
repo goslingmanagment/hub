@@ -58,7 +58,6 @@ import {
   draftSize,
   emptyDraft,
   fmtCredits,
-  formatBytes,
   groupCategoryViews,
   INTERVAL_OPTIONS_MINUTES,
   intervalLabel,
@@ -93,6 +92,7 @@ import {
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { formatBytes } from "@/lib/format";
 import { OFAPI_OFF_REASON } from "@/lib/statusWords";
 import { freshOf, useOfapi } from "../../shared.js";
 import { OfapiOffBar } from "../OfapiOffBar.js";

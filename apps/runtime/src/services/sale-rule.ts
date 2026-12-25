@@ -1,4 +1,4 @@
-import { SALE_PPV_WAIT_MS, millsFromInteger, millsPercentOf, millsToNumber, slotRuns, type RuleSlot } from "@agency_hub_core/shared";
+import { SALE_PPV_WAIT_MS, millsFromInteger, millsPercentOf, millsSplitBy, millsToNumber, slotRuns, type RuleSlot } from "@agency_hub_core/shared";
 
 import { SALE_LAST_WRITER_HOURS, dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
 
@@ -469,11 +469,8 @@ function ownerOrAgreed(sale: RuleSale, found: SaleHome, ix: Index): SaleHome | n
 }
 
 /**
- * The owner's split as shares of the net, by the largest remainder (Hamilton) in mills: each share takes the whole mills
- * of its percent of the net's size, and the mills left over go one each to the shares with the largest remainders (a
- * tie to the lower login), the net's sign restored. The shares sum to the net exactly, whatever order they come in, each
- * within a mill of its exact part; on 50/50 it is `halvesOf` to the mill (the odd mill to the lower login). Percents that
- * do not sum to 100 (an old decision) split in proportion to their sum. In the order given; `workRefOf` names each
+ * The owner's split as shares of the net (`millsSplitBy`: they sum to the net exactly, whatever order they come in); on
+ * 50/50 it is `halvesOf` to the mill (the odd mill to the lower login). In the order given; `workRefOf` names each
  * person's work. Pure.
  */
 export function splitShares(
@@ -481,19 +478,7 @@ export function splitShares(
   resolution: ReadonlyArray<{ userId: number; percent: number }>,
   workRefOf: (userId: number) => string | null = () => null,
 ): SaleShare[] {
-  const size = Math.abs(net);
-  const sign = net < 0 ? -1 : 1;
-  const whole = resolution.reduce((sum, share) => sum + share.percent, 0);
-  if (whole <= 0) return resolution.map((share) => ({ workRef: workRefOf(share.userId), userId: share.userId, percent: share.percent, mills: 0 }));
-  const parts = resolution.map((share, index) => ({
-    index, userId: share.userId, base: Math.floor((size * share.percent) / whole), remainder: (size * share.percent) % whole,
-  }));
-  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
-  const order = [...parts].sort((a, b) => b.remainder - a.remainder || a.userId - b.userId || a.index - b.index);
-  for (let at = 0; left > 0 && order.length > 0; at = (at + 1) % order.length, left -= 1) order[at]!.base += 1;
-  return resolution.map((share, index) => ({
-    workRef: workRefOf(share.userId), userId: share.userId, percent: share.percent, mills: sign * parts[index]!.base + 0,
-  }));
+  return millsSplitBy(net, resolution).map(({ userId, percent, mills }) => ({ workRef: workRefOf(userId), userId, percent, mills: millsToNumber(mills) }));
 }
 
 /**

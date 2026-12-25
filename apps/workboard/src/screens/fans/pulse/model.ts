@@ -1,5 +1,9 @@
-import { comparePulsePriority, pulseAccessPending, pulseOnShift, spenderTierOf } from "@agency_hub_core/shared";
+import {
+  comparePulsePriority, pulseAccessPending, pulseInRadar as inRadar, pulseOnShift, pulseVisible as visible, pulseWhale as whale,
+} from "@agency_hub_core/shared";
 import type { FanPulseRow } from "@agency_hub_core/contracts";
+
+export { inRadar, visible, whale };
 
 export type Row = FanPulseRow;
 export type Mark = "seen" | "later";
@@ -7,11 +11,6 @@ export type Marks = ReadonlyMap<string, Mark>;
 // The evidence digest already covers the member. Never persist an id, a fan name or messages.
 export const markKey = (r: Row) => r.version;
 export const risk = (r: Row) => r.signal === "fade" || r.signal === "lost";
-export const paymentWatch = (r: Row) => r.signal === "pay" || r.signal === "quiet" || r.signal === "start";
-export const whale = (r: Row) => spenderTierOf(r.grossMills) === "Whale";
-export const visible = (r: Row) => r.account === "seen";
-// The server assigns “missing” instead of a signal whenever contactability is unconfirmed.
-export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymentWatch(r) || r.signal === "soon");
 export function fanIdentity(r: Row, mask: boolean) {
   if (mask) {
     const name = "Фан " + (r.rank ? "№" + r.rank : "· архив");

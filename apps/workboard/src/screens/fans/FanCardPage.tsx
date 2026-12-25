@@ -7,7 +7,7 @@ import { useAuthMe } from "@/screens/fans/frame";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { useDashboardShell } from "@/screens/fans/frame";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
-import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
+import { platformWord } from "@agency_hub_core/look/words";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
@@ -17,7 +17,7 @@ import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatDate, formatDateTime } from "@agency_hub_core/ui/format";
 import { buildFansRoute, isSafeInAppPath, resolveFanProfileBackTarget } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
-import { PLATFORM_DISPLAY_NAME, resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
+import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
 import { GoneMark } from "./FanCell.js";
 import { ChargebackRiskBadge } from "./parts/ChargebackRiskBadge.js";
 import { fanName, tierOf } from "./fanWords.js";
@@ -84,7 +84,7 @@ export function FanCardPage() {
     ? platformUserId
     : (detail.data ? detail.data.conversationRef : row?.conversation.platformConversationId) ?? null;
 
-  const site = PLATFORM_DISPLAY_NAME[platform as ExternalLinkPlatform] ?? PLATFORM_WORD[platform as "fansly"] ?? platform;
+  const site = platformWord(platform);
   const here = `${location.pathname}${location.search}`;
   const back = hasRememberedReturn(location.state) ? { back: { to: backTo, label: "Фаны" } } : {};
   const toList = () => navigate(backTo, { state: { restoreScroll: true } });
@@ -144,7 +144,7 @@ export function FanCardPage() {
           <span className="fan-head-line">
             <Link className="fan-link" to={buildFansRoute("paying", pageLabel)}>{pageLabel}</Link>
             {modelName && <span>{modelName}</span>}
-            <span>{PLATFORM_WORD[platform as "fansly"] ?? platform}</span>
+            <span>{site}</span>
             {name?.handle && <span>@{name.handle}</span>}
             {fan?.createdAtExternal && <span>на площадке с {formatDate(fan.createdAtExternal, { includeYear: true })}</span>}
             {detail.data?.chargebackRisk && <ChargebackRiskBadge risk={detail.data.chargebackRisk} />}
@@ -206,7 +206,7 @@ export function FanCardPage() {
         </div>
       </div>
 
-      <FanMemory pageLabel={pageLabel} platformUserId={platformUserId} platformName={(value) => PLATFORM_WORD[value as "fansly"] ?? value} />
+      <FanMemory pageLabel={pageLabel} platformUserId={platformUserId} platformName={platformWord} />
       <FanDossier key={routeKey} pageLabel={pageLabel} platformUserId={platformUserId} />
       <FanOperations pageLabel={pageLabel} platformUserId={platformUserId} offset={txOffset} onOffset={(next) => update({ txOffset: next === 0 ? null : String(next) }, { keepPosition: true })} />
 

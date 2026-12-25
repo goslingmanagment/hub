@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SaleChainLink, SaleChainResponse } from "@agency_hub_core/contracts";
+import { saleKindWord } from "@agency_hub_core/look/words";
 import { cx } from "./cx.js";
 import { Money } from "./Money.js";
 import { Skeleton } from "./Skeleton.js";
@@ -14,14 +15,6 @@ import { saleReversalBadge } from "../reversals.js";
  * operations): the sale's amount is the affordance — pressed, the strip opens in place, under it. The answer is Hub's
  * (`saleChain`): what the reader may not see is not in it, and a link whose source did not answer says «неизвестно».
  */
-
-const KIND_WORDS: Readonly<Record<string, string>> = {
-  message_purchase: "PPV",
-  post_purchase: "пост",
-  tip: "чаевые",
-  stream_tip: "чаевые",
-  subscription: "подписка",
-};
 
 const STATE_HINT: Readonly<Record<SaleChainLink["state"], string>> = {
   done: "на месте",
@@ -57,7 +50,7 @@ export function SaleChain({ chain, renderLink = anchor }: { chain: SaleChainResp
   const fan = sale.fan.name ?? (sale.fan.username ? `@${sale.fan.username}` : null);
   const saleLink: SaleChainLink = {
     state: "done",
-    words: [sale.pageLabel, KIND_WORDS[sale.kind] ?? sale.kind, fan, formatDateTime(sale.occurredAt)].filter((part): part is string => part !== null).join(" · "),
+    words: [sale.pageLabel, saleKindWord(sale.kind), fan, formatDateTime(sale.occurredAt)].filter((part): part is string => part !== null).join(" · "),
     link: null,
     amountMills: sale.netMills,
   };

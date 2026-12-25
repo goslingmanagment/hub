@@ -1,7 +1,7 @@
 import { ArrowUp, X } from "lucide-react";
+import { platformWord } from "@agency_hub_core/look/words";
 import { IconButton } from "../components/Button.js";
 import { Checkbox, TextInput } from "../components/Field.js";
-import { platformWord } from "../components/PageLabel.js";
 import { ruPlural } from "../plural.js";
 import { moscowToday } from "../moscow.js";
 import { pagesByModel, type AdminPage } from "./registry.js";
@@ -60,7 +60,7 @@ export function WorkingPagesPicker({ pages, value, onChange, disabled = false }:
                   <Checkbox
                     key={page.label}
                     className="access-invite__page"
-                    label={<span className="access-words">{page.label}<span className="access-hint">{platformWord(page.platform) ?? page.platform}</span></span>}
+                    label={<span className="access-words">{page.label}<span className="access-hint">{platformWord(page.platform)}</span></span>}
                     checked={picked.has(page.label)}
                     disabled={disabled}
                     onChange={(on) => toggle(page.label, on)}

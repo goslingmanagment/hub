@@ -256,6 +256,31 @@ export function millsPercentOf(value: MillsLike, percent: number): Mills {
   return roundDiv(millsFromInteger(value) * BigInt(percent), 100n);
 }
 
+/**
+ * An amount split between people by whole percents, the largest remainder (Hamilton) in mills: each part is cut to whole
+ * mills, the mills left over go one each to the largest remainders (a tie to the lower login), the amount's sign kept. In
+ * the order given; the parts sum to the amount exactly, each within a mill of its exact part. Percents that do not sum to
+ * 100 (an old decision) split in proportion to their sum; all of them zero, nobody gets anything.
+ */
+export function millsSplitBy(
+  value: MillsLike,
+  shares: ReadonlyArray<{ userId: number; percent: number }>,
+): Array<{ userId: number; percent: number; mills: Mills }> {
+  const mills = millsFromInteger(value);
+  const sign = mills < 0n ? -1n : 1n;
+  const size = sign * mills;
+  const whole = BigInt(shares.reduce((sum, share) => sum + share.percent, 0));
+  if (whole <= 0n) return shares.map(({ userId, percent }) => ({ userId, percent, mills: 0n }));
+  const parts = shares.map(({ userId, percent }) => {
+    const exact = size * BigInt(percent);
+    return { userId, percent, mills: exact / whole, rest: exact % whole };
+  });
+  const left = Number(size - sumMills(parts.map((part) => part.mills)));
+  const byRest = [...parts].sort((a, b) => Number(b.rest - a.rest) || a.userId - b.userId);
+  for (const part of byRest.slice(0, left)) part.mills += 1n;
+  return parts.map(({ userId, percent, mills: part }) => ({ userId, percent, mills: sign * part }));
+}
+
 /** An amount rounded half away from zero to whole cents or whole dollars (a payout-sheet cell). */
 export function millsRoundedTo(value: MillsLike, unit: "cent" | "dollar"): Mills {
   const step = unit === "cent" ? 10n : 1000n;

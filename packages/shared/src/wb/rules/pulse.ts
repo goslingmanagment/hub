@@ -28,7 +28,9 @@ export type WbPulseQueued = Conversation & Pick<WbPulseFan, "account" | "access"
 
 const visible = (r: WbPulseQueued) => r.account === "seen";
 const whale = (r: WbPulseQueued) => spenderTierOf(r.grossMills) === "Whale";
-const inRadar = (r: WbPulseQueued) => r.hasChat && ["fade", "lost", "pay", "quiet", "start", "soon"].includes(r.signal);
+// The server assigns “missing” instead of a signal whenever contactability is unconfirmed.
+const inRadar = (r: WbPulseQueued) => visible(r) && r.hasChat && ["fade", "lost", "pay", "quiet", "start", "soon"].includes(r.signal);
+export { inRadar as pulseInRadar, visible as pulseVisible, whale as pulseWhale };
 type InQueue = (row: WbPulseQueued, now: number) => boolean;
 const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row, now);
 
@@ -37,7 +39,7 @@ const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row,
 export const PULSE_QUEUES = {
   shift: seen(pulseOnShift),
   reconnect: seen((r) => r.reconnect),
-  risk: seen(inRadar),
+  risk: inRadar,
   answer: seen((r) => r.lane === "answer"),
   return: seen((r) => r.lane === "return"),
   personal: seen((r) => r.lane === "personal"),
@@ -45,7 +47,7 @@ export const PULSE_QUEUES = {
   all: visible,
   soon: seen((r) => r.signal === "soon"),
   whales: seen(whale),
-  whaleRisk: seen((r) => whale(r) && inRadar(r)),
+  whaleRisk: (r) => whale(r) && inRadar(r),
   afterGoal: seen((r) => whale(r) && r.hasChat && r.signal !== "missing" && !!r.fundraiser?.afterDialogue),
   cohort: (r) => !!r.review?.checkpoint,
   reviewed: (r) => !!r.review?.checkpoint?.outcome,

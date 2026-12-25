@@ -15,7 +15,7 @@ import { OfapiOffBar } from "./OfapiOffBar.js";
 import { Segmented } from "@/components/ui/Segmented";
 import { FindField } from "@/components/ui/FindField";
 import { OfapiVaultListsCard } from "./OfapiVaultListsCard.js";
-import { formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
 
 const ready = (value: boolean | null) =>
@@ -24,10 +24,8 @@ const readyBadge = (value: boolean | null) =>
   value === true ? "badge badge-success" : value === false ? "badge badge-warning" : "badge";
 const credits = (count: number) => `${count} ${ruPlural(count, "кредит", "кредита", "кредитов")}`;
 /** Decimal units, as the upload price is counted: 3 credits per 1 000 000 bytes. */
-export function formatSize(bytes: number): string {
-  if (bytes < 1000) return `${bytes} Б`;
-  if (bytes < 1_000_000) return `${Math.round(bytes / 1000).toLocaleString("ru-RU")} КБ`;
-  return `${(bytes / 1_000_000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
+function formatSize(bytes: number): string {
+  return formatBytes(bytes, { base: 1000, digits: bytes < 1_000_000 ? 0 : 1 });
 }
 const destinationLabels = { vault: "Медиатека", cdn: "Вложение для одного сообщения" } as const;
 const uploadStatusLabels: Record<string, string> = {

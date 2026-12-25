@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { personNameForms, type OffPlatformPendingResponse, type SaleDisputeResponse, type ShiftReportLineFacts } from "@agency_hub_core/contracts";
+import { saleKindWord } from "@agency_hub_core/look/words";
 import { Badge, Button, ErrorState, Fan, Modal, Money, Notice, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -23,14 +24,6 @@ import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-r
  * chatter's «моё» counts at once): their list opens from «Продажи → Ничьи».
  */
 
-const KIND_WORDS: Readonly<Record<string, string>> = {
-  message_purchase: "PPV",
-  post_purchase: "пост",
-  tip: "чаевые",
-  stream_tip: "чаевые",
-  subscription: "подписка",
-};
-const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind;
 const plural = (count: number, one: string, few: string, many: string) => `${count} ${ruPlural(count, one, few, many)}`;
 
 /** The facts the rule read of the sale, in words (the same facts the person's «почему» shows). */
@@ -62,7 +55,7 @@ function SaleLine({ sale }: { sale: NonNullable<SaleDisputeResponse["sale"]> }) 
     <div className="wt-sale">
       <PageLabel label={sale.pageLabel} />
       <Fan name={sale.fan.name} username={sale.fan.username} fanRef={sale.fan.fanRef ?? ""} showLogin />
-      <span className="wt-sale__kind">{kindWord(sale.kind)}</span>
+      <span className="wt-sale__kind">{saleKindWord(sale.kind)}</span>
       <span className="wt-sale__when">{formatDateTime(sale.occurredAt)}</span>
       <span className="wt-sale__money"><ChainMoney saleId={sale.transactionId}><Money mills={sale.netMills} strong /></ChainMoney></span>
     </div>
@@ -505,7 +498,7 @@ export function NobodyModal({ onClose }: { onClose: () => void }) {
                       <span className="wt-nobody__what">
                         <PageLabel label={sale.pageLabel} />
                         <Fan name={sale.fan.name} username={sale.fan.username} fanRef={sale.fan.fanRef ?? ""} />
-                        <span className="wt-sale__kind">{kindWord(sale.kind)}</span>
+                        <span className="wt-sale__kind">{saleKindWord(sale.kind)}</span>
                         <span className="wt-nobody__why">{sale.words}</span>
                         {sale.suggestion && (
                           <Badge tone="info">один чаттер на странице: {sale.suggestion.name}</Badge>
@@ -579,7 +572,7 @@ export function NobodyModal({ onClose }: { onClose: () => void }) {
                     <span className="wt-nobody__what">
                       <PageLabel label={one.pageLabel} />
                       <Fan name={one.fan.name} username={one.fan.username} fanRef={one.fan.fanRef ?? ""} />
-                      <span className="wt-sale__kind">{kindWord(one.kind)}</span>
+                      <span className="wt-sale__kind">{saleKindWord(one.kind)}</span>
                       {one.recipients.map((recipient) => (
                         <Badge key={recipient.userId} tone={recipient.isLeft ? "off" : "warning"}>
                           {recipient.name}{recipient.percent < 100 ? ` ${recipient.percent}%` : ""} · {recipient.isLeft ? "ушёл, ждёт sale applied" : "ждёт отчёта"}
@@ -629,7 +622,7 @@ export function UnlinkedModal({ onClose }: { onClose: () => void }) {
                       <span className="wt-nobody__when">{formatDateTime(sale.occurredAt)}</span>
                       <span className="wt-nobody__what">
                         <Fan name={sale.fan.name} username={sale.fan.username} fanRef={sale.fan.fanRef ?? ""} showLogin />
-                        <span className="wt-sale__kind">{kindWord(sale.kind)}</span>
+                        <span className="wt-sale__kind">{saleKindWord(sale.kind)}</span>
                       </span>
                       <Money mills={sale.netMills} />
                       <Button size="sm" variant="secondary" loading={link.isPending && link.variables?.transactionId === sale.transactionId} disabled={off}

@@ -16,6 +16,7 @@ import {
   CornerUpLeft,
   CircleCheck,
 } from "lucide-react";
+import { platformWord } from "@agency_hub_core/look/words";
 import type { Pulse, Shift } from "./types";
 import {
   fanLabel,
@@ -584,7 +585,7 @@ export function Transcript({
             </button>
           )}
           <span>
-            {t.page} · {t.platform === "onlyfans" ? "OnlyFans" : "Fansly"}
+            {t.page} · {platformWord(t.platform)}
             {t.net > 0 ? " · " + money(t.net) : ""}
           </span>
         </div>

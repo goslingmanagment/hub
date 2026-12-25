@@ -1,5 +1,6 @@
 import { ChevronDown, X } from "lucide-react";
-import { Menu, platformWord, type MenuEntry } from "@agency_hub_core/ui";
+import { platformWord } from "@agency_hub_core/look/words";
+import { Menu, type MenuEntry } from "@agency_hub_core/ui";
 import { usePageFilter } from "./usePageFilter.js";
 import { groupPagesByModel, usePages, type HubPage } from "./usePages.js";
 
@@ -27,7 +28,7 @@ export function PageFilter({ pages: own, everyPage = true }: {
       { group: group.modelName },
       ...group.pages.map((item): MenuEntry => ({
         label: item.label,
-        hint: platformWord(item.platform) ?? item.platform,
+        hint: platformWord(item.platform),
         checked: page === item.label,
         onSelect: () => setPage(item.label),
       })),

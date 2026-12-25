@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Button, Disclosure, Fan, Field, Modal, Notice, Textarea, TextInput, TimeMsk, Tooltip, platformWord as pagePlatformWord, toast } from "@agency_hub_core/ui";
+import { platformWord } from "@agency_hub_core/look/words";
+import { Button, Disclosure, Fan, Field, Modal, Notice, Textarea, TextInput, TimeMsk, Tooltip, toast } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import {
   EMPTY_RESOLVE_DRAFT,
@@ -11,7 +12,6 @@ import {
   messageIdLabel,
   notSentWarning,
   partLabel,
-  platformWord,
   purposeLabel,
   resolveFailure,
   resolveForm,
@@ -34,8 +34,7 @@ import "./decisions.css";
 
 /** «nova-1 · Fansly»: the send's page, in the window's summary. */
 function pageWords(pageLabel: string, platform: string | null | undefined): string {
-  const word = pagePlatformWord(platform);
-  return word ? `${pageLabel} · ${word}` : pageLabel;
+  return platform ? `${pageLabel} · ${platformWord(platform)}` : pageLabel;
 }
 
 /**
@@ -93,7 +92,6 @@ export function ResolveSendModal({ item, serverNow, platform, fan, onClose }: {
       onError: (error) => setFailure(resolveFailure(error, draft)),
     });
   };
-  const word = platformWord(platform);
   const summary = [
     { label: "Страница", value: pageWords(item.pageLabel, platform) },
     {
@@ -154,7 +152,7 @@ export function ResolveSendModal({ item, serverNow, platform, fan, onClose }: {
 
         {/* One sentence of what to do (Р1); the text itself only the sender knows — Hub never had it. */}
         <p className="decisions-intro">
-          Откройте чат с фаном {word ? `на ${word}` : "там, где вы работаете с этой страницей"} и найдите сообщение
+          Откройте чат с фаном {platform ? `на ${platformWord(platform)}` : "там, где вы работаете с этой страницей"} и найдите сообщение
           около {formatTimeOfDay(item.createdAt)}. Текст знает {item.username}.
         </p>
 

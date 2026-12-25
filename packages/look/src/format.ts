@@ -87,6 +87,24 @@ export function formatCount(value: number | null | undefined): string {
   return value === null || value === undefined ? "—" : COUNT.format(value);
 }
 
+const BYTE_UNITS = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+
+/**
+ * A size: «1,2 ГБ», «230 МБ», «18 КБ», no data «—». One decimal below 10, whole otherwise, or as many decimals as
+ * `digits` says. `base` 1000: decimal units, where a price or a limit is counted in them.
+ */
+export function formatBytes(bytes: number | null | undefined, { base = 1024, digits }: { base?: 1000 | 1024; digits?: number } = {}): string {
+  if (bytes === null || bytes === undefined) return "—";
+  let value = bytes;
+  let unit = 0;
+  while (value >= base && unit < BYTE_UNITS.length - 1) {
+    value /= base;
+    unit += 1;
+  }
+  const maximumFractionDigits = unit === 0 ? 0 : digits ?? (value < 10 ? 1 : 0);
+  return `${value.toLocaleString("ru-RU", { maximumFractionDigits })}${NBSP}${BYTE_UNITS[unit]}`;
+}
+
 /** The AI's money: «$39.88», «< $0.01», «$0.00», «−$1.20». */
 export function formatAiUsd(microUsd: number): string {
   const value = microUsdFromDbInt(microUsd);

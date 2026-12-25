@@ -12,7 +12,7 @@ import type {
   OfapiCollectionSettings,
   OfapiCollectionSnapshot,
 } from "@/api/adminOfapiCollection";
-import { formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
 import { categoryLabel, modeLabel, noScheduledReadsState } from "./collectionCopyRu.js";
 
@@ -399,18 +399,6 @@ export function intervalLabel(minutes: number) {
   }
   if (minutes % 60 === 0) return `${minutes / 60} ч`;
   return `${minutes} мин`;
-}
-
-export function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} Б`;
-  const units = ["КБ", "МБ", "ГБ"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
 /** One sentence per settings object — used by the mode column, the draft

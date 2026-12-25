@@ -1,3 +1,4 @@
+import { platformWord } from "@agency_hub_core/look/words";
 import type { Platform } from "@agency_hub_core/shared";
 import {
   PASSWORD_MAX_LENGTH,
@@ -40,16 +41,6 @@ const CLIENT_OFFERS = new Map<Platform, ClientOffer>([
   }],
 ]);
 
-const PLATFORM_LABELS = new Map<Platform, string>([
-  ["fansly", "Fansly"],
-  ["onlyfans", "OnlyFans"],
-  ["telegram", "Telegram"],
-]);
-
-export function platformLabel(platform: Platform): string {
-  return PLATFORM_LABELS.get(platform) ?? platform;
-}
-
 /**
  * The "done" screen offers only the clients this person actually needs — the
  * platforms of the pages assigned to them, in a stable order, deduplicated.
@@ -71,7 +62,7 @@ export function groupPagesByPlatform<T extends { platform: Platform }>(
   }
   return [...groups.entries()].map(([platform, items]) => ({
     platform,
-    label: platformLabel(platform),
+    label: platformWord(platform),
     pages: items,
   }));
 }

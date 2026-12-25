@@ -10,7 +10,7 @@ import {
   type ShiftReportPhase,
   type ShiftReportRow,
 } from "@agency_hub_core/contracts";
-import { meaningfulAlias, millsPercentOf, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
+import { meaningfulAlias, millsPercentOf, millsRoundedTo, millsSplitBy, millsToNumber } from "@agency_hub_core/shared";
 import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/ui/format";
 import { moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -76,9 +76,6 @@ export const titleOf = (personName: string, own: boolean) => (own ? "Отчёт 
 export function offShiftOf(board: Board): string {
   return board.offShift.length === 0 ? "" : `Не в смене: ${board.offShift.map((page) => page.pageLabel).join(", ")}`;
 }
-
-/** «Fansly», «OnlyFans». */
-export const platformName = (platform: string) => (platform === "fansly" ? "Fansly" : "OnlyFans");
 
 /** The pages by their model, in the board's order; `model` null — one model, no names over its pages. */
 export function byModel(columns: readonly Column[]): Array<{ model: string | null; columns: Column[] }> {
@@ -683,21 +680,9 @@ export function giveInput(raw: string, mine: number): { n: number | null; error:
   return { n: Number(text), error: null };
 }
 
-/**
- * What each share comes to, in mills, for the live preview: the largest remainder, as Hub splits a decision (the server's
- * own split is what counts). Pure.
- */
+/** What each share comes to, in mills, for the live preview, as Hub splits a decision (the server's own split is what counts). Pure. */
 export function previewMills(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Map<number, number> {
-  const size = Math.abs(net);
-  const sign = net < 0 ? -1 : 1;
-  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
-  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
-  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
-    if (left <= 0) break;
-    part.base += 1;
-    left -= 1;
-  }
-  return new Map(parts.map((part) => [part.userId, sign * part.base]));
+  return new Map(millsSplitBy(net, shares).map(({ userId, mills }) => [userId, millsToNumber(mills)]));
 }
 
 /**

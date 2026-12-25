@@ -11,6 +11,8 @@
  * arrows in what people read.
  */
 
+import type { Platform } from "@agency_hub_core/shared";
+
 /** The things of the agency's work, as a person reads them (capitalised; lower-case them inside a sentence). */
 export const WORDS = {
   /** Money of the pages after the platform's commission, a Moscow day at a time. */
@@ -58,6 +60,31 @@ export const PLACES = {
   /** The team's agent in Telegram. */
   gengar: "Генгар",
 } as const;
+
+/** The platforms, by their own names. */
+export const PLATFORM_WORDS = {
+  fansly: "Fansly",
+  onlyfans: "OnlyFans",
+  telegram: "Telegram",
+} as const satisfies Record<Platform, string>;
+
+/** A platform's name; one the dictionary does not know as it came. */
+export function platformWord(platform: string): string {
+  return (PLATFORM_WORDS as Readonly<Record<string, string>>)[platform] ?? platform;
+}
+
+const SALE_KIND_WORDS: Readonly<Record<string, string>> = {
+  message_purchase: "PPV",
+  post_purchase: "пост",
+  tip: "чаевые",
+  stream_tip: "чаевые",
+  subscription: "подписка",
+};
+
+/** What a sale is, short, inside a line of it: «PPV», «чаевые»; a kind the dictionary does not know as it came. */
+export function saleKindWord(kind: string): string {
+  return SALE_KIND_WORDS[kind] ?? kind;
+}
 
 /**
  * The name of a failure (a notification incident) by its kind: the console's «Система → Сбои» and the list «Ждут
