@@ -526,6 +526,10 @@
     :root:has(.wb-frame[data-part="chatter"]) :is(.ui-menu__item, .ui-popover .ui-btn, .ui-popover .ui-input) {
       min-height: 44px;
     }
+
+    .wb-frame[data-part="chatter"] .ui-btn--icon {
+      min-width: 44px;
+    }
   }
 
   /*

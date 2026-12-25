@@ -180,6 +180,7 @@
     .wb-studio .rReviewActions .ui-btn {
       flex: 1;
       padding-inline: 8px;
+      font-size: var(--ui-fs-14);
     }
     .wb-studio .rReviewActions .ui-btn svg,
     .wb-studio .rReviewActions .review-stepper__pick svg:first-child {
@@ -189,6 +190,16 @@
   @media (max-width: 385px) {
     .wb-studio .rFacts i:nth-of-type(2) {
       display: none;
+    }
+    .wb-studio .rReviewActions {
+      gap: 4px;
+    }
+    .wb-studio .rReviewActions .ui-btn {
+      padding-inline: 6px;
+      font-size: var(--ui-fs-13);
+    }
+    .wb-studio .rReviewActions .review-stepper__pick {
+      padding-inline: 8px 6px;
     }
   }
   @media (max-width: 365px) {
@@ -552,7 +563,7 @@
   }
   .wb-studio .rResponse {
     gap: 8px;
-    margin: 12px 0 16px;
+    margin: 0 0 16px;
     color: var(--ui-text-2);
     font-size: 13px;
   }
@@ -680,9 +691,6 @@
   .wb-studio .rMetricCell .ui-delta {
     font-size: 11.5px;
   }
-  .wb-studio .rMetricCell .ui-delta svg {
-    width: 13px;
-  }
   .wb-studio .rReview .rTopLine {
     font-size: 12px;
   }
@@ -722,13 +730,6 @@
     .wb-studio .rMetricCell {
       padding: 14px 12px;
     }
-    .wb-studio .rMetricCell > div {
-      display: block;
-    }
-    .wb-studio .rMetricCell .ui-delta {
-      display: inline-flex;
-      margin-left: 4px;
-    }
     .wb-studio .rMetricCell strong {
       font-size: 20px;
     }
@@ -752,9 +753,6 @@
     .wb-studio .rMetricCell:nth-child(n + 3) {
       border-top: 1px solid var(--ui-line-soft);
     }
-    .wb-studio .rMetricCell > div {
-      display: flex;
-    }
     .wb-studio .rMetricCell .ui-delta {
       font-size: 11px;
     }
@@ -777,16 +775,9 @@
     .wb-studio .rMetricCell small {
       font-size: 11px;
     }
-    .wb-studio .rReview .rMetricCell .ui-delta {
-      font-size: 10px;
-      margin-left: 0;
-    }
     .wb-studio .rReview .rMetricCell > div {
       min-height: 29px;
       align-content: center;
-    }
-    .wb-studio .rMetricCell > div {
-      gap: 2px 4px;
     }
     .wb-studio .rTimeline {
       --axis: 0px;
@@ -938,9 +929,6 @@
     }
     .wb-studio .rReview .rMetricCell strong {
       font-size: 18px;
-    }
-    .wb-studio .rReview .rMetricCell > div {
-      gap: 1px 3px;
     }
     .wb-studio .rMetricCell > span svg {
       width: 12px;

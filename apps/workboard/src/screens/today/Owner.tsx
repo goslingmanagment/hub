@@ -211,18 +211,20 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
         <All to="/shifts/schedule">Весь график</All>
       </div>
       {detail && (
-        <Modal title={detail.name + " · " + day(date)} onClose={() => setDetail(null)}>
-          {detail.schedule
-            ?.filter((s) => s.day === date)
-            .map((s) => (
-              <IconRow
-                key={s.userId + ":" + s.start}
-                icon={Users}
-                title={s.name}
-                sub={s.start + "–" + s.end + " МСК"}
-                onClick={() => goToPerson(s.userId)}
-              />
-            ))}
+        <Modal title={detail.name + " · " + day(date)} onClose={() => setDetail(null)} actions={<LinkButton to="/shifts/schedule">Открыть график</LinkButton>}>
+          <div>
+            {detail.schedule
+              ?.filter((s) => s.day === date)
+              .map((s) => (
+                <IconRow
+                  key={s.userId + ":" + s.start}
+                  icon={Users}
+                  title={s.name}
+                  sub={s.start + "–" + s.end + " МСК"}
+                  onClick={() => goToPerson(s.userId)}
+                />
+              ))}
+          </div>
           {detail.noSchedule ? (
             <p>Постоянный график не задан.</p>
           ) : (
@@ -234,7 +236,6 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
                 </p>
               ))
           )}
-          <p className="mt-4"><All to="/shifts/schedule">Открыть график</All></p>
         </Modal>
       )}
     </Card>
@@ -281,7 +282,7 @@ function Overview({
   return (
     <Card
       className="rOwnerPulse"
-      title={<>На смене <Badge tone="success">{shifts.length}</Badge></>}
+      title={<span className="flex items-center gap-2">На смене <Badge tone="success">{shifts.length}</Badge></span>}
       actions={<All to="/team">Состав</All>}
     >
       <div className="rLiveRows">
@@ -347,7 +348,7 @@ function Queue({ inbox }: { inbox: InboxData }) {
   return (
     <Card
       className="rQueue"
-      title={<>Ждут вас <Badge>{list.data ? tasks.length : "—"}</Badge></>}
+      title={<span className="flex items-center gap-2">Ждут вас <Badge>{list.data ? tasks.length : "—"}</Badge></span>}
       actions={<All to={all}>Все задачи</All>}
     >
       <Tabs
@@ -431,18 +432,19 @@ function OrderStats() {
         ))}
       </div>
       {selected && (
-        <Modal title={"Кастомы · " + selected[0]} onClose={() => pick(null)}>
-          {selected[1].map((order) => (
-            <IconRow
-              key={order.code}
-              title={order.code}
-              sub={order.pageLabel}
-              icon={Package}
-              onClick={() => go("/customs/" + order.code)}
-            />
-          ))}
-          {!selected[1].length && <Nothing title="Таких заказов сейчас нет" />}
-          <p className="mt-4"><All to="/customs">К заказам</All></p>
+        <Modal title={"Кастомы · " + selected[0]} onClose={() => pick(null)} actions={<LinkButton to="/customs">К заказам</LinkButton>}>
+          <div>
+            {selected[1].map((order) => (
+              <IconRow
+                key={order.code}
+                title={order.code}
+                sub={order.pageLabel}
+                icon={Package}
+                onClick={() => go("/customs/" + order.code)}
+              />
+            ))}
+            {!selected[1].length && <Nothing title="Таких заказов сейчас нет" />}
+          </div>
         </Modal>
       )}
     </Card>
@@ -565,7 +567,7 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
         <Card
           className="rYReview"
           id="home-reviews"
-          title={<>Разобрать за вчера <Badge>{data.reviews.length}</Badge></>}
+          title={<span className="flex items-center gap-2">Разобрать за вчера <Badge>{data.reviews.length}</Badge></span>}
           actions={<All to={"/shifts" + week}>Все смены</All>}
         >
           <ReviewQueue data={data} journal={journal} />
@@ -588,21 +590,22 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
         </Card>
       </div>
       {gaps && (
-        <Modal title="Окна на ближайшие 72 часа" onClose={() => setGaps(false)}>
-          {hours.map((g) => (
-            <IconRow
-              key={g.team + g.day + g.start}
-              icon={CalendarDays}
-              tone="warn"
-              title={g.team}
-              sub={day(g.day, true) + " · " + g.start + "–" + g.end + " МСК"}
-              onClick={() => go("/shifts/schedule")}
-            />
-          ))}
-          {!hours.length && (
-            <EmptyState compact icon={CircleCheckBig} title="Свободных окон не найдено">Учитываются команды с постоянным графиком.</EmptyState>
-          )}
-          <p className="mt-4"><All to="/shifts/schedule">К графику</All></p>
+        <Modal title="Окна на ближайшие 72 часа" onClose={() => setGaps(false)} actions={<LinkButton to="/shifts/schedule">К графику</LinkButton>}>
+          <div>
+            {hours.map((g) => (
+              <IconRow
+                key={g.team + g.day + g.start}
+                icon={CalendarDays}
+                tone="warn"
+                title={g.team}
+                sub={day(g.day, true) + " · " + g.start + "–" + g.end + " МСК"}
+                onClick={() => go("/shifts/schedule")}
+              />
+            ))}
+            {!hours.length && (
+              <EmptyState compact icon={CircleCheckBig} title="Свободных окон не найдено">Учитываются команды с постоянным графиком.</EmptyState>
+            )}
+          </div>
         </Modal>
       )}
     </div>

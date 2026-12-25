@@ -5,6 +5,7 @@
     align-items: center;
   }
   .wp-head { padding: 0 var(--wb-pad) 10px; flex-wrap: wrap; gap: 6px 20px; justify-content: space-between; }
+  .wp-head > .ui-btn { margin-right: -12px; }
   .wp-card > p, .wp-unavailable { color: var(--ui-text-3); font-size: 13px; gap: 12px; }
   .wp-card > p { padding: 0 var(--wb-pad) 12px; }
   .wp-card table { width: 100%; border-collapse: separate; border-spacing: 0; line-height: 1.3; font-variant-numeric: tabular-nums; }

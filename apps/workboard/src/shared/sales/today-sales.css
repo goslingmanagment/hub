@@ -105,6 +105,12 @@
   .wb-studio .dailyTop .dsFold {
     margin-right: -8px;
   }
+  .wb-studio .dailyMyShifts {
+    margin-left: auto;
+  }
+  .wb-studio .dailyCard footer .ui-btn {
+    margin: 0 -12px;
+  }
   .wb-studio .dailyCard.isFolded .dailyTop {
     padding-block: 14px;
   }
@@ -373,7 +379,7 @@
     flex: none;
   }
   .wb-studio .dailyJournal .dsAll {
-    margin-left: auto;
+    margin: 0 -12px 0 auto;
   }
   .wb-studio .dsUnusual {
     gap: 7px;
@@ -676,6 +682,11 @@
     .wb-studio .dailyTop .dsFold {
       grid-column: 2;
       grid-row: 1;
+    }
+    .wb-studio .dailyMyShifts {
+      grid-column: 1/-1;
+      justify-self: start;
+      margin-left: -12px;
     }
     .wb-studio .dailyFilters {
       margin: 0;
@@ -1166,9 +1177,6 @@
     .wb-studio .dailyCard footer {
       display: block;
     }
-    .wb-studio .dailyCard footer button {
-      margin-top: 6px;
-    }
   }
   @container daily (max-width:374px) {
     .wb-studio .dsPocket.heading > span {
@@ -1219,6 +1227,12 @@
     }
     .wb-studio .dsMore span {
       display: none;
+    }
+  }
+  @container daily (max-width:355px) {
+    .wb-studio .dailyFilters .ui-seg__item {
+      padding-inline: 3px;
+      font-size: 12px;
     }
   }
   @media (max-width: 690px) {
