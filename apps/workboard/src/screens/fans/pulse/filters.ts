@@ -1,11 +1,11 @@
 import type { FanPulsePage } from "@agency_hub_core/contracts";
 import { millsToDollarsNumber, pulseAccessPending, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
-import { action, cues, lanes, markKey, readyToWrite, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
+import { action, cues, lanes, markKey, millis, readyToWrite, subject, teamWroteLast, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
   amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
   tier: ["Группа Spenders", { any: "Все группы", Whale: "Whale · $600+", Top: "Top · $350–600", Prime: "Prime · $150–350", Base: "Base · $50–150", Low: "Low · $25–50", Micro: "До $25" }],
-  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Пора написать", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "После диалога был сбор", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", unmatched: "Задание без совпадения", unresolved: "Исход неизвестен", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
+  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Пора написать", review: "Тема требует проверки", pending: "Есть входящие", fundraiser: "Сбор без новых личных сообщений", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", unmatched: "Задание без совпадения", unresolved: "Исход неизвестен", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
   mine: ["Мой контакт", { any: "Все", yes: "Я писал за 30 дней", no: "Не писал за 30 дней" }],
   subscription: ["Подписка", { any: "Все", yes: "Подписан", no: "Без подписки" }],
   task: ["Задание", { any: "Все", assigned: "С заданием", mine: "Мои задания", free: "Без задания" }],
@@ -69,14 +69,27 @@ const radar = [
   ["Редкие", (r: Row) => r.contact?.group === "rare"],
   ["Повторно", (r: Row) => !!r.contact?.attempts],
 ] as const;
-const roster = [
-  ["Все", () => true],
-  ["Киты", whale],
-  ["От $250", (r: Row) => r.important],
-  ["Вернулись", (r: Row) => r.recentReturn],
-  ["С чатом", (r: Row) => r.hasChat],
-  ["Без чата", (r: Row) => !r.hasChat],
-] as const;
+export function teamContactGaps(now: number) {
+  const since = now - 30 * 86_400_000;
+  // Keep the team column and the gap in agreement, including a known contact on another page.
+  const quiet = (r: Row) => r.account === "seen" && r.hasChat && !r.access && !r.partial && !r.historyPaused && r.reason !== "history"
+    && millis(r.otherContact?.at ?? r.lastOut) < since;
+  const paid = (r: Row) => quiet(r) && !!r.lastPaid && millis(r.lastPaid) >= since && millis(r.lastPaid) <= now;
+  return { quiet, paid };
+}
+function roster(now: number) {
+  const { quiet, paid } = teamContactGaps(now);
+  return [
+    ["Все", () => true],
+    ["Мы не писали 30 д", quiet, "За 30 суток личных сообщений команды не видно. Рассылки и сборы не считаются. Чаты с пробелами в истории исключены."],
+    ["Платили, мы не писали", paid, "За 30 суток видим оплату, но нет личных сообщений команды. Включены платежи в обработке. Сверьте срок и ограничения в карточке."],
+    ["Киты", whale],
+    ["От $250", (r: Row) => r.important],
+    ["Вернулись", (r: Row) => r.recentReturn],
+    ["С чатом", (r: Row) => r.hasChat],
+    ["Без чата", (r: Row) => !r.hasChat],
+  ] as const;
+}
 const decisions = [
   ["Все", () => true],
   ["К контакту", readyToWrite],
@@ -104,7 +117,7 @@ const shift = (now: number) => [
 const taskConflict = (r: Row, now: number) => ["conflict", "ended"].includes(pulseTaskState(r.queue?.timing, now));
 const paused = (now: number) => [
   ["Все", () => true],
-  ["Уже писали", (r: Row) => !!r.otherContact || !!r.lastOut && (!r.lastIn || r.lastOut > r.lastIn)],
+  ["Уже писали", teamWroteLast],
   ["С датой", (r: Row) => !!r.nextCheck],
   ["Без даты", (r: Row) => !r.nextCheck],
   ["С заданием", (r: Row) => !!r.queue],
@@ -179,5 +192,5 @@ export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"
   if (view === "pause") return paused(now);
   if (view === "tasks" || view === "mine") return assignments(now);
   if (view === "check") return checks(page, now);
-  return view === "all" ? roster : [];
+  return view === "all" ? roster(now) : [];
 }

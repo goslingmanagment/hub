@@ -4,8 +4,8 @@ import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
 import { peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { contactReport, contactTries } from "../apps/runtime/src/services/fan-pulse-report.ts";
-import { collections, compare, marked, markKey, readyToWrite, resumeOn, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
-import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
+import { collections, compare, marked, markKey, readyToWrite, resumeOn, startsWithPayment, teamWroteLast, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
+import { confirmed, dailyBacklog, filtered, initial, matches, reconcile, segmentsFor, teamContactGaps } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
 import { calibratePulse, ME, pulseRow } from "./helpers/pulse-rule.ts";
 
 const now = Date.parse("2026-04-04T13:00:00Z");
@@ -699,6 +699,22 @@ describe("Contact dates on a shared shift", () => {
 
   it("keeps the first payment, sparse contacts, same-day bursts and old history separate", () => {
     const fresh = { firstPaid: new Date(at(6)) };
+    const signup = { ...fresh, lastPaid: fresh.firstPaid };
+    const previous = row([team(60)], signup);
+    expect(startsWithPayment(previous)).toBe(true);
+    expect(teamWroteLast(previous)).toBe(false);
+    const sent = row([team(60), team(1)], signup);
+    expect(startsWithPayment(sent)).toBe(false);
+    expect(teamWroteLast(sent)).toBe(true);
+    const { quiet, paid } = teamContactGaps(now);
+    const cutoff = at(30);
+    const peer = { at: iso(at(1)), author: null, pageLabel: "other" };
+    expect([previous, sent, { ...previous, partial: true }, { ...previous, otherContact: peer },
+      { ...previous, hasChat: false }, { ...previous, historyPaused: true }].filter(paid)).toEqual([previous]);
+    expect(quiet({ ...previous, lastOut: iso(cutoff) })).toBe(false);
+    expect(quiet({ ...previous, lastOut: iso(cutoff - 1) })).toBe(true);
+    expect(paid({ ...previous, lastPaid: iso(cutoff) })).toBe(true);
+    expect(paid({ ...previous, lastPaid: iso(cutoff - 1) })).toBe(false);
     expect(row(events, fresh)).toMatchObject({ shift: false, nextCheck: iso(now + DAY), contact: { group: "new" } });
     expect(row([team(10), team(9), team(8)], fresh).contact).toMatchObject({ group: "new", attempts: 0, interval: 7 });
     expect(row([team(2)], { firstPaid: new Date(at(40)) }).contact)

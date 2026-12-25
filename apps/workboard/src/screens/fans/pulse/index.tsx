@@ -288,6 +288,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
   const narrowed = !!key || segment > 0 || hasFilters;
   const segments = useMemo(() => segmentsFor(view, board.page.platform, board.page.pageLabel, Date.parse(board.asOf)),
     [view, board.page.platform, board.page.pageLabel, board.asOf]);
+  const hint = segments[segment]?.[2];
   const cut = segment ? segments[segment]?.[1] : undefined;
   const found = useMemo(
     () => key ? groups[view].rows.filter((r) => matches(r, key, mask)) : groups[view].rows,
@@ -516,7 +517,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
           «Сегодня из 90+» делит давние чаты на 60 дней для ручной проверки. Все они остаются в «Давние 90+ д». Сначала сверьте переписку.
         </div>}
         {view === "afterGoal" && <div className="fp-frozen">
-          После личного разговора отправили ссылку на сбор. Новое обращение можно проверить через неделю. На входящие отвечайте сразу.
+          В чате есть ссылка на сбор. С тех пор личных сообщений в истории нет. Сверьте срок проверки. На входящие отвечайте сразу.
         </div>}
         {frozen && <div className="fp-frozen">
           {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
@@ -535,6 +536,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
         <Segments view={view} segments={segments} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
+        {hint && <div className="fp-frozen" role="status">{hint}</div>}
         <div ref={list} className="fp-list">
           {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
             rows={rows} shownTo={shownTo} shift={view === "shift"} asOf={board.asOf} frozen={frozen}
