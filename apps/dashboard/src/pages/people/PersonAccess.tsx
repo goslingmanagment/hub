@@ -10,7 +10,7 @@ import {
   restoreMessage,
   splitDevices,
   teamStatus,
-} from "@agency_hub_core/ui/teamAccess";
+} from "./teamAccess.js";
 import { Link } from "react-router";
 import { useViewer } from "./registry";
 import {

@@ -14,7 +14,7 @@ import {
   xAxisProps,
   yAxisProps,
   type ChartTooltipRenderProps,
-} from "@agency_hub_core/ui/console/charts/ChartKit";
+} from "@/components/charts/ChartKit";
 import { evenTickIndices, linearTicks } from "@agency_hub_core/ui/chartScale";
 import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
 import { credits, fmtCredits, operationLabel } from "@/lib/ofapiCredits";

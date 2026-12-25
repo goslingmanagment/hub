@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { shiftReportDay } from "@agency_hub_core/look/moscow";
-import { shiftPayDay, shiftWhen } from "../packages/ui/src/shiftWhen.ts";
+import { shiftPayDay, shiftWhen } from "../apps/workboard/src/shared/shifts/when.ts";
 
 // A shift's day on every Workboard screen (D12) is its report day: the one Moscow rule of Hub and the ledger
 // (`shiftReportDay`): the day it began, but a night begun at 22:00 or later that runs mostly past midnight is the next

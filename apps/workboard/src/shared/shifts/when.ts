@@ -17,7 +17,7 @@ import { moscowDayOf, shiftReportDay, type MoscowDay } from "@agency_hub_core/lo
  * - Its DURATION is the time worked, pauses left out: «9 ч 1 мин». The span with
  *   the pauses is only ever a hint: «9 ч 46 мин с паузами».
  *
- *   import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+ *   import { shiftWhen } from "./when.js";
  *   const when = shiftWhen(shift);           // { startedAt, endedAt, ongoing?, workedMinutes? }
  *   when.label    «вс, 1–2 нояб. 21:00–05:49»
  *   when.payDay   "2026-11-01"               its report day: the grid's column, the payout sheet's day

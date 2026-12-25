@@ -4,7 +4,7 @@
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { teamShiftSalesBuilder, type WbBuilder, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
-import { shiftPayDay } from "@agency_hub_core/ui/shiftWhen";
+import { shiftReportDay } from "@agency_hub_core/look/moscow";
 
 import type { DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, demoFanProfile, demoPage, type DemoFan, type DemoUser } from "../world.ts";
@@ -35,9 +35,9 @@ function fanNameOf(fan: DemoFan): string | null {
   return profile.displayName ?? profile.username;
 }
 
-/** The day a shift belongs to: its report day, the payout sheet's day (one rule, @agency_hub_core/ui/shiftWhen). */
+/** The day a shift belongs to: its report day, the payout sheet's day. */
 function dateOf(shift: Pick<DemoShift, "startedAt" | "endedAt">): string {
-  return shiftPayDay(shift);
+  return shiftReportDay(shift.startedAt, shift.endedAt);
 }
 
 function salesIn(shift: DemoShift, scope: readonly string[]): DemoSale[] {

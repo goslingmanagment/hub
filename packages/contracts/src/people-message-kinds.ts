@@ -171,7 +171,7 @@ export const PEOPLE_MESSAGE_KIND_SPECS: readonly PeopleMessageKindSpec[] = [
     audience: "press",
     toWhom: "Новичку (в личку)",
     when: "Когда вы нажимаете «Отправить в Telegram» в окне приглашения; без нажатия не уходит никогда",
-    // The words of packages/ui/src/teamAccess.ts `telegramMessage` (the invitation's window): the text sent is the window's own.
+    // The words of apps/dashboard/src/pages/people/teamAccess.ts `telegramMessage` (the invitation's window): the text sent is the window's own.
     template: "Привет, ‹имя›! Твой аккаунт ChatGoose готов.\nСсылка: ‹одноразовая ссылка›\nЛогин: ‹логин›\nОткрой ссылку и придумай пароль: дальше сайт сам покажет, что осталось сделать до первой смены.",
     cap: 2,
     quiet: false,

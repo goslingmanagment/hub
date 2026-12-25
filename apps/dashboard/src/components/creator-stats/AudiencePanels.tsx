@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { Button, EmptyState, Pagination, SearchInput, Segmented, cx } from "@agency_hub_core/ui";
-import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { ChartTable } from "@/components/charts/ChartTable";
 import { ShareBar } from "@/components/charts/ShareBar";
 import { formatCount, formatMills, formatPercent } from "@agency_hub_core/look/format";
 import { buildPageSectionRoute } from "@/lib/navigation";

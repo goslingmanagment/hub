@@ -4,7 +4,7 @@ import type { ShiftReportResponse, ShiftReviewChatAsk } from "@agency_hub_core/c
 import { shiftReportBuilder, shiftReportsListBuilder, teamShiftsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { addDays } from "@agency_hub_core/look/moscow";
-import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
+import { shiftSettling } from "@/shared/shifts/live";
 import { kernel } from "@/shared/hub";
 import { reportKey } from "@/shared/reportKey";
 import { reviewKey } from "@/shared/reviewRead";

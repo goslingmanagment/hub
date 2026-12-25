@@ -29,5 +29,5 @@ Hub's look as data, without React or the DOM: one source for every product of th
 ## Changing a value
 
 Edit `src/tokens.ts`, then `node --import tsx/esm packages/look/generate.ts` and commit what it wrote
-(`tokens.css`, `theme.css` and `console-tokens.css` in `packages/ui/src/styles`). CI regenerates them and fails on
+(`tokens.css` and `theme.css` in `packages/ui/src/styles`). CI regenerates them and fails on
 any difference. A client sees the change after its next vendoring.

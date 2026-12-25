@@ -25,7 +25,7 @@ import {
   type ChartSeries,
   type ChartTooltipRenderProps,
   edgeAnchoredTick,
-} from "@agency_hub_core/ui/console/charts/ChartKit";
+} from "@/components/charts/ChartKit";
 import { evenTickIndices, linearTicks, stackedExtent, type LinearTicks } from "@agency_hub_core/ui/chartScale";
 
 export type StackedBarChartSeries = ChartSeries;

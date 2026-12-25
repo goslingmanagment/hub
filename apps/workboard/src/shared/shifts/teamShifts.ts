@@ -22,11 +22,11 @@
  * Each is made of the rows of this tab; of a period before the rows begin Hub is asked. The keys of what is asked of Hub
  * start with "shifts", the shifts' own with "team", "shift-sales".
  */
-import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
+import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "./live.js";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
-import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftWhen, type ShiftWhen } from "./when.js";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { shiftReportNotesBuilder, teamChatterNumbersBuilder, teamShiftSalesBuilder, type WbBuilder, type WbShiftReportNotesQuery, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
 import { loginsByPerson } from "@/shared/sales/byPerson";

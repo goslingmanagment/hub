@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link, useNavigate } from "react-router";
-import { Button } from "@agency_hub_core/ui";
-import { Menu } from "@agency_hub_core/ui/components/Menu";
+import { Button, Menu } from "@agency_hub_core/ui";
 
 export interface SectionTabItem {
   to: string;

@@ -6,8 +6,8 @@
  * over midnight too — and each sale a bead at its minute. Pure; no React.
  */
 import { sumMills, millsToNumber } from "@agency_hub_core/shared";
-import { RIBBON_STEP_HOURS, beadSize, ribbonClock, ribbonRowOf, ribbonRowStart, type RibbonClock } from "@agency_hub_core/ui/ribbon";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { RIBBON_STEP_HOURS, beadSize, ribbonClock, ribbonRowOf, ribbonRowStart, type RibbonClock } from "@/shared/shifts/ribbon";
+import { shiftWhen } from "@/shared/shifts/when";
 import type { PersonShift, PersonVisit, ShiftSale } from "./data.js";
 
 const DAY_MINUTES = 1440;

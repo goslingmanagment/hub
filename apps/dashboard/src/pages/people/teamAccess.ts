@@ -1,13 +1,12 @@
 import { joinLink, opensContentopsOnly } from "@agency_hub_core/contracts";
-import { joinOriginFor } from "./sites.js";
+import { joinOriginFor } from "@agency_hub_core/ui/sites";
 
 /**
  * The people's access, without React: who is in what state, the one-time join
- * link and its Telegram text, the words of links and devices, for Workboard's
- * Доступ (the console's people screens it replaced said the same).
+ * link and its Telegram text, the words of links and devices.
  */
 
-export type TeamStatus = "invited" | "active" | "disabled";
+type TeamStatus = "invited" | "active" | "disabled";
 export type LinkKind = "invite" | "password_reset";
 
 /** Deactivation wins over everything; an account without its password yet waits for the person to open the invite. */
@@ -35,15 +34,10 @@ export function daysToHours(days: number): number {
   return days * 24;
 }
 
-/** Workboard's name (/join opens there) and the one that goes with a console's origin: ./sites.ts. */
-export { WORKBOARD_ORIGIN, joinOriginFor } from "./sites.js";
-
 /** The link of a fresh secret as Hub «Люди» shows it: the one rule, `joinLink` (contracts join-links.ts). */
 export function buildJoinLink(consoleOrigin: string, secret: string, role?: string | null): string {
   return joinLink(secret, role, joinOriginFor(consoleOrigin));
 }
-
-export { opensContentopsOnly } from "@agency_hub_core/contracts";
 
 export function currentOrigin(): string {
   return typeof window === "undefined" ? "" : window.location.origin;
@@ -86,7 +80,7 @@ const LINK_REVOKED_REASON_LABEL: Readonly<Record<string, string>> = {
 };
 
 /** An unknown reason is dropped, never shown as a machine word. */
-export function linkRevokedReasonLabel(reason: string | null): string | null {
+function linkRevokedReasonLabel(reason: string | null): string | null {
   if (!reason) return null;
   return LINK_REVOKED_REASON_LABEL[reason] ?? null;
 }

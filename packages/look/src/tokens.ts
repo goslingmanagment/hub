@@ -8,8 +8,7 @@
  * Workboard wear differently. Hub's CSS is GENERATED from here (`node --import tsx/esm
  * packages/look/generate.ts`; CI checks it is fresh), into packages/ui/src/styles:
  *   - tokens.css          every value as `--ui-*`: the base, then the products;
- *   - theme.css           the one Tailwind theme of both apps, which reads `--ui-*`;
- *   - console-tokens.css  the old console kit's names, as links to `--ui-*`.
+ *   - theme.css           the one Tailwind theme of both apps, which reads `--ui-*`.
  * Other repositories take the values through `scripts/vendor-look.mjs` (the
  * extension keeps its own dock palette; ContentOps and TaskIndex keep their
  * component names and take the values).
@@ -26,8 +25,6 @@ export interface ColorToken {
   value: ThemeValue;
   /** The name after `--ui-`; the Tailwind class has it too (`bg-hover-soft`), with `text…` said as `ink…` (`text-ink-2`). */
   ui: string;
-  /** The name after `--color-` in the old console kit; absent: that kit does not read it. */
-  console?: string;
   /** What the colour is for. */
   note: string;
 }
@@ -37,53 +34,53 @@ const both = (light: string, dark: string): ThemeValue => [light, dark];
 /** The base colours, grouped by what they mean. */
 export const COLORS = {
   // --- Neutrals: the ground, the sheet, the lines, the ink of text ---
-  bg: { value: both("#f6f5f3", "#141211"), ui: "bg", console: "bg", note: "The ground." },
-  surface: { value: both("#ffffff", "#1c1a18"), ui: "surface", console: "card", note: "The sheet: a card, a table." },
-  raised: { value: both("#ffffff", "#2a2724"), ui: "raised", console: "raised", note: "A menu, a window, a tooltip: raised over the sheet." },
-  hover: { value: both("#f1efec", "#262321"), ui: "hover", console: "hover", note: "A control under the pointer." },
-  hoverSoft: { value: both("#faf9f7", "#211e1c"), ui: "hover-soft", console: "hover-alt", note: "A row under the pointer: quieter than a button's hover." },
-  active: { value: both("#ebe8e3", "#2e2a27"), ui: "active", console: "active-bg", note: "The current item of the menu, the avatar." },
-  track: { value: both("#ebe8e3", "#262321"), ui: "track", console: "track", note: "The track of a segmented control." },
-  picked: { value: both("#ffffff", "#403b37"), ui: "picked", console: "picked", note: "The picked segment on its track." },
-  line: { value: both("#e6e3de", "#2f2b28"), ui: "line", console: "border", note: "A hairline." },
-  lineSoft: { value: both("#efede9", "#262321"), ui: "line-soft", console: "border-light", note: "A hairline inside a sheet." },
-  lineStrong: { value: both("#d3cec7", "#403b37"), ui: "line-strong", console: "border-strong", note: "A field's border." },
-  text: { value: both("#1c1917", "#ece8e2"), ui: "text", console: "text-primary", note: "Text, numbers." },
-  text2: { value: both("#57534e", "#bdb6ad"), ui: "text-2", console: "text-secondary", note: "Secondary text." },
-  text3: { value: both("#736b65", "#a1998f"), ui: "text-3", console: "text-muted", note: "Quiet text: a hint, a header of a column." },
-  backdrop: { value: both("rgb(28 25 23 / 0.32)", "rgb(0 0 0 / 0.6)"), ui: "backdrop", console: "backdrop", note: "Under a window." },
+  bg: { value: both("#f6f5f3", "#141211"), ui: "bg", note: "The ground." },
+  surface: { value: both("#ffffff", "#1c1a18"), ui: "surface", note: "The sheet: a card, a table." },
+  raised: { value: both("#ffffff", "#2a2724"), ui: "raised", note: "A menu, a window, a tooltip: raised over the sheet." },
+  hover: { value: both("#f1efec", "#262321"), ui: "hover", note: "A control under the pointer." },
+  hoverSoft: { value: both("#faf9f7", "#211e1c"), ui: "hover-soft", note: "A row under the pointer: quieter than a button's hover." },
+  active: { value: both("#ebe8e3", "#2e2a27"), ui: "active", note: "The current item of the menu, the avatar." },
+  track: { value: both("#ebe8e3", "#262321"), ui: "track", note: "The track of a segmented control." },
+  picked: { value: both("#ffffff", "#403b37"), ui: "picked", note: "The picked segment on its track." },
+  line: { value: both("#e6e3de", "#2f2b28"), ui: "line", note: "A hairline." },
+  lineSoft: { value: both("#efede9", "#262321"), ui: "line-soft", note: "A hairline inside a sheet." },
+  lineStrong: { value: both("#d3cec7", "#403b37"), ui: "line-strong", note: "A field's border." },
+  text: { value: both("#1c1917", "#ece8e2"), ui: "text", note: "Text, numbers." },
+  text2: { value: both("#57534e", "#bdb6ad"), ui: "text-2", note: "Secondary text." },
+  text3: { value: both("#736b65", "#a1998f"), ui: "text-3", note: "Quiet text: a hint, a header of a column." },
+  backdrop: { value: both("rgb(28 25 23 / 0.32)", "rgb(0 0 0 / 0.6)"), ui: "backdrop", note: "Under a window." },
   veil: { value: both("rgb(28 25 23 / 0.08)", "rgb(0 0 0 / 0.32)"), ui: "veil", note: "Under a side panel: lighter than a window's, the page stays readable." },
 
   // --- The one accent: ink. Three uses only: the main button, the current place
   //     (menu, tab, selected row, focus), and what waits for the owner. ---
-  accent: { value: both("#34467b", "#95a9df"), ui: "accent", console: "accent", note: "Ink: the current place, a link, focus." },
-  accentFill: { value: both("#34467b", "#4f66ab"), ui: "accent-fill", console: "accent-fill", note: "The main button." },
-  accentFillHover: { value: both("#41558d", "#5d75bd"), ui: "accent-fill-hover", console: "accent-fill-hover", note: "The main button under the pointer." },
-  accentSoft: { value: both("#ebf0fb", "#21293e"), ui: "accent-soft", console: "accent-soft", note: "The ground of a selected row." },
-  accentLine: { value: both("#c6d1ec", "#3f4c6e"), ui: "accent-line", console: "accent-border", note: "The line around what is selected." },
-  onFill: { value: "#ffffff", ui: "on-fill", console: "on-fill", note: "Text on a filled button." },
+  accent: { value: both("#34467b", "#95a9df"), ui: "accent", note: "Ink: the current place, a link, focus." },
+  accentFill: { value: both("#34467b", "#4f66ab"), ui: "accent-fill", note: "The main button." },
+  accentFillHover: { value: both("#41558d", "#5d75bd"), ui: "accent-fill-hover", note: "The main button under the pointer." },
+  accentSoft: { value: both("#ebf0fb", "#21293e"), ui: "accent-soft", note: "The ground of a selected row." },
+  accentLine: { value: both("#c6d1ec", "#3f4c6e"), ui: "accent-line", note: "The line around what is selected." },
+  onFill: { value: "#ffffff", ui: "on-fill", note: "Text on a filled button." },
   onAccent: { value: both("#ffffff", "#0c0f18"), ui: "on-accent", note: "Text on the ink itself (a step's number)." },
 
   // --- States: calm, never a whole painted panel ---
-  good: { value: both("#15803d", "#5bc98a"), ui: "good", console: "green", note: "Good: a small green dot." },
-  goodText: { value: both("#14532d", "#86dca9"), ui: "good-text", console: "success-text", note: "Good: a dark-green word." },
-  goodSoft: { value: both("#e8f5ec", "#16301f"), ui: "good-soft", console: "success-soft", note: "Good: a soft ground." },
-  goodLine: { value: both("#bfe3cc", "#24503a"), ui: "good-line", console: "success-border", note: "Good: its line." },
-  warn: { value: both("#d97706", "#f0a33a"), ui: "warn", console: "warning", note: "Attention: not broken, worth a look." },
-  warnText: { value: both("#7a4708", "#f5bd6e"), ui: "warn-text", console: "warning-text", note: "Attention: its word." },
-  warnSoft: { value: both("#fdf3e2", "#33240f"), ui: "warn-soft", console: "warning-soft", note: "Attention: a soft ground." },
-  warnLine: { value: both("#f1d9b5", "#5a4020"), ui: "warn-line", console: "warning-border", note: "Attention: its line." },
-  bad: { value: both("#c53a3a", "#f27c7c"), ui: "bad", console: "danger", note: "Error: broken, a person must act." },
-  badText: { value: both("#8f2525", "#f6a0a0"), ui: "bad-text", console: "danger-text", note: "Error: its word." },
-  badSoft: { value: both("#fbeaea", "#3a1d1d"), ui: "bad-soft", console: "danger-soft", note: "Error: a soft ground." },
-  badLine: { value: both("#f1c4c4", "#5c2b2b"), ui: "bad-line", console: "danger-border", note: "Error: its line." },
-  dangerFill: { value: both("#c53a3a", "#b84848"), ui: "danger-fill", console: "danger-fill", note: "A button that deletes or ends something." },
-  dangerFillHover: { value: both("#a92f2f", "#c55656"), ui: "danger-fill-hover", console: "danger-fill-hover", note: "That button under the pointer." },
+  good: { value: both("#15803d", "#5bc98a"), ui: "good", note: "Good: a small green dot." },
+  goodText: { value: both("#14532d", "#86dca9"), ui: "good-text", note: "Good: a dark-green word." },
+  goodSoft: { value: both("#e8f5ec", "#16301f"), ui: "good-soft", note: "Good: a soft ground." },
+  goodLine: { value: both("#bfe3cc", "#24503a"), ui: "good-line", note: "Good: its line." },
+  warn: { value: both("#d97706", "#f0a33a"), ui: "warn", note: "Attention: not broken, worth a look." },
+  warnText: { value: both("#7a4708", "#f5bd6e"), ui: "warn-text", note: "Attention: its word." },
+  warnSoft: { value: both("#fdf3e2", "#33240f"), ui: "warn-soft", note: "Attention: a soft ground." },
+  warnLine: { value: both("#f1d9b5", "#5a4020"), ui: "warn-line", note: "Attention: its line." },
+  bad: { value: both("#c53a3a", "#f27c7c"), ui: "bad", note: "Error: broken, a person must act." },
+  badText: { value: both("#8f2525", "#f6a0a0"), ui: "bad-text", note: "Error: its word." },
+  badSoft: { value: both("#fbeaea", "#3a1d1d"), ui: "bad-soft", note: "Error: a soft ground." },
+  badLine: { value: both("#f1c4c4", "#5c2b2b"), ui: "bad-line", note: "Error: its line." },
+  dangerFill: { value: both("#c53a3a", "#b84848"), ui: "danger-fill", note: "A button that deletes or ends something." },
+  dangerFillHover: { value: both("#a92f2f", "#c55656"), ui: "danger-fill-hover", note: "That button under the pointer." },
 
   // --- Better / worse than before: muted text colours, not statuses. A drop of
   //     income is not an alarm, so it is never the error red. ---
-  up: { value: both("#356748", "#94c5a4"), ui: "up", console: "up", note: "Better than the period before." },
-  down: { value: both("#874b3c", "#dda596"), ui: "down", console: "down", note: "Worse than the period before." },
+  up: { value: both("#356748", "#94c5a4"), ui: "up", note: "Better than the period before." },
+  down: { value: both("#874b3c", "#dda596"), ui: "down", note: "Worse than the period before." },
 
   // --- An outlier against the team: one calm colour, no grading ---
   markSoft: { value: both("#f6eedd", "#2d2618"), ui: "mark-soft", note: "An outlier: its ground." },
@@ -93,14 +90,14 @@ export const COLORS = {
   // --- Chart series (validated as a categorical set in both themes: lightness
   //     band, chroma floor, neighbours apart for colour-blind and normal vision,
   //     3:1 on the sheet). Never a status. ---
-  series1: { value: both("#2f5fb3", "#4d86e0"), ui: "series-1", console: "chart-blue", note: "Series 1." },
+  series1: { value: both("#2f5fb3", "#4d86e0"), ui: "series-1", note: "Series 1." },
   series2: { value: both("#d9572a", "#d9612e"), ui: "series-2", note: "Series 2." },
   series3: { value: both("#119467", "#199e70"), ui: "series-3", note: "Series 3." },
   series4: { value: both("#6250d6", "#8f80f0"), ui: "series-4", note: "Series 4." },
   series5: { value: both("#d4568a", "#d55181"), ui: "series-5", note: "Series 5." },
   series6: { value: both("#4d7c0f", "#7a9a1e"), ui: "series-6", note: "Series 6." },
-  seriesGreen: { value: both("#15803d", "#2e9e5b"), ui: "series-green", console: "chart-green", note: "Money made against a plan: sales, a goal's line." },
-  seriesCompare: { value: both("#9a948b", "#6f685f"), ui: "series-compare", console: "chart-compare", note: "The last period's line, the team's mark on a bar." },
+  seriesGreen: { value: both("#15803d", "#2e9e5b"), ui: "series-green", note: "Money made against a plan: sales, a goal's line." },
+  seriesCompare: { value: both("#9a948b", "#6f685f"), ui: "series-compare", note: "The last period's line, the team's mark on a bar." },
 
   // --- The platforms' tags ---
   fansly: { value: both("#2f5fb3", "#82a8ec"), ui: "fansly", note: "Fansly's word." },

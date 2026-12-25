@@ -3,7 +3,7 @@ import { Money, Tooltip } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { beadSize } from "@agency_hub_core/ui/ribbon";
+import { beadSize } from "./ribbon.js";
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
 
 /**

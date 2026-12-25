@@ -1,4 +1,4 @@
-import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
+import type { LinkIntent } from "@agency_hub_core/ui";
 import { pageFanDetailQuery } from "@/shared/fanReads";
 import { queryClient } from "@/shared/hub";
 import { spenderDetailQuery } from "./data.js";

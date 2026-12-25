@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
+import { SaleChainTrigger } from "@agency_hub_core/ui";
 import { kernel } from "@/api/sdk.js";
 
 /**

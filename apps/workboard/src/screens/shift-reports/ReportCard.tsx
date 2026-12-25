@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 import { LinkButton, Money, PageLabel, Tooltip } from "@agency_hub_core/ui";
-import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftPauseText } from "@/shared/shifts/live";
+import { shiftWhen } from "@/shared/shifts/when";
 import { qualityOfChatterNumbers } from "@/shared/metrics";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import { reportAhead } from "@/shared/rows/ahead";

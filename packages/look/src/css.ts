@@ -179,32 +179,3 @@ export function renderThemeCss(): string {
     "",
   ].join("\n");
 }
-
-/** `console-tokens.css`: the old console kit's names (styles/console*.css, console/), as links to the tokens. */
-export function renderConsoleTokensCss(): string {
-  const lines: string[] = [];
-  const add = (name: string, value: string) => lines.push(`    --${name}: ${value};`);
-
-  for (const color of colors) if (color.console) add(`color-${color.console}`, `var(--ui-${color.ui})`);
-  lines.push("");
-  add("radius-card", "var(--ui-radius-lg)");
-  add("radius-button", "var(--ui-radius)");
-  add("radius-inner", "var(--ui-radius-sm)");
-  add("shadow-raised", "var(--ui-shadow-raised)");
-  add("shadow-float", "var(--ui-shadow-float)");
-  lines.push("", "    /* A connection report's text (console/report). */");
-  for (const [name, size] of [["2xs", 13], ["xs", 13], ["sm", 14], ["base", 17]] as const) {
-    add(`text-${name}`, `${size}px`);
-    add(`text-${name}--line-height`, `${TYPE_SCALE[size]}px`);
-  }
-
-  return [
-    header(["The old console kit's names for the tokens, until that kit goes: new code reads `--ui-*`."]),
-    "@layer theme {",
-    "  :root {",
-    ...lines,
-    "  }",
-    "}",
-    "",
-  ].join("\n");
-}

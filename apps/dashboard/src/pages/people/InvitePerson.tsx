@@ -3,7 +3,7 @@ import { PERSON_CODE_PATTERN, type AdminPersonCreateBody } from "@agency_hub_cor
 import { Button, Checkbox, Disclosure, Field, Modal, Notice, Segmented, Spinner, TextInput } from "@agency_hub_core/ui";
 import { moscowToday } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { INVITE_DEFAULT_DAYS, INVITE_MAX_DAYS, daysToHours, findByLogin, isValidUsername } from "@agency_hub_core/ui/teamAccess";
+import { INVITE_DEFAULT_DAYS, INVITE_MAX_DAYS, daysToHours, findByLogin, isValidUsername } from "./teamAccess.js";
 import { EMPTY_SLOT, SlotFields, WorkingPagesPicker, fixMills, shareBasisPoints, slotBody, slotEmpty, slotProblem, type SlotDraft } from "@agency_hub_core/ui/people/forms";
 import { refusal, type CreatedPerson, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { codeFromName } from "@agency_hub_core/ui/people/words";

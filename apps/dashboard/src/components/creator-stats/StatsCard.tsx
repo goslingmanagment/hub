@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
 import { cx } from "@agency_hub_core/ui";
-import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { ChartTable, type ChartTableColumn } from "@/components/charts/ChartTable";
 import { formatCount, formatSignedPercent } from "@agency_hub_core/look/format";
 
 import { changePercent, formatWatchTime, type Kpi } from "./creator-stats-model.js";

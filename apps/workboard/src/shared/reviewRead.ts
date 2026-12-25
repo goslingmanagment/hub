@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
+import type { LinkIntent } from "@agency_hub_core/ui";
 import { reviewCode } from "@/app/codeAhead";
 import { kernel, queryClient } from "./hub";
 import { parseShiftKey, shiftKey } from "./links";

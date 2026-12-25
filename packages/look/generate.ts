@@ -8,14 +8,13 @@ import { writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { renderConsoleTokensCss, renderThemeCss, renderUiTokensCss } from "./src/css.ts";
+import { renderThemeCss, renderUiTokensCss } from "./src/css.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const GENERATED = {
   "packages/ui/src/styles/tokens.css": renderUiTokensCss,
   "packages/ui/src/styles/theme.css": renderThemeCss,
-  "packages/ui/src/styles/console-tokens.css": renderConsoleTokensCss,
 };
 
 for (const [path, render] of Object.entries(GENERATED)) {

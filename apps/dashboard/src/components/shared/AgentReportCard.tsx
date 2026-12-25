@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import { Segmented, StatusBadge } from "@agency_hub_core/ui";
+import { Markdown, Segmented, StatusBadge } from "@agency_hub_core/ui";
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
-import { Markdown } from "@agency_hub_core/ui/components/Markdown";
 import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { formatAgo, formatDateTimeMsk, formatTimeMsk } from "@agency_hub_core/look/format";
 import { AGENT_REPORT_STATUS } from "@agency_hub_core/ui/statusWords";

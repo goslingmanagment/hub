@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { routeSchemas } from "@agency_hub_core/contracts";
-import { buildJoinLink } from "@agency_hub_core/ui/teamAccess";
+import { buildJoinLink } from "../apps/dashboard/src/pages/people/teamAccess.ts";
 import { CONTENT_MANAGER_OPERATIONS, contentManagerRefusal } from "../apps/runtime/src/services/content-manager-operations.ts";
 
 // A content manager's login opens ContentOps alone (products plan §4.1): no console, no Workboard. The table is the

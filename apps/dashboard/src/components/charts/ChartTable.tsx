@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Disclosure } from "../../components/Disclosure.js";
+import { Disclosure } from "@agency_hub_core/ui";
 
 export interface ChartTableColumn<Row> {
   key: string;
