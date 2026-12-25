@@ -21,13 +21,16 @@
     .ui-table-wrap:has(> .tx-table) { overflow: visible; }
     .tx-table th { position: sticky; top: var(--bar-height); }
   }
+  /* On a tablet the letters in the circle leave the name itself one letter a line. */
+  @media (max-width: 899px) {
+    .tx-fan .hub-initials { display: none; }
+  }
   @media (max-width: 767px) {
     .page-actions:has(> .tx-period) { min-width: 0; max-width: 100%; }
     .tx-filters { flex-direction: column; align-items: stretch; }
     .tx-filters .ui-select-wrap { width: 100%; min-width: 0; }
     .tx-filters .ui-seg { width: 100%; overflow-x: auto; }
     .tx-filters .ui-seg__item { flex: 1; padding-inline: 5px; font-size: 12px; min-width: fit-content; }
-    .tx-fan .hub-initials { display: none; }
     .tx-period .ui-seg__item { padding-inline: 6px; font-size: 12px; }
     .tx-table thead th:not([aria-sort]) { display: none; }
     .tx-table, .tx-table :is(thead, tbody) { display: block; }
