@@ -242,6 +242,7 @@ const chromeArgs = [
   "--no-first-run",
   "--disable-features=OptimizationHints",
   "--ignore-gpu-blocklist",
+  "--force-prefers-reduced-motion",
   "--no-default-browser-check",
   ...(process.argv.includes("--no-sandbox") ? ["--no-sandbox"] : []),
   "about:blank",

@@ -131,6 +131,10 @@ done
 # pinned155 uses this feature gate. Model downloads and Safe Browsing use
 # hub.json policies instead. Do not disable all background networking: CRL
 # and other critical non-code security components remain Chrome's job.
+#
+# `--force-prefers-reduced-motion` asks pages to turn off decorative continuous
+# CSS animations (e.g. seasonal falling overlays) so software GPU compositing on
+# headless hosts does not peg CPU cores, without touching WebGL/GPU flags.
 exec env -i HOME=/home/pb-chrome PATH=/usr/bin:/bin DISPLAY=:99 \
   TZ="$TIME_ZONE" LANGUAGE="$LANGUAGE_LIST" LANG="$LOCALE" \
   /command/s6-setuidgid pb-chrome /usr/bin/google-chrome-stable \
@@ -141,4 +145,5 @@ exec env -i HOME=/home/pb-chrome PATH=/usr/bin:/bin DISPLAY=:99 \
   --no-first-run \
   --disable-features=OptimizationHints \
   --ignore-gpu-blocklist \
+  --force-prefers-reduced-motion \
   about:blank
